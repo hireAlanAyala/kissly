@@ -966,10 +966,14 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// there: `submitted_next`), not by the index's order. Runs
         /// that named none first: each is resolved by entry 3, and
         /// nothing runs. Any other takes an idle pipeline slot and a ready request
-        /// process; with either missing it waits, and is tried again on
-        /// the next poll. Nothing while the log is off (`log_off`).
+        /// process, and joins the mutations' queue with its time
+        /// (`Mutations.join`), as a request over two round trips does.
+        /// With either missing, or a cron that writes waiting for the
+        /// queue to empty, it waits, and is tried again on the next
+        /// poll or when a mutation ends. With the queue empty it goes
+        /// before that one. Nothing while the log is off (`log_off`).
         /// Called where a slot or a process may have come free
-        /// (`poll_sidecar`, `resume_mutation_waiter`).
+        /// (`poll_sidecar`, `Mutations.resume_waiting`).
         pub fn submitted_start(server: *Server) void {
             assert(server.sidecar_bus_wired);
             assert(!server.commit_dispatch_entered);
@@ -996,12 +1000,31 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             // Bounded: each pass puts one in a slot, which is not
             // looked at again.
             for (0..server.pending_index.entries.len) |_| {
+                if (submitted_held(server)) return;
                 const dispatch = submitted_next(server, .operation) orelse return;
                 assert(dispatch.owed());
                 assert(dispatch.end != .none);
                 if (!submitted_send(server, dispatch)) return;
                 assert(dispatch.in_slot);
+                server.mutation_waiting_owed = server.mutation_waiting_head != null;
             }
+        }
+
+        /// A submitted operation joins the mutations' queue later: after
+        /// a cron that writes, which waits for those in flight to end;
+        /// or after the first of the connections that wait to join it,
+        /// when one was started before that one already.
+        ///
+        /// So the two take turns. Held back by every connection that
+        /// waits, a submitted operation would wait for as long as
+        /// requests keep coming, for under load the queue is never seen
+        /// empty. Held back by none, operations whose handles each
+        /// dispatch the next worker could keep a write of one trip out
+        /// for ever, which with no two-trip one behind it starts only
+        /// when the queue is empty (`Mutations.waiting_may_start`).
+        fn submitted_held(server: *const Server) bool {
+            if (server.mutation_queue.count > 0 and server.mutation_cron_waits) return true;
+            return server.mutation_waiting_owed and server.mutation_waiting_head != null;
         }
 
         /// The oldest owed dispatch whose run named none, or the oldest
@@ -1038,6 +1061,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(dispatch.end != .none);
             assert(dispatch.reference != 0);
             assert(!log_off(server));
+            assert(!submitted_held(server));
             // Read-only scans and checks first: on a miss nothing is
             // taken, and no log (every slot busy is ordinary load, a
             // sidecar that is down misses every time, and this runs on
@@ -1159,10 +1183,12 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             slot.kind = .submitted;
             slot.channel = channel;
             slot.pending_since = server.tick_count;
-            // An operation of its own, with its own time.
-            assert(slot.now_ms == 0);
-            slot.now_ms = server.state_machine.now_ms;
+            // An operation of its own, with its own time. It writes, and
+            // reads its rows after its first CALL.
+            assert(slot.now_us == 0);
+            slot.now_us = server.state_machine.now_us;
             Server.Failures.slot_reference_take(server, slot);
+            Server.Mutations.join(server, slot);
             assert(!slot.msg_set);
             slot.msg_set = true;
             const msg = slot.msg();
@@ -1192,9 +1218,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// The RESULT of a submitted operation's `submitted_prefetch`
         /// CALL: its prefetch's declarations. Null when taken: the slot
         /// goes on to `.execute_route_prefetch`, where it waits for the
-        /// mutation turn as a routed mutation does, in the order of its
-        /// sequence, taken here. Otherwise what the slot is cancelled
-        /// with (`shm_route_result`).
+        /// mutation turn as a routed mutation does. Otherwise what the
+        /// slot is cancelled with (`shm_route_result`).
         pub fn submitted_prefetch_result(
             server: *Server,
             slot: *PipelineSlot,
@@ -1204,6 +1229,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(slot.stage == .route_prefetch_pending);
             assert(slot.sidecar.is_mutation);
             assert(slot.sidecar.worker_completes_op != 0);
+            assert(Server.Mutations.queued(server, slot));
             assert(slot.msg().operation == slot.sidecar.operation);
             if (SidecarAnswer.parse_submitted_prefetch(
                 &slot.sidecar,
@@ -1215,8 +1241,6 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                     .failed => .failed,
                 };
             }
-            slot.sidecar.sequence = server.sidecar_next_sequence;
-            server.sidecar_next_sequence +%= 1;
             return null;
         }
 
@@ -1382,9 +1406,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         }
 
         /// No dispatch is owed that `submitted_send` could send now:
-        /// after `submitted_start`, an owed dispatch implies that no
-        /// pipeline slot is idle, no request process is ready, the bus
-        /// cannot take the CALL, or the log is off. Needs no history.
+        /// after `submitted_start`, an owed dispatch implies that a
+        /// mutation waits for those in flight to end, no pipeline slot
+        /// is idle, no request process is ready, the bus cannot take the
+        /// CALL, or the log is off. Needs no history.
         pub fn submitted_owed_check(server: *Server) void {
             comptime assert(constants.verify);
             if (comptime !App.has_workers) return;
@@ -1394,6 +1419,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             } else return;
             if (log_off(server)) return;
             assert(owed.end != .none); // Resolved by `submitted_start`.
+            if (submitted_held(server)) return;
             const bus = &server.shm_bus;
             assert(server.acquire_idle_slot() == null or server.ready_channel() == null or
                 !bus.is_connection_ready(0) or !bus.can_send_to(0));
@@ -1433,19 +1459,25 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
 
         /// Start the cron that is due, if one is and it can run now:
         /// a sidecar is ready, no cron runs (one at a time, server
-        /// wide), an idle slot is free and, for a cron that writes, the
-        /// mutation turn is free. Otherwise it stays due, and nothing
+        /// wide), an idle slot is free and, for a cron that writes, no
+        /// mutation is in flight. Otherwise it stays due, and nothing
         /// is taken. Tried where a submitted operation is, after it
-        /// (`poll_sidecar`, `resume_mutation_waiter`), and before the
-        /// requests that wait for the turn: a cron that writes would
-        /// otherwise wait for as long as requests keep coming.
+        /// (`poll_sidecar`, `Mutations.resume_waiting`), and before the
+        /// requests that wait to join the mutations' queue. A cron that
+        /// writes and finds mutations in flight keeps others from joining
+        /// them (`mutation_cron_waits`): it would otherwise wait for as
+        /// long as requests keep coming.
         pub fn cron_try_start(server: *Server) void {
             assert(server.sidecar_bus_wired);
             assert(!server.commit_dispatch_entered);
             if (comptime App.crons.len == 0) return;
+            server.mutation_cron_waits = false;
             const index = server.cron_schedule.next(server.tick_count) orelse return;
             const operation = App.crons[index];
-            if (operation.is_mutation() and server.mutation_turn != null) return;
+            if (operation.is_mutation() and server.mutation_queue.count > 0) {
+                server.mutation_cron_waits = true;
+                return;
+            }
             const slot = server.acquire_idle_slot() orelse return;
             const channel = server.ready_channel() orelse return;
             assert(slot.stage == .idle);
@@ -1457,9 +1489,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             slot.cron_index = index;
             slot.channel = channel;
             slot.pending_since = server.tick_count;
-            assert(slot.now_ms == 0);
-            slot.now_ms = server.state_machine.now_ms;
+            assert(slot.now_us == 0);
+            slot.now_us = server.state_machine.now_us;
             Server.Failures.slot_reference_take(server, slot);
+            if (operation.is_mutation()) Server.Mutations.join_first(server, slot);
             cron_run_send(server, slot, operation);
         }
 

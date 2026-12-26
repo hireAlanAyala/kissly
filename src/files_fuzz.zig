@@ -10,7 +10,8 @@
 //! of no bytes, an address of the files' shape that names none (another
 //! digest, a query after a file's address, the plain path), a GET with a body
 //! (no request: the connection is closed with no answer), a page a handler
-//! renders (through the simulated sidecar), a request that asks for the
+//! renders (through the simulated sidecar), a write on one round trip or on
+//! two, which wait for each other, a request that asks for the
 //! connection to be closed, a request over a limit (its body, its address or
 //! its headers, a page's script's or not, with more behind it: it is answered
 //! that it is too large, and nothing behind it is read as a request). Around
@@ -21,12 +22,20 @@
 //! At times a crowd of clients takes every place the server has and holds
 //! it, each in a way of its own: it sends nothing, or a request a byte a
 //! second (its headers, or its body), or is answered and stays, or reads a
-//! few bytes a second of a file; one ended comes back. Each is ended
-//! within its bound (`framework/connection_bounds.zig`), no idle one keeps
+//! few bytes a second of a file, or sends a write and waits for its
+//! answer; one ended comes back. Each but the last is ended within its
+//! bound (`framework/connection_bounds.zig`), no idle one keeps
 //! a place that somebody waits for, and the clients above are still
 //! answered whole: one of theirs is ended only if it was idle for a second
 //! with every place taken, and a request that had reached the server by
 //! then is answered, and says the connection ends.
+//!
+//! At times the sidecar answers nothing for up to three seconds. The
+//! writes sent then wait on their connections, a one-trip one for the
+//! mutation turn and those behind it for that one
+//! (`server_mutations.zig`), also while a crowd holds every place: none
+//! is ended, however long its connection sent nothing, and each is
+//! answered whole.
 //!
 //! Before them, the table's lookup alone (`files.find`) against a
 //! search of every entry, on tables of no file, one, and a few.
@@ -70,6 +79,14 @@ const expected_max = 8;
 /// A handler's page: an operation of the simulation's project that the
 /// sidecar renders (its login page).
 const page_path = "/login";
+/// A write whose rows the server reads before its first CALL: it waits
+/// for the mutations before it to end, and those behind it wait for it
+/// (`Mutations.Kind.barrier`).
+const write_path = "/products";
+const write_body = "{\"name\":\"A\"}";
+/// The longest the sidecar answers nothing: with what waits for it, less
+/// than a CALL's time, and longer than an idle connection keeps a place.
+const sidecar_silent_ticks_max = 3 * ticks_a_second;
 const unmapped_response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n" ++
     "Content-Length: 16\r\nConnection: close\r\n\r\ninvalid request\n";
 const unmapped_head_response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n" ++
@@ -79,6 +96,8 @@ comptime {
     assert(client_first + clients_count <= SimIO.clients_large);
     assert(client_first > TestHarness.http_slot_b);
     assert(App.files.len > 0);
+    assert(sidecar_silent_ticks_max < constants.sidecar_response_timeout_ticks);
+    assert(sidecar_silent_ticks_max > 2 * constants.connection_idle_min_ticks);
 }
 
 /// A file's headers as this fuzzer expects them: every header of the
@@ -146,6 +165,11 @@ const Client = struct {
 const Hostile = struct {
     way: Way = .silent,
     open_ticks: u32 = 0,
+    /// It sent a write, and has no answer yet: its connection's end is a
+    /// send that failed, or wrong. Answered, it is one of its way,
+    /// `.answered`.
+    writing: bool = false,
+    may_be_cut: bool = false,
 
     const Way = enum { silent, headers, body, answered, slow };
 };
@@ -162,6 +186,13 @@ const Stats = struct {
     /// connection that was being let go.
     let_go: u64 = 0,
     let_go_answered: u64 = 0,
+    writes: u64 = 0,
+    crowd_writes: u64 = 0,
+    /// Connections kept in a tick in which an idle one gave its place up,
+    /// that had been without a byte for as long: they waited for the
+    /// mutation turn, or behind one that does.
+    barrier_kept: u64 = 0,
+    behind_barrier_kept: u64 = 0,
     requests: u64 = 0,
     files_whole: u64 = 0,
     huge_whole: u64 = 0,
@@ -200,8 +231,13 @@ const Env = struct {
     /// it is idle long enough to give its place up.
     crowd_calm: bool,
     crowd_quiet: usize,
+    /// The ticks the sidecar goes on answering nothing.
+    sidecar_silent_ticks: u32,
     /// Ticks in a row in which somebody waited for a place.
     waited_ticks: u32,
+    /// In this tick an idle one of the crowd was ended: for room, as no
+    /// crowd stays for as long as an idle connection may.
+    room_given: bool,
 };
 
 pub fn main(allocator: std.mem.Allocator, args: fuzz.FuzzArgs) !void {
@@ -216,7 +252,9 @@ pub fn main(allocator: std.mem.Allocator, args: fuzz.FuzzArgs) !void {
     env.faults_ticks = 0;
     env.crowd = @splat(.{});
     env.crowd_ticks = 0;
+    env.sidecar_silent_ticks = 0;
     env.waited_ticks = 0;
+    env.room_given = false;
     try env.h.init_with(allocator, .{ .wal = false, .wal_path = "", .seed = args.seed });
     defer env.h.deinit();
 
@@ -237,16 +275,22 @@ pub fn main(allocator: std.mem.Allocator, args: fuzz.FuzzArgs) !void {
         stats.bodies_refused,  stats.piece_edges, stats.too_large,
     });
     log.info("files fuzz: crowds={d} crowd_idle_ended={d} crowd_late_ended={d} " ++
-        "crowd_slow_ended={d} let_go={d} let_go_answered={d}", .{
+        "crowd_slow_ended={d} let_go={d} let_go_answered={d} writes={d} barrier_kept={d} " ++
+        "behind_barrier_kept={d} crowd_writes={d}", .{
         stats.crowds,           stats.crowd_idle_ended, stats.crowd_late_ended,
         stats.crowd_slow_ended, stats.let_go,           stats.let_go_answered,
+        stats.writes,           stats.barrier_kept,     stats.behind_barrier_kept,
+        stats.crowd_writes,
     });
     // Each path the fuzzer is for was taken, once a run is long enough.
+    // But for what a crowd meets: a run has few, and in some nobody waits
+    // for the mutation turn as a place is given up.
     if (events_max < 20_000) return;
     assert(stats.files_whole > 100);
     assert(stats.huge_whole > 0);
     assert(stats.heads > 0);
     assert(stats.pages > 0);
+    assert(stats.writes > 0);
     assert(stats.unmapped > 0);
     assert(stats.behind_file > 0);
     assert(stats.behind_page > 0);
@@ -323,7 +367,7 @@ fn tables_check(prng: *PRNG) void {
     }
 }
 
-const Action = enum { tick, request, leave, stall, socket, faults, crowd };
+const Action = enum { tick, request, leave, stall, socket, faults, crowd, silence };
 
 fn step(env: *Env) void {
     const action = env.prng.enum_weighted(Action, .{
@@ -334,6 +378,7 @@ fn step(env: *Env) void {
         .socket = 200,
         .faults = 100,
         .crowd = 6,
+        .silence = 16,
     });
     switch (action) {
         .tick => tick(env),
@@ -366,6 +411,11 @@ fn step(env: *Env) void {
             env.crowd_quiet = env.prng.index(&env.clients);
             env.stats.crowds += 1;
         },
+        .silence => {
+            if (env.sidecar_silent_ticks > 0) return;
+            env.sidecar_silent_ticks =
+                env.prng.range_inclusive(u32, 1, sidecar_silent_ticks_max);
+        },
     }
 }
 
@@ -390,8 +440,14 @@ fn tick(env: *Env) void {
         }
     }
     if (env.crowd_ticks > 0) crowd_act(env);
-    env.h.tick_all();
+    if (env.sidecar_silent_ticks > 0) {
+        env.sidecar_silent_ticks -= 1;
+        env.h.tick_server();
+    } else {
+        env.h.tick_all();
+    }
     crowd_check(env);
+    waiting_check(env);
     if (env.faults_ticks > 0) {
         env.faults_ticks -= 1;
         if (env.faults_ticks == 0) env.h.io.send_fault_probability = PRNG.Ratio.zero();
@@ -419,9 +475,15 @@ fn crowd_act(env: *Env) void {
             if (!env.prng.chance(PRNG.ratio(1, 50))) continue;
             hostile.* = .{ .way = env.prng.enum_weighted(Hostile.Way, env.crowd_weights) };
             io.connect_client(io_index, TestHarness.http_listen_fd);
-            crowd_begin(io, io_index, hostile.way);
+            if (env.prng.chance(PRNG.ratio(1, 8))) {
+                hostile.* = .{ .way = .answered, .writing = true };
+                const one_trip = env.prng.boolean();
+                const path = if (one_trip) write_path else sidecar_harness.two_trips_path;
+                io.inject_post(io_index, path, write_body);
+            } else crowd_begin(io, io_index, hostile.way);
             continue;
         }
+        if (hostile.writing) continue;
         if ((env.crowd_ticks + io_index) % ticks_a_second != 0) continue;
         switch (hostile.way) {
             .silent => {},
@@ -468,9 +530,13 @@ fn crowd_check(env: *Env) void {
     const slack = 2 * ticks_a_second + 10;
     const waited = io.accept_waiting(TestHarness.http_listen_fd) > 0;
     env.waited_ticks = if (waited) env.waited_ticks + 1 else 0;
+    env.room_given = false;
     for (&env.crowd, hostile_first..) |*hostile, io_index| {
         const sim_client = &io.clients[io_index];
         if (!sim_client.connected or !sim_client.accepted) continue;
+        if (hostile.writing) {
+            if (!crowd_write_check(env, hostile, io_index)) continue;
+        }
         if (!sim_client.server_closed) {
             hostile.open_ticks += 1;
             switch (hostile.way) {
@@ -505,9 +571,50 @@ fn crowd_check(env: *Env) void {
                 const failed = early <= constants.send_progress_window_ticks;
                 env.stats.crowd_slow_ended += @intFromBool(!failed);
             },
-            .silent, .answered => env.stats.crowd_idle_ended += 1,
+            .silent, .answered => {
+                env.stats.crowd_idle_ended += 1;
+                if (sim_client.server_received_end) env.room_given = true;
+            },
         }
         io.disconnect_client(io_index);
+    }
+}
+
+/// One of the crowd that waits for its write's answer: false while it
+/// does, however long.
+fn crowd_write_check(env: *Env, hostile: *Hostile, io_index: usize) bool {
+    const sim_client = &env.h.io.clients[io_index];
+    assert(hostile.writing);
+    assert(hostile.way == .answered);
+    if (env.h.io.send_fault_probability.numerator > 0) hostile.may_be_cut = true;
+    if (sim_client.recv_len == 0) {
+        assert(!sim_client.server_received_end);
+        if (!sim_client.server_closed) return false;
+        assert(hostile.may_be_cut);
+    } else {
+        env.stats.crowd_writes += 1;
+    }
+    hostile.writing = false;
+    hostile.open_ticks = 0;
+    return true;
+}
+
+/// The connections that wait for the mutation turn, in a tick in which
+/// another gave its place up. That none is ended is what each client
+/// reads (`read`); here is that the run gets there.
+fn waiting_check(env: *Env) void {
+    const server = &env.h.server;
+    var barrier_before = false;
+    var next = server.mutation_waiting_head;
+    while (next) |conn| : (next = conn.active_next) {
+        assert(conn.state == .ready);
+        const ticks = server.tick_count -% conn.dispatched_tick;
+        if (env.room_given and ticks > constants.connection_idle_min_ticks) {
+            env.stats.barrier_kept += @intFromBool(conn.waiting_barrier);
+            const behind = barrier_before and !conn.waiting_barrier;
+            env.stats.behind_barrier_kept += @intFromBool(behind);
+        }
+        if (conn.waiting_barrier) barrier_before = true;
     }
 }
 
@@ -552,6 +659,8 @@ const Kind = enum {
     other_digest,
     plain,
     page,
+    write,
+    write_two_trips,
     query,
     body_empty,
     body,
@@ -559,7 +668,6 @@ const Kind = enum {
 };
 
 fn request_one(env: *Env, client: *Client, io_index: usize) void {
-    const io = &env.h.io;
     const kind = env.prng.enum_weighted(Kind, .{
         .file = 12,
         .head = 3,
@@ -567,11 +675,20 @@ fn request_one(env: *Env, client: *Client, io_index: usize) void {
         .other_digest = 1,
         .plain = 1,
         .page = 4,
+        .write = 2,
+        .write_two_trips = 2,
         .query = 1,
         .body_empty = 1,
         .body = 1,
         .too_large = 1,
     });
+    request_send(env, client, io_index, kind);
+}
+
+fn request_send(env: *Env, client: *Client, io_index: usize, kind: Kind) void {
+    assert(!client.closing_sent);
+    assert(client.expected_count < expected_max);
+    const io = &env.h.io;
     // The largest file seldom: it is most of a run's bytes.
     var file = &App.files[env.prng.index(App.files)];
     if (file.bytes.len == files.file_size_max and !env.prng.chance(PRNG.ratio(1, 8))) {
@@ -619,6 +736,14 @@ fn request_one(env: *Env, client: *Client, io_index: usize) void {
         .page => {
             io.inject_bytes(io_index, "GET " ++ page_path);
             answer = .page;
+        },
+        .write, .write_two_trips => {
+            io.inject_bytes(io_index, "POST ");
+            const path = if (kind == .write) write_path else sidecar_harness.two_trips_path;
+            io.inject_bytes(io_index, path);
+            line_end = write_line_end(version == .http_1_0, version == .close);
+            answer = .page;
+            env.stats.writes += 1;
         },
         // A query is part of the path asked for: no file's address.
         .query => {
@@ -669,6 +794,15 @@ fn request_one(env: *Env, client: *Client, io_index: usize) void {
         .page => false,
     };
     if (closes) client.closing_sent = true;
+}
+
+fn write_line_end(http_1_0: bool, close: bool) []const u8 {
+    assert(!(http_1_0 and close));
+    const rest = std.fmt.comptimePrint("Content-Type: application/json\r\n" ++
+        "Content-Length: {d}\r\n\r\n{s}", .{ write_body.len, write_body });
+    if (http_1_0) return " HTTP/1.0\r\n" ++ rest;
+    if (close) return " HTTP/1.1\r\nConnection: close\r\n" ++ rest;
+    return " HTTP/1.1\r\n" ++ rest;
 }
 
 /// A request over a limit, but for the end of its line, and the answer
@@ -885,6 +1019,7 @@ fn finish(env: *Env) void {
     const io = &env.h.io;
     io.send_fault_probability = PRNG.Ratio.zero();
     env.faults_ticks = 0;
+    env.sidecar_silent_ticks = 0;
     if (env.crowd_ticks > 0) {
         env.crowd_ticks = 1;
         crowd_act(env);

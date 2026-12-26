@@ -716,6 +716,10 @@ Found while giving each line of `src/write_ledger.txt` its reason
 
 ## Escaping in a render: after the alpha (owner, 2026-12-24)
 
+Deferred again by the owner on 2026-12-26, asked whether it belongs in
+MVP 2.0 now that the shop's home page has forms: "I'm ok with deferring
+safe text".
+
 Owner: "the escaping just seems too confusing. I want it to feel like
 jsx", then "Can we defer excapijg for later? And keep it out of
 alpha?" Then: "No pages are in prod so there's no risk of taking out

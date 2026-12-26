@@ -53,7 +53,7 @@ SQL total: 1.1µs. Cache hit rate: 99.99%.
 ### 5. Moving more work to C addon didn't help
 
 Attempted: C addon pre-parses CALL args (operation, id hex, body string,
-rows buffer) and passes pre-built JS values. Result: 10% slower (60K
+rows buffer) and passes pre-built JS values. Result: 14% slower (60K
 vs 70K). Each `napi_create_string_utf8` costs ~0.7µs. Creating 4 extra
 N-API values added more overhead than the JS parsing it replaced.
 Lesson: N-API boundary crossing is expensive. Minimize crossings, not

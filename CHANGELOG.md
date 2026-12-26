@@ -21,6 +21,34 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The metrics count them: `connections_ended_idle`, `connections_ended_room`,
     `connections_ended_request_late` and `connections_ended_send_slow`.
 
+- [#108](https://github.com/hireAlanAyala/tiger_web/pull/108)
+
+  Actions that write commit in the order of their times, even when the machine's clock is set back
+  and across a restart. `ctx.now` never goes back from one write to the next, and `ctx.now_us` is
+  new: the same time to the microsecond, different for every write, for "newest" and "changed
+  since".
+
+  - `ctx.now` may be the same for two writes of one millisecond. Order rows by `now_us`.
+  - A read's `now` is still the clock's, so after the clock was set back it can be earlier than a
+    time a write recorded. Past 60 s the log says so once.
+  - Fixed: one-trip writes (a prefetch the build can read) were not answered at all while other
+    clients kept sending two-trip writes. With 32 clients of each: 0 a second before, 19,300 now.
+  - Writes, and reads beside writes, are as fast as before to within 1%, with 64 clients at once and
+    with one.
+  - Slower: where some clients send only one-trip writes and others only two-trip writes, the
+    two-trip ones. They were faster before because the one-trip writes were not answered, or were
+    answered last. Requests a second, before and now:
+
+    | 64 clients | two-trip writes | one-trip writes | reads |
+    |---|---|---|---|
+    | half and half, no reads | 58,900 and 19,300 | 0 and 19,300 | |
+    | a third each | 33,000 and 11,100 | 3,300 and 11,100 | 38,400 and 54,500 |
+    | 60% reads, 20% each write | 13,900 and 11,700 | 12,100 and 10,800 | 45,900 and 53,400 |
+  - Breaking: sidecar protocol 27. A sidecar of protocol 26 is refused at READY; rebuild against
+    this server.
+  - Breaking: a CALL written as text by an older version (`failures --export=x.json`) is refused.
+    Export it again.
+
 - [#127](https://github.com/hireAlanAyala/tiger_web/pull/127)
 
   A request that is too large is answered. Before, a body over the project's `body_max`, or an

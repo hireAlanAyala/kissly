@@ -140,6 +140,7 @@ pub const Production = struct {
             .start => |start_input| {
                 production.stop();
                 try sim_production.database_change(arena, production.db, start_input.sql);
+                second_end_wait();
                 try production.start();
                 // Its cron, due at a start, runs once a sidecar is ready.
                 try production.records_wait();
@@ -171,6 +172,20 @@ pub const Production = struct {
             ),
             .log = log[production.log_read..],
         };
+    }
+
+    /// Wait for the wall clock's next second. After a start, the times
+    /// of actions that write go on from the end of the second the log
+    /// ends in (`StateMachine.mutations_resume`), which a server that is
+    /// started at once is still in: their times are then ahead of the
+    /// clock, by which a sign-in and a log entry are stamped. The
+    /// recording has the operations' times and not the clock's, so they
+    /// have to be the same.
+    fn second_end_wait() void {
+        const now_ns = std.time.nanoTimestamp();
+        assert(now_ns > 0);
+        const into_ns: u64 = @intCast(@mod(now_ns, std.time.ns_per_s));
+        std.time.sleep(std.time.ns_per_s - into_ns);
     }
 
     fn path(production: *const Production, suffix: []const u8) ![]const u8 {

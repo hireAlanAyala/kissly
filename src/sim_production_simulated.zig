@@ -82,7 +82,7 @@ pub const Plant = union(enum) {
 /// clock counts ticks.
 const Clock = struct {
     ticks: u64 = 0,
-    now_ms: i64,
+    now_us: i64,
 
     fn time(clock: *Clock) Time {
         return .{ .context = clock, .vtable = &.{
@@ -99,7 +99,7 @@ const Clock = struct {
 
     fn realtime(context: *anyopaque) i64 {
         const clock: *Clock = @ptrCast(@alignCast(context));
-        return clock.now_ms * std.time.ns_per_ms;
+        return clock.now_us * std.time.ns_per_us;
     }
 
     fn tick(context: *anyopaque) void {
@@ -164,7 +164,7 @@ pub const Simulated = struct {
         sim.arena = arena;
         sim.db = db;
         sim.plant = plant;
-        sim.clock = .{ .now_ms = production.migrated_ms };
+        sim.clock = .{ .now_us = production.migrated_ms * std.time.us_per_ms };
         sim.running = false;
         sim.processes_started = 0;
         sim.record_next = 0;
@@ -200,7 +200,7 @@ pub const Simulated = struct {
                 try sim.start(lineage);
             },
             .request => |bytes| {
-                if (sim.script.time_ms) |time_ms| sim.clock.now_ms = time_ms;
+                if (sim.script.time_us) |time_us| sim.clock.now_us = time_us;
                 response = try sim.request_run(bytes);
             },
         }
@@ -239,7 +239,7 @@ pub const Simulated = struct {
         const refusal = sim.storage.migrate(&.{
             .writer = std.io.null_writer.any(),
             .db_path = sim.db,
-            .now_ms = sim.clock.now_ms,
+            .now_ms = @divFloor(sim.clock.now_us, std.time.us_per_ms),
         });
         if (refusal != null) return error.DatabaseRefused;
         sim.storage.ready();
@@ -438,9 +438,11 @@ pub const Simulated = struct {
         if (sim.draws_given == sim.script.draws.len) return;
         const draw = &sim.script.draws[sim.draws_given];
         var value = draw.value;
-        sim.clock.now_ms = draw.time_ms;
+        sim.clock.now_us = draw.time_us;
         switch (sim.plant) {
-            .clock => sim.clock.now_ms += @intFromBool(sim.step_last),
+            .clock => if (sim.step_last) {
+                sim.clock.now_us += std.time.us_per_ms;
+            },
             .reference => value ^= @intFromBool(sim.step_last),
             else => {},
         }
@@ -528,7 +530,7 @@ pub const Simulated = struct {
                     .no_answer => {
                         // It was killed. Its connection closes, which
                         // the server reads in this tick's IO.
-                        sim.sm.now_ms = outcome.failed.?.time_ms;
+                        sim.sm.set_time(outcome.failed.?.time_ms * std.time.us_per_ms);
                         sim.io.disconnect_client(client_worker);
                         continue;
                     },

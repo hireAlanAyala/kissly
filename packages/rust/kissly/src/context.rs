@@ -39,8 +39,12 @@ pub struct PrefetchCtx<D> {
     pub id: Option<Id>,
     pub data: D,
     /// The action's time, milliseconds since the Unix epoch: the same in
-    /// every phase of the action. Not an ordering, and not unique.
+    /// every phase of the action. Two actions can have the same one.
     pub now: i64,
+    /// The same time in microseconds, of which `now` is the whole
+    /// milliseconds. No two actions that write have the same one, and
+    /// they commit in its order.
+    pub now_us: i64,
     /// The browser's id; none for a cron's run and an action a worker
     /// named.
     pub visitor: Option<Id>,
@@ -64,6 +68,7 @@ pub struct HandleCtx<D, P> {
     pub data: D,
     pub prefetched: P,
     pub now: i64,
+    pub now_us: i64,
     pub visitor: Option<Id>,
     pub user: Option<Id>,
     pub random: Draws,
@@ -79,6 +84,7 @@ pub struct RenderCtx<D, P, S> {
     pub prefetched: P,
     pub status: S,
     pub now: i64,
+    pub now_us: i64,
     pub visitor: Option<Id>,
     pub user: Option<Id>,
     pub random: Draws,
@@ -138,7 +144,8 @@ impl Given {
             action: self.action,
             id: self.id,
             data,
-            now: self.context.now_ms,
+            now: self.context.now(),
+            now_us: self.context.now_us,
             visitor: self.context.visitor,
             user: self.context.user,
             random: Draws::new(self.context.seed),
@@ -152,7 +159,8 @@ impl Given {
             id: self.id,
             data,
             prefetched,
-            now: self.context.now_ms,
+            now: self.context.now(),
+            now_us: self.context.now_us,
             visitor: self.context.visitor,
             user: self.context.user,
             random: Draws::new(self.context.seed),
@@ -193,6 +201,7 @@ impl<D, P> HandleCtx<D, P> {
             data,
             prefetched,
             now,
+            now_us,
             visitor,
             user,
             random,
@@ -205,6 +214,7 @@ impl<D, P> HandleCtx<D, P> {
             prefetched,
             status,
             now,
+            now_us,
             visitor,
             user,
             // The render is a phase of its own: its own draws.
@@ -251,7 +261,7 @@ mod tests {
             action: "add_todo",
             id: Id::new(5),
             context: Context {
-                now_ms: 1_765_000_000_123,
+                now_us: 1_765_000_000_123_999,
                 visitor: Id::new(1),
                 user: Id::new(2),
                 seed: [9; 32],
@@ -266,6 +276,7 @@ mod tests {
         assert!(prefetch.action == "add_todo" && render.action == "add_todo");
         assert!(prefetch.id == render.id && render.id == Id::new(5));
         assert!(prefetch.now == render.now && render.now == 1_765_000_000_123);
+        assert!(prefetch.now_us == render.now_us && render.now_us == 1_765_000_000_123_999);
         assert!(prefetch.visitor == render.visitor && prefetch.user == render.user);
         assert!(prefetch.dispatch == render.dispatch);
         assert!(prefetch.random.id("a") == render.random.id("a"));

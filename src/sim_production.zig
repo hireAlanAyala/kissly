@@ -20,7 +20,7 @@
 //! what that run did not take from its requests, so that these are the
 //! same and are compared, not left out:
 //!
-//!   - the clock: each operation's time (`Draw.time_ms`);
+//!   - the clock: each operation's time (`Draw.time_us`);
 //!   - the server's random draws: visitors, and references, from which
 //!     the handlers' seeds are derived (`Draw.value`);
 //!   - the log's lineage, drawn when a log is made;
@@ -289,7 +289,7 @@ pub fn database_change(arena: std.mem.Allocator, path: [:0]const u8, sql: []cons
 /// One draw of the server's random source, and the time it is made at.
 pub const Draw = struct {
     value: u128,
-    time_ms: i64,
+    time_us: i64,
     /// An operation of the crons: the one draw nothing outside the
     /// server causes, so the simulation makes the cron due.
     cron: bool = false,
@@ -309,7 +309,7 @@ pub const Script = struct {
     draws: []const Draw,
     outcomes: []const Outcome,
     /// The step's own time, for one that takes no slot.
-    time_ms: ?i64,
+    time_us: ?i64,
 
     /// The draws in the order a server at rest makes them: a request's
     /// (or a cron's), then, for each run in turn, the run's and that of
@@ -325,15 +325,15 @@ pub const Script = struct {
             if (reference_seen(step.records[0..index], record.header.reference)) continue;
             try draws.append(.{
                 .value = record.header.reference,
-                .time_ms = record.header.time_ms,
+                .time_us = record_time_us(record),
                 .cron = record.kind() == .cron,
             });
         }
-        const time_ms = step_time(step);
+        const time_us = step_time_us(step);
         if (visitor_new) |visitor| {
             // Of the two draws the first is given (`Simulated.draw_give`).
             if (draws.items.len == 0) {
-                try draws.append(.{ .value = visitor, .time_ms = time_ms.? });
+                try draws.append(.{ .value = visitor, .time_us = time_us.? });
             } else draws.items[0].value = visitor;
         }
 
@@ -345,15 +345,15 @@ pub const Script = struct {
             const run = wal_format.RunEnded.read(entry.body).?;
             const next = submitted_next(step.records, &submitted) orelse
                 return error.RunSubmittedNothing;
-            try draws.append(.{ .value = run.reference, .time_ms = next.time_ms });
-            try draws.append(.{ .value = next.reference, .time_ms = next.time_ms });
+            try draws.append(.{ .value = run.reference, .time_us = record_time_us(next) });
+            try draws.append(.{ .value = next.header.reference, .time_us = record_time_us(next) });
             try outcomes.append(.{
                 .end = run.end,
                 .data = run.data,
                 .failed = run_failed(step.records, run.reference),
             });
         }
-        return .{ .draws = draws.items, .outcomes = outcomes.items, .time_ms = time_ms };
+        return .{ .draws = draws.items, .outcomes = outcomes.items, .time_us = time_us };
     }
 
     fn reference_seen(records: []const Record, reference: u128) bool {
@@ -362,12 +362,12 @@ pub const Script = struct {
     }
 
     /// The next submitted operation from record `at.*` on.
-    fn submitted_next(records: []const Record, at: *usize) ?*const SlotHeader {
+    fn submitted_next(records: []const Record, at: *usize) ?*const Record {
         while (at.* < records.len) {
             const record = &records[at.*];
             const seen = reference_seen(records[0..at.*], record.header.reference);
             at.* += 1;
-            if (record.kind() == .submitted and !seen) return record.header;
+            if (record.kind() == .submitted and !seen) return record;
         }
         return null;
     }
@@ -383,10 +383,22 @@ pub const Script = struct {
 
 /// When the step ran: its first operation's time, or that of the cookie
 /// it set.
-fn step_time(step: *const Step) ?i64 {
-    if (step.records.len > 0) return step.records[0].header.time_ms;
+fn step_time_us(step: *const Step) ?i64 {
+    if (step.records.len > 0) return record_time_us(&step.records[0]);
     const cookie = cookie_value(step.response.bytes, "Set-Cookie") orelse return null;
-    return auth.verify_cookie(cookie, secret_key).?.issued_ms;
+    return auth.verify_cookie(cookie, secret_key).?.issued_ms * std.time.us_per_ms;
+}
+
+/// The operation's time, as its handlers were given it: to the
+/// microsecond in its CALL, where the record's header has milliseconds.
+/// An operation that sent no CALL gave its time to no handler.
+fn record_time_us(record: *const Record) i64 {
+    if (record.call.len == 0) return record.header.time_ms * std.time.us_per_ms;
+    const now_us = call_context(record.call).now_us;
+    if (record.kind() != .worker_run) {
+        assert(@divFloor(now_us, std.time.us_per_ms) == record.header.time_ms);
+    }
+    return now_us;
 }
 
 /// The visitor the server made for this request, or null when the
