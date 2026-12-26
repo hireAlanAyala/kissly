@@ -1,0 +1,94 @@
+# One shape for every call, in every language
+
+**Decided:** 2026-12-26, by the owner. Not built yet: what is owed is
+at the end, and in `docs/plans/multi-language-adapters.md`.
+
+The owner:
+
+- "all languages should be about as similar in syntax to how they use
+  the framework as possible."
+- On one method with its options as data, against a method for each
+  option: "we liked the one method and payload data because it's more
+  inspired by nvim code".
+- "I think I like empty values more than conditional values", then, of
+  the rule below: "make that the rule and document it. make sure no
+  adapters can break the rule".
+
+## The rule
+
+1. **A call always takes the same arguments.** None is optional, and
+   none has a default. What a developer has nothing to say about is
+   given empty.
+2. **Options are one piece of data, last.** Not more arguments, and not
+   more methods.
+3. **The same names in every language**, in the same order: the method,
+   its arguments, and the words inside its options. The case of a name
+   follows the language's own custom.
+
+```ts
+page.html(markup, {});
+page.html(markup, { append: "#orders" });
+page.run(code, {});
+page.run(code, { id: ctx.id });
+worker.refund_payment(ctx.id, {});
+```
+
+What "empty" is written as is the language's: `{}` in TypeScript,
+Python and Ruby, `[]` in PHP, `Place{}` in Go, `.{}` in Zig. Rust has
+no literal for an empty set of options, so it is a word there; which
+one is the owner's to approve.
+
+A key left out of an options value is not an argument left out: `{}`
+is a whole value that says nothing. A route's `{ id, data }` stays as
+it is.
+
+## Why
+
+- Go, Rust and Zig have no optional arguments. A call that has one in
+  TypeScript is written a second way in each of them, and each SDK
+  picks its own: Rust's `page.html_at(Place::Append, ...)` came of that.
+- A call that always has its options can be given a new one later with
+  no call changed.
+- One rule to learn, and what is not wanted is seen to be not wanted.
+
+The cost: most calls to `page.html` place nothing (about 69 of the 73
+in the example shop and the scaffold), and each is given a `{}`.
+
+An empty selector is refused, never read as "no place". In a language
+whose options have zero values, as Go's, `Place{Append: ""}` and
+`Place{}` are the same value, and markup would go to the wrong spot
+without a word: that SDK has to tell them apart (a pointer, or a
+constructor that refuses it) before it ships.
+
+## How no adapter can break it
+
+A rule that is only written down is broken by the next SDK, as this one
+was by the second. So:
+
+- **One list of the calls**, `packages/vectors/surface.json`: each
+  object a developer is given, its methods, and each method's arguments
+  in order. It has no way to mark an argument optional. It is the only
+  place a call is added or changed, for every language at once.
+- **Each SDK is compared with the list, both ways.** A call missing
+  from the SDK, one the list does not have, an argument more or fewer
+  or in another order, and an argument that is optional, has a default
+  or takes "any number" each stop the gates, naming the call.
+- **A language with no comparison stops the gates too**: a directory
+  under `packages/` that is an SDK and is not compared is refused, so a
+  new one cannot be merged without it.
+- **What differs today is named in one list of exceptions**, each with
+  its reason. An exception that no longer applies is refused, so the
+  list only gets shorter.
+- **A developer who leaves the options out is told**, by the build at
+  their line, with the call as it should be written, and by the SDK at
+  run time for a call the build cannot read.
+
+## Not settled
+
+`db.query(sql, ...parameters)`, `db.queryAll` and `db.execute` take any
+number of parameters in TypeScript; Rust's take one list
+(`params![...]`). By the rule they would be
+`db.query(sql, [ctx.id])`, and `db.query(sql, [])` with none. The rule
+was put to the owner with three calls (`page.html`, `page.run`,
+`worker.<name>`, and `action.<name>` is a fourth of the same shape), and
+these were not among them: asked.

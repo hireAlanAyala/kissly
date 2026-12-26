@@ -151,6 +151,8 @@ Every handler in every language has the same four entry points:
 | `handle` | `(ctx, db) → status` | status enum (and optional writes captured into db) |
 | `render` | `(ctx) → string` | response body |
 
+The shape of every call a handler makes to the framework is one too: `decision-one-call-shape.md`.
+
 These names, this order, this conceptual shape — every language. Internal implementation may differ (Zig uses comptime; Rust uses generics; Go uses interfaces; dynamic langs use duck typing). The four entry points are the API.
 
 ---

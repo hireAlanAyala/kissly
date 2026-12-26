@@ -94,8 +94,10 @@ use the framework as possible."
 So a difference between two SDKs needs a reason in the language itself
 (Rust has no optional arguments, and declares its types). Where a form
 cannot be written in every language, look first for one form that can
-be, and change the SDK that has the other. A call that takes options
-takes them as one piece of data, last, not as more methods. The rule covers what a
+be, and change the SDK that has the other. Every call
+takes the same arguments, its options as one piece of data, last, given
+empty when there are none (`docs/internal/decision-one-call-shape.md`,
+which also says how no SDK can break it). The rule covers what a
 developer writes to the framework: annotations, the names and order of
 arguments, what a phase is given and returns. It does not ask a
 language to give up its own checks.
@@ -119,9 +121,14 @@ Rust against TypeScript, read on main at `ae01978b`:
   (owner, again 2026-12-26: "we liked the one method and payload data").
   Rust has a second method,
   `page.html_at(Place::Append, selector, markup)`. Rust changes: one
-  `html`, its place data given last, the four words the same. How Rust
-  writes that data, and a call with no place, is proposed to the owner
+  `html`, its place data always given, last, the four words the same.
+  How Rust writes that data, and an empty one, is proposed to the owner
   before it is built.
+- [ ] The options always given, empty when there are none, in
+  TypeScript: `page.html(markup, {})`, `page.run(code, {})`,
+  `worker.<name>(id, {})`, `action.<name>(id, {})`.
+- [ ] `packages/vectors/surface.json`, each SDK compared with it, and
+  an SDK with no comparison refused.
 - [ ] A worker's dispatch: `worker.refund_payment(id, data)` in
   TypeScript, `db.dispatch(worker::refund_payment, id, &data)` in Rust.
   How near Rust can come is the Rust work's to say.
