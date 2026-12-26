@@ -126,14 +126,17 @@ Rust against TypeScript, read on main at `ae01978b`:
   before it is built.
 - [ ] The options always given, empty when there are none, in
   TypeScript: `page.html(markup, {})`, `page.run(code, {})`,
-  `worker.<name>(id, {})`, `action.<name>(id, {})`.
+  `worker.<name>(id, {})`, `action.<name>(id, {})`, and a list of
+  parameters for `db.query`, `db.queryAll` and `db.execute`.
 - [ ] `packages/vectors/surface.json`, each SDK compared with it, and
   an SDK with no comparison refused.
 - [ ] A worker's dispatch: `worker.refund_payment(id, data)` in
   TypeScript, `db.dispatch(worker::refund_payment, id, &data)` in Rust.
   How near Rust can come is the Rust work's to say.
-- [ ] Text in markup: written as it is in TypeScript, escaped by
-  `html!` in Rust. Not ruled (`todo.md`, "Escaping in a render").
+- Text in markup: written as it is in TypeScript, escaped by `html!` in
+  Rust. The owner deferred escaping in TypeScript again (2026-12-26),
+  so the two differ until it is built (`todo.md`, "Escaping in a
+  render").
 - [ ] The clock, the network and files inside a phase: refused in
   TypeScript, at the build and at run time. No such refusal found in
   Rust; `db.rs` names a `disallowed-methods` list still to come. Replay

@@ -13,6 +13,7 @@ The owner:
 - "I think I like empty values more than conditional values", then, of
   the rule below: "make that the rule and document it. make sure no
   adapters can break the rule".
+- "I think all methods should follow the rule", of the database calls.
 
 ## The rule
 
@@ -83,12 +84,19 @@ was by the second. So:
   their line, with the call as it should be written, and by the SDK at
   run time for a call the build cannot read.
 
-## Not settled
+## The database calls too
 
-`db.query(sql, ...parameters)`, `db.queryAll` and `db.execute` take any
-number of parameters in TypeScript; Rust's take one list
-(`params![...]`). By the rule they would be
-`db.query(sql, [ctx.id])`, and `db.query(sql, [])` with none. The rule
-was put to the owner with three calls (`page.html`, `page.run`,
-`worker.<name>`, and `action.<name>` is a fourth of the same shape), and
-these were not among them: asked.
+Asked whether `db.query`, `db.queryAll` and `db.execute`, which took any
+number of parameters in TypeScript, follow the rule, the owner
+(2026-12-26): "I think all methods should follow the rule". So the
+parameters are one list, always given, as Rust's `params![...]` is:
+
+```ts
+db.query("SELECT name FROM products WHERE id = ?1", [ctx.id]);
+db.queryAll("SELECT id, name FROM products ORDER BY id LIMIT 50", []);
+db.execute("DELETE FROM login_codes WHERE email = ?1", [ctx.data.email]);
+```
+
+The old form is refused by the build, which shows the call as it is to
+be written: a list given as the one parameter `?1` must never be what a
+half-changed call means.
