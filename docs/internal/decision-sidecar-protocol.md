@@ -109,6 +109,9 @@ state transition: not ready -> ready.
 
 ## Sidecar adapter strategy
 
+> **Superseded (2026-12-26)** by `decision-adapter-core.md`: the part that
+> moves bytes is to be one Zig core.
+
 Per-language reimplementation of the spec. The spec is four frame
 types (CALL, RESULT, QUERY, QUERY_RESULT), each is tag + request_id
 + length-prefixed payload. Any language with unix socket IO can

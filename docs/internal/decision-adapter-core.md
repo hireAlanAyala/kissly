@@ -1,0 +1,94 @@
+# What a language adapter is made of
+
+**Decided:** 2026-12-26, by the owner, on the recommendation of a design
+session and two advisers who answered the same question apart. Not built
+yet: the steps are at the end. It replaces "Sidecar adapter strategy" in
+`decision-sidecar-protocol.md` ("No shared libraries, no FFI"), which was
+written when the protocol was four frame types.
+
+The owner had said: "I think I'm open to a consistent core and all
+adapters written in zig". All three answered: a core in Zig, yes; whole
+adapters in Zig, no.
+
+## The rule
+
+**Bytes in and bytes out goes in the core. What builds or reads a value
+of the developer's language stays in that language. What runs before the
+process starts goes in the build.**
+
+| Job | Where |
+|---|---|
+| Polling, the hand-off of a slot, CRC, a frame's header, READY, a worker's query turns, a cancelled CALL | core |
+| Replay: the same take and answer, over a pipe | core |
+| Rows and context into values; parameters and the answer's encoding | language |
+| `db`, `page`, `worker`, `action`; the check of a limit at the developer's line, its number generated | language |
+| Failures; what a phase is refused at run time | language |
+| The handlers' random draws | language, held by the vectors |
+| Checks of handlers and SQL; code generation; the files of a fingerprint | build, in Zig, for every language |
+
+- The core owns no thread and never calls the developer's code. The
+  language's own loop takes a CALL and gives back one buffer: one or two
+  crossings a request, whatever its size. So no exception or panic ever
+  unwinds through Zig.
+- It is `src/framework/shm_process.zig`, which the simulators and the
+  fuzzers already answer with, built as a C library. The same steps exist
+  a second time in C (`packages/ts/native/shm_handoff.h`); Rust would
+  have been a third.
+
+## Why not all of it
+
+- A crossing is not free. One text value made through N-API was measured
+  at about 0.7 us, and a trivial read takes about 10 us whole. A list of
+  50 rows holds hundreds of values. Moving a CALL's four arguments into
+  the C addon once took the server from 70k to 60k requests a second
+  (`decision-shm-1rt-protocol.md`).
+- An error has to be raised at the developer's line, on the language's
+  own stack.
+- WebAssembly cannot map another process's memory, so it cannot do the
+  one job that must be shared.
+- TigerBeetle shares a core for its clients because their protocol is
+  hard and stateful, and one crossing carries thousands of records. Here
+  only the hand-off is of that kind, and one crossing carries one request.
+
+## Why that part
+
+A mistake in it is a race between processes, and can run a request
+twice. Vectors compare bytes; they do not see an order of memory
+operations. The rest can be wrong only in bytes, which can be compared.
+
+## How the rest stays the same
+
+- One list of the developer's calls, each SDK compared with it
+  (`decision-one-call-shape.md`).
+- The numbers and tables generated from the server's declarations, and
+  the server's vectors (`packages/vectors/`).
+- One driver, in Zig, that sends the same random CALLs to every
+  language's adapter over replay's pipe and compares the answers.
+  Whether they can be compared byte for byte, or have to be decoded
+  first (a number written as text, the order of a signal's names), is
+  found out by building it.
+
+## The order
+
+1. The driver, over TypeScript and Rust.
+2. The core as a library, and Rust on it first: nobody runs Rust yet, and
+   it has no transport of its own.
+3. TypeScript onto it only if it is measured to lose nothing, on a
+   trivial read, a list of 50 rows, a write, a two-trip read and a worker
+   that queries, on x86-64 and ARM64. Otherwise it keeps its C, and the
+   core serves the other languages.
+4. Code generation and the fingerprint into the build, one at a time.
+5. Python, Go, Ruby and PHP after that, each measured first: without a
+   compiler at run time, reading rows in the language may be slower than
+   in an extension.
+
+Rust's own CRC, SHA-256, HMAC and JSON stay as they are written. What is
+not to be written there is shared memory, atomics, or polling. None of
+this holds up MVP 2.0.
+
+## With it: a whole number JavaScript cannot hold
+
+TypeScript read an integer past 2^53 from a row and rounded it without a
+word (`serde.ts`); Rust reads it exactly, and the vector test skipped the
+case. The owner agreed (2026-12-26) that it is refused, naming the
+column, never rounded.
