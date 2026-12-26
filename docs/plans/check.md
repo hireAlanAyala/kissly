@@ -229,8 +229,9 @@ be done:
   What a person typed is judged in the handle, by a function of the
   application's that returns a message for each field; the handle answers
   a status, and the render calls the function again and shows the
-  messages. The example shop checked in the route, and is to be changed.
-  In development, the answer to a request that every route turned away
-  names the action and says so.
+  messages. The example shop does so (`limits.ts`, `answer.ts`), and
+  `docs/guide/where-a-rule-goes.md` shows it whole. In development, the
+  answer to a request that every route turned away names the action and
+  says so.
 - **Forms that work without JavaScript** are not in MVP 2.0 (the owner,
   2026-12-26).
