@@ -58,7 +58,7 @@ const counter_source =
     \\<script type="kissly">sig count = 0;
     \\function more() { count++; }</script>
     \\<button onclick="more()">Clicked {{count}} times</button>
-    \\</body></html>`);
+    \\</body></html>`, {});
     \\}
     \\
 ;
@@ -190,7 +190,7 @@ const unparsed_source =
     \\
     \\// [render] .show_unparsed
     \\export function render(_ctx: RenderContext, page: Page): void {
-    \\  page.html(`<html><head></head><body><button onclick="/x/a.txt">x</button></body></html>`);
+    \\  page.html(`<html><head></head><body><button onclick="/x/a.txt">x</button></body></html>`, {});
     \\}
     \\
 ;
@@ -210,7 +210,7 @@ const tally_source =
     \\
     \\// [prefetch] .show_tally
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { tally: db.query("SELECT count(*) AS total FROM items") };
+    \\  return { tally: db.query("SELECT count(*) AS total FROM items", []) };
     \\}
     \\
     \\// [handle] .show_tally
@@ -236,7 +236,7 @@ const tally_source =
     \\<button id="quiet" onclick="/*
     \\export const evil = 1 */ void 0">Quiet</button>
     \\<img id="mark" src="/assets/mark.svg" alt="">
-    \\</body></html>`);
+    \\</body></html>`, {});
     \\}
     \\
     \\// [route] .add_tally
@@ -251,12 +251,12 @@ const tally_source =
     \\
     \\// [prefetch] .add_tally
     \\export function add_prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { tally: db.query("SELECT count(*) AS total FROM items") };
+    \\  return { tally: db.query("SELECT count(*) AS total FROM items", []) };
     \\}
     \\
     \\// [handle] .add_tally
     \\export function add_handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", ctx.id, ctx.data.name)
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name])
     \\    .expectRows(1);
     \\  return "ok";
     \\}
@@ -264,7 +264,7 @@ const tally_source =
     \\// [render] .add_tally
     \\export function add_render(ctx: RenderContext, page: Page): void {
     \\  const total = Number(ctx.prefetched.tally.total);
-    \\  page.html(`<p id="last">Added ${ctx.data.name}.</p>`);
+    \\  page.html(`<p id="last">Added ${ctx.data.name}.</p>`, {});
     \\  page.html(`<li>${ctx.data.name}</li>`, { append: "#log" });
     \\  if (total === 0) page.remove("#hint");
     \\  page.sig({ total: total + 1 });

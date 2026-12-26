@@ -164,7 +164,7 @@ fn example_annotation_b(kind: Kind) ?Example {
         .arrow_without_semicolon => .{
             .path = ts,
             .source = "// [render] .get_order\n" ++
-                "export const render = (ctx, page) => page.html(view(ctx))\n",
+                "export const render = (ctx, page) => page.html(view(ctx), {})\n",
             .at = "render",
             .after = "\n",
             .in = "[render] .get_order",
@@ -592,7 +592,8 @@ fn example_names_a(kind: Kind) ?Example {
             .source = "// [handle] .place_order\nexport function handle(ctx, db) {\n" ++
                 "  if (!ctx.prefetched.stock) return \"sold_out\";\n  return \"ok\";\n}\n\n" ++
                 "// [render] .place_order\nexport function render(ctx, page) {\n" ++
-                "  switch (ctx.status) {\n    case \"soldout\": page.html(\"Sold out\"); return;\n",
+                "  switch (ctx.status) {\n" ++
+                "    case \"soldout\": page.html(\"Sold out\", {}); return;\n",
             .at = "\"soldout\"",
             .in = "[render] .place_order",
             .name = "`sold_out`, which the handle returns",
@@ -617,9 +618,9 @@ fn example_names_a(kind: Kind) ?Example {
             .path = ts,
             .source = "// [handle] .place_order\nexport function handle(ctx, db) {\n" ++
                 "  if (!ctx.prefetched.stock) return \"sold_out\";\n" ++
-                "  db.execute(\"INSERT INTO orders (id) VALUES (?1)\", ctx.id);\n}\n",
+                "  db.execute(\"INSERT INTO orders (id) VALUES (?1)\", [ctx.id]);\n}\n",
             .at = "}",
-            .after = "ctx.id);\n",
+            .after = "ctx.id]);\n",
             .in = "[handle] .place_order",
         },
         .get_writes => .{
@@ -635,7 +636,7 @@ fn example_names_a(kind: Kind) ?Example {
         .write_before_refusal => .{
             .path = ts,
             .source = "// [handle] .place_order\nexport function handle(ctx, db) {\n" ++
-                "  db.execute(\"UPDATE stock SET held = 1 WHERE id = ?1\", ctx.id)" ++
+                "  db.execute(\"UPDATE stock SET held = 1 WHERE id = ?1\", [ctx.id])" ++
                 ".expectRows(1);\n" ++
                 "  if (!ctx.data.paid) return \"unpaid\";\n",
             .at = "\"unpaid\"",
@@ -652,7 +653,7 @@ fn example_names_a(kind: Kind) ?Example {
         .write_rows_unstated => .{
             .path = ts,
             .source = "// [handle] .pay_order\nexport function handle(ctx, db) {\n" ++
-                "  db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", ctx.id);\n",
+                "  db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id]);\n",
             .at = "db.execute",
             .in = "[handle] .pay_order",
             .name = "an UPDATE",
@@ -847,14 +848,15 @@ fn example_sdk_b(kind: Kind) ?Example {
         .worker_sql_not_literal => .{
             .path = ts,
             .source = worker ++ "export async function charge(ctx, db) {\n" ++
-                "  const order = await db.query(`SELECT * FROM orders WHERE id = ${ctx.id}`);\n",
+                "  const order = await db.query(" ++
+                "`SELECT * FROM orders WHERE id = ${ctx.id}`, []);\n",
             .at = "`SELECT * FROM orders WHERE id = ${ctx.id}`",
             .in = "[worker] .charge_payment",
         },
         .worker_sql_not_select => .{
             .path = ts,
             .source = worker ++ "export async function charge(ctx, db) {\n" ++
-                "  await db.query(\"UPDATE orders SET paid = 1 WHERE id = ?1\", ctx.id);\n",
+                "  await db.query(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id]);\n",
             .at = "\"UPDATE orders SET paid = 1 WHERE id = ?1\"",
             .in = "[worker] .charge_payment",
         },
@@ -941,7 +943,7 @@ fn example_code_a(kind: Kind) ?Example {
         .templates_too_deep => .{
             .path = ts,
             .source = render ++
-                "  page.html(`${a ? `${b ? `${c ? `${d}` : \"\"}` : \"\"}` : \"\"}`);\n",
+                "  page.html(`${a ? `${b ? `${c ? `${d}` : \"\"}` : \"\"}` : \"\"}`, {});\n",
             .at = "`${d}`",
             .in = "[render] .get_order",
         },
@@ -954,10 +956,36 @@ fn example_code_b(kind: Kind) ?Example {
     const prefetch = "// [prefetch] .get_order\nexport function prefetch(ctx, db) {\n";
     const render = "// [render] .get_order\nexport function render(ctx, page) {\n";
     return switch (kind) {
+        .call_argument_left_out => .{
+            .path = ts,
+            .source = handle ++ "  worker.charge_payment(ctx.id);\n",
+            .at = "worker.charge_payment",
+            .in = "[handle] .place_order",
+            .name = "data",
+            .help_code = "worker.charge_payment(ctx.id, {})",
+        },
+        .call_argument_extra => .{
+            .path = ts,
+            .source = handle ++ "  worker.charge_payment(ctx.id, { total }, 3);\n",
+            .at = "3",
+            .in = "[handle] .place_order",
+            .name = "worker.charge_payment",
+            .help_code = "worker.charge_payment(id, data)",
+        },
+        .sql_parameters_not_list => .{
+            .path = ts,
+            .source = prefetch ++ "  return { order: db.query(" ++
+                "\"SELECT * FROM orders WHERE id = ?1\", ctx.id) };\n",
+            .at = "ctx.id",
+            .in = "[prefetch] .get_order",
+            .name = "not a list",
+            .help_code = "db.query(\"SELECT * FROM orders WHERE id = ?1\", [ctx.id])",
+        },
         .prefetch_parameters => .{
             .path = ts,
             .source = "// [prefetch] .get_order\nexport function prefetch(msg, db) {\n" ++
-                "  return { order: db.query(\"SELECT id FROM orders WHERE id = ?1\", msg.id) };\n",
+                "  return { order: db.query(" ++
+                "\"SELECT id FROM orders WHERE id = ?1\", [msg.id]) };\n",
             .at = "msg",
             .in = "[prefetch] .get_order",
         },
@@ -982,7 +1010,7 @@ fn example_code_b(kind: Kind) ?Example {
         },
         .prefetch_sql_not_select => .{
             .path = ts,
-            .source = prefetch ++ "  return { order: db.query(\"DELETE FROM carts\") };\n",
+            .source = prefetch ++ "  return { order: db.query(\"DELETE FROM carts\", []) };\n",
             .at = "DELETE FROM carts",
             .in = "[prefetch] .get_order",
         },
@@ -994,26 +1022,27 @@ fn example_code_b(kind: Kind) ?Example {
         },
         .handle_sql_not_write => .{
             .path = ts,
-            .source = handle ++ "  db.execute(\"SELECT * FROM orders WHERE id = ?1\", ctx.id);\n",
+            .source = handle ++ "  db.execute(\"SELECT * FROM orders WHERE id = ?1\", [ctx.id]);\n",
             .at = "SELECT * FROM orders WHERE id = ?1",
             .in = "[handle] .place_order",
         },
         .sql_names_reserved_table => .{
             .path = ts,
-            .source = prefetch ++ "  return { log: db.query(\"SELECT * FROM tiger_web_log\") };\n",
+            .source = prefetch ++
+                "  return { log: db.query(\"SELECT * FROM tiger_web_log\", []) };\n",
             .at = "SELECT * FROM tiger_web_log",
             .in = "[prefetch] .get_order",
         },
         .sql_not_literal => .{
             .path = ts,
-            .source = handle ++ "  db.execute(statements.paid, ctx.id);\n",
+            .source = handle ++ "  db.execute(statements.paid, [ctx.id]);\n",
             .at = "statements.paid",
             .in = "[handle] .place_order",
         },
         .sql_too_long => .{
             .path = ts,
             .source = prefetch ++ "  return { order: db.query(`SELECT * FROM orders WHERE " ++
-                "id IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14 ...`) };\n",
+                "id IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14 ...`, []) };\n",
             .at = "`SELECT * FROM orders WHERE id IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, " ++
                 "?11, ?12, ?13, ?14 ...`",
             .in = "[prefetch] .get_order",
@@ -1021,7 +1050,7 @@ fn example_code_b(kind: Kind) ?Example {
         .write_replace => .{
             .path = ts,
             .source = handle ++
-                "  db.execute(\"REPLACE INTO stock (id, n) VALUES (?1, ?2)\", ctx.id, 5);\n",
+                "  db.execute(\"REPLACE INTO stock (id, n) VALUES (?1, ?2)\", [ctx.id, 5]);\n",
             .at = "REPLACE INTO stock (id, n) VALUES (?1, ?2)",
             .in = "[handle] .place_order",
         },
@@ -1039,7 +1068,7 @@ fn example_queries(kind: Kind) ?Example {
         .sql_column_unknown => .{
             .path = ts,
             .source = prefetch ++ "  return { order: db.query(\"SELECT id, totl FROM orders " ++
-                "WHERE id = ?1\", ctx.id) };\n",
+                "WHERE id = ?1\", [ctx.id]) };\n",
             .at = "totl",
             .in = in,
             .name = "no column `totl`; there is `orders.total`",
@@ -1049,7 +1078,7 @@ fn example_queries(kind: Kind) ?Example {
             .path = ts,
             .source = prefetch ++
                 "  return { order: db.query(\"SELECT id FROM receipts WHERE id = ?1\", " ++
-                "ctx.id) };\n",
+                "[ctx.id]) };\n",
             .at = "receipts",
             .in = in,
             .name = "no table `receipts`",
@@ -1058,7 +1087,8 @@ fn example_queries(kind: Kind) ?Example {
         .sql_not_prepared => .{
             .path = ts,
             .source = prefetch ++
-                "  return { order: db.query(\"SELECT id FORM orders WHERE id = ?1\", ctx.id) };\n",
+                "  return { order: db.query(" ++
+                "\"SELECT id FORM orders WHERE id = ?1\", [ctx.id]) };\n",
             .at = "orders",
             .in = in,
             .name = "near \"orders\": syntax error",
@@ -1067,7 +1097,7 @@ fn example_queries(kind: Kind) ?Example {
         .sql_clock_read => .{
             .path = ts,
             .source = prefetch ++ "  return { late: db.queryAll(\"SELECT id FROM orders " ++
-                "WHERE state < CURRENT_TIMESTAMP\") };\n",
+                "WHERE state < CURRENT_TIMESTAMP\", []) };\n",
             .at = "CURRENT_TIMESTAMP",
             .in = in,
             .name = "`CURRENT_TIMESTAMP` reads the clock",
@@ -1075,7 +1105,7 @@ fn example_queries(kind: Kind) ?Example {
         .sql_randomness_drawn => .{
             .path = ts,
             .source = prefetch ++ "  return { some: db.queryAll(\"SELECT id FROM orders " ++
-                "ORDER BY random() LIMIT 5\") };\n",
+                "ORDER BY random() LIMIT 5\", []) };\n",
             .at = "random",
             .in = in,
             .name = "`random` draws randomness",
@@ -1083,7 +1113,7 @@ fn example_queries(kind: Kind) ?Example {
         .sql_values_count => .{
             .path = ts,
             .source = prefetch ++
-                "  return { order: db.query(\"SELECT total FROM orders WHERE id = ?1\") };\n",
+                "  return { order: db.query(\"SELECT total FROM orders WHERE id = ?1\", []) };\n",
             .at = "db.query",
             .in = in,
             .name = "its SQL has 1 parameter and it gives 0 values",

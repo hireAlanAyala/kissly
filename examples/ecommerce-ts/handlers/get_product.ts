@@ -10,7 +10,7 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .get_product
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    product: db.query("SELECT id, name, description, price_cents, inventory, version, active, image_status, thumbnail_url FROM products WHERE id = ?1", ctx.id),
+    product: db.query("SELECT id, name, description, price_cents, inventory, version, active, image_status, thumbnail_url FROM products WHERE id = ?1", [ctx.id]),
   };
 }
 
@@ -33,10 +33,10 @@ export function render(ctx: RenderContext, page: Page): void {
         (p.description ? `<div class="meta">${p.description}</div>` : ``) +
         (p.image_status === "ready" ? `<img src="${p.thumbnail_url}" alt="">` : ``) +
         (p.image_status && p.image_status !== "ready" ? `<div class="meta">image: ${p.image_status}</div>` : ``) +
-        `</div>`); return;
+        `</div>`, {}); return;
     }
     case "not_found":
-      page.html('<div class="error">Product not found</div>'); return;
+      page.html('<div class="error">Product not found</div>', {}); return;
   }
   throw new Error("unreachable: " + ctx.status);
 }

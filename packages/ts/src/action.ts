@@ -35,6 +35,7 @@
 // nothing.
 
 import { limitError } from "./failure.js";
+import { argumentsRefusal } from "./arguments.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { worker_result_max } from "./protocol_generated.js";
 import { bodyJson, idBytes, idPattern } from "./worker.js";
@@ -155,7 +156,7 @@ export function runFail(error: Error): boolean {
 
 const encoder = new TextEncoder();
 
-function call(name: string, id: unknown, data: unknown): void {
+function call(name: string, id: unknown, data: unknown, given: number): void {
   const scope = scopes.getStore();
   if (scope === undefined) {
     const lost = open.scope;
@@ -194,6 +195,8 @@ function call(name: string, id: unknown, data: unknown): void {
   if (!Number.isInteger(value) || value <= 0) {
     refuse(`.${name} is not an action of this project's build`);
   }
+  const shape = argumentsRefusal(`action.${name}(id, {})`, given, data);
+  if (shape !== null) refuse(shape);
   if (typeof id !== "string" || !idPattern.test(id)) {
     refuse(`the first argument is the id, 32 hex characters; got ${JSON.stringify(id)}`);
   }
@@ -215,7 +218,10 @@ function call(name: string, id: unknown, data: unknown): void {
 export const action: Actions = new Proxy(Object.freeze({}) as Actions, {
   get(_target, name) {
     if (typeof name !== "string") return undefined;
-    return (id: string, data?: Record<string, unknown>) => call(name, id, data);
+    const named: Actions[string] = function (id, data) {
+      call(name, id, data, arguments.length);
+    };
+    return named;
   },
   set() {
     throw new Error("action: nothing can be assigned to it");

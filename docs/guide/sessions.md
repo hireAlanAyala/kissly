@@ -30,7 +30,7 @@ A null user is SQL `NULL`, so a query for the user's row finds none:
 // [prefetch] .page_load_login
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    account: db.query("SELECT email FROM users WHERE user_id = ?1", ctx.user),
+    account: db.query("SELECT email FROM users WHERE user_id = ?1", [ctx.user]),
   };
 }
 ```
@@ -52,7 +52,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   if (user) return { status: "ok", session: { signIn: user.user_id } };
   // The first sign-in makes the account, with an id of its own.
   const user_id = ctx.random.id("user");
-  db.execute("INSERT INTO users (user_id, email) VALUES (?1, ?2)", user_id, ctx.data.email);
+  db.execute("INSERT INTO users (user_id, email) VALUES (?1, ?2)", [user_id, ctx.data.email]);
   return { status: "ok", session: { signIn: user_id } };
 }
 

@@ -4,7 +4,7 @@
 //
 //   // [handle] .create_order
 //   export function handle(ctx: HandleContext, db: WriteDb): string {
-//     db.execute("INSERT INTO orders ...", ctx.id);
+//     db.execute("INSERT INTO orders ...", [ctx.id]);
 //     worker.charge_payment(ctx.id, { amount: 500 });
 //     return "ok";
 //   }
@@ -24,6 +24,7 @@
 // way.
 
 import { limitError } from "./failure.js";
+import { argumentsCheck } from "./arguments.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   dispatches_per_handle_max, submitted_dispatches_max, worker_name_max, worker_args_max,
@@ -104,8 +105,8 @@ export function idBytes(id: string): Uint8Array {
  * The JSON of the data a call carries: what `worker.<name>(id, data)`
  * dispatches, and what `action.<name>(id, data)` names. The server
  * gives it to a function as its `ctx.data`, so it is a JSON object,
- * and none is `{}`. `noun` names it as the call's caller wrote it,
- * and `given` says what it is for. Returns the JSON, or why `body` is
+ * always given (`{}` when there is none). `noun` names it as the call's
+ * caller wrote it, and `given` says what it is for. Returns the JSON, or why `body` is
  * not one: an object that writes as something else (a `toJSON` that
  * returns an array) is refused as well, since the rule is on what is
  * sent. So is one that holds a value JSON would lose (`jsonLoss`).
@@ -113,12 +114,12 @@ export function idBytes(id: string): Uint8Array {
 export function bodyJson(
   body: unknown, noun: string, given: string,
 ): { json: string } | { refused: string } {
-  if (body !== undefined && (body === null || typeof body !== "object" || Array.isArray(body))) {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return { refused: `${noun} is an object, ${given}; got ${shown(body)}` };
   }
   let json: string | undefined;
   try {
-    json = JSON.stringify(body ?? {});
+    json = JSON.stringify(body);
   } catch (e: any) {
     return { refused: `${noun} cannot be written as JSON: ${e?.message ?? e}` };
   }
@@ -229,7 +230,11 @@ function dispatch(name: string, id: unknown, data: unknown): void {
 export const worker: Workers = new Proxy(Object.freeze({}) as Workers, {
   get(_target, name) {
     if (typeof name !== "string") return undefined;
-    return (id: string, data?: Record<string, unknown>) => dispatch(name, id, data);
+    const call: Workers[string] = function (id, data) {
+      argumentsCheck(`worker.${name}(id, data)`, `worker.${name}(id, {})`, arguments.length, data);
+      dispatch(name, id, data);
+    };
+    return call;
   },
   set() {
     throw new Error("worker: nothing can be assigned to it");

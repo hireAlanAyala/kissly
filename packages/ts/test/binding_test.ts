@@ -274,12 +274,12 @@ export function reads(ctx, db) { return {}; }
 
 // [handle] .save_item
 export function save(ctx, db) {
-  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", ctx.id, ctx.data.name);
+  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name]);
   return "ok";
 }
 
 // [render] .save_item
-export function page(ctx, page) { page.html("<p>saved " + ctx.data.name + "</p>"); }
+export function page(ctx, page) { page.html("<p>saved " + ctx.data.name + "</p>", {}); }
 `,
   });
   const generated = await generate(project, "cwd");
@@ -337,22 +337,22 @@ export function ${prefix}Reads(ctx, db) { return {}; }
     [file]: unroutedSource("pair_left", "left") + unroutedSource("pair_right", "right") + `
 // [handle] .pair_left
 export function leftSave(ctx, db) {
-  db.execute("INSERT INTO notes (id) VALUES (?1)", ctx.id);
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
   return "ok";
 }
 
 // [render] .pair_left
-export function leftPage(ctx, page) { page.html("<p>left</p>"); }
+export function leftPage(ctx, page) { page.html("<p>left</p>", {}); }
 
 // [handle] .pair_right
 export function rightSave(ctx, db) {
-  db.execute("INSERT INTO notes (id) VALUES (?1)", ctx.id);
-  db.execute("INSERT INTO notes (id) VALUES (?1)", ctx.id);
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
   return "ok";
 }
 
 // [render] .pair_right
-export function rightPage(ctx, page) { page.html("<p>right</p>"); }
+export function rightPage(ctx, page) { page.html("<p>right</p>", {}); }
 `,
   });
   const answer = sidecarDispatch(registryFrom(await generate(project)), report);
@@ -384,18 +384,18 @@ export function accept(req) { return { data: { name: "fig" } }; }
 
 // [prefetch] .split_note
 export function reads(ctx, db) {
-  return { note: db.query("SELECT id FROM notes WHERE name = ?1", ctx.data.name) };
+  return { note: db.query("SELECT id FROM notes WHERE name = ?1", [ctx.data.name]) };
 }
 `,
     "src/split_b.ts": `
 // [handle] .split_note
 export function save(ctx, db) {
-  db.execute("INSERT INTO notes (id) VALUES (?1)", ctx.id);
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
   return "ok";
 }
 
 // [render] .split_note
-export function page(ctx, page) { page.html("<p>split " + ctx.data.name + " " + ctx.prefetched.note.id + "</p>"); }
+export function page(ctx, page) { page.html("<p>split " + ctx.data.name + " " + ctx.prefetched.note.id + "</p>", {}); }
 `,
   });
   const answer = sidecarDispatch(registryFrom(await generate(project)), report);
@@ -429,15 +429,15 @@ export function page(ctx, page) { page.html("<p>split " + ctx.data.name + " " + 
     ]),
     "src/one.ts": unroutedSource("one", "one") + `
 // [handle] .one
-export function handle(ctx, db) { db.execute("INSERT INTO t (id) VALUES (?1)", ctx.id); return "ok"; }
+export function handle(ctx, db) { db.execute("INSERT INTO t (id) VALUES (?1)", [ctx.id]); return "ok"; }
 // [render] .one
-export function render(ctx, page) { page.html("<p>one</p>"); }
+export function render(ctx, page) { page.html("<p>one</p>", {}); }
 `,
     "src/two.ts": unroutedSource("two", "two") + `
 // [handle] .two
 export function handle(ctx, db) { return "ok"; }
 // [render] .two
-export function render(ctx, page) { page.html("<p>two</p>"); }
+export function render(ctx, page) { page.html("<p>two</p>", {}); }
 `,
   });
   const generated = await generate(project);
@@ -475,7 +475,7 @@ export function handle(ctx, db) { calls.decoy += 1; return "decoy"; }
 export function save(ctx, db) { calls.save += 1; return "ok"; }
 
 // [render] .save_decoy
-export function page(ctx, page) { page.html("<p>" + ctx.status + "</p>"); }
+export function page(ctx, page) { page.html("<p>" + ctx.status + "</p>", {}); }
 `,
   });
   const generated = await generate(project);
@@ -502,7 +502,7 @@ export function page(ctx, page) { page.html("<p>" + ctx.status + "</p>"); }
     [file]: unroutedSource("show_page", "show") + `
 // [handle] .show_page
 // [render] .show_page
-export function page(ctx, page) { page.html("<p>" + ctx.status + "</p>"); }
+export function page(ctx, page) { page.html("<p>" + ctx.status + "</p>", {}); }
 `,
   });
   const generated = await generate(project);
@@ -539,12 +539,12 @@ export async function deliver(ctx, db) { action.note_sent(ctx.id, { at: 1 }); }
 
 // [prefetch] .note_sent
 export function sentReads(ctx, db) {
-  return { note: db.query("SELECT id FROM notes WHERE id = ?1 AND at = ?2", ctx.id, ctx.data.at) };
+  return { note: db.query("SELECT id FROM notes WHERE id = ?1 AND at = ?2", [ctx.id, ctx.data.at]) };
 }
 
 // [handle] .note_sent
 export function sentSave(ctx, db) {
-  db.execute("UPDATE notes SET sent = 1 WHERE id = ?1", ctx.id);
+  db.execute("UPDATE notes SET sent = 1 WHERE id = ?1", [ctx.id]);
   return "ok";
 }
 
@@ -553,7 +553,7 @@ export function failedReads(ctx, db) { return {}; }
 
 // [handle] .note_failed
 export function failedSave(ctx, db) {
-  db.execute("UPDATE notes SET failed = ?2 WHERE id = ?1", ctx.id, ctx.data.ended);
+  db.execute("UPDATE notes SET failed = ?2 WHERE id = ?1", [ctx.id, ctx.data.ended]);
   return "ok";
 }
 `,
@@ -610,11 +610,11 @@ export function failedSave(ctx, db) {
     [file]: unroutedSource("refund", "refund") + `
 // [handle] .refund
 export function save(ctx, db) {
-  db.execute("UPDATE r SET done = 1 WHERE id = ?1", ctx.id);
+  db.execute("UPDATE r SET done = 1 WHERE id = ?1", [ctx.id]);
   return "ok";
 }
 // [render] .refund
-export function page(ctx, page) { page.html("<p>refund</p>"); }
+export function page(ctx, page) { page.html("<p>refund</p>", {}); }
 // [worker] .check_refund
 export async function check(ctx, db) {}
 // [prefetch] .refund_failed
@@ -655,7 +655,7 @@ export function failedSave(ctx, db) { return "ok"; }
 export function gather(ctx, db) { return {}; }
 
 // [handle] .sweep
-export function sweepAll(ctx, db) { db.execute("DELETE FROM codes WHERE expires < ?1", ctx.now); return "ok"; }
+export function sweepAll(ctx, db) { db.execute("DELETE FROM codes WHERE expires < ?1", [ctx.now]); return "ok"; }
 `,
   });
   const generated = await generate(project);
@@ -690,7 +690,7 @@ export function sweepAll(ctx, db) { db.execute("DELETE FROM codes WHERE expires 
     [file]: unroutedSource("here", "here") + `
 // [handle] .here
 // [render] .here
-export function page(ctx, page) { page.html("<p>here</p>"); }
+export function page(ctx, page) { page.html("<p>here</p>", {}); }
 `,
   });
   const generated = await generate(project);
@@ -938,7 +938,7 @@ export function page(ctx, page) { page.html("<p>here</p>"); }
 export function accept(req) { return null; }
 export function reads(ctx, db) { return {}; }
 export function save(ctx, db) { return "ok"; }
-export function page(ctx, page) { page.html(""); }
+export function page(ctx, page) { page.html("", {}); }
 `,
   });
   const generated = await generate(project);

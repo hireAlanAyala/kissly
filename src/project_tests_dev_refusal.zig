@@ -41,7 +41,7 @@ const refused_source =
     \\
     \\// [render] .refused
     \\function render(ctx: RenderContext, page: Page): void {
-    \\  page.html("<p>refused</p>");
+    \\  page.html("<p>refused</p>", {});
     \\}
     \\
 ;
@@ -146,7 +146,7 @@ const sheet_page_source =
     \\// [render] .show_sheet
     \\export function render(_ctx: RenderContext, page: Page): void {
     \\  page.html(`<html><head><link rel="stylesheet" href="/assets/site.css"></head>
-    \\<body><p>Sheet.</p></body></html>`);
+    \\<body><p>Sheet.</p></body></html>`, {});
     \\}
     \\
 ;

@@ -26,7 +26,7 @@ export function render(ctx, page) {
 <p id="count">${board.cards.length} cards</p>
 <p id="note"><!--k:1--><!--/k--></p>
 </body>
-</html>`)
+</html>`, {})
   page.run('window.__liveRuns = (window.__liveRuns || []).concat([v])', { v: board.version })
 }
 

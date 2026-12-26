@@ -9,7 +9,7 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .delete_product
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    product: db.query("SELECT id, name, description, price_cents, inventory, version, active FROM products WHERE id = ?1", ctx.id),
+    product: db.query("SELECT id, name, description, price_cents, inventory, version, active FROM products WHERE id = ?1", [ctx.id]),
   };
 }
 
@@ -19,7 +19,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!ctx.prefetched.product.active) return "not_found";
   db.execute(
     "UPDATE products SET active = ?2 WHERE id = ?1",
-    ctx.id, false,
+    [ctx.id, false],
   ).expectRows(1);
   return "ok";
 }
@@ -27,8 +27,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 // [render] .delete_product
 export function render(ctx: RenderContext, page: Page): void {
   switch (ctx.status) {
-    case "ok": page.html('<div class="product">Deleted</div>'); return;
-    case "not_found": page.html('<div class="error">Product not found</div>'); return;
+    case "ok": page.html('<div class="product">Deleted</div>', {}); return;
+    case "not_found": page.html('<div class="error">Product not found</div>', {}); return;
   }
   throw new Error("unreachable: " + ctx.status);
 }

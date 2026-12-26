@@ -683,6 +683,10 @@ pub const Kind = enum(u16) {
     action_call_in_template,
     operation_renamed,
     render_list_renamed,
+    // What a call of the SDK's is given (`annotation_call_shape.zig`).
+    call_argument_left_out,
+    call_argument_extra,
+    sql_parameters_not_list,
     // What a worker reads.
     worker_db_not_named,
     worker_db_not_called,
@@ -1550,7 +1554,7 @@ const texts_status = .{
             "nothing saved, when they differ; the count is a whole number written out, " ++
             "or \"any\"",
         "{name} says its rows after the call: `db.execute(\"UPDATE orders SET paid = 1 " ++
-            "WHERE id = ?1\", ctx.id).expectRows(1);`, or `.expectRows(\"any\")` for a " ++
+            "WHERE id = ?1\", [ctx.id]).expectRows(1);`, or `.expectRows(\"any\")` for a " ++
             "write that may rightly change any number",
     ),
     .status_name_invalid = error_text(
@@ -1741,9 +1745,32 @@ const texts_sdk = .{
         "a render writes its answer on its second parameter, `page`, one piece per call, " ++
             "and the browser applies them in the order written; the SDK has no export " ++
             "`html`, `js` or `signals` now, and a render returns nothing",
-        "remove the import, and write `page.html(markup)` for `html(markup)`, " ++
+        "remove the import, and write `page.html(markup, {})` for `html(markup)`, " ++
             "`page.sig({ ... })` for `signals({ ... })`, `page.run(code, { ... })` for " ++
             "`js(code, { ... })`, in the order the list had them",
+    ),
+    .call_argument_left_out = error_text(
+        "a call leaves its last argument out",
+        "`{name}` is left out",
+        "a call takes the same arguments every time, in every language: none is optional, and " ++
+            "what there is nothing to say about is given empty",
+        "give `{name}`, as `{}` when there is none:",
+    ),
+    .call_argument_extra = error_text(
+        "a call is given an argument it does not take",
+        "`{name}` takes two arguments",
+        "a call takes the same arguments every time, and one it does not take is read by " ++
+            "nothing",
+        "give it these, in this order:",
+    ),
+    .sql_parameters_not_list = error_text(
+        "a statement's parameters are not one list",
+        "{name}",
+        "a statement's parameters are one list, always given, `?1` its first value. The build " ++
+            "reads it where it is written: a name on its own may be a list or one value, and " ++
+            "the one taken for the other would run another statement",
+        "write the list in the call, `[]` when there is none, and spread one made before, " ++
+            "`[...ids]`:",
     ),
 };
 
@@ -1758,7 +1785,7 @@ const texts_worker_reads = .{
         "a worker uses `db` other than as `db.query(...)` or `db.queryAll(...)`",
         "not a query",
         "the build reads every query a worker makes, so `db` is only called",
-        "read with `db.query(\"SELECT ...\", ctx.id)`; `db` cannot be renamed, passed " ++
+        "read with `db.query(\"SELECT ...\", [ctx.id])`; `db` cannot be renamed, passed " ++
             "on or stored",
     ),
     .worker_sql_not_literal = error_text(
@@ -1767,7 +1794,7 @@ const texts_worker_reads = .{
         "the build reads every statement a worker can run, so its SQL is one string " ++
             "literal",
         "write the SQL out and pass values as parameters: " ++
-            "`db.query(\"SELECT ... WHERE id = ?1\", ctx.id)`",
+            "`db.query(\"SELECT ... WHERE id = ?1\", [ctx.id])`",
     ),
     .worker_sql_not_select = error_text(
         "a worker's SQL is not a SELECT",
@@ -1964,7 +1991,7 @@ const texts_sql = .{
             "with `+` or a template with `${}` hide it from both",
         "write the SQL at the call, as one string in any quotes, in backticks when it " ++
             "spans lines; a value is a parameter: " ++
-            "`db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", ctx.id)`",
+            "`db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id])`",
     ),
     .sql_too_long = error_text(
         "SQL is longer than the server runs",
@@ -1982,7 +2009,7 @@ const texts_sql = .{
             "`.expectRows` nor the server can see them",
         "write an upsert, which changes the one row it names, and say its row: " ++
             "`db.execute(\"INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) " ++
-            "DO UPDATE SET n = excluded.n\", ctx.id, n).expectRows(1);`",
+            "DO UPDATE SET n = excluded.n\", [ctx.id, n]).expectRows(1);`",
     ),
 };
 
@@ -2022,21 +2049,21 @@ const texts_queries = .{
         "{name}",
         sql_effect_why,
         "pass the action's time, `ctx.now`, as a parameter: `db.query(\"SELECT id FROM orders " ++
-            "WHERE due_at < ?1\", ctx.now)`. It is in milliseconds; as SQLite writes a time it " ++
-            "is `datetime(?1 / 1000, 'unixepoch')`",
+            "WHERE due_at < ?1\", [ctx.now])`. It is in milliseconds; as SQLite writes a time " ++
+            "it is `datetime(?1 / 1000, 'unixepoch')`",
     ),
     .sql_randomness_drawn = error_text(
         "a handler's SQL draws randomness",
         "{name}",
         sql_effect_why,
         "draw it with `ctx.random` and pass it as a parameter: `db.execute(\"INSERT INTO " ++
-            "codes (code) VALUES (?1)\", ctx.random.int(\"code\", 1000000))`. For rows in a " ++
+            "codes (code) VALUES (?1)\", [ctx.random.int(\"code\", 1000000)])`. For rows in a " ++
             "random order, read them and choose with `ctx.random` in the [handle]",
     ),
     .sql_values_count = error_text(
         "a call gives its SQL more or fewer values than the SQL has parameters",
         "{name}",
-        "the server binds one value to each parameter, `?1` to the first value after the SQL, " ++
+        "the server binds one value to each parameter, `?1` to the first value of the list, " ++
             "and refuses a statement that is given another number",
         "a statement has as many parameters as the highest number in it: `?3` alone makes " ++
             "three. Give a value for each, and none more",

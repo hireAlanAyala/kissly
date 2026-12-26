@@ -31,7 +31,7 @@ pub const chart: diagnostic.File = .{
 pub const operations = [_][]const u8{"save_note"};
 
 fn page(comptime markup: []const u8) []const u8 {
-    return "export function render(ctx, page) {\n  page.html(`" ++ markup ++ "`);\n}\n";
+    return "export function render(ctx, page) {\n  page.html(`" ++ markup ++ "`, {});\n}\n";
 }
 
 fn script(comptime code: []const u8) []const u8 {
@@ -562,7 +562,7 @@ pub fn example_code(kind: Kind) ?Example {
                 "<input value=\"{{draft}}\" oninput=\"draft = this.value\">`;\n\n" ++
                 "// [render] .get_note\n" ++
                 "export function render(ctx: RenderContext, page: Page) {\n" ++
-                "  page.html(note);\n  page.sig({ draft: ctx.prefetched.note.body });\n}\n",
+                "  page.html(note, {});\n  page.sig({ draft: ctx.prefetched.note.body });\n}\n",
             .at = "draft:",
             .name = "draft",
         },

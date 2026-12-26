@@ -45,6 +45,7 @@ const markup = @import("client_markup.zig");
 const client_engine = @import("client_engine.zig");
 const client_engine_check = @import("client_engine_check.zig");
 const client_assets = @import("client_assets.zig");
+const call_shape = @import("annotation_call_shape.zig");
 
 const Span = diagnostic.Span;
 const Kind = diagnostic.Kind;
@@ -341,12 +342,15 @@ const Project = struct {
     fn refuse(project: *Project, kind: Kind, file: u16, span: Span, options: struct {
         name: []const u8 = "",
         related: ?diagnostic.Related = null,
+        help_code: ?[]const u8 = null,
     }) Errors {
-        project.list.add(diagnostic.make(kind, file, span, .{
+        var made = diagnostic.make(kind, file, span, .{
             .annotation = null,
             .name = options.name,
             .related = options.related,
-        }));
+        });
+        made.help_code = options.help_code;
+        project.list.add(made);
         return error.Refused;
     }
 
@@ -1435,23 +1439,65 @@ const FileBuild = struct {
                     );
                 },
                 .member_expression => try file.member_check(tree, at, position),
-                .call_expression => if (where == .binding) {
-                    const function = tree.field_child(at, .function) orelse continue;
-                    if (tree.node(function).kind == .member_expression and object_named(
-                        tree,
-                        function,
-                        "action",
-                    )) {
-                        return file.refuse(
-                            .client_action_in_binding,
-                            position.span_of(node.start, node.end),
-                            "",
-                        );
-                    }
-                },
+                .call_expression => try file.call_check(tree, at, position, where),
                 else => {},
             }
         }
+    }
+
+    /// A call of `action.<name>(id, data)`: never in a `{{ }}`, and
+    /// always given both, the data `{}` when there is none, as every
+    /// call of the SDK's is (`annotation_call_shape.zig`; the engine
+    /// refuses the rest when it is made).
+    fn call_check(
+        file: *FileBuild,
+        tree: *const js.Tree,
+        at: u32,
+        position: Position,
+        where: Where,
+    ) Errors!void {
+        const arena = file.project.arena;
+        const node = tree.node(at);
+        const function = tree.field_child(at, .function) orelse return;
+        if (tree.node(function).kind != .member_expression) return;
+        if (!object_named(tree, function, "action")) return;
+        if (where == .binding) {
+            const span = position.span_of(node.start, node.end);
+            return file.refuse(.client_action_in_binding, span, "");
+        }
+        const name = tree.text(function);
+        const arguments = tree.field_child(at, .arguments) orelse return;
+        var count: u32 = 0;
+        var first: []const u8 = "id";
+        for (tree.children_of(arguments)) |child| {
+            if (tree.node(child).kind == .token) continue;
+            const text = tree.text(child);
+            if (std.mem.startsWith(u8, text, "//") or std.mem.startsWith(u8, text, "/*")) continue;
+            // `action.x(...given)`: how many is known when it runs.
+            if (std.mem.startsWith(u8, text, "...")) return;
+            if (count == 0) first = call_shape.shown_text(text, "id");
+            count += 1;
+            if (count > 2) return file.project.refuse(
+                .call_argument_extra,
+                file.file,
+                position.span_of(tree.node(child).start, tree.node(child).end),
+                .{
+                    .name = name,
+                    .help_code = try std.fmt.allocPrint(arena, "{s}(id, data)", .{name}),
+                },
+            );
+        }
+        if (count == 2) return;
+        const called = tree.node(function);
+        return file.project.refuse(
+            .call_argument_left_out,
+            file.file,
+            position.span_of(called.start, called.end),
+            .{
+                .name = "data",
+                .help_code = try std.fmt.allocPrint(arena, "{s}({s}, {{}})", .{ name, first }),
+            },
+        );
     }
 
     fn member_check(

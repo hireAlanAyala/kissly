@@ -57,30 +57,30 @@ const phases = table<any>({
   echo: {
     ...unrouted,
     handle: (ctx: any, db: any) => {
-      db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", ctx.id, ctx.data.name);
+      db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name]);
       return "ok";
     },
-    render: (ctx: any, page: any) => page.html(`<p>${ctx.data.name} at ${ctx.now}</p>`),
+    render: (ctx: any, page: any) => page.html(`<p>${ctx.data.name} at ${ctx.now}</p>`, {}),
   },
   counter: {
     ...unrouted,
     handle: () => { seen += 1; return "ok"; },
-    render: (_ctx: any, page: any) => page.html(`<p>seen=${seen}</p>`),
+    render: (_ctx: any, page: any) => page.html(`<p>seen=${seen}</p>`, {}),
   },
   thrower: {
     ...unrouted,
     handle: () => { throw new Error("boom"); },
-    render: (_ctx: any, page: any) => page.html(""),
+    render: (_ctx: any, page: any) => page.html("", {}),
   },
   // A worker, and the operation the server submits when it fails.
   send_note: {},
   note_failed: {
     prefetch: (ctx: any, db: any) => ({
       note: db.query("SELECT state FROM notes WHERE id = ?1 AND worker = ?2",
-        ctx.id, ctx.data.worker),
+        [ctx.id, ctx.data.worker]),
     }),
     handle: (ctx: any, db: any) => {
-      db.execute("UPDATE notes SET state = ?1 WHERE id = ?2", ctx.data.ended, ctx.id);
+      db.execute("UPDATE notes SET state = ?1 WHERE id = ?2", [ctx.data.ended, ctx.id]);
       return "ok";
     },
   },
@@ -259,10 +259,10 @@ export const phases = table({
   echo: {
     ...unrouted,
     handle: (ctx: any) => { console.log("handle saw", ctx.data.name); return "ok"; },
-    render: (ctx: any, page: any) => page.html(\`<p>\${ctx.data.name}</p>\`),
+    render: (ctx: any, page: any) => page.html(\`<p>\${ctx.data.name}</p>\`, {}),
   },
-  counter: { ...unrouted, handle: () => { seen += 1; return "ok"; }, render: (_ctx: any, page: any) => page.html(\`<p>seen=\${seen}</p>\`) },
-  thrower: { ...unrouted, handle: () => helper(), render: (_ctx: any, page: any) => page.html("") },
+  counter: { ...unrouted, handle: () => { seen += 1; return "ok"; }, render: (_ctx: any, page: any) => page.html(\`<p>seen=\${seen}</p>\`, {}) },
+  thrower: { ...unrouted, handle: () => helper(), render: (_ctx: any, page: any) => page.html("", {}) },
 });
 `);
   const calls = [callFrame(1n, "echo", "{\"name\":\"plum\"}"), callFrame(2n, "thrower", "")];

@@ -43,7 +43,7 @@ const names = (scope: DispatchScope) =>
   const scope = new DispatchScope("create_order");
   const result = runHandle(scope, (ctx: { id: string }, _db: null) => {
     worker.charge_payment(ctx.id, { amount: 5 });
-    worker.send_order_email(ctx.id);
+    worker.send_order_email(ctx.id, {});
     return "ok";
   }, { id: id_a }, null);
   check("handle's return value is passed on", result === "ok");
@@ -58,14 +58,14 @@ const names = (scope: DispatchScope) =>
 
 // --- Outside a handle there is nowhere for a dispatch to go.
 check("a call outside any handle throws",
-  throws(() => worker.charge_payment(id_a), "only a [handle] can dispatch"));
+  throws(() => worker.charge_payment(id_a, {}), "only a [handle] can dispatch"));
 
 // --- One handle's dispatches never reach another's scope.
 {
   const first = new DispatchScope("first");
   const second = new DispatchScope("second");
-  runHandle(first, () => { worker.a(id_a); }, null, null);
-  runHandle(second, () => { worker.b(id_b); }, null, null);
+  runHandle(first, () => { worker.a(id_a, {}); }, null, null);
+  runHandle(second, () => { worker.b(id_b, {}); }, null, null);
   check("sequential handles keep their own", names(first) === "a" && names(second) === "b");
 
   // A handle that runs inside another (the sidecar never does this;
@@ -73,9 +73,9 @@ check("a call outside any handle throws",
   const outer = new DispatchScope("outer");
   const inner = new DispatchScope("inner");
   runHandle(outer, () => {
-    worker.before(id_a);
-    runHandle(inner, () => { worker.inside(id_b); }, null, null);
-    worker.after(id_a);
+    worker.before(id_a, {});
+    runHandle(inner, () => { worker.inside(id_b, {}); }, null, null);
+    worker.after(id_a, {});
   }, null, null);
   check("a nested run does not take or leave calls",
     names(outer) === "before,after" && names(inner) === "inside");
@@ -84,7 +84,7 @@ check("a call outside any handle throws",
 // --- A scope is used once.
 {
   const scope = new DispatchScope("once");
-  runHandle(scope, () => { worker.a(id_a); }, null, null);
+  runHandle(scope, () => { worker.a(id_a, {}); }, null, null);
   check("a scope cannot run a second handle",
     throws(() => runHandle(scope, () => {}, null, null), "one run of one handle"));
 }
@@ -94,7 +94,7 @@ check("a call outside any handle throws",
 {
   const scope = new DispatchScope("throws");
   const threw = throws(() => runHandle(scope, () => {
-    worker.a(id_a);
+    worker.a(id_a, {});
     throw new Error("handler bug");
   }, null, null), "handler bug");
   check("the handle's error is the caller's", threw);
@@ -108,11 +108,11 @@ check("a call outside any handle throws",
   let bad_id = false;
   let big_body = false;
   runHandle(scope, () => {
-    bad_id = throws(() => worker.a("not-an-id"), "32 hex characters");
+    bad_id = throws(() => worker.a("not-an-id", {}), "32 hex characters");
     big_body = throws(
       () => worker.a(id_a, { text: "x".repeat(worker_args_max) }), "bytes of JSON");
-    for (let i = 0; i < dispatches_per_handle_max; i++) worker.a(id_a);
-    fifth = throws(() => worker.a(id_a), `at most ${dispatches_per_handle_max}`);
+    for (let i = 0; i < dispatches_per_handle_max; i++) worker.a(id_a, {});
+    fifth = throws(() => worker.a(id_a, {}), `at most ${dispatches_per_handle_max}`);
   }, null, null);
   check("an id that is not 32 hex characters throws", bad_id);
   check("a body over the limit throws", big_body);
@@ -127,8 +127,8 @@ check("a call outside any handle throws",
   const scope = new DispatchScope("payment_charged", true);
   let second = false;
   runHandle(scope, () => {
-    for (let i = 0; i < submitted_dispatches_max; i++) worker.a(id_a);
-    second = throws(() => worker.b(id_b), "runs for a worker's run");
+    for (let i = 0; i < submitted_dispatches_max; i++) worker.a(id_a, {});
+    second = throws(() => worker.b(id_b, {}), "runs for a worker's run");
   }, null, null);
   check("a submitted operation's handle dispatches one", submitted_dispatches_max === 1);
   check("its second dispatch throws", second);
@@ -178,6 +178,26 @@ check("a call outside any handle throws",
       '{"amount":5},{"note":null,"at":"1970-01-01T00:00:00.000Z","list":[null,0,""]}');
 }
 
+// --- The data is always given: left out, the call says what to write.
+{
+  const scope = new DispatchScope("left_out");
+  let left = "";
+  let more = "";
+  const said = (fn: () => void): string => {
+    try { fn(); } catch (e: any) { return String(e?.message); }
+    return "";
+  };
+  runHandle(scope, () => {
+    left = said(() => (worker as any).a(id_a));
+    more = said(() => (worker as any).a(id_a, {}, 1));
+  }, null, null);
+  check("no data is refused", left === "worker.a(id, data): its last argument is left out; it is " +
+    "always given, empty when there is nothing to say: worker.a(id, {})", left);
+  check("a third argument is refused",
+    more === "worker.a(id, data): given 3 arguments; it takes 2", more);
+  check("neither was recorded", scope.dispatches.length === 0);
+}
+
 // --- `worker` holds nothing and takes nothing.
 check("nothing can be assigned to worker",
   throws(() => { (worker as any).charge_payment = () => {}; }, "nothing can be assigned"));
@@ -189,10 +209,10 @@ check("nothing can be assigned to worker",
   const late = new DispatchScope("late");
   let outcome = "not run";
   runHandle(late, () => {
-    worker.on_time(id_a);
+    worker.on_time(id_a, {});
     Promise.resolve().then(() => {
       try {
-        worker.too_late(id_a);
+        worker.too_late(id_a, {});
         outcome = "dispatched";
       } catch (e: any) {
         outcome = String(e?.message);
@@ -248,7 +268,7 @@ check("nothing can be assigned to worker",
 {
   const handle = (ctx: { id: string; total: number }, _db: null) => {
     worker.charge_payment(ctx.id, { amount: ctx.total, lines: [1, 2] });
-    worker.send_order_email(ctx.id);
+    worker.send_order_email(ctx.id, {});
     return "ok";
   };
   const bytes = (scope: DispatchScope) => scope.dispatches.map((d) =>
@@ -270,10 +290,10 @@ check("nothing can be assigned to worker",
   const outcomes: string[] = [];
   scopes.forEach((scope, i) => {
     runHandle(scope, () => {
-      (worker as any)[`own_${i}`](id_a);
+      (worker as any)[`own_${i}`](id_a, {});
       Promise.resolve().then(() => {
         try {
-          (worker as any)[`late_${i}`](id_b);
+          (worker as any)[`late_${i}`](id_b, {});
           outcomes.push("dispatched");
         } catch (e: any) {
           outcomes.push(String(e?.message));
@@ -297,7 +317,7 @@ console.log("a second copy of the module dispatches into the running handle");
   const copy = await import("../src/worker.ts?a-second-copy");
   check("it is another copy", copy.worker !== worker && copy.runHandle !== runHandle);
   const scope = new DispatchScope("two_copies");
-  runHandle(scope, () => { (copy.worker as any).from_the_copy(id_a); }, null, null);
+  runHandle(scope, () => { (copy.worker as any).from_the_copy(id_a, {}); }, null, null);
   check("the handle holds the copy's dispatch", names(scope) === "from_the_copy", names(scope));
 }
 

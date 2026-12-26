@@ -50,13 +50,14 @@ import {
   ResultFlag, worker_queries_max, worker_result_max, ProcessRole,
 } from "./protocol_generated.js";
 import { readRowSet, writeParams } from "./serde.js";
-import { sqlShown, statementRefusal, statementRefused } from "./answer.js";
+import { sqlShown, statementRefusal, statementRefused, thrownAt } from "./answer.js";
 import { idle_after_ms } from "./shm_client.js";
 import { workerSlotsOpen, type WorkerCall, type WorkerSlots } from "./worker_slot.js";
 import { runWorker, RunScope } from "./action.js";
 import { controlConnect, readyPayload } from "./sidecar.js";
 import type { SidecarRegistry } from "./dispatch.js";
-import { invariant as assert } from "./types.js";
+import { invariant as assert, type ReadDb } from "./types.js";
+import { parametersRefusal } from "./arguments.js";
 import {
   failureClassOf, failureDataWrite, limitError, unreadableError, type FailureClassName,
 } from "./failure.js";
@@ -233,12 +234,16 @@ export class WorkerHost {
     };
     this.run = run;
     const scope = new RunScope(worker, new Set(entry.operations), this.operationValues);
-    const db = {
-      query: (sql: string, ...params: unknown[]) =>
-        this.query(run, db.query, sql, params, "query"),
-      queryAll: (sql: string, ...params: unknown[]) =>
-        this.query(run, db.queryAll, sql, params, "queryAll"),
+    const host = this;
+    const read = (mode: "query" | "queryAll") => {
+      const query: ReadDb["query" | "queryAll"] = function (sql, parameters) {
+        const shape = parametersRefusal(`db.${mode}`, arguments.length, parameters);
+        const refused = shape === null ? null : thrownAt(new Error(shape), query);
+        return host.query(run, query, sql, refused === null ? parameters.slice() : [], refused, mode);
+      };
+      return query;
     };
+    const db: ReadDb = { query: read("query"), queryAll: read("queryAll") };
     // The native take's copy, never shared memory.
     const args = Buffer.from(call.args.buffer, call.args.byteOffset, call.args.byteLength);
     void this.execute(run, scope, entry.fn, args, db);
@@ -303,15 +308,17 @@ export class WorkerHost {
    *  the run's queue, behind every query it asked before (`Run.queue`).
    *  A run has one QUERY standing at a time: its slot's answer area holds
    *  one, and the server answers the k-th only after the (k-1)-th.
-   *  `call` is the function the worker called. A statement that cannot
-   *  be sent is found here, while the worker's line is on the stack, and
+   *  `call` is the function the worker called, `refusedCall` why its
+   *  arguments are none it takes, or null. A statement that cannot be
+   *  sent is found here, while the worker's line is on the stack, and
    *  refused in its turn. */
   private query(
-    run: Run, call: Function, sql: string, params: unknown[], mode: "query" | "queryAll",
+    run: Run, call: Function, sql: string, params: unknown[], refusedCall: Error | null,
+    mode: "query" | "queryAll",
   ): Promise<any> {
     const text = String(sql);
-    const refusal = statementRefusal(text, params);
-    const refused = refusal === null ? null : statementRefused(`db.${mode}`, refusal, call);
+    const refusal = refusedCall === null ? statementRefusal(text, params) : null;
+    const refused = refusal === null ? refusedCall : statementRefused(`db.${mode}`, refusal, call);
     const answer = run.queue.then(() => this.queryNow(run, text, params, mode, refused));
     run.queue = answer.then(() => {}, () => {});
     return answer;

@@ -1,0 +1,199 @@
+//! The build's tests of the calls of the SDK and what each is given
+//! (`annotation_call_shape.zig`): which calls are the SDK's, and what is
+//! written in place of one that leaves its last argument out, or gives a
+//! statement's parameters as anything but one list. A case is a file and
+//! every refusal in it.
+
+const std = @import("std");
+const call_shape = @import("annotation_call_shape.zig");
+const scanner = @import("annotation_scanner.zig");
+const build_diagnostic = @import("build_diagnostic.zig");
+
+const Annotation = scanner.Annotation;
+const Diagnostics = build_diagnostic.List;
+const Kind = build_diagnostic.Kind;
+
+/// A refusal: its kind, the text it is at, and the call it shows.
+const Refusal = struct { kind: Kind, at: []const u8, write: []const u8 };
+
+fn test_check(content: []const u8, expected: []const Refusal) !void {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const path = "src/t.ts";
+    var annotations = std.ArrayList(Annotation).init(arena);
+    var diagnostics: Diagnostics = .{};
+    const files = [_]scanner.FileRecord{.{ .path = path, .content = content }};
+    _ = try scanner.scan_file_content(arena, &diagnostics, 0, content, "//", path, &annotations);
+    try build_diagnostic.expect_errors(&files, &diagnostics, &.{});
+
+    var said: Diagnostics = .{};
+    try call_shape.check(arena, &said, annotations.items, &files);
+    errdefer {
+        std.debug.print("{s}\n", .{content});
+        for (said.errors_slice()) |*diagnostic| std.debug.print("said: {s} at {s}: {s}\n", .{
+            @tagName(diagnostic.kind), diagnostic.span.text(content), diagnostic.help_code.?,
+        });
+    }
+    try std.testing.expectEqual(expected.len, said.errors_total);
+    for (expected, said.errors_slice()) |refusal, diagnostic| {
+        try std.testing.expectEqual(refusal.kind, diagnostic.kind);
+        try std.testing.expectEqualStrings(refusal.at, diagnostic.span.text(content));
+        try std.testing.expectEqualStrings(refusal.write, diagnostic.help_code.?);
+    }
+}
+
+test "call shape: the calls as they are written, and what only looks like one" {
+    try test_check(
+        \\import { action, worker } from "tigerweb-node";
+        \\// db.query("SELECT 1"), page.html(x) and worker.a(id), said in a comment.
+        \\// [prefetch] .t
+        \\export function prefetch(ctx, db) {
+        \\  return { a: db.query("SELECT 1", []), b: db.queryAll("SELECT ?1", [...ctx.data.ids]) };
+        \\}
+        \\// [handle] .t
+        \\export function handle(ctx, db) {
+        \\  db.execute(`INSERT INTO t VALUES (?1)`, [ctx.id], );
+        \\  worker.a(ctx.id, { n: 1 });
+        \\  worker.a(...given);
+        \\  const said = "db.execute('DELETE FROM t')";
+        \\  other.execute("DELETE FROM t");
+        \\  ctx.db.query("SELECT 1");
+        \\  return "ok";
+        \\}
+        \\// [render] .t
+        \\export function render(ctx, page) {
+        \\  page.html("<p>a</p>", {});
+        \\  page.html("<p>a</p>", { append: "#a" });
+        \\  page.run("x()", { a: 1 } /* the values */);
+        \\  page.remove("#b");
+        \\  page.sig({ a: 1 });
+        \\}
+        \\// Not the SDK's: a helper's own, of no type said.
+        \\function count(db) { return db.query("SELECT 1"); }
+        \\const names = (worker) => worker.length(1);
+        \\function mine(db: Database) { return db.query("SELECT 1"); }
+        \\
+    , &.{});
+}
+
+test "call shape: the last argument left out, and one too many" {
+    try test_check(
+        \\// [handle] .t
+        \\export function handle(ctx, db) {
+        \\  worker.a(ctx.id);
+        \\  worker.a();
+        \\  worker.a(ctx.id, {}, 5);
+        \\  return "ok";
+        \\}
+        \\// [render] .t
+        \\export function render(ctx, page) {
+        \\  page.html("<p>a</p>");
+        \\  page.html(`<p>
+        \\  </p>`, /* where */);
+        \\  page.run("x()");
+        \\  list(ctx, page);
+        \\}
+        \\function list(ctx, page) { ctx.rows.forEach((row) => page.html(row.markup)); }
+        \\
+    , &.{
+        .{
+            .kind = .call_argument_left_out,
+            .at = "worker.a",
+            .write = "worker.a(ctx.id, {})",
+        },
+        .{ .kind = .call_argument_left_out, .at = "worker.a", .write = "worker.a(id, {})" },
+        .{ .kind = .call_argument_extra, .at = "5", .write = "worker.a(id, data)" },
+        .{
+            .kind = .call_argument_left_out,
+            .at = "page.html",
+            .write = "page.html(\"<p>a</p>\", {})",
+        },
+        .{ .kind = .call_argument_left_out, .at = "page.html", .write = "page.html(markup, {})" },
+        .{ .kind = .call_argument_left_out, .at = "page.run", .write = "page.run(\"x()\", {})" },
+        .{
+            .kind = .call_argument_left_out,
+            .at = "page.html",
+            .write = "page.html(row.markup, {})",
+        },
+    });
+}
+
+test "call shape: a worker's action, and its db" {
+    try test_check(
+        \\// [worker] .t
+        \\// timeout 30s
+        \\// failed .t_failed
+        \\export async function run(ctx, db) {
+        \\  const row = await db.query("SELECT a FROM t WHERE id = ?1", ctx.id);
+        \\  if (row) action.done(ctx.id);
+        \\  else action.not_found(ctx.id, {});
+        \\}
+        \\
+    , &.{
+        .{
+            .kind = .sql_parameters_not_list,
+            .at = "ctx.id",
+            .write = "db.query(\"SELECT a FROM t WHERE id = ?1\", [ctx.id])",
+        },
+        .{
+            .kind = .call_argument_left_out,
+            .at = "action.done",
+            .write = "action.done(ctx.id, {})",
+        },
+    });
+}
+
+test "call shape: a statement's parameters are one list, written in place" {
+    try test_check(
+        \\// [prefetch] .t
+        \\export function prefetch(ctx, db) {
+        \\  const ids = ctx.data.ids;
+        \\  return {
+        \\    a: db.query("SELECT 1"),
+        \\    b: db.query("SELECT ?1", ids),
+        \\    c: db.queryAll("SELECT ?1, ?2", ctx.id, ctx.now),
+        \\    d: db.queryAll("SELECT ?1", ...ids),
+        \\    e: db.queryAll("SELECT ?1, ?2", [ctx.id], ctx.now),
+        \\    f: db.query("SELECT ?1", ids as string[]),
+        \\  };
+        \\}
+        \\function save(id: string, db: WriteDb) { db.execute("DELETE FROM t WHERE id = ?1", id); }
+        \\const load = (db: ReadDb) => [1].map(() => db.query(SQL));
+        \\
+    , &.{
+        .{ .kind = .sql_parameters_not_list, .at = ")", .write = "db.query(\"SELECT 1\", [])" },
+        .{
+            .kind = .sql_parameters_not_list,
+            .at = "ids",
+            .write = "db.query(\"SELECT ?1\", [ids])",
+        },
+        .{
+            .kind = .sql_parameters_not_list,
+            .at = "ctx.id",
+            .write = "db.queryAll(\"SELECT ?1, ?2\", [ctx.id, ctx.now])",
+        },
+        .{
+            .kind = .sql_parameters_not_list,
+            .at = "...ids",
+            .write = "db.queryAll(\"SELECT ?1\", [...ids])",
+        },
+        .{
+            .kind = .call_argument_extra,
+            .at = "ctx.now",
+            .write = "db.queryAll(sql, parameters)",
+        },
+        .{
+            .kind = .sql_parameters_not_list,
+            .at = "ids as string[]",
+            .write = "db.query(\"SELECT ?1\", [ids as string[]])",
+        },
+        .{
+            .kind = .sql_parameters_not_list,
+            .at = "id",
+            .write = "db.execute(\"DELETE FROM t WHERE id = ?1\", [id])",
+        },
+        .{ .kind = .sql_parameters_not_list, .at = ")", .write = "db.query(SQL, [])" },
+    });
+}

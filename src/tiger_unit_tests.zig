@@ -58,6 +58,7 @@ comptime {
     _ = @import("annotation_statuses.zig");
     _ = @import("annotation_sql.zig");
     _ = @import("annotation_binding.zig");
+    _ = @import("annotation_call_shape_test.zig");
     _ = @import("annotation_binding_test.zig");
     _ = @import("tree_sitter.zig");
     _ = @import("client_html.zig");

@@ -347,8 +347,8 @@ What counts is a test of `ctx.status` itself, in the render function:
 ```ts
 export function render(ctx: RenderContext, page: Page): void {
   switch (ctx.status) {
-    case "ok": page.html("<p>Ordered</p>"); return;
-    case "sold_out": page.html("<p>Sold out</p>"); return;
+    case "ok": page.html("<p>Ordered</p>", {}); return;
+    case "sold_out": page.html("<p>Sold out</p>", {}); return;
   }
   throw new Error("unreachable: " + ctx.status);
 }
@@ -363,7 +363,7 @@ they are for, or the build cannot see that it is the status they test:
 | `const { status } = ctx; switch (status)` | `switch (ctx.status)` |
 | `default:`, or a last `else` | a `case` for each status it stood for |
 | `if (ctx.status !== "ok")` | `if (ctx.status === "sold_out")`, for each |
-| `page.html(message(ctx))`, the test inside `message`, or in an arrow function | the test in the render, which gives `message` what it needs |
+| `page.html(message(ctx), {})`, the test inside `message`, or in an arrow function | the test in the render, which gives `message` what it needs |
 
 A handle that returns one status needs no test of it. A handle with no
 function returns `"ok"`.
@@ -388,7 +388,7 @@ Write the change, not the result you computed:
 // The shop's transfer_inventory.ts
 db.execute(
   "UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1",
-  ctx.id, qty,
+  [ctx.id, qty],
 ).expectRows(1);
 ```
 
@@ -515,7 +515,7 @@ only to whoever placed it, by asking only for theirs:
 // [prefetch] .get_order
 order: db.query(
   "SELECT ... FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)",
-  ctx.id, ctx.visitor, ctx.user,
+  [ctx.id, ctx.visitor, ctx.user],
 ),
 ```
 

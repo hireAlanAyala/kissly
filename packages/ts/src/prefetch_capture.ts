@@ -17,6 +17,8 @@
 
 import { statementRefusal, thrownAt } from "./answer.js";
 import { limitError } from "./failure.js";
+import { parametersRefusal } from "./arguments.js";
+import type { PrefetchDb } from "./types.js";
 import { settleIgnored, thenable } from "./synchronous.js";
 import { phaseRun } from "./ambient.js";
 import { queries_max } from "./protocol_generated.js";
@@ -68,7 +70,7 @@ export function capturePrefetch(
   const queries: CapturedQuery[] = [];
   let open = true;
   const record = (mode: "query" | "queryAll") => {
-    const declare = (sql: string, ...params: unknown[]) => {
+    const declare: PrefetchDb["query" | "queryAll"] = function (sql, parameters) {
       if (!open) {
         throw new PrefetchCaptureError(`a query was declared after prefetch had returned. ${not_async}`);
       }
@@ -76,6 +78,9 @@ export function capturePrefetch(
         throw limitError(thrownAt(new PrefetchCaptureError(
           `more than ${capture_queries_max} queries declared (queries_max)`), declare));
       }
+      const shape = parametersRefusal(`db.${mode}`, arguments.length, parameters);
+      if (shape !== null) throw thrownAt(new PrefetchCaptureError(shape), declare);
+      const params = parameters.slice();
       // The server's limits for a statement, checked here, where the
       // query is declared: the error's stack starts at the line that
       // declared it.
@@ -91,12 +96,12 @@ export function capturePrefetch(
     return declare;
   };
 
+  const db: PrefetchDb = { query: record("query"), queryAll: record("queryAll") };
   let returned: unknown;
   try {
     // With the clock, randomness, the outside and waiting withheld
     // (ambient.ts): only the call, not the checks of what it returned.
-    returned = phaseRun(
-      "prefetch", prefetch, ctx, { query: record("query"), queryAll: record("queryAll") });
+    returned = phaseRun("prefetch", prefetch, ctx, db);
   } finally {
     open = false;
   }

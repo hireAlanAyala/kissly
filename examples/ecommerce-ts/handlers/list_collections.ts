@@ -9,7 +9,7 @@ export function route(_req: RouteRequest): RouteResult | null {
 // [prefetch] .list_collections
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    collections: db.queryAll("SELECT id, name, active FROM collections WHERE active = 1 ORDER BY id LIMIT ?1", 50),
+    collections: db.queryAll("SELECT id, name, active FROM collections WHERE active = 1 ORDER BY id LIMIT ?1", [50]),
   };
 }
 
@@ -21,6 +21,6 @@ export function handle(_ctx: HandleContext): string {
 // [render] .list_collections
 export function render(ctx: RenderContext, page: Page): void {
   const items = ctx.prefetched.collections as unknown[] | null;
-  if (!items || items.length === 0) { page.html("<div>No collections</div>"); return; }
-  page.html(items.map((c: any) => `<div class="card">${c.name}</div>`).join(""));
+  if (!items || items.length === 0) { page.html("<div>No collections</div>", {}); return; }
+  page.html(items.map((c: any) => `<div class="card">${c.name}</div>`).join(""), {});
 }

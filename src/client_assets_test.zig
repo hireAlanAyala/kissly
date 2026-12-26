@@ -418,7 +418,7 @@ test "client_assets: markup's plain paths are rewritten in attributes' values, a
         \\<div style="background: url(&quot;/assets/img/logo.png&quot;) no-repeat"></div>
         \\</body></html>`;
         \\}
-        \\const rows = db.query("select * from files where path = '/assets/gone.css'");
+        \\const rows = db.query("select * from files where path = '/assets/gone.css'", []);
         \\
     ;
     const page = try page_build(arena, &project.table, source);
@@ -449,7 +449,7 @@ test "client_assets: markup's plain paths are rewritten in attributes' values, a
         \\<div style="background: url(&quot;{[logo]s}&quot;) no-repeat"></div>
         \\</body></html>`;
         \\}}
-        \\const rows = db.query("select * from files where path = '/assets/gone.css'");
+        \\const rows = db.query("select * from files where path = '/assets/gone.css'", []);
         \\
     , .{ .css = css, .logo = logo });
     try testing.expectEqualStrings(expected, page.output.copies[0]);
@@ -663,7 +663,7 @@ test "client_assets: a literal's refusals, each at the path: none is left" {
     }
 
     // The code of `page.run()`.
-    const code = "page.run(\"x.src = '/assets/img/logo.png'\");\n";
+    const code = "page.run(\"x.src = '/assets/img/logo.png'\", {});\n";
     const scripted = try page_build(arena, &project.table, code);
     var in_code: u32 = 0;
     for (scripted.list.errors_slice()) |found| {

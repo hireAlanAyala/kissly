@@ -1,0 +1,62 @@
+{
+  "about": [
+    "Every call a developer makes of an SDK, in every language: each object",
+    "a handler, a render or a worker is given, its methods, and each",
+    "method's arguments, in order. The rule is",
+    "docs/internal/decision-one-call-shape.md: a call always takes the same",
+    "arguments, and its options are one piece of data, last. So an argument",
+    "here is a name and nothing else: there is no way to say one is",
+    "optional, has a default or is any number, and a file that tries is",
+    "refused.",
+    "Written by hand: it is a decision, and nothing in the server says it",
+    "for a tool to generate it from. It is the one place a call is added or",
+    "changed, for every language at once; src/scripts/surface_check.ts",
+    "holds each SDK's real public surface to it, both ways, in the gates",
+    "and in CI (zig build test-surface). What an SDK does otherwise today",
+    "is in surface_exceptions.json, each with its reason.",
+    "Names are in snake_case, and each SDK writes them in its language's",
+    "own case. `<name>` is any name of the project's own: a worker's, an",
+    "action's. `functions` are those of no object, imported by name.",
+    "`options` are the words inside an argument that is options."
+  ],
+  "objects": {
+    "page": {
+      "html": ["markup", "place"],
+      "remove": ["selector"],
+      "sig": ["values"],
+      "run": ["code", "values"]
+    },
+    "prefetch_db": {
+      "query": ["sql", "parameters"],
+      "query_all": ["sql", "parameters"]
+    },
+    "write_db": {
+      "execute": ["sql", "parameters"]
+    },
+    "write_rows": {
+      "expect_rows": ["rows"]
+    },
+    "worker_db": {
+      "query": ["sql", "parameters"],
+      "query_all": ["sql", "parameters"]
+    },
+    "worker": {
+      "<name>": ["id", "data"]
+    },
+    "action": {
+      "<name>": ["id", "data"]
+    },
+    "random": {
+      "id": ["name"],
+      "int": ["name", "n"],
+      "bytes": ["name", "n"]
+    },
+    "functions": {
+      "assert": ["condition"],
+      "value": ["given"]
+    }
+  },
+  "options": {
+    "place": ["append", "prepend", "before", "after"]
+  }
+}

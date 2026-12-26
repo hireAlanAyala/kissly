@@ -926,7 +926,7 @@ Server                              Worker process (worker slot N)
   │                                    │  process: assignment, owner, assignment
   │                                    │  again: its own; copies, checks; runs
   │                                    │
-  │                                    │  worker calls db.query(sql, params)
+  │                                    │  worker calls db.query(sql, [params])
   │◄── QUERY ─────────────────────────┤  process: cancel is not g; response,
   │                                    │  len, CRC; turn = g + 1
   │    server loads turn g + 1         │

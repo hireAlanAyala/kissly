@@ -44,8 +44,8 @@ function one(write: (page: Page) => void): RenderItem {
   check(items.length === 1, "one piece", items.length);
   return items[0];
 }
-const html = (markup: string) => one((page) => page.html(markup));
-const js = (code: string, values?: Record<string, unknown>) => one((page) => page.run(code, values));
+const html = (markup: string) => one((page) => page.html(markup, {}));
+const js = (code: string, values: Record<string, unknown>) => one((page) => page.run(code, values));
 const signals = (values: Record<string, boolean | number | string>) =>
   one((page) => page.sig(values));
 
@@ -54,20 +54,35 @@ check(html("<p>a</p>").kind === "html" && html("<p>a</p>").text === "<p>a</p>", 
 check(html("a\tb\nc\r").text === "a\tb\nc\r", "html: tab, line feed and carriage return kept");
 throws(() => html("a\x00b"), "control character U+0000 at 1", "html: NUL refused");
 throws(() => html("\x7f"), "U+007F", "html: DEL refused");
-throws(() => html(5 as any), "page.html(markup): markup is a number; it is a string", "html: not a string");
+throws(() => html(5 as any), "page.html(markup, place): markup is a number; it is a string", "html: not a string");
+
+// Its place is always given: left out, it is refused with the call to
+// write; `{}` is no place, and a third argument is none it takes.
+for (const left of [() => one((page: any) => page.html("<p>")),
+  () => one((page: any) => page.html("<p>", undefined))]) {
+  throws(left, "page.html(markup, place): its last argument is left out; it is always given, " +
+    "empty when there is nothing to say: page.html(markup, {})", "html: place left out");
+}
+throws(() => one((page: any) => page.html("<p>", null)), "place is null; it is {}, or one of",
+  "html: place null");
+throws(() => one((page: any) => page.html("<p>", {}, 1)), "given 3 arguments; it takes 2",
+  "html: a third argument");
 
 // --- js
+throws(() => one((page: any) => page.run("x()")), "page.run(code, values): its last argument is " +
+  "left out; it is always given, empty when there is nothing to say: page.run(code, {})",
+  "js: values left out");
 const run = js("document.getElementById(id).scrollIntoView()", { id: "m-</script>" });
 check(run.kind === "js", "js: kind");
 check(run.text === '{"code":"document.getElementById(id).scrollIntoView()",' +
   '"values":{"id":"m-\\u003c/script>"}}', "js: one line, < escaped", run.text);
 check(!run.text.includes("<"), "js: no <");
 check(JSON.parse(run.text).values.id === "m-</script>", "js: reads back as given");
-check(js("x()").text === '{"code":"x()","values":{}}', "js: values default to {}");
-const separators = js("a<b\u2028\u2029\x7f\n");
+check(js("x()", {}).text === '{"code":"x()","values":{}}', "js: values {}");
+const separators = js("a<b\u2028\u2029\x7f\n", {});
 check(separators.text === '{"code":"a\\u003cb\\u2028\\u2029\\u007f\\n","values":{}}',
   "js: line separators, DEL escaped", separators.text);
-throws(() => js(1 as any), "page.run(code, values): code is a number; it is a string", "js: code not a string");
+throws(() => js(1 as any, {}), "page.run(code, values): code is a number; it is a string", "js: code not a string");
 throws(() => js("x", [] as any), "values is an array", "js: values an array");
 throws(() => js("x", new Date() as any), "values is an object; it is a plain object",
   "js: values of a class");
@@ -99,56 +114,56 @@ throws(() => signals([] as any), "page.sig(values): values is an array", "signal
 // returns
 const ordered = pageMake();
 ordered.sig({ a: 1 });
-ordered.html("<p id=x>x</p>");
-ordered.run("y()");
-ordered.html("<p id=z>z</p>");
+ordered.html("<p id=x>x</p>", {});
+ordered.run("y()", {});
+ordered.html("<p id=z>z</p>", {});
 const list = pageSeal(ordered);
 check(list.map((each) => each.kind).join(",") === "signals,html,js,html", "in the order written",
   list.map((each) => each.kind));
 check(Object.isFrozen(list), "the list is sealed");
-throws(() => ordered.html("<p>"), "page.html(markup): called after the render returned",
+throws(() => ordered.html("<p>", {}), "page.html(markup, place): called after the render returned",
   "a call after the seal");
 throws(() => ordered.sig({ a: 2 }), "page.sig(values): called after the render returned",
   "set after the seal");
-throws(() => ordered.run("x()"), "page.run(code, values): called after the render returned",
+throws(() => ordered.run("x()", {}), "page.run(code, values): called after the render returned",
   "run after the seal");
 throws(() => pageSeal(ordered), "sealed already", "sealed twice");
 throws(() => pageSeal(pageMake()), "the render wrote nothing on page", "an empty page");
 check(Object.isFrozen(pageMake()), "a page's methods cannot be replaced");
 // The limit on pieces, at the call that passes it.
 const full = pageMake();
-for (let i = 0; i < items_max; i++) full.html("a");
+for (let i = 0; i < items_max; i++) full.html("a", {});
 throws(() => full.sig({ a: 1 }), `page.sig(values): piece ${items_max + 1} of the page; a ` +
   `render writes at most ${items_max} pieces`, "one piece more, at its call");
 // Caught by the render, the page stays refused.
 throws(() => pageSeal(full), `piece ${items_max + 1} of the page`, "refused at the seal");
 const many = pageMake();
-for (let i = 0; i < items_max; i++) many.run("x()");
+for (let i = 0; i < items_max; i++) many.run("x()", {});
 check(pageSeal(many).length === items_max, "items_max pieces");
 // The page's markup is held to page_max at the call.
 const big = pageMake();
-big.html("a".repeat(page_max - 1));
-throws(() => big.html("é"), `the page's markup would be ${page_max + 1} bytes; the most a ` +
+big.html("a".repeat(page_max - 1), {});
+throws(() => big.html("é", {}), `the page's markup would be ${page_max + 1} bytes; the most a ` +
   `response carries is ${page_max}`, "markup over page_max at its call, in UTF-8 bytes");
 throws(() => pageSeal(big), `${page_max + 1} bytes`, "page_max refused at the seal");
 const exact = pageMake();
-exact.html("a".repeat(page_max - 2));
-exact.html("é");
+exact.html("a".repeat(page_max - 2), {});
+exact.html("é", {});
 check(pageSeal(exact).length === 2, "markup of page_max bytes");
 // A document is the only markup of its page.
 const documented = pageMake();
-documented.html("<!DOCTYPE html><p>");
-documented.run("x()");
+documented.html("<!DOCTYPE html><p>", {});
+documented.run("x()", {});
 documented.sig({});
 check(pageSeal(documented).length === 3, "a document beside run and set");
-throws(() => { const p = pageMake(); p.html("<p>"); p.html("  <HTML lang=en>"); },
+throws(() => { const p = pageMake(); p.html("<p>", {}); p.html("  <HTML lang=en>", {}); },
   "a whole document", "a document after markup");
-throws(() => { const p = pageMake(); p.html("\n<!doctype html>"); p.html("<p>"); },
+throws(() => { const p = pageMake(); p.html("\n<!doctype html>", {}); p.html("<p>", {}); },
   "a whole document", "markup after a document");
 // A refused piece is not written: the list holds what was before it.
 const kept = pageMake();
-kept.html("<p>");
-throws(() => kept.html("a\x01"), "control character U+0001", "a control character");
+kept.html("<p>", {});
+throws(() => kept.html("a\x01", {}), "control character U+0001", "a control character");
 check(pageSeal(kept).length === 1, "the refused piece is not on the list");
 
 // --- handleAnswerEncode: the items after the dispatches.
@@ -190,7 +205,7 @@ check(one((page) => page.remove("ul > li:last-child")).text === "ul > li:last-ch
   "remove: its selector alone");
 const placedOrder = (() => {
   const page = pageMake();
-  page.html("<b id=\"a\">a</b>");
+  page.html("<b id=\"a\">a</b>", {});
   page.html("<i>n</i>", { append: "#a" });
   page.sig({ n: 1 });
   page.remove("#old");
@@ -218,10 +233,10 @@ throws(() => one((page) => page.html("x", "#a" as any)), "place is a string",
   "placement: a selector with no place");
 throws(() => one((page) => page.html("<!doctype html><p>x</p>", { append: "#a" })),
   "is not placed", "placement: a whole document");
-throws(() => one((page) => { page.html("<!doctype html><p>x</p>"); page.html("y", { append: "#a" }); }),
+throws(() => one((page) => { page.html("<!doctype html><p>x</p>", {}); page.html("y", { append: "#a" }); }),
   "is the only markup of its page", "placement: beside a document");
 // Its markup counts toward page_max; its selector does not.
-throws(() => one((page) => { page.html("a".repeat(page_max)); page.html("b", { after: "#a" }); }),
+throws(() => one((page) => { page.html("a".repeat(page_max), {}); page.html("b", { after: "#a" }); }),
   `the page's markup would be ${page_max + 1} bytes`, "placement: markup over page_max");
 check(one((page) => page.html("a".repeat(page_max), { after: "#" + "s".repeat(200) })).kind === "after",
   "placement: page_max of markup beside its selector");

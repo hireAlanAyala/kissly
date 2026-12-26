@@ -9,7 +9,7 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .get_product_inventory
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    product: db.query("SELECT id, name, description, price_cents, inventory, version, active FROM products WHERE id = ?1", ctx.id),
+    product: db.query("SELECT id, name, description, price_cents, inventory, version, active FROM products WHERE id = ?1", [ctx.id]),
   };
 }
 
@@ -23,8 +23,8 @@ export function handle(ctx: HandleContext): string {
 // [render] .get_product_inventory
 export function render(ctx: RenderContext, page: Page): void {
   switch (ctx.status) {
-    case "ok": page.html(`<div class="inventory">${ctx.prefetched.product.inventory}</div>`); return;
-    case "not_found": page.html('<div class="error">Product not found</div>'); return;
+    case "ok": page.html(`<div class="inventory">${ctx.prefetched.product.inventory}</div>`, {}); return;
+    case "not_found": page.html('<div class="error">Product not found</div>', {}); return;
   }
   throw new Error("unreachable: " + ctx.status);
 }

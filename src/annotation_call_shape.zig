@@ -1,0 +1,316 @@
+//! One shape for every call of the SDK: the same arguments each time,
+//! its options, data or parameters last and always there, empty when
+//! there is nothing to say (docs/internal/decision-one-call-shape.md).
+//! The build refuses, at the developer's line and with the call as it
+//! is to be written:
+//!
+//! - `page.html(markup)`, `page.run(code)`, `worker.<name>(id)` and
+//!   `action.<name>(id)`: the last argument left out
+//!   (`call_argument_left_out`), and one argument too many
+//!   (`call_argument_extra`);
+//! - `db.query`, `db.queryAll` and `db.execute` whose parameters are not
+//!   one list written in place (`sql_parameters_not_list`): none, a
+//!   value on its own, several. The list is written in place, `[...]`,
+//!   and one made before is spread into it, `[...ids]`: from a name on
+//!   its own (`db.query(sql, id)`) the build cannot tell a list from the
+//!   one value the call was given before the parameters were a list, and
+//!   it must never take the one for the other.
+//!
+//! Which calls are the SDK's is read as the build's other checks read
+//! it: `page` by its name in every function of a file, since a helper
+//! that writes on a page is given it under that name
+//! (`client_literals.zig`, `Call`); `worker`, `action` and `db` in the
+//! bodies of the phases that have them; and `db` in a helper whose
+//! parameter `db` is declared one of the SDK's (`db_types`). A call it
+//! cannot read, as one of a `db` a helper was given with no type, is
+//! refused by the SDK when it is made (packages/ts/src/arguments.ts).
+//!
+//! The file is read as a syntax tree, as `client_literals.zig` reads
+//! it, never by its text. A file with no whole tree is refused by the
+//! client's checks (`client_file_not_parsed`) and passed over here.
+
+const std = @import("std");
+const assert = std.debug.assert;
+
+const body_checks = @import("annotation_body_checks.zig");
+const client_closure = @import("client_closure.zig");
+const diagnostic = @import("build_diagnostic.zig");
+const scanner = @import("annotation_scanner.zig");
+const ts = @import("tree_sitter.zig");
+
+const Annotation = scanner.Annotation;
+const FileRecord = scanner.FileRecord;
+const Kind = diagnostic.Kind;
+const Span = diagnostic.Span;
+
+/// Every call read here takes two arguments: what it is about, and its
+/// options or its list.
+const arguments_count = 2;
+
+/// The longest text of an argument that a refusal writes again in the
+/// call it shows, in bytes. What it bounds: the line shown, which the
+/// writer cuts at `line_columns_max` (160); a longer one is shown by its
+/// name, as `markup`.
+const argument_shown_max = 72;
+
+/// The SDK's types of a phase's `db` (packages/ts/src/types.ts).
+const db_types = [_][]const u8{ "PrefetchDb", "WriteDb", "ReadDb" };
+
+/// A call of the SDK's that takes two arguments.
+const Shape = struct {
+    /// The first argument's name, and the last's.
+    first: []const u8,
+    last: []const u8,
+    /// The last is a list: a statement's parameters.
+    list: bool = false,
+
+    fn of(object: []const u8, method: []const u8) ?Shape {
+        if (eql(object, "page")) {
+            if (eql(method, "html")) return .{ .first = "markup", .last = "place" };
+            if (eql(method, "run")) return .{ .first = "code", .last = "values" };
+            return null;
+        }
+        if (eql(object, body_checks.primitive_worker)) return .{ .first = "id", .last = "data" };
+        if (eql(object, body_checks.primitive_operation)) {
+            return .{ .first = "id", .last = "data" };
+        }
+        if (eql(object, "db")) {
+            for ([_][]const u8{ "query", "queryAll", "execute" }) |name| {
+                if (eql(method, name)) {
+                    return .{ .first = "sql", .last = "parameters", .list = true };
+                }
+            }
+        }
+        return null;
+    }
+};
+
+fn eql(a: []const u8, b: []const u8) bool {
+    return std.mem.eql(u8, a, b);
+}
+
+const Checker = struct {
+    arena: std.mem.Allocator,
+    diagnostics: *diagnostic.List,
+    annotations: []const Annotation,
+    file: FileRecord,
+    file_index: u16,
+};
+
+/// Every call of the SDK's in the files of a sidecar's language, held to
+/// its shape. `files` are the handler files and what they import: the
+/// annotations are of the first of them.
+pub fn check(
+    arena: std.mem.Allocator,
+    diagnostics: *diagnostic.List,
+    annotations: []const Annotation,
+    files: []const FileRecord,
+) !void {
+    for (files, 0..) |file, index| {
+        const language = client_closure.grammar_of(file.path) orelse continue;
+        const tree = ts.parse(switch (language) {
+            .typescript => ts.typescript(),
+            .javascript => ts.javascript(),
+        }, file.content) orelse return error.OutOfMemory;
+        defer tree.deinit();
+
+        if (tree.root().has_error()) continue;
+        const checker: Checker = .{
+            .arena = arena,
+            .diagnostics = diagnostics,
+            .annotations = annotations,
+            .file = file,
+            .file_index = @intCast(index),
+        };
+        try tree_walk(&checker, tree.root());
+    }
+}
+
+/// Every call of the tree, in the order they begin. The cursor visits
+/// each node once: its first child, else its next sibling, else up to
+/// the first of its ancestors that has one.
+fn tree_walk(checker: *const Checker, root: ts.Node) !void {
+    var cursor = ts.Cursor.init(root);
+    defer cursor.deinit();
+
+    while (true) {
+        const node = cursor.current();
+        if (eql(node.kind(), "call_expression")) try call_check(checker, node);
+        if (cursor.child_first()) continue;
+        while (!cursor.sibling_next()) {
+            if (!cursor.parent()) return;
+        }
+    }
+}
+
+fn call_check(checker: *const Checker, node: ts.Node) !void {
+    const content = checker.file.content;
+    const function = node.child_by_field("function") orelse return;
+    const arguments = node.child_by_field("arguments") orelse return;
+    // A tagged template has no argument list.
+    if (!eql(arguments.kind(), "arguments")) return;
+    if (!eql(function.kind(), "member_expression")) return;
+    const receiver = function.child_by_field("object") orelse return;
+    const property = function.child_by_field("property") orelse return;
+    if (!eql(receiver.kind(), "identifier")) return;
+    const object = content[receiver.start()..receiver.end()];
+    const shape = Shape.of(object, content[property.start()..property.end()]) orelse return;
+    if (!sdk_object(checker, node, object)) return;
+
+    var given: [arguments_count + 1]ts.Node = undefined;
+    const count = arguments_read(arguments, &given);
+    const call: Call = .{
+        .name = content[function.start()..function.end()],
+        .shape = shape,
+        .arguments = arguments,
+    };
+    if (shape.list) return list_check(checker, call, given[0..count]);
+    // `page.html(...given)`: how many it is given is known when it runs.
+    for (given[0..count]) |argument| if (eql(argument.kind(), "spread_element")) return;
+    if (count < arguments_count) {
+        const first = if (count == 0) shape.first else shown(content, given[0], shape.first);
+        const at = span_of(function);
+        try refuse(checker, .call_argument_left_out, at, shape.last, "{s}({s}, {{}})", .{
+            call.name, first,
+        });
+    }
+    if (count > arguments_count) {
+        try extra_refuse(checker, call, given[arguments_count]);
+    }
+}
+
+const Call = struct { name: []const u8, shape: Shape, arguments: ts.Node };
+
+fn extra_refuse(checker: *const Checker, call: Call, extra: ts.Node) !void {
+    const shape = call.shape;
+    try refuse(checker, .call_argument_extra, span_of(extra), call.name, "{s}({s}, {s})", .{
+        call.name, shape.first, shape.last,
+    });
+}
+
+/// The arguments given, up to one past what a call takes, and their
+/// number.
+fn arguments_read(arguments: ts.Node, given: *[arguments_count + 1]ts.Node) usize {
+    var count: usize = 0;
+    for (0..arguments.named_count()) |index| {
+        const argument = arguments.named_child(@intCast(index));
+        if (eql(argument.kind(), "comment")) continue;
+        given[count] = argument;
+        count += 1;
+        if (count == given.len) break;
+    }
+    return count;
+}
+
+/// Whether `object`, the receiver of the call `node`, is the SDK's there.
+fn sdk_object(checker: *const Checker, node: ts.Node, object: []const u8) bool {
+    if (eql(object, "page")) return true;
+    const phase = for (checker.annotations) |ann| {
+        if (ann.file_index != checker.file_index) continue;
+        const function = switch (ann.binding) {
+            .function => |function| function,
+            .none, .skipped, .refused => continue,
+        };
+        const whole = function.declaration;
+        if (node.start() >= whole.start and node.start() < whole.end) break ann.phase;
+    } else return eql(object, "db") and db_declared(checker.file.content, node);
+    if (eql(object, body_checks.primitive_worker)) return phase == .execute;
+    if (eql(object, body_checks.primitive_operation)) return phase == .worker;
+    assert(eql(object, "db"));
+    return switch (phase) {
+        .prefetch, .execute, .worker => true,
+        .translate, .render, .cron => false,
+    };
+}
+
+/// Whether a function `node` is in takes a parameter `db` declared as one
+/// of the SDK's types: `function save(db: WriteDb, ...)`.
+fn db_declared(content: []const u8, node: ts.Node) bool {
+    var inner = node;
+    // Up to the root: a tree is no deeper than its file is long.
+    for (0..content.len + 1) |_| {
+        inner = inner.parent() orelse return false;
+        const parameters = inner.child_by_field("parameters") orelse continue;
+        for (0..parameters.named_count()) |index| {
+            const parameter = parameters.named_child(@intCast(index));
+            const pattern = parameter.child_by_field("pattern") orelse continue;
+            if (!eql(content[pattern.start()..pattern.end()], "db")) continue;
+            const annotation = parameter.child_by_field("type") orelse return false;
+            const declared = content[annotation.start()..annotation.end()];
+            const name = std.mem.trim(u8, declared, ": \t\r\n");
+            return for (db_types) |db_type| {
+                if (eql(name, db_type)) break true;
+            } else false;
+        }
+    } else unreachable;
+}
+
+/// A statement's parameters: one list, written in place.
+fn list_check(checker: *const Checker, call: Call, given: []const ts.Node) !void {
+    assert(call.shape.list);
+    const content = checker.file.content;
+    if (given.len >= arguments_count and eql(given[1].kind(), "array")) {
+        if (given.len == arguments_count) return;
+        return extra_refuse(checker, call, given[arguments_count]);
+    }
+
+    const name = call.shape.first;
+    const sql = if (given.len == 0) name else shown(content, given[0], name);
+    if (given.len < arguments_count) {
+        const at: Span = .{
+            .start = call.arguments.end() - 1,
+            .end = call.arguments.end(),
+        };
+        const label = "the list is left out";
+        return refuse(checker, .sql_parameters_not_list, at, label, "{s}({s}, [])", .{
+            call.name, sql,
+        });
+    }
+    // What stands between the SQL and the closing parenthesis, as it is
+    // written: each value of it is a value of the list, a spread too.
+    const values = content[given[1].start() .. call.arguments.end() - 1];
+    const label = if (given.len == arguments_count) "not a list" else "not one list";
+    try refuse(checker, .sql_parameters_not_list, span_of(given[1]), label, "{s}({s}, [{s}])", .{
+        call.name,
+        sql,
+        shown_text(std.mem.trim(u8, values, ", \t\r\n"), "..."),
+    });
+}
+
+/// An argument as it is written, or `name` when it is over a line or
+/// longer than a refusal shows.
+fn shown(content: []const u8, argument: ts.Node, name: []const u8) []const u8 {
+    return shown_text(content[argument.start()..argument.end()], name);
+}
+
+pub fn shown_text(text: []const u8, name: []const u8) []const u8 {
+    assert(name.len > 0);
+    if (text.len == 0 or text.len > argument_shown_max) return name;
+    if (std.mem.indexOfScalar(u8, text, '\n') != null) return name;
+    return text;
+}
+
+fn span_of(node: ts.Node) Span {
+    return .{ .start = node.start(), .end = node.end() };
+}
+
+/// Refuse a call at `at`, showing it as it is to be written.
+fn refuse(
+    checker: *const Checker,
+    kind: Kind,
+    at: Span,
+    name: []const u8,
+    comptime call_format: []const u8,
+    call_arguments: anytype,
+) !void {
+    var made = diagnostic.make(kind, checker.file_index, at, .{
+        .annotation = body_checks.annotation_around(
+            checker.file,
+            checker.annotations,
+            at.start,
+        ),
+        .name = name,
+    });
+    made.help_code = try std.fmt.allocPrint(checker.arena, call_format, call_arguments);
+    checker.diagnostics.add(made);
+}

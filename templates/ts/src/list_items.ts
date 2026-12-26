@@ -14,7 +14,7 @@ export function route(_req: RouteRequest): RouteResult | null {
 // [prefetch] .list_items
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    items: db.queryAll("SELECT id, name FROM items ORDER BY created_at DESC, id LIMIT 50"),
+    items: db.queryAll("SELECT id, name FROM items ORDER BY created_at DESC, id LIMIT 50", []),
   };
 }
 
@@ -56,5 +56,5 @@ async function add() {
 <ul id="items">${rows.join("")}</ul>
 ${items.length === 0 ? `<p id="empty">No items yet.</p>` : ``}
 </body>
-</html>`);
+</html>`, {});
 }

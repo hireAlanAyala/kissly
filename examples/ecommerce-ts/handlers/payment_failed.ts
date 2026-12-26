@@ -23,7 +23,7 @@ import type {
 
 // [prefetch] .payment_failed
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-  return { order: db.query("SELECT payment_status FROM orders WHERE id = ?1", ctx.id) };
+  return { order: db.query("SELECT payment_status FROM orders WHERE id = ?1", [ctx.id]) };
 }
 
 // Only an order still `charging` is marked: one a person has acted on
@@ -40,6 +40,6 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   const charge_id = failure.ended === "operation_failed" &&
     failure.named.operation === "payment_charged" ? (failure.named.data.charge_id ?? "") : "";
   db.execute("UPDATE orders SET payment_status = 'unknown', charge_id = ?2 WHERE id = ?1",
-    ctx.id, charge_id).expectRows(1);
+    [ctx.id, charge_id]).expectRows(1);
   return "ok";
 }

@@ -96,7 +96,9 @@ const Case = struct {
 
 fn effect_ts(comptime function: []const u8, comptime kind: Kind) Case {
     return effect(function, kind, .{
-        .source = prefetch("db.queryAll(\"SELECT id FROM orders WHERE id > " ++ function ++ "\")"),
+        .source = prefetch(
+            "db.queryAll(\"SELECT id FROM orders WHERE id > " ++ function ++ "\", [])",
+        ),
     }, " --> src/orders.ts:3:");
 }
 
@@ -135,46 +137,47 @@ const cases = [_]Case{
         .kind = .sql_column_unknown,
         .project = .{
             .source = prefetch("db.queryAll(`\n    SELECT id,\n" ++
-                "      \\u0074otl FROM orders`)"),
+                "      \\u0074otl FROM orders`, [])"),
         },
         .says = &.{
             " --> src/orders.ts:5:7\n",
-            "5 |       \\u0074otl FROM orders`) };\n" ++
+            "5 |       \\u0074otl FROM orders`, []) };\n" ++
                 "  |       ^^^^^^^^^ no column `totl`; there is `orders.total`\n",
         },
     },
     // A letter of two bytes before it, and an escaped quote.
     .{
         .kind = .sql_column_unknown,
-        .project = .{ .source = prefetch("db.query('SELECT \\'\u{e9}\\', totl FROM orders')") },
+        .project = .{ .source = prefetch("db.query('SELECT \\'\u{e9}\\', totl FROM orders', [])") },
         .says = &.{" --> src/orders.ts:3:43\n"},
     },
     // Each kind of statement, and of name.
     .{
         .kind = .sql_column_unknown,
         .project = .{ .source = handle(
-            "db.execute(\"UPDATE orders SET stat = 'x' WHERE id = ?1\", ctx.id).expectRows(1)",
+            "db.execute(\"UPDATE orders SET stat = 'x' WHERE id = ?1\", [ctx.id]).expectRows(1)",
         ) },
         .says = &.{ ":3:33\n", "^^^^ no column `stat`; there is `orders.state`" },
     },
     .{
         .kind = .sql_column_unknown,
         .project = .{ .source = handle(
-            "db.execute(\"INSERT INTO orders (id, totl) VALUES (?1, 1)\", ctx.id)",
+            "db.execute(\"INSERT INTO orders (id, totl) VALUES (?1, 1)\", [ctx.id])",
         ) },
         .says = &.{ ":3:39\n", "no column `totl`; there is `orders.total`" },
     },
     .{
         .kind = .sql_column_unknown,
         .project = .{
-            .source = worker("db.query(\"SELECT o.totl FROM orders o WHERE \\\"totl\\\" > 1\")"),
+            .source = worker("db.query(" ++
+                "\"SELECT o.totl FROM orders o WHERE \\\"totl\\\" > 1\", [])"),
         },
         .says = &.{ ":5:28\n", "there is `orders.total`", "in: [worker] .send" },
     },
     // No near name: the columns of the statement's tables, and no other's.
     .{
         .kind = .sql_column_unknown,
-        .project = .{ .source = prefetch("db.query(\"SELECT weight FROM orders\")") },
+        .project = .{ .source = prefetch("db.query(\"SELECT weight FROM orders\", [])") },
         .says = &.{
             "^^^^^^ no column `weight`\n",
             "          `orders`, last changed by 0001_initial.sql, has: id, total, state\n",
@@ -185,7 +188,7 @@ const cases = [_]Case{
     .{
         .kind = .sql_column_unknown,
         .project = .{
-            .source = prefetch("db.query(\"SELECT ab FROM t\")"),
+            .source = prefetch("db.query(\"SELECT ab FROM t\", [])"),
             .schema = "CREATE TABLE t (aa, bb);",
         },
         .says = &.{ "no column `ab`\n", "`t`, last changed by 0001_initial.sql, has: aa, bb\n" },
@@ -193,7 +196,7 @@ const cases = [_]Case{
     // A near name that would not make the statement run is not offered.
     .{
         .kind = .sql_column_unknown,
-        .project = .{ .source = prefetch("db.query(\"SELECT totl, wieght FROM orders\")") },
+        .project = .{ .source = prefetch("db.query(\"SELECT totl, wieght FROM orders\", [])") },
         .says = &.{
             "no column `totl`\n",
             "`orders`, last changed by 0001_initial.sql, has: id, total, state\n",
@@ -201,13 +204,13 @@ const cases = [_]Case{
     },
     .{
         .kind = .sql_table_unknown,
-        .project = .{ .source = prefetch("db.query(\"SELECT id FROM order_s\")") },
+        .project = .{ .source = prefetch("db.query(\"SELECT id FROM order_s\", [])") },
         .says = &.{"no table `order_s`; there is `orders`"},
     },
     .{
         .kind = .sql_table_unknown,
         .project = .{
-            .source = prefetch("db.query(\"SELECT id FROM orders\")"),
+            .source = prefetch("db.query(\"SELECT id FROM orders\", [])"),
             .schema = null,
         },
         .says = &.{
@@ -219,7 +222,7 @@ const cases = [_]Case{
     .{
         .kind = .sql_column_unknown,
         .project = .{
-            .source = prefetch("db.query(\"SELECT weight FROM orders\")"),
+            .source = prefetch("db.query(\"SELECT weight FROM orders\", [])"),
             .migrations = &.{
                 .{ .name = "0001_orders.sql", .bytes = orders },
                 .{ .name = "0002_stock.sql", .bytes = stock },
@@ -231,7 +234,7 @@ const cases = [_]Case{
     .{
         .kind = .sql_column_unknown,
         .project = .{
-            .source = prefetch("db.query(\"SELECT total FROM orders\")"),
+            .source = prefetch("db.query(\"SELECT total FROM orders\", [])"),
             .schema = "CREATE TABLE orders (id, cents);",
             .migrations = &.{
                 .{ .name = "0001_initial.sql", .bytes = "CREATE TABLE orders (id, total);" },
@@ -252,7 +255,7 @@ const cases = [_]Case{
     .{
         .kind = .sql_not_prepared,
         .project = .{
-            .source = prefetch("db.query(\"SELECT total FROM open_orders\")"),
+            .source = prefetch("db.query(\"SELECT total FROM open_orders\", [])"),
             .schema = "CREATE TABLE orders (id); " ++
                 "CREATE VIEW open_orders AS SELECT total FROM orders;",
         },
@@ -264,7 +267,7 @@ const cases = [_]Case{
     .{
         .kind = .sql_not_prepared,
         .project = .{
-            .source = handle("db.execute(\"INSERT INTO orders (id) VALUES (?1)\", ctx.id)"),
+            .source = handle("db.execute(\"INSERT INTO orders (id) VALUES (?1)\", [ctx.id])"),
             .schema = "CREATE TABLE orders (id); CREATE TRIGGER counted AFTER INSERT ON orders " ++
                 "BEGIN UPDATE counts SET n = n + 1; END;",
         },
@@ -274,23 +277,23 @@ const cases = [_]Case{
     .{
         .kind = .sql_not_prepared,
         .project = .{ .source = prefetch(
-            "db.query(\"SELECT id FROM orders WHERE state = \\\"x\\\"\")",
+            "db.query(\"SELECT id FROM orders WHERE state = \\\"x\\\"\", [])",
         ) },
         .says = &.{"should this be a string literal in single-quotes?"},
     },
     .{
         .kind = .sql_not_prepared,
-        .project = .{ .source = prefetch("db.query(\"SELECT totals(id) FROM orders\")") },
+        .project = .{ .source = prefetch("db.query(\"SELECT totals(id) FROM orders\", [])") },
         .says = &.{"no such function: totals"},
     },
     .{
         .kind = .sql_not_prepared,
-        .project = .{ .source = prefetch("db.query(\"SELECT id FROM orders WHERE (\")") },
+        .project = .{ .source = prefetch("db.query(\"SELECT id FROM orders WHERE (\", [])") },
         .says = &.{"SQLite's words: incomplete input"},
     },
     .{
         .kind = .sql_not_prepared,
-        .project = .{ .source = handle("db.execute(\"INSERT INTO stock VALUES (?1)\", ctx.id)") },
+        .project = .{ .source = handle("db.execute(\"INSERT INTO stock VALUES (?1)\", [ctx.id])") },
         .says = &.{"table stock has 2 columns but 1 values were supplied"},
     },
     // The clock and randomness: each function, by a handler in
@@ -308,14 +311,14 @@ const cases = [_]Case{
     .{
         .kind = .sql_randomness_drawn,
         .project = .{ .source = handle("db.execute(\"INSERT INTO orders (id) " ++
-            "VALUES (lower(hex(randomblob(16))))\")") },
+            "VALUES (lower(hex(randomblob(16))))\", [])") },
         .says = &.{ ":3:57\n", " ^^^^^^^^^^ `randomblob` draws randomness\n" },
     },
     // In a view, and in a trigger a write runs: the statement is shown.
     .{
         .kind = .sql_clock_read,
         .project = .{
-            .source = prefetch("db.query(\"SELECT day FROM today\")"),
+            .source = prefetch("db.query(\"SELECT day FROM today\", [])"),
             .schema = "CREATE VIEW today AS SELECT CURRENT_DATE AS day;",
         },
         .says = &.{"^^^^^^^^^^^^^^^^^^^^^ `CURRENT_DATE` reads the clock, in the view `today`\n"},
@@ -323,7 +326,7 @@ const cases = [_]Case{
     .{
         .kind = .sql_randomness_drawn,
         .project = .{
-            .source = handle("db.execute(\"INSERT INTO orders (id) VALUES (?1)\", ctx.id)"),
+            .source = handle("db.execute(\"INSERT INTO orders (id) VALUES (?1)\", [ctx.id])"),
             .schema = orders ++ "CREATE TABLE seen (n); CREATE TRIGGER told AFTER INSERT " ++
                 "ON orders BEGIN INSERT INTO seen VALUES (random()); END;",
         },
@@ -333,14 +336,14 @@ const cases = [_]Case{
     .{
         .kind = .sql_values_count,
         .project = .{ .source = prefetch(
-            "db.query(\"SELECT id FROM orders WHERE id = ?1 AND total > ?3\", ctx.id, 1)",
+            "db.query(\"SELECT id FROM orders WHERE id = ?1 AND total > ?3\", [ctx.id, 1])",
         ) },
         .says = &.{ ":3:19\n", "^^^^^^^^ its SQL has 3 parameters and it gives 2 values" },
     },
     .{
         .kind = .sql_values_count,
         .project = .{ .source = handle(
-            "db.execute(\"DELETE FROM orders WHERE id = ?1\", ctx.id, ctx.now).expectRows(1)",
+            "db.execute(\"DELETE FROM orders WHERE id = ?1\", [ctx.id, ctx.now]).expectRows(1)",
         ) },
         .says = &.{"its SQL has 1 parameter and it gives 2 values"},
     },
@@ -404,30 +407,31 @@ test "queries: SQL the server runs is not refused" {
         "CREATE TRIGGER counted AFTER INSERT ON orders " ++
         "BEGIN INSERT INTO seen (at) VALUES (new.total); END;\n";
     const right = [_][]const u8{
-        prefetch("db.query(\"select ID, \\\"Total\\\", rowid from Orders where id = ?1\", ctx.id)"),
-        prefetch("db.queryAll(\"SELECT code FROM large WHERE total > ?1\", 5)"),
+        prefetch("db.query(" ++
+            "\"select ID, \\\"Total\\\", rowid from Orders where id = ?1\", [ctx.id])"),
+        prefetch("db.queryAll(\"SELECT code FROM large WHERE total > ?1\", [5])"),
         prefetch("db.queryAll(\"SELECT id FROM orders INDEXED BY by_state " ++
-            "WHERE state = ?1\", 's')"),
-        prefetch("db.queryAll(\"SELECT seq FROM sqlite_sequence\")"),
-        prefetch("db.queryAll(\"SELECT value ->> '$.a' FROM json_each(?1)\", ctx.data.a)"),
-        prefetch("db.query(\"SELECT abs(-2), format('%d', ?1), unixepoch()\", 1)"),
+            "WHERE state = ?1\", ['s'])"),
+        prefetch("db.queryAll(\"SELECT seq FROM sqlite_sequence\", [])"),
+        prefetch("db.queryAll(\"SELECT value ->> '$.a' FROM json_each(?1)\", [ctx.data.a])"),
+        prefetch("db.query(\"SELECT abs(-2), format('%d', ?1), unixepoch()\", [1])"),
         prefetch("db.queryAll(`WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n " ++
-            "WHERE x < 5) SELECT x, row_number() OVER (ORDER BY x DESC) FROM n`)"),
-        prefetch("db.queryAll(\"SELECT id FROM orders WHERE id = :id AND total = @t\", 1, 2)"),
-        prefetch("db.queryAll(\"SELECT id FROM orders WHERE id IN (?, ?)\", ...ctx.data.ids)"),
-        prefetch("db.queryAll(\"SELECT id FROM orders LIMIT ?1\", ctx.data.n / 2)"),
+            "WHERE x < 5) SELECT x, row_number() OVER (ORDER BY x DESC) FROM n`, [])"),
+        prefetch("db.queryAll(\"SELECT id FROM orders WHERE id = :id AND total = @t\", [1, 2])"),
+        prefetch("db.queryAll(\"SELECT id FROM orders WHERE id IN (?, ?)\", [...ctx.data.ids])"),
+        prefetch("db.queryAll(\"SELECT id FROM orders LIMIT ?1\", [ctx.data.n / 2])"),
         // SQLite runs the first statement and reads no further.
-        prefetch("db.query(\"SELECT id FROM orders; SELECT gone FROM orders\")"),
+        prefetch("db.query(\"SELECT id FROM orders; SELECT gone FROM orders\", [])"),
         handle("db.execute(\"INSERT INTO orders (id, total) VALUES (?1, 1) ON CONFLICT (id) " ++
-            "DO UPDATE SET total = excluded.total\", ctx.id).expectRows(1)"),
+            "DO UPDATE SET total = excluded.total\", [ctx.id]).expectRows(1)"),
         handle("db.execute(\"UPDATE lines SET n = n + 1 FROM orders " ++
-            "WHERE orders.id = order_id\")" ++
+            "WHERE orders.id = order_id\", [])" ++
             ".expectRows(\"any\")"),
-        worker("db.queryAll(\"SELECT id FROM orders WHERE id = ?1\", ctx.id)"),
+        worker("db.queryAll(\"SELECT id FROM orders WHERE id = ?1\", [ctx.id])"),
         // A worker's run is not run again.
-        worker("db.queryAll(\"SELECT id, CURRENT_DATE FROM orders ORDER BY random()\")"),
+        worker("db.queryAll(\"SELECT id, CURRENT_DATE FROM orders ORDER BY random()\", [])"),
         // No table in it.
-        prefetch("db.query(\"SELECT ?1 AS asked\", ctx.id)"),
+        prefetch("db.query(\"SELECT ?1 AS asked\", [ctx.id])"),
         // Zig: a constant, and a string that is no SQL of a call.
         "// [render] .get_order\npub fn render(ctx: Context) []const u8 {\n" ++
             "    ctx.text(\"Select an order\");\n    db.execute(sql.orders.gone, .{});\n}\n",
@@ -450,13 +454,13 @@ test "queries: what another check refuses is said once" {
 
     const arena = arena_state.allocator();
     const said = [_][]const u8{
-        prefetch("db.query(\"DELETE FROM gone\")"),
-        prefetch("db.query(\"SELECT * FROM tiger_web_log\")"),
-        prefetch("db.query(gone)"),
-        prefetch("db.query(`SELECT ${gone}`)"),
-        handle("db.execute(\"SELECT gone\")"),
-        handle("db.execute(\"REPLACE INTO gone VALUES (1)\")"),
-        handle("db.execute(\"DROP TABLE orders\")"),
+        prefetch("db.query(\"DELETE FROM gone\", [])"),
+        prefetch("db.query(\"SELECT * FROM tiger_web_log\", [])"),
+        prefetch("db.query(gone, [])"),
+        prefetch("db.query(`SELECT ${gone}`, [])"),
+        handle("db.execute(\"SELECT gone\", [])"),
+        handle("db.execute(\"REPLACE INTO gone VALUES (1)\", [])"),
+        handle("db.execute(\"DROP TABLE orders\", [])"),
     };
     for (said) |source| {
         const built = try build(arena, .{ .source = source });
@@ -464,7 +468,7 @@ test "queries: what another check refuses is said once" {
     }
     // Every write to the table would be refused for its schema's mistake.
     const orphan = try build(arena, .{
-        .source = handle("db.execute(\"INSERT INTO lines (id) VALUES (1)\")"),
+        .source = handle("db.execute(\"INSERT INTO lines (id) VALUES (1)\", [])"),
         .schema = "CREATE TABLE lines (id REFERENCES gone (id));",
     });
     try testing.expectEqual(@as(u32, 1), orphan.diagnostics.errors_total);
@@ -477,9 +481,9 @@ test "queries: every mistake of a build is said, those of its tables too" {
 
     const arena = arena_state.allocator();
     var built = try build(arena, .{
-        .source = comptime prefetch("db.query(\"SELECT totl FROM orders\"), b: " ++
-            "db.query(\"SELECT id FROM stok WHERE id = ?1\", ctx.id)") ++
-            handle("db.execute(\"DELETE FROM orders WHERE id = ?1\")"),
+        .source = comptime prefetch("db.query(\"SELECT totl FROM orders\", []), b: " ++
+            "db.query(\"SELECT id FROM stok WHERE id = ?1\", [ctx.id])") ++
+            handle("db.execute(\"DELETE FROM orders WHERE id = ?1\", [])"),
         .migrations = &.{.{
             .name = "0001_initial.sql",
             .bytes = orders,

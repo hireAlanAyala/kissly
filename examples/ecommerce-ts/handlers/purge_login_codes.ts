@@ -26,7 +26,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
        WHERE expires_at < ?1
        ORDER BY expires_at, email
        LIMIT 16`,
-      ctx.now,
+      [ctx.now],
     ),
   };
 }
@@ -34,7 +34,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .purge_login_codes
 export function handle(ctx: HandleContext, db: WriteDb): string {
   for (const code of ctx.prefetched.expired) {
-    db.execute("DELETE FROM login_codes WHERE email = ?1", code.email).expectRows(1);
+    db.execute("DELETE FROM login_codes WHERE email = ?1", [code.email]).expectRows(1);
   }
   return "ok";
 }

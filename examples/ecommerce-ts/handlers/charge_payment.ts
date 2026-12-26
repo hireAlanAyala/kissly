@@ -43,7 +43,7 @@ const provider = {
 export async function charge_payment(
   ctx: WorkerContext<{ amount: number; key: string }>, db: ReadDb,
 ) {
-  const order = await db.query("SELECT total_cents FROM orders WHERE id = ?1", ctx.id);
+  const order = await db.query("SELECT total_cents FROM orders WHERE id = ?1", [ctx.id]);
   if (!order) throw new Error(`order ${ctx.id} does not exist`);
   if (order.total_cents !== ctx.data.amount) throw new Error("the amount is not the order's total");
 

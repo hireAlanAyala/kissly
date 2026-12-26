@@ -130,8 +130,12 @@ jobs:
   # warning an error, and its tests against packages/vectors/
   # (src/scripts/test_rust.sh, `zig build test-rust` in the gates). On
   # x86-64 and arm64 Linux, both free runners on a public repository; no
-  # Zig is needed. The toolchain is installed by name from the pin, so CI
-  # runs what the pin says; the script then refuses any other rustc.
+  # Zig is needed. And each SDK's calls against the one list of them
+  # (packages/vectors/surface.json, `zig build test-surface` in the
+  # gates): here, because this job has the toolchain that reads Rust's;
+  # once, because what an SDK declares is no machine's. The toolchain is
+  # installed by name from the pin, so CI runs what the pin says; the
+  # scripts then refuse any other rustc.
   rust:
     needs: changes
     if: needs.changes.outputs.site_only != 'true'
@@ -154,6 +158,17 @@ jobs:
           channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' packages/rust/rust-toolchain.toml)
           rustup toolchain install "$channel" --profile minimal --component clippy,rustfmt
       - run: bash src/scripts/test_rust.sh
+      - uses: actions/setup-node@v5
+        if: matrix.os == 'ubuntu-latest'
+        with: { node-version: '22' }
+      # The TypeScript compiler this lockfile pins reads TypeScript's.
+      - name: each SDK's calls are the list's
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          npm ci
+          npx --no -- tsx src/scripts/surface_check.ts
+          npx --no -- tsx src/scripts/surface_check_test.ts
 
   # Rule H, the shared-memory hand-off: what is not a Zig test
   # (src/scripts/handoff_checks.sh). The two models' output compared

@@ -20,8 +20,8 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .verify_login_code
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    login_code: db.query("SELECT code, expires_at, wrong_guesses FROM login_codes WHERE email = ?1", ctx.data.email),
-    user: db.query("SELECT user_id FROM users WHERE email = ?1", ctx.data.email),
+    login_code: db.query("SELECT code, expires_at, wrong_guesses FROM login_codes WHERE email = ?1", [ctx.data.email]),
+    user: db.query("SELECT user_id FROM users WHERE email = ?1", [ctx.data.email]),
   };
 }
 
@@ -41,11 +41,11 @@ export function handle(
     // A refusal saves nothing unless it says so: this one keeps its
     // count.
     db.execute("UPDATE login_codes SET wrong_guesses = wrong_guesses + 1 WHERE email = ?1",
-      ctx.data.email).expectRows(1);
+      [ctx.data.email]).expectRows(1);
     return { status: "invalid_code", keep: true };
   }
   // Consume the code.
-  db.execute("DELETE FROM login_codes WHERE email = ?1", ctx.data.email).expectRows(1);
+  db.execute("DELETE FROM login_codes WHERE email = ?1", [ctx.data.email]).expectRows(1);
   // Sign in as the user with this email. The first time, the user is
   // made, with an id of its own and not the browser's (`ctx.visitor`):
   // one browser may sign up several emails, and each is an account.
@@ -53,17 +53,17 @@ export function handle(
   const user = ctx.prefetched.user;
   if (user) return { status: "ok", session: { signIn: user.user_id } };
   const user_id = ctx.random.id("user");
-  db.execute("INSERT INTO users (user_id, email) VALUES (?1, ?2)", user_id, ctx.data.email);
+  db.execute("INSERT INTO users (user_id, email) VALUES (?1, ?2)", [user_id, ctx.data.email]);
   return { status: "ok", session: { signIn: user_id } };
 }
 
 // [render] .verify_login_code
 export function render(ctx: RenderContext, page: Page): void {
   switch (ctx.status) {
-    case "ok": page.html("<div>Verified</div>"); return;
-    case "invalid_code": page.html('<div class="error">Invalid code</div>'); return;
-    case "code_expired": page.html('<div class="error">Code expired</div>'); return;
-    case "too_many_guesses": page.html('<div class="error">Too many wrong codes. Ask for a new one</div>'); return;
+    case "ok": page.html("<div>Verified</div>", {}); return;
+    case "invalid_code": page.html('<div class="error">Invalid code</div>', {}); return;
+    case "code_expired": page.html('<div class="error">Code expired</div>', {}); return;
+    case "too_many_guesses": page.html('<div class="error">Too many wrong codes. Ask for a new one</div>', {}); return;
   }
   throw new Error("unreachable: " + ctx.status);
 }

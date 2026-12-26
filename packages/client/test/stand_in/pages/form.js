@@ -21,7 +21,7 @@ export function render(_ctx, page) {
   <p id="note-message" role="status"><!--k:11--><!--/k--></p>
 </div>
 </body>
-</html>`)
+</html>`, {})
 }
 
 export function renderSave(ctx, page) {
@@ -44,7 +44,7 @@ export function renderEvents(_ctx, page) {
 <a id="stay" href="/board" data-k-h-click="27">Stay</a>
 <p id="seen"><!--k:20--><!--/k--></p>
 </body>
-</html>`)
+</html>`, {})
 }
 
 // Events that reach an element before the engine has seen it: a frame
@@ -66,13 +66,13 @@ export function renderArrivals(_ctx, page) {
 <div id="place"></div>
 <p id="seen"><!--k:20--><!--/k--></p>
 </body>
-</html>`)
+</html>`, {})
 }
 
 export function renderArrivalsBring(_ctx, page) {
   const ok = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
   page.html(`<div id="place"><iframe id="frame-brought" title="brought" data-k-h-load="40"></iframe>` +
-    `<img id="image-brought" alt="" src="${ok}" data-k-h-load="44"></div>`)
+    `<img id="image-brought" alt="" src="${ok}" data-k-h-load="44"></div>`, {})
 }
 
 // Markers where the build did not write them, as markup that is not the
@@ -88,7 +88,7 @@ export function renderMarkers(ctx, page) {
   if (ctx.prefetched.part === '1') {
     page.html(`<div id="part"><caption data-k-h-click="25">dropped</caption>` +
       `<template><p><!--k:20--><!--/k--></p><b data-k-a-11=1 >x</b></template>` +
-      `<button id="part-ok" data-k-h-click="25">kept</button></div>`)
+      `<button id="part-ok" data-k-h-click="25">kept</button></div>`, {})
     return
   }
   page.html(`<!DOCTYPE html>
@@ -107,7 +107,7 @@ export function renderMarkers(ctx, page) {
 <p id="seen"><!--k:20--><!--/k--></p>
 <div id="part"></div>
 </body>
-</html>`)
+</html>`, {})
 }
 
 // A `{{ }}` straight in a table's body and in a select, as a page has them
@@ -123,5 +123,5 @@ export function renderTable(_ctx, page) {
 <select id="pick"><!--k:20-->second<!--/k--><option>one <!--k:20--><!--/k--></option></select>
 <p id="fine"><!--k:20--><!--/k--></p>
 </body>
-</html>`)
+</html>`, {})
 }

@@ -28,7 +28,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // as often as any (verify_login_code.ts).
   db.execute(
     "INSERT INTO login_codes (email, code, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT(email) DO UPDATE SET code = ?2, expires_at = ?3, wrong_guesses = 0",
-    ctx.data.email, code, expires_at,
+    [ctx.data.email, code, expires_at],
   ).expectRows(1);
   return "ok";
 }
@@ -36,7 +36,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 // [render] .request_login_code
 export function render(ctx: RenderContext, page: Page): void {
   switch (ctx.status) {
-    case "ok": page.html("<div>Code sent</div>"); return;
+    case "ok": page.html("<div>Code sent</div>", {}); return;
   }
   throw new Error("unreachable: " + ctx.status);
 }

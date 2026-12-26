@@ -13,7 +13,7 @@ export function route(_req: RouteRequest): RouteResult | null {
 // [prefetch] .list_orders
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    orders: db.queryAll("SELECT id, total_cents, items_len, status, timeout_at, payment_ref FROM orders WHERE visitor = ?1 OR user_id = ?2 ORDER BY id LIMIT ?3", ctx.visitor, ctx.user, 50),
+    orders: db.queryAll("SELECT id, total_cents, items_len, status, timeout_at, payment_ref FROM orders WHERE visitor = ?1 OR user_id = ?2 ORDER BY id LIMIT ?3", [ctx.visitor, ctx.user, 50]),
   };
 }
 
@@ -25,8 +25,8 @@ export function handle(_ctx: HandleContext): string {
 // [render] .list_orders
 export function render(ctx: RenderContext, page: Page): void {
   const orders = ctx.prefetched.orders as unknown[] | null;
-  if (!orders || orders.length === 0) { page.html("<div>No orders</div>"); return; }
+  if (!orders || orders.length === 0) { page.html("<div>No orders</div>", {}); return; }
   page.html(orders.map((o: any) =>
     `<div class="card">Order ${o.id.slice(0, 8)}... &mdash; ${o.status} &mdash; ${price(o.total_cents)} &mdash; ${o.items_len} items</div>`
-  ).join(""));
+  ).join(""), {});
 }

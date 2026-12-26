@@ -551,7 +551,7 @@ test "body_uses_identifier: read as code is accepted" {
     try std.testing.expect(test_handle_reads_worker_failed(
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
         \\  if (ctx.worker_failed) {
-        \\    db.execute("UPDATE orders SET payment_status = 'failed' WHERE id = ?", ctx.id);
+        \\    db.execute("UPDATE orders SET payment_status = 'failed' WHERE id = ?", [ctx.id]);
         \\    return "failed";
         \\  }
         \\  return "ok";
@@ -573,7 +573,7 @@ test "body_uses_identifier: mention in a comment is rejected" {
     try std.testing.expect(!test_handle_reads_worker_failed(
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
         \\  // TODO: check ctx.worker_failed
-        \\  db.execute("UPDATE orders SET payment_status = 'paid' WHERE id = ?", ctx.id);
+        \\  db.execute("UPDATE orders SET payment_status = 'paid' WHERE id = ?", [ctx.id]);
         \\  return "ok";
         \\}
     ));
@@ -691,7 +691,7 @@ test "function body: braces in the signature are not the body" {
     const returned = test_body(
         \\// [handle] .a
         \\export function handle({ id, body }: HandleContext, db: WriteDb): { status: string } {
-        \\  db.execute("UPDATE t SET a = 1 WHERE id = ?1", id);
+        \\  db.execute("UPDATE t SET a = 1 WHERE id = ?1", [id]);
         \\  return { status: "ok" };
         \\}
     );
@@ -712,19 +712,19 @@ test "function body: braces in the signature are not the body" {
     // literal's inside, as they did (`prefetch_reading`).
     const expression_content =
         \\// [prefetch] .a
-        \\export const prefetch = (ctx: Message, db: Db) => ({ a: db.query("SELECT 1") });
+        \\export const prefetch = (ctx: Message, db: Db) => ({ a: db.query("SELECT 1", []) });
         \\
         \\// [handle] .a
         \\export function handle(ctx, db) { return "ok"; }
     ;
     const expression = test_function(expression_content, 1);
     try std.testing.expectEqualStrings(
-        "({ a: db.query(\"SELECT 1\") })",
+        "({ a: db.query(\"SELECT 1\", []) })",
         expression.body.text(expression_content),
     );
     const reading = annotation_binding.prefetch_reading(expression, expression_content);
     try std.testing.expect(reading.literal);
-    try std.testing.expectEqualStrings(" a: db.query(\"SELECT 1\") }", reading.body);
+    try std.testing.expectEqualStrings(" a: db.query(\"SELECT 1\", []) }", reading.body);
     try std.testing.expect(std.mem.endsWith(u8, reading.header, "=> ("));
 
     // Zig: nothing to skip.
@@ -769,7 +769,7 @@ test "function body: comments around and inside it do not move its ends" {
     const string = test_body(
         \\// [handle] .a
         \\export function handle(ctx, db) {
-        \\  db.execute("UPDATE t SET doc = '{' WHERE id = ?1", ctx.id);
+        \\  db.execute("UPDATE t SET doc = '{' WHERE id = ?1", [ctx.id]);
         \\  return "ok";
         \\}
         \\function after() {}
@@ -801,7 +801,7 @@ test "worker calls: each call in a handle body is found, in order" {
     var buffer: [256]u8 = undefined;
     try std.testing.expectEqualStrings("charge_payment,send_order_email", test_worker_calls(
         \\export function handle(ctx: HandleContext, db: WriteDb, worker: Workers): string {
-        \\  db.execute("INSERT INTO orders (id) VALUES (?1)", ctx.id);
+        \\  db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id]);
         \\  worker.charge_payment(ctx.id, { amount: 5 });
         \\  if (ctx.data.email) worker.send_order_email (ctx.id, { email: ctx.data.email });
         \\  return "ok";
@@ -818,7 +818,7 @@ test "worker calls: each call in a handle body is found, in order" {
     , &buffer));
     // The same worker twice is two dispatches.
     try std.testing.expectEqualStrings("a,a", test_worker_calls(
-        "export function handle(ctx, db, worker) { worker.a(ctx.id); worker.a(ctx.id);" ++
+        "export function handle(ctx, db, worker) { worker.a(ctx.id, {}); worker.a(ctx.id, {});" ++
             " return \"ok\"; }",
         &buffer,
     ));
@@ -829,9 +829,9 @@ test "worker calls: what is not a call of the worker argument is not one" {
     // A comment, a string, a template literal.
     try std.testing.expectEqualStrings("", test_worker_calls(
         \\export function handle(ctx: HandleContext, db: WriteDb, worker: Workers): string {
-        \\  // worker.charge_payment(ctx.id) once payments exist
-        \\  const note = "worker.send_order_email(id)";
-        \\  /* worker.process_image(ctx.id) */
+        \\  // worker.charge_payment(ctx.id, {}) once payments exist
+        \\  const note = "worker.send_order_email(id, {})";
+        \\  /* worker.process_image(ctx.id, {}) */
         \\  return "ok";
         \\}
     , &buffer));
@@ -846,8 +846,8 @@ test "worker calls: what is not a call of the worker argument is not one" {
     // A field of something else with a comment between its dot and its
     // name.
     try std.testing.expectEqualStrings("", test_worker_calls(
-        "export function handle(ctx, db, worker) { ctx. /* its worker */ worker.a(1);" ++
-            " ctx.\n  // its worker\n  worker.b(1); return \"ok\"; }",
+        "export function handle(ctx, db, worker) { ctx. /* its worker */ worker.a(1, {});" ++
+            " ctx.\n  // its worker\n  worker.b(1, {}); return \"ok\"; }",
         &buffer,
     ));
 }
@@ -908,7 +908,7 @@ test "worker uses: the import and a call in a handle are what is allowed" {
         \\  // worker is not code here, and "worker" is not either.
         \\  if (ctx.outcome !== "returned") return "failed";
         \\  worker.charge_payment(ctx.id, { amount: 5 });
-        \\  worker.send_order_email (ctx.id);
+        \\  worker.send_order_email (ctx.id, {});
         \\  return `<p>the worker.charge_payment is on its way</p>`;
         \\}
     , &.{});
@@ -921,7 +921,7 @@ test "worker uses: a helper cannot dispatch, in any of the ways it could be writ
         \\import { worker } from "tigerweb-node";
         \\
         \\function charge(id: string) {
-        \\  worker.charge_payment(id);
+        \\  worker.charge_payment(id, {});
         \\}
         \\
         \\// [handle] .create_order
@@ -981,7 +981,7 @@ test "worker uses: a helper cannot dispatch, in any of the ways it could be writ
         \\
         \\// [render] .create_order
         \\export function render(ctx: RenderContext): string {
-        \\  worker.charge_payment(ctx.id);
+        \\  worker.charge_payment(ctx.id, {});
         \\  return "";
         \\}
     , &.{.{
@@ -993,7 +993,7 @@ test "worker uses: a helper cannot dispatch, in any of the ways it could be writ
     }});
     try test_worker_uses("file.ts",
         \\import { worker } from "tigerweb-node";
-        \\export const charge = (id: string) => worker.charge_payment(id);
+        \\export const charge = (id: string) => worker.charge_payment(id, {});
     , &.{
         .{ .kind = .worker_used_outside_handle, .path = "file.ts", .line = 2, .column = 39 },
     });
@@ -1073,7 +1073,7 @@ test "worker uses: a call inside a template literal is refused, not missed" {
         \\
         \\// [handle] .create_order
         \\export function handle(ctx: HandleContext): string {
-        \\  const note = `it's ${worker.charge_payment(ctx.id)}`;
+        \\  const note = `it's ${worker.charge_payment(ctx.id, {})}`;
         \\  return "ok";
         \\}
     , &.{.{
@@ -2117,7 +2117,7 @@ test "handle_may_write: a body that names neither db nor worker is a read" {
     // Only in a comment, only in a string, only as part of a longer name.
     try std.testing.expect(!test_handle_may_write(
         \\export function handle(ctx) {
-        \\  // db.execute("DELETE FROM items") was here; worker too; revoke
+        \\  // db.execute("DELETE FROM items", []) was here; worker too; revoke
         \\  const dbname = "db"; const coworker = `worker`; const revoked = "revoke";
         \\  return dbname + coworker + revoked;
         \\}
@@ -2127,7 +2127,7 @@ test "handle_may_write: a body that names neither db nor worker is a read" {
 test "handle_may_write: naming db or worker is a write" {
     try std.testing.expect(test_handle_may_write(
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
-        \\  db.execute("INSERT INTO items (id) VALUES (?1)", ctx.id);
+        \\  db.execute("INSERT INTO items (id) VALUES (?1)", [ctx.id]);
         \\  return "ok";
         \\}
     , "//"));
@@ -2180,7 +2180,7 @@ test "registry_derive_mutations: root, body-less, worker, submitted and unscanne
         .{ .path = "list.ts", .content = "export function handle(_ctx) { return \"ok\"; }" },
         .{
             .path = "create.ts",
-            .content = "export function handle(ctx, db) { db.execute(\"X\"); }",
+            .content = "export function handle(ctx, db) { db.execute(\"X\", []); }",
         },
         // A submitted operation that happens not to write.
         .{ .path = "sent.ts", .content = "export function handle(ctx) { return \"ok\"; }" },
@@ -2354,7 +2354,7 @@ test "ts handle: a status returned as a bare string is extracted" {
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
         \\  if (ctx.outcome !== "returned") return "failed";
         \\  if (!ctx.prefetched.item) return { status: "not_found" };
-        \\  db.execute("DELETE FROM items WHERE id = ?1", ctx.id);
+        \\  db.execute("DELETE FROM items WHERE id = ?1", [ctx.id]);
         \\  return "archived";
         \\}
     ;
@@ -2615,7 +2615,7 @@ test "prefetch_plan: a query with no SQL literal is two trips, not no queries" {
     const templated =
         \\{
         \\  const ids = ctx.data.items.map(it => it.product_id);
-        \\  return { products: db.queryAll(`SELECT id FROM products WHERE id IN (${ids})`, ...ids) };
+        \\  return { products: db.queryAll(`SELECT id FROM products WHERE id IN (${ids})`, [...ids]) };
         \\}
     ;
     const plan_templated =
@@ -2630,7 +2630,7 @@ test "prefetch_plan: a query with no SQL literal is two trips, not no queries" {
     // A literal with parameters the scanner knows: one trip.
     const literal =
         \\{
-        \\  const product = db.query("SELECT id FROM products WHERE id = ?1", ctx.id);
+        \\  const product = db.query("SELECT id FROM products WHERE id = ?1", [ctx.id]);
         \\  return { product };
         \\}
     ;
@@ -2641,7 +2641,7 @@ test "prefetch_plan: a query with no SQL literal is two trips, not no queries" {
     // A literal with a parameter it does not know: two trips.
     const computed =
         \\{
-        \\  const rows = db.queryAll("SELECT id FROM products WHERE name LIKE ?1", q);
+        \\  const rows = db.queryAll("SELECT id FROM products WHERE name LIKE ?1", [q]);
         \\  return { rows };
         \\}
     ;
@@ -2649,7 +2649,7 @@ test "prefetch_plan: a query with no SQL literal is two trips, not no queries" {
         .two_trips);
 
     // An arrow that is the object it returns: the same, one trip.
-    const arrow = " product: db.query(\"SELECT id FROM products WHERE id = ?1\", ctx.id) }";
+    const arrow = " product: db.query(\"SELECT id FROM products WHERE id = ?1\", [ctx.id]) }";
     const plan_arrow = try test_plan(arena.allocator(), arrow, true);
     try std.testing.expectEqual(@as(usize, 1), plan_arrow.one_trip.len);
     try std.testing.expectEqualStrings("product", plan_arrow.one_trip[0].key);
@@ -2663,7 +2663,7 @@ test "prefetch_plan: ctx.now as it is runs in one trip; arithmetic on it takes t
     // The operation's time, given as it is: the server writes it.
     const as_is =
         \\{
-        \\  return { due: db.queryAll("SELECT id FROM jobs WHERE send_at <= ?1", ctx.now) };
+        \\  return { due: db.queryAll("SELECT id FROM jobs WHERE send_at <= ?1", [ctx.now]) };
         \\}
     ;
     const plan = try test_plan(arena.allocator(), as_is, false);
@@ -2685,7 +2685,7 @@ test "prefetch_plan: ctx.now as it is runs in one trip; arithmetic on it takes t
     const computed =
         \\{
         \\  return {
-        \\    old: db.queryAll("SELECT id FROM jobs WHERE send_at <= ?1", ctx.now - 86_400_000),
+        \\    old: db.queryAll("SELECT id FROM jobs WHERE send_at <= ?1", [ctx.now - 86_400_000]),
         \\  };
         \\}
     ;
@@ -2701,8 +2701,8 @@ test "prefetch_plan: ctx.visitor and ctx.user as they are run in one trip" {
     const as_is =
         \\{
         \\  return {
-        \\    seen: db.query("SELECT 1 FROM visits WHERE visitor = ?1", ctx.visitor),
-        \\    account: db.query("SELECT email FROM users WHERE user_id = ?1", ctx.user),
+        \\    seen: db.query("SELECT 1 FROM visits WHERE visitor = ?1", [ctx.visitor]),
+        \\    account: db.query("SELECT email FROM users WHERE user_id = ?1", [ctx.user]),
         \\  };
         \\}
     ;
@@ -2724,7 +2724,7 @@ test "prefetch_plan: ctx.visitor and ctx.user as they are run in one trip" {
     // Anything made from them is the sidecar's to compute: two trips.
     const computed =
         \\{
-        \\  return { account: db.query("SELECT 1 FROM users WHERE user_id = ?1", ctx.user + "") };
+        \\  return { account: db.query("SELECT 1 FROM users WHERE user_id = ?1", [ctx.user + ""]) };
         \\}
     ;
     try std.testing.expect(try test_plan(arena.allocator(), computed, false) ==
@@ -2742,33 +2742,33 @@ test "prefetch_plan: two trips says why" {
         .{ .reason = .loop, .body = 
         \\{
         \\  const rows = {};
-        \\  for (const id of ctx.data.ids) rows[id] = db.query("SELECT id FROM t WHERE id = ?1", id);
+        \\  for (const id of ctx.data.ids) rows[id] = db.query("SELECT id FROM t WHERE id = ?1", [id]);
         \\  return rows;
         \\}
         },
         .{ .reason = .sql_built, .body = 
-        \\{ return { rows: db.queryAll(`SELECT id FROM t WHERE id IN (${ctx.data.ids})`) }; }
+        \\{ return { rows: db.queryAll(`SELECT id FROM t WHERE id IN (${ctx.data.ids})`, []) }; }
         },
         .{ .reason = .sql_built, .body = 
         \\{
         \\  const sql = "SELECT id FROM t WHERE kind = ?1";
-        \\  return { rows: db.queryAll(names[ctx.data.kind], "users") };
+        \\  return { rows: db.queryAll(names[ctx.data.kind], ["users"]) };
         \\}
         },
         .{ .reason = .queries_many, .body = 
         \\{
         \\  return {
-        \\    a: db.query("SELECT 1"), b: db.query("SELECT 2"), c: db.query("SELECT 3"),
-        \\    d: db.query("SELECT 4"), e: db.query("SELECT 5"),
+        \\    a: db.query("SELECT 1", []), b: db.query("SELECT 2", []), c: db.query("SELECT 3", []),
+        \\    d: db.query("SELECT 4", []), e: db.query("SELECT 5", []),
         \\  };
         \\}
         },
         .{ .reason = .parameter, .body = 
-        \\{ return { rows: db.queryAll("SELECT id FROM t WHERE name = ?1", pattern) }; }
+        \\{ return { rows: db.queryAll("SELECT id FROM t WHERE name = ?1", [pattern]) }; }
         },
         .{ .reason = .returned_object, .body = 
         \\{
-        \\  const rows = db.queryAll("SELECT id FROM t WHERE id = ?1", ctx.id);
+        \\  const rows = db.queryAll("SELECT id FROM t WHERE id = ?1", [ctx.id]);
         \\  return rows;
         \\}
         },
@@ -2805,14 +2805,14 @@ test "prefetch_plan: a comment does not change how a request runs" {
         \\{
         \\  // Looked for by id: for one order.
         \\  /* for each line, for(ever) */
-        \\  // db.query("SELECT secret FROM keys"),
+        \\  // db.query("SELECT secret FROM keys", []),
         \\  return {
         \\    // The order, if it is the visitor's.
         \\    order: db.query("SELECT id FROM orders WHERE id = ?1 AND visitor = ?2",
-        \\      ctx.id, // its id
-        \\      /* who asks */ ctx.visitor),
+        \\      [ctx.id, // its id
+        \\      /* who asks */ ctx.visitor]),
         \\    /* and its lines, return { x } */ lines: db.queryAll(
-        \\      "SELECT id FROM lines WHERE order_id = ?1", ctx.id), // all of them
+        \\      "SELECT id FROM lines WHERE order_id = ?1", [ctx.id]), // all of them
         \\  }; // done, for now
         \\}
     ;
@@ -2835,9 +2835,9 @@ test "prefetch_plan: a comment does not change how a request runs" {
         \\{
         \\  return {
         \\    order: db.query("SELECT id FROM orders WHERE id = ?1 AND visitor = ?2",
-        \\      ctx.id,
-        \\      ctx.visitor),
-        \\    lines: db.queryAll("SELECT id FROM lines WHERE order_id = ?1", ctx.id),
+        \\      [ctx.id,
+        \\      ctx.visitor]),
+        \\    lines: db.queryAll("SELECT id FROM lines WHERE order_id = ?1", [ctx.id]),
         \\  };
         \\}
     ;
@@ -2852,7 +2852,7 @@ test "prefetch_plan: a comment does not change how a request runs" {
     // A comment opener inside a string is text, and a real loop is
     // still a loop.
     const in_string =
-        \\{ return { page: db.query("SELECT id FROM pages WHERE url = 'http://x' AND id = ?1", ctx.id) }; }
+        \\{ return { page: db.query("SELECT id FROM pages WHERE url = 'http://x' AND id = ?1", [ctx.id]) }; }
     ;
     const plan_string = try test_plan(arena.allocator(), in_string, false);
     try std.testing.expectEqualStrings(
@@ -2862,7 +2862,7 @@ test "prefetch_plan: a comment does not change how a request runs" {
     const looped =
         \\{
         \\  // one query per id
-        \\  for (const id of ctx.data.ids) db.query("SELECT id FROM t WHERE id = ?1", id);
+        \\  for (const id of ctx.data.ids) db.query("SELECT id FROM t WHERE id = ?1", [id]);
         \\  return {};
         \\}
     ;
@@ -3475,27 +3475,27 @@ fn test_prefetch_keys(body: []const u8) PrefetchContractError![]const u8 {
 
 test "prefetch_declared: queries are named in the order they are made" {
     try std.testing.expectEqualStrings("order:query ", try test_prefetch_keys(
-        \\  return { order: db.query("SELECT id, total FROM orders WHERE id = ?1", ctx.id) };
+        \\  return { order: db.query("SELECT id, total FROM orders WHERE id = ?1", [ctx.id]) };
     ));
     const three = "source:query target:query all:query_all ";
     try std.testing.expectEqualStrings(three, try test_prefetch_keys(
         \\  const like = `%${ctx.data.q}%`; // db.query( in a comment is no query
         \\  return {
-        \\    source: db.query("SELECT a, b FROM t WHERE x IN (?1, ?2)", ctx.id, like),
+        \\    source: db.query("SELECT a, b FROM t WHERE x IN (?1, ?2)", [ctx.id, like]),
         \\    /* target: the other one */
-        \\    target: db.query("SELECT ')' FROM t"),
-        \\    all: db.queryAll("SELECT id FROM t LIMIT ?1", 50),
+        \\    target: db.query("SELECT ')' FROM t", []),
+        \\    all: db.queryAll("SELECT id FROM t LIMIT ?1", [50]),
         \\  };
     ));
     // Held in a name first, returned by that name or another.
     try std.testing.expectEqualStrings("first:query rest:query_all ", try test_prefetch_keys(
-        \\  const first = db.query("SELECT 1");
-        \\  const rows = db.queryAll("SELECT 2");
+        \\  const first = db.query("SELECT 1", []);
+        \\  const rows = db.queryAll("SELECT 2", []);
         \\  return { first, rest: rows };
     ));
     try std.testing.expectEqualStrings("a:query b:query ", try test_prefetch_keys(
-        \\  const a = db.query("SELECT 1");
-        \\  return ({ a, b: db.query("SELECT 2") });
+        \\  const a = db.query("SELECT 1", []);
+        \\  return ({ a, b: db.query("SELECT 2", []) });
     ));
     // Nothing to read.
     try std.testing.expectEqualStrings("", try test_prefetch_keys("  return {};"));
@@ -3505,8 +3505,8 @@ test "prefetch_declared: queries are named in the order they are made" {
 test "prefetch_declared: an arrow that is the object it returns" {
     const header = "export const prefetch = (ctx: PrefetchContext, db: PrefetchDb) => (";
     const declared = try prefetch_declared(header,
-        \\ order: db.query("SELECT id FROM orders WHERE id = ?1", ctx.id),
-        \\  items: db.queryAll("SELECT id FROM items") }
+        \\ order: db.query("SELECT id FROM orders WHERE id = ?1", [ctx.id]),
+        \\  items: db.queryAll("SELECT id FROM items", []) }
     , "//");
     try std.testing.expectEqual(@as(u8, 2), declared.count);
     try std.testing.expectEqualStrings("order", declared.keys[0].key);
@@ -3516,12 +3516,12 @@ test "prefetch_declared: an arrow that is the object it returns" {
     // The same rules: a value that is not a query, and a query not returned.
     try std.testing.expectError(error.ValueNotAQuery, prefetch_declared(
         header,
-        " a: db.query(\"SELECT 1\"), b: 7 }",
+        " a: db.query(\"SELECT 1\", []), b: 7 }",
         "//",
     ));
     try std.testing.expectError(error.Async, prefetch_declared(
         "export const prefetch = async (ctx, db) => (",
-        " a: db.query(\"SELECT 1\") }",
+        " a: db.query(\"SELECT 1\", []) }",
         "//",
     ));
 }
@@ -3568,7 +3568,7 @@ fn test_misnamed(header: []const u8, at: []const u8) !void {
 }
 
 test "prefetch_declared: async, and every other way to wait, is refused" {
-    const body = "  return { a: db.query(\"SELECT 1\") };";
+    const body = "  return { a: db.query(\"SELECT 1\", []) };";
     try std.testing.expectError(error.Async, prefetch_declared(
         "export async function prefetch(ctx: PrefetchContext, db: PrefetchDb) ",
         body,
@@ -3588,15 +3588,15 @@ test "prefetch_declared: async, and every other way to wait, is refused" {
     _ = try prefetch_declared("// not async\nexport function prefetch(ctx, db) ", body, "//");
 
     try std.testing.expectError(error.Waits, test_prefetch_keys(
-        \\  const a = await db.query("SELECT 1");
+        \\  const a = await db.query("SELECT 1", []);
         \\  return { a };
     ));
     try std.testing.expectError(error.Waits, test_prefetch_keys(
-        \\  const load = async () => db.query("SELECT 1");
+        \\  const load = async () => db.query("SELECT 1", []);
         \\  return { a: load() };
     ));
     try std.testing.expectError(error.Waits, test_prefetch_keys(
-        "  return Promise.resolve({ a: db.query(\"SELECT 1\") });",
+        "  return Promise.resolve({ a: db.query(\"SELECT 1\", []) });",
     ));
     try std.testing.expectError(error.Waits, test_prefetch_keys(
         "  return helper(db).then((rows) => ({ rows }));",
@@ -3604,7 +3604,7 @@ test "prefetch_declared: async, and every other way to wait, is refused" {
     // Said in a comment or a string, it is not done.
     try std.testing.expectEqualStrings("a:query ", try test_prefetch_keys(
         \\  // no await here: the server reads it
-        \\  return { a: db.query("SELECT 'await', 'then' FROM t") };
+        \\  return { a: db.query("SELECT 'await', 'then' FROM t", []) };
     ));
 }
 
@@ -3634,44 +3634,44 @@ test "prefetch_declared: an arrow's header ends at its `=>`" {
 
 test "prefetch_declared: what is returned is the queries, each once, in order" {
     try std.testing.expectError(error.OrderDiffers, test_prefetch_keys(
-        \\  const target = db.query("SELECT 2");
-        \\  const source = db.query("SELECT 1");
+        \\  const target = db.query("SELECT 2", []);
+        \\  const source = db.query("SELECT 1", []);
         \\  return { source, target };
     ));
     try std.testing.expectError(error.OrderDiffers, test_prefetch_keys(
-        \\  const a = db.query("SELECT 1");
-        \\  return { b: db.query("SELECT 2"), a };
+        \\  const a = db.query("SELECT 1", []);
+        \\  return { b: db.query("SELECT 2", []), a };
     ));
     try std.testing.expectError(error.OrderDiffers, test_prefetch_keys(
-        \\  const a = db.query("SELECT 1");
+        \\  const a = db.query("SELECT 1", []);
         \\  return { a, again: a };
     ));
     try std.testing.expectError(error.QueryNotReturned, test_prefetch_keys(
-        \\  const a = db.query("SELECT 1");
-        \\  const unused = db.query("SELECT 2");
+        \\  const a = db.query("SELECT 1", []);
+        \\  const unused = db.query("SELECT 2", []);
         \\  return { a };
     ));
     try std.testing.expectError(error.ValueNotAQuery, test_prefetch_keys(
-        "  return { a: db.query(\"SELECT 1\"), limit: 50 };",
+        "  return { a: db.query(\"SELECT 1\", []), limit: 50 };",
     ));
     try std.testing.expectError(error.ValueNotAQuery, test_prefetch_keys(
         \\  const rest = { limit: 50 };
-        \\  return { a: db.query("SELECT 1"), ...rest };
+        \\  return { a: db.query("SELECT 1", []), ...rest };
     ));
     try std.testing.expectError(error.ValueNotAQuery, test_prefetch_keys(
-        "  return { a: other.query(\"SELECT 1\"), b: db.query(\"SELECT 2\") };",
+        "  return { a: other.query(\"SELECT 1\"), b: db.query(\"SELECT 2\", []) };",
     ));
     try std.testing.expectError(error.ReturnsNoLiteral, test_prefetch_keys(
         \\  const queries = {};
-        \\  queries.a = db.query("SELECT 1");
+        \\  queries.a = db.query("SELECT 1", []);
         \\  return queries;
     ));
     try std.testing.expectError(error.ReturnsNoLiteral, test_prefetch_keys(
-        "  db.query(\"SELECT 1\");",
+        "  db.query(\"SELECT 1\", []);",
     ));
     try std.testing.expectError(error.ReturnsMore, test_prefetch_keys(
         \\  if (!ctx.id) return {};
-        \\  return { a: db.query("SELECT 1") };
+        \\  return { a: db.query("SELECT 1", []) };
     ));
 
     var many = std.ArrayList(u8).init(std.testing.allocator);
@@ -3679,14 +3679,14 @@ test "prefetch_declared: what is returned is the queries, each once, in order" {
 
     try many.appendSlice("  return {");
     for (0..prefetch_declared_max) |index| {
-        try many.writer().print(" k{d}: db.query(\"SELECT 1\"),", .{index});
+        try many.writer().print(" k{d}: db.query(\"SELECT 1\", []),", .{index});
     }
     const length_at_limit = many.items.len;
     try many.appendSlice(" };");
     const declared = try prefetch_declared(test_prefetch_header, many.items, "//");
     try std.testing.expectEqual(@as(u8, prefetch_declared_max), declared.count);
     many.shrinkRetainingCapacity(length_at_limit);
-    try many.appendSlice(" one_more: db.query(\"SELECT 1\"), };");
+    try many.appendSlice(" one_more: db.query(\"SELECT 1\", []), };");
     try std.testing.expectError(
         error.TooManyQueries,
         prefetch_declared(test_prefetch_header, many.items, "//"),
@@ -3821,7 +3821,7 @@ test "nondeterminism: what only looks like a form is not one" {
         "// Date.now(), Math.random(), fetch(url), await x, p.then(f)",
         "/* setTimeout(f, 10) and new Promise(r) */",
         "const a = \"fetch(url) await Date.now()\"; const b = 'setTimeout(f)';",
-        "db.query(\"SELECT fetch(x), random() FROM t WHERE then = ?1\", ctx.id);",
+        "db.query(\"SELECT fetch(x), random() FROM t WHERE then = ?1\", [ctx.id]);",
         "const page = `<script>setTimeout(() => fetch(u).then(f), 1); await x;</script>`;",
         "const page = `${ctx.id} Math.random() ${row.name}`;",
         "const page = `a ${ { b: 1 }.b } c`; const d = new Date(ctx.now);",
@@ -3868,7 +3868,7 @@ test "nondeterminism: refused in a handle and a render, at what it calls" {
         \\// [prefetch] .a
         \\export function prefetch(ctx) {
         \\  setTimeout(f, 1);
-        \\  return { a: db.query("SELECT 1 WHERE x = ?1", ctx.id) };
+        \\  return { a: db.query("SELECT 1 WHERE x = ?1", [ctx.id]) };
         \\}
         \\// [handle] .a
         \\export function handle(ctx, db) {
@@ -3950,7 +3950,7 @@ test "nondeterminism: a prefetch's waits are its contract's, a worker's are its 
         \\// [prefetch] .a
         \\export function prefetch(ctx) {
         \\  const p = new Promise(f); p.then(g);
-        \\  return { a: await db.query("SELECT 1 WHERE x = ?1", ctx.id) };
+        \\  return { a: await db.query("SELECT 1 WHERE x = ?1", [ctx.id]) };
         \\}
     , &.{});
     try test_nondeterminism_check(
@@ -3958,7 +3958,7 @@ test "nondeterminism: a prefetch's waits are its contract's, a worker's are its 
         \\// timeout 30s
         \\// failed .charge_failed
         \\export async function charge(ctx, db) {
-        \\  const row = await db.query("SELECT 1 WHERE x = ?1", ctx.id);
+        \\  const row = await db.query("SELECT 1 WHERE x = ?1", [ctx.id]);
         \\  await new Promise((resolve) => setTimeout(resolve, 10));
         \\  const answer = await fetch(`https://example.com/${ctx.id}?t=${Date.now()}`);
         \\  return answer.json().then((x) => x);

@@ -287,8 +287,8 @@ and the build holds it to that both ways (`annotation_render_checks.zig`):
 // [render] .create_product
 export function render(ctx, page) {
   switch (ctx.status) {
-    case "ok": page.html(`<div class="product">Created</div>`); return;
-    case "version_conflict": page.html(`<div class="error">Product already exists</div>`); return;
+    case "ok": page.html(`<div class="product">Created</div>`, {}); return;
+    case "version_conflict": page.html(`<div class="error">Product already exists</div>`, {}); return;
   }
 }
 ```

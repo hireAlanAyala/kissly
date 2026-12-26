@@ -17,8 +17,8 @@ const mail = {
 // timeout 30s
 // failed .order_email_failed
 export async function send_order_email(ctx: WorkerContext<{ email: string }>, db: ReadDb) {
-  const order = await db.query("SELECT total_cents FROM orders WHERE id = ?1", ctx.id);
+  const order = await db.query("SELECT total_cents FROM orders WHERE id = ?1", [ctx.id]);
   if (!order) throw new Error(`order ${ctx.id} does not exist`);
   await mail.send(ctx.data.email, order.total_cents, { signal: ctx.signal });
-  action.order_email_sent(ctx.id);
+  action.order_email_sent(ctx.id, {});
 }

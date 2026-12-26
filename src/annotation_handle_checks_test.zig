@@ -294,14 +294,14 @@ test "status: the statuses of a handle are slices of its file, read where return
 test "refusal after a write: a refusal before the write, or in another branch, is not one" {
     try test_statuses(test_wrap(
         \\  if (!ctx.prefetched.order) return "not_found";
-        \\  db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", ctx.id);
+        \\  db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id]);
         \\  return "ok";
         \\
     ), &.{"not_found"});
     // An if/else chain: the write and the refusal never both run.
     try test_statuses(test_wrap(
         \\  if (ctx.data.a) {
-        \\    db.execute("DELETE FROM carts WHERE id = ?1", ctx.id);
+        \\    db.execute("DELETE FROM carts WHERE id = ?1", [ctx.id]);
         \\  } else if (ctx.data.b) {
         \\    return "refused_b";
         \\  } else {
@@ -315,8 +315,8 @@ test "refusal after a write: a refusal before the write, or in another branch, i
     // that function is not the handle's.
     try test_statuses(test_wrap(
         \\  if (ctx.data.empty) return "empty";
-        \\  ctx.data.items.forEach((item) => { db.execute("DELETE FROM i WHERE id = ?1", item); });
-        \\  const f = () => { db.execute("DELETE FROM j"); return "x"; };
+        \\  ctx.data.items.forEach((item) => { db.execute("DELETE FROM i WHERE id = ?1", [item]); });
+        \\  const f = () => { db.execute("DELETE FROM j", []); return "x"; };
         \\  return "ok";
         \\
     ), &.{"empty"});
@@ -333,7 +333,7 @@ test "refusal after a write: a refusal before the write, or in another branch, i
 
 test "refusal after a write: a refusal a write or a dispatch reaches is refused, at its status" {
     try test_refused(test_wrap(
-        \\  db.execute("UPDATE stock SET held = 1 WHERE id = ?1", ctx.id);
+        \\  db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id]);
         \\  if (!ctx.data.paid) return "unpaid";
         \\  return "ok";
         \\
@@ -342,7 +342,7 @@ test "refusal after a write: a refusal a write or a dispatch reaches is refused,
     try test_refused(test_wrap(
         \\  worker.charge(ctx.id, {});
         \\  if (a) return b ? "ok" : "declined";
-        \\  db.execute("DELETE FROM carts WHERE id = ?1", ctx.id);
+        \\  db.execute("DELETE FROM carts WHERE id = ?1", [ctx.id]);
         \\  return { status: "late" };
         \\
     ), &.{
@@ -354,7 +354,7 @@ test "refusal after a write: a refusal a write or a dispatch reaches is refused,
     try test_refused(test_wrap(
         \\  for (const item of ctx.data.items) {
         \\    if (item.qty < 1) return "bad_quantity";
-        \\    db.execute("INSERT INTO lines (id) VALUES (?1)", item.id);
+        \\    db.execute("INSERT INTO lines (id) VALUES (?1)", [item.id]);
         \\  }
         \\  return "ok";
         \\
@@ -362,7 +362,7 @@ test "refusal after a write: a refusal a write or a dispatch reaches is refused,
     // A write in a branch, a refusal after the chain: both run.
     try test_refused(test_wrap(
         \\  if (ctx.data.a) {
-        \\    db.execute("DELETE FROM carts WHERE id = ?1", ctx.id);
+        \\    db.execute("DELETE FROM carts WHERE id = ?1", [ctx.id]);
         \\  }
         \\  return "after";
         \\
@@ -371,14 +371,14 @@ test "refusal after a write: a refusal a write or a dispatch reaches is refused,
 
 test "refusal after a write: keep: true keeps the writes, and is refused where it says nothing" {
     try test_statuses(test_wrap(
-        \\  db.execute("UPDATE users SET attempts = attempts + 1 WHERE id = ?1", ctx.id);
+        \\  db.execute("UPDATE users SET attempts = attempts + 1 WHERE id = ?1", [ctx.id]);
         \\  if (!ctx.data.match) return { status: "invalid_password", keep: true };
         \\  return "ok";
         \\
     ), &.{"invalid_password"});
     try test_refused(test_wrap(
         \\  if (a) return { status: "early", keep: true };
-        \\  db.execute("DELETE FROM carts WHERE id = ?1", ctx.id);
+        \\  db.execute("DELETE FROM carts WHERE id = ?1", [ctx.id]);
         \\  return { status: "ok", keep: true };
         \\
     ), &.{
@@ -387,7 +387,7 @@ test "refusal after a write: keep: true keeps the writes, and is refused where i
     });
     // `keep` that is not `true` is not read as keeping: a refusal.
     try test_refused(test_wrap(
-        \\  db.execute("DELETE FROM carts WHERE id = ?1", ctx.id);
+        \\  db.execute("DELETE FROM carts WHERE id = ?1", [ctx.id]);
         \\  return { status: "held", keep: false };
         \\
     ), &.{.{ .kind = .write_before_refusal, .line = 4, .column = 20 }});
@@ -504,20 +504,20 @@ fn test_rows_refused(content: []const u8, expected: []const TestRefusal) !void {
 
 test "rows: a write that can miss says its rows, a whole number or \"any\"" {
     try test_rows_refused(test_wrap(
-        \\  db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", ctx.id).expectRows(1);
+        \\  db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
         \\  db.execute(
         \\    `DELETE FROM carts
         \\     WHERE id = ?1`,
-        \\    ctx.id,
+        \\    [ctx.id],
         \\  )
         \\    // Over lines, a comment between.
         \\    .expectRows("any");
-        \\  db.execute("UPDATE stock SET n = n - 1 WHERE id = ?1", ctx.id).expectRows(0);
-        \\  db.execute("insert into t (id) values (?1) on conflict (id) do nothing", ctx.id)
+        \\  db.execute("UPDATE stock SET n = n - 1 WHERE id = ?1", [ctx.id]).expectRows(0);
+        \\  db.execute("insert into t (id) values (?1) on conflict (id) do nothing", [ctx.id])
         \\    .expectRows(4294967295);
-        \\  db.execute('INSERT OR IGNORE INTO t (id) VALUES (?1)', ctx.id).expectRows("any");
-        \\  db.execute("INSERT INTO t (id) VALUES (1), (2)").expectRows(2);
-        \\  db.execute("WITH a AS (SELECT 1) INSERT INTO t SELECT * FROM a").expectRows(1);
+        \\  db.execute('INSERT OR IGNORE INTO t (id) VALUES (?1)', [ctx.id]).expectRows("any");
+        \\  db.execute("INSERT INTO t (id) VALUES (1), (2)", []).expectRows(2);
+        \\  db.execute("WITH a AS (SELECT 1) INSERT INTO t SELECT * FROM a", []).expectRows(1);
         \\  return "ok";
         \\
     ), &.{});
@@ -526,16 +526,16 @@ test "rows: a write that can miss says its rows, a whole number or \"any\"" {
     // fails rather than miss (`OR FAIL`, `OR ABORT`, `OR ROLLBACK`); a
     // dispatch; SQL not written out is refused for that, not here.
     try test_rows_refused(test_wrap(
-        \\  db.execute("INSERT INTO t (id, note) VALUES (?1, 'on conflict')", ctx.id);
-        \\  db.execute('INSERT INTO t (id) VALUES (?1) -- on conflict', ctx.id);
+        \\  db.execute("INSERT INTO t (id, note) VALUES (?1, 'on conflict')", [ctx.id]);
+        \\  db.execute('INSERT INTO t (id) VALUES (?1) -- on conflict', [ctx.id]);
         \\  db.execute(`INSERT INTO t
-        \\    DEFAULT VALUES`);
-        \\  db.execute("INSERT OR FAIL INTO t (id) VALUES (?1)", ctx.id);
-        \\  db.execute('INSERT OR ABORT INTO t (id) VALUES (\'a\')');
-        \\  db.execute("INSERT OR ROLLBACK INTO t (id) VALUES ((SELECT max(id) FROM t))");
+        \\    DEFAULT VALUES`, []);
+        \\  db.execute("INSERT OR FAIL INTO t (id) VALUES (?1)", [ctx.id]);
+        \\  db.execute('INSERT OR ABORT INTO t (id) VALUES (\'a\')', []);
+        \\  db.execute("INSERT OR ROLLBACK INTO t (id) VALUES ((SELECT max(id) FROM t))", []);
         \\  worker.update_all(ctx.id, {});
-        \\  db.execute(sql, ctx.id);
-        \\  db.execute(`UPDATE ${table} SET a = 1`, ctx.id);
+        \\  db.execute(sql, [ctx.id]);
+        \\  db.execute(`UPDATE ${table} SET a = 1`, [ctx.id]);
         \\  return "ok";
         \\
     ), &.{});
@@ -543,32 +543,32 @@ test "rows: a write that can miss says its rows, a whole number or \"any\"" {
 
 test "rows: unsaid, refused at the call; a count not written out, at the count" {
     try test_rows_refused(test_wrap(
-        \\  db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", ctx.id);
-        \\  db.execute(" delete from carts where id = ?1", ctx.id);
-        \\  db.execute("INSERT INTO t (id) VALUES (?1) ON CONFLICT(id) DO UPDATE SET n = 1", ctx.id);
-        \\  db.execute("UPDATE a SET b = 1").expectRows(count);
-        \\  db.execute("UPDATE a SET b = 2").expectRows(-1);
-        \\  db.execute("UPDATE a SET b = 3").expectRows(4294967296);
-        \\  db.execute("UPDATE a SET b = 4").expectRows("all");
-        \\  db.execute("UPDATE a SET b = 5").expectRow(1);
-        \\  db.execute('UPDATE a SET b = \'6\'');
+        \\  db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id]);
+        \\  db.execute(" delete from carts where id = ?1", [ctx.id]);
+        \\  db.execute("INSERT INTO t (id) VALUES (?1) ON CONFLICT(id) DO UPDATE SET n = 1", [ctx.id]);
+        \\  db.execute("UPDATE a SET b = 1", []).expectRows(count);
+        \\  db.execute("UPDATE a SET b = 2", []).expectRows(-1);
+        \\  db.execute("UPDATE a SET b = 3", []).expectRows(4294967296);
+        \\  db.execute("UPDATE a SET b = 4", []).expectRows("all");
+        \\  db.execute("UPDATE a SET b = 5", []).expectRow(1);
+        \\  db.execute('UPDATE a SET b = \'6\'', []);
         \\  db.execute(`
-        \\    DELETE FROM a`);
-        \\  db.execute("INSERT OR IGNORE INTO t (id) VALUES (?1)", ctx.id);
-        \\  db.execute("INSERT INTO t (id) VALUES (1), (?1)", ctx.id);
-        \\  db.execute("INSERT INTO t (id) SELECT id FROM u");
-        \\  db.execute("WITH gone AS (SELECT 1) DELETE FROM t WHERE id IN gone");
-        \\  db.execute("\x55PDATE a SET b = 7");
+        \\    DELETE FROM a`, []);
+        \\  db.execute("INSERT OR IGNORE INTO t (id) VALUES (?1)", [ctx.id]);
+        \\  db.execute("INSERT INTO t (id) VALUES (1), (?1)", [ctx.id]);
+        \\  db.execute("INSERT INTO t (id) SELECT id FROM u", []);
+        \\  db.execute("WITH gone AS (SELECT 1) DELETE FROM t WHERE id IN gone", []);
+        \\  db.execute("\x55PDATE a SET b = 7", []);
         \\  return "ok";
         \\
     ), &.{
         .{ .kind = .write_rows_unstated, .line = 3, .column = 3 },
         .{ .kind = .write_rows_unstated, .line = 4, .column = 3 },
         .{ .kind = .write_rows_unstated, .line = 5, .column = 3 },
-        .{ .kind = .write_rows_unstated, .line = 6, .column = 47 },
-        .{ .kind = .write_rows_unstated, .line = 7, .column = 47 },
-        .{ .kind = .write_rows_unstated, .line = 8, .column = 47 },
-        .{ .kind = .write_rows_unstated, .line = 9, .column = 47 },
+        .{ .kind = .write_rows_unstated, .line = 6, .column = 51 },
+        .{ .kind = .write_rows_unstated, .line = 7, .column = 51 },
+        .{ .kind = .write_rows_unstated, .line = 8, .column = 51 },
+        .{ .kind = .write_rows_unstated, .line = 9, .column = 51 },
         .{ .kind = .write_rows_unstated, .line = 10, .column = 3 },
         .{ .kind = .write_rows_unstated, .line = 11, .column = 3 },
         .{ .kind = .write_rows_unstated, .line = 12, .column = 3 },
@@ -631,25 +631,25 @@ test "sql: written out where it is run, as a string or a template with no ${}" {
         \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
         \\  const q = String(ctx.data.q ?? "");
         \\  return {
-        \\    one: db.query("SELECT id FROM t WHERE id = ?1", ctx.id),
-        \\    all: db.queryAll('SELECT id FROM t WHERE name LIKE ?1 LIMIT 5', `%${q}%`),
+        \\    one: db.query("SELECT id FROM t WHERE id = ?1", [ctx.id]),
+        \\    all: db.queryAll('SELECT id FROM t WHERE name LIKE ?1 LIMIT 5', [`%${q}%`]),
         \\    over_lines: db.queryAll(
         \\      // A comment before it, and after.
         \\      `SELECT id
         \\       FROM t
         \\       LIMIT 5` /* the end */,
-        \\      ctx.id,
+        \\      [ctx.id],
         \\    ),
         \\  };
         \\}
         \\
         \\// [handle] .t
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
-        \\  db.execute("INSERT INTO t (id) VALUES (?1)", ctx.id);
-        \\  db.execute( "INSERT INTO t (id) VALUES (?1)", ctx.id );
-        \\  db.execute(`UPDATE t SET n = 1 WHERE id = ?1`, ctx.id).expectRows(1);
-        \\  // db.execute(sql) in a comment, and in a string:
-        \\  const note = "db.execute(sql)";
+        \\  db.execute("INSERT INTO t (id) VALUES (?1)", [ctx.id]);
+        \\  db.execute( "INSERT INTO t (id) VALUES (?1)", [ctx.id] );
+        \\  db.execute(`UPDATE t SET n = 1 WHERE id = ?1`, [ctx.id]).expectRows(1);
+        \\  // db.execute(sql, []) in a comment, and in a string:
+        \\  const note = "db.execute(sql, [])";
         \\  // Another's `db`, and a name that is not the SDK's.
         \\  ctx.other.db.query(sql);
         \\  mydb.execute(sql);
@@ -665,22 +665,22 @@ test "sql: a constant, a join, a template with ${}, a tag or a call is refused a
         \\// [prefetch] .t
         \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
         \\  return {
-        \\    a: db.query(SQL_ONE, ctx.id),
-        \\    b: db.queryAll("SELECT id FROM t " + "LIMIT 5"),
-        \\    c: db.queryAll(`SELECT id FROM t WHERE id IN (${list}) LIMIT 5`),
-        \\    d: db.query(sql`SELECT 1`),
+        \\    a: db.query(SQL_ONE, [ctx.id]),
+        \\    b: db.queryAll("SELECT id FROM t " + "LIMIT 5", []),
+        \\    c: db.queryAll(`SELECT id FROM t WHERE id IN (${list}) LIMIT 5`, []),
+        \\    d: db.query(sql`SELECT 1`, []),
         \\    e: db.query(),
         \\  };
         \\}
         \\
         \\// [handle] .t
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
-        \\  db.execute(statements.paid, ctx.id);
-        \\  db.execute(build("orders"), ctx.id);
-        \\  db.execute(declaration);
-        \\  db.execute(sql, ctx.id);
+        \\  db.execute(statements.paid, [ctx.id]);
+        \\  db.execute(build("orders"), [ctx.id]);
+        \\  db.execute(declaration, []);
+        \\  db.execute(sql, [ctx.id]);
         \\  db.execute("UPDATE t SET a = 1 WHERE id = ?1"
-        \\    + " AND b = 2", ctx.id).expectRows(1);
+        \\    + " AND b = 2", [ctx.id]).expectRows(1);
         \\  return "ok";
         \\}
         \\
@@ -703,23 +703,23 @@ test "sql: read in any quote, escapes decoded, against what its phase may run" {
         \\// [prefetch] .t
         \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
         \\  return {
-        \\    a: db.query('DELETE FROM t'),
-        \\    b: db.query(`WITH x AS (SELECT 1) SELECT * FROM x`),
-        \\    c: db.query("\x53ELECT 1"),
-        \\    d: db.query(`REPLACE INTO t VALUES (1)`),
-        \\    e: db.query('SELECT * FROM tiger_web_log'),
+        \\    a: db.query('DELETE FROM t', []),
+        \\    b: db.query(`WITH x AS (SELECT 1) SELECT * FROM x`, []),
+        \\    c: db.query("\x53ELECT 1", []),
+        \\    d: db.query(`REPLACE INTO t VALUES (1)`, []),
+        \\    e: db.query('SELECT * FROM tiger_web_log', []),
         \\  };
         \\}
         \\
         \\// [handle] .t
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
-        \\  db.execute('SELECT 1');
-        \\  db.execute(`REPLACE INTO t VALUES (1)`);
-        \\  db.execute("INSERT OR REPLACE INTO t VALUES (1)");
-        \\  db.execute('UPDATE OR REPLACE t SET a = 1').expectRows(1);
-        \\  db.execute("WITH x AS (SELECT 1) DELETE FROM t").expectRows("any");
-        \\  db.execute("PRAGMA journal_mode = OFF");
-        \\  db.execute('\x52EPLACE INTO t VALUES (1)');
+        \\  db.execute('SELECT 1', []);
+        \\  db.execute(`REPLACE INTO t VALUES (1)`, []);
+        \\  db.execute("INSERT OR REPLACE INTO t VALUES (1)", []);
+        \\  db.execute('UPDATE OR REPLACE t SET a = 1', []).expectRows(1);
+        \\  db.execute("WITH x AS (SELECT 1) DELETE FROM t", []).expectRows("any");
+        \\  db.execute("PRAGMA journal_mode = OFF", []);
+        \\  db.execute('\x52EPLACE INTO t VALUES (1)', []);
         \\  return "ok";
         \\}
         \\
@@ -740,8 +740,8 @@ test "sql: a value longer than the server runs is refused at its argument" {
     const longest = "SELECT 1" ++ " " ** (sql.text_max - "SELECT 1".len);
     try test_sql_refused(
         "// [prefetch] .t\nexport function prefetch(ctx: PrefetchContext, db: PrefetchDb) {\n" ++
-            "  return {\n    a: db.query('" ++ longest ++ "'),\n" ++
-            "    b: db.query(`" ++ longest ++ " `),\n  };\n}\n",
+            "  return {\n    a: db.query('" ++ longest ++ "', []),\n" ++
+            "    b: db.query(`" ++ longest ++ " `, []),\n  };\n}\n",
         &.{.{ .kind = .sql_too_long, .line = 5, .column = 17 }},
     );
 }

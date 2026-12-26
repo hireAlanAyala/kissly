@@ -44,9 +44,9 @@ const two: PrefetchKeyInfo[] = [{ key: "source", mode: "query" }, { key: "target
 // --- Every query, under its name, with its parameters.
 {
   const got = shape(capturePrefetch((c: any, db: any) => ({
-    source: db.query("SELECT s", c.id),
-    target: db.query("SELECT t", c.data.target_id),
-    all: db.queryAll("SELECT a", ...c.data.ids),
+    source: db.query("SELECT s", [c.id]),
+    target: db.query("SELECT t", [c.data.target_id]),
+    all: db.queryAll("SELECT a", [...c.data.ids]),
   }), ctx, [...two, { key: "all", mode: "queryAll" }]));
   const want = `source=query(SELECT s|${ctx.id}) target=query(SELECT t|${ctx.data.target_id}) ` +
     "all=queryAll(SELECT a|x,y,z)";
@@ -56,8 +56,8 @@ const two: PrefetchKeyInfo[] = [{ key: "source", mode: "query" }, { key: "target
 // --- A query assigned to a name first is the same declaration.
 {
   const got = shape(capturePrefetch((c: any, db: any) => {
-    const source = db.query("SELECT s", c.id);
-    const target = db.query("SELECT t", c.data.target_id);
+    const source = db.query("SELECT s", [c.id]);
+    const target = db.query("SELECT t", [c.data.target_id]);
     return { source, target };
   }, ctx, two));
   check("a query held in a name and returned is the same", got ===
@@ -74,16 +74,16 @@ const two: PrefetchKeyInfo[] = [{ key: "source", mode: "query" }, { key: "target
 // rows come back in the order the queries were made.
 {
   const reason = refusal((c: any, db: any) => {
-    const target = db.query("SELECT t", c.data.target_id);
-    const source = db.query("SELECT s", c.id);
+    const target = db.query("SELECT t", [c.data.target_id]);
+    const source = db.query("SELECT s", [c.id]);
     return { source, target };
   }, two);
   check("queries made in another order than they are named are refused",
     reason.includes('query 1 is "target"') && reason.includes('"source"'), reason);
   check("a query of the other kind than the build read is refused",
-    refusal((_m: any, db: any) => ({ a: db.queryAll("S") }), one).includes("queryAll"));
+    refusal((_m: any, db: any) => ({ a: db.queryAll("S", []) }), one).includes("queryAll"));
   check("fewer queries than the build read are refused",
-    refusal((_m: any, db: any) => ({ source: db.query("S") }), two).includes("declared 1"));
+    refusal((_m: any, db: any) => ({ source: db.query("S", []) }), two).includes("declared 1"));
 }
 
 // --- Not async, by any road.
@@ -92,15 +92,15 @@ const two: PrefetchKeyInfo[] = [{ key: "source", mode: "query" }, { key: "target
   check("a plain one is not", isAsyncFunction(() => ({})) === false);
   check("nor is no prefetch", isAsyncFunction(undefined) === false);
 
-  const direct = refusal(async (_m: any, db: any) => ({ a: db.query("S") }), one);
+  const direct = refusal(async (_m: any, db: any) => ({ a: db.query("S", []) }), one);
   check("an async prefetch is refused when run", direct.includes("returned a promise"), direct);
-  const helper = async (db: any) => ({ a: db.query("S") });
+  const helper = async (db: any) => ({ a: db.query("S", []) });
   const indirect = refusal((_m: any, db: any) => helper(db), one);
   check("so is a plain one that returns a helper's promise",
     indirect.includes("returned a promise"), indirect);
   const thenable = refusal(() => ({ then: (ok: (v: unknown) => void) => ok({}) }), []);
   check("and anything else with a `then`", thenable.includes("returned a promise"), thenable);
-  const inside = refusal((_m: any, db: any) => ({ a: Promise.resolve(db.query("S")) }), one);
+  const inside = refusal((_m: any, db: any) => ({ a: Promise.resolve(db.query("S", [])) }), one);
   check("a promise among the returned values is refused",
     inside.includes('"a"') && inside.includes("a promise"), inside);
 
@@ -108,9 +108,9 @@ const two: PrefetchKeyInfo[] = [{ key: "source", mode: "query" }, { key: "target
   // then belongs to no request.
   let late: unknown = null;
   const reason = refusal(async (_m: any, db: any) => {
-    const a = db.query("S");
+    const a = db.query("S", []);
     await null;
-    try { db.query("SELECT late"); } catch (e) { late = e; }
+    try { db.query("SELECT late", []); } catch (e) { late = e; }
     return { a };
   }, one);
   check("an async prefetch that awaits is refused", reason.includes("returned a promise"));
@@ -121,19 +121,19 @@ const two: PrefetchKeyInfo[] = [{ key: "source", mode: "query" }, { key: "target
 
 // --- What is returned is the queries, each once, and nothing else.
 {
-  const stray = refusal((_m: any, db: any) => ({ a: db.query("S"), limit: 50 }), one);
+  const stray = refusal((_m: any, db: any) => ({ a: db.query("S", []), limit: 50 }), one);
   check("a value that is not a query is refused", stray.includes('"limit"'), stray);
-  const dropped = refusal((_m: any, db: any) => { db.query("SELECT d"); return {}; }, one);
+  const dropped = refusal((_m: any, db: any) => { db.query("SELECT d", []); return {}; }, one);
   check("a query that is not returned is refused", dropped.includes("SELECT d"), dropped);
   const twice = refusal((_m: any, db: any) => {
-    const a = db.query("S");
+    const a = db.query("S", []);
     return { a, b: a };
   }, one);
   check("a query returned under two names is refused", twice.includes("two names"), twice);
   check("a return that is not an object is refused",
-    refusal((_m: any, db: any) => [db.query("S")], one).includes("in an object"));
+    refusal((_m: any, db: any) => [db.query("S", [])], one).includes("in an object"));
   check("so is no return when a query was made",
-    refusal((_m: any, db: any) => { db.query("S"); }, one).includes("in an object"));
+    refusal((_m: any, db: any) => { db.query("S", []); }, one).includes("in an object"));
 }
 
 // --- What prefetch throws is its caller's to report.
@@ -151,7 +151,7 @@ const two: PrefetchKeyInfo[] = [{ key: "source", mode: "query" }, { key: "target
 {
   const many = (count: number) => (_m: any, db: any) => {
     const rows: Record<string, unknown> = {};
-    for (let i = 0; i < count; i++) rows[`r${i}`] = db.query("S");
+    for (let i = 0; i < count; i++) rows[`r${i}`] = db.query("S", []);
     return rows;
   };
   const expected = Array.from({ length: capture_queries_max }, (_, i) =>
@@ -167,7 +167,7 @@ const two: PrefetchKeyInfo[] = [{ key: "source", mode: "query" }, { key: "target
 // it is declared: the error's stack starts at the prefetch's own line.
 {
   const declaring = (sql: string, params: unknown[]) => (_m: any, db: any) =>
-    ({ a: db.query(sql, ...params) });
+    ({ a: db.query(sql, params) });
   check("empty SQL is refused",
     refusal(declaring("", []), one) ===
       "db.query: the SQL is 0 bytes; it is 1 to 4096 (sql_max)");
@@ -182,9 +182,35 @@ const two: PrefetchKeyInfo[] = [{ key: "source", mode: "query" }, { key: "target
   check("255 parameters are learned",
     capturePrefetch(declaring("S", new Array(255).fill(1)), ctx, one)
       .queries[0].params.length === 255);
+  // The parameters are one list, always given, and a statement written
+  // as it was before (a value on its own) is refused, never read as a
+  // list (packages/vectors/surface.json).
+  const told = "The parameters are one list, ?1 its first value: db.query(sql, [value]), or " +
+    "db.query(sql, []) with none";
+  const shapes: Array<[string, unknown[], string]> = [
+    ["no list", ["S"], "its last argument is left out"],
+    ["undefined", ["S", undefined], "its last argument is left out"],
+    ["a value on its own", ["S", "a1"], "its parameters are a string"],
+    ["null on its own", ["S", null], "its parameters are null"],
+    ["bytes on their own", ["S", new Uint8Array(2)], "its parameters are bytes"],
+    ["two values", ["S", "a1", 2], "given 3 arguments; it takes 2"],
+    ["a list and a value", ["S", ["a1"], 2], "given 3 arguments; it takes 2"],
+  ];
+  for (const [what, given, why] of shapes) {
+    const text = refusal((_m: any, db: any) => ({ a: db.query(...given) }), one);
+    check(`${what} is refused`, text.startsWith(`db.query(sql, parameters): ${why}`) &&
+      text.endsWith(told), text);
+  }
+  const list = ["first"];
+  const copied = capturePrefetch((_m: any, db: any) => {
+    const a = db.query("S ?1", list);
+    list[0] = "changed";
+    return { a };
+  }, ctx, one);
+  check("the list is taken as it is at the call", copied.queries[0].params[0] === "first");
   let stack = "";
   try {
-    capturePrefetch((_m: any, db: any) => ({ a: db.queryAll("") }), ctx,
+    capturePrefetch((_m: any, db: any) => ({ a: db.queryAll("", []) }), ctx,
       [{ key: "a", mode: "queryAll" }]);
   } catch (e) {
     stack = String((e as Error).stack);

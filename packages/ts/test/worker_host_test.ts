@@ -102,10 +102,10 @@ const workerFunctions: Record<string, any> = Object.assign(Object.create(null), 
   },
   reads: {
     fn: async (_ctx: any, db: any) => {
-      seen.row = await db.query("SELECT n FROM t WHERE id = ?1", 5);
-      seen.rows = await db.queryAll("SELECT n FROM t");
+      seen.row = await db.query("SELECT n FROM t WHERE id = ?1", [5]);
+      seen.rows = await db.queryAll("SELECT n FROM t", []);
       try {
-        await db.query("SELECT n FROM t WHERE x");
+        await db.query("SELECT n FROM t WHERE x", []);
       } catch (e: any) {
         seen.refused = e.message;
       }
@@ -114,20 +114,20 @@ const workerFunctions: Record<string, any> = Object.assign(Object.create(null), 
   },
   misspelt: {
     fn: async (ctx: any, db: any) => {
-      await db.query("SELECT n FROM t WHERE id = ?1", ctx.data.idd);
+      await db.query("SELECT n FROM t WHERE id = ?1", [ctx.data.idd]);
     },
     timeout_ms: 30_000, failed: "note_failed", operations: [],
   },
   misspelt_column: {
     fn: async (_ctx: any, db: any) => {
-      for (const row of await db.queryAll("SELECT n FROM t")) seen.column = row.nn;
+      for (const row of await db.queryAll("SELECT n FROM t", [])) seen.column = row.nn;
     },
     timeout_ms: 30_000, failed: "note_failed", operations: [],
   },
   misspelt_line: {
     fn: async (ctx: any, db: any) => {
       try {
-        await db.queryAll("SELECT n FROM t WHERE id = ?1", ctx.data.idd);
+        await db.queryAll("SELECT n FROM t WHERE id = ?1", [ctx.data.idd]);
       } catch (e: any) {
         seen.line = String(e.stack).split("\n")[1];
       }
@@ -140,9 +140,9 @@ const workerFunctions: Record<string, any> = Object.assign(Object.create(null), 
   },
   many: {
     fn: async (_ctx: any, db: any) => {
-      for (let i = 0; i < worker_queries_max; i++) await db.queryAll("SELECT 1");
+      for (let i = 0; i < worker_queries_max; i++) await db.queryAll("SELECT 1", []);
       try {
-        await db.queryAll("SELECT 1");
+        await db.queryAll("SELECT 1", []);
       } catch (e: any) {
         seen.past = e.message;
       }
@@ -155,7 +155,7 @@ const workerFunctions: Record<string, any> = Object.assign(Object.create(null), 
       seen.aborted = ctx.signal.aborted;
       seen.reason = String(ctx.signal.reason?.message);
       try {
-        await db.query("SELECT 1");
+        await db.query("SELECT 1", []);
       } catch (e: any) {
         seen.afterStop = e.message;
       }
@@ -522,14 +522,16 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   const queries: string[] = [];
   workerFunctions.at_once = {
     fn: async (_ctx: any, db: any) => {
-      const refused = db.query("", 1).then(
+      const refused = db.query("", [1]).then(
         () => "answered", (e: any) => e.message);
       seen.atOnce = await Promise.all([
-        db.query("SELECT n FROM t WHERE id = ?1", 7),
-        db.queryAll("SELECT n FROM t WHERE id = ?1", 8),
+        db.query("SELECT n FROM t WHERE id = ?1", [7]),
+        db.queryAll("SELECT n FROM t WHERE id = ?1", [8]),
         refused,
-        db.query("SELECT n FROM t WHERE id = ?1", 9),
+        db.query("SELECT n FROM t WHERE id = ?1", [9]),
       ]);
+      seen.oldForm = await db.query("SELECT n FROM t WHERE id = ?1", 7).then(
+        () => "answered", (e: any) => String(e.stack));
     },
     timeout_ms: 30_000, failed: "note_failed", operations: [],
   };
@@ -547,6 +549,12 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   check("each on its own turn, the last g + 3", word(region, 0, HandoffRegion.turn) === g + 3n &&
     word(region, 0, HandoffRegion.reply) === g + 3n);
   const answers = seen.atOnce as unknown[];
+  const oldForm = String(seen.oldForm);
+  check("a value on its own is no list of parameters, and nothing is sent", oldForm.includes(
+    "db.query(sql, parameters): its parameters are a number. The parameters are one list, ?1 its " +
+    "first value: db.query(sql, [value]), or db.query(sql, []) with none"), oldForm);
+  check("refused from the worker's own line",
+    (oldForm.split("\n")[1] ?? "").includes("worker_host_test.ts"), oldForm);
   check("each answered with its own rows", JSON.stringify(answers?.[0]) === "{\"n\":7}" &&
     JSON.stringify(answers?.[1]) === "[{\"n\":8},{\"n\":9}]" &&
     JSON.stringify(answers?.[3]) === "{\"n\":9}", JSON.stringify(answers));
@@ -564,8 +572,8 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   workerFunctions.forgets = {
     fn: async (_ctx: any, db: any) => {
       seen.forgotten = [
-        db.queryAll("SELECT 1").then(() => "answered", (e: any) => e.message),
-        db.queryAll("SELECT 2").then(() => "answered", (e: any) => e.message),
+        db.queryAll("SELECT 1", []).then(() => "answered", (e: any) => e.message),
+        db.queryAll("SELECT 2", []).then(() => "answered", (e: any) => e.message),
       ];
     },
     timeout_ms: 30_000, failed: "note_failed", operations: [],
@@ -655,7 +663,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   workerFunctions.asks_once = {
     fn: async (_ctx: any, db: any) => {
       try {
-        await db.query("SELECT n FROM t WHERE id = ?1", 1);
+        await db.query("SELECT n FROM t WHERE id = ?1", [1]);
       } catch (e: any) {
         seen.waited = e.message;
       }
@@ -678,7 +686,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   workerFunctions.asks_broken = {
     fn: async (_ctx: any, db: any) => {
       try {
-        await db.query("SELECT n FROM t");
+        await db.query("SELECT n FROM t", []);
       } catch (e: any) {
         seen.broken = e.message;
       }

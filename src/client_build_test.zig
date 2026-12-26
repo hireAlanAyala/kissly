@@ -188,9 +188,9 @@ test "client_build: a render that returns a value, each return of its own body" 
         \\  if (ctx.status === "x") return;
         \\  const rows = ctx.prefetched.rows.map(function (r) { return `<li>${r}</li>`; });
         \\  const more = ctx.prefetched.rows.map((r) => `<li>${r}</li>`);
-        \\  if (rows.length === 0) return page.html("<p>none</p>");
-        \\  if (more.length === 1) return void page.html("<p>one</p>");
-        \\  page.html(`<ul>${rows.join("")}</ul>`);
+        \\  if (rows.length === 0) return page.html("<p>none</p>", {});
+        \\  if (more.length === 1) return void page.html("<p>one</p>", {});
+        \\  page.html(`<ul>${rows.join("")}</ul>`, {});
         \\  return undefined;
         \\}
         \\export function b(ctx, page) {

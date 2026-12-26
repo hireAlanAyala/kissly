@@ -80,7 +80,7 @@ function thrown(fn: () => unknown): string {
 {
   console.log("no data, and no call:");
   const scope = scopeOf();
-  await runRefused(scope, () => { action.payment_charged(id); });
+  await runRefused(scope, () => { action.payment_charged(id, {}); });
   check("no data: {}", scope.call !== null && decoder.decode(scope.call.data) === "{}");
   const none = scopeOf();
   const refused = await runRefused(none, async () => {});
@@ -127,6 +127,12 @@ function thrown(fn: () => unknown): string {
     ["an id that is a number", ["payment_charged"],
       () => action.payment_charged(7 as any, {}),
       "action.payment_charged: the first argument is the id, 32 hex characters; got 7"],
+    ["no data", ["payment_charged"], () => (action as any).payment_charged(id),
+      "action.payment_charged: its last argument is left out; it is always given, empty when " +
+        "there is nothing to say: action.payment_charged(id, {})"],
+    ["a third argument", ["payment_charged"],
+      () => (action as any).payment_charged(id, {}, 1),
+      "action.payment_charged: given 3 arguments; it takes 2"],
     ["data that is an array", ["payment_charged"],
       () => action.payment_charged(id, [1] as any),
       "action.payment_charged: the data is an object, the action's ctx.data; " +

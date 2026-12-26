@@ -78,7 +78,7 @@ const archive_item_source =
     \\
     \\// [handle] .archive_item
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("DELETE FROM items WHERE id = ?1", ctx.data.id).expectRows(1);
+    \\  db.execute("DELETE FROM items WHERE id = ?1", [ctx.data.id]).expectRows(1);
     \\  return { status: "archived", keep: true };
     \\}
     \\
@@ -86,9 +86,9 @@ const archive_item_source =
     \\export function render(ctx: RenderContext, page: Page): void {
     \\  switch (ctx.status) {
     \\    case "archived":
-    \\      page.html(`<p>status=${ctx.status}</p>`); return;
+    \\      page.html(`<p>status=${ctx.status}</p>`, {}); return;
     \\  }
-    \\  page.html("");
+    \\  page.html("", {});
     \\}
     \\
 ;
@@ -120,9 +120,9 @@ const find_item_source =
     \\  return {
     \\    found: db.queryAll(
     \\      "SELECT id, name FROM items WHERE name LIKE ?1 ORDER BY id LIMIT 10",
-    \\      like,
+    \\      [like],
     \\    ),
-    \\    total: db.query("SELECT COUNT(*) AS n FROM items WHERE name LIKE ?1", like),
+    \\    total: db.query("SELECT COUNT(*) AS n FROM items WHERE name LIKE ?1", [like]),
     \\  };
     \\}
     \\
@@ -137,7 +137,7 @@ const find_item_source =
     \\  const found = (ctx.prefetched.found as { name: string }[] | null) || [];
     \\  const total = ctx.prefetched.total as { n: number } | null;
     \\  const names = found.map((item) => item.name).join(",");
-    \\  page.html(`<p>found=${names} total=${total ? total.n : "not read"}</p>`);
+    \\  page.html(`<p>found=${names} total=${total ? total.n : "not read"}</p>`, {});
     \\}
     \\
 ;
@@ -159,10 +159,10 @@ const count_items_source =
     \\// [prefetch] .count_items
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
     \\  const first = db.query('SELECT name FROM items WHERE name <> \'\' \
-    \\ORDER BY name LIMIT ?1', 1);
+    \\ORDER BY name LIMIT ?1', [1]);
     \\  const names = db.queryAll(`SELECT name
     \\    FROM items -- every one
-    \\    ORDER BY name LIMIT ?1`, 50);
+    \\    ORDER BY name LIMIT ?1`, [50]);
     \\  return { first, names };
     \\}
     \\
@@ -175,7 +175,7 @@ const count_items_source =
     \\export function render(ctx: RenderContext, page: Page): void {
     \\  const first = ctx.prefetched.first as { name: string } | null;
     \\  const names = ctx.prefetched.names as { name: string }[];
-    \\  page.html(`<p>all first=${first ? first.name : "none"} count=${names.length}</p>`);
+    \\  page.html(`<p>all first=${first ? first.name : "none"} count=${names.length}</p>`, {});
     \\}
     \\
 ;
@@ -201,12 +201,12 @@ const count_named_source =
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
     \\  const like = `%${String(ctx.data.by)}%`;
     \\  return {
-    \\    lowest: db.query("SELECT name FROM items WHERE name LIKE ?1 ORDER BY name LIMIT 1", like),
+    \\    lowest: db.query("SELECT name FROM items WHERE name LIKE ?1 ORDER BY name LIMIT 1", [like]),
     \\    names: db.queryAll(
     \\      "SELECT name FROM items WHERE name LIKE ?1 ORDER BY name LIMIT 50",
-    \\      like,
+    \\      [like],
     \\    ),
-    \\    total: db.query("SELECT COUNT(*) AS n FROM items WHERE name LIKE ?1", like),
+    \\    total: db.query("SELECT COUNT(*) AS n FROM items WHERE name LIKE ?1", [like]),
     \\  };
     \\}
     \\
@@ -221,7 +221,7 @@ const count_named_source =
     \\  const names = ctx.prefetched.names as { name: string }[];
     \\  const total = ctx.prefetched.total as { n: number };
     \\  const list = names.map((item) => item.name).join(",");
-    \\  page.html(`<p>named lowest=${lowest ? lowest.name : "none"} names=${list} n=${total.n}</p>`);
+    \\  page.html(`<p>named lowest=${lowest ? lowest.name : "none"} names=${list} n=${total.n}</p>`, {});
     \\}
     \\
 ;
@@ -246,10 +246,10 @@ const clock_item_source =
     \\
     \\// [prefetch] .clock_item
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  const clock = db.query("SELECT ?1 AS now", ctx.now);
+    \\  const clock = db.query("SELECT ?1 AS now", [ctx.now]);
     \\  const due = db.queryAll(
     \\    "SELECT name FROM items WHERE CAST(name AS INTEGER) BETWEEN 1 AND ?1 ORDER BY name",
-    \\    ctx.now,
+    \\    [ctx.now],
     \\  );
     \\  return { clock, due };
     \\}
@@ -258,7 +258,7 @@ const clock_item_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const clock = ctx.prefetched.clock as { now: number };
     \\  const name = `clock-${clock.now}-${ctx.now}`;
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", ctx.id, name);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, name]);
     \\  return "ok";
     \\}
     \\
@@ -268,7 +268,7 @@ const clock_item_source =
     \\  const due = (ctx.prefetched.due as { name: string }[]).map((item) => item.name);
     \\  const order = ctx.dispatch ? `${ctx.dispatch.page}/${ctx.dispatch.order}` : "none";
     \\  const times = `prefetch=${clock.now} render=${ctx.now}`;
-    \\  page.html(`<p>${times} due=${due.join(",")} dispatch=${order}</p>`);
+    \\  page.html(`<p>${times} due=${due.join(",")} dispatch=${order}</p>`, {});
     \\}
     \\
 ;
@@ -290,7 +290,7 @@ const clock_back_source =
     \\
     \\// [prefetch] .clock_back
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { back: db.query("SELECT ?1 AS before", ctx.now - 86_400_000) };
+    \\  return { back: db.query("SELECT ?1 AS before", [ctx.now - 86_400_000]) };
     \\}
     \\
     \\// [handle] .clock_back
@@ -303,7 +303,7 @@ const clock_back_source =
     \\  const back = ctx.prefetched.back as { before: number };
     \\  const order = ctx.dispatch ? `${ctx.dispatch.page}/${ctx.dispatch.order}` : "none";
     \\  const times = `route=${ctx.data.at} before=${back.before} render=${ctx.now}`;
-    \\  page.html(`<p>${times} routed=${ctx.data.order} dispatch=${order}</p>`);
+    \\  page.html(`<p>${times} routed=${ctx.data.order} dispatch=${order}</p>`, {});
     \\}
     \\
 ;
@@ -345,7 +345,7 @@ const stamp_request_source =
     \\
     \\// [render] .request_stamp
     \\export function render(_ctx: unknown, page: Page): void {
-    \\  page.html("<p>Requested.</p>");
+    \\  page.html("<p>Requested.</p>", {});
     \\}
     \\
 ;
@@ -384,16 +384,16 @@ const stamp_item_source =
     \\    let threw = "no-error";
     \\    try {
     \\      // An integer overflow: the build finds nothing wrong with it.
-    \\      await db.query("SELECT abs(-9223372036854775808) AS n WHERE ?1 != ''", ctx.id);
+    \\      await db.query("SELECT abs(-9223372036854775808) AS n WHERE ?1 != ''", [ctx.id]);
     \\    } catch {
     \\      threw = "query-threw";
     \\    }
-    \\    const row = await db.query("SELECT ?1 AS flag, ?2 AS ratio", true, 1.5);
+    \\    const row = await db.query("SELECT ?1 AS flag, ?2 AS ratio", [true, 1.5]);
     \\    // A worker has 64 queries. Those were two; the 65th is refused.
-    \\    for (let i = 2; i < 64; i++) await db.query("SELECT 1 AS one");
+    \\    for (let i = 2; i < 64; i++) await db.query("SELECT 1 AS one", []);
     \\    let last = "no-limit";
     \\    try {
-    \\      await db.query("SELECT 1 AS one");
+    \\      await db.query("SELECT 1 AS one", []);
     \\    } catch {
     \\      last = "limit";
     \\    }
@@ -401,7 +401,7 @@ const stamp_item_source =
     \\      types: true });
     \\    return;
     \\  }
-    \\  const item = await db.query("SELECT name FROM items WHERE id = ?1", ctx.id);
+    \\  const item = await db.query("SELECT name FROM items WHERE id = ?1", [ctx.id]);
     \\  if (ctx.data.mode === "slow") await new Promise((resolve) => setTimeout(resolve, 10000));
     \\  action.item_stamped(ctx.id, { name: item.name + ctx.data.suffix });
     \\}
@@ -414,12 +414,12 @@ const stamp_item_source =
     \\  if (ctx.data.types) {
     \\    db.execute(
     \\      "UPDATE items SET name = 'types:' || ?1 || ':' || ?2 || ':' || ?3 WHERE id = ?4",
-    \\      2.5, true, ctx.data.name, ctx.id,
+    \\      [2.5, true, ctx.data.name, ctx.id],
     \\    ).expectRows(1);
     \\    return "ok";
     \\  }
     \\  const seen = `done:${JSON.stringify(ctx.data)}`;
-    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", seen, ctx.id).expectRows(1);
+    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", [seen, ctx.id]).expectRows(1);
     \\  return "ok";
     \\}
     \\
@@ -430,7 +430,7 @@ const stamp_item_source =
     \\export function handle_failed(ctx: HandleContext, db: WriteDb): string {
     \\  const failure = ctx.data as WorkerFailure<{ mode?: string }>;
     \\  const name = `failed:${failure.ended}:${failure.data.mode || "stamp"}`;
-    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", name, ctx.id).expectRows(1);
+    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", [name, ctx.id]).expectRows(1);
     \\  return "ok";
     \\}
     \\
@@ -466,7 +466,7 @@ const late_request_source =
     \\
     \\// [render] .request_late
     \\export function render(_ctx: unknown, page: Page): void {
-    \\  page.html("<p>Requested.</p>");
+    \\  page.html("<p>Requested.</p>", {});
     \\}
     \\
 ;
@@ -511,7 +511,7 @@ const stamp_late_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const failure = ctx.data as WorkerFailure;
     \\  const name = `late:${failure.ended}`;
-    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", name, ctx.id).expectRows(1);
+    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", [name, ctx.id]).expectRows(1);
     \\  return "ok";
     \\}
     \\
@@ -550,14 +550,14 @@ const big_page_source =
     \\
     \\// [handle] .big_page
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", ctx.data.id,
-    \\    "big-page-" + ctx.data.size);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.data.id,
+    \\    "big-page-" + ctx.data.size]);
     \\  return "ok";
     \\}
     \\
     \\// [render] .big_page
     \\export function render(ctx: RenderContext, page: Page): void {
-    \\  page.html("<p>" + "x".repeat(ctx.data.size) + "</p>");
+    \\  page.html("<p>" + "x".repeat(ctx.data.size) + "</p>", {});
     \\}
     \\
 ;
@@ -583,13 +583,13 @@ const store_long_source =
     \\// [handle] .store_long
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const name = "t".repeat(ctx.data.size);
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", ctx.data.id, name);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.data.id, name]);
     \\  return "ok";
     \\}
     \\
     \\// [render] .store_long
     \\export function render(_ctx: unknown, page: Page): void {
-    \\  page.html("<p>Stored.</p>");
+    \\  page.html("<p>Stored.</p>", {});
     \\}
     \\
 ;
@@ -616,7 +616,7 @@ const echo_body_source =
     \\
     \\// [render] .echo_body
     \\export function render(ctx: RenderContext, page: Page): void {
-    \\  page.html(`<p>echoed=${ctx.data.text.length}</p>`);
+    \\  page.html(`<p>echoed=${ctx.data.text.length}</p>`, {});
     \\}
     \\
 ;
@@ -636,7 +636,7 @@ const read_long_source =
     \\
     \\// [prefetch] .read_long
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { item: db.query("SELECT name FROM items WHERE id = ?1", ctx.id) };
+    \\  return { item: db.query("SELECT name FROM items WHERE id = ?1", [ctx.id]) };
     \\}
     \\
     \\// [handle] .read_long
@@ -648,7 +648,7 @@ const read_long_source =
     \\export function render(ctx: RenderContext, page: Page): void {
     \\  const item = ctx.prefetched.item as { name: string } | null;
     \\  const whole = item !== null && /^t*$/.test(item.name);
-    \\  page.html(`<p>length=${item ? item.name.length : "none"} whole=${whole}</p>`);
+    \\  page.html(`<p>length=${item ? item.name.length : "none"} whole=${whole}</p>`, {});
     \\}
     \\
 ;
@@ -674,7 +674,7 @@ const ping_source =
     \\
     \\// [render] .ping
     \\export function render(ctx: RenderContext, page: Page): void {
-    \\  page.html("<p>pong</p>");
+    \\  page.html("<p>pong</p>", {});
     \\}
     \\
 ;
@@ -694,14 +694,14 @@ const tick_items_source =
     \\
     \\// [prefetch] .tick_items
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { clock: db.query("SELECT ?1 AS now", ctx.now) };
+    \\  return { clock: db.query("SELECT ?1 AS now", [ctx.now]) };
     \\}
     \\
     \\// [handle] .tick_items
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const id = ctx.now.toString(16).padStart(32, "0");
     \\  const name = `tick-${ctx.prefetched.clock.now}-${ctx.now}`;
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", id, name);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [id, name]);
     \\  worker.stamp_item(id, { suffix: "-cron" });
     \\  return "ok";
     \\}
@@ -728,29 +728,29 @@ const tick_items_refusal_refused_source = tick_items_refusal_refused: {
 /// The cron's write an UPDATE that does not say its rows: it can change
 /// none, so the build refuses it at the call.
 const tick_items_rows_refused_source = tick_items_rows_refused: {
-    const accepted = "db.execute(\"INSERT INTO items (id, name) VALUES (?1, ?2)\", id, name);";
+    const accepted = "db.execute(\"INSERT INTO items (id, name) VALUES (?1, ?2)\", [id, name]);";
     const at = std.mem.indexOf(u8, tick_items_source, accepted).?;
     break :tick_items_rows_refused tick_items_source[0..at] ++
-        "db.execute(\"UPDATE items SET name = ?2 WHERE id = ?1\", id, name);" ++
+        "db.execute(\"UPDATE items SET name = ?2 WHERE id = ?1\", [id, name]);" ++
         tick_items_source[at + accepted.len ..];
 };
 
 /// The cron's write with its SQL joined from two strings: not written
 /// out at the call, so the build refuses it at the SQL.
 const tick_items_sql_refused_source = tick_items_sql_refused: {
-    const accepted = "db.execute(\"INSERT INTO items (id, name) VALUES (?1, ?2)\", id, name);";
+    const accepted = "db.execute(\"INSERT INTO items (id, name) VALUES (?1, ?2)\", [id, name]);";
     const at = std.mem.indexOf(u8, tick_items_source, accepted).?;
     break :tick_items_sql_refused tick_items_source[0..at] ++
-        "db.execute(\"INSERT INTO items (id, name) \" + \"VALUES (?1, ?2)\", id, name);" ++
+        "db.execute(\"INSERT INTO items (id, name) \" + \"VALUES (?1, ?2)\", [id, name]);" ++
         tick_items_source[at + accepted.len ..];
 };
 
 /// The cron with arithmetic on its time in a query's parameter: the
 /// server, which runs a cron's prefetch, has no value to give it.
 const tick_items_arithmetic_refused_source = tick_items_arithmetic_refused: {
-    const accepted = "ctx.now) };";
+    const accepted = "ctx.now]) };";
     const at = std.mem.indexOf(u8, tick_items_source, accepted).?;
-    break :tick_items_arithmetic_refused tick_items_source[0..at] ++ "ctx.now - 1000) };" ++
+    break :tick_items_arithmetic_refused tick_items_source[0..at] ++ "ctx.now - 1000]) };" ++
         tick_items_source[at + accepted.len ..];
 };
 
@@ -758,11 +758,11 @@ const tick_items_arithmetic_refused_source = tick_items_arithmetic_refused: {
 /// its type `PrefetchMessage`): refused, its help naming the new ones.
 const tick_items_old_names_refused_source = tick_items_old_names_refused: {
     const accepted = "prefetch(ctx: PrefetchContext, db: PrefetchDb) {\n" ++
-        "  return { clock: db.query(\"SELECT ?1 AS now\", ctx.now) };";
+        "  return { clock: db.query(\"SELECT ?1 AS now\", [ctx.now]) };";
     const at = std.mem.indexOf(u8, tick_items_source, accepted).?;
     break :tick_items_old_names_refused tick_items_source[0..at] ++
         "prefetch(msg: PrefetchMessage, db: PrefetchDb) {\n" ++
-        "  return { clock: db.query(\"SELECT ?1 AS now\", msg.now) };" ++
+        "  return { clock: db.query(\"SELECT ?1 AS now\", [msg.now]) };" ++
         tick_items_source[at + accepted.len ..];
 };
 
@@ -988,7 +988,7 @@ test "scaffolded project: its own operations are executed and recorded" {
     // the same way.
     try big.expect_failure(.failed);
     try dev.wait_until_log_count(
-        "[render] .big_page: page.html(markup): the page's markup would be 307207 bytes; " ++
+        "[render] .big_page: page.html(markup, place): the page's markup would be 307207 bytes; " ++
             "the most a response carries is 130320",
         1,
     );
@@ -1206,7 +1206,7 @@ pub const count_seen_source =
     \\
     \\// [render] .count_seen
     \\export function render(_ctx: RenderContext, page: Page): void {
-    \\  page.html(`<p>seen=${seen}</p>`);
+    \\  page.html(`<p>seen=${seen}</p>`, {});
     \\}
     \\
 ;
@@ -1234,7 +1234,7 @@ const wait_primed_source =
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
     \\  primed = true;
     \\  const like = `%${String(ctx.data.query || "")}%`;
-    \\  return { total: db.query("SELECT COUNT(*) AS n FROM items WHERE name LIKE ?1", like) };
+    \\  return { total: db.query("SELECT COUNT(*) AS n FROM items WHERE name LIKE ?1", [like]) };
     \\}
     \\
     \\// [handle] .wait_primed
@@ -1245,7 +1245,7 @@ const wait_primed_source =
     \\
     \\// [render] .wait_primed
     \\export function render(_ctx: RenderContext, page: Page): void {
-    \\  page.html("<p>primed</p>");
+    \\  page.html("<p>primed</p>", {});
     \\}
     \\
 ;

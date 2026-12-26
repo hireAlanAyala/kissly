@@ -250,4 +250,4 @@ export const statuses = table<readonly string[]>({"add_collection_member":["not_
 /** The build this table was generated in: the scanner's digest of the
  *  project file the server is compiled with and of the manifest. The
  *  sidecar states it in READY; a server of another build refuses it. */
-export const buildDigest = 0xeec84a79d062d99b30f0a7ecc29919efn;
+export const buildDigest = 0x14e89162fb81d152629d586ea789621dn;

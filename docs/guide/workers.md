@@ -19,7 +19,7 @@ import { worker } from "tigerweb-node";
 // [handle] .create_order
 export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute("INSERT INTO orders (id, total_cents, payment_status, charge_key) " +
-    "VALUES (?1, ?2, 'charging', ?1)", ctx.id, total);
+    "VALUES (?1, ?2, 'charging', ?1)", [ctx.id, total]);
   worker.charge_payment(ctx.id, { amount: total, key: ctx.id });
   return "ok";
 }
@@ -36,7 +36,7 @@ import { action } from "tigerweb-node";
 export async function charge_payment(
   ctx: WorkerContext<{ amount: number; key: string }>, db: ReadDb,
 ) {
-  const order = await db.query("SELECT total_cents FROM orders WHERE id = ?1", ctx.id);
+  const order = await db.query("SELECT total_cents FROM orders WHERE id = ?1", [ctx.id]);
   if (!order) throw new Error(`order ${ctx.id} does not exist`);
   const charge = await provider.charge(ctx.data.amount, { key: ctx.data.key, signal: ctx.signal });
   if (charge.status === "succeeded") action.payment_charged(ctx.id, { charge_id: charge.id });
@@ -50,7 +50,7 @@ import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerw
 
 // [prefetch] .payment_charged
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-  return { order: db.query("SELECT payment_status FROM orders WHERE id = ?1", ctx.id) };
+  return { order: db.query("SELECT payment_status FROM orders WHERE id = ?1", [ctx.id]) };
 }
 
 // [handle] .payment_charged
@@ -59,7 +59,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!order) return "not_found";
   if (order.payment_status !== "charging" && order.payment_status !== "unknown") return "ignored";
   db.execute("UPDATE orders SET payment_status = 'paid', charge_id = ?2 WHERE id = ?1",
-    ctx.id, ctx.data.charge_id).expectRows(1);
+    [ctx.id, ctx.data.charge_id]).expectRows(1);
   return "ok";
 }
 ```
@@ -97,9 +97,9 @@ again when they are.
 
 | | |
 |---|---|
-| `worker.<name>(id, data)` | `id`: the 32 hex characters of the thing the work is about (the order). `data`: an object, sent as JSON. Optional |
+| `worker.<name>(id, data)` | `id`: the 32 hex characters of the thing the work is about (the order). `data`: an object, sent as JSON; `{}` when there is none |
 | The worker's `ctx` | `ctx.id` and `ctx.data`: what the dispatch passed. `ctx.signal`: an `AbortSignal`, aborted when the worker's time is up ("How long a worker may run"). No `now` and no `random`: a worker runs outside any action, and may read the clock and use the platform's randomness |
-| `action.<name>(id, data)` | `id`: 32 hex characters, usually `ctx.id`. `data`: an object, sent as JSON. Optional |
+| `action.<name>(id, data)` | `id`: 32 hex characters, usually `ctx.id`. `data`: an object, sent as JSON; `{}` when there is none |
 | The named action's `ctx` | `id` and `data`: what the worker passed to `action`. `now`: the time of this action, taken when it starts; not the time of the request that dispatched the worker ([`now`](prefetch.md#the-time-now)). `random`: its own ([`random`](prefetch.md#randomness-random)). `visitor` and `user`: `null` |
 | The failure action's `ctx` | `id`: the id that was dispatched. `data`: `{ worker, ended, data }`, and `named` when the action the worker named did not commit (below). The rest as for a named action |
 
@@ -169,13 +169,13 @@ SDK.
 ```ts
 // [prefetch] .payment_failed
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-  return { order: db.query("SELECT payment_status FROM orders WHERE id = ?1", ctx.id) };
+  return { order: db.query("SELECT payment_status FROM orders WHERE id = ?1", [ctx.id]) };
 }
 
 // [handle] .payment_failed
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.order?.payment_status !== "charging") return "ignored";
-  db.execute("UPDATE orders SET payment_status = 'unknown' WHERE id = ?1", ctx.id).expectRows(1);
+  db.execute("UPDATE orders SET payment_status = 'unknown' WHERE id = ?1", [ctx.id]).expectRows(1);
   return "ok";
 }
 ```
@@ -424,7 +424,8 @@ When every worker process is busy:
   query a worker makes.
 
 - **The SQL is written out**, one string literal, with `?1`, `?2` for
-  its parameters. A template with `${...}`, a variable, or SQL put
+  its parameters, given as one list after it, `[]` when there are
+  none. A template with `${...}`, a variable, or SQL put
   together from pieces is a build error.
 - **`db.query` is for one row.** A query that returns a second row
   fails the read: the promise rejects, and unless the worker catches
@@ -509,9 +510,9 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   let key = order.charge_key;                  // unknown: the same attempt again
   if (order.payment_status === "declined") {   // declined: a new attempt
     key = ctx.random.id("charge_key");
-    db.execute("UPDATE orders SET charge_key = ?2 WHERE id = ?1", ctx.id, key).expectRows(1);
+    db.execute("UPDATE orders SET charge_key = ?2 WHERE id = ?1", [ctx.id, key]).expectRows(1);
   }
-  db.execute("UPDATE orders SET payment_status = 'charging' WHERE id = ?1", ctx.id).expectRows(1);
+  db.execute("UPDATE orders SET payment_status = 'charging' WHERE id = ?1", [ctx.id]).expectRows(1);
   worker.charge_payment(ctx.id, { amount: order.total_cents, key });
   return "ok";
 }

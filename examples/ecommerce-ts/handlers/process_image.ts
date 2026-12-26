@@ -19,7 +19,7 @@ const images = {
 // timeout 2m
 // failed .image_failed
 export async function process_image(ctx: WorkerContext<{ url: string }>, db: ReadDb) {
-  const product = await db.query("SELECT id FROM products WHERE id = ?1", ctx.id);
+  const product = await db.query("SELECT id FROM products WHERE id = ?1", [ctx.id]);
   if (!product) throw new Error(`product ${ctx.id} does not exist`);
   const thumbnail_url = await images.thumbnail(ctx.id, ctx.data.url, { signal: ctx.signal });
   action.image_processed(ctx.id, { thumbnail_url, full_url: ctx.data.url });

@@ -32,13 +32,13 @@ In the owner's words:
 ```ts
 // [render] .post_message
 export function render(ctx: RenderContext, page: Page) {
-  page.html(`<ul id="messages">${rows(ctx)}</ul>`);
+  page.html(`<ul id="messages">${rows(ctx)}</ul>`, {});
   page.run("document.getElementById(id).scrollIntoView()", { id: `message-${ctx.id}` });
   page.sig({ draft: "" });
 }
 ```
 
-- `page.html(markup)`: markup put in place by its elements' ids.
+- `page.html(markup, {})`: markup put in place by its elements' ids.
 - `page.html(markup, { append | prepend | before | after: selector })`:
   new markup placed relative to the one element the selector names
   (see "Placement").
@@ -217,7 +217,7 @@ among the `sig` and `run` pieces and after all the markup. A render
 that needs code to run before some markup is shown writes that markup
 in a later answer, or writes it hidden and shows it from the code.
 
-A whole document is `page.html(document)`, the only markup of its
+A whole document is `page.html(document, {})`, the only markup of its
 page. A navigation to a page without the engine (a Datastar request,
 a page with no engine script) cannot carry a `sig` or `run` piece: its
 answer fails, nothing applied (`items_undeliverable`).

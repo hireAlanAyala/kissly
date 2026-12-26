@@ -1,7 +1,9 @@
 # One shape for every call, in every language
 
-**Decided:** 2026-12-26, by the owner. Not built yet: what is owed is
-at the end, and in `docs/plans/multi-language-adapters.md`.
+**Decided:** 2026-12-26, by the owner. Built for TypeScript, with the
+list and the comparison below; what the Rust SDK owes is in
+`packages/vectors/surface_exceptions.json`, each with its reason, and in
+`docs/plans/multi-language-adapters.md`.
 
 The owner:
 
@@ -84,6 +86,25 @@ was by the second. So:
   their line, with the call as it should be written, and by the SDK at
   run time for a call the build cannot read.
 
+How it is built:
+
+- The list is written by hand, unlike most of `packages/vectors/`. The
+  others are written by the server's code from what it does, and
+  committed so that every language can be tested against them. Which
+  calls there are is a decision, and nothing in the server says it.
+- `src/scripts/surface_check.ts` compares (`zig build test-surface`, a
+  gate, and CI's rust job). It reads each SDK with the language's own
+  compiler: the TypeScript compiler over the package's exports and the
+  functions behind them, and rustdoc's JSON on the pinned toolchain.
+  Its test plants each violation in each SDK and holds it to what is
+  said of it. What each reader cannot see is at the top of its file:
+  a macro's arguments in Rust, and what a call does with what it is
+  given.
+- The build's refusals are `src/annotation_call_shape.zig`, and
+  `call_check` in `src/client_build.zig` for a page's own script, whose
+  `action.<name>(id, data)` follows the rule too. The refusals at run
+  time are `packages/ts/src/arguments.ts` and the engine's `requestOf`.
+
 ## The database calls too
 
 Asked whether `db.query`, `db.queryAll` and `db.execute`, which took any
@@ -100,3 +121,13 @@ db.execute("DELETE FROM login_codes WHERE email = ?1", [ctx.data.email]);
 The old form is refused by the build, which shows the call as it is to
 be written: a list given as the one parameter `?1` must never be what a
 half-changed call means.
+
+The build asks for more than the SDK does: the list is written in the
+call, and one made before is spread into it, `[...ids]`. From
+`db.query(sql, ids)` it cannot tell a list from the one value the call
+was given before, and it must not guess. The SDK takes any list, and
+refuses anything else, so a call the build cannot read (a helper given
+`db` with no type) is refused when it is made.
+
+Zig handlers write `.{ ... }` for a statement's parameters, which is
+the same shape already. The build does not read them.

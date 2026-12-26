@@ -28,7 +28,7 @@ import {
 import {
   declarationsEncode, handleAnswerEncode, keepRead, operationContextRead, prefetchedRead,
   routeAnswerEncode, routeBodyCheck, route_body_max, sessionRead, statusRead, status_unknown_max,
-  writeRecord,
+  thrownAt, writeRecord,
   type SessionAnswer, Write,
 } from "./answer.js";
 import { HandlerRandom } from "./random.js";
@@ -38,6 +38,7 @@ import {
 } from "./protocol_generated.js";
 import { DispatchScope, runHandle } from "./worker.js";
 import { ambientInstall, phaseRun } from "./ambient.js";
+import { parametersRefusal } from "./arguments.js";
 import { loadFailureText } from "./load_failure.js";
 import {
   failureClassCarry, failureClassOf, failureDataWrite, unreadableError,
@@ -49,6 +50,7 @@ import { pathToFileURL } from "node:url";
 // codegen.ts can share them without loading the sidecar's runtime.
 import {
   invariant as assert, phaseList, phaseNames, phasesRequired, type OperationKind, type PhaseName,
+  type WriteDb,
 } from "./types.js";
 export { phaseNames, type PhaseName };
 
@@ -511,8 +513,10 @@ for (let i = 0; i < 256; i++) _hexTable[i] = i.toString(16).padStart(2, "0");
 // The writes of the handle that is running. A write checks the limits
 // at the call (answer.ts, writeRecord).
 const _writes: Write[] = [];
-function dbExecute(sql: string, ...params: unknown[]): Write {
-  return writeRecord(_writes, "db.execute", dbExecute, sql, params);
+function dbExecute(sql: string, parameters: readonly unknown[]): Write {
+  const shape = parametersRefusal("db.execute", arguments.length, parameters);
+  if (shape !== null) throw thrownAt(new Error(shape), dbExecute);
+  return writeRecord(_writes, "db.execute", dbExecute, sql, parameters.slice());
 }
 const _emptyRows: any[] = [];
 const _emptyParams: Record<string, string> = {};
@@ -525,7 +529,7 @@ const _handleCtx: any = {
   params: _emptyParams,
   rows: _emptyRows, prefetched: {},
 };
-const _writeDb = { execute: dbExecute };
+const _writeDb: WriteDb = { execute: dbExecute };
 
 // A render that is not run has no items.
 const _noItems: readonly RenderItem[] = Object.freeze([]);
@@ -1017,7 +1021,7 @@ function returnedRefusal(returned: unknown): string {
   const page = "a render writes its answer on its second parameter, page, and returns " +
     "nothing";
   if (typeof returned === "string") {
-    return `render returned a string; ${page}: page.html(markup)`;
+    return `render returned a string; ${page}: page.html(markup, {})`;
   }
   if (Array.isArray(returned)) {
     return `render returned a list; ${page}: html(...), signals(...) and js(...) in a list ` +

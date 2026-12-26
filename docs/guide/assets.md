@@ -17,7 +17,7 @@ my-project/
 // [render] .show_home
 export function render(ctx, page) {
   page.html(`<html><head><link rel="stylesheet" href="/assets/css/site.css"></head>
-<body><img src="/assets/img/logo.png" alt=""></body></html>`);
+<body><img src="/assets/img/logo.png" alt=""></body></html>`, {});
 }
 ```
 

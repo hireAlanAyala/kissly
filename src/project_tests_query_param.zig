@@ -50,9 +50,9 @@ const echo_query_source =
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
     \\  const echo = db.query(
     \\    "SELECT ?1 AS given, ?2 AS filled, ?3 AS raw, length(?1) AS n",
-    \\    ctx.data.given,
+    \\    [ctx.data.given,
     \\    ctx.data.filled,
-    \\    ctx.data.raw,
+    \\    ctx.data.raw],
     \\  );
     \\  return { echo };
     \\}
@@ -68,7 +68,7 @@ const echo_query_source =
     \\    given: string; filled: string; raw: string | null; n: number;
     \\  };
     \\  page.html(`<p>given=${JSON.stringify(echo.given)} filled=${JSON.stringify(echo.filled)} ` +
-    \\    `raw=${JSON.stringify(echo.raw)} n=${echo.n}</p>`);
+    \\    `raw=${JSON.stringify(echo.raw)} n=${echo.n}</p>`, {});
     \\}
     \\
 ;
@@ -92,9 +92,9 @@ const echo_query_twice_source =
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
     \\  const echo = db.query(
     \\    "SELECT ?1 AS given, ?2 AS filled, ?3 AS raw, length(?1) AS n",
-    \\    ctx.data.given,
+    \\    [ctx.data.given,
     \\    ctx.data.filled,
-    \\    ctx.data.raw,
+    \\    ctx.data.raw],
     \\  );
     \\  return { echo };
     \\}
@@ -110,7 +110,7 @@ const echo_query_twice_source =
     \\    given: string; filled: string; raw: string | null; n: number;
     \\  };
     \\  page.html(`<p>given=${JSON.stringify(echo.given)} filled=${JSON.stringify(echo.filled)} ` +
-    \\    `raw=${JSON.stringify(echo.raw)} n=${echo.n}</p>`);
+    \\    `raw=${JSON.stringify(echo.raw)} n=${echo.n}</p>`, {});
     \\}
     \\
 ;

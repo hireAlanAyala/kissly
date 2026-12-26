@@ -24,7 +24,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.data.name.length > 100) return "name_too_long";
   db.execute(
     "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, ?2, ?3)",
-    ctx.id, ctx.data.name, ctx.now,
+    [ctx.id, ctx.data.name, ctx.now],
   ).expectRows("any");
   return "ok";
 }

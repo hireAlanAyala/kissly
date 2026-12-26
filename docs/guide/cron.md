@@ -23,7 +23,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
     expired: db.queryAll(
       "SELECT email FROM login_codes WHERE expires_at < ?1 ORDER BY expires_at, email LIMIT 16",
-      ctx.now,
+      [ctx.now],
     ),
   };
 }
@@ -31,7 +31,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .purge_login_codes
 export function handle(ctx: HandleContext, db: WriteDb): string {
   for (const code of ctx.prefetched.expired) {
-    db.execute("DELETE FROM login_codes WHERE email = ?1", code.email).expectRows(1);
+    db.execute("DELETE FROM login_codes WHERE email = ?1", [code.email]).expectRows(1);
   }
   return "ok";
 }
@@ -62,10 +62,10 @@ Arithmetic on the time goes in the SQL, not in the parameter:
 
 ```ts
 // Refused for a cron: the server cannot compute ctx.now - 86400000.
-db.queryAll("SELECT id FROM orders WHERE created_at < ?1", ctx.now - 86_400_000)
+db.queryAll("SELECT id FROM orders WHERE created_at < ?1", [ctx.now - 86_400_000])
 
 // Accepted: the same, with the subtraction done by SQLite.
-db.queryAll("SELECT id FROM orders WHERE created_at < ?1 - 86400000", ctx.now)
+db.queryAll("SELECT id FROM orders WHERE created_at < ?1 - 86400000", [ctx.now])
 ```
 
 The prefetch's `ctx` has the action, an id of zeros, empty `data`
@@ -106,7 +106,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
     due: db.queryAll(
       "SELECT id FROM emails WHERE status = 'due' AND send_at <= ?1 ORDER BY send_at LIMIT 4",
-      ctx.now,
+      [ctx.now],
     ),
   };
 }
@@ -114,7 +114,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .send_due_emails
 export function handle(ctx: HandleContext, db: WriteDb): string {
   for (const email of ctx.prefetched.due) {
-    db.execute("UPDATE emails SET status = 'sending' WHERE id = ?1", email.id).expectRows(1);
+    db.execute("UPDATE emails SET status = 'sending' WHERE id = ?1", [email.id]).expectRows(1);
     worker.send_email(email.id, {});
   }
   return "ok";

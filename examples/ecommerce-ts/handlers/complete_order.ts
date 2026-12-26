@@ -25,8 +25,8 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .complete_order
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    order: db.query("SELECT id, total_cents, status, payment_status FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)", ctx.id, ctx.visitor, ctx.user),
-    items: db.queryAll("SELECT product_id, quantity FROM order_items WHERE order_id = ?1", ctx.id),
+    order: db.query("SELECT id, total_cents, status, payment_status FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)", [ctx.id, ctx.visitor, ctx.user]),
+    items: db.queryAll("SELECT product_id, quantity FROM order_items WHERE order_id = ?1", [ctx.id]),
   };
 }
 
@@ -46,14 +46,14 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   }
   db.execute(
     "UPDATE orders SET status = ?2 WHERE id = ?1",
-    ctx.id, ctx.data.result,
+    [ctx.id, ctx.data.result],
   ).expectRows(1);
   if (ctx.data.result === "failed") {
     // Its stock goes back, as a cancelled order's does (cancel_order.ts).
     for (const item of ctx.prefetched.items) {
       db.execute(
         "UPDATE products SET inventory = inventory + ?2, version = version + 1 WHERE id = ?1",
-        item.product_id, item.quantity,
+        [item.product_id, item.quantity],
       ).expectRows("any");
     }
   }
@@ -61,7 +61,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // (send_order_email.ts), which is `sending` until the worker's
   // action records how it went.
   if (ctx.data.result === "confirmed" && ctx.data.email) {
-    db.execute("UPDATE orders SET email_status = 'sending' WHERE id = ?1", ctx.id).expectRows(1);
+    db.execute("UPDATE orders SET email_status = 'sending' WHERE id = ?1", [ctx.id]).expectRows(1);
     worker.send_order_email(ctx.id, { email: ctx.data.email });
   }
   return "ok";
@@ -74,14 +74,14 @@ export function render(ctx: RenderContext, page: Page): void {
       // The row was read before the write, and holds the old status: the
       // new one is the one asked for.
       const o = ctx.prefetched.order;
-      page.html(`<div class="card">Order ${o.id.slice(0, 8)}... &mdash; ${ctx.data.result} &mdash; ${price(o.total_cents)}</div>`); return;
+      page.html(`<div class="card">Order ${o.id.slice(0, 8)}... &mdash; ${ctx.data.result} &mdash; ${price(o.total_cents)}</div>`, {}); return;
     }
-    case "not_found": page.html('<div class="error">Order not found</div>'); return;
-    case "order_not_pending": page.html('<div class="error">Order is not pending</div>'); return;
-    case "not_paid": page.html('<div class="error">The order is not paid, and cannot be confirmed</div>'); return;
-    case "order_paid": page.html('<div class="error">The order is paid, and cannot fail</div>'); return;
-    case "payment_charging": page.html('<div class="error">The payment is being taken: try again in a moment</div>'); return;
-    case "payment_unknown": page.html('<div class="error">It is not known whether the payment went through: try the payment again first</div>'); return;
+    case "not_found": page.html('<div class="error">Order not found</div>', {}); return;
+    case "order_not_pending": page.html('<div class="error">Order is not pending</div>', {}); return;
+    case "not_paid": page.html('<div class="error">The order is not paid, and cannot be confirmed</div>', {}); return;
+    case "order_paid": page.html('<div class="error">The order is paid, and cannot fail</div>', {}); return;
+    case "payment_charging": page.html('<div class="error">The payment is being taken: try again in a moment</div>', {}); return;
+    case "payment_unknown": page.html('<div class="error">It is not known whether the payment went through: try the payment again first</div>', {}); return;
   }
   throw new Error("unreachable: " + ctx.status);
 }

@@ -890,7 +890,7 @@ fn hole_scan(text: []const u8, start: usize, word: []const u8, found: *bool, dep
 /// The annotation whose function in `file` holds `at`: what a
 /// diagnostic there is under. Null at the top of the file, or in a
 /// helper.
-fn annotation_around(file: FileRecord, annotations: []const Annotation, at: usize) ?Span {
+pub fn annotation_around(file: FileRecord, annotations: []const Annotation, at: usize) ?Span {
     assert(at < file.content.len);
     for (annotations) |ann| {
         const declaration = switch (ann.binding) {
@@ -1381,7 +1381,7 @@ fn nondeterministic_end(body: []const u8, pos: usize) usize {
 // in `ctx.prefetched` when `handle` runs. So a prefetch is a plain
 // function that returns its queries by name:
 //
-//     return { order: db.query("SELECT ...", ctx.id) };
+//     return { order: db.query("SELECT ...", [ctx.id]) };
 //
 // It is not `async` and waits for nothing: an `await` on a query reads
 // as "run this, then go on with its rows", which is not what happens
@@ -1882,7 +1882,7 @@ fn second_parameter(header: []const u8, line_comment: []const u8) SecondParamete
 // What a render writes on
 //
 // A sidecar's render writes its answer on its second parameter, named
-// `page` (packages/ts/src/items.ts): `page.html(markup)`,
+// `page` (packages/ts/src/items.ts): `page.html(markup, place)`,
 // `page.sig(values)`, `page.run(code, values)`. The name is what the
 // build reads the calls by (`client_literals.zig`, `Call`): the code of
 // `page.run` is compiled into the client file, and a read's render's

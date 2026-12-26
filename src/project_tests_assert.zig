@@ -40,7 +40,7 @@ const weigh_source =
     \\
     \\// [handle] .weigh
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, 'weighed')", ctx.id);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, 'weighed')", [ctx.id]);
     \\  try {
     \\    assert(ctx.data.grams > 0);
     \\  } catch {
@@ -53,7 +53,7 @@ const weigh_source =
     \\// [render] .weigh
     \\export function render(_ctx: RenderContext, page: Page): void {
     \\  const noon = new Date(2020, 0, 1, 12);
-    \\  page.html(`<p>${noon.toISOString()} ${noon.getTimezoneOffset()}</p>`);
+    \\  page.html(`<p>${noon.toISOString()} ${noon.getTimezoneOffset()}</p>`, {});
     \\}
     \\
     \\// [worker] .weigh_again
@@ -75,7 +75,7 @@ const weigh_source =
     \\
     \\// [handle] .weigh_done
     \\export function handle_done(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("UPDATE items SET name = 'weighed:done' WHERE id = ?1", ctx.id).expectRows(1);
+    \\  db.execute("UPDATE items SET name = 'weighed:done' WHERE id = ?1", [ctx.id]).expectRows(1);
     \\  return "ok";
     \\}
     \\
@@ -85,7 +85,7 @@ const weigh_source =
     \\// [handle] .weigh_failed
     \\export function handle_failed(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute("UPDATE items SET name = 'weighed:' || ?2 WHERE id = ?1",
-    \\    ctx.id, ctx.data.ended).expectRows(1);
+    \\    [ctx.id, ctx.data.ended]).expectRows(1);
     \\  return "ok";
     \\}
     \\

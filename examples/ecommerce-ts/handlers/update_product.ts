@@ -38,7 +38,7 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .update_product
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    product: db.query("SELECT id, name, description, price_cents, inventory, version, active FROM products WHERE id = ?1", ctx.id),
+    product: db.query("SELECT id, name, description, price_cents, inventory, version, active FROM products WHERE id = ?1", [ctx.id]),
   };
 }
 
@@ -53,7 +53,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // was refused just above.
   db.execute(
     "UPDATE products SET name = ?2, description = ?3, price_cents = ?4, inventory = ?5, version = ?6 WHERE id = ?1",
-    ctx.id, ctx.data.name, ctx.data.description, ctx.data.price_cents, ctx.data.inventory, (ctx.prefetched.product.version as number) + 1,
+    [ctx.id, ctx.data.name, ctx.data.description, ctx.data.price_cents, ctx.data.inventory, (ctx.prefetched.product.version as number) + 1],
   ).expectRows(1);
   // A new image is made into a thumbnail afterwards (process_image.ts).
   // The product names the image it asks for: the worker's action
@@ -61,7 +61,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // another image before the first is done is not undone by it.
   if (ctx.data.image_url) {
     db.execute("UPDATE products SET image_url = ?2, image_status = 'processing' WHERE id = ?1",
-      ctx.id, ctx.data.image_url).expectRows(1);
+      [ctx.id, ctx.data.image_url]).expectRows(1);
     worker.process_image(ctx.id, { url: ctx.data.image_url });
   }
   return "ok";
@@ -70,9 +70,9 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 // [render] .update_product
 export function render(ctx: RenderContext, page: Page): void {
   switch (ctx.status) {
-    case "ok": page.html('<div class="product">Updated</div>'); return;
-    case "not_found": page.html('<div class="error">Product not found</div>'); return;
-    case "version_conflict": page.html('<div class="error">Version conflict</div>'); return;
+    case "ok": page.html('<div class="product">Updated</div>', {}); return;
+    case "not_found": page.html('<div class="error">Product not found</div>', {}); return;
+    case "version_conflict": page.html('<div class="error">Version conflict</div>', {}); return;
   }
   throw new Error("unreachable: " + ctx.status);
 }
