@@ -259,6 +259,9 @@ const excluded_files = [_][]const u8{
     // A binary of its own (`build_memory_snapshot` in build.zig), run by
     // `test-sidecar`: its numbers are of the example's production server.
     "src/memory_snapshot_test.zig",
+    // A binary of its own too (`build_project_tests`), run by
+    // `test-project`: it has the example's project, and starts its server.
+    "src/sim_production.zig",
     // Simulation entry (sim.zig imports its own deps).
     "src/sim.zig",
     "src/sim_sidecar.zig",
@@ -287,6 +290,7 @@ const excluded_files = [_][]const u8{
     "src/sim_os.zig",
     "src/sim_io.zig",
     "src/sim_connection_streams.zig",
+    "src/sim_connection_refusal.zig",
     // Rule H on threads, built with ThreadSanitizer as a test root of
     // its own (build.zig, unit-test): in this binary it would run
     // without the sanitizer, which is what it checks with.
@@ -320,6 +324,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_first_app.zig",
     "src/project_tests_load_failure.zig",
     "src/project_tests_assert.zig",
+    "src/project_tests_shop.zig",
     // Build-script entry points.
     "build.zig",
     // stdx — wired as a module via build.zig's addImport("stdx").
