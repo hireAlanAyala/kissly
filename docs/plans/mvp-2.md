@@ -16,21 +16,17 @@ Each line points to where the thing is worked out. A line that says
   (`../internal/decision-one-call-shape.md`).
 - [ ] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`).
-- [ ] `maybe`: both advisers have answered, and the owner is asked to
-  rule on three things: the name stays, the build refuses it in a
-  worker, and `check` plays workers' ends before `maybe` is built (a new
-  order in the shop is always `charging` until a worker ends, so a
-  `maybe` about it could never be seen both ways before that).
 - [ ] Why every request pays for live pages when none is open. Reported
   as about 14,000 of some 110,000 instructions; being checked.
 
 ## The order after that (owner)
 
 1. `tiger-web check`'s own random requests, its report, a failing run
-   made short and kept, then `maybe` (`check.md`).
-2. Workers' ends, a crash, the same request sent again. Runs that keep
-   going until stopped: how a developer asks for one is not ruled.
-3. The syntax that is ruled and not built (below).
+   made short and kept; then workers' ends; then `maybe` (`check.md`,
+   all ruled).
+2. A crash, the same request sent again. Runs that keep going until
+   stopped: how a developer asks for one is not ruled.
+3. The syntax that is ruled and not built (below), beside 1 and 2.
 4. The shared core for the language adapters, then Rust on it
    (`multi-language-adapters.md`, "The shared core"). It does not hold
    up the rest. The Rust work was stopped by the owner on 2026-12-26;
