@@ -6,7 +6,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- Nobody can shut everyone else out by holding the server's 128 connections. Before, one person who
+- [#131](https://github.com/hireAlanAyala/tiger_web/pull/131)
+
+  Nobody can shut everyone else out by holding the server's 128 connections. Before, one person who
   opened 128 and left them open, or sent half a request on each, did: nothing ended a connection
   whose client was alive.
 
