@@ -7,7 +7,8 @@ Each line points to where the thing is worked out. A line that says
 
 ## In progress (2026-12-26)
 
-- [ ] Writes commit in the order of their times, and `ctx.now_us`: #108.
+- [x] Writes commit in the order of their times, and `ctx.now_us`: #108,
+  merged 2026-12-26.
 - [ ] The example shop says what is wrong beside the field: #130.
 - [ ] Nobody holds a connection without making progress: #131.
 - [ ] Written tests, `tests/*.test` (`action-tests.md`).
@@ -15,8 +16,11 @@ Each line points to where the thing is worked out. A line that says
   (`../internal/decision-one-call-shape.md`).
 - [ ] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`).
-- [ ] What `maybe` means in a worker, and whether its name misleads:
-  asked of both advisers. Then it is ruled, before it is built.
+- [ ] `maybe`: both advisers have answered, and the owner is asked to
+  rule on three things: the name stays, the build refuses it in a
+  worker, and `check` plays workers' ends before `maybe` is built (a new
+  order in the shop is always `charging` until a worker ends, so a
+  `maybe` about it could never be seen both ways before that).
 - [ ] Why every request pays for live pages when none is open. Reported
   as about 14,000 of some 110,000 instructions; being checked.
 
