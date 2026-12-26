@@ -94,7 +94,8 @@ use the framework as possible."
 So a difference between two SDKs needs a reason in the language itself
 (Rust has no optional arguments, and declares its types). Where a form
 cannot be written in every language, look first for one form that can
-be, and change the SDK that has the other. The rule covers what a
+be, and change the SDK that has the other. A call that takes options
+takes them as one piece of data, last, not as more methods. The rule covers what a
 developer writes to the framework: annotations, the names and order of
 arguments, what a phase is given and returns. It does not ask a
 language to give up its own checks.
@@ -110,13 +111,17 @@ Rust against TypeScript, read on main at `ae01978b`:
   returns it, or returns `Html`. Rust changes, and a refused call on
   the page fails the render there, as `db`'s calls already do, in place
   of a `Result` the sample discards with `let _ =`.
-- [ ] New signal values: `page.sig` in TypeScript, `page.signals` in
-  Rust. One name; which one is not ruled.
-- [ ] Markup put at a place: `page.html(markup, { append: selector })`
-  in TypeScript, `page.html_at(Place::Append, selector, markup)` in
-  Rust. Proposed, not ruled: `page.append(selector, markup)`, and
-  `prepend`, `before` and `after` like it, in both, beside
-  `page.remove(selector)`.
+- [ ] New signal values: `page.sig`, the owner's word
+  (`decision-render-writes-to-page.md`), in every language. Rust has
+  `page.signals`; Rust changes.
+- [ ] Markup put at a place: one method with its options as data,
+  `page.html(markup, { append: selector })`, as nvim's API is shaped
+  (owner, again 2026-12-26: "we liked the one method and payload data").
+  Rust has a second method,
+  `page.html_at(Place::Append, selector, markup)`. Rust changes: one
+  `html`, its place data given last, the four words the same. How Rust
+  writes that data, and a call with no place, is proposed to the owner
+  before it is built.
 - [ ] A worker's dispatch: `worker.refund_payment(id, data)` in
   TypeScript, `db.dispatch(worker::refund_payment, id, &data)` in Rust.
   How near Rust can come is the Rust work's to say.
