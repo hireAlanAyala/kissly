@@ -384,6 +384,7 @@ pub const Stage = enum(u8) {
     execute_route_prefetch = 6,
     execute_writes = 7,
     render = 8,
+    mutation_wait = 9,
 };
 
 /// What the user was told (`failure_page.Outcome`), numbered for the
@@ -443,8 +444,9 @@ pub const SlotHeader = extern struct {
     handlers_fingerprint: u128 = 0,
     /// The record's number: the newest has the highest.
     sequence: u64 = 0,
-    /// The operation's time (`PipelineSlot.now_ms`), in milliseconds
-    /// since the Unix epoch.
+    /// The operation's time (`PipelineSlot.now_us`), in milliseconds
+    /// since the Unix epoch, rounded down: for a person to find it by. A
+    /// kept CALL holds the exact one, and replay gives the handlers that.
     time_ms: i64 = 0,
     /// The log entry that holds what was applied when the writes were
     /// saved and the page not shown; 0 when nothing was applied, or

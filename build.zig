@@ -290,6 +290,19 @@ pub fn build(b: *std.Build) void {
         .release_client_min = "0.0.0",
     });
 
+    // The same with the slots a project's server has: for the fuzzers,
+    // and for the tests of what takes more slots than two
+    // (`src/sim_sidecar_slots.zig`).
+    const sidecar_slots_options = build_options_for(b, .{
+        .sidecar_count = 2,
+        .pipeline_slots = build_project.pipeline_slots_default,
+        .response_large_buffers = 2,
+        .config_verify = true,
+        .git_commit = git_commit,
+        .release = "65535.0.0",
+        .release_client_min = "0.0.0",
+    });
+
     // The options of the server a project gets (`build_project.zig`), for
     // what is said of that server whatever this build was asked for: the
     // write ledger. No commit, so that a new one does not build it again.
@@ -445,6 +458,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
         .build_options = sidecar_sim_options,
+        .slots_build_options = sidecar_slots_options,
     });
     build_memory_snapshot(b, .{ .test_sidecar = steps.test_sidecar }, .{
         .target = target,
@@ -464,7 +478,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .stdx_module = stdx_module,
             .build_options = main_options,
-            .sidecar_build_options = sidecar_sim_options,
+            .sidecar_build_options = sidecar_slots_options,
             .print_exe = print_exe,
         },
     );
@@ -783,6 +797,7 @@ fn build_sidecar_sim(
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
         build_options: *std.Build.Step.Options,
+        slots_build_options: *std.Build.Step.Options,
     },
 ) void {
     if (!project_is_reference(b)) return;
@@ -800,6 +815,19 @@ fn build_sidecar_sim(
     const run_sidecar_sim = b.addRunArtifact(sidecar_sim);
     run_sidecar_sim.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
     steps.test_sidecar.dependOn(&run_sidecar_sim.step);
+
+    const slots_sim = b.addTest(.{
+        .name = "tiger-sim-sidecar-slots-test",
+        .root_source_file = b.path("src/sim_sidecar_slots.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+        // Not the tests of the files it reaches: `unit-test` runs those.
+        .filters = &.{"mutation slot"},
+    });
+    sidecar_sim_project_add(b, slots_sim, options.stdx_module);
+    slots_sim.root_module.addOptions("build_options", options.slots_build_options);
+    link_sqlite(slots_sim);
+    steps.test_sidecar.dependOn(&b.addRunArtifact(slots_sim).step);
 }
 
 /// The memory snapshot (`src/memory_snapshot_test.zig`), under

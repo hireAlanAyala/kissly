@@ -124,7 +124,7 @@ const hold_ticks = constants.live_ending_hold_ticks;
 
 /// What one request may take, in ticks, before the server is stuck.
 const request_ticks_max: u32 = 2 * constants.sidecar_response_timeout_ticks + 200;
-/// What an ask may take: it may wait for one of two slots behind the
+/// What an ask may take: it may wait for a slot behind the
 /// first renders of many others.
 const ask_ticks_max: u32 = 4 * request_ticks_max;
 /// The ticks the server takes to act on what a client did (it left, or
@@ -612,6 +612,15 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
 
     sidecar_connect(env);
     while (env.stats.done < events_max) step(env, true);
+    // A path a seed takes rarely is waited for, so that a run does not
+    // fail by chance: one that is still missing after so many times the
+    // events is not reached at all.
+    if (events_max >= coverage_events_min) {
+        while (env.stats.done < events_max * coverage_events_factor) {
+            if (path_missing(env) == null) break;
+            step(env, true);
+        }
+    }
     finish(env);
 
     stats_log(env);
@@ -652,6 +661,12 @@ fn stats_log(env: *const Env) void {
     });
 }
 
+/// From this many events on, a run must have taken each path the fuzzer
+/// is for, and it goes on for up to so many times its events until it
+/// has. Of 500 seeds, 7 had missed one after 2,000 events.
+const coverage_events_min = 2_000;
+const coverage_events_factor = 8;
+
 /// Each path the fuzzer is for was taken, once a run is long enough
 /// for it: a generator that stops reaching one tests nothing there.
 fn reach_check(env: *const Env, events_max: u64) void {
@@ -660,7 +675,16 @@ fn reach_check(env: *const Env, events_max: u64) void {
     assert(stats.commits >= stats.sign_ins + stats.sign_outs + stats.outside_writes);
     assert(stats.final_checked > 0);
     assert(stats.outside_writes > 0);
-    if (events_max < 2_000) return;
+    if (events_max < coverage_events_min) return;
+    if (path_missing(env)) |path| std.debug.panic("streams fuzz: no {s} in {d} events", .{
+        path,
+        stats.done,
+    });
+}
+
+/// The first path that no event has taken yet, or null.
+fn path_missing(env: *const Env) ?[]const u8 {
+    const stats = &env.stats;
     const paths = [_]struct { []const u8, u64 }{
         .{ "streams opened", stats.streams_opened },
         .{ "stream events", stats.stream_events },
@@ -679,15 +703,12 @@ fn reach_check(env: *const Env, events_max: u64) void {
         .{ "revokes", stats.revokes },
     };
     for (paths) |path| {
-        if (path[1] == 0) std.debug.panic("streams fuzz: no {s} in {d} events", .{
-            path[0],
-            stats.done,
-        });
+        if (path[1] == 0) return path[0];
     }
-    if (env.swarm.crowded and stats.refused_all == 0) std.debug.panic(
-        "streams fuzz: crowded, and no refusal for the server's places in {d} events",
-        .{stats.done},
-    );
+    if (env.swarm.crowded and stats.refused_all == 0) {
+        return "refusal for the server's places, and it is crowded,";
+    }
+    return null;
 }
 
 fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
