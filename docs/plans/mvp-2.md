@@ -42,6 +42,17 @@ for a request, a photo: the bytes go to a store, the action carries a
 reference, a worker reads them. What the owner decided and what was never
 settled: `client-light-state.md`, "Large data". Being designed.
 
+The owner's direction for the store (2026-12-26): the bytes go to cloud
+storage, sent by the browser, and perhaps which store is used should be
+a setting. The proposal being designed, not ruled: the application's code
+is the same for every store; a folder beside the database unless the
+server is started with another; cloud storage designed from the start,
+not added later.
+
+Both reviews of the first design refuse one thing in it: finding unused
+files by searching the database for their names. A wrong guess loses a
+person's file.
+
 ## Ruled, not built
 
 From `syntax-audit.md` unless said otherwise.
