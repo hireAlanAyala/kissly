@@ -342,7 +342,7 @@ pub fn write(writer: anytype, files: []const File, list: *List, unreadable: u32)
     try writer.writeAll("\n");
 }
 
-fn plural(count: u32, one: []const u8, many: []const u8) []const u8 {
+pub fn plural(count: u32, one: []const u8, many: []const u8) []const u8 {
     return if (count == 1) one else many;
 }
 
@@ -407,7 +407,7 @@ fn help_code_write(writer: anytype, gutter: u32, code: []const u8) !void {
     }
 }
 
-fn line_number_width(line: u32) u32 {
+pub fn line_number_width(line: u32) u32 {
     assert(line > 0);
     var width: u32 = 1;
     var rest = line / 10;
@@ -415,12 +415,12 @@ fn line_number_width(line: u32) u32 {
     return width;
 }
 
-fn gutter_write(writer: anytype, gutter: u32) !void {
+pub fn gutter_write(writer: anytype, gutter: u32) !void {
     try writer.writeByteNTimes(' ', gutter + 1);
     try writer.writeAll("|");
 }
 
-fn gutter_note(writer: anytype, gutter: u32, note: []const u8) !void {
+pub fn gutter_note(writer: anytype, gutter: u32, note: []const u8) !void {
     try writer.writeByteNTimes(' ', gutter + 1);
     try writer.print("= {s}: ", .{note});
 }
@@ -436,6 +436,15 @@ fn place_write(
     name: Name,
 ) !void {
     assert(label.len > 0);
+    try place_caret_write(writer, gutter, file, span);
+    try filled_write(writer, label, name);
+    try writer.writeAll("\n");
+}
+
+/// A place as `place_write` shows it, to the space after its caret: the
+/// caller writes the label. Also what a written test is refused with
+/// (`check_refusal.zig`), so that every error of the CLI looks the same.
+pub fn place_caret_write(writer: anytype, gutter: u32, file: File, span: Span) !void {
     const content = file.content;
     const at = location(content, span.start);
     try writer.writeByteNTimes(' ', gutter);
@@ -466,8 +475,6 @@ fn place_write(
     try writer.writeByteNTimes(' ', caret.before);
     try writer.writeByteNTimes('^', caret.width);
     try writer.writeByte(' ');
-    try filled_write(writer, label, name);
-    try writer.writeAll("\n");
 }
 
 const Caret = struct { before: u32, width: u32 };
@@ -518,7 +525,7 @@ fn source_text_write(writer: anytype, text: []const u8) !void {
 /// `text` one column per character, as `source_text_write` says, cut
 /// after `columns_max` characters. Each character is one column
 /// written, as `characters_count` counts it for the caret.
-fn printable_write(writer: anytype, text: []const u8, columns_max: u32) !void {
+pub fn printable_write(writer: anytype, text: []const u8, columns_max: u32) !void {
     assert(columns_max > 0);
     var pos: usize = 0;
     var columns: u32 = 0;

@@ -76,6 +76,28 @@ Later, and only as explicit acts: a test written from a recorded session,
 and expectations rewritten to what the code does now. Never by default:
 it would approve whatever the code did.
 
+## Read narrowly
+
+Where the format above leaves a choice, the narrower reading is built;
+each can be widened later without breaking a test.
+
+- A step begins its line and what is expected is indented under it, one
+  line each. There are no comments. Names are lowercase, as an action's.
+- Every request, worker's end and `expect` has a `->`. A failed end names
+  the worker's failure action too: `-> payment_failed ok`.
+- A row's values have commas between: numbers, `null`, words, or text in
+  double quotes. `5` and `"5"` and `5.0` differ, as in SQLite. No row is
+  `SELECT count(*)` and `-> 0`.
+- `$lamp` is a whole value in data and in SQL, never part of a text. In a
+  path it may stand anywhere.
+- Only a request, or a worker's data, makes a new id. A `$name` first
+  seen in SQL or as a worker's id is refused: it is a slip.
+- `let` takes one column. `after` is one number and `s`, `m` or `h`.
+  `at` is UTC and whole minutes, and sets the start only as the first
+  step; a test begins at 2026-01-01 00:00 otherwise.
+- `shows` and `hides` take their text as it is: one with a known `$name`
+  in it is refused, since its `hides` could never fail.
+
 ## Order
 
 - [x] The simulated server for any project, carried by the CLI
@@ -85,7 +107,9 @@ it would approve whatever the code did.
       after a change to what a handler does, 4 s after one the server is
       compiled with (an action, a query, a page's client code); the
       first on a machine, 15 s, as `build`'s.
-- [ ] Steps, the parser and printer, and the checks before a run.
+- [x] Steps, the parser and printer (`src/check_steps.zig`), and the
+      checks before a run (`src/check_before.zig`). `check` reads
+      `tests/*.test` and refuses the wrong ones; it does not play them.
 - [ ] The runner: requests, `->`, `shows`, `hides`, `expect`, `let`.
 - [ ] Workers' ends, the clock, crons.
 - [ ] The example shop's rules as tests; its Zig end-to-end tests of the

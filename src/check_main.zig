@@ -9,17 +9,24 @@
 //! from the same source and the same project file, so what is simulated
 //! is the server that ships.
 //!
-//! It starts the simulated server on a new database and opens every page
-//! whose path names nothing (`GET /products`, not `GET /products/:id`).
+//! It reads the project's written tests (`tests/*.test`,
+//! `check_steps.zig`) and refuses those that ask for what the project
+//! does not have (`check_before.zig`). Then it starts the simulated
+//! server on a new database and opens every page whose path names
+//! nothing (`GET /products`, not `GET /products/:id`). It does not play
+//! the tests' steps: `docs/plans/action-tests.md`, "Order".
 //!
 //! Exit code: 0 when every page was answered, 1 when one was not, 2 when
-//! nothing could be tried.
+//! a test was refused or nothing could be tried.
 
 const std = @import("std");
 const assert = std.debug.assert;
 
 const stdx = @import("stdx");
 const App = @import("app.zig");
+const check_before = @import("check_before.zig");
+const check_refusal = @import("check_refusal.zig");
+const check_steps = @import("check_steps.zig");
 const failure_page = @import("framework/failure_page.zig");
 const panic_bounded = @import("framework/panic.zig");
 const sim_io = @import("sim_io.zig");
@@ -53,9 +60,18 @@ const Arguments = struct {
 
 const Exit = enum(u8) { passed = 0, failed = 1, refused = 2 };
 
-/// When every run begins: 2026-01-01 00:00:00 UTC. A fixed time, so that
-/// a run is the same tomorrow.
-const start_ms: i64 = 1_767_225_600 * std.time.ms_per_s;
+/// When every run begins, unless its test says another time. A fixed
+/// time, so that a run is the same tomorrow.
+const start_ms: i64 = @as(i64, check_steps.start_minutes) * std.time.ms_per_min;
+
+/// Where a project's written tests are, from its directory: the files
+/// of it, and of no directory in it, that end in `.test`.
+const tests_path = "tests";
+
+/// The most tests of a project. They are listed and read before the
+/// first is run; at a file of 2 KiB, 2 MiB. A larger project's are
+/// refused, none run: a part run in silence would read as all of them.
+const tests_max = 1_000;
 
 /// The slots of a run's failure record, which keeps every CALL, for
 /// `replay`. The file is sparse: a slot costs the disk what is in it.
@@ -116,6 +132,10 @@ fn error_text(err: anyerror) []const u8 {
         error.HandlersNeverReady => "the handlers' process ended or said nothing: a handler " ++
             "file throws as it is loaded, or the SDK is not installed (npm install). " ++
             "`tiger-web dev` shows what it prints",
+        error.TestsTooMany => std.fmt.comptimePrint(
+            "tests/ holds more than {d} tests",
+            .{tests_max},
+        ),
         error.HandlersNeverAnswered => "a handler gave no answer in 30 seconds, or its " ++
             "process ended",
         else => @errorName(err),
@@ -128,6 +148,17 @@ fn run(allocator: std.mem.Allocator, arguments: *const Arguments) !Exit {
 
     const arena = arena_instance.allocator();
     const stdout = std.io.getStdOut().writer();
+    const paths = try tests_list(arena);
+    if (paths.len > 0) {
+        const refused = try tests_check(arena, paths);
+        if (refused > 0) {
+            const stderr = std.io.getStdErr().writer();
+            try stderr.print("{d} of {d} tests refused, nothing run\n", .{ refused, paths.len });
+            return .refused;
+        }
+        try stdout.print("{d} tests read, 0 refused\n", .{paths.len});
+    }
+
     try std.fs.cwd().deleteTree(arguments.runs);
     try std.fs.cwd().makePath(arguments.runs);
     const db = try std.fmt.allocPrintZ(arena, "{s}/pages.db", .{arguments.runs});
@@ -166,4 +197,66 @@ fn run(allocator: std.mem.Allocator, arguments: *const Arguments) !Exit {
     }
     try stdout.print("{d} pages opened, {d} failed\n", .{ pages, failed });
     return if (failed == 0) .passed else .failed;
+}
+
+/// The project's written tests, by path, in the order of their names:
+/// the directory's own order is another on another machine.
+fn tests_list(arena: std.mem.Allocator) ![]const []const u8 {
+    var dir = std.fs.cwd().openDir(tests_path, .{ .iterate = true }) catch |err| switch (err) {
+        // A project with no written test.
+        error.FileNotFound => return &.{},
+        else => return err,
+    };
+    defer dir.close();
+
+    var paths: std.ArrayListUnmanaged([]const u8) = .empty;
+    var entries = dir.iterate();
+    while (try entries.next()) |entry| {
+        if (entry.kind == .directory) continue;
+        if (!std.mem.endsWith(u8, entry.name, ".test")) continue;
+        if (paths.items.len == tests_max) return error.TestsTooMany;
+        try paths.append(arena, try std.fs.path.join(arena, &.{ tests_path, entry.name }));
+    }
+    std.mem.sort([]const u8, paths.items, {}, struct {
+        fn less(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.lessThan(u8, a, b);
+        }
+    }.less);
+    return paths.items;
+}
+
+/// Read every test and check it against the project: how many were
+/// refused, each said on standard error.
+fn tests_check(arena: std.mem.Allocator, paths: []const []const u8) !u32 {
+    assert(paths.len > 0);
+    assert(paths.len <= tests_max);
+    // The project's tables, and no row.
+    var storage = try App.Storage.init(":memory:");
+    defer storage.deinit();
+
+    var stderr = std.io.bufferedWriter(std.io.getStdErr().writer());
+    var refused: u32 = 0;
+    for (paths) |path| {
+        const content = try file_read(arena, path);
+        var refusals: check_refusal.Refusals = .{};
+        if (try check_steps.parse(arena, content, &refusals)) |written| {
+            try check_before.BeforeType(App).check(arena, storage.db, &written, &refusals);
+        }
+        if (refusals.total == 0) continue;
+        refused += 1;
+        try refusals.write(stderr.writer(), .{ .path = path, .content = content });
+    }
+    try stderr.flush();
+    return refused;
+}
+
+/// A test's file, or as much of a longer one as shows that it is: the
+/// parser refuses it, by its size.
+fn file_read(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
+    const file = try std.fs.cwd().openFile(path, .{});
+    defer file.close();
+
+    const size = @min((try file.stat()).size, check_steps.file_size_max + 1);
+    const content = try arena.alloc(u8, size);
+    return content[0..try file.readAll(content)];
 }

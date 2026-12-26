@@ -20,8 +20,9 @@ pub const CLIArgs = union(enum) {
         \\  tiger-web build [--check] [--cpu=native] <path>
         \\                                                 Scan, generate, compile the server
         \\  tiger-web dev [--port=N] [--timeout=N] <path>  Build + server + sidecar + watch + reload
-        \\  tiger-web check <path>                         Build, then try the handlers against
-        \\                                                 the simulated server
+        \\  tiger-web check <path>                         Build, refuse the wrong tests of
+        \\                                                 tests/*.test, then try the handlers
+        \\                                                 against the simulated server
         \\
         \\  In a project that has been built, the commands of its server
         \\  (tigerweb/bin/tiger-web), which this program passes on to it:
