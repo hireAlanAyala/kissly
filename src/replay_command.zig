@@ -1,6 +1,8 @@
 //! `tiger-web replay [--call=<n>] <db or record file> [<reference>]`:
 //! the project's handlers, as they are now, given a recorded CALL again
-//! (`docs/internal/decision-failure-record.md`, "Replay").
+//! (`docs/internal/decision-failure-record.md`, "Replay"). Also a CALL
+//! as text (`<file>.json`, `call_text.zig`), compared with the answer it
+//! carries when it carries one, and a folder of them (`run_folder`).
 //!
 //! Not the log's replay tool (`replay.zig`, `tiger-replay`), which
 //! applies a log of writes to a database. This one opens no database,
@@ -35,7 +37,8 @@
 //! Exit code: 0 when every CALL replayed gave its recorded answer, 1
 //! when one did not (or its record holds no answer to compare with), 2
 //! when the replay was refused or the handlers' process could not
-//! answer.
+//! answer. A text and a folder of texts say theirs (`run_text`,
+//! `run_folder`).
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -43,6 +46,7 @@ const assert = std.debug.assert;
 const failure_record = @import("framework/failure_record.zig");
 const protocol = @import("framework/protocol.zig");
 const command = @import("failures_command.zig");
+const call_text = @import("call_text.zig");
 
 const SlotHeader = failure_record.SlotHeader;
 const Target = failure_record.Target;
@@ -165,10 +169,34 @@ pub fn run(
     return exit;
 }
 
+/// A record's CALL, and its answer and the handlers that gave it when
+/// it holds one that a text can carry: what a CALL as text says
+/// (`call_pick`).
+pub const Picked = struct {
+    header: SlotHeader,
+    call: []const u8,
+    answer: ?call_text.Answer,
+    /// The record's answer, when it holds one that is not a RESULT of
+    /// its CALL (`call_text.answer_fault`): left out of the text, and
+    /// said (`export_notes_write`).
+    answer_left: ?AnswerLeft,
+
+    pub const AnswerLeft = struct {
+        fault: call_text.AnswerFault,
+        bytes: []const u8,
+    };
+};
+
 /// The CALL of one record of `reference` (its CALL `call_number`, named
-/// when it has several), checked as one replay checks it, for
-/// `failures --export=<file>.json` (`call_text.zig`): null, said on
-/// `err`, when there is none, or it cannot be replayed.
+/// when it has several), checked as one replay checks it, with its
+/// answer, for `failures --export=<file>.json` (`call_text.zig`): null,
+/// said on `err`, when there is none, or it cannot be replayed.
+///
+/// A record's answer is the one the text carries only when it is a
+/// RESULT of the CALL: the server refuses one that is not, and keeps
+/// its bytes (`call_text.AnswerFault`). Such a CALL is written with no
+/// answer, as one that timed out is, and the export says why: its
+/// text, run, shows what the handlers answer now.
 pub fn call_pick(
     arena: std.mem.Allocator,
     err: anytype,
@@ -177,7 +205,7 @@ pub fn call_pick(
     reference: u128,
     call_number: ?u8,
     project: Project,
-) !?[]const u8 {
+) !?Picked {
     assert(reference != 0);
     const records = try records_read(arena, source, slot_count, reference, call_number);
     if (records.len == 0) {
@@ -198,27 +226,258 @@ pub fn call_pick(
         });
         return null;
     }
-    assert(record.call.len > 0);
-    return record.call;
+    // `refusal`: a CALL a sidecar answers, its request id whole.
+    assert(record.call.len > 9);
+    var picked: Picked = .{
+        .header = record.header,
+        .call = record.call,
+        .answer = null,
+        .answer_left = null,
+    };
+    // A CALL that failed with no answer (a timeout, a process that
+    // ended) has none to carry.
+    if (record.answer.len == 0) return picked;
+    const request_id = std.mem.readInt(u64, record.call[1..9], .big);
+    if (call_text.answer_fault(request_id, record.answer)) |fault| {
+        picked.answer_left = .{ .fault = fault, .bytes = record.answer };
+        return picked;
+    }
+    picked.answer = .{
+        .handlers = record.header.handlers_fingerprint,
+        .result = record.answer,
+    };
+    return picked;
 }
 
-/// Give the handlers one CALL a text said (`tiger-web replay
-/// <file>.json`, `call_text.zig`), already encoded by the server's
-/// builders, and show what they answer: the CALL decoded, what the
-/// handlers print, then their answer decoded and its page in full.
-/// Nothing is compared: a CALL edited by hand has no recorded answer.
-/// Exit: `same` (0) when the handlers answered, `different` (1) when
-/// they refused it (a handler threw, or the SDK's limits refused its
-/// answer: the SDK prints the error and its stack), `refused` (2) when
-/// the handlers' process could not answer.
-pub fn run_text(
+/// What writes a CALL's text, for the project this binary is built for:
+/// `CallTextType(...).export_text`.
+pub const TextExport = *const fn (
+    arena: std.mem.Allocator,
+    frame: []const u8,
+    answer: ?call_text.Answer,
+    diagnostic: *call_text.Diagnostic,
+) call_text.Error![]const u8;
+
+/// `failures --export=<file>.json`: one record's CALL written as text
+/// (`call_pick`, `text_export`), with its answer when the record holds one
+/// a text can carry, to the new file `export_path` in `dir`, to read,
+/// edit and run with `tiger-web replay <file>.json`; what it holds said
+/// on `out`. False when refused, said on `err`.
+pub fn export_text_file(
+    arena: std.mem.Allocator,
+    out: anytype,
+    err: anytype,
+    source: Target,
+    slot_count: u32,
+    reference: u128,
+    call_number: ?u8,
+    project: Project,
+    text_export: TextExport,
+    dir: std.fs.Dir,
+    export_path: []const u8,
+) !bool {
+    const picked = try call_pick(
+        arena,
+        err,
+        source,
+        slot_count,
+        reference,
+        call_number,
+        project,
+    ) orelse return false;
+    var diagnostic: call_text.Diagnostic = .{};
+    const text = text_export(arena, picked.call, picked.answer, &diagnostic) catch |e|
+        switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Refused => {
+                try err.print("error: {x:0>32}: its CALL cannot be written as text: {s}\n", .{
+                    reference,
+                    diagnostic.message,
+                });
+                return false;
+            },
+        };
+    const file = dir.createFile(export_path, .{ .exclusive = true }) catch |e| {
+        try err.print("error: {s}: {s}\n", .{ export_path, switch (e) {
+            error.PathAlreadyExists => "a file is there already: give a new path",
+            else => @errorName(e),
+        } });
+        return false;
+    };
+    defer file.close();
+
+    try file.writeAll(text);
+    try export_notes_write(out, &picked, reference, export_path);
+    return true;
+}
+
+/// What an export wrote, said: with its answer or with none and why,
+/// what the record says that the text does not, and that the file holds
+/// the request's data.
+fn export_notes_write(
+    out: anytype,
+    picked: *const Picked,
+    reference: u128,
+    export_path: []const u8,
+) !void {
+    const header = &picked.header;
+    const cause = command.enum_name(failure_record.Cause, header.cause);
+    if (picked.answer) |answer| {
+        try out.print("{s}: the CALL of {x:0>32} as text, with its answer. Replay it with: " ++
+            "tiger-web replay {s}\n", .{ export_path, reference, export_path });
+        const flag = answer.result[protocol.result_prefix_size - 1];
+        if (!header.answered() and flag != @intFromEnum(protocol.ResultFlag.failure)) {
+            // The text says what the handlers answered, not what the
+            // server did after: the failure is the record's alone.
+            try out.print("note: its record says the request failed after the handlers " ++
+                "answered, in the server ({s}): the text carries their answer, not that " ++
+                "failure, and replay compares the answer alone\n", .{cause});
+        }
+    } else if (picked.answer_left) |left| {
+        try out.print("{s}: the CALL of {x:0>32} as text, with no answer: its record's answer " ++
+            "is not a RESULT of its CALL (", .{ export_path, reference });
+        try answer_fault_write(out, left, picked.call);
+        // The server refuses such an answer (`answer_violation`); the
+        // record says so, and is not trusted to.
+        if (!header.answered()) try out.print("), which the server refused ({s}", .{cause});
+        try out.print("), so the text has none. Edit it, then run it with: tiger-web replay " ++
+            "{s}\n", .{export_path});
+    } else {
+        try out.print("{s}: the CALL of {x:0>32} as text; its record holds no answer to " ++
+            "compare with. Edit it, then run it with: tiger-web replay {s}\n", .{
+            export_path,
+            reference,
+            export_path,
+        });
+    }
+    // Piece 16, ruling 6: nothing is removed from it.
+    try out.print("{s} holds the request's data, its users' data in production: clean it " ++
+        "before you share it or keep it as a test\n", .{export_path});
+}
+
+/// Why a record's answer is not a RESULT of its CALL, in a few words.
+fn answer_fault_write(out: anytype, left: Picked.AnswerLeft, call: []const u8) !void {
+    const bytes = left.bytes;
+    switch (left.fault) {
+        .short => try out.print("{d} bytes, fewer than a RESULT's tag, request id and flag", .{
+            bytes.len,
+        }),
+        .long => try out.print("{d} bytes, past a frame", .{bytes.len}),
+        .tag_other => try out.print("it begins with {x:0>2}, and a RESULT with {x:0>2}", .{
+            bytes[0],
+            @intFromEnum(protocol.CallTag.result),
+        }),
+        .request_other => try out.print("the answer of request {d}, and the CALL is request " ++
+            "{d}", .{
+            std.mem.readInt(u64, bytes[1..9], .big),
+            std.mem.readInt(u64, call[1..9], .big),
+        }),
+    }
+}
+
+// =====================================================================
+// A CALL as text, and a folder of them (`call_text.zig`).
+// =====================================================================
+
+/// What reads a CALL's text and encodes it, for the project this binary
+/// is built for: `CallTextType(...).import_frame`, which knows its
+/// operations, its limits and its prefetch keys.
+pub const TextImport = *const fn (
+    arena: std.mem.Allocator,
+    text: []const u8,
+    buffer: *[protocol.frame_max]u8,
+    diagnostic: *call_text.Diagnostic,
+) call_text.Error!call_text.Imported;
+
+/// A CALL a text says, encoded by the server's builders, and the answer
+/// the text carries, if any.
+const Text = struct {
+    call: []const u8,
+    answer: ?call_text.Answer,
+};
+
+/// The text `name` in `dir`, read as outside input and encoded; null
+/// when it is refused, said on `err` as `<prefix><shown>: <why>`.
+fn text_read(
+    arena: std.mem.Allocator,
+    err: anytype,
+    dir: std.fs.Dir,
+    name: []const u8,
+    shown: []const u8,
+    prefix: []const u8,
+    import: TextImport,
+) !?Text {
+    // One byte past the most read, so that a text over it is refused by
+    // `import_frame`, which names the limit, and not cut short here.
+    const text = dir.readFileAlloc(arena, name, call_text.text_size_max + 1) catch |e|
+        switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.FileTooBig => {
+                try err.print("{s}{s}: over {d} bytes, the most a CALL's text is " ++
+                    "(text_size_max)\n", .{ prefix, shown, call_text.text_size_max });
+                return null;
+            },
+            else => {
+                try err.print("{s}{s}: {}\n", .{ prefix, shown, e });
+                return null;
+            },
+        };
+    const frame = try arena.create([protocol.frame_max]u8);
+    var diagnostic: call_text.Diagnostic = .{};
+    const imported = import(arena, text, frame, &diagnostic) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Refused => {
+            try err.print("{s}{s}: {s}\n", .{ prefix, shown, diagnostic.message });
+            return null;
+        },
+    };
+    assert(imported.len > 0);
+    return .{ .call = frame[0..imported.len], .answer = imported.answer };
+}
+
+/// `tiger-web replay <file>.json`: the CALL a text says given to the
+/// handlers (`run_text`). The text refused, said on `err`: `refused`.
+pub fn run_text_file(
     allocator: std.mem.Allocator,
     out: anytype,
-    call: []const u8,
+    err: anytype,
+    path: []const u8,
+    handlers: []const u8,
+    names: command.Names,
+    import: TextImport,
+) !Exit {
+    assert(handlers.len > 0);
+    var arena_instance = std.heap.ArenaAllocator.init(allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const text = try text_read(arena, err, std.fs.cwd(), path, path, "error: ", import) orelse
+        return .refused;
+    try out.print("replay {s}\n", .{path});
+    return run_text(allocator, out, text, handlers, names);
+}
+
+/// Give the handlers one CALL a text said, already encoded by the
+/// server's builders, and show what they answer: the CALL decoded, what
+/// the handlers print, then their answer decoded and its page in full.
+///
+/// A text that carries an answer is compared with it, byte for byte, as
+/// a record is (piece 16.3): `same` (0) when it is the answer now,
+/// `different` (1) when not, with what differs and whether the handlers
+/// that gave it are the ones running now. A text with none, written or
+/// edited by hand, has nothing to compare: `same` (0) when the handlers
+/// answered, `different` (1) when they refused it (a handler threw, or
+/// the SDK's limits refused its answer: the SDK prints the error and
+/// its stack). `refused` (2) when the handlers' process could not
+/// answer.
+fn run_text(
+    allocator: std.mem.Allocator,
+    out: anytype,
+    text: Text,
     handlers: []const u8,
     names: command.Names,
 ) !Exit {
-    assert(call.len > 0);
+    assert(text.call.len > 0);
     assert(handlers.len > 0);
     var arena_instance = std.heap.ArenaAllocator.init(allocator);
     defer arena_instance.deinit();
@@ -233,23 +492,24 @@ pub fn run_text(
     };
     defer handlers_process.stop(out);
 
-    _ = try ready_check(
+    const handlers_now = try ready_check(
         out,
         &handlers_process,
         names.registry_checksum,
         "its output is above",
         null,
     ) orelse return .refused;
-    try command.call_write(out, call, names, names.registry_checksum);
+    if (text.answer) |answer| try handlers_write(out, answer.handlers, handlers_now);
+    try command.call_write(out, text.call, names, names.registry_checksum);
     try out.writeAll("--- the handlers' output ---\n");
     // No deadline: a debugger may hold the handlers (`all_call_timeout_ms`).
-    const sent = handlers_process.call_send(call, null) catch |err| {
+    const sent = handlers_process.call_send(text.call, null) catch |err| {
         try out.print("error: the CALL could not be sent ({}): the handlers' process " ++
             "ended\n", .{err});
         return .refused;
     };
     assert(sent == .sent);
-    const answer = switch (try handlers_process.frame_receive(null)) {
+    const now = switch (try handlers_process.frame_receive(null)) {
         .frame => |frame| frame,
         .ended => {
             try out.writeAll("--- the handlers' process ended without answering ---\n");
@@ -258,12 +518,8 @@ pub fn run_text(
         .late => unreachable,
     };
     try out.writeAll("--- end of the handlers' output ---\n");
-    const decoded = try command.answer_decode(
-        arena,
-        command.call_function(call),
-        answer,
-        protocol.protocol_version,
-    );
+    const function = command.call_function(text.call);
+    const decoded = try command.answer_decode(arena, function, now, protocol.protocol_version);
     for (decoded.fields) |field| try out.print("answer {s: <11}{s}\n", .{
         field.label,
         field.value,
@@ -274,10 +530,520 @@ pub fn run_text(
             page,
         });
     };
-    if (answer.len < protocol.result_prefix_size) return .refused;
+    const answer = text.answer orelse {
+        if (now.len < protocol.result_prefix_size) return .refused;
+        const flag = now[protocol.result_prefix_size - 1];
+        if (flag == @intFromEnum(protocol.ResultFlag.failure)) return .different;
+        return .same;
+    };
+    if (std.mem.eql(u8, answer.result, now)) {
+        try text_same_write(out, answer.result);
+        return .same;
+    }
+    try out.writeAll("different: the answer is not the text's.\n");
+    try difference_write(arena, out, function, answer.result, now);
+    try Code.of(answer.handlers, handlers_now).explain_write(out, .text);
+    return .different;
+}
+
+/// The same answer as the text's: said, and, for a failure, that it
+/// fails as it did.
+fn text_same_write(out: anytype, answer: []const u8) !void {
+    assert(answer.len >= protocol.result_prefix_size);
     const flag = answer[protocol.result_prefix_size - 1];
-    if (flag == @intFromEnum(protocol.ResultFlag.failure)) return .different;
+    if (flag == @intFromEnum(protocol.ResultFlag.failure)) {
+        return out.writeAll("same: it fails as the text's answer did, with the same text.\n");
+    }
+    try out.print("same: the answer is the text's, byte for byte ({d} bytes).\n", .{answer.len});
+}
+
+/// How many CALL texts `replay <folder>` reads at most.
+///
+/// What it bounds: the names held (each at most a file name's bytes,
+/// `std.fs.max_name_bytes`), and the run. Why 4,096: the ring `dev`
+/// keeps (`failure_record.slots_development`), so a whole session
+/// exported a text a CALL fits in one folder. Each text is given to a
+/// process of its own, `all_processes_max` at once, 132 ms a text as
+/// measured for `--all` at 4 at once: 4,096 texts take about 9 minutes,
+/// past what a folder of kept cases is meant to take. What a folder
+/// over it gets: refused, before anything runs, saying the limit: split
+/// it.
+const folder_texts_max = 4096;
+
+comptime {
+    assert(folder_texts_max == failure_record.slots_development);
+}
+
+/// What `replay <folder>` counts.
+const FolderTally = struct {
+    same: u32 = 0,
+    different: u32 = 0,
+    /// `different`, by whether the handlers were the text's.
+    different_by_code: std.EnumArray(Code, u32) = std.EnumArray(Code, u32).initFill(0),
+    /// Texts with no answer that the handlers answered: run, and
+    /// nothing compared.
+    unanswered_answered: u32 = 0,
+    /// Texts with no answer that failed: a handler threw or the SDK's
+    /// limits refused the answer, the answer was not a RESULT, or none
+    /// came in time.
+    unanswered_failed: u32 = 0,
+    /// The texts that differ or failed said in full, at most
+    /// `all_differences_shown_max`; the rest are named.
+    shown: u32 = 0,
+
+    fn total(tally: *const FolderTally) u32 {
+        return tally.same + tally.different + tally.unanswered_answered +
+            tally.unanswered_failed;
+    }
+
+    fn failing(tally: *const FolderTally) u32 {
+        return tally.different + tally.unanswered_failed;
+    }
+};
+
+/// `tiger-web replay <folder>` (piece 16.5): every CALL text in the
+/// folder (each entry named `*.json`, in the order of their names),
+/// each given to a handlers' process of its own. A text that carries an
+/// answer is compared with it, byte for byte: `same`, or `different`
+/// with what differs (the first `all_differences_shown_max` in full). A
+/// text with none is run too, as replaying it alone runs it: `not
+/// compared` when the handlers answered it, `failed` when a handler
+/// threw (or the SDK's limits refused its answer), the answer was not a
+/// RESULT, or none came in time. Then the counts.
+///
+/// Every entry named `*.json` must be a CALL text: one that is not a
+/// file (a folder, a FIFO, a link that leads nowhere or to no file) or
+/// is refused as a text refuses the run before any runs, naming each,
+/// so that no case of a folder kept as tests is passed over in silence.
+/// The handlers' output is held back, as in `--all`, and for its
+/// reason: a fresh process per text gives each the state of a module
+/// just loaded, so a case passes or fails alone, whatever the folder's
+/// order; replaying one shows its output.
+///
+/// Exit: `different` (1) when a text's answer differs or is not given
+/// in time, or a text with no answer failed; `refused` (2) when an
+/// entry was refused, the folder holds no text, or a process could not
+/// be started or was not ready; else `same` (0).
+pub fn run_folder(
+    allocator: std.mem.Allocator,
+    out: anytype,
+    folder: []const u8,
+    handlers: []const u8,
+    names: command.Names,
+    import: TextImport,
+) !Exit {
+    return folder_run(allocator, out, folder, handlers, names, import, all_call_timeout_ms);
+}
+
+/// `run_folder`, each text's process given `call_timeout_ms` from its
+/// turn to its answer: `all_call_timeout_ms`, or less in a test.
+fn folder_run(
+    allocator: std.mem.Allocator,
+    out: anytype,
+    folder: []const u8,
+    handlers: []const u8,
+    names: command.Names,
+    import: TextImport,
+    call_timeout_ms: u32,
+) !Exit {
+    assert(handlers.len > 0);
+    assert(call_timeout_ms > 0);
+    assert(call_timeout_ms % 1_000 == 0);
+    assert(call_timeout_ms <= all_call_timeout_ms);
+    var dir = std.fs.cwd().openDir(folder, .{ .iterate = true }) catch |err| {
+        try out.print("error: {s}: {}\n", .{ folder, err });
+        return .refused;
+    };
+    defer dir.close();
+
+    var arena_instance = std.heap.ArenaAllocator.init(allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const listed = try folder_list(arena, out, dir, folder) orelse return .refused;
+    if (listed.texts.len == 0) {
+        try out.print("error: {s}: no CALL text in it: a file named *.json (failures " ++
+            "--export=<file>.json writes one)\n", .{folder});
+        return .refused;
+    }
+    assert(listed.texts.len <= folder_texts_max);
+    const shown = try arena.alloc([]const u8, listed.texts.len);
+    for (listed.texts, shown) |name, *path| {
+        path.* = try std.fs.path.join(arena, &.{ folder, name });
+    }
+    if (!try folder_check(allocator, out, dir, listed.texts, shown, import)) return .refused;
+
+    const folder_run_with: FolderRun = .{
+        .handlers = handlers,
+        .names = names,
+        .import = import,
+        .timeout_ms = call_timeout_ms,
+    };
+    var tally = FolderTally{};
+    var index: usize = 0;
+    while (index < listed.texts.len) {
+        const end = @min(listed.texts.len, index + all_processes_max);
+        const replayed = try folder_batch_replay(
+            allocator,
+            out,
+            dir,
+            listed.texts[index..end],
+            shown[index..end],
+            folder_run_with,
+            &tally,
+        );
+        if (!replayed) return .refused;
+        index = end;
+    }
+    assert(tally.total() == listed.texts.len);
+    try folder_summary_write(arena, out, &tally, folder, listed.ignored);
+    if (tally.failing() > 0) return .different;
     return .same;
+}
+
+/// A folder's texts by name, and how many of its entries are not named
+/// as one.
+const Listed = struct {
+    texts: []const []const u8,
+    ignored: u32,
+};
+
+/// The names of the folder's CALL texts, in order (bytes compared), and
+/// how many of its entries are not named `*.json`. Null, said on `out`,
+/// when it holds more than `folder_texts_max`, or an entry named
+/// `*.json` that is not a file: a folder, a FIFO, a device, a link that
+/// leads nowhere, in a loop or to any of these, or one that cannot be
+/// looked at (each named). A link to a file is a text, followed as a
+/// read follows it. Whatever kind the listing gives an entry (`.unknown`
+/// on a file system that gives none), one that is not `.file` is looked
+/// at itself (`statFile`, which follows links and opens nothing, so a
+/// FIFO is never waited on).
+fn folder_list(
+    arena: std.mem.Allocator,
+    out: anytype,
+    dir: std.fs.Dir,
+    folder: []const u8,
+) !?Listed {
+    var texts = std.ArrayList([]const u8).init(arena);
+    var ignored: u32 = 0;
+    var refused: u32 = 0;
+    var iterator = dir.iterate();
+    while (try iterator.next()) |entry| {
+        if (!std.mem.endsWith(u8, entry.name, ".json")) {
+            ignored += 1;
+            continue;
+        }
+        if (entry.kind != .file) {
+            const path = try std.fs.path.join(arena, &.{ folder, entry.name });
+            if (dir.statFile(entry.name)) |stat| {
+                if (stat.kind != .file) {
+                    try out.print("refused: {s}: named *.json, and it is a {s}, not a file\n", .{
+                        path,
+                        @tagName(stat.kind),
+                    });
+                    refused += 1;
+                    continue;
+                }
+            } else |err| {
+                try out.print("refused: {s}: named *.json, and it cannot be looked at ({s})\n", .{
+                    path,
+                    switch (err) {
+                        error.FileNotFound => "a link that leads nowhere",
+                        error.SymLinkLoop => "links in a loop",
+                        error.AccessDenied => "access denied",
+                        else => @errorName(err),
+                    },
+                });
+                refused += 1;
+                continue;
+            }
+        }
+        if (texts.items.len == folder_texts_max) {
+            try out.print("error: {s}: over {d} CALL texts, the most replay reads from a " ++
+                "folder (folder_texts_max): split it\n", .{ folder, folder_texts_max });
+            return null;
+        }
+        try texts.append(try arena.dupe(u8, entry.name));
+    }
+    if (refused > 0) {
+        try out.print("error: {s}: {d} entr{s} named *.json not a file: nothing was " ++
+            "replayed\n", .{ folder, refused, if (refused == 1) "y" else "ies" });
+        return null;
+    }
+    std.mem.sort([]const u8, texts.items, {}, struct {
+        fn before(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.order(u8, a, b) == .lt;
+        }
+    }.before);
+    return .{ .texts = texts.items, .ignored = ignored };
+}
+
+/// Every text read and checked, each one refused said: true when none
+/// was.
+fn folder_check(
+    allocator: std.mem.Allocator,
+    out: anytype,
+    dir: std.fs.Dir,
+    texts: []const []const u8,
+    shown: []const []const u8,
+    import: TextImport,
+) !bool {
+    assert(texts.len == shown.len);
+    var arena_instance = std.heap.ArenaAllocator.init(allocator);
+    defer arena_instance.deinit();
+
+    var refused: u32 = 0;
+    for (texts, shown) |name, path| {
+        _ = arena_instance.reset(.retain_capacity);
+        const arena = arena_instance.allocator();
+        if (try text_read(arena, out, dir, name, path, "refused: ", import) == null) refused += 1;
+    }
+    if (refused == 0) return true;
+    try out.print("error: {d} of the {d} texts refused: nothing was replayed\n", .{
+        refused,
+        texts.len,
+    });
+    return false;
+}
+
+/// What every text of a folder is run with.
+const FolderRun = struct {
+    handlers: []const u8,
+    names: command.Names,
+    import: TextImport,
+    /// From a text's turn to its answer (`all_call_timeout_ms`).
+    timeout_ms: u32,
+};
+
+/// One batch of a folder's texts: each read again, a process started
+/// for each, then each given its CALL in order, its line said. False
+/// when the run is refused: a text changed since it was checked and is
+/// refused now, or a process could not be started or was not ready.
+fn folder_batch_replay(
+    allocator: std.mem.Allocator,
+    out: anytype,
+    dir: std.fs.Dir,
+    texts: []const []const u8,
+    shown: []const []const u8,
+    with: FolderRun,
+    tally: *FolderTally,
+) !bool {
+    assert(texts.len > 0);
+    assert(texts.len <= all_processes_max);
+    assert(texts.len == shown.len);
+    var arena_instance = std.heap.ArenaAllocator.init(allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    var read: [all_processes_max]Text = undefined;
+    for (texts, shown, read[0..texts.len]) |name, path, *text| {
+        text.* = try text_read(arena, out, dir, name, path, "refused: ", with.import) orelse {
+            try out.print("error: {s} changed since it was checked: nothing more was " ++
+                "replayed\n", .{path});
+            return false;
+        };
+    }
+
+    // A slot is null once its process is ended, or before it is started:
+    // what the batch leaves when it stops early is ended here, once.
+    var processes: [all_processes_max]?HandlersProcess = @splat(null);
+    defer for (&processes) |*slot| if (slot.*) |*process| {
+        _ = process.end() catch {};
+    };
+
+    for (processes[0..texts.len]) |*slot| {
+        slot.* = HandlersProcess.start(allocator, with.handlers, .held_back) catch |err| {
+            try out.print("error: the handlers' process could not be started ({}): {s}\n", .{
+                err,
+                with.handlers,
+            });
+            return false;
+        };
+    }
+    for (read[0..texts.len], shown, processes[0..texts.len]) |text, path, *slot| {
+        // The turn begins: the process has been loading since it was
+        // started, beside the batch's others.
+        var deadline = try Deadline.start(with.timeout_ms);
+        const where = try std.fmt.allocPrint(arena, "its output is held back: replay the " ++
+            "text alone to see it (tiger-web replay {s})", .{path});
+        const handlers_now = try ready_check(
+            out,
+            &slot.*.?,
+            with.names.registry_checksum,
+            where,
+            &deadline,
+        ) orelse return false;
+        const taken = try answer_take(&slot.*.?, text.call, &deadline);
+        // Its frame is the process's buffer, which `end` frees.
+        const outcome: Taken = switch (taken) {
+            .frame => |frame| .{ .frame = try arena.dupe(u8, frame) },
+            .unanswered, .late => taken,
+        };
+        // Taken from its slot before it is ended: an `end` that fails is
+        // not made again by the batch's `defer`.
+        var process = slot.*.?;
+        slot.* = null;
+        const term = try process.end();
+        const said: FolderSaid = .{
+            .path = path,
+            .term = term,
+            .handlers_now = handlers_now,
+            .timeout_ms = with.timeout_ms,
+        };
+        try folder_outcome_write(arena, out, text, outcome, said, tally);
+    }
+    for (processes) |slot| assert(slot == null);
+    return true;
+}
+
+/// What a folder's line names beside the outcome.
+const FolderSaid = struct {
+    path: []const u8,
+    term: std.process.Child.Term,
+    handlers_now: u128,
+    timeout_ms: u32,
+};
+
+/// One text's line, and what differs or failed when it is shown;
+/// counted.
+fn folder_outcome_write(
+    arena: std.mem.Allocator,
+    out: anytype,
+    text: Text,
+    outcome: Taken,
+    said: FolderSaid,
+    tally: *FolderTally,
+) !void {
+    const answer = text.answer orelse {
+        return folder_unanswered_write(arena, out, text.call, outcome, said, tally);
+    };
+    if (outcome == .frame and std.mem.eql(u8, outcome.frame, answer.result)) {
+        try out.print("same: {s}\n", .{said.path});
+        tally.same += 1;
+        return;
+    }
+    const code = Code.of(answer.handlers, said.handlers_now);
+    tally.different += 1;
+    tally.different_by_code.getPtr(code).* += 1;
+    try out.print("different: {s}\n", .{said.path});
+    if (tally.shown == all_differences_shown_max) return;
+    tally.shown += 1;
+    try out.print("  {s}\n", .{code.meaning_text()});
+    switch (outcome) {
+        .frame => |now| {
+            const function = command.call_function(text.call);
+            try difference_write(arena, out, function, answer.result, now);
+        },
+        .unanswered, .late => try missing_write(out, outcome, said),
+    }
+}
+
+/// A text with no answer: run, and `not compared` when the handlers
+/// answered it (a RESULT that is not a failure), `failed` when not.
+fn folder_unanswered_write(
+    arena: std.mem.Allocator,
+    out: anytype,
+    call: []const u8,
+    outcome: Taken,
+    said: FolderSaid,
+    tally: *FolderTally,
+) !void {
+    if (outcome == .frame and answer_given(outcome.frame)) {
+        try out.print("not compared: {s}: it carries no answer; the handlers answered it\n", .{
+            said.path,
+        });
+        tally.unanswered_answered += 1;
+        return;
+    }
+    tally.unanswered_failed += 1;
+    try out.print("failed: {s}: it carries no answer, and running it failed\n", .{said.path});
+    if (tally.shown == all_differences_shown_max) return;
+    tally.shown += 1;
+    switch (outcome) {
+        .frame => |now| {
+            const function = command.call_function(call);
+            const decoded =
+                try command.answer_decode(arena, function, now, protocol.protocol_version);
+            for (decoded.fields) |field| try out.print("  {s: <16}{s}\n", .{
+                field.label,
+                field.value,
+            });
+        },
+        .unanswered, .late => try missing_write(out, outcome, said),
+    }
+}
+
+/// The handlers answered: a RESULT, and not a failure (as replaying a
+/// text with no answer alone exits 0, `run_text`).
+fn answer_given(now: []const u8) bool {
+    if (now.len < protocol.result_prefix_size) return false;
+    if (now[0] != @intFromEnum(protocol.CallTag.result)) return false;
+    return now[protocol.result_prefix_size - 1] != @intFromEnum(protocol.ResultFlag.failure);
+}
+
+/// No answer came: the process ended first, or the time ran out.
+fn missing_write(out: anytype, outcome: Taken, said: FolderSaid) !void {
+    switch (outcome) {
+        .frame => unreachable,
+        .unanswered => try out.print("  the handlers' process ended without answering: " ++
+            "{}\n", .{said.term}),
+        .late => try out.print("  no answer in {d} s: its process was killed (live, a CALL " ++
+            "is given {d} s)\n", .{
+            @divExact(said.timeout_ms, 1_000),
+            @divExact(protocol.sidecar_response_timeout_ms, 1_000),
+        }),
+    }
+}
+
+/// `replay <folder>`'s counts, and what its differences and failures
+/// mean.
+fn folder_summary_write(
+    arena: std.mem.Allocator,
+    out: anytype,
+    tally: *const FolderTally,
+    folder: []const u8,
+    ignored: u32,
+) !void {
+    if (tally.failing() > tally.shown) {
+        try out.print("{d} more texts differ or failed: named, not shown\n", .{
+            tally.failing() - tally.shown,
+        });
+    }
+    const by_code = &tally.different_by_code;
+    assert(by_code.get(.same) + by_code.get(.changed) + by_code.get(.unknown) == tally.different);
+    try out.print("replayed {d} texts of {s}: {d} same, {d} different", .{
+        tally.total(),
+        folder,
+        tally.same,
+        tally.different,
+    });
+    if (tally.different > 0) {
+        try out.print(" ({d} with the text's handlers, {d} with handlers changed since", .{
+            by_code.get(.same),
+            by_code.get(.changed),
+        });
+        if (by_code.get(.unknown) > 0) try out.print(", {d} unknown", .{by_code.get(.unknown)});
+        try out.writeAll(")");
+    }
+    const unanswered = tally.unanswered_answered + tally.unanswered_failed;
+    try out.print("; {d} not compared, carrying no answer", .{unanswered});
+    if (unanswered > 0) {
+        try out.print(" ({d} answered, {d} failed)", .{
+            tally.unanswered_answered,
+            tally.unanswered_failed,
+        });
+    }
+    if (ignored > 0) try out.print("; {d} not read, not named *.json", .{ignored});
+    try out.writeAll("\n");
+    if (tally.unanswered_failed > 0) {
+        try out.print("{d} carrying no answer failed: a handler threw, the SDK's limits " ++
+            "refused its answer, or\nno answer came in time.\n", .{tally.unanswered_failed});
+    }
+    if (tally.failing() > 0) {
+        const hint = try std.fs.path.join(arena, &.{ folder, "<file>.json" });
+        try out.print("Each text ran in a process of its own. Replay one alone to see its " ++
+            "handlers' output\nand what its answer is now: tiger-web replay {s}\n", .{hint});
+    }
 }
 
 /// How many handlers' processes `--all` starts at once. Each CALL is
@@ -358,6 +1124,45 @@ const Code = enum {
             .changed => "the handlers have changed since this was recorded",
             .unknown => "the record does not say which handlers answered it",
         };
+    }
+
+    /// The same, of a text's answer (`answer.handlers`).
+    fn meaning_text(code: Code) []const u8 {
+        return switch (code) {
+            .same => "the handlers are the ones that gave the text's answer: its CALL was " ++
+                "edited since, or a handler depends on something it was not given",
+            .changed => "the handlers have changed since they gave the text's answer",
+            .unknown => "the text does not say which handlers gave its answer",
+        };
+    }
+
+    /// What it means, said in full after a single replay's difference.
+    fn explain_write(code: Code, out: anytype, source: enum { record, text }) !void {
+        const which = switch (source) {
+            .record => "the ones recorded",
+            .text => "the ones that gave the text's answer",
+        };
+        const since = switch (source) {
+            .record => "this was recorded",
+            .text => "they gave the text's answer",
+        };
+        switch (code) {
+            .same => if (source == .text) {
+                try out.print("The handlers are {s}: its CALL was edited since, or a\n" ++
+                    "handler depends on something it was not given: state kept at the top of " ++
+                    "a module,\nthe environment, a file it reads.\n", .{which});
+            } else {
+                try out.print("The handlers are {s}: a handler depends on something it " ++
+                    "was not\ngiven: state kept at the top of a module, the environment, a " ++
+                    "file it reads.\n", .{which});
+            },
+            .changed => try out.print("The handlers have changed since {s}: the difference " ++
+                "may be the\nchange. Replay runs the handlers as they are now.\n", .{since}),
+            .unknown => try out.print("The {s} does not say which handlers answered it. " ++
+                "Either they have changed\nsince, or one depends on something it was not " ++
+                "given: state kept at the top of a\nmodule, the environment, a file it " ++
+                "reads.\n", .{@tagName(source)}),
+        }
     }
 };
 
@@ -612,13 +1417,9 @@ fn all_call_replay(
 ) !CallOutcome {
     assert(record.call.len > 0);
     assert(record.answer.len > 0);
-    switch (process.call_send(record.call, deadline) catch return .unanswered) {
-        .sent => {},
-        .late => return .late,
-    }
-    const now = switch (try process.frame_receive(deadline)) {
+    const now = switch (try answer_take(process, record.call, deadline)) {
         .frame => |frame| frame,
-        .ended => return .unanswered,
+        .unanswered => return .unanswered,
         .late => return .late,
     };
     if (std.mem.eql(u8, record.answer, now)) return .same;
@@ -626,16 +1427,32 @@ fn all_call_replay(
 
     try difference_head_write(out, &record.header, names, said.code);
     const function = command.call_function(record.call);
-    const recorded_decoded =
-        try command.answer_decode(arena, function, record.answer, protocol.protocol_version);
-    const now_decoded =
-        try command.answer_decode(arena, function, now, protocol.protocol_version);
-    const parts = try command.answers_compare(out, &recorded_decoded, &now_decoded);
-    if (parts == 0) {
-        const at = std.mem.indexOfDiff(u8, record.answer, now).?;
-        try out.print("  the bytes differ at byte {d}, in no part decoded\n", .{at});
-    }
+    try difference_write(arena, out, function, record.answer, now);
     return .different;
+}
+
+/// What a held-back process gave for a CALL by `deadline`.
+const Taken = union(enum) {
+    frame: []const u8,
+    /// The process ended before it answered.
+    unanswered,
+    /// Not answered by the deadline.
+    late,
+};
+
+/// The CALL sent to `process` and its answer taken, by `deadline`.
+fn answer_take(process: *HandlersProcess, call: []const u8, deadline: *Deadline) !Taken {
+    assert(call.len > 0);
+    assert(process.output == .held_back);
+    switch (process.call_send(call, deadline) catch return .unanswered) {
+        .sent => {},
+        .late => return .late,
+    }
+    return switch (try process.frame_receive(deadline)) {
+        .frame => |frame| .{ .frame = frame },
+        .ended => .unanswered,
+        .late => .late,
+    };
 }
 
 /// The lines that name a CALL whose answer differs, and what its
@@ -1156,7 +1973,7 @@ fn ready_check(
         },
         .late => {
             try out.print("error: the handlers' process was not ready in {d} s: {s}\n", .{
-                @divExact(all_call_timeout_ms, 1_000),
+                @divExact(deadline.?.timeout_ms, 1_000),
                 output_where,
             });
             return null;
@@ -1232,23 +2049,8 @@ fn call_replay(
         return .same;
     }
     try out.writeAll("different: the answer is not the recorded one.\n");
-    const recorded_decoded =
-        try command.answer_decode(arena, function, record.answer, protocol.protocol_version);
-    const parts = try command.answers_compare(out, &recorded_decoded, &now_decoded);
-    if (parts == 0) {
-        const at = std.mem.indexOfDiff(u8, record.answer, now).?;
-        try out.print("  the bytes differ at byte {d}, in no part decoded above\n", .{at});
-    }
-    switch (code) {
-        .same => try out.writeAll("The handlers are the ones recorded: a handler depends on " ++
-            "something it was not\ngiven: state kept at the top of a module, the environment, " ++
-            "a file it reads.\n"),
-        .changed => try out.writeAll("The handlers have changed since this was recorded: the " ++
-            "difference may be the\nchange. Replay runs the handlers as they are now.\n"),
-        .unknown => try out.writeAll("The record does not say which handlers answered it. " ++
-            "Either they have changed\nsince, or one depends on something it was not given: " ++
-            "state kept at the top of a\nmodule, the environment, a file it reads.\n"),
-    }
+    try difference_write(arena, out, function, record.answer, now);
+    try code.explain_write(out, .record);
     return .different;
 }
 
@@ -1280,22 +2082,65 @@ fn record_describe(
     }
     try out.writeAll("action            ");
     try command.operation_write(out, names, header);
-    try out.writeAll("\nhandlers          ");
-    try command.fingerprint_write(out, header.handlers_fingerprint);
+    try out.writeAll("\n");
+    try handlers_write(out, header.handlers_fingerprint, handlers_now);
+    try command.call_write(out, call, names, header.registry_checksum);
+}
+
+/// The handlers that gave the answer compared with, by fingerprint,
+/// and the ones running now.
+fn handlers_write(out: anytype, recorded: u128, now: u128) !void {
+    try out.writeAll("handlers          ");
+    try command.fingerprint_write(out, recorded);
     try out.writeAll(" recorded, ");
-    try command.fingerprint_write(out, handlers_now);
-    try out.print(" now ({s})\n", .{switch (Code.of(header.handlers_fingerprint, handlers_now)) {
+    try command.fingerprint_write(out, now);
+    try out.print(" now ({s})\n", .{switch (Code.of(recorded, now)) {
         .same => "the same",
         .changed => "changed",
         .unknown => "unknown",
     }});
-    try command.call_write(out, call, names, header.registry_checksum);
+}
+
+/// What differs between the answer compared with and the one now: each
+/// part decoded, or the first byte that differs when no part does.
+fn difference_write(
+    arena: std.mem.Allocator,
+    out: anytype,
+    function: []const u8,
+    recorded: []const u8,
+    now: []const u8,
+) !void {
+    assert(!std.mem.eql(u8, recorded, now));
+    const version = protocol.protocol_version;
+    const recorded_decoded = try command.answer_decode(arena, function, recorded, version);
+    const now_decoded = try command.answer_decode(arena, function, now, version);
+    const parts = try command.answers_compare(out, &recorded_decoded, &now_decoded);
+    if (parts == 0) {
+        const at = std.mem.indexOfDiff(u8, recorded, now).?;
+        try out.print("  the bytes differ at byte {d}, in no part decoded\n", .{at});
+    }
 }
 
 /// The same answer: said, and, for a record of a failure, what that
 /// means.
+///
+/// The recorded answer is input: a record keeps what the server refused
+/// too (`call_text.AnswerFault`). One that is not a RESULT (fewer bytes
+/// than its prefix, or another tag), given again by the handlers, is
+/// the same bytes: said so, and that the server refused them.
 fn same_write(out: anytype, header: *const SlotHeader, answer: []const u8) !void {
-    assert(answer.len >= protocol.result_prefix_size);
+    const result = answer.len >= protocol.result_prefix_size and
+        answer[0] == @intFromEnum(protocol.CallTag.result);
+    if (!result) {
+        try out.print("same: the handlers give what they gave when recorded, byte for byte " ++
+            "({d} bytes), and it is\nnot a RESULT", .{answer.len});
+        if (!header.answered()) {
+            try out.print(": the server refused it ({s})", .{
+                command.enum_name(failure_record.Cause, header.cause),
+            });
+        }
+        return out.writeAll(".\n");
+    }
     if (header.answered()) {
         return out.print("same: the answer is the recorded one, byte for byte ({d} bytes).\n", .{
             answer.len,
@@ -1578,4 +2423,537 @@ fn held_back_reaped() bool {
         return false;
     }
     return true;
+}
+
+/// A text of `call_text.TestProject`: `list_things` on two trips, its
+/// second, with an answer of `answer_hex` (null: none).
+fn test_text(arena: std.mem.Allocator, answer_hex: ?[]const u8) ![]const u8 {
+    const answer = if (answer_hex) |hex| try std.fmt.allocPrint(arena, ",\n  \"answer\": " ++
+        "{{\"handlers\": null, \"hex\": \"{s}\"}}", .{hex}) else "";
+    return std.fmt.allocPrint(arena,
+        \\{{
+        \\  "tiger_web_call": 3,
+        \\  "kind": "handle_render",
+        \\  "request_id": 7,
+        \\  "operation": "list_things",
+        \\  "id": "00000000000000000000000000000000",
+        \\  "context": {{"time_ms": 1797060587123,
+        \\    "visitor": "00000000000000000000000000000001", "user": null,
+        \\    "seed": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+        \\    "dispatch": null}},
+        \\  "route": null,
+        \\  "data": {{}},
+        \\  "rows": [
+        \\    {{"key": "things", "columns": ["id"], "rows": []}},
+        \\    {{"key": "count", "columns": ["n"], "rows": []}}
+        \\  ]{s}
+        \\}}
+        \\
+    , .{answer});
+}
+
+/// What the tests' handlers' commands give: a READY of `test_registry`,
+/// then each of `answers`, as `[len: u32 LE][frame]`, in the file `name`
+/// of `dir`; its absolute path.
+fn test_frames_file(
+    arena: std.mem.Allocator,
+    dir: std.fs.Dir,
+    name: []const u8,
+    answers: []const []const u8,
+) ![]const u8 {
+    var bytes = std.ArrayList(u8).init(arena);
+    var ready: [protocol.ready_frame_size]u8 = undefined;
+    protocol.build_ready_frame(&ready, test_registry, 1, 0xf1, 0, .requests);
+    for ([_][]const []const u8{ &.{&ready}, answers }) |frames| for (frames) |frame| {
+        var length: [4]u8 = undefined;
+        std.mem.writeInt(u32, &length, @intCast(frame.len), .little);
+        try bytes.appendSlice(&length);
+        try bytes.appendSlice(frame);
+    };
+    try dir.writeFile(.{ .sub_path = name, .data = bytes.items });
+    return dir.realpathAlloc(arena, name);
+}
+
+/// A RESULT of request 7, the tests' texts' (`test_text`).
+fn test_result(arena: std.mem.Allocator, flag: protocol.ResultFlag, data: []const u8) ![]u8 {
+    const result = try arena.alloc(u8, protocol.result_prefix_size + data.len);
+    assert(protocol.build_result(result, 7, flag, data).? == result.len);
+    return result;
+}
+
+/// A handlers' command: what `frames` holds, given on the answers'
+/// descriptor, then `then` (`cat >/dev/null`: until its input closes).
+fn test_handlers(arena: std.mem.Allocator, frames: []const u8, then: []const u8) ![]const u8 {
+    // Through `/proc`: `sh` (dash) names a descriptor of one digit
+    // alone, and a test binary's may have two.
+    return std.fmt.allocPrint(arena, "cat '{s}' >/proc/self/fd/${s}; {s}", .{
+        frames,
+        fd_variable,
+        then,
+    });
+}
+
+test "replay: a folder's texts are read in the order of their names, every one checked first" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const TestText = call_text.CallTextType(call_text.TestProject);
+    const import: TextImport = &TestText.import_frame;
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var temporary = testing.tmpDir(.{ .iterate = true });
+    defer temporary.cleanup();
+
+    try temporary.dir.makeDir("cases");
+    const folder = try temporary.dir.realpathAlloc(arena, "cases");
+    var cases = try temporary.dir.openDir("cases", .{});
+    defer cases.close();
+
+    const names = command.Names{ .registry_checksum = test_registry, .name_of = &test_name_of };
+    var output = std.ArrayList(u8).init(testing.allocator);
+    defer output.deinit();
+
+    const writer = output.writer();
+    // Empty: nothing to replay.
+    try testing.expectEqual(.refused, try run_folder(arena, writer, folder, "-", names, import));
+    try testing.expect(std.mem.indexOf(u8, output.items, "no CALL text in it") != null);
+
+    // Texts, and what is not named *.json beside them: not read. A link
+    // to a text is a text (run in "a folder's texts are run").
+    try cases.writeFile(.{ .sub_path = "b.json", .data = try test_text(arena, null) });
+    try cases.writeFile(.{ .sub_path = "a.json", .data = try test_text(arena, null) });
+    try cases.writeFile(.{ .sub_path = "notes.md", .data = "kept beside" });
+    try cases.makeDir("inner");
+    try cases.symLink("a.json", "c.json", .{});
+
+    // An entry named *.json that is not a file refuses the run before
+    // anything runs, each named: a folder, a FIFO, a link that leads
+    // nowhere, links in a loop.
+    try cases.makeDir("inner.json");
+    const fifo = std.os.linux.mknodat(cases.fd, "pipe.json", std.os.linux.S.IFIFO | 0o644, 0);
+    try testing.expectEqual(.SUCCESS, std.os.linux.E.init(fifo));
+    try cases.symLink("gone.json", "dangling.json", .{});
+    try cases.symLink("loop_b.json", "loop_a.json", .{});
+    try cases.symLink("loop_a.json", "loop_b.json", .{});
+    output.clearRetainingCapacity();
+    try testing.expectEqual(.refused, try run_folder(arena, writer, folder, "-", names, import));
+    for ([_][]const u8{
+        "/inner.json: named *.json, and it is a directory, not a file\n",
+        "/pipe.json: named *.json, and it is a named_pipe, not a file\n",
+        "/dangling.json: named *.json, and it cannot be looked at (a link that leads nowhere)\n",
+        "/loop_a.json: named *.json, and it cannot be looked at (links in a loop)\n",
+        "/loop_b.json: named *.json, and it cannot be looked at (links in a loop)\n",
+        ": 5 entries named *.json not a file: nothing was replayed\n",
+    }) |expected| {
+        if (std.mem.indexOf(u8, output.items, expected) == null) {
+            std.debug.print("expected \"{s}\" in\n{s}\n", .{ expected, output.items });
+            return error.TestUnexpectedResult;
+        }
+    }
+    try testing.expect(std.mem.indexOf(u8, output.items, "not compared") == null);
+    for ([_][]const u8{ "inner.json", "dangling.json", "loop_a.json", "loop_b.json" }) |name| {
+        try cases.deleteTree(name);
+    }
+    try cases.deleteFile("pipe.json");
+
+    // One text refused refuses the run, before anything runs: each named.
+    const answer_hex = "110000000000000007" ++ "00";
+    const with_answer = try test_text(arena, answer_hex);
+    try cases.writeFile(.{ .sub_path = "d.json", .data = with_answer });
+    const other =
+        try std.mem.replaceOwned(u8, arena, with_answer, "\"request_id\": 7", "\"request_id\": 8");
+    try cases.writeFile(.{ .sub_path = "e.json", .data = other });
+    try cases.writeFile(.{ .sub_path = "f.json", .data = "{" });
+    output.clearRetainingCapacity();
+    try testing.expectEqual(.refused, try run_folder(arena, writer, folder, "-", names, import));
+    try testing.expect(std.mem.indexOf(u8, output.items, "/e.json: answer.hex: the RESULT of " ++
+        "request 7, and this CALL is request 8") != null);
+    try testing.expect(std.mem.indexOf(u8, output.items, "/f.json: not JSON") != null);
+    try testing.expect(std.mem.indexOf(u8, output.items, "error: 2 of the 6 texts refused: " ++
+        "nothing was replayed\n") != null);
+    try testing.expect(std.mem.indexOf(u8, output.items, "not compared") == null);
+}
+
+test "replay: a folder holds at most folder_texts_max texts, the one past refused first" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var temporary = testing.tmpDir(.{ .iterate = true });
+    defer temporary.cleanup();
+
+    var output = std.ArrayList(u8).init(testing.allocator);
+    defer output.deinit();
+
+    // Empty files: the listing reads no text, and refuses before any
+    // is read or run.
+    for (0..folder_texts_max) |index| {
+        var name: [16]u8 = undefined;
+        const sub_path = try std.fmt.bufPrint(&name, "{d:0>4}.json", .{index});
+        try temporary.dir.writeFile(.{ .sub_path = sub_path, .data = "" });
+    }
+    try temporary.dir.writeFile(.{ .sub_path = "beside.txt", .data = "" });
+    const listed = (try folder_list(arena, output.writer(), temporary.dir, "cases")).?;
+    try testing.expectEqual(@as(usize, folder_texts_max), listed.texts.len);
+    try testing.expectEqualStrings("0000.json", listed.texts[0]);
+    try testing.expectEqualStrings("4095.json", listed.texts[folder_texts_max - 1]);
+    try testing.expectEqual(@as(u32, 1), listed.ignored);
+    try testing.expectEqual(@as(usize, 0), output.items.len);
+
+    try temporary.dir.writeFile(.{ .sub_path = "4096.json", .data = "" });
+    try testing.expectEqual(null, try folder_list(arena, output.writer(), temporary.dir, "cases"));
+    try testing.expectEqualStrings("error: cases: over 4096 CALL texts, the most replay reads " ++
+        "from a folder (folder_texts_max): split it\n", output.items);
+}
+
+test "replay: a folder's texts are run, and one that throws, crashes or is late fails the run" {
+    try test_in_child(folder_runs_check);
+}
+
+/// The test above's body, in a child of its own (`test_in_child`).
+fn folder_runs_check(arena: std.mem.Allocator) !void {
+    const TestText = call_text.CallTextType(call_text.TestProject);
+    const import: TextImport = &TestText.import_frame;
+    var temporary = testing.tmpDir(.{ .iterate = true });
+    defer temporary.cleanup();
+
+    const names = command.Names{ .registry_checksum = test_registry, .name_of = &test_name_of };
+    var output = std.ArrayList(u8).init(arena);
+
+    const writer = output.writer();
+    const answered = try test_result(arena, .success, "");
+    const answered_hex = try std.fmt.allocPrint(arena, "{s}", .{
+        std.fmt.fmtSliceHexLower(answered),
+    });
+    const other_hex = try std.fmt.allocPrint(arena, "{s}", .{
+        std.fmt.fmtSliceHexLower(try test_result(arena, .success, "x")),
+    });
+    try temporary.dir.makeDir("cases");
+    var cases = try temporary.dir.openDir("cases", .{});
+    defer cases.close();
+
+    try cases.writeFile(.{ .sub_path = "1_same.json", .data = try test_text(arena, answered_hex) });
+    try cases.writeFile(.{ .sub_path = "2_other.json", .data = try test_text(arena, other_hex) });
+    try cases.writeFile(.{ .sub_path = "3_none.json", .data = try test_text(arena, null) });
+    const folder = try temporary.dir.realpathAlloc(arena, "cases");
+    // The hint names the folder once, with no doubled slash.
+    const folder_slash = try std.fmt.allocPrint(arena, "{s}/", .{folder});
+
+    // Texts with no answer only, the handlers answering each: run, in
+    // the order of their names, nothing compared, nothing failed; a link
+    // to a text is a text.
+    {
+        try temporary.dir.makeDir("tried");
+        var tried = try temporary.dir.openDir("tried", .{});
+        defer tried.close();
+
+        try tried.writeFile(.{ .sub_path = "b.json", .data = try test_text(arena, null) });
+        try tried.writeFile(.{ .sub_path = "a.json", .data = try test_text(arena, null) });
+        try tried.writeFile(.{ .sub_path = "notes.md", .data = "kept beside" });
+        try tried.symLink("a.json", "c.json", .{});
+        const frames = try test_frames_file(arena, temporary.dir, "answered", &.{answered});
+        const handlers = try test_handlers(arena, frames, "cat >/dev/null");
+        const tried_folder = try temporary.dir.realpathAlloc(arena, "tried");
+        const exit = try folder_run(arena, writer, tried_folder, handlers, names, import, 1_000);
+        try test_exit_expect(.same, exit, output.items);
+        try test_output_expect(output.items, &.{
+            "not compared: ",
+            "/a.json: it carries no answer; the handlers answered it\n",
+            "not compared: ",
+            "/b.json: it carries no answer; the handlers answered it\n",
+            "not compared: ",
+            "/c.json: it carries no answer; the handlers answered it\n",
+            "replayed 3 texts of ",
+            ": 0 same, 0 different; 3 not compared, carrying no " ++
+                "answer (3 answered, 0 failed); 1 not read, not named *.json\n",
+        });
+        try testing.expect(std.mem.indexOf(u8, output.items, "error") == null);
+        try testing.expect(std.mem.indexOf(u8, output.items, "Replay one alone") == null);
+    }
+    // The handlers answer: same, different, and the text with no answer
+    // answered, which fails nothing.
+    {
+        const frames = try test_frames_file(arena, temporary.dir, "answers", &.{answered});
+        const handlers = try test_handlers(arena, frames, "cat >/dev/null");
+        output.clearRetainingCapacity();
+        const exit = try folder_run(arena, writer, folder_slash, handlers, names, import, 1_000);
+        try test_exit_expect(.different, exit, output.items);
+        try test_output_expect(output.items, &.{
+            "same: ",
+            "/1_same.json\n",
+            "different: ",
+            "/2_other.json\n  the text does not say which handlers gave its " ++
+                "answer\n",
+            "not compared: ",
+            "/3_none.json: it carries no answer; the handlers answered it\n",
+            ": 1 same, 1 different (0 with the text's handlers, 0 with handlers changed " ++
+                "since, 1 unknown); 1 not compared, carrying no answer (1 answered, 0 failed)\n",
+            "/<file>.json\n",
+        });
+        try testing.expect(std.mem.indexOf(u8, output.items, "//") == null);
+    }
+    try cases.deleteFile("2_other.json");
+    // A handler throws: the text with an answer differs, the one with
+    // none fails.
+    {
+        const failure = try test_result(arena, .failure, "\x01told to throw");
+        const frames = try test_frames_file(arena, temporary.dir, "throws", &.{failure});
+        const handlers = try test_handlers(arena, frames, "cat >/dev/null");
+        output.clearRetainingCapacity();
+        const exit = try folder_run(arena, writer, folder, handlers, names, import, 1_000);
+        try test_exit_expect(.different, exit, output.items);
+        try test_output_expect(output.items, &.{
+            "different: ",
+            "/1_same.json\n",
+            "failed: ",
+            "/3_none.json: it carries no answer, and running it failed\n",
+            "  flag            failure\n",
+            "told to throw",
+            ": 0 same, 1 different (0 with the text's handlers, 0 with handlers changed " ++
+                "since, 1 unknown); 1 not compared, carrying no answer (0 answered, 1 failed)\n",
+            "1 carrying no answer failed: a handler threw",
+        });
+    }
+    // The handlers' process crashes before it answers.
+    {
+        const frames = try test_frames_file(arena, temporary.dir, "crashes", &.{});
+        const handlers = try test_handlers(arena, frames, "kill -SEGV $$");
+        output.clearRetainingCapacity();
+        const exit = try folder_run(arena, writer, folder, handlers, names, import, 1_000);
+        try test_exit_expect(.different, exit, output.items);
+        try test_output_expect(output.items, &.{
+            "different: ",
+            "/1_same.json\n  the text does not say which handlers gave " ++
+                "its answer\n  the handlers' process ended without answering: ",
+            "failed: ",
+            "/3_none.json: it carries no answer, and running it failed\n" ++
+                "  the handlers' process ended without answering: ",
+            "(0 answered, 1 failed)\n",
+        });
+    }
+    // The handlers never answer: each is late, its process killed.
+    {
+        const frames = try test_frames_file(arena, temporary.dir, "late", &.{});
+        const handlers = try test_handlers(arena, frames, "exec sleep 600");
+        output.clearRetainingCapacity();
+        const exit = try folder_run(arena, writer, folder, handlers, names, import, 1_000);
+        try test_exit_expect(.different, exit, output.items);
+        try test_output_expect(output.items, &.{
+            "different: ",
+            "/1_same.json\n",
+            "  no answer in 1 s: its process was killed (live, a CALL is given 5 s)\n",
+            "failed: ",
+            "/3_none.json: it carries no answer, and running it failed\n" ++
+                "  no answer in 1 s: its process was killed",
+            "(0 answered, 1 failed)\n",
+        });
+    }
+}
+
+/// `body` in a child process of its own, which fails the test by its
+/// exit: it starts held-back handlers' processes, which make the process
+/// that starts them a reaper for good (`reaper_become`), as this
+/// binary's other tests are not.
+fn test_in_child(comptime body: fn (std.mem.Allocator) anyerror!void) !void {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const child = try std.posix.fork();
+    if (child == 0) {
+        var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        body(arena_state.allocator()) catch |err| {
+            std.debug.print("error: {}\n", .{err});
+            if (@errorReturnTrace()) |trace| std.debug.dumpStackTrace(trace.*);
+            std.c._exit(1);
+        };
+        std.c._exit(0);
+    }
+    const result = std.posix.waitpid(child, 0);
+    try testing.expect(std.posix.W.IFEXITED(result.status));
+    try testing.expectEqual(@as(u32, 0), std.posix.W.EXITSTATUS(result.status));
+}
+
+/// `actual` is `expected`, or `output` is shown.
+fn test_exit_expect(expected: Exit, actual: Exit, output: []const u8) !void {
+    if (expected == actual) return;
+    std.debug.print("expected exit {s}, found {s}, after\n{s}\n", .{
+        @tagName(expected),
+        @tagName(actual),
+        output,
+    });
+    return error.TestUnexpectedResult;
+}
+
+/// Each of `expected` is in `output`, in this order.
+fn test_output_expect(output: []const u8, expected: []const []const u8) !void {
+    var at: usize = 0;
+    for (expected) |part| {
+        at = (std.mem.indexOfPos(u8, output, at, part) orelse {
+            std.debug.print("expected \"{s}\" after byte {d} in\n{s}\n", .{ part, at, output });
+            return error.TestUnexpectedResult;
+        }) + part.len;
+    }
+}
+
+test "replay: a folder's counts say what differs and what was not compared" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    var output = std.ArrayList(u8).init(testing.allocator);
+    defer output.deinit();
+
+    var tally = FolderTally{
+        .same = 3,
+        .different = 2,
+        .unanswered_answered = 1,
+        .unanswered_failed = 1,
+        .shown = 3,
+    };
+    tally.different_by_code.set(.same, 1);
+    tally.different_by_code.set(.unknown, 1);
+    try folder_summary_write(arena_state.allocator(), output.writer(), &tally, "cases/", 0);
+    try testing.expectEqualStrings("replayed 7 texts of cases/: 3 same, 2 different (1 with " ++
+        "the text's handlers, 0 with handlers changed since, 1 unknown); 2 not compared, " ++
+        "carrying no answer (1 answered, 1 failed)\n1 carrying no answer failed: a handler " ++
+        "threw, the SDK's limits refused its answer, or\nno answer came in time.\nEach text " ++
+        "ran in a process of its own. Replay one alone to see its handlers' output\nand what " ++
+        "its answer is now: tiger-web replay cases/<file>.json\n", output.items);
+}
+
+/// A record of request 7's CALL (`test_text`), with `answer`, in a
+/// failure record in memory.
+fn test_record_write(
+    writer: *failure_record.Writer,
+    reference: u128,
+    call: []const u8,
+    answer: []const u8,
+    cause: ?failure_record.Cause,
+) void {
+    var record = failure_record.Record{
+        .reference = reference,
+        .time_ms = 1_765_000_000_000,
+        .slot_kind = .request,
+        .operation = 7,
+        .stage = .handle_pending,
+        .cause = cause,
+        .outcome = if (cause == null) .answered else .failed,
+        .call_number = 1,
+        .handlers_fingerprint = 0xf1,
+        .call_duration = .{ .ticks = 0, .tick_ms = 10 },
+        .call = call,
+        .answer = answer,
+    };
+    _ = writer.write(&record);
+}
+
+test "replay: a record whose answer is not a RESULT exports with none, and replays" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const TestText = call_text.CallTextType(call_text.TestProject);
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var temporary = testing.tmpDir(.{});
+    defer temporary.cleanup();
+
+    var diagnostic: call_text.Diagnostic = .{};
+    const call_buffer = try arena.create([protocol.frame_max]u8);
+    const imported =
+        try TestText.import_frame(arena, try test_text(arena, null), call_buffer, &diagnostic);
+    const call = call_buffer[0..imported.len];
+
+    const slot_count = 8;
+    const memory = try arena.alloc(u8, failure_record.file_size(slot_count));
+    @memset(memory, 0);
+    var writer = failure_record.Writer.init_memory(memory, .{
+        .slot_count = slot_count,
+        .inputs = true,
+        .calls = true,
+        .registry_checksum = test_registry,
+    });
+    // What the bus hands on and the server refuses: a RESULT's tag and
+    // the CALL's id with no flag, and a QUERY's tag with the CALL's id.
+    const result = try test_result(arena, .success, "page");
+    const short = result[0..9];
+    const query = try arena.dupe(u8, result);
+    query[0] = @intFromEnum(protocol.CallTag.query);
+    test_record_write(&writer, 0xa1, call, short, .answer_violation);
+    test_record_write(&writer, 0xa2, call, query, .answer_violation);
+    // A RESULT, and a failure after it, in the server.
+    test_record_write(&writer, 0xa3, call, result, .commit_failed);
+    test_record_write(&writer, 0xa4, call, result, null);
+
+    var out = std.ArrayList(u8).init(testing.allocator);
+    defer out.deinit();
+
+    var err = std.ArrayList(u8).init(testing.allocator);
+    defer err.deinit();
+
+    const cases = [_]struct { u128, []const u8, bool, []const u8 }{
+        .{ 0xa1, "a1.json", false, "with no answer: its record's answer is not a RESULT of its " ++
+            "CALL (9 bytes, fewer than a RESULT's tag, request id and flag), which the server " ++
+            "refused (answer_violation), so the text has none." },
+        .{ 0xa2, "a2.json", false, "with no answer: its record's answer is not a RESULT of its " ++
+            "CALL (it begins with 12, and a RESULT with 11), which the server refused " ++
+            "(answer_violation), so the text has none." },
+        .{ 0xa3, "a3.json", true, "with its answer. Replay it with: tiger-web replay a3.json\n" ++
+            "note: its record says the request failed after the handlers answered, in the " ++
+            "server (commit_failed): the text carries their answer, not that failure" },
+        .{ 0xa4, "a4.json", true, "with its answer. Replay it with: tiger-web replay a4.json\n" },
+    };
+    const project = Project{
+        .names = .{ .registry_checksum = test_registry, .name_of = &test_name_of },
+        .native = &test_native,
+    };
+    for (cases) |case| {
+        out.clearRetainingCapacity();
+        const exported = try export_text_file(
+            arena,
+            out.writer(),
+            err.writer(),
+            writer.target,
+            slot_count,
+            case[0],
+            null,
+            project,
+            &TestText.export_text,
+            temporary.dir,
+            case[1],
+        );
+        try testing.expect(exported);
+        try test_output_expect(out.items, &.{ case[3], "holds the request's data" });
+        if (case[0] != 0xa3) try testing.expect(std.mem.indexOf(u8, out.items, "note:") == null);
+        const text = try temporary.dir.readFileAlloc(arena, case[1], call_text.text_size_max);
+        try testing.expectEqual(case[2], std.mem.indexOf(u8, text, "\"answer\"") != null);
+        // Every text an export writes reads back.
+        const again = try TestText.import_frame(arena, text, call_buffer, &diagnostic);
+        try testing.expectEqualSlices(u8, call, call_buffer[0..again.len]);
+    }
+    try testing.expectEqual(@as(usize, 0), err.items.len);
+
+    // Replayed, a record whose answer is not a RESULT is compared as
+    // bytes: the same given again, another differs. Never an assertion.
+    const replays = [_]struct { u128, []const u8, Exit, []const u8 }{
+        .{ 0xa1, short, .same, "same: the handlers give what they gave when recorded, byte " ++
+            "for byte (9 bytes), and it is\nnot a RESULT: the server refused it " ++
+            "(answer_violation).\n" },
+        .{ 0xa2, query, .same, "(14 bytes), and it is\nnot a RESULT: the server refused it" },
+        .{ 0xa1, result, .different, "different: the answer is not the recorded one.\n" },
+    };
+    for (replays) |replayed| {
+        const name = try std.fmt.allocPrint(arena, "answer_{d}", .{replayed[1].len});
+        const frames = try test_frames_file(arena, temporary.dir, name, &.{replayed[1]});
+        const handlers = try test_handlers(arena, frames, "cat >/dev/null");
+        out.clearRetainingCapacity();
+        const exit = try run(
+            arena,
+            out.writer(),
+            writer.target,
+            slot_count,
+            replayed[0],
+            null,
+            handlers,
+            project,
+        );
+        try test_exit_expect(replayed[2], exit, out.items);
+        try test_output_expect(out.items, &.{replayed[3]});
+    }
 }

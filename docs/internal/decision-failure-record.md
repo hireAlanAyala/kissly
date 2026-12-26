@@ -716,7 +716,76 @@ is `docs/guide/failures.md`, "Editing a request and running it").
 - **Exit.** 0 when the handlers answered (success, a route declined, a
   reroute), 1 when they refused (a throw, or the SDK's limits), 2 when
   the file is refused or the handlers' process could not answer.
-  Nothing is compared: an edited CALL has no recorded answer.
+  Nothing is compared: an edited CALL has no recorded answer. (Until
+  2026-12-26; since, a text carries its answer: below.)
+- **The answer in the text (2026-12-26, text version 3; piece 16,
+  rulings 3 to 5, `docs/plans/syntax-audit.md`).** An export writes the
+  record's answer beside its CALL, `"answer": {"handlers", "hex"}`: the
+  RESULT frame whole, as hex, and the fingerprint of the handlers that
+  gave it (`null` when the record does not say). Replay of a text that
+  carries one compares the answer now with it, byte for byte, with a
+  record's verdicts and exit codes (0 same, 1 different, 2 refused), and
+  says from the fingerprint whether the handlers changed since; a text
+  with none is run and shown as before, with the exit codes above.
+  Version 2 texts still read: the same shape, with no answer.
+  - *Why the RESULT's bytes, not a decoded form.* Replay compares bytes,
+    and a record keeps an answer as it came, the server's refusal of it
+    included: only the bytes say every answer exactly, and say it once.
+    A readable form beside them would be a second copy to keep in step,
+    and an edit to it would change nothing. Replay and `failures` show
+    the answer decoded.
+  - *What is checked.* At least a RESULT's prefix, at most a frame, the
+    RESULT tag, and the CALL's request id (`call_text.answer_fault`): a
+    text whose `request_id` was edited is refused, naming both numbers.
+    Of these the server guarantees only the request id and the size: the
+    shared memory's bus hands on no answer with another request's id,
+    nor one under 9 bytes or past a frame (`shm_bus.zig`,
+    `answer_copy`), but it hands on one that is not a RESULT (9 bytes,
+    a RESULT's tag and id with no flag; or another tag, a QUERY's, with
+    the CALL's id), which the server then refuses (`answer_violation`)
+    and the record keeps as it came. An export writes such a record's
+    CALL with no answer, and says why on its output, so that every text
+    it writes reads back; the sim harness asserts the bus's guarantee of
+    every recorded answer and exports every other with its CALL. Replay
+    of such a record compares bytes, as of any: given again, it is
+    `same`, and said not to be a RESULT. `text_size_max` grows by the
+    answer's hex, 2 frames.
+  - *What the text does not say.* A record's cause: when it says the
+    request failed after the handlers answered (the server refused the
+    answer, or the commit failed), the export says so as a note, and
+    the text carries the handlers' answer alone, which is what replay
+    compares. The text's format is unchanged by it.
+  - *Round trip.* `export_text` asserts the answer reads back too; the
+    fuzzer gives two CALLs in three an answer (some a frame's worth);
+    the sim harness exports every recorded CALL again with its answer,
+    and stops on a refusal.
+- **A folder (2026-12-26, ruling 5).** `replay <folder>` reads every
+  entry named `*.json` in it, in the order of their names' bytes, at
+  most `folder_texts_max` (4,096). Each must be a text: one that is not
+  a file (a folder, a FIFO, a device; a link that leads nowhere, loops,
+  or leads to any of these: each looked at with a `stat` that follows
+  links and opens nothing, whatever kind the listing gives, `.unknown`
+  included), or one that is refused as a text, refuses the run (2)
+  before any runs, naming each, because a folder kept as tests must not
+  pass over a broken case. A link to a file is followed. An entry not
+  named `*.json` is not read. Then every text gets a handlers' process
+  of its own, as `--all` gives each record, for `--all`'s reason (an
+  answer must depend on its CALL alone; a case passes or fails whatever
+  the folder's order), four at once, output held back, 10 s each: a
+  line per text, then the counts. A text that carries an answer is
+  compared with it. A text with none is run too, as ruling 5 says every
+  text is: `not compared` when the handlers answered it, which changes
+  no verdict, and `failed` when a handler threw, the SDK's limits
+  refused the answer, the answer was not a RESULT, or none came in
+  time. Exit 1 when one differs or is late, or one with no answer
+  failed; 2 when an entry was refused, the folder holds no text, or a
+  process could not start or was not ready; else 0. No test language of
+  its own, as ruled: the folder is the suite.
+  - *Not built:* writing an answer back (a case whose handler now
+    rightly answers otherwise is exported again from a new record), and
+    `--export-text` and `--raw`'s removal (rulings 1 and 2), each its own
+    change. Ruling 6 is a line of the export's output: the file holds the
+    request's data, and nothing is removed from it.
 - **What the JSON cannot carry**, refused, never dropped: bytes after a
   CALL's args; a row set of rows with no columns (no query returns one,
   and its text would have no frame bytes behind it); row sets that are

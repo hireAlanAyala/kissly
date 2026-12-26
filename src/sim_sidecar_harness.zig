@@ -2061,7 +2061,18 @@ pub const TestHarness = struct {
     /// declares what queries it likes on two trips; the SDK names them
     /// by the scanner's keys), or of the operation with a native Zig
     /// handle. Every other CALL of every sim test with a record is
-    /// written and read back.
+    /// written and read back, and again with its answer when the record
+    /// holds one that a text carries.
+    ///
+    /// What the server guarantees of a recorded answer is the shared
+    /// memory bus's: whole (at least a tag and a request id, at most a
+    /// frame) and of its CALL's request id (`shm_bus.zig`,
+    /// `answer_copy`), asserted here. Not that it is a RESULT: one that
+    /// is not (9 bytes, or another tag) the server refuses as
+    /// `answer_violation` and the record keeps as it came. Such an
+    /// answer is left out, as `failures --export=<file>.json` leaves it
+    /// out (`call_text.answer_fault`); every other is exported with its
+    /// CALL, and stops the test if refused.
     fn calls_as_text_check(h: *TestHarness) void {
         const writer = &h.failures.?;
         var arena_instance = std.heap.ArenaAllocator.init(h.allocator);
@@ -2086,11 +2097,37 @@ pub const TestHarness = struct {
                 frames,
             )) continue;
             var diagnostic: call_text.Diagnostic = .{};
-            _ = CallText.export_text(arena, frames[0..header.call_len], &diagnostic) catch |err|
+            const call = frames[0..header.call_len];
+            _ = CallText.export_text(arena, call, null, &diagnostic) catch |err|
                 switch (err) {
                     error.OutOfMemory => unreachable,
                     error.Refused => continue,
                 };
+            if (header.answer_len == 0) continue;
+            const result = frames[header.call_len..][0..header.answer_len];
+            const request_id = std.mem.readInt(u64, call[1..9], .big);
+            // The bus's guarantee: whole, and its CALL's.
+            assert(result.len >= 1 + 8);
+            assert(result.len <= protocol.frame_max);
+            assert(std.mem.readInt(u64, result[1..9], .big) == request_id);
+            if (call_text.answer_fault(request_id, result)) |fault| {
+                // Not a RESULT: refused by the server, never by the bus.
+                assert(fault == .short or fault == .tag_other);
+                assert(!header.answered());
+                assert(header.cause == @intFromEnum(failure_record.Cause.answer_violation));
+                continue;
+            }
+            // With its answer, as `failures --export=<file>.json` writes
+            // it: an answer that is a RESULT of its CALL.
+            const answer: call_text.Answer = .{
+                .handlers = header.handlers_fingerprint,
+                .result = result,
+            };
+            _ = CallText.export_text(arena, call, answer, &diagnostic) catch |err| switch (err) {
+                error.OutOfMemory => unreachable,
+                error.Refused => std.debug.panic("calls_as_text_check: a recorded RESULT " ++
+                    "of its CALL refused: {s}", .{diagnostic.message}),
+            };
         }
     }
 
