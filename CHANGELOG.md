@@ -18,8 +18,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     time a write recorded. Past 60 s the log says so once.
   - Fixed: one-trip writes (a prefetch the build can read) were not answered at all while other
     clients kept sending two-trip writes. With 32 clients of each: 0 a second before, 19,300 now.
-  - Writes, and reads beside writes, are as fast as before to within 1.5%, with 64
-    clients at once and with one.
+  - Writes, and reads beside writes, are as fast as before to within 1%, with 64 clients at once and
+    with one.
   - Slower: where some clients send only one-trip writes and others only two-trip writes, the
     two-trip ones. They were faster before because the one-trip writes were not answered, or were
     answered last. Requests a second, before and now:

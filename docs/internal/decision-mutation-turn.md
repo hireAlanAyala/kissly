@@ -228,12 +228,20 @@ the queue is 0.3% and 1.0% ahead. An earlier measurement had the refused
 order 1.7% lower with the queue. Twenty runs of each at 64 connections
 say no: 0.1% apart.
 
-After main was merged (2026-12-26), against main as it was before
-(d809881f), 64 connections, eight runs of each or more: one trip +0.8%,
-those two alternating +0.1% with the order refused and +6.7% committed,
-one connection alternating +1.1%. The refused order alone was 1.4%
-lower, over 90 runs of each.
+Against main as it is on 2026-12-26 (ae01978b), which this is merged
+with, ten runs of each version, the two taking turns; the shop's orders
+read one row more there than in the tables above:
 
+| 64 connections, req/s | main | with the queue |
+|---|---|---|
+| two trips, the order refused | 45.9k (45.2 to 46.2) | 46.4k (45.7 to 46.6) |
+| one trip | 30.9k (30.7 to 31.2) | 31.0k (30.7 to 31.2) |
+| those two alternating | 35.3k (35.0 to 35.6) | 35.4k (35.1 to 35.7) |
+| the same, the order committed | 17.8k (17.6 to 18.0) | 18.2k (17.4 to 20.3) |
+| three fifths reads, a fifth of each write | 68.9k (67.8 to 69.6) | 74.1k (71.8 to 75.0) |
+| one connection, the two alternating | 24.5k (24.4 to 24.6) | 24.3k (24.2 to 24.4) |
+
+Before that the refused order alone was 1.4% lower, over 90 runs of each.
 Half of that order's extra work was one thing, since removed. The
 sidecar does the same work for a request as before. The server ran 8%
 more instructions, but 7 of the 8 were its event loop looking more often
