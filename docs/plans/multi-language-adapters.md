@@ -86,6 +86,49 @@ checked when the sidecar loads it (`registryCheck`). Zig: the
 
 ---
 
+## One syntax in every language (owner, 2026-12-26)
+
+Owner: "all languages should be about as similar in syntax to how they
+use the framework as possible."
+
+So a difference between two SDKs needs a reason in the language itself
+(Rust has no optional arguments, and declares its types). Where a form
+cannot be written in every language, look first for one form that can
+be, and change the SDK that has the other. The rule covers what a
+developer writes to the framework: annotations, the names and order of
+arguments, what a phase is given and returns. It does not ask a
+language to give up its own checks.
+
+Rust against TypeScript, read on main at `ae01978b`:
+
+- [ ] A cron: `// [cron] .sweep` with `// every 1h` under it in
+  TypeScript, which is what the scanner reads. The Rust sample
+  (`packages/rust/kissly/tests/compile/project.rs`) writes
+  `// cron every 1h` under `[prefetch]`. Rust changes.
+- [ ] A render is given its page and returns nothing in TypeScript
+  (`render(ctx, page)`). In Rust it makes one (`Page::new()`) and
+  returns it, or returns `Html`. Rust changes, and a refused call on
+  the page fails the render there, as `db`'s calls already do, in place
+  of a `Result` the sample discards with `let _ =`.
+- [ ] New signal values: `page.sig` in TypeScript, `page.signals` in
+  Rust. One name; which one is not ruled.
+- [ ] Markup put at a place: `page.html(markup, { append: selector })`
+  in TypeScript, `page.html_at(Place::Append, selector, markup)` in
+  Rust. Proposed, not ruled: `page.append(selector, markup)`, and
+  `prepend`, `before` and `after` like it, in both, beside
+  `page.remove(selector)`.
+- [ ] A worker's dispatch: `worker.refund_payment(id, data)` in
+  TypeScript, `db.dispatch(worker::refund_payment, id, &data)` in Rust.
+  How near Rust can come is the Rust work's to say.
+- [ ] Text in markup: written as it is in TypeScript, escaped by
+  `html!` in Rust. Not ruled (`todo.md`, "Escaping in a render").
+- [ ] The clock, the network and files inside a phase: refused in
+  TypeScript, at the build and at run time. No such refusal found in
+  Rust; `db.rs` names a `disallowed-methods` list still to come. Replay
+  and `check` rest on it.
+
+---
+
 ## Phase 4 — Documentation extraction
 
 **Touches:** `docs/guide/`.
