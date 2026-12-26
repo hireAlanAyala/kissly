@@ -99,6 +99,41 @@ In the tests and measurements:
 - [ ] The nightly run of seeds has not been seen to start by itself yet.
   First one due: 2026-12-27, 08:17 UTC.
 
+## The whole toolbox, and what it does not cover
+
+2026-12-26, counted for the owner and put to the architecture chat.
+Eighteen tools in the finished state, behind six commands (`build`,
+`check`, `failures`, `replay`, `trace`, `benchmark`) and four things a
+developer writes (`assert`, constraints, `.expectRows`, `maybe`).
+
+- Built: the build's refusals, `assert`, constraints, `.expectRows`,
+  `failures`, `replay`, `replay --all`, a CALL as text, `trace`.
+- Being built: written tests.
+- Planned: `maybe`, random requests, simulated trouble, shortening, the
+  report of what was reached, runs until stopped (`check.md`).
+- Not usable: `tiger-web benchmark` refuses every project but the Zig
+  shop (`ProjectHasNoBenchmarkLoad`), though the reference lists it.
+- Not planned: a guard against an application getting slower.
+
+Not covered by any of them. Proposed, none ruled; each is an ability of
+a command there is, not a new one:
+
+- **Slow as tables grow.** SQLite can count the rows a query walks
+  through. That is the same on every machine, so `check` could compare
+  it where a time could not be compared.
+- **Load from the project's own tests and recorded requests**, for
+  `benchmark`. Times are reported, never a failure.
+- **A migration against real rows.** The build proves the tables, on
+  empty ones. Run on a copy of the real database, then the tests.
+- **Links and forms that lead nowhere.** `check` follows those of each
+  page it is answered (the owner's note of March 2026: crawl first, a
+  browser second).
+- **The page in a real browser**: a button that clears the wrong thing.
+- **The code of a worker itself.** `check` decides how a worker ends and
+  never runs it, so one that charges the wrong amount passes.
+- **An upgrade with work in flight**: a page opened before it, a worker
+  dispatched before it.
+
 ## Decided against, or as it is
 
 - A half-sent request keeps its place for its 20 seconds even when every
