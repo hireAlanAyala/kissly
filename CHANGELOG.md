@@ -28,8 +28,47 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     | half and half, no reads | 58,900 and 19,300 | 0 and 19,300 | |
     | a third each | 33,000 and 11,100 | 3,300 and 11,100 | 38,400 and 54,500 |
     | 60% reads, 20% each write | 13,900 and 11,700 | 12,100 and 10,800 | 45,900 and 53,400 |
+  - Breaking: sidecar protocol 27. A sidecar of protocol 26 is refused at READY; rebuild against
+    this server.
   - Breaking: a CALL written as text by an older version (`failures --export=x.json`) is refused.
     Export it again.
+
+- [#112](https://github.com/hireAlanAyala/tiger_web/pull/112)
+
+  A server that panics or faults stops, within 5 seconds, on every machine. Before, on 64-bit ARM
+  Linux, some panics wrote one line of their stack without end: the server kept its port and its
+  database and answered nobody, and nothing started it again because it had not ended. On any
+  machine the same happened when its standard error was a pipe nobody read.
+
+  - The words of a crash have a new line, `stack:`, with the bare addresses, before the functions
+    and lines.
+  - The CLI and `tiger-replay` stop the same way.
+
+- [#111](https://github.com/hireAlanAyala/tiger_web/pull/111)
+
+  Every failure says which kind it is, in every language: a throw, a failed `assert`, a limit the
+  SDK refused at the call, or a CALL the SDK could not read. Under `tiger-web dev` an assertion
+  stops the server, so that it is not missed, and a failure no longer costs a worker process.
+
+  - A RESULT with the failure flag carries its class (`threw`, `assertion`, `limit`,
+    `call_unreadable`) before its text, for a request's phase and for a worker's run. The failure
+    record keeps it as the cause: `sidecar_failed` and `worker_failed` (a throw), and the new
+    `sidecar_assertion`, `sidecar_limit` and `sidecar_call_unreadable`. `tiger-web failures`
+    shows it as `class`, and reads each record by its own protocol: a record written before has
+    no class, and says so.
+  - Under `tiger-web dev` (`--failures-on-page`), an assertion stops the server once its record is
+    written and its page sent; `dev` prints where it is and starts the server again at the next
+    save. A worker's assertion stops it too. A server started any other way never stops for one.
+  - A worker's run that fails, of any class, keeps its process: the process runs the next worker.
+    Before, a run that threw had its process replaced, a start of 0.3 to 1.3 s for TypeScript. A
+    run the server stopped, and one whose answer breaks the protocol, still have their process
+    replaced. A request process already took its next CALL after any failure, and still does.
+  - The TypeScript SDK marks each limit it refuses at the call (`writes_max`, `sql_max`,
+    `page_max`, a worker's data, the randomness' bounds, ...) and its text names the limit;
+    `assert` marks its own. A failure's text is cut on a character.
+  - Breaking: sidecar protocol 26. A sidecar of protocol 25 is refused at READY; rebuild against
+    this server. Failure records of protocol 25 are no longer replayed, and `failures` still
+    reads them.
 
 - [#107](https://github.com/hireAlanAyala/tiger_web/pull/107)
 
@@ -42,6 +81,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Breaking: only a test of `ctx.status` in the render itself counts. `const { status } = ctx`, or
     a test inside a function written in the render, no longer does: write `ctx.status`.
   - `storage_error`, a status nothing ever answered, is gone from every project's list.
+
+- [#106](https://github.com/hireAlanAyala/tiger_web/pull/106)
+
+  The SQL of a handler or a cron reads no clock and draws no randomness, as its code already did
+  not. Before, `CURRENT_TIMESTAMP` or `random()` in a write gave other values when the same action
+  was run again.
+
+  - Breaking: such SQL fails its action and nothing is saved. Pass `ctx.now`, or a value drawn
+    from `ctx.random`, as a parameter. The build refuses `CURRENT_TIMESTAMP`, `CURRENT_DATE`,
+    `CURRENT_TIME`, `random()` and `randomblob()`; `'now'` in a date function is refused when it
+    runs. In a Zig handler that stops the server.
+  - Breaking: the build refuses a column in `schema.sql` whose `DEFAULT` is the time or random.
+  - A worker's own SQL and a migration may still use both.
 
 - [#105](https://github.com/hireAlanAyala/tiger_web/pull/105)
 

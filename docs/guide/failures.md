@@ -104,6 +104,28 @@ The cause's word in brackets says whose problem it is:
 | `infrastructure` | The server or the machine: no sidecar, no answer in time, no room, a process that ended |
 | `protocol` | An answer no correct sidecar gives: a bug in the SDK, not in your code |
 
+When your handlers' SDK answered with a failure, the cause says what
+kind it was. The SDK tells the server, with every failure, which of
+four it is; `tiger-web failures` shows it as `class`:
+
+| Cause | Class | What happened |
+|---|---|---|
+| `sidecar_failed` (a worker's run: `worker_failed`) | `threw` | Your code threw, whatever it threw |
+| `sidecar_assertion` | `assertion` | An `assert` in your code was not given `true`, caught or not. Its text says where |
+| `sidecar_limit` | `limit` | Your code passed a limit at the call that passed it: a 22nd write, a page too large, data past what a worker may name. Its text names the limit (`reference-limits.md`) |
+| `sidecar_call_unreadable` | `call_unreadable` | The SDK could not read what the server sent it, and ran none of your code: a bug in the SDK or the server |
+
+None of them costs your handlers' process: it takes the next request
+as if this one had not failed. A record written before protocol 26 has
+no class: `failures` says so, and its `sidecar_failed` was any of them.
+
+Under `tiger-web dev` an assertion stops the server, so that it is not
+missed: its record is written, the failure page is sent, then the
+server exits, and `dev` prints the record's text (where the assertion
+is) and starts the server again when you next save a file. A worker's
+assertion stops it too. A server you deploy never stops for one: the
+request fails, as for a throw.
+
 A write the database refused (a `CHECK` or `UNIQUE` constraint, SQL it
 cannot run) is `write_failed`, the application's. Its record says what
 the database said, which write it was and its SQL:
@@ -114,7 +136,8 @@ CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE prod
 
 A `db.query` that finds a second row is `query_several_rows`, the
 application's too: its record names the query and its SQL
-([Prefetch](prefetch.md)).
+([Prefetch](prefetch.md)). SQL that asks for the current time is
+`query_failed` or `write_failed`, and its record says to pass `ctx.now`.
 
 So are the answers a handle may not give. The build refuses each where
 it can read it in your code, and the server refuses it when it comes all
@@ -128,6 +151,27 @@ the same, nothing of it saved:
 
 Nothing of the request was saved. Which rules belong in your schema,
 and which in your handlers: [Where a rule goes](where-a-rule-goes.md).
+
+### When the server itself stops
+
+A bug in the server, or a Zig handler that panics, ends the server: it
+goes no further with a state it cannot trust. What a transaction had
+committed is saved; the one it was in is not. Its last words are on its
+standard error, not in the failure record:
+
+```
+thread 7139 panic: reached unreachable code
+stack: 0x12cac64 0x13081cc 0x1258880 ...
+src/app.zig:528:54: 0x13081cb in commit_dispatch (tiger-web)
+...
+```
+
+Keep them: they are what a report needs. It ends within 5 seconds, by
+SIGABRT, even when nobody reads what it writes; on a slow machine the end
+of the lines may be cut, and the addresses after `stack:` never are. Until
+then it holds its port and its database, so run it under something that
+starts it again when it has ended (systemd's `Restart=always`, a
+container's restart policy).
 
 ## The failure record: `tiger-web failures`
 

@@ -43,7 +43,7 @@ const stdx = @import("stdx");
 /// The version of the text's shape, its first field. A file of another
 /// is refused: a field read another way would be a CALL not meant.
 /// Version 2 is `context.dispatch`, the order of dispatch (protocol 20).
-/// Version 3 is `context.time_us`, where 2 had `time_ms` (protocol 26).
+/// Version 3 is `context.time_us`, where 2 had `time_ms` (protocol 27).
 pub const format_version = 3;
 
 /// The most bytes of a CALL's text read, and of one written.

@@ -178,6 +178,11 @@ build without the migration does not start on it any more.
   alone, and try it on a copy of the database first.
 - A row it inserts is written in `schema.sql` too, with every value as a
   literal.
+- No column's `DEFAULT` is the current time or a random value
+  (`CURRENT_TIMESTAMP`, `datetime('now')`, `random()`): the build refuses
+  it. Give the column no default and its value in the INSERT, from
+  `ctx.now` or `ctx.random` ([the clock and randomness in
+  SQL](prefetch.md#the-clock-and-randomness-in-sql)).
 
 **A constraint on a table that exists**, or a column removed, moved or
 of another type. SQLite cannot change those in place: the table is made
@@ -255,7 +260,8 @@ A failed assertion throws. The request fails as any handler that throws
 does: nothing saved, the failure page, and a record whose text names the
 line, `[handle] .create_order: assertion failed (at handle
 (/app/src/create_order.ts:79:3))`. Replay throws it again, with the
-stack.
+stack. Under `tiger-web dev` the server stops at it, so that it is not
+missed, and starts again at the next save ([failures](failures.md)).
 
 It cannot be caught away: a handler that catches a failed assertion and
 goes on still fails with it. So does a worker, whose failure action then
@@ -480,6 +486,9 @@ CREATE TABLE order_items (
     CONSTRAINT item_line_total CHECK (line_total_cents = quantity * price_cents)
 );
 ```
+
+**A rule about the time now** is held in the handler, with `ctx.now`.
+The schema cannot: SQLite fails a write whose `CHECK` asks for the time.
 
 ## Who may see what
 

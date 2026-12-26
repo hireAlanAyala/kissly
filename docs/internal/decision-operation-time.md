@@ -161,7 +161,7 @@ means a clock that was set back.
 On the wire: `route_prefetch`, both `handle_render` CALLs and
 `submitted_prefetch` (`worker_completion` until protocol 16) begin
 their args with `[now_us: u64 BE]`; it was `now_ms` from protocol version
-10 to 25, and is microseconds since 26. One value is sent, and the SDK
+10 to 26, and is microseconds since 27. One value is sent, and the SDK
 works `now` out from it, so that the two cannot disagree. Since version
 11 the visitor and user follow it, 40 bytes in all (`protocol.operation_context_size`;
 `docs/internal/decision-sessions.md`); since version 13 the
