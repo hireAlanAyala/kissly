@@ -6,6 +6,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- A whole number that JavaScript cannot hold exactly is refused, never rounded. Before, a handler or
+  a worker that read 9007199254740993 from the database was given 9007199254740992, and nobody was
+  told.
+
+  - Breaking: a row with a whole number past 9007199254740991, either side of zero, fails the action
+    or the worker's query, and the failure names the query, the column and the number. Read it as
+    text, `CAST(total AS TEXT) AS total`; `BigInt(row.total)` is the number.
+  - Breaking: a JavaScript number from 9007199254740992 to 2^63 given to `db.execute`, `db.query` or
+    `db.queryAll` is refused at its line. Before, it was sent as a float, and a column of text or of
+    no type lost its last digits. Give a bigint, which is stored exactly.
+  - The Rust SDK reads and writes every 64-bit integer exactly, as before.
+
 - [#127](https://github.com/hireAlanAyala/tiger_web/pull/127)
 
   A request that is too large is answered. Before, a body over the project's `body_max`, or an

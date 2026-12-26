@@ -22,12 +22,12 @@ import {
 } from "./protocol_generated.js";
 import type { RenderItem } from "./items.js";
 import { checkedMake, checkedPrototype } from "./rows.js";
-import { readRowSet, valueRefusal, writeParams, writeText16 } from "./serde.js";
+import { readRowSet, valueRefusal, wholeUnsafe, writeParams, writeText16 } from "./serde.js";
 import { invariant as assert, type DispatchOrder } from "./types.js";
 import { random_seed_size } from "./random.js";
 import type { Dispatch } from "./worker.js";
 import type { CapturedQuery } from "./prefetch_capture.js";
-import { limitError, unreadableError } from "./failure.js";
+import { failureClassOf, limitError, unreadableError } from "./failure.js";
 
 const encoder = new TextEncoder();
 
@@ -68,8 +68,8 @@ export function routeBodyCheck(operation: string, bodyBytes: number, bodyMax: nu
 export const prefetch_key_max = 0xFF;
 
 /// Why a statement is refused: the words, and whether it is a limit of
-/// the wire's (class `limit`, failure.ts) or a value SQL cannot be given
-/// (a throw).
+/// the wire's or of this language's whole numbers (class `limit`,
+/// failure.ts) or a value SQL cannot be given (a throw).
 export interface StatementRefusal {
   text: string;
   limit: boolean;
@@ -80,7 +80,8 @@ export interface StatementRefusal {
 /// at most `cell_value_max` bytes, the one limit of a value, read or
 /// written (protocol.zig): what a write stores, a read returns. A value
 /// SQL cannot be given as it is (`valueRefusal`: undefined, NaN, an
-/// object) is refused by its place in the statement, `?2`, with the SQL.
+/// object, a whole number that may be rounded) is refused by its place
+/// in the statement, `?2`, with the SQL.
 export function statementRefusal(sql: string, params: unknown[]): StatementRefusal | null {
   const bytes = Buffer.byteLength(sql, "utf8");
   if (bytes === 0 || bytes > sql_max) {
@@ -96,7 +97,9 @@ export function statementRefusal(sql: string, params: unknown[]): StatementRefus
     const param = params[i];
     const refusal = valueRefusal(param);
     if (refusal !== null) {
-      return { text: `?${i + 1} ${refusal}. The SQL: ${sqlShown(sql)}`, limit: false };
+      return {
+        text: `?${i + 1} ${refusal}. The SQL: ${sqlShown(sql)}`, limit: wholeUnsafe(param),
+      };
     }
     let size = 0;
     if (typeof param === "string") size = Buffer.byteLength(param, "utf8");
@@ -671,6 +674,9 @@ export interface PrefetchedKey {
 /// failing the request, when they are not one row set for each key,
 /// or one cannot be read: a handler given some of its rows would take
 /// the missing ones for rows that do not exist, and may write on that.
+/// So does a whole number a row holds that this language would round
+/// (serde.ts, `wholeUnsafeError`): the CALL was read, and the refusal is
+/// the query's, of class `limit`.
 export function prefetchedRead(
   args: Uint8Array, pos: number, operation: string, keys: PrefetchedKey[],
 ): Record<string, unknown> {
@@ -696,6 +702,13 @@ export function prefetchedRead(
       rows = read.result.rows;
       pos += read.offset;
     } catch (e: any) {
+      if (failureClassOf(e) === "limit") {
+        // With no stack: no line of the project's read the row, only the
+        // query named here.
+        const refused = new Error(`[prefetch] .${operation}: ${e.message}`);
+        refused.stack = String(refused);
+        throw limitError(refused);
+      }
       throw unreadableError(new Error(
         `.${operation}: the rows of "${info.key}" (row set ${i + 1} of ${count}) could ` +
         `not be read: ${e?.message ?? e}`));

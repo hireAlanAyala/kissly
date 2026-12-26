@@ -353,7 +353,7 @@ With `failure`, `data` is `[class: u8][text]` (protocol 26):
 |---|---|---|---|
 | `threw` | 1 | handler code failed in any way but the SDK's assert: a throw of any type, a panic of any origin | `sidecar_failed` (application); a worker's run, `worker_failed` |
 | `assertion` | 2 | the SDK's `assert` was not given true, caught or not; the text says where | `sidecar_assertion` (application) |
-| `limit` | 3 | the SDK refused something at a call, a limit of the wire's (`reference-limits.md`); the text names the limit | `sidecar_limit` (limit) |
+| `limit` | 3 | the SDK refused something at a call, a limit of the wire's (`reference-limits.md`), or a whole number the language cannot hold exactly ([Type Tags](#type-tags)); the text names the limit | `sidecar_limit` (limit) |
 | `call_unreadable` | 4 | the SDK could not read the CALL, and ran no handler | `sidecar_call_unreadable` (protocol) |
 
 The text is at most `failure_text_max` (1024) bytes after the class
@@ -455,6 +455,14 @@ A handler's null is the only value written as null. A value the
 language has for "not there" (`undefined`), and a float that is NaN,
 which SQLite would store as NULL, are refused where the handler gives
 them, the CALL answered as a failure that names the parameter.
+
+An integer the language cannot give a handler exactly is refused too,
+never rounded, with class `limit` and a text that names the query, the
+column and the value. JavaScript's number is exact from -(2^53 - 1) to
+2^53 - 1 (`Number.isSafeInteger`), and the TypeScript SDK refuses an
+integer outside it in a row, and in a parameter a number from 2^53 to
+2^63, either side of zero, which may be one it rounded. A language whose
+integers are 64 bits, as Rust's `i64`, has nothing to refuse.
 
 A column's name the row does not have is a mistake too, never "no
 value": where a language would read it as one (`undefined`), refuse it

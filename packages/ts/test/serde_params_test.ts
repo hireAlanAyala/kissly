@@ -208,6 +208,35 @@ check("parameters follow one another",
     check(`${what} is refused at the call, with its place and the SQL`,
       refusal.startsWith(said) && refusal.endsWith(shown) && refused?.limit === false, refusal);
   }
+  const float = (value: number) => {
+    const bytes = Buffer.alloc(8);
+    bytes.writeDoubleLE(value);
+    return bytes.toString("hex");
+  };
+  // A whole number that JavaScript may have rounded before it came here:
+  // refused from 2^53 to 2^63, either side of zero, as a limit. The same
+  // number as a bigint is taken, and so is the last one before it.
+  const safe = Number.MAX_SAFE_INTEGER;
+  for (const value of [safe + 1, -safe - 1, 9007199254740994, 1e18, 2 ** 63, -(2 ** 63)]) {
+    const refused = statementRefusal(sql, ["a", value]);
+    check(`the number ${value} is refused at the call, a limit, with its place and the SQL`,
+      refused?.text === `?2 is ${value}, a whole number past 9007199254740991 ` +
+        "(Number.MAX_SAFE_INTEGER), where JavaScript rounds: it may not be the one meant; " +
+        `give a bigint, made from text or from other bigints. ${shown}` && refused.limit,
+      JSON.stringify(refused));
+    const byWriter = throws(() => written([value]));
+    check(`the number ${value} is refused by the writer too`,
+      byWriter.startsWith(`Error: a parameter is ${value}, a whole number past `), byWriter);
+  }
+  check("the greatest and least safe whole numbers are integers",
+    written([safe, -safe]) === "01" + "ffffffffffff1f00" + "01" + "010000000000e0ff");
+  check("a bigint past them is an integer, exact",
+    written([2n ** 53n + 1n, -(2n ** 53n) - 1n]) ===
+      "01" + "0100000000002000" + "01" + "ffffffffffffdfff");
+  check("past 2^63 SQLite has no integer: a float, exact",
+    written([1e19]) === "02" + float(1e19) &&
+    written([-1e300]) === "02" + float(-1e300));
+
   const long = String(statementRefusal("SELECT " + "x".repeat(4000), [undefined])?.text);
   check("a long statement is cut in the error", long.length < 320 && long.endsWith("x..."), long);
   for (const value of [null, 0, -0, 1.5, "", false, 1n, Infinity, new Uint8Array(0)]) {
@@ -230,7 +259,7 @@ check("parameters follow one another",
     if (value === null) return { value: null };
     if ("integer" in value) {
       const n = BigInt(value.integer);
-      return { value: n >= -(2n ** 53n) && n <= 2n ** 53n ? Number(n) : n };
+      return { value: Number.isSafeInteger(Number(n)) ? Number(n) : n };
     }
     if ("float_bits" in value) {
       const float = Buffer.from(value.float_bits, "hex").readDoubleBE(0);

@@ -8,6 +8,7 @@
 
 export { frame_max, columns_max, column_name_max, cell_value_max, TypeTag } from "./protocol_generated.js";
 import { columns_max, column_name_max, cell_value_max, TypeTag } from "./protocol_generated.js";
+import { limitError } from "./failure.js";
 import { checkedMake, checkedPrototype } from "./rows.js";
 
 // --- Row set reader (framework → sidecar) ---
@@ -27,7 +28,8 @@ export interface RowSet {
  * Read a self-describing row set from a binary buffer.
  * Returns the parsed row set and the byte offset after the last row.
  * Reading a column a row does not have throws (rows.ts), and names the
- * row as `what` does: `the row of "order"`.
+ * row as `what` does: `the row of "order"`. So does the error for a
+ * whole number this language cannot hold (`wholeUnsafeError`).
  *
  * Wire format:
  *   [u16 BE col_count]
@@ -75,7 +77,15 @@ export function readRowSet(
     const row: Record<string, unknown> = {};
     for (const col of columns) {
       let value: unknown;
-      [value, pos] = readTypedValue(buf, pos);
+      // A whole number is read with no pair made for it, which more than
+      // pays for its check: 50 rows of 6 are read in 10.5 µs, against 17.4
+      // with a pair and no check (Node 22).
+      if (buf.getUint8(pos) === TypeTag.integer) {
+        value = readWhole(buf, pos + 1, what, col.name);
+        pos += 1 + 8;
+      } else {
+        [value, pos] = readTypedValue(buf, pos);
+      }
       // Set by name, this one would be the row's prototype.
       if (col.name === "__proto__") {
         Object.defineProperty(row, col.name, {
@@ -92,21 +102,30 @@ export function readRowSet(
 }
 
 /**
- * Read a single value from the buffer: its type tag, then the bytes the
- * tag gives it. Returns [value, newOffset].
+ * Read a whole number: i64 little-endian, given as a number, which is an
+ * f64. The sum is rounded only past 2^53, and rounds to a number that is
+ * not safe: the check of the sum is the check of what was sent. `what`
+ * and `column` name it in the error (`wholeUnsafeError`).
+ */
+function readWhole(buf: DataView, pos: number, what: string, column: string): number {
+  const lo = buf.getUint32(pos, true);
+  const hi = buf.getInt32(pos + 4, true);
+  const value = hi * 0x100000000 + lo;
+  if (!Number.isSafeInteger(value)) {
+    throw wholeUnsafeError(what, column, buf.getBigInt64(pos, true));
+  }
+  return value;
+}
+
+/**
+ * Read a single value from the buffer, any but a whole number
+ * (`readWhole`): its type tag, then the bytes the tag gives it. Returns
+ * [value, newOffset].
  */
 function readTypedValue(buf: DataView, pos: number): [unknown, number] {
   const typeTag = buf.getUint8(pos);
   pos += 1;
   switch (typeTag) {
-    case TypeTag.integer: {
-      // i64 little-endian. JS numbers are f64 — safe up to 2^53.
-      // For values > 2^53, use BigInt. For now, read as Number.
-      const lo = buf.getUint32(pos, true);
-      const hi = buf.getInt32(pos + 4, true);
-      pos += 8;
-      return [hi * 0x100000000 + lo, pos];
-    }
     case TypeTag.float: {
       const val = buf.getFloat64(pos, true);
       pos += 8;
@@ -137,6 +156,25 @@ function readTypedValue(buf: DataView, pos: number): [unknown, number] {
     default:
       throw new Error("unknown type tag: " + typeTag);
   }
+}
+
+/**
+ * The refusal of a row's whole number past what a number of this
+ * language holds exactly, `Number.isSafeInteger`: from -(2^53 - 1) to
+ * 2^53 - 1. 2^53 itself has a number, but 2^53 + 1 rounds to the same
+ * one, so a handler given it could not tell which was stored. SQLite's
+ * integers go to 2^63 - 1. Never rounded: a total or an id that is
+ * nearly right is worse than a failure that names it.
+ *
+ * Of class `limit` (failure.ts).
+ */
+function wholeUnsafeError(what: string, column: string, value: bigint): Error {
+  const name = JSON.stringify(column);
+  return limitError(new Error(
+    `${what} has ${value} in column ${name}: a JavaScript number holds a whole number exactly ` +
+    `only up to ${Number.MAX_SAFE_INTEGER} (Number.MAX_SAFE_INTEGER), either side of zero. ` +
+    `Read it as text, CAST(... AS TEXT) AS ${name} in the SELECT; BigInt(...) of that text is ` +
+    `the number, and SQL takes it back`));
 }
 
 // --- Param writer (sidecar → framework) ---
@@ -200,13 +238,29 @@ const I64_MIN = -(2n ** 63n);
  * would be stored, and nobody told. NaN is the same loss: SQLite has no
  * NaN and stores NULL for it. The infinities are not lost: SQLite
  * stores them, and gives them back.
+ *
+ * A whole number past `Number.MAX_SAFE_INTEGER` may have been rounded
+ * before it came here (9007199254740993 is 9007199254740992 as soon as
+ * it is written), and could only be sent as a float, whose last digits
+ * a column of text, or of no type, does not keep. So a row that holds
+ * one is refused (`wholeUnsafeError`), and so is this. Past 2^63
+ * SQLite has no integer it could have been: a float is all it can be,
+ * and it is sent as one.
  */
 export function valueRefusal(val: unknown): string | null {
   switch (typeof val) {
     case "string": case "boolean": case "bigint": return null;
     case "number":
-      return Number.isNaN(val)
-        ? "is NaN, which SQLite would store as NULL; write null if empty is meant" : null;
+      if (Number.isSafeInteger(val)) return null;
+      if (Number.isNaN(val)) {
+        return "is NaN, which SQLite would store as NULL; write null if empty is meant";
+      }
+      if (wholeUnsafe(val)) {
+        return `is ${val}, a whole number past ${Number.MAX_SAFE_INTEGER} ` +
+          "(Number.MAX_SAFE_INTEGER), where JavaScript rounds: it may not be the one meant; " +
+          "give a bigint, made from text or from other bigints";
+      }
+      return null;
     case "undefined":
       return "is undefined, as a misspelt name is; write null if empty is meant";
   }
@@ -217,16 +271,24 @@ export function valueRefusal(val: unknown): string | null {
     `Uint8Array`;
 }
 
+/** Whether `val` is a whole number that SQLite would hold as an integer
+ *  and a number may not hold exactly (`valueRefusal` says why). */
+export function wholeUnsafe(val: unknown): boolean {
+  return Number.isInteger(val) && !Number.isSafeInteger(val) && Math.abs(val as number) <= 2 ** 63;
+}
+
 /**
  * Write a single typed parameter value.
  * JS type → wire type mapping:
- *   number → integer (if safe integer) or float
+ *   number → integer (a safe integer) or float (a fraction, an infinity,
+ *            a whole number past 2^63)
  *   string → text (length must fit u16)
  *   boolean → integer (0 or 1)
  *   Uint8Array → blob (length must fit u16)
  *   null → null
  *   bigint → integer (must fit i64)
- * Throws for anything else, undefined and NaN among it (`valueRefusal`).
+ * Throws for anything else: undefined, NaN and a whole number a number
+ * may not hold exactly among it (`valueRefusal`).
  */
 export function writeTypedParam(buf: DataView, pos: number, val: unknown): number {
   const refusal = valueRefusal(val);
@@ -246,7 +308,7 @@ export function writeTypedParam(buf: DataView, pos: number, val: unknown): numbe
   }
 
   if (typeof val === "number") {
-    if (Number.isInteger(val) && Math.abs(val) <= Number.MAX_SAFE_INTEGER) {
+    if (Number.isSafeInteger(val)) {
       buf.setUint8(pos, TypeTag.integer);
       pos += 1;
       const lo = val & 0xFFFFFFFF;
