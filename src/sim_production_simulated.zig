@@ -83,7 +83,8 @@ pub const Simulated = struct {
         };
         // Megabytes: too large for the stack.
         const sim = try arena.create(Simulation);
-        sim.init(std.testing.allocator, arena, &driver, db, production.migrated_ms, .{
+        const migrated_us = production.migrated_ms * std.time.us_per_ms;
+        sim.init(std.testing.allocator, arena, &driver, db, migrated_us, .{
             .lineage = production.lineage,
             .secret_key = sim_production.secret_key,
             .record_slots = sim_production.record_slots,
@@ -120,7 +121,7 @@ pub const Simulated = struct {
                 try sim.start();
             },
             .request => |bytes| {
-                if (driver.script.time_ms) |time_ms| sim.clock.now_ms = time_ms;
+                if (driver.script.time_us) |time_us| sim.clock.now_us = time_us;
                 response = try sim.request_run(bytes);
             },
         }
@@ -166,9 +167,11 @@ pub const Simulated = struct {
         if (driver.draws_given == driver.script.draws.len) return;
         const draw = &driver.script.draws[driver.draws_given];
         var value = draw.value;
-        sim.clock.now_ms = draw.time_ms;
+        sim.clock.now_us = draw.time_us;
         switch (driver.plant) {
-            .clock => sim.clock.now_ms += @intFromBool(driver.step_last),
+            .clock => if (driver.step_last) {
+                sim.clock.now_us += std.time.us_per_ms;
+            },
             .reference => value ^= @intFromBool(driver.step_last),
             else => {},
         }
@@ -223,7 +226,9 @@ pub const Simulated = struct {
                 .threw => .{ .failed = .{ .class = .threw, .text = outcome.failed.?.text() } },
                 // It was killed.
                 .no_answer => return .{
-                    .process_lost = .{ .now_ms = outcome.failed.?.time_ms },
+                    .process_lost = .{
+                        .now_us = outcome.failed.?.time_ms * std.time.us_per_ms,
+                    },
                 },
                 .operation_failed => return error.OutcomeNotPlayed,
             },

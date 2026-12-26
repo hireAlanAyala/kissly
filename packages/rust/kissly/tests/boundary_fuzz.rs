@@ -129,9 +129,9 @@ fn context(prng: &mut Prng, visitor: bool) -> call::Context {
             order: std::num::NonZeroU32::new(u32::try_from(prng.below(1 << 20) + 1).unwrap())
                 .unwrap(),
         });
-    let now_ms = *prng.pick(&[1, 1_765_000_000_123, i64::MAX]);
+    let now_us = *prng.pick(&[1, 1_765_000_000_123_456, i64::MAX]);
     call::Context {
-        now_ms,
+        now_us,
         visitor,
         user,
         seed,

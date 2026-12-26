@@ -62,7 +62,7 @@ const Exit = enum(u8) { passed = 0, failed = 1, refused = 2 };
 
 /// When every run begins, unless its test says another time. A fixed
 /// time, so that a run is the same tomorrow.
-const start_ms: i64 = @as(i64, check_steps.start_minutes) * std.time.ms_per_min;
+const start_us: i64 = @as(i64, check_steps.start_minutes) * std.time.us_per_min;
 
 /// Where a project's written tests are, from its directory: the files
 /// of it, and of no directory in it, that end in `.test`.
@@ -83,7 +83,7 @@ const Simulation = sim_project.SimulationType(Driver);
 /// and no worker's end.
 const Driver = struct {
     pub fn tick_give(_: *Driver, sim: *Simulation) void {
-        assert(sim.clock.now_ms >= start_ms);
+        assert(sim.clock.now_us >= start_us);
     }
 
     /// None is due: a server makes every cron due as it starts, and
@@ -166,7 +166,7 @@ fn run(allocator: std.mem.Allocator, arguments: *const Arguments) !Exit {
     var driver: Driver = .{};
     // Megabytes: too large for the stack.
     const sim = try arena.create(Simulation);
-    sim.init(allocator, arena, &driver, db, start_ms, .{
+    sim.init(allocator, arena, &driver, db, start_us, .{
         .lineage = 1,
         .secret_key = sim_io.test_key,
         .record_slots = record_slots,

@@ -76,14 +76,14 @@ pub const RunEnd = union(enum) {
     /// It answers: with an action it names, or with why it threw.
     result: protocol.WorkerResult,
     /// Its process dies with the run in it, at this time.
-    process_lost: struct { now_ms: i64 },
+    process_lost: struct { now_us: i64 },
 };
 
 /// The time the server is given: the wall clock is set, the monotonic
 /// clock counts ticks.
 pub const Clock = struct {
     ticks: u64 = 0,
-    now_ms: i64,
+    now_us: i64,
 
     fn time(clock: *Clock) Time {
         return .{ .context = clock, .vtable = &.{
@@ -100,7 +100,7 @@ pub const Clock = struct {
 
     fn realtime(context: *anyopaque) i64 {
         const clock: *Clock = @ptrCast(@alignCast(context));
-        return clock.now_ms * std.time.ns_per_ms;
+        return clock.now_us * std.time.ns_per_us;
     }
 
     fn tick(context: *anyopaque) void {
@@ -173,7 +173,7 @@ pub fn SimulationType(comptime Driver: type) type {
             arena: std.mem.Allocator,
             driver: *Driver,
             db: [:0]const u8,
-            now_ms: i64,
+            now_us: i64,
             options: Options,
         ) void {
             sim.allocator = allocator;
@@ -181,7 +181,7 @@ pub fn SimulationType(comptime Driver: type) type {
             sim.driver = driver;
             sim.db = db;
             sim.options = options;
-            sim.clock = .{ .now_ms = now_ms };
+            sim.clock = .{ .now_us = now_us };
             sim.running = false;
             sim.processes_started = 0;
         }
@@ -215,7 +215,7 @@ pub fn SimulationType(comptime Driver: type) type {
             const refusal = sim.storage.migrate(&.{
                 .writer = std.io.null_writer.any(),
                 .db_path = sim.db,
-                .now_ms = sim.clock.now_ms,
+                .now_ms = @divFloor(sim.clock.now_us, std.time.us_per_ms),
             });
             if (refusal != null) return error.DatabaseRefused;
             sim.storage.ready();
@@ -470,7 +470,7 @@ pub fn SimulationType(comptime Driver: type) type {
                     .process_lost => |lost| {
                         // Its connection closes, which the server reads
                         // in this tick's IO.
-                        sim.sm.now_ms = lost.now_ms;
+                        sim.sm.set_time(lost.now_us);
                         sim.io.disconnect_client(client_worker);
                         continue;
                     },

@@ -1,0 +1,139 @@
+# MVP 2.0: what is in progress, next, loose and put off
+
+2026-12-26. The one list of what is left before someone else runs Kissly
+on their own computer, with tools that show their application is right.
+Each line points to where the thing is worked out. A line that says
+"found" was seen and not acted on: it is here so that it is not lost.
+
+## In progress (2026-12-26)
+
+- [x] Writes commit in the order of their times, and `ctx.now_us`: #108,
+  merged 2026-12-26.
+- [ ] The example shop says what is wrong beside the field: #130.
+- [ ] Nobody holds a connection without making progress: #131.
+- [ ] Written tests, `tests/*.test` (`action-tests.md`).
+- [ ] Every call takes the same arguments, in every language
+  (`../internal/decision-one-call-shape.md`).
+- [ ] TypeScript refuses a whole number it cannot hold
+  (`../internal/decision-adapter-core.md`).
+- [ ] Why every request pays for live pages when none is open. Reported
+  as about 14,000 of some 110,000 instructions; being checked.
+
+## The order after that (owner)
+
+1. `tiger-web check`'s own random requests, its report, a failing run
+   made short and kept; then workers' ends; then `maybe` (`check.md`,
+   all ruled).
+2. A crash, the same request sent again. Runs that keep going until
+   stopped: how a developer asks for one is not ruled.
+3. The syntax that is ruled and not built (below), beside 1 and 2.
+4. The shared core for the language adapters, then Rust on it
+   (`multi-language-adapters.md`, "The shared core"). It does not hold
+   up the rest. The Rust work was stopped by the owner on 2026-12-26;
+   when it starts again it follows the two decisions named there.
+5. Proof: an agent builds a small application from the documents alone,
+   in isolation, when the owner says so; the owner builds a real one;
+   someone else runs it.
+
+## Ruled, not built
+
+From `syntax-audit.md` unless said otherwise.
+
+- [ ] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
+  build refuses it.
+- [ ] Two routes that match one address: fixed text wins over a
+  parameter; where that does not decide, a build error.
+- [ ] `ctx.id` is `null` when there is none.
+- [ ] The locale handlers see is `en_US`.
+- [ ] A cron's prefetch may use a computed parameter.
+- [ ] The command line and the project's files (pieces 14 and 15), and a
+  CALL as text (piece 16).
+- [ ] A route's `null` only for a request no page sends: the shop does
+  so with #130.
+- [ ] `// writes:` on a handle (`draft_handle-write-ownership.md`): after
+  the MVP.
+
+## Found, not acted on
+
+In the server and the build:
+
+- [ ] SQL's `'localtime'` and `'utc'`, and `total_changes()`, are not
+  refused, though their answers do not come from what the handler was
+  given (`syntax-audit.md`, `decision-database.md`).
+- [ ] Adding `?? {}` after a `JSON.parse` in the shop made five actions
+  take two round trips. Only the build's trip report shows it.
+- [ ] `server.zig` is within 1 KB of the 256 KiB limit on a file. The
+  next change to need room starts by moving the sidecar socket's
+  callbacks to `server_processes.zig`, in a commit of its own.
+- [ ] Several older `decision-*.md` files contradict later rulings
+  (`../internal/lifecycles.md`, its end).
+- [ ] `CLAUDE.md`'s file tables miss files added since
+  (`server_mutations.zig`, `connection_refusal.zig`,
+  `connection_bounds.zig` and their tests, once merged). Left for the
+  owner, whose instructions they are.
+
+In the example shop:
+
+- [ ] A login code can be asked for without limit, with five guesses at
+  each.
+- [ ] Editing a product, moving stock, placing an order and completing
+  one answer with messages, but no page has a form for them.
+- [ ] The limits on what a person types are in the handlers and not in
+  the schema, and a row written before them can still break the lists of
+  an old database.
+- [ ] Stock lost to orders cancelled before #124 is not given back.
+
+In the tests and measurements:
+
+- [ ] `test-production`, the comparison of the simulated server with the
+  real one, is not one of the gates: it is run by hand.
+- [ ] A test run leaves its shared memory in `/dev/shm`: about 4 GB had
+  gathered. A test should remove its own.
+- [ ] `compare` takes one read, and fails only below 0.93, so it cannot
+  show a loss of 3%, which is more than the owner accepts. The
+  throughput log has no writes.
+- [ ] Two tests fail now and then: Rust's
+  `a_worker_reads_rows_into_its_struct` (it swaps the process's panic
+  hook), and "a sidecar socket that cannot be made stops the server",
+  when its random port has shared memory left over.
+- [ ] The nightly run of seeds has not been seen to start by itself yet.
+  First one due: 2026-12-27, 08:17 UTC.
+
+## Decided against, or as it is
+
+- A half-sent request keeps its place for its 20 seconds even when every
+  place is taken: giving it up sooner would cut a person on a slow link.
+  Asked of the owner, who asked what TigerBeetle would say: most likely
+  that one limit is enough. Left so.
+- No limit by address in the server: behind a proxy every client has the
+  same one. The guide says to set it in the proxy.
+- `rules.sql`, `before.` and a table of the step just run: not in the
+  first version, or refused (`check.md`).
+- `unreachable`: `assert(false)` says it.
+- Under a load of 60% reads, #108 makes writes 12 to 16% fewer and
+  reads more, 7.6% more in all. The owner keeps that split
+  (`../internal/decision-mutation-turn.md`).
+
+## Put off by the owner
+
+Not to be brought up again until the owner does: escaping of text in
+TypeScript, live pages' open problems, types, forms that work without
+JavaScript, a license, macOS, the first release and its install, the
+README, the framework's own fuzzing around the clock, a database without
+SQL.
+
+- #38, a worker's work through a machine failure, stays open and held:
+  its cost is too high until writing to the disk is made cheaper (owner,
+  2026-12-23).
+
+## Ideas for later
+
+- Break a handler on purpose and say whether any `assert` or constraint
+  noticed (`check.md`, "Looked at elsewhere").
+- A machine kept for measuring, so that a benchmark does not share one
+  with builds.
+- Design sessions of their own: what a database's adapter must state for
+  the build to hold SQL to it, a primitive for packing records into bytes
+  (`pack` and `unpack`), and live pages.
+- Try it on a Windows computer with WSL 2 and on a Mac with Apple
+  Silicon (`HANDOFF.md`). Nobody has yet.
