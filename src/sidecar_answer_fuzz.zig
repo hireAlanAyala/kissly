@@ -1146,6 +1146,8 @@ const Stats = struct {
     /// Requests parked holding a large buffer; parked or not, those
     /// refused for no large buffer.
     parked: u64 = 0,
+    /// Parked for longer than a client may read nothing, and cut.
+    parks_cut: u64 = 0,
     large_exhausted: u64 = 0,
     /// Batches of requests written at once, and their responses read.
     pipelines: u64 = 0,
@@ -1226,6 +1228,8 @@ const Park = struct {
     active: bool = false,
     /// Its response holds a large buffer.
     large: bool = false,
+    /// Ticks since it was sent.
+    ticks: u32 = 0,
 };
 
 /// The requests written together on the HTTP client (`pipeline_run`),
@@ -1493,7 +1497,7 @@ fn stats_log(env: *const Env, ticks_requests: u32) void {
         "streams_server_ended={d} streams_replaced={d} streams_ended_session={d} " ++
         "streams_ended_failing={d} streams_ended_lifetime={d} heartbeats={d} " ++
         "stream_notices={d} http_1_0={d} cross_site={d} invalid={d} native={d} " ++
-        "parked={d} large_exhausted={d} pipelines={d} pipelined={d} " ++
+        "parked={d} parks_cut={d} large_exhausted={d} pipelines={d} pipelined={d} " ++
         "documents_closed={d} documents_kept={d} polls={d} pipelined_page={d} " ++
         "pipelined_engine={d} pipelines_cut={d}", .{
         env.stats.rerenders_sent,
@@ -1513,6 +1517,7 @@ fn stats_log(env: *const Env, ticks_requests: u32) void {
         env.stats.invalid,
         env.stats.native,
         env.stats.parked,
+        env.stats.parks_cut,
         env.stats.large_exhausted,
         env.stats.pipelines,
         env.stats.pipelined,
@@ -1828,6 +1833,7 @@ pub fn tick(env: *Env) void {
     _ = kills_take(env);
     env.io.run_for_ns(constants.tick_ms * std.time.ns_per_ms);
     _ = kills_take(env);
+    fuzz_streams.parks_tick(env);
 }
 
 /// Take the kills the server asked for, as main.zig does after each

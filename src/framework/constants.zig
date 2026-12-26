@@ -77,17 +77,13 @@ comptime {
 /// with 16 slow clients on a 20 ms link 71% of large pages were
 /// refused (43% at 16 buffers, none at 32).
 ///
-/// The bound behind the number: a client that stops reading holds its
-/// buffer at most about 92 s. The kernel aborts a connection whose
-/// response has made no progress for 90 s (`TCP_USER_TIMEOUT`, set on
-/// every accepted connection in `io.zig`), the pending send fails, and
-/// the connection gives the buffer back (measured 2026-12-11,
-/// `docs/internal/send-stall-findings.md`). The owner held the count at
-/// 8 until there was a deadline on a send (2026-12-10); that is the
-/// deadline, so 8 stands. What it does not bound: a client that keeps
-/// taking a few bytes, each of which starts the 90 s again, holds its
-/// buffer as long as it reads. No count is safe from as many such
-/// clients as buffers; a larger count only raises that number. Varied for measuring by
+/// The bound behind the number: a client that stops reading, or takes a
+/// few bytes now and then, holds its buffer about half a minute
+/// (`send_progress_window_ms`); one that reads as slowly as it may,
+/// four minutes. The owner held the count at 8 until there was a deadline
+/// on a send (2026-12-10); that is the deadline, so 8 stands. No count is
+/// safe from as many such clients as buffers; a larger count only raises
+/// that number. Varied for measuring by
 /// `-Dresponse-large-buffers` (an option of this repository's build
 /// only, as `-Dpipeline-slots` is: a user's project build takes the
 /// default).
@@ -343,17 +339,91 @@ comptime {
     assert(request_deadline_ms + 2 * sidecar_response_timeout_ms < 30_000);
 }
 
-// The server has no timeout of its own on an HTTP connection; the
-// kernel's are set on each one (`io.zig`, `set_tcp_options`), and what
-// they close was measured (`docs/internal/send-stall-findings.md`):
-// - A response that makes no progress for 90 s (`TCP_USER_TIMEOUT`: the
-//   client stopped reading, or vanished): the connection is aborted,
-//   92.5 to 94 s measured, its send fails and a borrowed large buffer
-//   is given back. A client that keeps reading, however slowly, is not.
-// - A connection idle between requests, or one that sent half a request
-//   and stopped, is never closed while its peer lives: keepalive probes
-//   are answered. One whose peer vanished is closed by the same 90 s.
-// TB pattern: the kernel's TCP timeouts, not the tick loop.
+// The bounds in time of an HTTP connection (`connection_bounds.zig`), so
+// that nobody holds one of `connections_max` without making progress. The
+// kernel has its own on each (`io.zig`, `set_tcp_options`): it finds a
+// peer that vanished, in about 90 s, and never ends a connection whose
+// peer lives and answers (`docs/internal/send-stall-findings.md`).
+// Counted in ticks and looked at every `connection_sweep_ms`, so each is
+// met at most that much late. Ours, not TigerBeetle's: its clients are its
+// own.
+
+/// The longest a connection stays idle, between requests or before its
+/// first. Why 620 s: longer than the proxies in front keep one, so that it
+/// is the proxy that ends it, and no request is sent on a connection the
+/// server is closing: nginx keeps one 60 s, Go's client 90 s, Caddy 2
+/// minutes and Google's load balancer 10, which asks for these 620 s of
+/// what is behind it; Chrome keeps one 5 minutes. Why so long costs
+/// nothing: when a place is wanted, the one idle longest is given up
+/// after `connection_idle_min_ms` (`Bounds.room_make`). What an excess
+/// gets: closed. Who checks: `Bounds.sweep_receiving`.
+pub const connection_idle_max_ms: u32 = 620_000;
+
+/// The least a connection has been idle to give its place to a client
+/// that waits. Why any: the next request of one just answered is likely
+/// on its way, and would be lost. Why 1 s: several round trips of a slow
+/// link, and what follows a page (its files) has been asked for by then;
+/// a client that waits because of it waits a second. Who checks:
+/// `Bounds.idle_longest`.
+pub const connection_idle_min_ms: u32 = 1_000;
+
+/// The most connections that give their place up in one tick. Why 16:
+/// 1,600 a second, more than are opened by any load the server serves,
+/// and the search for each reads every connection. What an excess gets:
+/// the next tick. Who checks: `Bounds.room_make`.
+pub const connection_room_per_tick_max: u32 = 16;
+
+/// The longest a request takes to arrive, from its first byte to its
+/// last. A byte more does not move it: a client that sends one now and
+/// then would hold its place for good. Why 20 s: Apache's default for
+/// the headers and for the body (`RequestReadTimeout`), and enough for
+/// the largest request there is (8 KiB of headers and 64 KiB of body)
+/// at 4 KiB/s, or for an ordinary one across an outage of 15 s, TCP's
+/// first four retries. What an excess gets: closed unanswered, with
+/// nothing run. Who checks: `Bounds.sweep_receiving`.
+pub const request_arrival_max_ms: u32 = 20_000;
+
+/// The least a client takes of what it is sent, `send_progress_bytes_min`
+/// in every `send_progress_window_ms`, while there is more to send than
+/// the kernel holds for it. Counted as TCP does, by what its machine
+/// acknowledged, not by what this kernel took from the server, which
+/// comes in large steps. Why 16 KiB in 30 s, 546 bytes a second: the rate
+/// Apache asks of a request (`MinRate=500`), a fifth of what the slowest
+/// phone networks gave; and 30 s without a byte outlasts a tunnel or a
+/// lift, half of nginx's `send_timeout`. The largest page is then sent
+/// in 4 minutes at the most, and a file of 4 MiB in 2 hours. What a
+/// slower client gets: its answer cut short, which it sees as such (the
+/// length was stated). Who checks: `Bounds.sweep_sending`.
+pub const send_progress_bytes_min: u32 = 16 * 1024;
+pub const send_progress_window_ms: u32 = 30_000;
+
+/// How often the connections are looked at. Why 1 s: small beside every
+/// bound above, and 128 connections once a second are too few to
+/// measure.
+pub const connection_sweep_ms: u32 = 1_000;
+
+pub const connection_idle_max_ticks: u32 = connection_idle_max_ms / tick_ms;
+pub const connection_idle_min_ticks: u32 = connection_idle_min_ms / tick_ms;
+pub const request_arrival_max_ticks: u32 = request_arrival_max_ms / tick_ms;
+pub const send_progress_window_ticks: u32 = send_progress_window_ms / tick_ms;
+pub const connection_sweep_ticks: u32 = connection_sweep_ms / tick_ms;
+
+comptime {
+    assert(connection_idle_max_ticks * tick_ms == connection_idle_max_ms);
+    assert(connection_idle_min_ticks * tick_ms == connection_idle_min_ms);
+    assert(request_arrival_max_ticks * tick_ms == request_arrival_max_ms);
+    assert(send_progress_window_ticks * tick_ms == send_progress_window_ms);
+    assert(connection_sweep_ticks * tick_ms == connection_sweep_ms);
+    assert(connection_sweep_ticks > 0);
+    assert(connection_sweep_ms * 10 <= request_arrival_max_ms);
+    assert(connection_sweep_ms * 10 <= send_progress_window_ms);
+    // Google's load balancer keeps one 600 s, the longest known.
+    assert(connection_idle_max_ms > 600_000 + connection_sweep_ms);
+    assert(connection_idle_min_ms < request_arrival_max_ms);
+    assert(connection_room_per_tick_max > 0);
+    assert(connection_room_per_tick_max <= connections_max);
+    assert(send_progress_bytes_min > 0);
+}
 
 /// Log metrics emission interval. Documented in ms; ticks derived.
 pub const metrics_interval_ms: u32 = 100_000;
@@ -622,8 +692,8 @@ pub const live_ending_hold_ms: u32 = 200;
 // the answer only when it is done, and a socket closed with bytes of its
 // client unread is reset, which destroys an answer not read yet: so what
 // it still sends is read and dropped. These three bound that. None of
-// them gives a client more than it had: one that sends half a request
-// and stops has always held its connection for as long as it liked.
+// them gives a client much more than a request within the limits has
+// (`request_arrival_max_ms`).
 // Ours, not TigerBeetle's, whose peers are its own (`message_buffer.zig`:
 // a message over its limit ends the connection).
 

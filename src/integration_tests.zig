@@ -657,7 +657,7 @@ test "start: a database that is not a file is refused" {
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, "write-ahead log") != null);
 }
 
-test "start: at the connection limit the next client waits, and the log says so once" {
+test "start: at the connection limit the next client gets the place idle longest" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);
@@ -722,36 +722,46 @@ test "start: at the connection limit the next client waits, and the log says so 
         std.time.sleep(10 * std.time.ns_per_ms);
     } else return error.TheLogNeverSaidSo;
 
-    // One client more. The kernel completes its connection; the server
-    // does not take it, so its request gets no answer.
-    const waiting = try std.net.tcpConnectToAddress(address);
-    defer waiting.close();
+    // Clients that open every connection and leave them open shut nobody
+    // out: one more is served, once they were idle for a second, in the
+    // place of the first of them; the rest stay.
+    var buffer: [4096]u8 = undefined;
+    for (0..3) |index| {
+        const next = try std.net.tcpConnectToAddress(address);
+        defer next.close();
 
-    try waiting.writeAll("GET /products HTTP/1.1\r\nHost: localhost\r\n\r\n");
-    var buffer: [16]u8 = undefined;
-    try std.posix.setsockopt(
-        waiting.handle,
-        std.posix.SOL.SOCKET,
-        std.posix.SO.RCVTIMEO,
-        std.mem.asBytes(&std.posix.timeval{ .sec = 0, .usec = 300 * std.time.us_per_ms }),
-    );
-    try std.testing.expectError(error.WouldBlock, waiting.read(&buffer));
-
-    // A connection closes: the waiting client is taken and answered.
-    streams_open -= 1;
-    streams[streams_open].close();
-    try std.posix.setsockopt(
-        waiting.handle,
-        std.posix.SOL.SOCKET,
-        std.posix.SO.RCVTIMEO,
-        std.mem.asBytes(&std.posix.timeval{ .sec = 5, .usec = 0 }),
-    );
-    const read = try waiting.read(&buffer);
+        try receive_timeout_set(next, 10_000);
+        try next.writeAll("GET /products HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        const read = try next.read(&buffer);
+        try std.testing.expect(std.mem.startsWith(u8, buffer[0..read], "HTTP/1.1 200"));
+        // The first gave way for the first of these; each of these leaves
+        // its own place to the next.
+        if (index > 0) continue;
+        try receive_timeout_set(streams[0], 10_000);
+        try std.testing.expectEqual(@as(usize, 0), try streams[0].read(&buffer));
+    }
+    // One that stayed is served on its connection.
+    const last = streams[connections_max - 1];
+    try receive_timeout_set(last, 10_000);
+    try last.writeAll("GET /products HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    const read = try last.read(&buffer);
     try std.testing.expect(std.mem.startsWith(u8, buffer[0..read], "HTTP/1.1 200"));
 
     // The limit was reached a second time. Once is enough: the line is
     // there to say the limit exists, not to count.
     try std.testing.expectEqual(@as(u32, 1), try log_count(arena, log_path, limit_text));
+}
+
+fn receive_timeout_set(stream: std.net.Stream, timeout_ms: u32) !void {
+    try std.posix.setsockopt(
+        stream.handle,
+        std.posix.SOL.SOCKET,
+        std.posix.SO.RCVTIMEO,
+        std.mem.asBytes(&std.posix.timeval{
+            .sec = timeout_ms / 1000,
+            .usec = @intCast(timeout_ms % 1000 * std.time.us_per_ms),
+        }),
+    );
 }
 
 /// What a client that sent all of its request, and only then reads, gets

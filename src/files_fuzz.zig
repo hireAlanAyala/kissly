@@ -18,6 +18,16 @@
 //! clients stop reading and read again, go away in the middle, and sends
 //! fail.
 //!
+//! At times a crowd of clients takes every place the server has and holds
+//! it, each in a way of its own: it sends nothing, or a request a byte a
+//! second (its headers, or its body), or is answered and stays, or reads a
+//! few bytes a second of a file; one ended comes back. Each is ended
+//! within its bound (`framework/connection_bounds.zig`), no idle one keeps
+//! a place that somebody waits for, and the clients above are still
+//! answered whole: one of theirs is ended only if it was idle for a second
+//! with every place taken, and a request that had reached the server by
+//! then is answered, and says the connection ends.
+//!
 //! Before them, the table's lookup alone (`files.find`) against a
 //! search of every entry, on tables of no file, one, and a few.
 //!
@@ -119,6 +129,9 @@ const Client = struct {
     /// A send to it may have failed since it last had nothing to read.
     may_be_cut: bool = false,
     stalled: bool = false,
+    stalled_ticks: u32 = 0,
+    /// Ticks since it was accepted, or was last owed anything.
+    idle_ticks: u32 = 0,
     expected: [expected_max]Expected = undefined,
     expected_count: u8 = 0,
     /// Bytes of `expected[0]` read.
@@ -129,7 +142,26 @@ const Client = struct {
     page_size: ?usize = null,
 };
 
+/// One of a crowd, and the ticks since it was accepted.
+const Hostile = struct {
+    way: Way = .silent,
+    open_ticks: u32 = 0,
+
+    const Way = enum { silent, headers, body, answered, slow };
+};
+const hostile_first = SimIO.client_small_first;
+const hostile_count = constants.connections_max;
+const ticks_a_second = 1_000 / constants.tick_ms;
+
 const Stats = struct {
+    crowds: u64 = 0,
+    crowd_idle_ended: u64 = 0,
+    crowd_late_ended: u64 = 0,
+    crowd_slow_ended: u64 = 0,
+    /// Of the clients that behave: let go while idle, and answered on a
+    /// connection that was being let go.
+    let_go: u64 = 0,
+    let_go_answered: u64 = 0,
     requests: u64 = 0,
     files_whole: u64 = 0,
     huge_whole: u64 = 0,
@@ -158,6 +190,18 @@ const Env = struct {
     stats: Stats,
     /// Sends fail for a while (`SimIO.send_fault_probability`).
     faults_ticks: u32,
+    crowd: [hostile_count]Hostile,
+    /// The ticks the crowd stays, 0 when there is none, and how often its
+    /// clients hold their place in each way.
+    crowd_ticks: u32,
+    crowd_weights: PRNG.EnumWeightsType(Hostile.Way),
+    /// While it stays: whether sends never fail, so that one that reads
+    /// slowly lives to its bound, and the client that seldom asks, so that
+    /// it is idle long enough to give its place up.
+    crowd_calm: bool,
+    crowd_quiet: usize,
+    /// Ticks in a row in which somebody waited for a place.
+    waited_ticks: u32,
 };
 
 pub fn main(allocator: std.mem.Allocator, args: fuzz.FuzzArgs) !void {
@@ -170,6 +214,9 @@ pub fn main(allocator: std.mem.Allocator, args: fuzz.FuzzArgs) !void {
     env.clients = @splat(.{});
     env.stats = .{};
     env.faults_ticks = 0;
+    env.crowd = @splat(.{});
+    env.crowd_ticks = 0;
+    env.waited_ticks = 0;
     try env.h.init_with(allocator, .{ .wal = false, .wal_path = "", .seed = args.seed });
     defer env.h.deinit();
 
@@ -188,6 +235,11 @@ pub fn main(allocator: std.mem.Allocator, args: fuzz.FuzzArgs) !void {
         stats.behind_page,     stats.closes,      stats.cuts,       stats.leaves,
         stats.leaves_mid_file, stats.stalls,      stats.queries,    stats.bodies_empty,
         stats.bodies_refused,  stats.piece_edges, stats.too_large,
+    });
+    log.info("files fuzz: crowds={d} crowd_idle_ended={d} crowd_late_ended={d} " ++
+        "crowd_slow_ended={d} let_go={d} let_go_answered={d}", .{
+        stats.crowds,           stats.crowd_idle_ended, stats.crowd_late_ended,
+        stats.crowd_slow_ended, stats.let_go,           stats.let_go_answered,
     });
     // Each path the fuzzer is for was taken, once a run is long enough.
     if (events_max < 20_000) return;
@@ -271,16 +323,17 @@ fn tables_check(prng: *PRNG) void {
     }
 }
 
-const Action = enum { tick, request, leave, stall, socket, faults };
+const Action = enum { tick, request, leave, stall, socket, faults, crowd };
 
 fn step(env: *Env) void {
     const action = env.prng.enum_weighted(Action, .{
-        .tick = 60,
-        .request = 30,
-        .leave = 1,
-        .stall = 2,
-        .socket = 2,
-        .faults = 1,
+        .tick = 6_000,
+        .request = 3_000,
+        .leave = 100,
+        .stall = 200,
+        .socket = 200,
+        .faults = 100,
+        .crowd = 6,
     });
     switch (action) {
         .tick => tick(env),
@@ -300,8 +353,18 @@ fn step(env: *Env) void {
             env.h.io.send_now_fault_probability = PRNG.ratio(blocked, 4);
         },
         .faults => {
+            if (env.crowd_ticks > 0 and env.crowd_calm) return;
             env.faults_ticks = env.prng.range_inclusive(u32, 1, 4);
             env.h.io.send_fault_probability = PRNG.ratio(1, 8);
+        },
+        .crowd => {
+            if (env.crowd_ticks > 0) return;
+            const longest = 2 * constants.send_progress_window_ticks + 10 * ticks_a_second;
+            env.crowd_ticks = env.prng.range_inclusive(u32, ticks_a_second, longest);
+            env.crowd_weights = fuzz.random_enum_weights(&env.prng, Hostile.Way);
+            env.crowd_calm = env.prng.boolean();
+            env.crowd_quiet = env.prng.index(&env.clients);
+            env.stats.crowds += 1;
         },
     }
 }
@@ -318,12 +381,134 @@ fn tick(env: *Env) void {
         if (!client.connected or !client.stalled or client.expected_count == 0) continue;
         if (client.expected[client.expected_count - 1] == .too_large) client.may_be_cut = true;
     }
+    for (&env.clients) |*client| {
+        client.stalled_ticks = if (client.stalled) client.stalled_ticks + 1 else 0;
+        // It reads too little for its time.
+        const seconds_early = 2 * ticks_a_second;
+        if (client.stalled_ticks + seconds_early > constants.send_progress_window_ticks) {
+            client.may_be_cut = true;
+        }
+    }
+    if (env.crowd_ticks > 0) crowd_act(env);
     env.h.tick_all();
+    crowd_check(env);
     if (env.faults_ticks > 0) {
         env.faults_ticks -= 1;
         if (env.faults_ticks == 0) env.h.io.send_fault_probability = PRNG.Ratio.zero();
     }
-    for (&env.clients, 0..) |*client, index| read(env, client, client_first + index);
+    for (&env.clients, 0..) |*client, index| {
+        const accepted = client.connected and env.h.io.clients[client_first + index].accepted;
+        const idle = accepted and client.expected_count == 0;
+        client.idle_ticks = if (idle) client.idle_ticks + 1 else 0;
+        read(env, client, client_first + index);
+    }
+}
+
+/// What each of the crowd does before a tick: comes, or comes back, and
+/// each second does a little of what holds its place.
+fn crowd_act(env: *Env) void {
+    const io = &env.h.io;
+    env.crowd_ticks -= 1;
+    for (&env.crowd, hostile_first..) |*hostile, io_index| {
+        const sim_client = &io.clients[io_index];
+        if (env.crowd_ticks == 0) {
+            if (sim_client.connected) io.disconnect_client(io_index);
+            continue;
+        }
+        if (!sim_client.connected) {
+            if (!env.prng.chance(PRNG.ratio(1, 50))) continue;
+            hostile.* = .{ .way = env.prng.enum_weighted(Hostile.Way, env.crowd_weights) };
+            io.connect_client(io_index, TestHarness.http_listen_fd);
+            crowd_begin(io, io_index, hostile.way);
+            continue;
+        }
+        if ((env.crowd_ticks + io_index) % ticks_a_second != 0) continue;
+        switch (hostile.way) {
+            .silent => {},
+            .headers, .body => if (sim_client.accepted) io.inject_bytes(io_index, "a"),
+            .answered => sim_client.recv_len = 0,
+            .slow => {
+                const left = sim_client.recv_len -| 3;
+                const held = sim_client.recv_buf[0..sim_client.recv_len];
+                stdx.copy_left(.exact, u8, held[0..left], held[held.len - left ..]);
+                sim_client.recv_len = left;
+            },
+        }
+    }
+}
+
+fn crowd_begin(io: *SimIO, io_index: usize, way: Hostile.Way) void {
+    switch (way) {
+        .silent => {},
+        .headers => io.inject_bytes(io_index, "GET / HTTP/1.1\r\nX: "),
+        .body => io.inject_bytes(io_index, "POST / HTTP/1.1\r\nContent-Length: 900\r\n\r\n"),
+        .answered => {
+            io.inject_bytes(io_index, "HEAD ");
+            io.inject_bytes(io_index, App.files[0].path);
+            io.inject_bytes(io_index, " HTTP/1.1\r\n\r\n");
+        },
+        // More than its side holds: a send always waits for it.
+        .slow => {
+            const file = for (App.files) |*file| {
+                if (file.bytes.len == files.file_size_max) break file;
+            } else unreachable;
+            io.inject_bytes(io_index, "GET ");
+            io.inject_bytes(io_index, file.path);
+            io.inject_bytes(io_index, " HTTP/1.1\r\n\r\n");
+        },
+    }
+}
+
+/// What the server did with each of the crowd in the last tick, against
+/// the bounds, counted here from when it was accepted.
+fn crowd_check(env: *Env) void {
+    const io = &env.h.io;
+    // What a bound may be passed by: the second between two looks, and
+    // the ticks its first bytes and its end take.
+    const slack = 2 * ticks_a_second + 10;
+    const waited = io.accept_waiting(TestHarness.http_listen_fd) > 0;
+    env.waited_ticks = if (waited) env.waited_ticks + 1 else 0;
+    for (&env.crowd, hostile_first..) |*hostile, io_index| {
+        const sim_client = &io.clients[io_index];
+        if (!sim_client.connected or !sim_client.accepted) continue;
+        if (!sim_client.server_closed) {
+            hostile.open_ticks += 1;
+            switch (hostile.way) {
+                .headers, .body => {
+                    assert(hostile.open_ticks <= constants.request_arrival_max_ticks + slack);
+                },
+                // Its side fills at first, which with a few bytes more
+                // may be the progress of one window, never of two.
+                .slow => {
+                    comptime assert(SimIO.client_small_recv_size <=
+                        constants.send_progress_bytes_min);
+                    const bound = 2 * constants.send_progress_window_ticks + slack;
+                    assert(hostile.open_ticks <= bound);
+                },
+                .silent, .answered => {
+                    const idle_long = hostile.open_ticks > slack;
+                    if (idle_long and env.waited_ticks > hostile_count) {
+                        @panic("an idle connection kept its place from a client that waits");
+                    }
+                },
+            }
+            continue;
+        }
+        const early = hostile.open_ticks + slack;
+        switch (hostile.way) {
+            .headers, .body => {
+                assert(early > constants.request_arrival_max_ticks);
+                env.stats.crowd_late_ended += 1;
+            },
+            // Or its send failed.
+            .slow => {
+                const failed = early <= constants.send_progress_window_ticks;
+                env.stats.crowd_slow_ended += @intFromBool(!failed);
+            },
+            .silent, .answered => env.stats.crowd_idle_ended += 1,
+        }
+        io.disconnect_client(io_index);
+    }
 }
 
 /// One to four requests on a client's connection, in one write.
@@ -331,6 +516,11 @@ fn request(env: *Env) void {
     const index = env.prng.index(&env.clients);
     const client = &env.clients[index];
     const io_index = client_first + index;
+    if (env.crowd_ticks > 0 and index == env.crowd_quiet) {
+        // Or just as its place may be given up.
+        const due = client.idle_ticks + 1 >= constants.connection_idle_min_ticks;
+        if (!env.prng.chance(if (due) PRNG.ratio(1, 2) else PRNG.ratio(1, 20))) return;
+    }
     if (!client.connected) {
         // A connection for every client fits the server's.
         comptime assert(clients_count <= constants.connections_max);
@@ -538,6 +728,13 @@ fn read(env: *Env, client: *Client, io_index: usize) void {
         // Never a byte nobody asked for.
         assert(client.expected_count > 0);
         const refused = client.expected[0] == .too_large;
+        // Its request had arrived when its place was given up: answered,
+        // and told that the connection ends.
+        if (sim_client.server_received_end and client.expected_pos == 0) {
+            assert(!client.stalled);
+            if (client.expected[0] == .file) client.expected[0].file.keep_alive = false;
+            env.stats.let_go_answered += 1;
+        }
         const taken = take(env, client, bytes);
         assert(taken > 0);
         bytes = bytes[taken..];
@@ -553,6 +750,11 @@ fn read(env: *Env, client: *Client, io_index: usize) void {
         // One that ended its side read its answer: it was not reset.
         assert(!(sim_client.send_ended and sim_client.reset));
         env.stats.closes += 1;
+    } else if (client.expected_count == 0 and sim_client.server_received_end) {
+        // Idle, and somebody waited: never sooner than a second.
+        assert(env.crowd_ticks > 0);
+        assert(client.idle_ticks + 2 >= constants.connection_idle_min_ticks);
+        env.stats.let_go += 1;
     } else {
         assert(client.may_be_cut);
         env.stats.cuts += 1;
@@ -683,6 +885,10 @@ fn finish(env: *Env) void {
     const io = &env.h.io;
     io.send_fault_probability = PRNG.Ratio.zero();
     env.faults_ticks = 0;
+    if (env.crowd_ticks > 0) {
+        env.crowd_ticks = 1;
+        crowd_act(env);
+    }
     for (&env.clients, 0..) |*client, index| {
         if (!client.connected) continue;
         if (client.stalled) io.stall_client(client_first + index, false);

@@ -50,7 +50,7 @@ pub const SimIO = struct {
     pub const max_clients = clients_large + clients_small;
     pub const client_small_first = clients_large;
     const client_small_send_size = 4 * 1024;
-    const client_small_recv_size = 16 * 1024;
+    pub const client_small_recv_size = 16 * 1024;
     /// A completion per client for each direction, and some: every
     /// client may hold a connection with a receive and a send in flight
     /// at once (a stream, a refusal held), as `streams_fuzz.zig`'s do.
@@ -146,6 +146,12 @@ pub const SimIO = struct {
         /// The server shut down only its sending side: the client has
         /// read to the end, and what it sends still arrives.
         server_sent_end: bool,
+        /// The server shut down only its receiving side: what had
+        /// arrived is received, then end of file. The client sees
+        /// nothing of it.
+        server_received_end: bool,
+        /// Bytes the client has taken of all it was sent.
+        delivered: u64,
         /// The client ended its side (`end_client`): the server receives
         /// what it had sent, then end of file. It still reads.
         send_ended: bool,
@@ -175,6 +181,8 @@ pub const SimIO = struct {
                 .accepted = false,
                 .server_closed = false,
                 .server_sent_end = false,
+                .server_received_end = false,
+                .delivered = 0,
                 .send_ended = false,
                 .reset = false,
                 .fd = 0,
@@ -259,6 +267,8 @@ pub const SimIO = struct {
         self.clients[client_index].accepted = false;
         self.clients[client_index].server_closed = false;
         self.clients[client_index].server_sent_end = false;
+        self.clients[client_index].server_received_end = false;
+        self.clients[client_index].delivered = 0;
         self.clients[client_index].send_ended = false;
         self.clients[client_index].reset = false;
         self.clients[client_index].fd = self.next_fd;
@@ -723,6 +733,26 @@ pub const SimIO = struct {
         return null;
     }
 
+    /// The clients `try_accept` would give, one after the other.
+    pub fn accept_waiting(self: *const SimIO, listen_fd: fd_t) u32 {
+        var waiting: u32 = 0;
+        for (&self.clients) |*client| {
+            if (client.connected and !client.accepted and
+                client.target_listen_fd == listen_fd) waiting += 1;
+        }
+        return waiting;
+    }
+
+    /// What the client has taken: a `SimIO` client's machine holds
+    /// nothing it has not read. Null when it went away.
+    pub fn delivered(self: *const SimIO, fd: fd_t) ?u64 {
+        assert(fd > 0);
+        for (&self.clients) |*client| {
+            if (client.accepted and client.fd == fd) return client.delivered;
+        }
+        return null;
+    }
+
     /// The process group of the process on the other end of an
     /// accepted client, as the kernel would give it (`IO.peer_group`):
     /// read from `peer_groups` when a test runs processes of its own;
@@ -840,6 +870,7 @@ pub const SimIO = struct {
                     buffer[0..max],
                 );
                 client.recv_len += @intCast(max);
+                client.delivered += max;
                 return max;
             }
         }
@@ -857,7 +888,9 @@ pub const SimIO = struct {
     ///
     /// Shut down on the sending side only (a refusal's,
     /// `connection_refusal.zig`), the client reads to the end and nothing
-    /// else changes: what it sends is received on.
+    /// else changes: what it sends is received on. On the receiving side
+    /// only (`connection_bounds.zig`), a receive takes what has arrived,
+    /// then end of file, and the client is still sent to.
     pub fn shutdown(self: *SimIO, fd: fd_t, how: std.posix.ShutdownHow) void {
         assert(fd > 0);
         for (&self.clients) |*client| {
@@ -867,7 +900,8 @@ pub const SimIO = struct {
                 // connection both ways.
                 .both => client.server_closed = true,
                 .send => client.server_sent_end = true,
-                .recv => unreachable,
+                // `connection_bounds.zig` lets a connection go.
+                .recv => client.server_received_end = true,
             }
         }
     }
@@ -971,7 +1005,9 @@ pub const SimIO = struct {
                         // then end of file (0), never a wait (`shutdown`).
                         // This unblocks `terminate_join` and `close_join`.
                         // Or the client ended its side.
-                        if ((client.server_closed or client.send_ended) and remaining == 0) {
+                        const ended = client.server_closed or client.send_ended or
+                            client.server_received_end;
+                        if (ended and remaining == 0) {
                             completion.callback(completion.context, 0);
                             return;
                         }
@@ -1041,6 +1077,7 @@ pub const SimIO = struct {
                             buf[0..n],
                         );
                         client.recv_len += n;
+                        client.delivered += n;
                         completion.callback(completion.context, @intCast(n));
                         return;
                     }

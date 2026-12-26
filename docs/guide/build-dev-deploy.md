@@ -384,6 +384,19 @@ Caddy 2.11 in Chromium, Firefox and WebKitGTK:
   being told. Over plain HTTP/1.1 a WebKitGTK browser (GNOME Web)
   shows an update only when the next bytes arrive: the next update
   or the stream's next heartbeat.
+- **Let it hold the slow and the idle clients.** The server has 128
+  connections, and ends one that makes no progress: a request that has
+  not arrived whole in 20 seconds, an answer read at less than 16 KiB
+  in 30 seconds, a connection with nothing on it for 620 seconds.
+  When all are taken and somebody waits, the one idle longest is closed
+  for them, never a live page or a request being answered. A proxy keeps
+  thousands of clients at little cost and passes on whole requests, and
+  only it can tell them apart: count connections by address there.
+- **Its idle connections need no setting.** Caddy keeps one for 2
+  minutes and nginx (with `keepalive` in the `upstream`) for 60
+  seconds, both less than the server does, so the proxy ends it and no
+  request meets a connection that is closing. If yours keeps them for
+  over 10 minutes, shorten that.
 - **Nothing is needed for many tabs.** A visitor has four live pages
   at a time, whatever the protocol: a fifth tab loads, shows the page
   as it was, and asks again until another is closed.

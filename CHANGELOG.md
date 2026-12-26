@@ -6,6 +6,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- Nobody can shut everyone else out by holding the server's 128 connections. Before, one person who
+  opened 128 and left them open, or sent half a request on each, did: nothing ended a connection
+  whose client was alive.
+
+  - When all are taken and a new client waits, the connection idle longest, for a second at least,
+    is closed for it. A request that is arriving or being answered, and a live page, never are.
+  - A request has 20 seconds to arrive whole, from its first byte. A client that reads less than
+    16 KiB of its answer in 30 seconds is cut off. A connection with no request on it is closed
+    after 620 seconds: longer than Caddy, nginx and Google's load balancer keep one, so that a proxy
+    never sends on a connection that is closing.
+  - The metrics count them: `connections_ended_idle`, `connections_ended_room`,
+    `connections_ended_request_late` and `connections_ended_send_slow`.
+
 - [#127](https://github.com/hireAlanAyala/tiger_web/pull/127)
 
   A request that is too large is answered. Before, a body over the project's `body_max`, or an

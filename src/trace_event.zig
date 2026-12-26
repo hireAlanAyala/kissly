@@ -399,6 +399,14 @@ pub const EventMetric = union(enum) {
     streams_ended_failing,
     streams_ended_send_overdue,
 
+    // Ours: connections the server ended (`framework/connection_bounds.zig`):
+    // idle for their time, idle longest when a client waited for a place,
+    // their request not whole in time, their answer read too slowly.
+    connections_ended_idle,
+    connections_ended_room,
+    connections_ended_request_late,
+    connections_ended_send_slow,
+
     // Ours: the failure record (`framework/failure_record.zig`). The
     // records written, those dropped past the bound of a tick
     // (`failure_records_per_tick_max`), and those whose write failed.
@@ -427,6 +435,10 @@ pub const EventMetric = union(enum) {
         .stream_pauses = 1,
         .streams_ended_failing = 1,
         .streams_ended_send_overdue = 1,
+        .connections_ended_idle = 1,
+        .connections_ended_room = 1,
+        .connections_ended_request_late = 1,
+        .connections_ended_send_slow = 1,
         .failure_records_written = 1,
         .failure_records_dropped = 1,
         .failure_records_unwritten = 1,
