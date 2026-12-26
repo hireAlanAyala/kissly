@@ -175,21 +175,22 @@ pub const Status = enum(u8) {
     code_expired = 2,
     ignored = 3,
     insufficient_inventory = 4,
-    invalid_code = 5,
-    not_found = 6,
-    not_paid = 7,
-    not_retryable = 8,
-    not_signed_in = 9,
-    order_exists = 10,
-    order_not_pending = 11,
-    order_paid = 12,
-    payment_charging = 13,
-    payment_unknown = 14,
-    product_not_found = 15,
-    too_many_guesses = 16,
-    too_many_products = 17,
-    total_too_large = 18,
-    version_conflict = 19,
+    invalid = 5,
+    invalid_code = 6,
+    not_found = 7,
+    not_paid = 8,
+    not_retryable = 9,
+    not_signed_in = 10,
+    order_exists = 11,
+    order_not_pending = 12,
+    order_paid = 13,
+    payment_charging = 14,
+    payment_unknown = 15,
+    product_not_found = 16,
+    too_many_guesses = 17,
+    too_many_products = 18,
+    total_too_large = 19,
+    version_conflict = 20,
 
     pub fn from_string(name: []const u8) ?Status {
         inline for (@typeInfo(Status).@"enum".fields) |f| {
@@ -692,7 +693,7 @@ pub const live_operations = [40]bool{
     false, // .complete_order
     false, // .cancel_order
     false, // .search_products
-    false, // .page_load_dashboard
+    true, // .page_load_dashboard
     false, // .request_login_code
     false, // .verify_login_code
     false, // .logout
@@ -769,28 +770,28 @@ pub const handlers = struct {};
 /// read in it, and `ok`. Indexed by operation value.
 pub const operation_statuses = [40][]const Status{
     &.{}, // .root
-    &.{ .version_conflict, .ok }, // .create_product
+    &.{ .invalid, .version_conflict, .ok }, // .create_product
     &.{ .not_found, .ok }, // .get_product
     &.{.ok}, // .list_products
-    &.{ .not_found, .version_conflict, .ok }, // .update_product
+    &.{ .not_found, .invalid, .version_conflict, .ok }, // .update_product
     &.{ .not_found, .ok }, // .delete_product
     &.{ .not_found, .ok }, // .get_product_inventory
-    &.{ .version_conflict, .ok }, // .create_collection
+    &.{ .invalid, .version_conflict, .ok }, // .create_collection
     &.{ .not_found, .ok }, // .get_collection
     &.{.ok}, // .list_collections
     &.{ .not_found, .ok }, // .delete_collection
     &.{ .not_found, .product_not_found, .ok }, // .add_collection_member
     &.{ .not_found, .ok }, // .remove_collection_member
-    &.{ .not_found, .insufficient_inventory, .ok }, // .transfer_inventory
-    &.{ .too_many_products, .order_exists, .not_found, .insufficient_inventory, .total_too_large, .ok }, // .create_order
+    &.{ .not_found, .invalid, .insufficient_inventory, .ok }, // .transfer_inventory
+    &.{ .invalid, .too_many_products, .order_exists, .not_found, .insufficient_inventory, .total_too_large, .ok }, // .create_order
     &.{ .not_found, .ok }, // .get_order
     &.{.ok}, // .list_orders
-    &.{ .not_found, .order_not_pending, .not_paid, .order_paid, .payment_charging, .payment_unknown, .ok }, // .complete_order
+    &.{ .not_found, .order_not_pending, .invalid, .not_paid, .order_paid, .payment_charging, .payment_unknown, .ok }, // .complete_order
     &.{ .not_found, .order_not_pending, .order_paid, .payment_charging, .payment_unknown, .ok }, // .cancel_order
     &.{}, // .search_products
     &.{.ok}, // .page_load_dashboard
-    &.{.ok}, // .request_login_code
-    &.{ .invalid_code, .code_expired, .too_many_guesses, .ok }, // .verify_login_code
+    &.{ .invalid, .ok }, // .request_login_code
+    &.{ .invalid, .invalid_code, .code_expired, .too_many_guesses, .ok }, // .verify_login_code
     &.{.ok}, // .logout
     &.{.ok}, // .page_load_login
     &.{}, // .charge_payment
@@ -814,7 +815,7 @@ pub const operation_statuses = [40][]const Status{
 /// the engine's file (`kissly.generated.js`, beside this file), which
 /// is served at `/kissly-<build>.js`. Every answer to the engine is
 /// stamped with it, and every call of the engine states it.
-pub const engine_build: u128 = 0x670a7888ea95b6bd522d255c002c6210;
+pub const engine_build: u128 = 0x37e881cfb65f1465b63599a05fc8cfe8;
 
 /// Whether a navigation to each operation is answered with the engine's
 /// document: every operation with a GET route that a sidecar renders.
@@ -867,9 +868,9 @@ pub const engine_pages = [40]bool{
 pub fn files(comptime File: type) []const File {
     return &.{
         .{
-            .path = "/kissly-670a7888ea95b6bd522d255c002c6210.js",
+            .path = "/kissly-37e881cfb65f1465b63599a05fc8cfe8.js",
             .content_type = "text/javascript; charset=utf-8",
-            .digest = 0x670a7888ea95b6bd522d255c002c6210,
+            .digest = 0x37e881cfb65f1465b63599a05fc8cfe8,
             .bytes = @embedFile("kissly.generated.js"),
         },
     };
@@ -911,4 +912,4 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
 /// and of the manifest written with it, as the scanner computed it.
 /// A sidecar states in READY the digest of the build its table was
 /// generated in, and the server refuses a sidecar of another build.
-pub const build_digest: u128 = 0xeec84a79d062d99b30f0a7ecc29919ef;
+pub const build_digest: u128 = 0x2844d118cc8825ea2d9223820be88c20;

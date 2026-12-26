@@ -4797,6 +4797,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// engine's call (`server_answers.zig`); to anything else the
         /// plain answer.
         fn unmapped_respond(server: *Server, conn: *Connection) void {
+            if (Answers.declined_respond(server, conn)) return;
             switch (conn.client()) {
                 .engine_call, .engine_stream => {
                     return Answers.notice_respond(server, conn, .not_done);
