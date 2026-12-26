@@ -31,7 +31,6 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const stdx = @import("stdx");
 const constants = @import("constants.zig");
 const http = @import("http.zig");
 const parse = @import("parse.zig");
@@ -41,13 +40,23 @@ const log = marks.wrap_log(std.log.scoped(.server));
 
 /// The slots of the mutations in flight, in the order of their times. A
 /// slot is in it at most once, so it holds every slot at the most.
+///
+/// Which slots it holds is kept as bits beside their order: a mutation
+/// asks about its place some eight times, and what the server does
+/// between one mutation's answer and the next one's CALL holds up every
+/// one that waits. Searching the order each time took 450 instructions a
+/// request (`docs/internal/decision-mutation-turn.md`, "Cost").
 pub fn MutationQueueType(comptime slots_max: u8) type {
     comptime assert(slots_max > 0);
+    // One bit for each slot.
+    comptime assert(slots_max <= @bitSizeOf(u32));
     return struct {
         const Queue = @This();
 
         slots: [slots_max]u8 = undefined,
         count: u8 = 0,
+        /// Bit `n`: slot `n` is in `slots[0..count]`.
+        members: u32 = 0,
 
         pub fn first(queue: *const Queue) ?u8 {
             if (queue.count == 0) return null;
@@ -60,28 +69,33 @@ pub fn MutationQueueType(comptime slots_max: u8) type {
         }
 
         pub fn holds(queue: *const Queue, slot: u8) bool {
-            return std.mem.indexOfScalar(u8, queue.slots[0..queue.count], slot) != null;
+            return queue.members & bit(slot) != 0;
         }
 
         fn push(queue: *Queue, slot: u8) void {
-            assert(slot < slots_max);
             assert(queue.count < slots_max);
             assert(!queue.holds(slot));
             queue.slots[queue.count] = slot;
             queue.count += 1;
+            queue.members |= bit(slot);
+            assert(@popCount(queue.members) == queue.count);
         }
 
         /// Take `slot` out, wherever it is; the others keep their order.
         fn remove(queue: *Queue, slot: u8) void {
-            const at = std.mem.indexOfScalar(u8, queue.slots[0..queue.count], slot).?;
-            stdx.copy_left(
-                .inexact,
-                u8,
-                queue.slots[at..queue.count],
-                queue.slots[at + 1 .. queue.count],
-            );
+            assert(queue.holds(slot));
+            var at: u8 = 0;
+            while (queue.slots[at] != slot) at += 1;
+            assert(at < queue.count);
+            for (at + 1..queue.count) |next| queue.slots[next - 1] = queue.slots[next];
             queue.count -= 1;
-            assert(!queue.holds(slot));
+            queue.members &= ~bit(slot);
+            assert(@popCount(queue.members) == queue.count);
+        }
+
+        fn bit(slot: u8) u32 {
+            assert(slot < slots_max);
+            return @as(u32, 1) << @intCast(slot);
         }
     };
 }
@@ -433,7 +447,9 @@ pub fn ServerMutationsType(comptime App: type, comptime Server: type) type {
             comptime assert(constants.verify);
             const queue = &server.mutation_queue;
             var before_us = server.state_machine.mutation_committed_us;
+            assert(@popCount(queue.members) == queue.count);
             for (queue.slots[0..queue.count]) |index| {
+                assert(queue.holds(index));
                 const slot = &server.pipeline_slots[index];
                 assert(slot.stage != .idle);
                 assert(slot.kind != .stream);
@@ -474,12 +490,18 @@ pub fn ServerMutationsType(comptime App: type, comptime Server: type) type {
 test "mutation queue: the order they joined in, whoever leaves" {
     var queue: MutationQueueType(4) = .{};
     try std.testing.expectEqual(@as(?u8, null), queue.first());
-    for ([_]u8{ 2, 0, 3, 1 }) |slot| queue.push(slot);
+    for ([_]u8{ 2, 0, 3, 1 }) |slot| {
+        try std.testing.expect(!queue.holds(slot));
+        queue.push(slot);
+        try std.testing.expect(queue.holds(slot));
+    }
     try std.testing.expectEqual(@as(?u8, 2), queue.first());
     try std.testing.expectEqual(@as(?u8, 1), queue.last());
     // From the middle, the front, and the end.
     queue.remove(3);
     try std.testing.expectEqualSlices(u8, &.{ 2, 0, 1 }, queue.slots[0..queue.count]);
+    try std.testing.expect(!queue.holds(3));
+    for ([_]u8{ 2, 0, 1 }) |slot| try std.testing.expect(queue.holds(slot));
     queue.remove(2);
     try std.testing.expectEqualSlices(u8, &.{ 0, 1 }, queue.slots[0..queue.count]);
     queue.push(3);

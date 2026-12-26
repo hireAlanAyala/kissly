@@ -231,9 +231,24 @@ say no: 0.1% apart.
 After main was merged (2026-12-26), against main as it was before
 (d809881f), 64 connections, eight runs of each or more: one trip +0.8%,
 those two alternating +0.1% with the order refused and +6.7% committed,
-one connection alternating +1.1%. The refused order alone is 1.4%
-lower, over 90 runs of each: the sidecar does the same work for a
-request, the server some 8% more instructions, in no one place.
+one connection alternating +1.1%. The refused order alone was 1.4%
+lower, over 90 runs of each.
+
+Half of that order's extra work was one thing, since removed. The
+sidecar does the same work for a request as before. The server ran 8%
+more instructions, but 7 of the 8 were its event loop looking more often
+for something to do; the work itself was 1% more, 102,900 instructions
+for 101,900. A mutation asks about its place in the queue some eight
+times, and each question searched the queue, or moved its end with a
+call to copy memory. Which slots are in it is now kept as bits
+(`MutationQueueType.members`), and a request takes 450 instructions
+less. The other half is in no one part of the queue: with its time, its
+assertions or the checks as it is left taken out, one at a time, the
+count fell by 30 or less, and with a step of the resume taken out it
+rose by 350, for the compiler had inlined other calls: what is left is
+no larger than that. Such work counts for more than its size, because one
+mutation has the turn at a time: what the server does between one's
+answer and the next one's CALL holds up every one that waits.
 
 **Where the version before was faster for one kind of write, it was so by
 not answering the other.** Clients that each send one kind only, 64 in
@@ -253,13 +268,20 @@ that. In the last row both kinds of write are slower and the reads
 faster: reads and two-trip writes waited for a slot in one line, and now
 more of the slots go to the line the reads are in ("Who goes next").
 
-The version that keeps a slot for the pair, against both (2026-12-26,
-four runs of each, alternating):
+**Ruled by the owner on 2026-12-26: the split stays as it is, and no slot
+is kept for the pair.** What was decided on, three fifths of the clients
+reading and a fifth sending each kind of write (four runs of each,
+alternating, requests a second):
 
-| | before | with the queue | a slot kept for the pair |
-|---|---|---|---|
-| three fifths reads, a fifth of each write | 15.1k, 13.1k, 49.7k: 78.0k in all | 12.6k, 11.6k, 57.6k: 81.8k in all | 14.5k, 13.4k, 46.7k: 74.6k in all |
-| a third each | 36.0k, 3.5k, 41.8k: 81.3k in all | 12.1k, 12.1k, 58.5k: 82.7k in all | 15.4k, 15.4k, 36.7k: 67.5k in all |
+| | two-trip writes | one-trip writes | reads | in all |
+|---|---|---|---|---|
+| before the queue (d4300ae1) | 15.1k | 13.1k | 49.7k | 78.0k |
+| with the queue, as it is | 12.6k | 11.6k | 57.6k | 81.8k |
+| a slot kept for the pair, not built | 14.5k | 13.4k | 46.7k | 74.6k |
+
+With a third of the clients each, a slot kept for the pair costs more:
+67.5k in all, where the queue as it is has 82.7k and the version before
+it had 81.3k.
 
 A pair of writes costs the sidecar about seven times what a read does,
 so each one more is seven reads fewer. None of the three does less work;
