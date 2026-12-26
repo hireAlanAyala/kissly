@@ -2794,7 +2794,7 @@ pub const TestHarness = struct {
     /// whose connection closed (`Processes.sidecar_process_closed`), so
     /// one that closed its socket, and would have come back on another,
     /// is killed, and its supervisor starts another.
-    fn sidecar_process_follow(h: *TestHarness, sidecar: *SimSidecar) void {
+    pub fn sidecar_process_follow(h: *TestHarness, sidecar: *SimSidecar) void {
         assert(!h.io.clients[sidecar.slot].connected);
         if (!h.supervised or sidecar.os_serial == 0) return;
         if (h.os.running(sidecar.os_serial) != null) return;

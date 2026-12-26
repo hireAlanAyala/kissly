@@ -275,6 +275,9 @@ const excluded_files = [_][]const u8{
     "src/sim_sidecar_round_trips.zig",
     "src/sim_sidecar_sessions.zig",
     "src/sim_sidecar_sql_values.zig",
+    // A test root of its own (`build_sidecar_sim` in build.zig), run by
+    // `test-sidecar`: the server in it has another number of slots.
+    "src/sim_sidecar_slots.zig",
     "src/sim_sidecar_streams.zig",
     "src/sim_sidecar_workers.zig",
     // The sidecar simulation's OS: its test runs with the simulation

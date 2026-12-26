@@ -123,8 +123,9 @@ pub fn ConnectionType(
         /// so, in `.ready`, and nothing closes it meanwhile (it has no
         /// receive and no send in flight).
         waiting: Waiting = .none,
-        /// Of one that waits for the mutation turn: it needs every
-        /// mutation in flight to have ended (`Mutations.Kind.barrier`).
+        /// Of one that waits for the mutation turn: it reads its rows
+        /// before its first CALL (`Mutations.Kind.barrier`), so it has
+        /// nothing to run until the turn is its own.
         waiting_barrier: bool = false,
         /// The next in the queue `waiting` names; null at its end, and
         /// when it waits for nothing.

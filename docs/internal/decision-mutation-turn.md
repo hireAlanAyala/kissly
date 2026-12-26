@@ -53,9 +53,9 @@ What a mutation needs before its first CALL decides how it starts:
 |---|---|---|
 | Sidecar, two trips | when it takes its slot | after its first trip, before its declared queries run |
 | An operation a worker submitted (named or failure) | when it takes its slot | the same |
-| Sidecar, one trip | when it takes its slot, only with the queue empty | at once: its rows go with its first CALL |
-| Zig handler | the same, before its prefetch; its `route` is given no time | at once |
-| Cron that writes | when it starts, the same | at once |
+| Sidecar, one trip | when it takes its slot: with the queue empty, or to wait there ("In a slot", below) | before its rows are read, which go with its first CALL |
+| Zig handler | the same, before its prefetch; its `route` is given no time | the same |
+| Cron that writes | when it starts, only with the queue empty | at once |
 
 The first two run `route` and `prefetch` before they need a row, so
 their first trips overlap with each other and with the mutation that has
@@ -64,13 +64,31 @@ or that finds the turn taken, waits in its slot
 (`.execute_route_prefetch`).
 
 The last three are **barriers**. Their rows are read before their first
-CALL, so they can start only when no mutation before them is left. One
-that finds the queue not empty gives its slot back, having run nothing,
-and waits: a connection in `mutation_waiting`, a cron as due
-(`mutation_cron_waits`). While a barrier waits, every mutation that
-comes after it waits behind it; otherwise a steady load of two-trip
-writes would keep the queue from ever emptying. Once a barrier has
-started, two-trip writes start their first trips behind it.
+CALL, so they have nothing to run until no mutation before them is left.
+One that comes while others are in flight gives its slot back, having
+run nothing, and waits: a connection in `mutation_waiting`, a cron as due
+(`mutation_cron_waits`). While one waits, every mutation that comes after
+it waits behind it; otherwise a steady load of two-trip writes would keep
+the queue from ever emptying. Once a barrier has started, two-trip writes
+start their first trips behind it.
+
+**In a slot.** A barrier needs the turn to read its rows, not to be given
+its time. So a request's barrier may join the queue behind others and
+wait for the turn in a slot (`.mutation_wait`), and what comes after it
+may start. It holds no sidecar's channel meanwhile: one is picked at its
+turn, and if every sidecar has gone by then it waits for one as a request
+that comes in then does. It takes a slot from the reads, so it does this
+only where something is won by it (`Mutations.waiting_may_start`):
+
+- a two-trip mutation is right behind it, whose first trip can then run
+  beside those before it. Where clients send only one-trip writes, or
+  those and reads, none waits in a slot;
+- two slots are free, its own and that one's. So with four slots at most
+  two wait so.
+
+A cron that writes does not: crons run one at a time and none more than
+once a second, and what one holds up is short: the writes that come while
+those before it end.
 
 A one-trip mutation whose `route` reroutes it, or whose prefetch falls
 back to two trips, is first already and keeps the turn over both.
@@ -95,8 +113,7 @@ a violation: its phases ran at a read's time, with no place in the queue.
 `Mutations.resume_waiting`, run after every dispatch that finishes a
 mutation and on every tick:
 
-1. the first in the queue, if its first trip is over and nobody has the
-   turn;
+1. the first in the queue, if it waits for the turn and nobody has it;
 2. an operation for a worker's end, if one is ready (`submitted_start`),
    the oldest dispatch's first;
 3. a cron that is due (`cron_try_start`);
@@ -106,9 +123,16 @@ mutation and on every tick:
 A poll (`poll_sidecar`) tries the second and third, in the same order.
 They come before the connections because they are otherwise looked for
 only on a poll, and under load the queue may never be seen empty on one.
-A worker's end cannot hold requests up for long: each resolves a
-dispatch that an earlier committed request made, and its commit always
-appends the log entry that does.
+
+A submitted operation and the waiting connections take turns: after one
+was started past them, the first of them is next
+(`Server.mutation_waiting_owed`, `Workers.submitted_held`). A handle that
+runs for a worker's end can dispatch the next worker, so such operations
+can keep coming with no request behind them, and a one-trip write with no
+two-trip one behind it starts only when the queue is empty. For a day the
+rule here was that submitted operations always go first; four chains of
+workers then kept three one-trip clients from being answered at all, with
+two slots and with four.
 
 **What one waits for.** A mutation waits for those before it, each of
 which ends within the sidecar's response timeout. A slow or silent first
@@ -117,9 +141,26 @@ also those of another request process. That is the price of the order.
 It was so before for a mutation that was slow with the turn; what is new
 is that a first trip counts too.
 
-Waiting mutations hold slots, which reads need. The number is bounded by
-the slots, and the measurement of reads beside writes below shows no
-loss.
+**Reads and waiting writes take turns for a slot.** Mutations that wait
+are asked first when a slot is let go, and a request that waits for a
+slot is asked after them, the reads among these. Enough clients of
+two-trip writes would then take every slot there is. So after a two-trip
+write was started past such requests, one slot is left for them until one
+of them got it (`Server.suspended_owed`). A live page's re-render that
+found no slot is left the next one too (`Server.stream_owed`).
+
+What sets the shares is not that turn alone. A one-trip write that waits
+in a slot is started together with the two-trip one behind it, so the
+pair needs two slots, and a slot let go on its own goes to a read. "What
+was tried" has the version that keeps it for the pair.
+
+This is not only a matter of speed. In the first version of the queue
+(76056e97, never released) one one-trip write was enough to form the line
+of waiting writes, 14 clients of two-trip writes kept it from emptying,
+and three clients that read were not answered at all: 338 answers to the
+others, and the test gave up. An open live page was not rendered again
+under the same writes either. "None starves" and "a live page is rendered
+again" in `sim_sidecar_slots.zig` are those tests.
 
 ## What was tried
 
@@ -137,6 +178,20 @@ loss.
 - **Letting the SDK say whether `now` was read**, and moving the time
   when it was not. It makes the order depend on every SDK telling the
   truth about its handlers.
+- **Every barrier waits on its connection until the queue is empty** (the
+  queue's first version, 76056e97, never released). Clients that
+  alternate one-trip and two-trip writes lost 3%. "Cost" has the cause.
+- **One free slot always left for the reads**, in place of taking turns.
+  With one-trip writes, two-trip writes and reads side by side, 64
+  connections, it moved 6.8k writes a second to the reads (7.8k of each
+  kind of write, not 11.2k), and was no faster in all.
+- **Slots in the order the requests came** (2026-12-26). Each connection
+  got a number when its request came in, and a slot was left for the
+  requests that wait for one only when the first of them had come before
+  the first waiting write. That alone changed no rate. With the one free
+  slot also kept for a one-trip write and the two-trip one behind it when
+  they had come first, writes got what they had before the queue, and the
+  reads and the total less than that ("Cost").
 
 ## Cost
 
@@ -149,51 +204,81 @@ loss.
 | `get_product` | 68k | 70k |
 | 32 readers beside 32 writers | — | 43k reads, 23k transfers |
 
-The queue against the version before it (d823cb0b, where a two-trip
+The queue against the version before it (d4300ae1, where a two-trip
 mutation took the turn after its first trip, whoever was ready first),
 measured 2026-12-25 on the owner's machine: real sidecar, server and
-sidecar on a core each, the database in memory, 64 connections, req/s:
+sidecar on a core each, the database in memory, the two versions run in
+turn, eight runs or more each. Requests a second, the mean and in
+brackets the lowest and highest:
+
+| 64 connections | before | with the queue |
+|---|---|---|
+| `create_order` refused (two trips) | 57.3k (48.1-60.2) | 57.3k (47.2-60.5) |
+| `create_order` committed, without its worker | 14.2k (12.9-14.7) | 14.1k (12.3-14.7) |
+| `transfer_inventory` (one trip) | 29.1k (27.2-29.7) | 29.1k (26.2-30.2) |
+| those two alternating on each connection, the order refused | 38.3k (37.1-39.6) | 38.5k (37.2-39.8) |
+| those two alternating, the order committed | 18.9k (18.4-21.2) | 20.0k (18.4-21.2) |
+| 32 readers beside 32 two-trip writers, refused | 79.1k (78.4-79.5) | 80.0k (78.7-80.7) |
+| the same, committed | 26.7k (26.2-27.5) | 26.6k (25.2-27.9) |
+| 32 readers beside 32 one-trip writers | 72.1k (70.6-73.2) | 73.0k (71.7-74.5) |
+
+With one connection the means differ by 0.6% to 1.3%, either way; with
+two (a reader and a two-trip writer) and three (and a one-trip writer)
+the queue is 0.3% and 1.0% ahead. An earlier measurement had the refused
+order 1.7% lower with the queue. Twenty runs of each at 64 connections
+say no: 0.1% apart.
+
+**Where the version before was faster for one kind of write, it was so by
+not answering the other.** Clients that each send one kind only, 64 in
+all; the same runs:
 
 | | before | with the queue |
 |---|---|---|
-| `create_order` refused (two trips) | 61.2k | 61.3k |
-| `create_order` committed, without its worker | 15.4k | 15.3k |
-| `transfer_inventory` (one trip) | 30.9k | 31.1k |
-| those two alternating on each connection, the order refused | 40.2k | 39.0k |
-| those two alternating, the order committed | 21.1k | 20.8k |
-| 32 readers beside 32 two-trip writers, in all | 83.6k | 83.1k |
-| 32 connections of two-trip writes beside 32 of one-trip | 60.7k and 0 | 19.5k and 19.5k |
+| half two-trip writes, half one-trip | 58.9k and 0 | 19.3k and 19.3k |
+| a third each: two-trip, one-trip, reads | 33.0k, 3.3k, 38.4k: 74.8k in all | 11.1k, 11.1k, 54.5k: 76.7k in all |
+| three fifths reads, a fifth of each write | 13.9k, 12.1k, 45.9k: 71.9k in all | 11.7k, 10.8k, 53.4k: 75.9k in all |
 
-With one connection nothing differs by more than 2%.
+A mutation that waited in its slot was given the turn before one that
+waited on its connection. As long as other clients kept sending two-trip
+writes, one was always in a slot, and one-trip writes were not answered
+at all: none in five seconds. A queue in the order of the times cannot do
+that. In the last row both kinds of write are slower and the reads
+faster: reads and two-trip writes waited for a slot in one line, and now
+more of the slots go to the line the reads are in ("Who goes next").
 
-Measured again with main (d4300ae1) merged, against main alone, six runs
-each, the mean and in brackets the lowest and highest:
+The version that keeps a slot for the pair, against both (2026-12-26,
+four runs of each, alternating):
 
-| | main | with the queue |
-|---|---|---|
-| `create_order` refused | 60.6k (57.6-62.3) | 59.6k (58.4-60.5) |
-| alternating, the order refused | 39.7k (39.4-40.0) | 38.5k (38.0-39.4) |
-| alternating, the order committed | 20.0k (19.4-22.0) | 20.3k (19.1-21.9) |
-| 32 readers beside 32 two-trip writers | 81.4k (80.5-82.3) | 82.7k (81.5-83.5) |
+| | before | with the queue | a slot kept for the pair |
+|---|---|---|---|
+| three fifths reads, a fifth of each write | 15.1k, 13.1k, 49.7k: 78.0k in all | 12.6k, 11.6k, 57.6k: 81.8k in all | 14.5k, 13.4k, 46.7k: 74.6k in all |
+| a third each | 36.0k, 3.5k, 41.8k: 81.3k in all | 12.1k, 12.1k, 58.5k: 82.7k in all | 15.4k, 15.4k, 36.7k: 67.5k in all |
 
-The refused order alone was 1.7% lower here and equal in the first
-measurement: the ranges overlap, so a loss of that size is neither shown
-nor ruled out.
+A pair of writes costs the sidecar about seven times what a read does,
+so each one more is seven reads fewer. None of the three does less work;
+they divide it.
 
-**Alternating writes lose 3%** when the order is refused, in both
-measurements. The likely cause, not proven: a one-trip write is a
-barrier, and while it waits the two-trip writes behind it cannot start
-their first trips, so the sidecar has nothing to do beside the mutation
-that has the turn. The known way to try to win it back, neither built
-nor measured: let one one-trip write be given its time and wait in a
-slot, its rows read when it has the turn, so that what comes behind it
-can start. It would cost a slot that reads could use.
+The same shows in how long one waits where the rates are equal. Of
+clients that alternate, 99 of 100 two-trip writes were answered within
+0.2 ms before and one-trip ones within 8.7 ms; now it is 4.3 ms for both.
 
-**The last row was a fault of the version before.** A mutation that
-waited in its slot was given the turn before one that waited on its
-connection. As long as other clients kept sending two-trip writes, one
-was always in a slot, and one-trip writes were not answered at all: 0 in
-six seconds. A queue in the order of the times cannot do that.
+**Why alternating writes lost 3% in the queue's first version.** Counted
+in the server at every step, 64 connections, the order refused:
+
+| | before | first version | now |
+|---|---|---|---|
+| a two-trip write is held behind a barrier while a slot is free | 0% of the time | 85-92% | 63-66% |
+| one CALL is out at the sidecar, no more | 52-54% | 61-68% | 52-56% |
+| none is out | 0% | 0% | 0% |
+
+The server's core was 72-78% busy in all three. So the sidecar was never
+seen idle, but more often it had only one CALL, and nothing to take up
+when it was done with it: the first trips that could have been waiting
+there were held behind a barrier that had nothing to run either. Now it
+waits in a slot with its place taken, and the first trips behind it are
+out. Plain work for each request is not a part of it: before and now,
+server and sidecar spend the same instructions a request, within the
+differences between runs.
 
 A mutation costs one sidecar round trip with nothing else writing,
 about 33 µs. Batching several mutations into one round trip is the way
@@ -213,6 +298,21 @@ three answers to each of the others (in the version before, not at all);
 a read does not wait; a closing sidecar
 answers the one in flight and those waiting.
 `sim_sidecar_mutation_time.zig` has the times.
+
+Those have two slots, where a barrier never waits in one.
+`sim_sidecar_slots.zig`, "mutation slot: ...", has four, as a project's
+server has: a one-trip write, on the sidecar and in Zig, waits in a slot
+and the first trip behind it runs beside; it does not take the last free
+slot; its client leaves, its sidecar goes or its deadline passes, and
+the one behind goes on; with no sidecar ready at its turn, those behind
+go on and it runs later at a new time; reads and both kinds of write in six mixtures,
+none starves, by the same bound of three answers; a live page is
+rendered again; with one-trip writes and reads only, none waits in a
+slot; a cron and a submitted operation go in while the queue never
+empties. With two slots and with four (`sim_sidecar_workers.zig`), chains
+of workers whose operations keep coming do not starve a one-trip write,
+by the bound of three answers again. The fuzzers of the sidecar have four
+slots too.
 
 ## How it is held
 
@@ -243,3 +343,15 @@ beside others; a time issued after the last committed one, or the same
 one twice; nothing waiting behind a barrier, a connection's or a cron's;
 a read that keeps its place; first trips sent one at a time; the second
 CALL at another time; a restart that forgets the log's last time.
+
+For the wait in a slot and the turns taken, seventeen more, each caught by a simulation test,
+six by the fuzzer too: rows read without the turn; never in a slot, or
+always; the last free slot taken; no slot owed to the reads, or the debt
+forgotten by a try that got none; none left to a re-render; a submitted
+operation held behind a barrier; the one that waits not woken; its
+deadline passed over; another time at its turn; a sidecar taken for
+granted at its turn; a place before one that came earlier; a cron that
+does not hold others back; submitted operations that never take turns
+with requests; with no sidecar at its turn, its place kept, or its time.
+The fuzzer asserts, on a run long enough and
+with both kinds of write, that some waited in a slot (`slot_waits`).

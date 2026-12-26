@@ -368,9 +368,11 @@ fn second_answered(h: *TestHarness) bool {
 }
 
 test "mutation turn: a write of one trip is not kept waiting by writes of two that keep coming" {
-    // A barrier starts when the queue is empty, and here it never
-    // empties by itself (`tick_handles_slow`): those that come after the
-    // barrier wait behind it.
+    // With two slots none is free beside a mutation in flight and the
+    // first trip behind it, so a barrier starts when the queue is empty,
+    // and here it never empties by itself (`tick_handles_slow`): those
+    // that come after the barrier wait behind it. With more slots:
+    // `sim_sidecar_slots.zig`.
     for ([_][]const u8{ "/products", native_path }) |barrier_path| {
         try barrier_under_load(barrier_path);
     }

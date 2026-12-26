@@ -314,6 +314,7 @@ pub const Stage = enum(u8) {
     execute_route_prefetch = 6,
     execute_writes = 7,
     render = 8,
+    mutation_wait = 9,
 };
 
 /// What the user was told (`failure_page.Outcome`), numbered for the

@@ -1642,6 +1642,69 @@ test "worker: sixteen dispatches whose operations each dispatch: none waits for 
     try std.testing.expect(h.worker_lifecycle_settles());
 }
 
+test "mutation slot: workers' operations that keep coming do not starve a write of one trip" {
+    // Sixteen dispatches, each resolved by an operation that dispatches
+    // the next: two are ready whenever one commits, their first trips
+    // overlap, and the mutations' queue never empties by itself. A
+    // write of one trip waits for that where no request on two trips is
+    // right behind it (`Mutations.waiting_may_start`).
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    try fill_pending_index(&h);
+    h.sidecar.submitted_fan_out = 1;
+    const clients = [_]usize{ 1, 2, 3 };
+    for (clients) |client| h.io.connect_client(client, TestHarness.http_listen_fd);
+    h.tick_all();
+    const chains = constants.in_flight_workers_max;
+    const others_max = 3 * (clients.len - 1 + chains);
+
+    var handle_ticks: [sidecar_harness.Server.pipeline_slots_max]u32 = @splat(0);
+    // The chains are going before the first write comes.
+    for (0..20_000) |_| {
+        if (h.sidecar.submitted_handle_calls >= chains) break;
+        chains_tick(&h, &handle_ticks);
+    } else return error.TestUnexpectedResult;
+    for (clients) |client| h.io.inject_post(client, "/products", "{\"name\":\"A\"}");
+
+    var others = [_]u32{0} ** clients.len;
+    var answers: u32 = 0;
+    var submitted = h.sidecar.submitted_handle_calls;
+    const submitted_first = submitted;
+    for (0..20_000) |_| {
+        if (answers >= 100) break;
+        chains_tick(&h, &handle_ticks);
+        for (&others) |*count| count.* += h.sidecar.submitted_handle_calls - submitted;
+        submitted = h.sidecar.submitted_handle_calls;
+        for (others) |count| try std.testing.expect(count <= others_max);
+        for (clients, 0..) |client, index| {
+            const answered = h.io.read_response(client) orelse continue;
+            try answered.expect_ok();
+            answers += 1;
+            for (&others) |*count| count.* += 1;
+            others[index] = 0;
+            h.io.clear_response(client);
+            h.io.inject_post(client, "/products", "{\"name\":\"A\"}");
+        }
+    } else return error.TestUnexpectedResult;
+    // Nor the other way round.
+    try std.testing.expect(submitted - submitted_first >= answers / 3);
+    try std.testing.expectEqual(chains, h.server.pending_index.len);
+}
+
+fn chains_tick(
+    h: *TestHarness,
+    handle_ticks: *[sidecar_harness.Server.pipeline_slots_max]u32,
+) void {
+    h.tick_handles_slow(handle_ticks);
+    h.workers_take();
+    h.worker_calls_forget();
+    run_answer(h, .named);
+}
+
 test "worker: held dispatches released past the places in flight: each failure still commits" {
     // Sixteen held have places of their own; sixteen more in flight
     // fill the rest. Released, all thirty-two count against the
@@ -1741,6 +1804,24 @@ fn fill_pending_index_more(h: *TestHarness) !void {
 
 const RunAnswer = enum { named, threw };
 
+/// A run that is out ends, naming the first operation its worker may, or
+/// throwing.
+fn run_answer(h: *TestHarness, answer: RunAnswer) void {
+    if (h.worker_unanswered_index()) |index| {
+        const entry = &h.server.worker_dispatch.entries[index];
+        const pending = h.server.pending_index.find(entry.dispatch_id()).?;
+        const worker: App.Operation = @enumFromInt(pending.operation);
+        h.worker_answer(switch (answer) {
+            .named => .{ .named = .{
+                .operation = App.worker_operations[@intFromEnum(worker)][0],
+                .id = worker_dispatch_id,
+                .data = named_data,
+            } },
+            .threw => .{ .threw = "declined" },
+        });
+    }
+}
+
 /// Each worker run the server gives out is answered as `answer` says
 /// (`named`: the first operation its worker may name), and a request
 /// process whose connection was closed (a violation) is replaced,
@@ -1759,19 +1840,7 @@ fn runs_answer_until(
         h.connect_workers();
         // More runs than the harness keeps a record of.
         h.worker_calls_forget();
-        if (h.worker_unanswered_index()) |index| {
-            const entry = &h.server.worker_dispatch.entries[index];
-            const pending = h.server.pending_index.find(entry.dispatch_id()).?;
-            const worker: App.Operation = @enumFromInt(pending.operation);
-            h.worker_answer(switch (answer) {
-                .named => .{ .named = .{
-                    .operation = App.worker_operations[@intFromEnum(worker)][0],
-                    .id = worker_dispatch_id,
-                    .data = named_data,
-                } },
-                .threw => .{ .threw = "declined" },
-            });
-        }
+        run_answer(h, answer);
         h.tick_all();
     }
     return error.TestUnexpectedResult;

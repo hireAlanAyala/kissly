@@ -953,8 +953,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// nothing runs. Any other takes an idle pipeline slot and a ready request
         /// process, and joins the mutations' queue with its time
         /// (`Mutations.join`), as a request over two round trips does.
-        /// With either missing, or a mutation that needs the queue empty
-        /// waiting for that, it waits, and is tried again on the next
+        /// With either missing, or a cron that writes waiting for the
+        /// queue to empty, it waits, and is tried again on the next
         /// poll or when a mutation ends. With the queue empty it goes
         /// before that one. Nothing while the log is off (`log_off`).
         /// Called where a slot or a process may have come free
@@ -991,13 +991,25 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 assert(dispatch.end != .none);
                 if (!submitted_send(server, dispatch)) return;
                 assert(dispatch.in_slot);
+                server.mutation_waiting_owed = server.mutation_waiting_head != null;
             }
         }
 
-        /// Mutations are in flight, and one that needs them to end waits
-        /// for it: a submitted operation joins the queue after that one.
+        /// A submitted operation joins the mutations' queue later: after
+        /// a cron that writes, which waits for those in flight to end;
+        /// or after the first of the connections that wait to join it,
+        /// when one was started before that one already.
+        ///
+        /// So the two take turns. Held back by every connection that
+        /// waits, a submitted operation would wait for as long as
+        /// requests keep coming, for under load the queue is never seen
+        /// empty. Held back by none, operations whose handles each
+        /// dispatch the next worker could keep a write of one trip out
+        /// for ever, which with no two-trip one behind it starts only
+        /// when the queue is empty (`Mutations.waiting_may_start`).
         fn submitted_held(server: *const Server) bool {
-            return server.mutation_queue.count > 0 and Server.Mutations.barrier_waits(server);
+            if (server.mutation_queue.count > 0 and server.mutation_cron_waits) return true;
+            return server.mutation_waiting_owed and server.mutation_waiting_head != null;
         }
 
         /// The oldest owed dispatch whose run named none, or the oldest
@@ -1465,7 +1477,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(slot.now_us == 0);
             slot.now_us = server.state_machine.now_us;
             Server.Failures.slot_reference_take(server, slot);
-            if (operation.is_mutation()) Server.Mutations.join_with_turn(server, slot);
+            if (operation.is_mutation()) Server.Mutations.join_first(server, slot);
             cron_run_send(server, slot, operation);
         }
 

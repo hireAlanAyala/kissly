@@ -685,7 +685,10 @@ const Stats = struct {
     /// Steps that ended with the first round trips of two or more
     /// mutations out at once.
     first_trips_overlap: u64 = 0,
-    /// Steps that ended with both pipeline slots busy.
+    /// Steps that ended with a mutation waiting in its slot before
+    /// anything of it ran (`.mutation_wait`).
+    slot_waits: u64 = 0,
+    /// Steps that ended with every pipeline slot busy.
     slots_full: u64 = 0,
     streams_opened: u64 = 0,
     /// Told to ask again: the first render failed, or the stream was
@@ -761,6 +764,14 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
 
     sidecar_connect(env);
     while (env.stats.done < events_max) step(env, true);
+    // A path a seed takes rarely is waited for, so that a run does not
+    // fail by chance.
+    if (events_max >= coverage_events_min) {
+        while (env.stats.done < events_max * coverage_events_factor) {
+            if (path_missing(env) == null) break;
+            step(env, true);
+        }
+    }
     finish(env);
 
     const stats = &env.stats;
@@ -768,7 +779,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         "commits_transfer={d} commits_native={d} refusals={d} reads={d} " ++
         "nothing_applied={d} failed={d} saved_not_shown={d} abandoned={d} reroutes={d} " ++
         "handle_failures={d} write_failures={d} calls_silent={d} sidecar_restarts={d} " ++
-        "kills={d} turn_waits={d} first_trips_overlap={d} slots_full={d}", .{
+        "kills={d} turn_waits={d} first_trips_overlap={d} slots_full={d} slot_waits={d}", .{
         env.swarm.clients_count, env.swarm.accounts_count,  stats.requests,
         stats.done,              stats.commits_transfer,    stats.commits_native,
         stats.refusals,          stats.reads,               stats.nothing_applied,
@@ -776,6 +787,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         stats.reroutes,          stats.handle_failures,     stats.write_failures,
         stats.calls_silent,      stats.sidecar_restarts,    stats.kills,
         stats.turn_waits,        stats.first_trips_overlap, stats.slots_full,
+        stats.slot_waits,
     });
     log.info("mutation turn fuzz: watchers={d} streams_opened={d} streams_retried={d} " ++
         "streams_ended={d} stream_events={d} watcher_leaves={d}", .{
@@ -796,19 +808,45 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         weights.native,
     });
     assert(stats.done >= events_max);
-    // First trips of mutations overlap: a server that sent one only when
-    // the last was over would pass every check above. Asked of a seed
-    // that sends enough of them at once.
-    const first_trip_weight = weights.transfer_two_trips + weights.read_all_shared_path;
-    if (events_max >= 2_000 and env.swarm.clients_count >= 4 and
-        env.swarm.delay_ticks_max >= 4 and first_trip_weight >= 50)
-    {
-        assert(stats.first_trips_overlap > 0);
+    if (events_max >= coverage_events_min) {
+        if (path_missing(env)) |path| std.debug.panic("mutation turn fuzz: no {s} in {d} events", .{
+            path,
+            stats.done,
+        });
     }
     assert(stats.commits_transfer + stats.commits_native == env.model.commits);
     // Crons' runs commit too, and log nothing here.
     assert(env.sm.mutation_committed_us >= env.mutation_last_us);
     assert(env.sm.mutation_issued_us >= env.sm.mutation_committed_us);
+}
+
+/// From this many events on, a run must have taken each path its weights
+/// make likely, and it goes on for up to so many times its events until
+/// it has.
+const coverage_events_min = 2_000;
+const coverage_events_factor = 8;
+
+/// The first such path that no event has taken yet, or null.
+fn path_missing(env: *const Env) ?[]const u8 {
+    const stats = &env.stats;
+    const weights = env.swarm.request;
+    // First trips of mutations overlap: a server that sent one only when
+    // the last was over would pass every other check. Asked of a seed
+    // that sends enough of them at once.
+    const first_trip_weight = weights.transfer_two_trips + weights.read_all_shared_path;
+    if (env.swarm.clients_count >= 4 and env.swarm.delay_ticks_max >= 4 and
+        first_trip_weight >= 50)
+    {
+        if (stats.first_trips_overlap == 0) return "first trips out at once";
+    }
+    // The same of a mutation of one trip that was given its place while
+    // others were in flight: a server that kept it, and what is behind
+    // it, until the queue was empty would only be slower.
+    const barrier_weight = weights.transfer_one_trip + weights.native;
+    if (env.swarm.clients_count >= 5 and barrier_weight >= 40 and first_trip_weight >= 40) {
+        if (stats.slot_waits == 0) return "write of one trip that waited in a slot";
+    }
+    return null;
 }
 
 fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
@@ -1034,15 +1072,18 @@ fn stats_sample(env: *Env) void {
     var busy: u8 = 0;
     var first_trips: u8 = 0;
     var waits = server.mutation_waiting_head != null;
+    var slot_waits = false;
     for (server.pipeline_slots, 0..) |*slot, index| {
         if (slot.stage != .idle) busy += 1;
         if (!server.mutation_queue.holds(@intCast(index))) continue;
         if (slot.stage == .route_prefetch_pending) first_trips += 1;
         if (slot.stage == .execute_route_prefetch) waits = true;
+        if (slot.stage == .mutation_wait) slot_waits = true;
     }
     if (busy == Server.pipeline_slots_max) env.stats.slots_full += 1;
     if (first_trips > 1) env.stats.first_trips_overlap += 1;
-    if (waits) env.stats.turn_waits += 1;
+    if (slot_waits) env.stats.slot_waits += 1;
+    if (waits or slot_waits) env.stats.turn_waits += 1;
 }
 
 /// `now_us` is a time the server read from the clock lately.
