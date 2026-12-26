@@ -35,6 +35,13 @@ Each line points to where the thing is worked out. A line that says
    in isolation, when the owner says so; the owner builds a real one;
    someone else runs it.
 
+## Files: `pack` and `unpack`
+
+In MVP 2.0 (the owner, 2026-12-26). How a page sends something too large
+for a request, a photo: the bytes go to a store, the action carries a
+reference, a worker reads them. What the owner decided and what was never
+settled: `client-light-state.md`, "Large data". Being designed.
+
 ## Ruled, not built
 
 From `syntax-audit.md` unless said otherwise.
@@ -134,6 +141,21 @@ a command there is, not a new one:
 - **An upgrade with work in flight**: a page opened before it, a worker
   dispatched before it.
 
+## Everyday features an application lacks
+
+Counted 2026-12-26 for the owner; not ruled unless said.
+
+- A person sent to another page: JavaScript, `page.run("location.assign(url)",
+  { url })`, no primitive (the owner, 2026-12-22, and again 2026-12-26).
+  The guide does not show it, nor the page a signed-out person opens.
+- An address no action has is answered with the bare text "invalid
+  request".
+- An answer is HTML and nothing else: no CSV, no PDF. Asked in the
+  design of `pack`.
+- A route is not given the request's headers, so an application cannot
+  check who signed a call from another service (a payment's webhook).
+- Text search is `LIKE`: SQLite's search index is not built in.
+
 ## Decided against, or as it is
 
 - A half-sent request keeps its place for its 20 seconds even when every
@@ -168,7 +190,6 @@ SQL.
 - A machine kept for measuring, so that a benchmark does not share one
   with builds.
 - Design sessions of their own: what a database's adapter must state for
-  the build to hold SQL to it, a primitive for packing records into bytes
-  (`pack` and `unpack`), and live pages.
+  the build to hold SQL to it, and live pages.
 - Try it on a Windows computer with WSL 2 and on a Mac with Apple
   Silicon (`HANDOFF.md`). Nobody has yet.
