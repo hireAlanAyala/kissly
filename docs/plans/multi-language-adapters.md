@@ -86,6 +86,79 @@ checked when the sidecar loads it (`registryCheck`). Zig: the
 
 ---
 
+## One syntax in every language (owner, 2026-12-26)
+
+Owner: "all languages should be about as similar in syntax to how they
+use the framework as possible."
+
+So a difference between two SDKs needs a reason in the language itself
+(Rust has no optional arguments, and declares its types). Where a form
+cannot be written in every language, look first for one form that can
+be, and change the SDK that has the other. Every call
+takes the same arguments, its options as one piece of data, last, given
+empty when there are none (`docs/internal/decision-one-call-shape.md`,
+which also says how no SDK can break it). The rule covers what a
+developer writes to the framework: annotations, the names and order of
+arguments, what a phase is given and returns. It does not ask a
+language to give up its own checks.
+
+Rust against TypeScript, read on main at `ae01978b`:
+
+- [ ] A cron: `// [cron] .sweep` with `// every 1h` under it in
+  TypeScript, which is what the scanner reads. The Rust sample
+  (`packages/rust/kissly/tests/compile/project.rs`) writes
+  `// cron every 1h` under `[prefetch]`. Rust changes.
+- [ ] A render is given its page and returns nothing in TypeScript
+  (`render(ctx, page)`). In Rust it makes one (`Page::new()`) and
+  returns it, or returns `Html`. Rust changes, and a refused call on
+  the page fails the render there, as `db`'s calls already do, in place
+  of a `Result` the sample discards with `let _ =`.
+- [ ] New signal values: `page.sig`, the owner's word
+  (`decision-render-writes-to-page.md`), in every language. Rust has
+  `page.signals`; Rust changes.
+- [ ] Markup put at a place: one method with its options as data,
+  `page.html(markup, { append: selector })`, as nvim's API is shaped
+  (owner, again 2026-12-26: "we liked the one method and payload data").
+  Rust has a second method,
+  `page.html_at(Place::Append, selector, markup)`. Rust changes: one
+  `html`, its place data always given, last, the four words the same.
+  How Rust writes that data, and an empty one, is proposed to the owner
+  before it is built.
+- [ ] The options always given, empty when there are none, in
+  TypeScript: `page.html(markup, {})`, `page.run(code, {})`,
+  `worker.<name>(id, {})`, `action.<name>(id, {})`, and a list of
+  parameters for `db.query`, `db.queryAll` and `db.execute`.
+- [ ] `packages/vectors/surface.json`, each SDK compared with it, and
+  an SDK with no comparison refused.
+- [ ] A worker's dispatch: `worker.refund_payment(id, data)` in
+  TypeScript, `db.dispatch(worker::refund_payment, id, &data)` in Rust.
+  How near Rust can come is the Rust work's to say.
+- Text in markup: written as it is in TypeScript, escaped by `html!` in
+  Rust. The owner deferred escaping in TypeScript again (2026-12-26),
+  so the two differ until it is built (`todo.md`, "Escaping in a
+  render").
+- [ ] The clock, the network and files inside a phase: refused in
+  TypeScript, at the build and at run time. No such refusal found in
+  Rust; `db.rs` names a `disallowed-methods` list still to come. Replay
+  and `check` rest on it.
+
+---
+
+## The shared core (owner, 2026-12-26)
+
+`docs/internal/decision-adapter-core.md`, its order:
+
+- [ ] TypeScript refuses an integer past 2^53, naming the column (before
+  MVP 2.0).
+- [ ] The driver that sends one set of random CALLs to every adapter and
+  compares the answers.
+- [ ] `shm_process.zig` as a C library; Rust's transport is it.
+- [ ] TypeScript on it, if it is measured to lose nothing.
+- [ ] Code generation and the fingerprint's files in the Zig build.
+- [ ] Only then a third language.
+
+---
+
 ## Phase 4 — Documentation extraction
 
 **Touches:** `docs/guide/`.

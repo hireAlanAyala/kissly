@@ -1,5 +1,7 @@
 # Plan: `tiger-web check`, the application's own simulator
 
+Where it stands in the whole: `mvp-2.md`.
+
 What a developer gets to test their business rules without writing test
 code: the framework plays users against their handlers, and their rules
 are SQL queries that must return no rows. Why it is owed:

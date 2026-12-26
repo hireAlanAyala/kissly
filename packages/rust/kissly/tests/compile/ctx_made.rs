@@ -1,9 +1,9 @@
 // expect: 11: error[E0639]: cannot create non-exhaustive struct using struct expression
-// expect: 24: error[E0639]: cannot create non-exhaustive struct using struct expression
-// expect: 38: error[E0639]: cannot create non-exhaustive struct using struct expression
-// expect: 53: error[E0639]: cannot create non-exhaustive struct using struct expression
-// expect: 64: error[E0639]: cannot create non-exhaustive struct using struct expression
-// expect: 76: error[E0639]: cannot create non-exhaustive struct using struct expression
+// expect: 25: error[E0639]: cannot create non-exhaustive struct using struct expression
+// expect: 40: error[E0639]: cannot create non-exhaustive struct using struct expression
+// expect: 56: error[E0639]: cannot create non-exhaustive struct using struct expression
+// expect: 67: error[E0639]: cannot create non-exhaustive struct using struct expression
+// expect: 79: error[E0639]: cannot create non-exhaustive struct using struct expression
 // Only the SDK makes a context, of any phase: each is non_exhaustive.
 use kissly::prelude::*;
 
@@ -13,6 +13,7 @@ pub fn prefetch(random: Draws) -> PrefetchCtx<NoData> {
         id: None,
         data: NoData,
         now: 1,
+        now_us: 1000,
         visitor: None,
         user: None,
         random,
@@ -27,6 +28,7 @@ pub fn handle(random: Draws) -> HandleCtx<NoData, ()> {
         data: NoData,
         prefetched: (),
         now: 1,
+        now_us: 1000,
         visitor: None,
         user: None,
         random,
@@ -42,6 +44,7 @@ pub fn render(random: Draws) -> RenderCtx<NoData, (), ()> {
         prefetched: (),
         status: (),
         now: 1,
+        now_us: 1000,
         visitor: None,
         user: None,
         random,

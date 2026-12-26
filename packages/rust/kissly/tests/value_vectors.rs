@@ -120,7 +120,11 @@ fn source_value(request: Json, source: Json) -> Value<'static> {
             }
         }
         "literal_int" => (-7i64).to_value(),
-        "now" => Value::Integer(request.get("now_ms").str().parse().unwrap()),
+        "now" => {
+            // Milliseconds, whole, as the server gives a query.
+            let now_us: i64 = request.get("now_us").str().parse().unwrap();
+            Value::Integer(now_us / 1000)
+        }
         "visitor" => id(request.get("visitor").str()).to_value().into_owned(),
         "user" => id(request.get("user").str()).to_value().into_owned(),
         "body_json_array" => {

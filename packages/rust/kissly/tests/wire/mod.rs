@@ -23,7 +23,7 @@ fn id_le(id: Option<Id>) -> [u8; 16] {
 }
 
 pub fn context_encode(out: &mut Vec<u8>, context: &Context) {
-    out.extend_from_slice(&u64::try_from(context.now_ms).unwrap().to_be_bytes());
+    out.extend_from_slice(&u64::try_from(context.now_us).unwrap().to_be_bytes());
     out.extend_from_slice(&id_le(context.visitor));
     out.extend_from_slice(&id_le(context.user));
     out.extend_from_slice(&context.seed);
@@ -150,7 +150,7 @@ pub fn query_result_encode(request_id: u64, query_id: u16, rows: &RowSet<'_>) ->
 
 /// The server's rules on a context (`operation_context_read`).
 pub fn context_valid(context: &Context) -> bool {
-    context.now_ms > 0
+    context.now_us > 0
         && (context.visitor.is_some() || context.user.is_none())
         && context.seed != [0; 32]
         && (context.visitor.is_some() || context.dispatch.is_none())

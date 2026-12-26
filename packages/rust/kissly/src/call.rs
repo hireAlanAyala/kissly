@@ -164,13 +164,13 @@ pub struct DispatchOrder {
 /// args with, the same bytes in each (`operation_context_write`):
 ///
 /// ```text
-/// [now_ms: u64 BE][visitor: u128 LE][user: u128 LE][seed: 32]
+/// [now_us: u64 BE][visitor: u128 LE][user: u128 LE][seed: 32]
 /// [dispatch_page: u128 LE][dispatch_order: u32 BE]
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Context {
-    /// Milliseconds since the Unix epoch: positive.
-    pub now_ms: i64,
+    /// Microseconds since the Unix epoch: positive.
+    pub now_us: i64,
     /// Who is asking: none for a cron's run and a submitted operation.
     pub visitor: Option<Id>,
     pub user: Option<Id>,
@@ -185,18 +185,24 @@ pub const CONTEXT_SIZE: usize = 8 + 16 + 16 + RANDOM_SEED_SIZE + 16 + 4;
 const _: () = assert!(CONTEXT_SIZE == crate::protocol_generated::OPERATION_CONTEXT_SIZE);
 
 impl Context {
+    /// The time in whole milliseconds, those that have passed: `ctx.now`.
+    pub fn now(&self) -> i64 {
+        assert!(self.now_us > 0);
+        self.now_us / 1000
+    }
+
     fn read(reader: &mut Reader<'_>) -> Result<Context, Refusal> {
-        let now_ms = reader.u64("the context's time")?;
+        let now_us = reader.u64("the context's time")?;
         let visitor = reader.id("the context's visitor")?;
         let user = reader.id("the context's user")?;
         let seed = reader.array::<RANDOM_SEED_SIZE>("the context's seed")?;
         let page = reader.id("the context's page of dispatch")?;
         let order = NonZeroU32::new(reader.u32("the context's order of dispatch")?);
         let refused = |why: &str| Err(Refusal::unreadable(format!("a CALL's context: {why}")));
-        let Ok(now_ms) = i64::try_from(now_ms) else {
+        let Ok(now_us) = i64::try_from(now_us) else {
             return refused("a time past the largest i64");
         };
-        if now_ms == 0 {
+        if now_us == 0 {
             return refused("a time of zero");
         }
         if visitor.is_none() && user.is_some() {
@@ -214,7 +220,7 @@ impl Context {
             return refused("an order of dispatch with no visitor");
         }
         Ok(Context {
-            now_ms,
+            now_us,
             visitor,
             user,
             seed,
