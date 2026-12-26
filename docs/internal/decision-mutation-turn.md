@@ -228,6 +228,13 @@ the queue is 0.3% and 1.0% ahead. An earlier measurement had the refused
 order 1.7% lower with the queue. Twenty runs of each at 64 connections
 say no: 0.1% apart.
 
+After main was merged (2026-12-26), against main as it was before
+(d809881f), 64 connections, eight runs of each or more: one trip +0.8%,
+those two alternating +0.1% with the order refused and +6.7% committed,
+one connection alternating +1.1%. The refused order alone is 1.4%
+lower, over 90 runs of each: the sidecar does the same work for a
+request, the server some 8% more instructions, in no one place.
+
 **Where the version before was faster for one kind of write, it was so by
 not answering the other.** Clients that each send one kind only, 64 in
 all; the same runs:
@@ -344,8 +351,8 @@ one twice; nothing waiting behind a barrier, a connection's or a cron's;
 a read that keeps its place; first trips sent one at a time; the second
 CALL at another time; a restart that forgets the log's last time.
 
-For the wait in a slot and the turns taken, seventeen more, each caught by a simulation test,
-six by the fuzzer too: rows read without the turn; never in a slot, or
+For the wait in a slot and the turns taken, seventeen more, each caught
+by a simulation test, eight by the fuzzer too: rows read without the turn; never in a slot, or
 always; the last free slot taken; no slot owed to the reads, or the debt
 forgotten by a try that got none; none left to a re-render; a submitted
 operation held behind a barrier; the one that waits not woken; its
