@@ -52,6 +52,7 @@ const shm_process = @import("framework/shm_process.zig");
 const wal_format = @import("framework/wal.zig");
 const c = @import("framework/sqlite.zig").c;
 const Shell = @import("shell.zig");
+const sim_project = @import("sim_project.zig");
 const Production = @import("sim_production_real.zig").Production;
 const Simulated = @import("sim_production_simulated.zig").Simulated;
 const Plant = @import("sim_production_simulated.zig").Plant;
@@ -129,11 +130,7 @@ pub const Step = struct {
     line: ?usize = null,
 };
 
-pub const Response = struct {
-    bytes: []const u8 = "",
-    /// The server closed the connection after it.
-    closed: bool = false,
-};
+pub const Response = sim_project.Response;
 
 pub const Record = struct {
     header: *SlotHeader,
@@ -156,26 +153,8 @@ pub const Run = struct {
 
 // ----- what both sides read the same way -----
 
-/// The length of the response that begins `bytes`, or null while it is
-/// not whole. One with no Content-Length, or that says it closes, ends
-/// with the connection (`closed`).
-pub fn response_length(bytes: []const u8, closed: bool) ?usize {
-    if (closed) return bytes.len;
-    const head_len = (std.mem.indexOf(u8, bytes, "\r\n\r\n") orelse return null) + 4;
-    const head = bytes[0..head_len];
-    if (std.mem.indexOf(u8, head, "\r\nConnection: close\r\n") != null) return null;
-    const length = header_value(head, "Content-Length") orelse return null;
-    const total = head_len + (std.fmt.parseInt(usize, length, 10) catch return null);
-    return if (bytes.len < total) null else total;
-}
-
-/// The value of the first header `name`.
-pub fn header_value(head: []const u8, comptime name: []const u8) ?[]const u8 {
-    const marker = "\r\n" ++ name ++ ": ";
-    const start = (std.mem.indexOf(u8, head, marker) orelse return null) + marker.len;
-    const end = std.mem.indexOfPos(u8, head, start, "\r\n") orelse return null;
-    return head[start..end];
-}
+pub const response_length = sim_project.response_length;
+pub const header_value = sim_project.header_value;
 
 /// The visitor cookie a response sets, or a request sends.
 pub fn cookie_value(head: []const u8, comptime header: []const u8) ?[]const u8 {

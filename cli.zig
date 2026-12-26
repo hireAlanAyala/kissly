@@ -9,6 +9,7 @@
 //!   new --ts <name>    Scaffold a TypeScript project
 //!   build <path>       Scan annotations, generate dispatch, compile the server
 //!   dev <path>         Build + server + sidecar + watch + reload
+//!   check <path>       Build, then try the handlers in the simulated server
 //!   start, trace, schema, benchmark
 //!                      The project's server's own commands, passed on
 //!                      to the server `build` left in the project
@@ -55,6 +56,12 @@ const project_file_path = "tigerweb/project.generated.zig";
 /// has a worker (`manifest_has_worker`).
 const manifest_path = "tigerweb/manifest.json";
 
+/// The client file the scanner writes (`table_path_default` in
+/// `src/annotation_client.zig`), and the most of it read: a handler file
+/// is at most 1 MiB, and this is every page's code of a project.
+const client_file_path = "tigerweb/project.generated.js";
+const client_file_size_max = 64 * 1024 * 1024;
+
 /// The commands and their flags (`src/cli_arguments.zig`, which the
 /// reference page of the command line is written from).
 const arguments = @import("src/cli_arguments.zig");
@@ -62,6 +69,7 @@ const CLIArgs = arguments.CLIArgs;
 const NewArgs = arguments.NewArgs;
 const BuildArgs = arguments.BuildArgs;
 const DevArgs = arguments.DevArgs;
+const CheckArgs = arguments.CheckArgs;
 
 const stderr = std.io.getStdErr().writer();
 
@@ -104,6 +112,7 @@ pub fn main() !u8 {
         .new => |new_args| cmd_new(new_args),
         .build => |build_args| cmd_build(gpa, build_args),
         .dev => |dev_args| cmd_dev(gpa, dev_args),
+        .check => |check_args| cmd_check(gpa, check_args),
     };
     result catch |err| switch (err) {
         error.BuildRefused,
@@ -314,7 +323,7 @@ fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
         .registry_check = args.check,
         .development = false,
     });
-    try server_compile(gpa, .ReleaseSafe, args.cpu);
+    try server_compile(gpa, .server, .ReleaseSafe, args.cpu);
     try stdout.print("Build complete: {s}\n", .{server_release_path});
 }
 
@@ -379,6 +388,7 @@ fn project_generate(
 /// in place.
 fn server_compile(
     gpa: std.mem.Allocator,
+    program: toolchain.Program,
     optimize: toolchain.Optimize,
     cpu: toolchain.Cpu,
 ) !void {
@@ -398,9 +408,12 @@ fn server_compile(
         framework_source,
         framework_source_id,
     );
-    const prefix = switch (optimize) {
-        .ReleaseSafe => "tigerweb",
-        .Debug => "tigerweb/dev",
+    const prefix = switch (program) {
+        .server => switch (optimize) {
+            .ReleaseSafe => "tigerweb",
+            .Debug => "tigerweb/dev",
+        },
+        .check => check_dir,
     };
     try std.fs.cwd().makePath(prefix);
     try toolchain.server_build(arena, .{
@@ -409,10 +422,67 @@ fn server_compile(
         .cache_dir_path = cache.path,
         .project_file = try std.fs.cwd().realpathAlloc(arena, project_file_path),
         .prefix = try std.fs.cwd().realpathAlloc(arena, prefix),
+        .program = program,
         .optimize = optimize,
         .cpu = cpu,
         .git_commit = &git_commit,
     });
+}
+
+// =============================================================
+// tiger-web check
+// =============================================================
+
+/// Where `check` keeps its program, and the files of its runs.
+const check_dir = "tigerweb/check";
+const check_program_path = check_dir ++ "/bin/tiger-web-check";
+const check_runs_path = check_dir ++ "/runs";
+
+/// Build the project's simulated server and become it (`exec`), so that
+/// its exit code is this command's.
+fn cmd_check(gpa: std.mem.Allocator, args: CheckArgs) !void {
+    {
+        // What a build says of a project it accepts is not said: `check`
+        // is run again and again, and its output is its tests'. What it
+        // refuses is said, on standard error.
+        const stdout = try std.posix.dup(std.posix.STDOUT_FILENO);
+        defer std.posix.close(stdout);
+
+        const nowhere = try std.fs.openFileAbsolute("/dev/null", .{ .mode = .write_only });
+        defer nowhere.close();
+
+        try std.posix.dup2(nowhere.handle, std.posix.STDOUT_FILENO);
+        defer std.posix.dup2(stdout, std.posix.STDOUT_FILENO) catch unreachable;
+
+        try project_generate(gpa, args.path, .{
+            .registry_check = false,
+            .development = client_development(gpa),
+        });
+    }
+    try server_compile(gpa, .check, .Debug, .baseline);
+    const argv = [_][]const u8{
+        check_program_path,
+        "--handlers=" ++ replay_handlers_typescript,
+        "--runs=" ++ check_runs_path,
+    };
+    const err = std.process.execv(gpa, &argv);
+    stderr.print("error: could not run {s}: {}\n", .{ check_program_path, err }) catch {};
+    return error.CommandFailed;
+}
+
+/// Whether the client file now in the project is `dev`'s. `check`
+/// generates the project's files again, and leaves them as the command
+/// before it made them: a `dev` that runs beside it has its sidecar load
+/// them, and a server `build` made is refused files that are not its own.
+fn client_development(gpa: std.mem.Allocator) bool {
+    const text = std.fs.cwd().readFileAlloc(
+        gpa,
+        client_file_path,
+        client_file_size_max,
+    ) catch return false;
+    defer gpa.free(text);
+
+    return std.mem.indexOf(u8, text, "\nconst development = true\n") != null;
 }
 
 // =============================================================
@@ -438,7 +508,7 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
     // file saved during it is a change the loop below then finds.
     var watcher = try FileWatcher.init(gpa, path);
     try stdout.print("{s}[server]{s}  building...\n", .{ color("\x1b[36m"), color("\x1b[0m") });
-    try server_compile(gpa, .Debug, .baseline);
+    try server_compile(gpa, .server, .Debug, .baseline);
 
     // Handlers reach the signal's flag, not the server: installed
     // before it exists, so there is no moment at which a Ctrl-C leaves
@@ -1083,7 +1153,7 @@ fn dev_reload(gpa: std.mem.Allocator, path: []const u8, dev: *DevProcesses) !voi
         return;
     }
 
-    try server_compile(gpa, .Debug, .baseline);
+    try server_compile(gpa, .server, .Debug, .baseline);
     dev.stop();
     dev.workers_run = workers_run;
     try dev.start_or_wait(.server_and_sidecar);

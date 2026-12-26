@@ -22,6 +22,8 @@ Usage:
   tiger-web build [--check] [--cpu=native] <path>
                                                  Scan, generate, compile the server
   tiger-web dev [--port=N] [--timeout=N] <path>  Build + server + sidecar + watch + reload
+  tiger-web check <path>                         Build, then try the handlers against
+                                                 the simulated server
 
   In a project that has been built, the commands of its server
   (tigerweb/bin/tiger-web), which this program passes on to it:
@@ -55,6 +57,12 @@ Arguments, in order: `<path>`.
 |---|---|---|
 | `--port` | a number | 0 |
 | `--timeout` | a number | 0 |
+
+Arguments, in order: `<path>`.
+
+### `tiger-web check`
+
+No flags.
 
 Arguments, in order: `<path>`.
 

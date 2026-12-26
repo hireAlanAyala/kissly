@@ -2001,6 +2001,7 @@ const DeadFilesDetector = struct {
             "tiger_web.zig",
             "tiger_unit_tests.zig",
             "main.zig",
+            "check_main.zig",
             "sim.zig",
             "sim_sidecar.zig",
             "memory_snapshot_test.zig",

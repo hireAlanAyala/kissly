@@ -702,6 +702,18 @@ fn build_check(
         .project_root = b.path(project_root(b)),
     });
     steps.check.dependOn(&check_exe.step);
+
+    // The other program a project is compiled into.
+    const simulated_exe = build_project.server_add(b, .{
+        .name = "tiger-web-simulated",
+        .program = .check,
+        .target = options.target,
+        .optimize = options.optimize,
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project_root = b.path(project_root(b)),
+    });
+    steps.check.dependOn(&simulated_exe.step);
 }
 
 /// `tiger-replay` binary + populates `install` and `replay` steps.

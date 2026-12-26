@@ -323,8 +323,12 @@ pub const Optimize = enum { Debug, ReleaseSafe };
 /// is refused by the build.
 pub const Cpu = enum { baseline, native };
 
+/// The build's `-Dprogram` (`Program` in build_project.zig).
+pub const Program = enum { server, check };
+
 /// Build the server for the project whose root file is `project_file`
-/// (absolute), and install it as `<prefix>/bin/tiger-web`. The
+/// (absolute), and install it as `<prefix>/bin/tiger-web`; or the
+/// program `tiger-web check` runs, as `<prefix>/bin/tiger-web-check`. The
 /// compiler's output, errors included, goes to this process's stderr.
 pub fn server_build(arena: std.mem.Allocator, options: struct {
     zig_exe: []const u8,
@@ -333,6 +337,7 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
     project_file: []const u8,
     /// Absolute.
     prefix: []const u8,
+    program: Program,
     optimize: Optimize,
     cpu: Cpu,
     git_commit: *const [40]u8,
@@ -348,6 +353,7 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
         "--build-file",
         try std.fs.path.join(arena, &.{ options.source_path, "build_project.zig" }),
         try std.fmt.allocPrint(arena, "-Dproject={s}", .{options.project_file}),
+        try std.fmt.allocPrint(arena, "-Dprogram={s}", .{@tagName(options.program)}),
         try std.fmt.allocPrint(arena, "-Doptimize={s}", .{@tagName(options.optimize)}),
         try std.fmt.allocPrint(arena, "-Dcpu={s}", .{@tagName(options.cpu)}),
         try std.fmt.allocPrint(arena, "-Dgit-commit={s}", .{options.git_commit}),

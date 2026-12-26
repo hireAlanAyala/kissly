@@ -12,6 +12,7 @@ pub const CLIArgs = union(enum) {
     new: NewArgs,
     build: BuildArgs,
     dev: DevArgs,
+    check: CheckArgs,
 
     pub const help =
         \\Usage:
@@ -19,6 +20,8 @@ pub const CLIArgs = union(enum) {
         \\  tiger-web build [--check] [--cpu=native] <path>
         \\                                                 Scan, generate, compile the server
         \\  tiger-web dev [--port=N] [--timeout=N] <path>  Build + server + sidecar + watch + reload
+        \\  tiger-web check <path>                         Build, then try the handlers against
+        \\                                                 the simulated server
         \\
         \\  In a project that has been built, the commands of its server
         \\  (tigerweb/bin/tiger-web), which this program passes on to it:
@@ -60,6 +63,12 @@ pub const DevArgs = struct {
     port: u16 = 0,
     /// Exit after this many seconds (for CI/testing). 0 = run forever.
     timeout: u32 = 0,
+    /// Positional: handler source path
+    @"--": void,
+    path: []const u8,
+};
+
+pub const CheckArgs = struct {
     /// Positional: handler source path
     @"--": void,
     path: []const u8,

@@ -78,8 +78,13 @@ it would approve whatever the code did.
 
 ## Order
 
-- [ ] The simulated server for any project, carried by the CLI
-      (`check.md`).
+- [x] The simulated server for any project, carried by the CLI
+      (`src/sim_project.zig`, `src/check_main.zig`): a program of its
+      own beside the project's server, which does not change. Debug,
+      17 MB. The whole command, on a project already checked once: 1 s
+      after a change to what a handler does, 4 s after one the server is
+      compiled with (an action, a query, a page's client code); the
+      first on a machine, 15 s, as `build`'s.
 - [ ] Steps, the parser and printer, and the checks before a run.
 - [ ] The runner: requests, `->`, `shows`, `hides`, `expect`, `let`.
 - [ ] Workers' ends, the clock, crons.
