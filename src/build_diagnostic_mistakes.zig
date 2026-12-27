@@ -140,6 +140,27 @@ pub const texts_sdk = .{
         "a [prefetch] and a [worker] read, `db.query(sql, values)` for one row and " ++
             "`db.queryAll(sql, values)` for a list; a [handle] writes, `db.execute(sql, values)`",
     ),
+    .db_not_called = error_text(
+        "`db` is used for something other than running SQL here",
+        "{name}",
+        "the build checks SQL only where this function itself calls `db`: a function given `db` " ++
+            "could paste a visitor's text into SQL, and nothing would say so",
+        "have the other function return values, and run the SQL here with them:",
+    ),
+    .db_not_named = error_text(
+        "a [handle]'s second parameter is not named `db`",
+        "not `db`",
+        "the build finds an action's SQL by that name: under another, none of it is checked",
+        "name it `db`: `export function handle(ctx, db) {`",
+    ),
+    .db_call_not_read = error_text(
+        "a call of `db` is written so that the build cannot read its SQL",
+        "its SQL is not found",
+        "the build checks every statement an action runs, and this one would run unchecked",
+        "write `db.query(`, `db.queryAll(` or `db.execute(` in one piece, in the body of " ++
+            "the function; a regular expression before it that holds a quote goes in a " ++
+            "constant above the annotation",
+    ),
     .render_reads_database = error_text(
         "a [render] uses `db`, which it is not given",
         "`db` is not defined here",

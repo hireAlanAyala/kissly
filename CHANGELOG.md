@@ -6,6 +6,22 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#158](https://github.com/hireAlanAyala/tiger_web/pull/158)
+
+  Every SQL statement a TypeScript action runs is now one the build has checked.
+
+  - Breaking: a prefetch and a handle may not give their `db` away. `load(db, ctx.id)`,
+    `const d = db`, `{ db }`, `db["execute"]` and the like are refused at their line, and so is a
+    second parameter that is not named `db`. The build reads the SQL where the function itself
+    calls `db`, so in a function given `db` it saw nothing: a visitor's text pasted into SQL there
+    ran, and so did a `REPLACE`. Have your function return values, and write the SQL in the
+    prefetch or the handle. A function written inside the handle that calls `db.execute("...")`
+    itself is read, as before.
+  - A prefetch whose queries were all in such a function ran none of them, and the handle was given
+    no rows, with nothing said. That is refused too, for the same reason.
+  - A call written so that the build cannot find its SQL (`db?.execute(`, or `.execute(` on the next
+    line) is refused. It ran unchecked.
+
 - [#157](https://github.com/hireAlanAyala/tiger_web/pull/157)
 
   The docs have recipes: short answers with the whole code. The first shows that a worker is

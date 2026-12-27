@@ -4696,6 +4696,58 @@ error[db_method_unknown]: `db` has no call of this name here
   = help: a [prefetch] and a [worker] read, `db.query(sql, values)` for one row and `db.queryAll(sql, values)` for a list; a [handle] writes, `db.execute(sql, values)`
 ```
 
+## `db_not_called`
+
+`db` is used for something other than running SQL here.
+
+```
+error[db_not_called]: `db` is used for something other than running SQL here
+ --> src/orders.ts:3:13
+  |
+2 | export function handle(ctx: HandleContext, db: WriteDb): string {
+3 |   note_save(db, ctx);
+  |             ^^ given to a function
+  |
+  = in: [handle] .add_order
+  = why: the build checks SQL only where this function itself calls `db`: a function given `db` could paste a visitor's text into SQL, and nothing would say so
+  = help: have the other function return values, and run the SQL here with them:
+          db.execute("INSERT INTO orders (id, note) VALUES (?1, ?2)", [ctx.id, note_of(ctx)]);
+```
+
+## `db_not_named`
+
+a [handle]'s second parameter is not named `db`.
+
+```
+error[db_not_named]: a [handle]'s second parameter is not named `db`
+ --> src/orders.ts:2:29
+  |
+1 | // [handle] .add_order
+2 | export function handle(ctx, database) {
+  |                             ^^^^^^^^ not `db`
+  |
+  = in: [handle] .add_order
+  = why: the build finds an action's SQL by that name: under another, none of it is checked
+  = help: name it `db`: `export function handle(ctx, db) {`
+```
+
+## `db_call_not_read`
+
+a call of `db` is written so that the build cannot read its SQL.
+
+```
+error[db_call_not_read]: a call of `db` is written so that the build cannot read its SQL
+ --> src/orders.ts:3:3
+  |
+2 | export function handle(ctx: HandleContext, db: WriteDb): string {
+3 |   db?.execute("DELETE FROM orders WHERE id = ?1", [ctx.id]);
+  |   ^^ its SQL is not found
+  |
+  = in: [handle] .add_order
+  = why: the build checks every statement an action runs, and this one would run unchecked
+  = help: write `db.query(`, `db.queryAll(` or `db.execute(` in one piece, in the body of the function; a regular expression before it that holds a quote goes in a constant above the annotation
+```
+
 ## `render_reads_database`
 
 a [render] uses `db`, which it is not given.

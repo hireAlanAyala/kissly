@@ -541,6 +541,13 @@ pub fn build(b: *std.Build) void {
         }
     }
 
+    const test_filter = b.option(
+        []const u8,
+        "test-filter",
+        "Only the tests whose names hold this, for unit-test (its one large program), " ++
+            "test, test-sidecar and test-integration",
+    );
+
     // TigerBeetle's option (`build.zig:124`): the server's LLVM IR beside
     // it, for `src/copyhound.zig` and for a person.
     const emit_llvm_ir = b.option(
@@ -673,6 +680,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
         .build_options = main_options,
+        .test_filter = test_filter,
     });
     build_sidecar_sim(b, .{
         .test_sidecar = steps.test_sidecar,
@@ -683,12 +691,15 @@ pub fn build(b: *std.Build) void {
         .stdx_module = stdx_module,
         .build_options = sidecar_sim_options,
         .slots_build_options = sidecar_slots_options,
+        .test_filter = test_filter,
     });
-    build_memory_snapshot(b, .{ .test_sidecar = steps.test_sidecar }, .{
-        .target = target,
-        .stdx_module = stdx_module,
-        .build_options = project_options,
-    });
+    if (test_filter == null) {
+        build_memory_snapshot(b, .{ .test_sidecar = steps.test_sidecar }, .{
+            .target = target,
+            .stdx_module = stdx_module,
+            .build_options = project_options,
+        });
+    }
     build_fuzz(
         b,
         .{
@@ -749,18 +760,22 @@ pub fn build(b: *std.Build) void {
     );
 
     // --- Test pipeline ---
-    build_unit_tests(b, .{ .unit_test = steps.unit_test }, .{
-        .target = target,
-        .optimize = optimize,
-        .stdx_module = stdx_module,
-        .build_options = main_options,
-    });
-    build_shop_tests(b, .{ .unit_test = steps.unit_test }, .{
-        .target = target,
-        .optimize = optimize,
-        .stdx_module = stdx_module,
-        .build_options = main_options,
-    });
+    // With a filter, the aggregated program alone (`build_unit_test_binary`):
+    // it holds the tests of every file these run as programs of their own.
+    if (test_filter == null) {
+        build_unit_tests(b, .{ .unit_test = steps.unit_test }, .{
+            .target = target,
+            .optimize = optimize,
+            .stdx_module = stdx_module,
+            .build_options = main_options,
+        });
+        build_shop_tests(b, .{ .unit_test = steps.unit_test }, .{
+            .target = target,
+            .optimize = optimize,
+            .stdx_module = stdx_module,
+            .build_options = main_options,
+        });
+    }
     steps.seeds_build.dependOn(steps.unit_test_build);
     build_unit_test_binary(
         b,
@@ -774,6 +789,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .stdx_module = stdx_module,
             .build_options = main_options,
+            .test_filter = test_filter,
         },
     );
     build_tidy(b, .{ .tidy = steps.tidy }, .{
@@ -789,6 +805,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
         .exe = exe,
+        .test_filter = test_filter,
     });
     build_project_tests(b, .{
         .install = steps.install,
@@ -830,6 +847,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .stdx_module = stdx_module,
             .build_options = main_options,
+            .test_filter = test_filter,
         },
     );
 }
@@ -997,6 +1015,8 @@ fn build_sim(
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
         build_options: *std.Build.Step.Options,
+        /// Null: every test.
+        test_filter: ?[]const u8,
     },
 ) void {
     if (!project_is_reference(b)) return;
@@ -1006,6 +1026,7 @@ fn build_sim(
         .root_source_file = b.path("src/sim.zig"),
         .target = options.target,
         .optimize = options.optimize,
+        .filters = if (options.test_filter) |*name| name[0..1] else &.{},
     });
     sim_tests.root_module.addImport("stdx", options.stdx_module);
     project_add(b, sim_tests, options.stdx_module);
@@ -1037,6 +1058,8 @@ fn build_sidecar_sim(
         stdx_module: *std.Build.Module,
         build_options: *std.Build.Step.Options,
         slots_build_options: *std.Build.Step.Options,
+        /// Null: every test.
+        test_filter: ?[]const u8,
     },
 ) void {
     if (!project_is_reference(b)) return;
@@ -1046,6 +1069,7 @@ fn build_sidecar_sim(
         .root_source_file = b.path("src/sim_sidecar.zig"),
         .target = options.target,
         .optimize = options.optimize,
+        .filters = if (options.test_filter) |*name| name[0..1] else &.{},
     });
     sidecar_sim_project_add(b, sidecar_sim, options.stdx_module);
     sidecar_sim.root_module.addOptions("build_options", options.build_options);
@@ -1054,6 +1078,8 @@ fn build_sidecar_sim(
     const run_sidecar_sim = test_run(b, sidecar_sim, "test-sidecar");
     run_sidecar_sim.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
     steps.test_sidecar.dependOn(&run_sidecar_sim.step);
+
+    if (options.test_filter != null) return;
 
     const slots_sim = test_add(b, .{
         .name = "tiger-sim-sidecar-slots-test",
@@ -1699,6 +1725,7 @@ fn build_unit_tests(
         "src/annotation_binding.zig",
         "src/annotation_binding_test.zig",
         "src/annotation_call_shape_test.zig",
+        "src/annotation_database_use_test.zig",
         "src/annotation_client.zig",
         "src/tree_sitter.zig",
         "src/client_literals.zig",
@@ -1861,16 +1888,21 @@ fn build_unit_test_binary(
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
         build_options: *std.Build.Step.Options,
+        /// Null: every test.
+        test_filter: ?[]const u8,
     },
 ) void {
     if (!project_is_reference(b)) return;
 
-    const unit_test_binary = unit_test_binary_add(b, options, &.{});
+    const unit_test_filters = if (options.test_filter) |*name| name[0..1] else &.{};
+    const unit_test_binary =
+        unit_test_binary_add(b, options, "tiger-unit-test", unit_test_filters);
     steps.unit_test_build.dependOn(&b.addInstallArtifact(unit_test_binary, .{}).step);
 
     const run_unit_test_binary = test_run(b, unit_test_binary, "unit-test");
     run_unit_test_binary.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
     steps.unit_test.dependOn(&run_unit_test_binary.step);
+    if (options.test_filter != null) return;
 
     // The cross-language vectors (`packages/vectors/`, `framework/vectors.zig`):
     // the tests that generate them, and only those (every one has
@@ -1878,7 +1910,7 @@ fn build_unit_test_binary(
     // writes its file again. `ci -- scan` then compares the files with
     // the tree, as it does the scanner's output. The shop's two
     // (`enums.json`, `registry_checksum.json`) are its own tests'.
-    const vectors_binary = unit_test_binary_add(b, options, &.{
+    const vectors_binary = unit_test_binary_add(b, options, "tiger-vectors-test", &.{
         "vector",
         "shm_layout.json is generated",
     });
@@ -1912,10 +1944,11 @@ fn build_unit_test_binary(
 fn unit_test_binary_add(
     b: *std.Build,
     options: anytype,
+    name: []const u8,
     filters: []const []const u8,
 ) *std.Build.Step.Compile {
     const unit_test_binary = test_add(b, .{
-        .name = if (filters.len == 0) "tiger-unit-test" else "tiger-vectors-test",
+        .name = name,
         .root_source_file = b.path("src/tiger_unit_tests.zig"),
         .target = options.target,
         .optimize = options.optimize,
@@ -1997,6 +2030,8 @@ fn build_integration_tests(
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
         exe: *std.Build.Step.Compile,
+        /// Null: every test.
+        test_filter: ?[]const u8,
     },
 ) void {
     const integration_tests_options = b.addOptions();
@@ -2007,13 +2042,15 @@ fn build_integration_tests(
         .root_source_file = b.path("src/integration_tests.zig"),
         .target = options.target,
         .optimize = options.optimize,
+        .filters = if (options.test_filter) |*name| name[0..1] else &.{},
     });
     integration_tests.root_module.addImport("stdx", options.stdx_module);
     integration_tests.root_module.addOptions("test_options", integration_tests_options);
 
     const run_integration_tests = test_run(b, integration_tests, "test-integration");
     run_integration_tests.has_side_effects = true;
-    run_integration_tests.step.dependOn(steps.install);
+    // One test is run on the server alone, which its path already names.
+    if (options.test_filter == null) run_integration_tests.step.dependOn(steps.install);
 
     steps.test_integration.dependOn(&run_integration_tests.step);
 }
@@ -2473,6 +2510,8 @@ fn build_bench(
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
         build_options: *std.Build.Step.Options,
+        /// Null: every test. The smoke runs are no named test's.
+        test_filter: ?[]const u8,
     },
 ) void {
     if (!project_is_reference(b)) return;
@@ -2503,9 +2542,11 @@ fn build_bench(
         bench_smoke.root_module.addOptions("build_options", options.build_options);
         bench_smoke.root_module.addOptions("test_options", bench_smoke_options);
         link_sqlite(bench_smoke);
-        const run_bench_smoke = test_run(b, bench_smoke, "unit-test");
-        run_bench_smoke.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
-        steps.unit_test.dependOn(&run_bench_smoke.step);
+        if (options.test_filter == null) {
+            const run_bench_smoke = test_run(b, bench_smoke, "unit-test");
+            run_bench_smoke.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
+            steps.unit_test.dependOn(&run_bench_smoke.step);
+        }
 
         const bench_real = test_add(b, .{
             .root_source_file = b.path(src),
