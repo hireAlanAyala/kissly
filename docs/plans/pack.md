@@ -4,7 +4,7 @@
 recommended. Files are private unless `{ public: true }`; a commit that
 names an unfinished upload is refused whole; only uploads no commit named
 are deleted, after two hours; one address; both stores in MVP 2.0, the
-folder first and the cloud last.
+folder first and the cloud last (the last two changed: 4, 6 and 7 below).
 
 **Changed by the owner, later the same day** (from the review in
 `pack-text-review.md`; where the design below says otherwise, this holds):
@@ -30,7 +30,7 @@ folder first and the cloud last.
    and the server keeps the hot path). Permission, upload, "done", then
    the action; the server makes the finished name at "done", after asking
    the store for the size. The folder is a local backend of that same
-   flow, for development and small sites. A worker is given a short-lived
+   flow, for development only (7). A worker is given a short-lived
    address and fetches from it, as a browser does. So there is no store
    process and no socket for workers (sections 1, 2, 4 and 6 below), only
    a small helper for the cloud's few calls, which holds nothing.
@@ -40,16 +40,32 @@ folder first and the cloud last.
 6. **The order**, in place of section 10's: a real cloud account first
    (Cloudflare R2; AWS later), asking what MinIO has answered; the
    contract and the faulty memory store; one picture through a real
-   bucket; the folder, whole; then workers, private files, expiry, the
+   bucket; the development folder; then workers, private files, expiry, the
    tools and the rest of the cloud. Why: `pack-order-review.md`.
 
+7. **A real site keeps its files in a bucket; the folder is for `dev` and
+   tests only.** Why: nearly every hard part found by measuring belonged
+   to a folder in production (a limit on upload work, a loop that stalls
+   for 15 ms, a queue, slow senders, small servers), while with a bucket
+   the bytes never pass the server. The folder stays for development, or
+   nobody could try `pack` without a cloud account and the tests would
+   need a network.
+   - The same flow, the same rules and the same handlers' code. The
+     contract test runs on both.
+   - The folder promises no speed and no durability: no limit on upload
+     work, no separate process, no handover, no backup, no `verify`.
+   - A server not started by `dev` or a test refuses to start when its
+     application uses `pack` and no bucket is set, and says what to set.
+   - Someone who wants no cloud can probably run MinIO: it held the signed
+     uploads (`pack-measure.md`), but was not tried as a whole store.
+   - A folder for production can be added later and changes no
+     application's code. `pack-measure.md` keeps what was learned.
+
 4 to 6 were put to the owner, who agreed by going on to set up the cloud
-account. From the measurements (`pack-measure.md`): the checksum is
-Aegis-128L; pictures are served by the server's own loop; an upload also
-signs `content-encoding: identity`; Backblaze B2 is not offered. Whether
-the folder's uploads go through the server's loop, with a limit on their
-work, was measured: the loop meets the bar set for it ("Measurement 1 D"
-there). The owner has not ruled yet.
+account; 7 is the owner's own doubt, agreed the same evening. From the measurements (`pack-measure.md`): the checksum is
+Aegis-128L; in development the server's own loop takes in and serves the folder's
+files; an upload also signs `content-encoding: identity`; Backblaze B2 is
+not offered.
 
 To build with it: find a name written with escaped slashes in JSON (PHP's
 default); measure the search at its worst, an answer full of look-alikes.

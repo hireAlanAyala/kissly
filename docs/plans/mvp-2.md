@@ -39,8 +39,8 @@ Each line points to where the thing is worked out. A line that says
   TypeScript handler without it, so writing it back changes the data:
   found 2026-12-26, being fixed first.
 - [x] The two measurements before `pack` is built, made 2026-12-26
-  (`pack-measure.md`), and the limited loop after them. Who moves the
-  bytes is to be ruled on them.
+  (`pack-measure.md`), and the limited loop after them. They led to the
+  owner's choice: a bucket for a real site, a folder for development only.
 - [ ] A request no longer pays for live pages when none is open: written
   and reviewed, waits for its turn to merge.
 - [ ] The server remembers prepared SQL for writes too, and two reads no
@@ -86,9 +86,9 @@ reference, a worker reads them. What the owner decided and what was never
 settled before: `client-light-state.md`, "Large data".
 
 Approved by the owner on 2026-12-26 and written out in `pack.md`: the
-store is a setting, a folder beside the database or cloud storage, with
-the same application code. One flow for both, shaped by the cloud, and a
-real cloud account tried first (the owner, the same day).
+same application code whatever the store, one flow shaped by the cloud,
+and a real cloud account tried first. A real site keeps its files in a
+bucket; a folder is for `dev` and tests only (the owner, the same day).
 
 ## Ruled, not built
 

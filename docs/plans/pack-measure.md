@@ -2,6 +2,10 @@
 
 2026-12-26. Against `pack-design-2.md`, on main at 52b42a4c. Nothing here is merged. The owner's choices are marked as such.
 
+**Since then the owner decided that a real site keeps its files in a bucket, and the folder is for development only** (`pack.md`, change 7).
+So who moves an upload's bytes no longer needs an answer. Measurement 1 is kept for the day a folder in production is wanted; measurement 2
+and the search for names still count.
+
 ## The answer
 
 **Against the design, first**
