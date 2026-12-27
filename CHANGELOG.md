@@ -6,6 +6,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  What the tools say when something is wrong now leads to the place and the cure.
+
+  - Fixed: `tiger-web schema --db=<file> reset` deleted any file it was given. It refuses one that
+    is not an SQLite database, and one that is not there, and changes nothing. What it refuses goes
+    to stderr.
+
 - [#143](https://github.com/hireAlanAyala/tiger_web/pull/143)
 
   Every call you make of the TypeScript SDK takes the same arguments each time. None is optional:

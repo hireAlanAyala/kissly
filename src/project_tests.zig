@@ -3735,7 +3735,7 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     // does not hold. Before a build there is no server to pass it to,
     // and the CLI says so instead of calling it an unknown command.
     const schema_command = "{cli} schema --db=forwarded.db reset";
-    try shell.cwd.writeFile(.{ .sub_path = "forwarded.db", .data = "a database" });
+    try shell.cwd.writeFile(.{ .sub_path = "forwarded.db", .data = "" });
     const unbuilt = try shell.exec_raw(schema_command, .{ .cli = cli_exe });
     try std.testing.expect(unbuilt.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), unbuilt.term.Exited);
@@ -3760,10 +3760,17 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     try std.testing.expect(std.mem.indexOf(u8, built.stdout, "deleted forwarded.db") != null);
     try std.testing.expectError(error.FileNotFound, shell.cwd.access("forwarded.db", .{}));
 
+    // Not a database: the file is kept, and nothing is left beside it.
+    const wrong = try shell.exec_raw("{cli} schema --db=package.json reset", .{ .cli = cli_exe });
+    try std.testing.expectEqual(@as(u8, 1), wrong.term.Exited);
+    try std.testing.expect(std.mem.indexOf(u8, wrong.stderr, "is not a database") != null);
+    try shell.cwd.access("package.json", .{});
+    try std.testing.expectError(error.FileNotFound, shell.cwd.access("package.json.wal", .{}));
+
     // The one that applied a file is gone: a start makes the tables.
     const apply = try shell.exec_raw("{cli} schema --db=forwarded.db apply", .{ .cli = cli_exe });
     try std.testing.expectEqual(@as(u8, 1), apply.term.Exited);
-    try std.testing.expect(std.mem.indexOf(u8, apply.stdout, "A start makes the tables") != null);
+    try std.testing.expect(std.mem.indexOf(u8, apply.stderr, "A start makes the tables") != null);
 
     // A command that is neither's is still refused.
     const unknown = try shell.exec_raw("{cli} serve", .{ .cli = cli_exe });

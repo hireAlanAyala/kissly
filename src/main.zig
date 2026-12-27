@@ -930,15 +930,16 @@ fn replay_text_run(
 /// `tiger-web schema --db=<path> reset`.
 pub fn cmd_schema(cli: SchemaArgs) void {
     const stdout = std.io.getStdOut().writer();
+    const stderr = std.io.getStdErr().writer();
     if (!std.mem.eql(u8, cli.action, "reset")) {
-        stdout.print("error: unknown schema action '{s}': the only one is `reset`. A start " ++
+        stderr.print("error: unknown schema action '{s}': the only one is `reset`. A start " ++
             "makes the tables, from schema.sql and migrations/\n", .{cli.action}) catch {};
         std.process.exit(1);
     }
     var arena = std.heap.ArenaAllocator.init(gpa.allocator());
     defer arena.deinit();
 
-    schema_command.reset(arena.allocator(), stdout.any(), cli.db) catch |err| {
+    schema_command.reset(arena.allocator(), stdout.any(), stderr.any(), cli.db) catch |err| {
         switch (err) {
             error.Refused => {}, // Said by `reset`.
             else => log.err("schema reset: {}", .{err}),
