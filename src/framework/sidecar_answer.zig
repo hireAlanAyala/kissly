@@ -90,7 +90,6 @@ pub fn SidecarAnswerType(comptime App: type) type {
         /// that it lies in what this answer wrote.
         pub const Slot = struct {
             request_id: u64 = 0,
-            sequence: u32 = 0,
             operation: App.Operation = .root,
             is_mutation: bool = false,
 
@@ -781,6 +780,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             operation: []const u8,
             index: usize,
         ) bool {
+            const control_bytes = @import("control_bytes.zig");
             const json_validate = @import("json_validate.zig");
             if (!std.unicode.utf8ValidateSlice(bytes)) {
                 log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: item {d} " ++
@@ -797,18 +797,20 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 break :start if (kind.places()) selector_len + 1 else bytes.len;
             } else 0;
             assert(start <= bytes.len);
-            for (bytes[start..], start..) |byte, at| {
-                const control = byte < 0x20 or byte == 0x7f;
-                const allowed = switch (kind) {
-                    .html, .append, .prepend, .before, .after => !control or
-                        byte == '\t' or byte == '\n' or byte == '\r',
-                    .js, .signals => !control and byte != '<',
-                    .remove => unreachable,
-                };
-                if (allowed) continue;
+            const text = bytes[start..];
+            const markup_set: control_bytes.Set = .{ .allowed = "\t\n\r" };
+            const json_set: control_bytes.Set = .{ .allowed = "", .refused = "<" };
+            const refused = switch (kind) {
+                .html, .append, .prepend, .before, .after => control_bytes.find(text, markup_set),
+                .js, .signals => control_bytes.find(text, json_set),
+                // Its selector alone, which has no control byte.
+                .remove => null,
+            };
+            if (refused) |offset| {
+                const at = start + offset;
                 log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: item {d} " ++
                     "({s}) from .{s} holds byte 0x{x:0>2} at {d}", .{
-                    reference, index + 1, @tagName(kind), operation, byte, at,
+                    reference, index + 1, @tagName(kind), operation, bytes[at], at,
                 });
                 return false;
             }

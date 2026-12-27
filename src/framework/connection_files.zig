@@ -16,8 +16,8 @@
 //! call's result, and one that ends later is told by the callbacks. A
 //! send that fails (the client went away) closes the connection. No
 //! receive is armed while a file is sent, as for `.sending`: a client
-//! that leaves is found by the send, and one that stops reading by the
-//! kernel's send timeout (`io.zig`, `TCP_USER_TIMEOUT`).
+//! that leaves is found by the send, and one that stops reading, or
+//! reads too slowly, by its bound (`connection_bounds.zig`).
 //!
 //! The functions of `Connection.file`, in their own file so that the
 //! connection's holds only the state: `ConnectionType` declares the
@@ -122,8 +122,9 @@ pub fn FileSendType(comptime Connection: type) type {
         fn send_callback(ctx: *anyopaque, result: i32) void {
             const conn: *Connection = @ptrCast(@alignCast(ctx));
             // Only the connection that submitted the send gets its
-            // completion, and a file's send is never cut by a shutdown:
-            // nothing ends it but its own completion.
+            // completion, and nothing ends a file's send but it: one
+            // read too slowly is shut down (`connection_bounds.zig`),
+            // which completes it with an error.
             assert(conn.fd > 0);
             assert(conn.state == .sending_file);
             assert(conn.send_completion.operation == .none);

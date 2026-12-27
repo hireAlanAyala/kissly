@@ -21,10 +21,11 @@ const constants = @import("framework/constants.zig");
 const failure_record = @import("framework/failure_record.zig");
 const failure_page = @import("framework/failure_page.zig");
 const database_lock = @import("framework/database_lock.zig");
-const panic_bounded = @import("framework/panic.zig");
+const panic_bounded = stdx.panic_bounded;
 const framework_files = @import("framework/files.zig");
 const migrations = @import("framework/migrations.zig");
 const protocol = @import("framework/protocol.zig");
+const secrets = @import("framework/secrets.zig");
 const call_text = @import("call_text.zig");
 const schema_command = @import("schema_command.zig");
 /// The commands and their flags (`server_arguments.zig`, which the
@@ -160,13 +161,11 @@ pub const ServerOptions = struct {
 /// Run the server. Returns errors instead of calling process.exit.
 /// Blocks indefinitely in the event loop until the process is killed.
 pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
-    const secret_key = try validate_config_opts(opts);
+    const secret_key = auth.Key.init(try validate_config_opts(opts));
     const trace_max_bytes: ?u64 = if (opts.trace)
         trace_size_parse("--trace-max", opts.trace_max.?) orelse return error.InvalidConfig
     else
         null;
-
-    @import("framework/server.zig").batch_profile_init();
 
     var io = try IO.init();
     defer io.deinit();
@@ -250,7 +249,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     var sm = StateMachine.init(
         &storage,
         @truncate(std.crypto.random.int(u128)),
-        secret_key,
+        &secret_key,
     );
 
     // The failure record, beside the log (`failure_record.zig`).
@@ -397,10 +396,10 @@ fn trace_from_start(state: *RunState, trace_max_bytes: ?u64) !void {
 }
 
 /// The environment the supervisor starts a sidecar of `role` in: the
-/// server's own, plus what tells the sidecar which server it belongs to
-/// (`SHM`, `SOCK`) and what it is started for (`TIGERWEB_ROLE`,
-/// `supervisor.env_role_put`). The same three names a project's `start`
-/// hook is given by `tiger-web dev`.
+/// server's own without its secrets (`secrets.zig`), plus what tells the
+/// sidecar which server it belongs to (`SHM`, `SOCK`) and what it is
+/// started for (`TIGERWEB_ROLE`, `supervisor.env_role_put`). The same
+/// three names a project's `start` hook is given by `tiger-web dev`.
 fn sidecar_env_init(
     allocator: std.mem.Allocator,
     server: *const Server,
@@ -408,7 +407,7 @@ fn sidecar_env_init(
     role: protocol.ProcessRole,
 ) !std.process.EnvMap {
     assert(sock.len > 0);
-    var env = try std.process.getEnvMap(allocator);
+    var env = try secrets.project_environment(allocator);
     errdefer env.deinit();
 
     const shm_bus = &server.shm_bus;
@@ -537,6 +536,21 @@ fn cmd_trace(cli: TraceArgs) void {
 
     std.posix.close(fd);
 }
+
+/// The commands that read a failure record, which serve no request:
+/// also the simulated server's program (`check_main.zig`), for the
+/// records of its runs.
+pub const RecordCommand = union(enum) {
+    failures: FailuresArgs,
+    replay: ReplayArgs,
+
+    pub fn run(command: RecordCommand) void {
+        switch (command) {
+            .failures => |cli| cmd_failures(cli),
+            .replay => |cli| cmd_replay(cli),
+        }
+    }
+};
 
 fn cmd_failures(cli: FailuresArgs) void {
     failures_run(gpa.allocator(), cli) catch |err| {
@@ -1287,7 +1301,7 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
     log_level_runtime = if (opts.log_debug) .debug else if (opts.log_quiet) .warn else .info;
 
     const dev_default_key = "tiger-web-dev-default-key-0!!!!!";
-    const secret_env = std.posix.getenv("SECRET_KEY") orelse blk: {
+    const secret_env = secrets.read(.SECRET_KEY) orelse blk: {
         log.warn("SECRET_KEY not set — using development default (not safe for production: " ++
             "cookies can be forged, and handlers' random values follow from a failure's " ++
             "reference)", .{});

@@ -14,7 +14,8 @@
 # through one queue (gates_slot_take, below).
 #
 # First, in either mode: no file that differs from HEAD is over tidy's
-# blob limit (256 KiB; tidy itself sees only committed history). Then,
+# blob limit (256 KiB; tidy itself sees only committed history), but the
+# ones tidy exempts by name. Then,
 # when the build cache is over its bound (8 GiB) and nothing else is
 # using it, it is emptied (build_cache_trim, below).
 # The gates, in order (each a `./zig/zig` command):
@@ -142,12 +143,15 @@ index_of_worktree "$gates_index"
 # and fails every run from then on, when history already holds it:
 # sim_sidecar.zig on 2026-12-09, annotation_scanner.zig on 2026-12-10.
 # Checked here, in either mode, on every file that differs from HEAD
-# as the gates' index sees it (modified, staged or new).
+# as the gates' index sees it (modified, staged or new). A file tidy
+# exempts by name (`server.zig`) is read from tidy's own line, so that
+# the exemptions are listed once: a line worded otherwise exempts nothing.
 blob_size_max=262144
 oversized=0
 while IFS= read -r -d '' path; do
     size=$(GIT_INDEX_FILE=$gates_index git cat-file -s ":$path")
-    if [ "$size" -gt $blob_size_max ]; then
+    if [ "$size" -gt $blob_size_max ] &&
+        ! grep -qF "if (std.mem.eql(u8, path, \"$path\")) continue;" src/tidy.zig; then
         echo "$path: $size bytes, over tidy's limit of $blob_size_max (src/tidy.zig)"
         oversized=1
     fi

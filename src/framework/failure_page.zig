@@ -1035,6 +1035,41 @@ pub fn write_engine_refused_development(
     return @intCast(pos + event_len);
 }
 
+/// What an answer says, in development, when every route the request's
+/// address matches turned it away: the actions, then this. The SDK
+/// declines an id that is not one as it does null, so both are said.
+pub const declined_words = "its route returned null: the page sent the wrong shape, or a rule " ++
+    "about typed input belongs in the handle. (An id that is not 32 lowercase hex digits " ++
+    "counts as null.)";
+
+/// The most bytes `write_engine_declined_development` takes of the
+/// actions' names: room for several of the longest.
+pub const declined_actions_max = 8 * (name_max + ", ".len);
+comptime {
+    assert(declined_actions_max + declined_words.len + 64 <= section_size_max);
+}
+
+/// The engine's notice of a request every route turned away, in
+/// development: `write_engine`'s answer for `.not_done`, and in its
+/// element which `actions` they were and what that means
+/// (`declined_words`).
+pub fn write_engine_declined_development(
+    buffer: []u8,
+    build: u128,
+    set_cookie: ?[]const u8,
+    retry_ms: ?u32,
+    actions: []const u8,
+) u32 {
+    assert(buffer.len >= engine_response_size_max);
+    assert(actions.len > 0);
+    assert(actions.len <= declined_actions_max);
+    const pos = sse.encode_headers(buffer, set_cookie, retry_ms);
+    const section: EngineSection = .{ .declined = actions };
+    const event_len = engine_event_write(buffer[pos..], .not_done, build, null, section);
+    assert(pos + event_len <= engine_response_size_max);
+    return @intCast(pos + event_len);
+}
+
 /// What the notice's element holds under its words.
 const EngineSection = union(enum) {
     /// Production: nothing.
@@ -1043,6 +1078,8 @@ const EngineSection = union(enum) {
     record: *const Development,
     /// A cross-site write refused (`refused_section_write`).
     refused: struct { cause: []const u8, headers: *const http.CrossSiteHeaders },
+    /// The actions whose routes turned the request away.
+    declined: []const u8,
 };
 
 /// Write the engine's notice as one `kissly` event under `build` at the
@@ -1100,6 +1137,12 @@ fn engine_event_write(
             assert(notice == .failed);
             assert(reference == null);
             refused_section_write(&element, refused.cause, refused.headers);
+        },
+        .declined => |actions| {
+            assert(notice == .not_done);
+            element.raw("<p><code>");
+            element.escaped(actions);
+            element.raw("</code>: " ++ declined_words ++ "</p>");
         },
     }
     element.raw(engine_element_after);

@@ -4,7 +4,7 @@ import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleCont
 // match POST /collections/:id/members
 export function route(req: RouteRequest): RouteResult | null {
   const parsed = JSON.parse(req.body || "{}");
-  if (parsed === null) return null;
+  if (parsed === null || typeof parsed !== "object") return null;
   const product_id = String(parsed.product_id || "");
   if (product_id.length !== 32) return null;
   return { id: req.params.id, data: { product_id } };

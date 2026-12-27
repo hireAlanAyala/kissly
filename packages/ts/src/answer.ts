@@ -22,12 +22,12 @@ import {
 } from "./protocol_generated.js";
 import type { RenderItem } from "./items.js";
 import { checkedMake, checkedPrototype } from "./rows.js";
-import { readRowSet, valueRefusal, writeParams, writeText16 } from "./serde.js";
+import { readRowSet, valueRefusal, wholeUnsafe, writeParams, writeText16 } from "./serde.js";
 import { invariant as assert, type DispatchOrder, type WriteRows } from "./types.js";
 import { random_seed_size } from "./random.js";
 import type { Dispatch } from "./worker.js";
 import type { CapturedQuery } from "./prefetch_capture.js";
-import { limitError, unreadableError } from "./failure.js";
+import { failureClassOf, limitError, unreadableError } from "./failure.js";
 
 const encoder = new TextEncoder();
 
@@ -68,8 +68,8 @@ export function routeBodyCheck(operation: string, bodyBytes: number, bodyMax: nu
 export const prefetch_key_max = 0xFF;
 
 /// Why a statement is refused: the words, and whether it is a limit of
-/// the wire's (class `limit`, failure.ts) or a value SQL cannot be given
-/// (a throw).
+/// the wire's or of this language's whole numbers (class `limit`,
+/// failure.ts) or a value SQL cannot be given (a throw).
 export interface StatementRefusal {
   text: string;
   limit: boolean;
@@ -80,7 +80,8 @@ export interface StatementRefusal {
 /// at most `cell_value_max` bytes, the one limit of a value, read or
 /// written (protocol.zig): what a write stores, a read returns. A value
 /// SQL cannot be given as it is (`valueRefusal`: undefined, NaN, an
-/// object) is refused by its place in the statement, `?2`, with the SQL.
+/// object, a whole number that may be rounded) is refused by its place
+/// in the statement, `?2`, with the SQL.
 export function statementRefusal(sql: string, params: unknown[]): StatementRefusal | null {
   const bytes = Buffer.byteLength(sql, "utf8");
   if (bytes === 0 || bytes > sql_max) {
@@ -96,7 +97,9 @@ export function statementRefusal(sql: string, params: unknown[]): StatementRefus
     const param = params[i];
     const refusal = valueRefusal(param);
     if (refusal !== null) {
-      return { text: `?${i + 1} ${refusal}. The SQL: ${sqlShown(sql)}`, limit: false };
+      return {
+        text: `?${i + 1} ${refusal}. The SQL: ${sqlShown(sql)}`, limit: wholeUnsafe(param),
+      };
     }
     let size = 0;
     if (typeof param === "string") size = Buffer.byteLength(param, "utf8");
@@ -573,12 +576,13 @@ function statementEncode(
 
 /// The operation's context, which the args of every CALL of an
 /// operation begin with (src/framework/protocol.zig,
-/// `operation_context_size`): [now_ms: u64 BE][visitor: 16 LE]
+/// `operation_context_size`): [now_us: u64 BE][visitor: 16 LE]
 /// [user: 16 LE][seed: 32][dispatch page: 16 LE][dispatch order: u32 BE],
 /// the same in every CALL of one operation.
 ///
-/// `now`: milliseconds since the Unix epoch, what `Date.now()` returns,
-/// given to each phase as `now`. `visitor` and `user`: who is asking,
+/// `now_us`: the operation's time, microseconds since the Unix epoch,
+/// given to each phase as `now_us`, and as `now`, whole milliseconds
+/// rounded down, what `Date.now()` returns. `visitor` and `user`: who is asking,
 /// as 32 lowercase hex characters, the way ids are given; zero is
 /// null. A request always has a visitor, and has a user when someone
 /// is signed in; an operation a worker submits and a cron's run have
@@ -593,13 +597,14 @@ function statementEncode(
 /// operation, a live page rendered again).
 ///
 /// Throws, failing the CALL, when the args are too short to hold it,
-/// the time is zero or past what a number holds exactly (2^53 ms, the
-/// year 287,396), a user comes with no visitor, the seed is all zeros,
+/// the time is zero or past what a number holds exactly (2^53 us, the
+/// year 2255), a user comes with no visitor, the seed is all zeros,
 /// a page of dispatch comes without an order or an order without a
 /// page, or an order of dispatch with no visitor: the server sends none of them, and a context read wrongly is
 /// worse than none.
 export interface OperationContext {
   now: number;
+  now_us: number;
   visitor: string | null;
   user: string | null;
   seed: Uint8Array;
@@ -618,10 +623,13 @@ export function operationContextRead(args: Uint8Array): OperationContext {
       `a CALL of ${args.length} bytes of args has no context (${operation_context_size})`));
   }
   const dv = new DataView(args.buffer, args.byteOffset, operation_context_size);
-  const nowMs = dv.getBigUint64(0, false);
-  if (nowMs === 0n || nowMs > BigInt(Number.MAX_SAFE_INTEGER)) {
+  // A u64 of at most 2^53 - 1, read as two halves: no BigInt is made for
+  // each CALL.
+  const now_us = dv.getUint32(0, false) * 2 ** 32 + dv.getUint32(4, false);
+  if (now_us === 0 || now_us > Number.MAX_SAFE_INTEGER) {
+    const given = dv.getBigUint64(0, false);
     throw unreadableError(
-      new Error(`a CALL's time is ${nowMs} ms, not a time this SDK can give a handler`));
+      new Error(`a CALL's time is ${given} us, not a time this SDK can give a handler`));
   }
   const visitor = idRead(args, 8);
   const user = idRead(args, 24);
@@ -642,7 +650,9 @@ export function operationContextRead(args: Uint8Array): OperationContext {
     throw unreadableError(new Error("a CALL states an order of dispatch with no visitor"));
   }
   const dispatch = page === null ? null : Object.freeze({ page, order });
-  return { now: Number(nowMs), visitor, user, seed, dispatch };
+  // Below 2^53 the quotient of 1,000 is never rounded up to the next
+  // whole number, so `now` is the milliseconds that have passed.
+  return { now: Math.floor(now_us / 1000), now_us, visitor, user, seed, dispatch };
 }
 
 const hexDigits: string[] = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
@@ -672,6 +682,9 @@ export interface PrefetchedKey {
 /// failing the request, when they are not one row set for each key,
 /// or one cannot be read: a handler given some of its rows would take
 /// the missing ones for rows that do not exist, and may write on that.
+/// So does a whole number a row holds that this language would round
+/// (serde.ts, `wholeUnsafeError`): the CALL was read, and the refusal is
+/// the query's, of class `limit`.
 export function prefetchedRead(
   args: Uint8Array, pos: number, operation: string, keys: PrefetchedKey[],
 ): Record<string, unknown> {
@@ -697,6 +710,13 @@ export function prefetchedRead(
       rows = read.result.rows;
       pos += read.offset;
     } catch (e: any) {
+      if (failureClassOf(e) === "limit") {
+        // With no stack: no line of the project's read the row, only the
+        // query named here.
+        const refused = new Error(`[prefetch] .${operation}: ${e.message}`);
+        refused.stack = String(refused);
+        throw limitError(refused);
+      }
       throw unreadableError(new Error(
         `.${operation}: the rows of "${info.key}" (row set ${i + 1} of ${count}) could ` +
         `not be read: ${e?.message ?? e}`));

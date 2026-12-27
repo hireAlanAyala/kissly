@@ -67,6 +67,11 @@ Note: run 1 numbers are consistently highest — cold cache on first
 `zig build bench` invocation after a rebuild. Runs 2 and 3 were
 warmer. The `max` row uses the actual max across the three.
 
+Since 2026-12-26 the kernel reads eight bytes a step. Debug, one run: 196,
+593, 2 179, 8 525 and 133 557 ns; ReleaseSafe: 42, 116, 413, 1 599 and
+25 378 ns. The budgets stand: they are for the slowest machine that runs
+the smoke mode.
+
 ### hmac_session_benchmark.zig
 
 Kernel: `framework/auth.zig:verify_cookie` — 147-byte cookie (visitor,

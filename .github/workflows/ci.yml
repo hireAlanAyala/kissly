@@ -102,9 +102,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.site_only != 'true'
     runs-on: ubuntu-24.04-arm
-    # It takes 17. A test that panics here in a binary with Zig's own
-    # handler can go on writing its trace (src/framework/panic.zig),
-    # which held this job for hours.
+    # It takes 17. A test that never ends stops itself sooner, with its
+    # seed (src/test_runner.zig); this is for what no test program holds.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5

@@ -221,16 +221,15 @@ window and reads 20 KB a second.
   92.5 s; again 2026-12-11, 92.5 to 94 s, also for a client that
   vanishes, `docs/internal/send-stall-findings.md`): the kernel's
   `TCP_USER_TIMEOUT`, set in `io.zig`, aborts a response that makes no
-  progress for 90 s, and the failed send gives the buffer back. That is
-  the deadline on a send, counted as time without progress; the server
-  has none of its own. A client that keeps reading slowly holds it with
-  no bound: each byte it takes starts the 90 s again.
+  progress for 90 s, and the failed send gives the buffer back. A client
+  that kept reading slowly held it with no bound: each byte it took
+  started the 90 s again. Since 2026-12-26 the server cuts either after
+  30 s in which it took less than 16 KiB (`connection_bounds.zig`).
 
 So: 8, today's count (`constants.response_large_buffers_max`), covers about 4 slow clients; 16 covers more at 2 MiB; 32
 refused nothing with 16 slow clients. Any count can be used up by that
-many stalled clients, for up to 90 s each, or for as long as they keep
-trickling. Closing the second takes a bound on a send's life or rate, or
-a cap per client: the owner's decision. Caveats: the slow clients were
+many stalled clients, for about 30 s each (the bound on a send's rate,
+2026-12-26), or four minutes each at the slowest rate allowed. Caveats: the slow clients were
 simulated, the clients retried at once, the pages were all 100 KB, and
 there was one sidecar.
 
@@ -270,8 +269,7 @@ For the owner, one line each:
 - The declarations buffer, 128 KiB a slot, is used only by two-trip
   requests. It could share the answer buffer (the two are never needed
   at once) and save 4 MiB at 32 slots.
-- The pool can be held by stalled clients (above): for 90 s by one
-  that stops reading, with no bound by one that trickles.
+- The pool can be held by stalled clients (above), for about 30 s each.
 - ~~An answer over a limit gets 503, whose text says a retry can
   work.~~ Resolved by da17a4c: it gets the failure page saying trying
   again will not help. A limit the SDK refuses comes as the sidecar's

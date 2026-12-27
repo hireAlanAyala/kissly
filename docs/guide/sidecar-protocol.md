@@ -51,8 +51,9 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
 [handlers_fingerprint: u128 BE][build_digest: u128 BE][role: u8]
 ```
 
-- `version` is `protocol_version` (26: a failure's class, the first
-  byte of a failure's data; since 25, rule H, the hand-off, in both
+- `version` is `protocol_version` (27: the operation's time in
+  microseconds; since 26, a failure's class, the first byte of a
+  failure's data; since 25, rule H, the hand-off, in both
   regions, 24 having brought it to the request region; since 22,
   `process` is the id the server started the process with).
 - `process` is this sidecar process's id, never 0: the one the server
@@ -353,7 +354,7 @@ With `failure`, `data` is `[class: u8][text]` (protocol 26):
 |---|---|---|---|
 | `threw` | 1 | handler code failed in any way but the SDK's assert: a throw of any type, a panic of any origin | `sidecar_failed` (application); a worker's run, `worker_failed` |
 | `assertion` | 2 | the SDK's `assert` was not given true, caught or not; the text says where | `sidecar_assertion` (application) |
-| `limit` | 3 | the SDK refused something at a call, a limit of the wire's (`reference-limits.md`); the text names the limit | `sidecar_limit` (limit) |
+| `limit` | 3 | the SDK refused something at a call, a limit of the wire's (`reference-limits.md`), or a whole number the language cannot hold exactly ([Type Tags](#type-tags)); the text names the limit | `sidecar_limit` (limit) |
 | `call_unreadable` | 4 | the SDK could not read the CALL, and ran no handler | `sidecar_call_unreadable` (protocol) |
 
 The text is at most `failure_text_max` (1024) bytes after the class
@@ -456,6 +457,14 @@ language has for "not there" (`undefined`), and a float that is NaN,
 which SQLite would store as NULL, are refused where the handler gives
 them, the CALL answered as a failure that names the parameter.
 
+An integer the language cannot give a handler exactly is refused too,
+never rounded, with class `limit` and a text that names the query, the
+column and the value. JavaScript's number is exact from -(2^53 - 1) to
+2^53 - 1 (`Number.isSafeInteger`), and the TypeScript SDK refuses an
+integer outside it in a row, and in a parameter a number from 2^53 to
+2^63, either side of zero, which may be one it rounded. A language whose
+integers are 64 bits, as Rust's `i64`, has nothing to refuse.
+
 A column's name the row does not have is a mistake too, never "no
 value": where a language would read it as one (`undefined`), refuse it
 where the handler reads it, naming the columns there are. The same for a
@@ -470,7 +479,7 @@ The args of every CALL of an operation (`route_prefetch`,
 (`operation_context_size`):
 
 ```
-[now_ms: u64 BE]              — milliseconds since the Unix epoch, never 0
+[now_us: u64 BE]              — microseconds since the Unix epoch, never 0
 [visitor: 16 bytes LE]        — the browser's id; 0 for a submitted operation or a cron's run
 [user: 16 bytes LE]           — the user signed in; 0 for nobody (always 0 when visitor is)
 [seed: 32 bytes]              — the operation's randomness; never all zeros
@@ -479,22 +488,24 @@ The args of every CALL of an operation (`route_prefetch`,
 ```
 
 The server reads its clock once a tick and an operation takes that
-reading when it starts. Every CALL of that operation carries the same
+reading when it starts; one that may write takes one microsecond after
+the last time given to such an operation when that is later. Every CALL of that operation carries the same
 value: the two of a two-trip request agree, however long they are
-apart. The adapter gives it to each function of the operation as
-`now` (`req.now`, `ctx.now`); a handler uses it instead of
-the system clock. The operation submitted for a worker's end is an
+apart. The adapter gives it to each function of the operation twice:
+as `now` (`req.now`, `ctx.now`), whole milliseconds, the value divided by
+1,000 and rounded down, and as `now_us`, the value itself. A handler
+uses them instead of the system clock. The operation submitted for a worker's end is an
 operation of its own, with its own time. Worker CALLs carry none.
 
-It is the wall clock, not an ordering: two operations may carry the
-same time, and a later one an earlier time after the clock is set back.
-It is not clamped. The server's log entry for the operation is stamped
+The times of operations that write are strictly increasing, in the order
+they commit; their `now` may repeat, and never goes back. A read's is the wall clock: two reads may carry the same time,
+and a later one an earlier time after the clock is set back. The server's log entry for the operation is stamped
 with it, in seconds (rounded down). A value an adapter cannot give its
 handlers exactly (the TypeScript SDK: 0, or past 2^53) is refused as a
 failure.
 
 A prefetch parameter whose manifest source is `{ "source": "now" }` is
-this value, written as an integer: the server writes it into the params
+`now`, in milliseconds, written as an integer: the server writes it into the params
 of a 1-RT `handle_render`, and the adapter works it out from the time
 it was sent.
 
@@ -1071,7 +1082,7 @@ A column has no type of its own: read each value by its own tag.
 | Name | Value | Description |
 |------|-------|-------------|
 | `frame_max` | 262144 (256 KB) | Maximum payload per slot |
-| `protocol_version` | 26 | Sent in READY; the server refuses any other |
+| `protocol_version` | 27 | Sent in READY; the server refuses any other |
 | `ready_frame_size` | 48 | READY payload, its `role` last |
 | `operation_context_size` | 92 | The operation's time, visitor, user, seed and order of dispatch that begin the args of route_prefetch, handle_render and submitted_prefetch |
 | `session_user_size` | 16 | The user a handle answer's sign-in names |

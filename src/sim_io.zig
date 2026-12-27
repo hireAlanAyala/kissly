@@ -18,6 +18,34 @@ const App = @import("app.zig");
 const auth = @import("framework/auth.zig");
 const PRNG = @import("stdx").PRNG;
 
+/// The most ticks one simulation runs (`run_for_ns`), and an assertion
+/// past it that names what still waits. A test bounds its own waits and
+/// fails sooner; this is for the one that does not: a loop until an
+/// answer that never comes ends here, at the same tick on every machine,
+/// where a time limit (`src/test_runner.zig`) ends it somewhere. As
+/// TigerBeetle's VOPR has `ticks_max_requests` and
+/// `ticks_max_convergence`. A loop that never comes back to `run_for_ns`
+/// is the time limit's.
+///
+/// 5.5 hours of a server's time, at 10 ms a tick. The most a test needs
+/// is about 400,000 (`run_fuzz` in sim.zig, 2,000 events), the next
+/// 45,000; the fuzzers' defaults and smoke, 100,000 (2026-12-26). It is
+/// reached in under a minute in Debug.
+pub const ticks_max_default = 2_000_000;
+
+/// `ticks_max_default`, or more for a fuzzer asked for more events
+/// (`events_max_set`).
+var ticks_max: u64 = ticks_max_default;
+
+/// An event takes about 200 ticks at most, on average over a run.
+const ticks_per_event_max = 1_000;
+
+/// A fuzzer asked for this many events may take the ticks they need.
+pub fn events_max_set(events_max: usize) void {
+    ticks_max = @max(ticks_max_default, @as(u64, events_max) *| ticks_per_event_max);
+    assert(ticks_max >= ticks_max_default);
+}
+
 pub const SimIO = struct {
     pub const fd_t = i32;
 
@@ -50,7 +78,7 @@ pub const SimIO = struct {
     pub const max_clients = clients_large + clients_small;
     pub const client_small_first = clients_large;
     const client_small_send_size = 4 * 1024;
-    const client_small_recv_size = 16 * 1024;
+    pub const client_small_recv_size = 16 * 1024;
     /// A completion per client for each direction, and some: every
     /// client may hold a connection with a receive and a send in flight
     /// at once (a stream, a refusal held), as `streams_fuzz.zig`'s do.
@@ -146,6 +174,12 @@ pub const SimIO = struct {
         /// The server shut down only its sending side: the client has
         /// read to the end, and what it sends still arrives.
         server_sent_end: bool,
+        /// The server shut down only its receiving side: what had
+        /// arrived is received, then end of file. The client sees
+        /// nothing of it.
+        server_received_end: bool,
+        /// Bytes the client has taken of all it was sent.
+        delivered: u64,
         /// The client ended its side (`end_client`): the server receives
         /// what it had sent, then end of file. It still reads.
         send_ended: bool,
@@ -175,6 +209,8 @@ pub const SimIO = struct {
                 .accepted = false,
                 .server_closed = false,
                 .server_sent_end = false,
+                .server_received_end = false,
+                .delivered = 0,
                 .send_ended = false,
                 .reset = false,
                 .fd = 0,
@@ -259,6 +295,8 @@ pub const SimIO = struct {
         self.clients[client_index].accepted = false;
         self.clients[client_index].server_closed = false;
         self.clients[client_index].server_sent_end = false;
+        self.clients[client_index].server_received_end = false;
+        self.clients[client_index].delivered = 0;
         self.clients[client_index].send_ended = false;
         self.clients[client_index].reset = false;
         self.clients[client_index].fd = self.next_fd;
@@ -723,6 +761,26 @@ pub const SimIO = struct {
         return null;
     }
 
+    /// The clients `try_accept` would give, one after the other.
+    pub fn accept_waiting(self: *const SimIO, listen_fd: fd_t) u32 {
+        var waiting: u32 = 0;
+        for (&self.clients) |*client| {
+            if (client.connected and !client.accepted and
+                client.target_listen_fd == listen_fd) waiting += 1;
+        }
+        return waiting;
+    }
+
+    /// What the client has taken: a `SimIO` client's machine holds
+    /// nothing it has not read. Null when it went away.
+    pub fn delivered(self: *const SimIO, fd: fd_t) ?u64 {
+        assert(fd > 0);
+        for (&self.clients) |*client| {
+            if (client.accepted and client.fd == fd) return client.delivered;
+        }
+        return null;
+    }
+
     /// The process group of the process on the other end of an
     /// accepted client, as the kernel would give it (`IO.peer_group`):
     /// read from `peer_groups` when a test runs processes of its own;
@@ -840,6 +898,7 @@ pub const SimIO = struct {
                     buffer[0..max],
                 );
                 client.recv_len += @intCast(max);
+                client.delivered += max;
                 return max;
             }
         }
@@ -857,7 +916,9 @@ pub const SimIO = struct {
     ///
     /// Shut down on the sending side only (a refusal's,
     /// `connection_refusal.zig`), the client reads to the end and nothing
-    /// else changes: what it sends is received on.
+    /// else changes: what it sends is received on. On the receiving side
+    /// only (`connection_bounds.zig`), a receive takes what has arrived,
+    /// then end of file, and the client is still sent to.
     pub fn shutdown(self: *SimIO, fd: fd_t, how: std.posix.ShutdownHow) void {
         assert(fd > 0);
         for (&self.clients) |*client| {
@@ -867,7 +928,8 @@ pub const SimIO = struct {
                 // connection both ways.
                 .both => client.server_closed = true,
                 .send => client.server_sent_end = true,
-                .recv => unreachable,
+                // `connection_bounds.zig` lets a connection go.
+                .recv => client.server_received_end = true,
             }
         }
     }
@@ -914,6 +976,7 @@ pub const SimIO = struct {
     /// timestamps, step() only delivers packets where ready_at <= now.
     pub fn run_for_ns(self: *SimIO, _: u64) void {
         self.current_tick += 1;
+        if (self.current_tick > ticks_max) self.ticks_max_passed();
 
         while (true) {
             var to_process: [max_pending]*Completion = undefined;
@@ -933,6 +996,31 @@ pub const SimIO = struct {
                 self.complete(completion);
             }
         }
+    }
+
+    /// The simulation does not end. Its operations in flight and its
+    /// clients are what it waits for; the panic says the test and its
+    /// seed (`stdx.panic_bounded.doing_set`).
+    fn ticks_max_passed(self: *const SimIO) noreturn {
+        @branchHint(.cold);
+        std.debug.print("simulation: {d} ticks, and {d} operations wait:\n", .{
+            self.current_tick, self.pending_count,
+        });
+        for (&self.pending) |*p| {
+            if (!p.active) continue;
+            std.debug.print("  {s} on fd {d}, ready at tick {d}\n", .{
+                @tagName(p.completion.operation), p.completion.fd, p.ready_at,
+            });
+        }
+        for (&self.clients, 0..) |*client, index| {
+            if (!client.connected) continue;
+            std.debug.print("  client {d} on fd {d}: accepted {}, sent {d} of {d} bytes, " ++
+                "has {d} of its answer, stalled {}, closed by the server {}\n", .{
+                index,           client.fd,       client.accepted, client.send_pos,
+                client.send_len, client.recv_len, client.stalled,  client.server_closed,
+            });
+        }
+        @panic("the simulation has not ended after the most ticks one may run (sim_io.zig)");
     }
 
     fn enqueue(self: *SimIO, completion: *Completion) void {
@@ -971,7 +1059,9 @@ pub const SimIO = struct {
                         // then end of file (0), never a wait (`shutdown`).
                         // This unblocks `terminate_join` and `close_join`.
                         // Or the client ended its side.
-                        if ((client.server_closed or client.send_ended) and remaining == 0) {
+                        const ended = client.server_closed or client.send_ended or
+                            client.server_received_end;
+                        if (ended and remaining == 0) {
                             completion.callback(completion.context, 0);
                             return;
                         }
@@ -1041,6 +1131,7 @@ pub const SimIO = struct {
                             buf[0..n],
                         );
                         client.recv_len += n;
+                        client.delivered += n;
                         completion.callback(completion.context, @intCast(n));
                         return;
                     }
@@ -1063,7 +1154,8 @@ pub const SimIO = struct {
 
 // --- Helpers used by SimIO methods ---
 
-pub const test_key: *const [auth.key_length]u8 = "tiger-web-test-key-0123456789ab!";
+pub const test_secret = "tiger-web-test-key-0123456789ab!";
+pub const test_key: *const auth.Key = &auth.Key.init(test_secret);
 
 /// The time the cookies of the tests are stamped with: the simulated
 /// clock's start (`TimeSim`'s epoch), in milliseconds. A cookie of a

@@ -1,5 +1,7 @@
 import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
 import { assert, worker } from "tigerweb-node";
+import { answer, problem_list, refuse } from "./answer.js";
+import { any_problem } from "./limits.js";
 
 // The most products one order holds. A handle makes at most 21 writes,
 // and an order makes two per product (its inventory, its line) and one
@@ -8,35 +10,47 @@ const order_products_max = 10;
 
 const hex32 = /^[0-9a-f]{32}$/;
 
-// The client names the order: its id is 32 lowercase hex digits it
-// made up (a random UUID without dashes), so that sending the same
-// order twice cannot place it twice. A request without one, or with
-// items that are not products and positive whole quantities, is not an
-// order and is refused here, before anything runs.
-//
+type Item = { product_id: string; quantity: number };
+
+function problems_of(order: any) {
+  const items = order.items as Item[];
+  const whole = items.every((item) => Number.isSafeInteger(item.quantity) && item.quantity > 0);
+  return {
+    items_error: items.length === 0 ? "An order needs a product." : "",
+    quantity_error: whole ? "" : "A quantity is a whole number, 1 or more.",
+  };
+}
+
 // One line per product: an order that lists a product twice is one
 // line of the two quantities added. Each product's inventory is then
 // checked against all of what the order takes of it, and written once.
+function lines_of(items: Item[]): Item[] {
+  const quantities = new Map<string, number>();
+  for (const { product_id, quantity } of items) {
+    quantities.set(product_id, (quantities.get(product_id) ?? 0) + quantity);
+  }
+  return [...quantities].map(([product_id, quantity]) => ({ product_id, quantity }));
+}
+
+// The page names the order: its id is 32 lowercase hex digits it made
+// up (a random UUID without dashes), so that sending the same order
+// twice cannot place it twice. The ids of its products are the page's
+// too. A request without them is not one a page sends, and is refused
+// here; the quantities a person typed are judged in `handle`.
 
 // [route] .create_order
 // match POST /orders
 export function route(req: RouteRequest): RouteResult | null {
   const parsed = JSON.parse(req.body || "{}");
-  if (parsed === null) return null;
+  if (parsed === null || typeof parsed !== "object") return null;
   const id = String(parsed.id || "");
-  if (!hex32.test(id)) return null;
-  if (!Array.isArray(parsed.items) || parsed.items.length === 0) return null;
-  const quantities = new Map<string, number>();
+  if (!hex32.test(id) || !Array.isArray(parsed.items)) return null;
+  const items = [];
   for (const item of parsed.items) {
     const product_id = item?.product_id;
-    const quantity = item?.quantity;
     if (typeof product_id !== "string" || !hex32.test(product_id)) return null;
-    if (!Number.isSafeInteger(quantity) || quantity <= 0) return null;
-    const total = (quantities.get(product_id) ?? 0) + quantity;
-    if (!Number.isSafeInteger(total)) return null;
-    quantities.set(product_id, total);
+    items.push({ product_id, quantity: item.quantity });
   }
-  const items = [...quantities].map(([product_id, quantity]) => ({ product_id, quantity }));
   return { id, data: { items } };
 }
 
@@ -50,8 +64,7 @@ export function route(req: RouteRequest): RouteResult | null {
 
 // [prefetch] .create_order
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-  const items = ctx.data.items as Array<{ product_id: string; quantity: number }>;
-  const ids = JSON.stringify(items.map(it => it.product_id));
+  const ids = JSON.stringify((ctx.data.items as Item[]).map((item) => item.product_id));
   return {
     existing: db.query("SELECT id FROM orders WHERE id = ?1", [ctx.id]),
     products: db.queryAll(
@@ -63,7 +76,8 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 
 // [handle] .create_order
 export function handle(ctx: HandleContext, db: WriteDb): string {
-  const items = ctx.data.items as Array<{ product_id: string; quantity: number }>;
+  if (any_problem(problems_of(ctx.data))) return "invalid";
+  const items = lines_of(ctx.data.items);
   const products = (ctx.prefetched as any).products as Array<any>;
   if (items.length > order_products_max) return "too_many_products";
   // Sent twice, or an id another order has. Whoever asks is told no more
@@ -75,10 +89,10 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // round-trips ids as 32-char hex strings. Phase 1 of the multi-language
   // sidecar plan adds a UUID type tag that formalises this — until then,
   // we rely on the implicit text round-trip.
-  // What this handler relies on in the rows it was given: `route` made
+  // What this handler relies on in the rows it was given: `lines_of` makes
   // one line per product, and a product's id is its key, so the query
   // returns at most one row for each. Only a bug breaks this (in the
-  // query, the route, or the schema): it is asserted, and a failure
+  // query, `lines_of`, or the schema): it is asserted, and a failure
   // throws, applying nothing. A user's mistake is answered with a
   // status below, never with an assertion.
   assert(products.length <= items.length);
@@ -145,13 +159,15 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 
 // [render] .create_order
 export function render(ctx: RenderContext, page: Page): void {
+  const problems = problems_of(ctx.data);
   switch (ctx.status) {
-    case "ok": page.html("<div>Order created</div>", {}); return;
-    case "order_exists": page.html('<div class="error">This order has already been placed</div>', {}); return;
-    case "not_found": page.html('<div class="error">Product not found</div>', {}); return;
-    case "insufficient_inventory": page.html('<div class="error">Insufficient inventory</div>', {}); return;
-    case "total_too_large": page.html('<div class="error">The order\'s total is too large</div>', {}); return;
-    case "too_many_products": page.html(`<div class="error">An order holds at most ${order_products_max} products</div>`, {}); return;
+    case "ok": answer(ctx, page, { ...problems, message: "Order created" }, "<div>Order created</div>"); return;
+    case "invalid": answer(ctx, page, { ...problems, message: "" }, problem_list(problems)); return;
+    case "order_exists": refuse(ctx, page, problems, "This order has already been placed"); return;
+    case "not_found": refuse(ctx, page, problems, "Product not found"); return;
+    case "insufficient_inventory": refuse(ctx, page, problems, "Insufficient inventory"); return;
+    case "total_too_large": refuse(ctx, page, problems, "The order's total is too large"); return;
+    case "too_many_products": refuse(ctx, page, problems, `An order holds at most ${order_products_max} products`); return;
   }
   throw new Error("unreachable: " + ctx.status);
 }

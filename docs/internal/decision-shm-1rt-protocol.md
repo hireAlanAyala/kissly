@@ -53,7 +53,7 @@ SQL total: 1.1µs. Cache hit rate: 99.99%.
 ### 5. Moving more work to C addon didn't help
 
 Attempted: C addon pre-parses CALL args (operation, id hex, body string,
-rows buffer) and passes pre-built JS values. Result: 10% slower (60K
+rows buffer) and passes pre-built JS values. Result: 14% slower (60K
 vs 70K). Each `napi_create_string_utf8` costs ~0.7µs. Creating 4 extra
 N-API values added more overhead than the JS parsing it replaced.
 Lesson: N-API boundary crossing is expensive. Minimize crossings, not
@@ -128,7 +128,7 @@ Fastify's 38K (+52%).
 | `framework/server.zig` | try_dispatch_1rt, process_route_prefetch_complete, adaptive polling |
 | `framework/shm_bus.zig` | get_slot_request_buf, finalize_slot_send, epoch counter, slot_delivered |
 | `framework/io.zig` | Adaptive epoll timeout, shm_poll_fn returns bool |
-| `storage.zig` | raw_cache_get/put (prepared statement cache) |
+| `statement_cache.zig` | The prepared statements of a sidecar's SQL, reads and writes, by their text |
 | `addons/shm/shm.c` | pollDispatch (C-side SHM I/O + CRC + frame parse), futexWait/spinWait |
 | `adapters/call_runtime_shm.ts` | dispatchHandleRender, pre-allocated buffers, prefetchKeyMap |
 | `adapters/shm_client.ts` | ShmClient with region header, startWaiting/startPolling |

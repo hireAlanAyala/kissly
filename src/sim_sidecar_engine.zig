@@ -446,6 +446,54 @@ test "engine: an address no route takes is told this could not be done; a naviga
     try std.testing.expectEqualStrings("invalid request\n", plain.body);
 }
 
+test "engine: in development, a request every route declines is told which action, and why" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    h.failures_on_page("tiger_web.db");
+    h.sidecar.route_decline = .routed;
+    const words = failure_page.declined_words;
+    comptime assert(std.mem.startsWith(u8, words, "its route returned null: the page sent " ++
+        "the wrong shape, or a rule about typed input belongs in the handle."));
+    const path = "/products/aabbccdd11223344aabbccdd11223344";
+
+    // The page's script: the notice, and in it the action and the words,
+    // on the event's one data line.
+    h.io.inject_get_with_headers(TestHarness.http_slot, path, call_headers);
+    const call = h.wait_response() orelse return error.TestUnexpectedResult;
+    try notice_expect(call.body, .not_done);
+    const said = "<p><code>get_product</code>: " ++ words ++ "</p></div>";
+    try std.testing.expect(std.mem.indexOf(u8, call.body, said) != null);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, call.body, "\ndata: html "));
+    h.prepare_next_request();
+
+    // Any other request: the plain answer, and the same after it.
+    h.io.inject_get(TestHarness.http_slot, path);
+    const plain = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings(
+        "invalid request\nget_product: " ++ words ++ "\n",
+        plain.body,
+    );
+    h.prepare_next_request();
+
+    // An address that is no action's names none, though it is declined.
+    for ([_][]const u8{ "/nowhere/at/all", "/products/ff" }) |none| {
+        h.io.inject_get(TestHarness.http_slot, none);
+        const response = h.wait_response() orelse return error.TestUnexpectedResult;
+        try std.testing.expectEqualStrings("invalid request\n", response.body);
+        h.prepare_next_request();
+    }
+
+    // A server users reach says no more than before.
+    h.server.failure_development = null;
+    h.io.inject_get(TestHarness.http_slot, path);
+    const production = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("invalid request\n", production.body);
+}
+
 test "engine: a failure to a call is the notice in an event, its element the engine's" {
     var h: TestHarness = undefined;
     try h.init();
@@ -1964,6 +2012,48 @@ test "engine: a navigation's answer that places or removes fails, nothing applie
         @intFromEnum(failure_record.Cause.items_undeliverable),
         undelivered.header.cause,
     );
+}
+
+test "engine: an item with a byte it may not hold is refused, the log saying which and where" {
+    // At the first place and the last, past the first block of bytes, which
+    // are looked at together (`control_bytes.zig`), and past a selector,
+    // which the place counts.
+    const cases = [_]struct { kind: protocol.ItemKind, bytes: []const u8, mark: []const u8 }{
+        .{ .kind = .html, .bytes = "\x01a", .mark = "holds byte 0x01 at 0" },
+        .{ .kind = .html, .bytes = "a" ** 40 ++ "\x7f\x00", .mark = "holds byte 0x7f at 40" },
+        .{ .kind = .html, .bytes = "a" ** 9_000 ++ "\x1f", .mark = "holds byte 0x1f at 9000" },
+        .{ .kind = .append, .bytes = "#a\n\x01", .mark = "holds byte 0x01 at 3" },
+        .{ .kind = .html, .bytes = "\t\r\n\x0b", .mark = "holds byte 0x0b at 3" },
+        .{
+            .kind = .append,
+            .bytes = "#a\n" ++ "b" ** 64 ++ "\x01",
+            .mark = "holds byte 0x01 at 67",
+        },
+        .{
+            .kind = .js,
+            .bytes = "{\"code\":\"f(a)\",\"values\":{\"a\":\"</script>\"}}",
+            .mark = "holds byte 0x3c at 30",
+        },
+        .{ .kind = .js, .bytes = "<", .mark = "holds byte 0x3c at 0" },
+        .{ .kind = .signals, .bytes = "{\"a\":\"\t\"}", .mark = "holds byte 0x09 at 6" },
+        .{ .kind = .signals, .bytes = "{}\n", .mark = "holds byte 0x0a at 2" },
+    };
+    for (cases) |case| {
+        var h: TestHarness = undefined;
+        try h.init();
+        defer h.deinit();
+
+        h.connect_sidecar();
+        h.connect_http();
+        var list_buf: [10_000]u8 = undefined;
+        const items = [_]kissly.Item{.{ .kind = case.kind, .bytes = case.bytes }};
+        h.sidecar.items = list_encode(&list_buf, &items);
+        const mark = marks.check("handle RESULT refused: item");
+        call_post(&h);
+        _ = h.wait_response() orelse return error.TestUnexpectedResult;
+        try std.testing.expect(std.mem.endsWith(u8, mark.message(), case.mark));
+        try mark.expect_hit();
+    }
 }
 
 test "engine: a placement's or a removal's selector out of the protocol is a violation" {

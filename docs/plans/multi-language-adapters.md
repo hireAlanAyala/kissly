@@ -146,6 +146,21 @@ Rust against TypeScript, read on main at `ae01978b`:
 
 ---
 
+## The shared core (owner, 2026-12-26)
+
+`docs/internal/decision-adapter-core.md`, its order:
+
+- [ ] TypeScript refuses an integer past 2^53, naming the column (before
+  MVP 2.0).
+- [ ] The driver that sends one set of random CALLs to every adapter and
+  compares the answers.
+- [ ] `shm_process.zig` as a C library; Rust's transport is it.
+- [ ] TypeScript on it, if it is measured to lose nothing.
+- [ ] Code generation and the fingerprint's files in the Zig build.
+- [ ] Only then a third language.
+
+---
+
 ## Phase 4 — Documentation extraction
 
 **Touches:** `docs/guide/`.

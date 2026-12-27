@@ -394,7 +394,7 @@ pub const CookieHeader = struct {
 pub fn format_cookie_header(
     identity: *const Identity,
     session: SessionChange,
-    secret_key: *const [auth.key_length]u8,
+    secret_key: *const auth.Key,
 ) CookieHeader {
     assert(identity.visitor != 0);
     assert(identity.issued_ms > 0);

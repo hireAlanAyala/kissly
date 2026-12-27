@@ -37,7 +37,19 @@ whole reasoning is written beside it.
   the page that says so:** 30 seconds. A connection held longer would be one
   fewer for everyone else. `refusal_time_max_ms`
 - **Connections open at once:** 128. Every connection's buffers are allocated
-  when the server starts. `connections_max`
+  when the server starts. When all are taken, the one idle longest is closed
+  for a client that waits; a request being sent or answered never is.
+  `connections_max`
+- **The time a request has to arrive, from its first byte to its last:** 20
+  seconds. Past it the connection is closed and nothing has run; a byte now
+  and then would otherwise hold a connection for good.
+  `request_arrival_max_ms`
+- **The time a connection stays open with no request on it:** 620 seconds.
+  Longer than the proxies in front keep one, so that it is the proxy that ends
+  it, not the server as a request is sent. `connection_idle_max_ms`
+- **The least a client reads of an answer in every 30 s:** 16,384 bytes (16
+  KiB). A slower one is cut off: about 500 bytes a second, a fifth of the
+  slowest phone networks. `send_progress_bytes_min`
 - **The time a handler has to answer one call (a route, a prefetch, a handle
   with its render):** 5 seconds. A handler runs synchronously and its process
   answers one call at a time, so a handler allowed longer would hold every
@@ -192,7 +204,7 @@ whole reasoning is written beside it.
   of the cookie is good for even when no one revokes it. `session_lifetime_ms`
 - **The key in `SECRET_KEY`, which signs cookies and seeds handlers'
   randomness:** 32 bytes. The server refuses to start with a key of any other
-  length. `auth_key_length`
+  length. Handlers and workers are not given it. `auth_key_length`
 
 ## The failure record
 

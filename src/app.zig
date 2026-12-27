@@ -832,7 +832,7 @@ pub fn encode_response(
     send_buf: []u8,
     identity: *const Identity,
     session: SessionChange,
-    secret_key: *const [auth.key_length]u8,
+    secret_key: *const auth.Key,
 ) CommitResult {
     const cookie_hdr = http_response.format_cookie_header(identity, session, secret_key);
     const set_cookie: ?[]const u8 = if (cookie_hdr.len > 0) cookie_hdr.slice() else null;

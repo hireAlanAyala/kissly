@@ -127,21 +127,25 @@ async function thrown(fn: () => unknown): Promise<string> {
 }
 
 /** A handle_render CALL frame of the operation numbered `operationValue`,
- *  the route already run: the context, then [operation:2][id:16]
- *  [route_len:2][params_len:2][body_len:2][body][row_set_count:1]
- *  [row_sets]. */
+ *  the route already run or, with a `routePath`, still to run: the
+ *  context, then [operation:2][id:16][route_len:2][route][params_len:2]
+ *  [body_len:2][body][row_set_count:1][row_sets]. */
 function handleRenderFrame(
   requestId: bigint, operationValue: number, body: string,
-  who: "request" | "cron" | "submitted" = "request", rowSets: Buffer[] = [],
+  who: "request" | "cron" | "submitted" = "request", rowSets: Buffer[] = [], routePath = "",
 ): Uint8Array {
   const bodyBytes = encoder.encode(body);
   const rows = Buffer.concat(rowSets);
+  // The route section: [method:1][path]. The method is POST (2).
+  const route = Buffer.from(routePath === "" ? "" : `\x02${routePath}`);
   const args = Buffer.alloc(
-    operation_context_size + 2 + 16 + 2 + 2 + 2 + bodyBytes.length + 1 + rows.length);
+    operation_context_size + 2 + 16 + 2 + route.length + 2 + 2 + bodyBytes.length + 1 + rows.length);
   let pos = contextWrite(args, who === "request");
   pos = args.writeUInt16BE(operationValue, pos);
   args[pos] = 0x07; pos += 16; // the id
-  pos += 2 + 2; // no route, no parameters
+  pos = args.writeUInt16BE(route.length, pos);
+  pos += route.copy(args, pos);
+  pos += 2; // no parameters
   pos = args.writeUInt16BE(bodyBytes.length, pos);
   args.set(bodyBytes, pos); pos += bodyBytes.length;
   args[pos] = rowSets.length; pos += 1;
@@ -169,7 +173,7 @@ function rowSetInteger(name: string, value: number): Buffer {
  *  operation have none), and its seed. Returns where the args after it
  *  begin. */
 function contextWrite(args: Buffer, visitor: boolean): number {
-  args.writeBigUInt64BE(1_765_000_000_123n, 0);
+  args.writeBigUInt64BE(1_765_000_000_123_456n, 0);
   if (visitor) args[8] = 0xab;
   args.fill(0x5e, 40, 72); // the seed
   return operation_context_size;
@@ -413,6 +417,43 @@ export function page(ctx, page) { page.html("<p>split " + ctx.data.name + " " + 
   check("handle_render: the handle and render in the other file ran",
     handled.writeCount === 1 && handled.text.endsWith("<p>split fig 7</p>"),
     `${handled.writeCount} ${handled.text}`);
+}
+
+// --- A request's body is `route`'s as it was sent: one that begins with
+// a byte order mark (a CSV file from a spreadsheet, a signed webhook)
+// keeps it, on two round trips and on one.
+{
+  console.log("a body that begins with a byte order mark:");
+  const project = projectMake({
+    ...manifestFiles([
+      annotation("translate", "note", "src/note.ts", "accept",
+        { route_match: { method: "post", pattern: "/notes" }, live: false }),
+      annotation("prefetch", "note", "src/note.ts", "reads", { keys: [{ key: "note", mode: "query" }] }),
+      annotation("execute", "note", "src/note.ts", "save"),
+      annotation("render", "note", "src/note.ts", "page"),
+    ]),
+    "src/note.ts": `
+// [route] .note
+// match POST /notes
+export function accept(req) { return { data: { text: req.body } }; }
+// [prefetch] .note
+export function reads(ctx, db) {
+  return { note: db.query("SELECT id FROM notes WHERE text = ?1", [ctx.data.text]) };
+}
+// [handle] .note
+export function save(ctx, db) { return "ok"; }
+// [render] .note
+export function page(ctx, page) { page.html("ok", {}); }
+`,
+  });
+  const answer = sidecarDispatch(registryFrom(await generate(project)), report);
+  const marked = "\ufeffid,name";
+  const declares = (frame: Uint8Array) =>
+    Buffer.from(replayAnswer(answer, frame)).includes(Buffer.from(`\0\x0a${marked}`));
+  check("route_prefetch: `route` was given it", declares(routePrefetchFrame(11n, "/notes", marked)));
+  check("handle_render: `route` was given it",
+    declares(handleRenderFrame(12n, 1, marked, "request", [], "/notes")));
+  rmSync(project, { recursive: true });
 }
 
 // --- Two files that export `handle`, for two operations: no clash.

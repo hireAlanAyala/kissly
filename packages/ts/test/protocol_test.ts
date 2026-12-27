@@ -163,9 +163,10 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
     while (named.has(`${prefix}[${values.length}].tag`)) values.push(valueOf(named, `${prefix}[${values.length}]`));
     return values;
   }
-  /** As a handler gives a parameter: an integer a JS number holds is a number. */
-  const asParam = (value: unknown) => typeof value === "bigint" && value >= -(2n ** 53n) &&
-    value <= 2n ** 53n ? Number(value) : value;
+  /** As a handler gives a parameter: an integer a JS number holds exactly
+   *  is a number, any other a bigint. */
+  const asParam = (value: unknown) => typeof value === "bigint" &&
+    Number.isSafeInteger(Number(value)) ? Number(value) : value;
   const text = (named: Map<string, Field>, name: string) =>
     Buffer.from(named.get(name)!.value, "hex").toString("utf8");
   const bytesOf = (named: Map<string, Field>, name: string) =>
@@ -252,7 +253,7 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
   const shown = (value: unknown) => value instanceof Uint8Array ? `blob ${hexOf(value)}` :
     Object.is(value, -0) ? "-0" : JSON.stringify(value);
   const out = new Uint8Array(frame_max);
-  let calls = 0, encoded = 0, rowSets = 0;
+  let calls = 0, encoded = 0, rowSets = 0, refused = 0;
   for (const frame of vectors.frames as Frame[]) {
     const bytes = new Uint8Array(Buffer.from(frame.hex, "hex"));
     assertEq(bytes.length, frame.length, `${frame.name}: its length`);
@@ -271,10 +272,12 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
 
     // The context of a CALL of an operation, as this SDK reads it.
     const call = parseCallFrame(bytes);
-    const context = [...named.keys()].find((name) => name.endsWith(".context.now_ms"))?.slice(0, -7);
+    const context = [...named.keys()].find((name) => name.endsWith(".context.now_us"))?.slice(0, -7);
     if (call !== null && context !== undefined) {
       const read = operationContextRead(call.args);
-      assertEq(String(read.now), named.get(`${context}.now_ms`)!.value, `${frame.name}: now`);
+      const time = named.get(`${context}.now_us`)!.value;
+      assertEq(String(read.now_us), time, `${frame.name}: now_us`);
+      assertEq(String(read.now), String(BigInt(time) / 1000n), `${frame.name}: now`);
       const idOrNull = (name: string) => /^0+$/.test(named.get(name)!.value) ? null : named.get(name)!.value;
       assertEq(read.visitor, idOrNull(`${context}.visitor`), `${frame.name}: visitor`);
       assertEq(read.user, idOrNull(`${context}.user`), `${frame.name}: user`);
@@ -282,15 +285,32 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
       assertEq(read.dispatch?.page ?? null, idOrNull(`${context}.dispatch_page`), `${frame.name}: page`);
       calls += 1;
     }
-    // Each row set, as this SDK reads it: its cells, by column name.
+    // Each row set, as this SDK reads it: its cells, by column name. An
+    // integer a JS number does not hold exactly is refused, and the set
+    // with it, naming the column and the value; it is then made 0, so that
+    // the cells beside it are read too.
     for (const field of frame.fields.filter((f) => f.name.endsWith("column_count"))) {
       const prefix = field.name.slice(0, -"column_count".length);
-      const dv = new DataView(bytes.buffer, bytes.byteOffset + field.at, bytes.byteLength - field.at);
+      const read = bytes.slice(field.at);
+      const dv = new DataView(read.buffer);
+      const unsafe = new Set<string>();
+      for (const cell of frame.fields) {
+        if (!cell.name.startsWith(`${prefix}rows[`) || !cell.name.endsWith(".integer")) continue;
+        if (Number.isSafeInteger(Number(cell.value))) continue;
+        let said = "read, not refused";
+        try { readRowSet(dv, 0); } catch (e: any) { said = e.message; }
+        const at = Number(/\.cells\[(\d+)\]/.exec(cell.name)![1]);
+        const column = text(named, `${prefix}columns[${at}].name`);
+        assert(said.startsWith(`the row has ${cell.value} in column "${column}": `),
+          `${frame.name}: ${cell.name}: ${said}`);
+        dv.setBigInt64(cell.at - field.at, 0n, true);
+        unsafe.add(cell.name.slice(0, -".integer".length));
+        refused += 1;
+      }
       const { result } = readRowSet(dv, 0);
       result.rows.forEach((row, r) => result.columns.forEach((column, c) => {
-        const expected = valueOf(named, `${prefix}rows[${r}].cells[${c}]`);
-        // An integer past 2^53 is not read exactly yet (G6, its own change).
-        if (typeof expected === "bigint" && asParam(expected) === expected) return;
+        const cell = `${prefix}rows[${r}].cells[${c}]`;
+        const expected = unsafe.has(cell) ? 0n : valueOf(named, cell);
         assertEq(shown(row[column.name]), shown(asParam(expected)), `${frame.name}: ${prefix}${r}.${column.name}`);
       }));
       rowSets += 1;
@@ -318,8 +338,8 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
       encoded += 1;
     }
   }
-  assert(calls >= 4 && rowSets >= 4 && encoded >= 12, `frames: ${calls} contexts, ${rowSets} row sets, ` +
-    `${encoded} answers written`);
+  assert(calls >= 4 && rowSets >= 4 && encoded >= 12 && refused >= 1, `frames: ${calls} contexts, ` +
+    `${rowSets} row sets, ${refused} integers refused, ${encoded} answers written`);
   passed++;
   console.log(`  frames.json, ${vectors.frames.length} frames: OK`);
 }

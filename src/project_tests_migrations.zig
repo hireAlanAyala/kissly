@@ -253,8 +253,9 @@ test "scaffolded project: a server killed in a migration leaves it to the next, 
     } else false;
     try std.posix.kill(child.id, std.posix.SIG.KILL);
     _ = try child.wait();
-    try std.testing.expect(written);
     const said = try built.dir.readFileAlloc(shell.arena.allocator(), "killed.log", 64 * 1024);
+    errdefer std.debug.print("\nthe server said:\n{s}\n", .{said});
+    try std.testing.expect(written);
     try std.testing.expect(std.mem.indexOf(u8, said, "applying migration 2") != null);
     try std.testing.expect(std.mem.indexOf(u8, said, "migration 2 applied") == null);
 

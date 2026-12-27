@@ -16,6 +16,7 @@ const assert = std.debug.assert;
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
+const http_response = @import("framework/http_response.zig");
 
 const ProjectServer = project_tests.ProjectServer;
 
@@ -26,6 +27,8 @@ const Shop = struct {
     project: []const u8,
     dev: ProjectServer,
     cookie: []const u8,
+    /// The server's build, which a call of a page's script states.
+    build: []const u8,
 
     fn open(shell: *Shell) !Shop {
         const project = try project_tests.project_scaffold_example(shell);
@@ -67,6 +70,14 @@ const Shop = struct {
             .project = project,
             .dev = dev,
             .cookie = first.set_cookie orelse return error.TestUnexpectedResult,
+            .build = build: {
+                // A page that has a script: an order's, though there is none.
+                const page = try dev.request(.GET, "/orders/" ++ id_prefix ++ "01", null);
+                const body = page.body;
+                const at = std.mem.indexOf(u8, body, "/kissly-") orelse
+                    return error.TestUnexpectedResult;
+                break :build body[at + "/kissly-".len ..][0..32];
+            },
         };
     }
 
@@ -98,7 +109,67 @@ const Shop = struct {
         try std.testing.expect(std.mem.indexOf(u8, body, expected) != null);
     }
 
-    /// What `route` refuses, as an address nothing answers is.
+    /// Something a person typed is refused, and each message is told:
+    /// to a page's script as the signal beside its field, with every
+    /// other field's (`fine`) empty and the page's `message` too; to any
+    /// other request as markup, one element a message, and nothing else.
+    fn expect_told(
+        shop: *const Shop,
+        method: std.http.Method,
+        path: []const u8,
+        payload: []const u8,
+        told: []const Told,
+        fine: []const []const u8,
+    ) !void {
+        assert(told.len > 0);
+        const plain = try shop.dev.request_with_cookie(method, path, payload, shop.cookie);
+        var markup = std.ArrayList(u8).init(shop.shell.arena.allocator());
+        for (told) |field| {
+            try markup.writer().print("<div class=\"error\">{s}</div>", .{field.message});
+        }
+        try plain.response.expect_ok();
+        try std.testing.expectEqualStrings(markup.items, plain.response.body);
+
+        const signals = try shop.call(method, path, payload);
+        for (told) |field| {
+            assert(field.message.len > 0);
+            try expect_signal(signals, field.signal, field.message);
+        }
+        for (fine) |signal| try expect_signal(signals, signal, "");
+        try expect_signal(signals, "message", "");
+        const count = told.len + fine.len + 1;
+        try std.testing.expectEqual(count, signals.object.count());
+    }
+
+    /// The signals an action answers a page's script with.
+    fn call(
+        shop: *const Shop,
+        method: std.http.Method,
+        path: []const u8,
+        payload: ?[]const u8,
+    ) !std.json.Value {
+        const answer = try shop.dev.request_headers(method, path, payload, &.{
+            .{ .name = "Kissly-Request", .value = "0123456789abcdef0123456789abcdef 1" },
+            .{ .name = "Kissly-Build", .value = shop.build },
+            .{ .name = "Cookie", .value = try shop.shell.fmt("__Host-tiger_id={s}", .{
+                shop.cookie,
+            }) },
+        });
+        errdefer std.debug.print("{s} {s}\n{s}\n", .{ @tagName(method), path, answer.body });
+        const line = "\ndata: signals ";
+        const at = std.mem.indexOf(u8, answer.body, line) orelse
+            return error.TestUnexpectedResult;
+        const rest = answer.body[at + line.len ..];
+        return std.json.parseFromSliceLeaky(
+            std.json.Value,
+            shop.shell.arena.allocator(),
+            rest[0..std.mem.indexOfScalar(u8, rest, '\n').?],
+            .{},
+        );
+    }
+
+    /// What `route` refuses, as an address nothing answers is: a request
+    /// no page of the shop sends.
     fn expect_refused(
         shop: *const Shop,
         method: std.http.Method,
@@ -191,6 +262,14 @@ const Shop = struct {
         }
     }
 };
+
+const Told = struct { signal: []const u8, message: []const u8 };
+
+fn expect_signal(signals: std.json.Value, name: []const u8, value: []const u8) !void {
+    errdefer std.debug.print("signal {s}\n", .{name});
+    const signal = signals.object.get(name) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings(value, signal.string);
+}
 
 const Line = struct { product: []const u8, quantity: u64 };
 
@@ -498,8 +577,8 @@ test "example shop: nothing a person types gives the failure page" {
     try std.testing.expect(std.mem.indexOf(u8, stranger.body, "$") == null);
     try shop.expect_stock(product, 3);
 
-    // A body that is JSON and not an object, on every route that reads
-    // one.
+    // A body that is JSON and no object, on every route that reads one:
+    // no page sends it.
     const Route = struct { std.http.Method, []const u8 };
     for ([_]Route{
         .{ .POST, "/products" },
@@ -512,64 +591,229 @@ test "example shop: nothing a person types gives the failure page" {
         .{ .POST, "/login/request" },
         .{ .POST, "/login/verify" },
     }) |route| {
-        for ([_][]const u8{ "null", "5", "true", "\"x\"", "[]" }) |body| {
+        for ([_][]const u8{ "null", "5", "true", "\"x\"" }) |body| {
             try shop.expect_refused(route[0], route[1], body);
         }
     }
 
-    try input_limits(&shop, product_path);
+    try input_product(&shop, product_path);
+    try input_login(&shop);
+    try input_quantity(&shop, product, order);
+    try input_image(&shop, product_path);
     try input_total(&shop);
     try input_lists(&shop);
 }
 
-/// Each limit of `limits.ts`: the most is taken, and one more is not.
-fn input_limits(shop: *const Shop, product_path: []const u8) !void {
+const product_signals = [_][]const u8{
+    "name_error",
+    "description_error",
+    "price_error",
+    "inventory_error",
+};
+const name_most = "n" ** 100;
+const name_missing = "Give it a name.";
+const name_long = "A name is at most 100 characters.";
+const name_control = "The name holds a character that cannot be shown.";
+const description_control = "The description holds a character that cannot be shown.";
+const price_whole = "A price is a whole number of cents.";
+const price_over = "A price is at most $1000000.00.";
+const stock_whole = "Stock is a whole number, 0 or more.";
+const stock_over = "Stock is at most 1000000000.";
+const email_missing = "Give your email address.";
+const email_long = "An email address is at most 254 characters.";
+const email_control = "The email address holds a character that cannot be shown.";
+const quantity_whole = "A quantity is a whole number, 1 or more.";
+
+/// A product's fields, new and edited: the most is taken, one more is
+/// not, and every field's message comes in one answer.
+fn input_product(shop: *const Shop, product_path: []const u8) !void {
     const shell = shop.shell;
-    const new = "{{\"id\":\"" ++ id_prefix ++ "{s}\",\"name\":\"{s}\",\"price_cents\":{d}," ++
-        "\"inventory\":{d},\"description\":\"{s}\"}}";
-    const name_most = "n" ** 100;
-    const price_most = 100_000_000;
-    const stock_most = 1_000_000_000;
-    const most = try shell.fmt(new, .{ "d0", name_most, price_most, stock_most, "tab\\tline\\n" });
+    const new = "{{\"id\":\"" ++ id_prefix ++ "{s}\",{s}}}";
+    const most = try shell.fmt(new, .{
+        "d0",
+        "\"name\":\"" ++ name_most ++ "\",\"price_cents\":100000000," ++
+            "\"inventory\":1000000000,\"description\":\"tab\\tline\\n\"",
+    });
     try (try shop.dev.request(.POST, "/products", most)).expect_ok();
     try shop.expect(.GET, "/products/" ++ id_prefix ++ "d0", null, "$1000000.00");
-    for ([_][]const u8{
-        try shell.fmt(new, .{ "d1", name_most ++ "n", 1, 1, "" }),
-        try shell.fmt(new, .{ "d1", "n", price_most + 1, 1, "" }),
-        try shell.fmt(new, .{ "d1", "n", 1, stock_most + 1, "" }),
-        // A control character, which no page can show.
-        try shell.fmt(new, .{ "d1", "n\\u000b", 1, 1, "" }),
-        try shell.fmt(new, .{ "d1", "n", 1, 1, "\\u0000" }),
-    }) |body| {
-        try shop.expect_refused(.POST, "/products", body);
-        try shop.expect_refused(.PUT, product_path, body);
+
+    const names = product_signals;
+    // What was sent, and the message of each field, in their order.
+    const Case = struct { []const u8, [4][]const u8 };
+    for ([_]Case{
+        .{ "\"price_cents\":1,\"inventory\":0", .{ name_missing, "", "", "" } },
+        .{ "\"name\":\" \",\"price_cents\":1,\"inventory\":1", .{ name_missing, "", "", "" } },
+        .{ "\"name\":{},\"price_cents\":1,\"inventory\":1", .{ name_missing, "", "", "" } },
+        .{
+            "\"name\":\"n\\u000b\",\"price_cents\":1,\"inventory\":1",
+            .{ name_control, "", "", "" },
+        },
+        .{
+            "\"name\":\"n\",\"price_cents\":1,\"inventory\":1,\"description\":\"\\u0000\"",
+            .{ "", description_control, "", "" },
+        },
+        .{ "\"name\":\"n\",\"price_cents\":null,\"inventory\":1", .{ "", "", price_whole, "" } },
+        .{ "\"name\":\"n\",\"price_cents\":1.5,\"inventory\":1", .{ "", "", price_whole, "" } },
+        .{
+            "\"name\":\"n\",\"price_cents\":100000001,\"inventory\":1",
+            .{ "", "", price_over, "" },
+        },
+        .{ "\"name\":\"n\",\"price_cents\":0,\"inventory\":-1", .{ "", "", "", stock_whole } },
+        .{ "\"name\":\"n\",\"price_cents\":0", .{ "", "", "", stock_whole } },
+        .{
+            "\"name\":\"n\",\"price_cents\":0,\"inventory\":1000000001",
+            .{ "", "", "", stock_over },
+        },
+        .{
+            "\"name\":\"" ++ name_most ++ "n\",\"price_cents\":-1,\"inventory\":\"5\"," ++
+                "\"description\":\"\\u0007\"",
+            .{ name_long, description_control, price_whole, stock_whole },
+        },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        var told = std.ArrayList(Told).init(shell.arena.allocator());
+        var fine = std.ArrayList([]const u8).init(shell.arena.allocator());
+        for (names, case[1]) |name, message| {
+            if (message.len == 0) {
+                try fine.append(name);
+            } else {
+                try told.append(.{ .signal = name, .message = message });
+            }
+        }
+        const body = try shell.fmt(new, .{ "d1", case[0] });
+        try shop.expect_told(.POST, "/products", body, told.items, fine.items);
+        try fine.append("image_url_error");
+        try shop.expect_told(.PUT, product_path, body, told.items, fine.items);
     }
+    try shop.expect(.GET, "/products/" ++ id_prefix ++ "d1", null, "Product not found");
+
+    // Taken: every message is gone, and the form is empty for the next.
+    const taken = try shop.call(.POST, "/products", try shell.fmt(new, .{
+        "d1", "\"name\":\"n\",\"price_cents\":0,\"inventory\":0",
+    }));
+    for (names) |name| try expect_signal(taken, name, "");
+    for ([_][]const u8{ "name", "description", "price_cents", "inventory" }) |field| {
+        try expect_signal(taken, field, "");
+    }
+    try expect_signal(taken, "message", "Product added.");
+    // A product no page names is not one a page sends.
+    const nameless = "{\"name\":\"n\",\"price_cents\":0,\"inventory\":0}";
+    try shop.expect_refused(.POST, "/products", nameless);
+
+    // A collection's one field.
     const collection = "{{\"id\":\"" ++ id_prefix ++ "c1\",\"name\":\"{s}\"}}";
-    for ([_][]const u8{ name_most ++ "n", "n\\u000b" }) |name| {
-        try shop.expect_refused(.POST, "/collections", try shell.fmt(collection, .{name}));
+    for ([_][2][]const u8{
+        .{ "", name_missing },
+        .{ name_most ++ "n", name_long },
+        .{ "n\\u000b", name_control },
+    }) |case| {
+        const told = [_]Told{.{ .signal = "collection_name_error", .message = case[1] }};
+        const body = try shell.fmt(collection, .{case[0]});
+        try shop.expect_told(.POST, "/collections", body, &told, &.{});
     }
+    const added = try shop.call(.POST, "/collections", try shell.fmt(collection, .{name_most}));
+    try expect_signal(added, "collection_name_error", "");
+    try expect_signal(added, "collection_name", "");
+    try expect_signal(added, "message", "Collection added.");
+}
 
-    // An email, asking for a code and confirming an order.
-    const code = "{{\"email\":\"{s}\"}}";
+/// An email and a code. The email is read with (`prefetch`) before it is
+/// judged, whatever it holds.
+fn input_login(shop: *const Shop) !void {
+    const shell = shop.shell;
+    const ask = "{{\"email\":\"{s}\"}}";
     const email_most = "e" ** 254;
-    try shop.expect(.POST, "/login/request", try shell.fmt(code, .{email_most}), "Code sent");
-    for ([_][]const u8{ email_most ++ "e", "e\\u0000" }) |email| {
-        try shop.expect_refused(.POST, "/login/request", try shell.fmt(code, .{email}));
+    try shop.expect(.POST, "/login/request", try shell.fmt(ask, .{email_most}), "Code sent");
+    for ([_][2][]const u8{
+        .{ "", email_missing },
+        .{ email_most ++ "e", email_long },
+        .{ "e" ** 8_000, email_long },
+        .{ "e\\u0000", email_control },
+    }) |case| {
+        const told = [_]Told{.{ .signal = "email_error", .message = case[1] }};
+        try shop.expect_told(.POST, "/login/request", try shell.fmt(ask, .{case[0]}), &told, &.{});
+        const verify = "{{\"email\":\"{s}\",\"code\":\"123456\"}}";
+        const body = try shell.fmt(verify, .{case[0]});
+        try shop.expect_told(.POST, "/login/verify", body, &told, &.{"code_error"});
     }
-    try shop.expect_refused(
-        .POST,
-        "/orders/" ++ id_prefix ++ "b1/complete",
-        "{\"result\":\"confirmed\",\"email\":\"" ++ email_most ++ "e\"}",
-    );
+    const code_wrong = [_]Told{.{ .signal = "code_error", .message = "A code is six digits." }};
+    for ([_][]const u8{ "", "12345", "12345a", "1234567" }) |code| {
+        const body = try shell.fmt("{{\"email\":\"a@b.c\",\"code\":\"{s}\"}}", .{code});
+        try shop.expect_told(.POST, "/login/verify", body, &code_wrong, &.{"email_error"});
+    }
+    try shop.expect_told(.POST, "/login/verify", "{}", &.{
+        .{ .signal = "email_error", .message = email_missing },
+        code_wrong[0],
+    }, &.{});
 
-    // The longest address of an image reaches its worker and comes back
-    // from it: the product shows the thumbnail. 3,000 bytes of JSON, its
-    // quotes among them.
+    // Not a guess: a code that is no code is not counted, and one that
+    // is wrong is told beside its field.
+    try shop.expect(.POST, "/login/request", "{\"email\":\"t@b.c\"}", "Code sent");
+    for (0..6) |_| {
+        const typed = "{\"email\":\"t@b.c\",\"code\":\"12\"}";
+        try shop.expect(.POST, "/login/verify", typed, "A code is six digits.");
+    }
+    const code = try project_tests.login_code_read(shell, shop.project, "t@b.c");
+    const verify = "{{\"email\":\"t@b.c\",\"code\":\"{s}\"}}";
+    var other = code;
+    other[0] = if (code[0] == '9') '0' else code[0] + 1;
+    const wrong = try shop.call(.POST, "/login/verify", try shell.fmt(verify, .{&other}));
+    try expect_signal(wrong, "code_error", "Invalid code");
+    try expect_signal(wrong, "message", "");
+    const right = try shop.call(.POST, "/login/verify", try shell.fmt(verify, .{&code}));
+    try expect_signal(right, "code_error", "");
+    try expect_signal(right, "message", "Verified");
+}
+
+/// Quantities, of an order and of a transfer, and the email an order is
+/// completed with.
+fn input_quantity(shop: *const Shop, product: []const u8, order: []const u8) !void {
+    const shell = shop.shell;
+    const new = "{{\"id\":\"" ++ id_prefix ++ "b3\",\"items\":[{s}]}}";
+    const told = [_]Told{.{ .signal = "quantity_error", .message = quantity_whole }};
+    const transfer = try shell.fmt("/products/{s}/transfer-inventory/{s}", .{ product, product });
+    for ([_][]const u8{ "0", "-1", "1.5", "null", "\"1\"", "1e400" }) |quantity| {
+        const line = try shell.fmt("{{\"product_id\":\"{s}\",\"quantity\":{s}}}", .{
+            product, quantity,
+        });
+        const alone = try shell.fmt(new, .{line});
+        try shop.expect_told(.POST, "/orders", alone, &told, &.{"items_error"});
+        // Beside a good line of the same product: added, they would pass.
+        const both = try shell.fmt("{{\"product_id\":\"{s}\",\"quantity\":2}},{s}", .{
+            product, line,
+        });
+        const added = try shell.fmt(new, .{both});
+        try shop.expect_told(.POST, "/orders", added, &told, &.{"items_error"});
+        const body = try shell.fmt("{{\"quantity\":{s}}}", .{quantity});
+        try shop.expect_told(.POST, transfer, body, &told, &.{});
+    }
+    try shop.expect_told(.POST, "/orders", try shell.fmt(new, .{""}), &.{
+        .{ .signal = "items_error", .message = "An order needs a product." },
+    }, &.{"quantity_error"});
+    try shop.expect(.GET, "/orders/" ++ id_prefix ++ "b3", null, "Order not found");
+    try shop.expect_stock(product, 3);
+
+    const complete = try shell.fmt("/orders/{s}/complete", .{order});
+    for ([_][2][]const u8{ .{ "e" ** 255, email_long }, .{ "e\\u0000", email_control } }) |case| {
+        const with_email = "{{\"result\":\"confirmed\",\"email\":\"{s}\"}}";
+        const body = try shell.fmt(with_email, .{case[0]});
+        const email = [_]Told{.{ .signal = "email_error", .message = case[1] }};
+        try shop.expect_told(.POST, complete, body, &email, &.{});
+    }
+}
+
+/// The longest address of an image reaches its worker and comes back
+/// from it: the product shows the thumbnail. 3,000 bytes of JSON, its
+/// quotes among them.
+fn input_image(shop: *const Shop, product_path: []const u8) !void {
+    const shell = shop.shell;
     const edit = "{{\"name\":\"Lamp\",\"price_cents\":100,\"inventory\":3,\"version\":{d}," ++
         "\"image_url\":\"{s}\"}}";
     const url_most = "u" ** 2998;
     const url_over = try shell.fmt(edit, .{ 2, url_most ++ "u" });
-    try shop.expect_refused(.PUT, product_path, url_over);
+    try shop.expect_told(.PUT, product_path, url_over, &.{
+        .{ .signal = "image_url_error", .message = "The address of the image is too long." },
+    }, &product_signals);
     try shop.expect(.PUT, product_path, try shell.fmt(edit, .{ 2, url_most }), "Updated");
     try shop.dev.wait_until_body(.GET, product_path, "/thumb.jpg");
 }
@@ -577,7 +821,7 @@ fn input_limits(shop: *const Shop, product_path: []const u8) !void {
 /// An order whose total JavaScript would not hold exactly is refused,
 /// with nothing taken.
 fn input_total(shop: *const Shop) !void {
-    // `input_limits` made it: $1,000,000 each, a billion in stock.
+    // `input_product` made it: $1,000,000 each, a billion in stock.
     const product = id_prefix ++ "d0";
     const order = id_prefix ++ "b2";
     const line = [_]Line{.{ .product = product, .quantity = 1_000_000_000 }};
@@ -611,16 +855,39 @@ fn input_lists(shop: *const Shop) !void {
         try shop.expect(.DELETE, try shell.fmt("/products/{s}", .{gone}), null, "Deleted");
     }
     const pages = [_]struct { path: []const u8, names_min: u32 }{
-        // Two products made before these come first by id.
-        .{ .path = "/", .names_min = list_most - 2 + list_most },
-        .{ .path = "/products", .names_min = list_most - 2 },
+        // Three products and a collection made before these come first by
+        // id.
+        .{ .path = "/", .names_min = list_most - 3 + list_most - 1 },
+        .{ .path = "/products", .names_min = list_most - 3 },
         .{ .path = "/products?q=%E5%AD%97", .names_min = list_most },
-        .{ .path = "/collections", .names_min = list_most },
+        .{ .path = "/collections", .names_min = list_most - 1 },
     };
     for (pages) |page| {
         const answer = try shop.dev.request(.GET, page.path, null);
         errdefer std.debug.print("{s}: {d} bytes\n", .{ page.path, answer.body.len });
         try answer.expect_ok();
         try std.testing.expect(std.mem.count(u8, answer.body, name) >= page.names_min);
+        if (page.path.len > 1) continue;
+        // The home page is live: with four long names more, and as many
+        // orders as it shows, it is still one event of a stream.
+        const names_more = 4 * 500;
+        const orders = list_most * 220;
+        try std.testing.expect(
+            answer.body.len + names_more + orders <= http_response.stream_page_max,
+        );
     }
+}
+
+test "example shop: in a browser, a message is beside its field and what was typed stays" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var shop = try Shop.open(shell);
+    defer shop.close();
+
+    try shell.exec("node packages/client/test/shop_page.js {base}", .{
+        .base = try shell.fmt("http://localhost:{d}", .{shop.dev.port}),
+    });
 }

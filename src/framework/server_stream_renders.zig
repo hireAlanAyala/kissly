@@ -6,8 +6,9 @@
 //! (`stream_render_start`), and its end, with a page or not, sent or
 //! told to ask again (`stream_first_render_end`, `stream_rerender_end`,
 //! `stream_release`); a stream due again is dispatched from its
-//! connection (`stream_rerender_try`). Its own file because `server.zig`
-//! is near the blob limit. Functions that take the server
+//! connection (`stream_rerender_try`). It owns what a render's end means
+//! for its stream and its client; the render itself is the pipeline's,
+//! as any slot's (`server.zig`). Functions that take the server
 //! (`Server.StreamRenders`), as `server_workers.zig`'s and
 //! `server_failures.zig`'s do.
 
@@ -480,11 +481,17 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
         /// time, if a sidecar, a slot and a channel are free now;
         /// otherwise it is named again on a later call. Only a
         /// connection waiting for a slot holds re-renders back
-        /// (`suspended_head`): one waiting for the mutation turn needs
-        /// the turn, not a slot.
+        /// (`suspended_head`). Those waiting for the mutation turn are
+        /// asked before it when a slot is let go, and one is left for a
+        /// re-render that found none (`stream_owed`).
         pub fn stream_rerender_try(server: *Server) void {
             assert(server.sidecar_bus_wired);
             assert(!server.commit_dispatch_entered);
+            server.stream_owed = false;
+            // On nearly every pass of the poll: no clock is read, and no
+            // countdown moved (`ServerStreams.periodic` moves them every
+            // tick, whatever is open).
+            if (server.live.streams.empty()) return;
             const commits = &server.state_machine.storage.commits;
             const waiting = server.suspended_head != null;
             const stream = server.live.streams.next(
@@ -496,7 +503,10 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
             if (!server.sidecar_any_ready()) return;
             // Pair: what a CALL's send needs besides `ready`.
             assert(server.shm_bus.region != null);
-            const slot = server.acquire_idle_slot() orelse return;
+            const slot = server.acquire_idle_slot() orelse {
+                server.stream_owed = true;
+                return;
+            };
             const channel = server.ready_channel().?;
             const conn = server.live.stream_connection(server.connections, stream);
             // Pair: `next` names no stream whose send is in progress.
@@ -512,11 +522,10 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
             slot.identity = conn.identity.?;
             slot.channel = channel;
             slot.pending_since = server.tick_count;
-            slot.now_ms = server.state_machine.now_ms;
+            slot.now_us = server.state_machine.now_us;
             Server.Failures.slot_reference_take(server, slot);
             switch (server.dispatch_sidecar_slot(slot, &route, request)) {
                 .sent => stream_render_start(server, slot, conn),
-                .mutation_turn_taken => unreachable,
                 // A CALL is not sent only when the shared memory is not
                 // ready (`send_combined_for_slot`,
                 // `send_route_prefetch_for_slot`), and

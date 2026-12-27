@@ -14,6 +14,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
+const project_tests_check = @import("project_tests_check.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const Shell = @import("shell.zig");
 
@@ -30,6 +31,7 @@ const example_files = [_][]const u8{
     "src/create_item.ts",
     "src/add_vote.ts",
     "src/browse_items.ts",
+    "tests/one_vote.test",
 };
 
 /// What `dev` prints when the handlers' process ended before it was
@@ -66,6 +68,7 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
     var app = try std.fs.cwd().openDir(example, .{});
     defer app.close();
 
+    try dir.makeDir("tests");
     for (example_files) |path| try app.copyFile(path, dir, path, .{});
     // The guide leaves the form's action as the scaffold wrote it, and the
     // first migration, which a migration that was applied has to be.
@@ -82,6 +85,17 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
         try app.readFileAlloc(arena, pair[1], 64 * 1024),
     );
 
+    // Its rule, as `docs/guide/testing.md` tests it.
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try project_tests_check.check_expect(
+        shell,
+        project,
+        0,
+        .{ .stdout = "1 test passed, 5 steps\n" },
+    );
+    try rule_broken(shell, project, dir);
+
     var dev = try ProjectServer.start(shell, project);
     defer dev.stop();
 
@@ -90,6 +104,44 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
     try dev.wait_until_log_count("tiger_web.db: migration 3 applied in ", 1);
     try browse(shell, dev.port, "first-app");
     try project_tests_types.check(shell, project);
+}
+
+/// The two ways the guide breaks its rule ("Watch the rule hold"): the
+/// build refuses the first, and the database the second. The action is
+/// left as it was.
+fn rule_broken(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const path = "src/add_vote.ts";
+    const source = try dir.readFileAlloc(shell.arena.allocator(), path, 64 * 1024);
+
+    try project_tests.handler_edit(
+        shell,
+        dir,
+        path,
+        "  if (ctx.prefetched.vote) return \"already_voted\";\n",
+        "",
+    );
+    try project_tests_check.check_expect(shell, project, 1, .{
+        .stderr = "error[render_status_unreturned]: a [render] tests for a status its " ++
+            "[handle] does not return\n  --> src/add_vote.ts:30:10\n",
+    });
+
+    try dir.writeFile(.{ .sub_path = path, .data = source });
+    try project_tests.handler_edit(
+        shell,
+        dir,
+        path,
+        "[ctx.id, ctx.visitor]),",
+        "[ctx.visitor, ctx.id]),",
+    );
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const failed = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
+    errdefer std.debug.print("{s}\n{s}\n", .{ failed.stdout, failed.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, failed.term);
+    try std.testing.expect(std.mem.indexOf(u8, failed.stdout, "UNIQUE constraint failed: " ++
+        "votes.item_id, votes.visitor, in write 1: INSERT INTO votes") != null);
+    try dir.writeFile(.{ .sub_path = path, .data = source });
 }
 
 fn browse(shell: *Shell, port: u16, page: []const u8) !void {

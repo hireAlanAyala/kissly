@@ -1,0 +1,283 @@
+# MVP 2.0: what is in progress, next, loose and put off
+
+2026-12-26. The one list of what is left before someone else runs Kissly
+on their own computer, with tools that show their application is right.
+What it is all for: `../internal/mission.md`.
+Each line points to where the thing is worked out. A line that says
+"found" was seen and not acted on: it is here so that it is not lost.
+
+## In progress (2026-12-26)
+
+- [x] Writes commit in the order of their times, and `ctx.now_us`: #108,
+  merged 2026-12-26.
+- [x] The example shop says what is wrong beside the field: #130,
+  merged 2026-12-26.
+- [x] Nobody holds a connection without making progress: #131, merged
+  2026-12-26. No speed lost.
+- [x] Written tests, `tests/*.test` (`action-tests.md`): #135, merged
+  2026-12-26.
+- [ ] Every call takes the same arguments, in every language
+  (`../internal/decision-one-call-shape.md`).
+- [ ] TypeScript refuses a whole number it cannot hold
+  (`../internal/decision-adapter-core.md`): #137.
+- [x] Handlers and workers are not given `SECRET_KEY`, which signs the
+  login cookies: #132, merged 2026-12-26.
+- [x] A test program that never ends names its seed and fails within
+  minutes (the owner, 2026-12-26). #131 hung once on GitHub's ARM
+  machine: a flaky test of its own failed, and on ARM a failing test
+  program can loop for ever while it prints its trace. Not the server.
+  Merged: #134.
+- [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
+  steps. Steps 1 and 5 are #138; 2 to 4 follow when it is merged.
+- [ ] What one request costs, measured 2026-12-26
+  (`../internal/request-cost-findings.md`). Being fixed, one at a time,
+  each checked against how it behaves now: the frame checksum, reading a
+  browser's headers, the check of a page for control characters, the
+  signing key prepared again each time. Speeds are still to be measured.
+  After those, in the TypeScript process: column names decoded again on
+  every CALL. Real but too small to do alone: the route table searched
+  again, SQLite's locks for threads it does not have.
+- [ ] A text that begins with a byte order mark (U+FEFF) reaches a
+  TypeScript handler without it, so writing it back changes the data:
+  found 2026-12-26, being fixed first.
+- [x] The two measurements before `pack` is built, made 2026-12-26
+  (`pack-measure.md`), and the limited loop after them. They led to the
+  owner's choice: a bucket for a real site, a folder for development only.
+- [x] The server looks only at the places for live pages that are in
+  use: #136, merged 2026-12-26.
+- [ ] The server remembers prepared SQL for writes too, and two reads no
+  longer push each other out (approved by the owner, 2026-12-26). Written
+  and reviewed. Measured on a rented machine: refused orders 33% more a
+  second, stock transfers 21%, reads the same, accepted orders 1.6%
+  fewer. The last is not the cache: SQLite's memory for an order's
+  temporary table is given back to the system and fetched again each
+  time, on main too. With that memory kept, orders went from 5,058 to
+  11,144 a second. The cache merges with that fix, not before.
+
+## The order after that (owner)
+
+1. `tiger-web check`'s own random requests, its report (with the page an
+   auditor reads: the rules, the steps, who changes what), a failing run
+   made short and kept; then workers' ends; then `maybe` (`check.md`,
+   all ruled).
+2. A crash, the same request sent again. Runs that keep going until
+   stopped: how a developer asks for one is not ruled.
+3. The syntax that is ruled and not built (below), beside 1 and 2.
+4. The shared core for the language adapters, then Rust on it
+   (`multi-language-adapters.md`, "The shared core"). It does not hold
+   up the rest. The Rust work was stopped by the owner on 2026-12-26;
+   when it starts again it follows the two decisions named there.
+5. Proof: an agent builds a small application from the documents alone,
+   in isolation. The owner, 2026-12-26: a booking application, begun
+   when the written tests, their guide page and the one call shape are
+   merged. Rules first: before any code it lists each business rule,
+   where the rule lives and the test that proves it. Then a second agent
+   plants faults and tries to break the rules, and what gets through is
+   counted against a list neither was shown. After that the owner builds
+   a real one, and someone else runs it.
+
+## Pages tested without a browser
+
+Approved by the owner on 2026-12-26, with its trial: `page-tests.md`.
+After the written tests of actions.
+
+## Files: `pack` and `unpack`
+
+In MVP 2.0 (the owner, 2026-12-26). How a page sends something too large
+for a request, a photo: the bytes go to a store, the action carries a
+reference, a worker reads them. What the owner decided and what was never
+settled before: `client-light-state.md`, "Large data".
+
+Approved by the owner on 2026-12-26 and written out in `pack.md`: the
+same application code whatever the store, one flow shaped by the cloud,
+and a real cloud account tried first. A real site keeps its files in a
+bucket; a folder is for `dev` and tests only (the owner, the same day).
+
+- [x] The trial on a real Cloudflare bucket, 2026-12-26 (`pack-r2.md`): it
+  carries the design. AWS, Safari and a real outage were not tried.
+- [ ] Next: the store's contract and the faulty memory store.
+
+## Ruled, not built
+
+From `syntax-audit.md` unless said otherwise.
+
+- [ ] Webhooks, `// signed`, and an HTTP code chosen now and then,
+  `// http` (`webhooks.md`), after the syntax items here.
+- [ ] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
+  build refuses it.
+- [ ] Two routes that match one address: fixed text wins over a
+  parameter; where that does not decide, a build error.
+- [ ] `ctx.id` is `null` when there is none.
+- [ ] The locale handlers see is `en_US`.
+- [ ] The shop follows "the handler decides, the database is thin"
+  (`../internal/decision-application-rules.md`): the few constraints that
+  are decisions (a paid order names its charge, a line's total, an order
+  has items) become `assert`s in the handlers that write them.
+- [ ] A cron's prefetch may use a computed parameter.
+- [ ] The command line and the project's files (pieces 14 and 15), and a
+  CALL as text (piece 16).
+- [ ] A route's `null` only for a request no page sends: the shop does
+  so with #130.
+- [ ] `// writes:` on a handle (`draft_handle-write-ownership.md`): after
+  the MVP.
+
+## Found, not acted on
+
+In the server and the build:
+
+- [ ] The server reads a request's headers again from their start each
+  time more of the request arrives. Ordinary requests do not notice. A
+  client that sends a large body one byte at a time could cost some
+  seconds of the server's time a request (estimated, not measured), many
+  times what it costs the client. Remembering the headers once read ends
+  it. Old; found by a review on 2026-12-26.
+- [ ] Under a mix of reads and writes the TypeScript process runs at one
+  of two speeds, about 13,100 or 15,700 requests a second for the whole,
+  and keeps it for the run. On main as well; the server's work is the
+  same in both. Why is not known. Seen on the rented machine, 2026-12-26.
+- [ ] Three checks of the browser test fail in WebKit (two in section E,
+  one in P), on main as well. WebKit is not in the gates.
+- [ ] `guide/scaling.md` says about 55,000 requests a second on one core,
+  which is older than every number in `internal/`. Measure again once the
+  open pull requests are merged.
+- [ ] Section T of the browser test failed once in Firefox: a broken
+  image's own handler never showed its result. Not seen again in 660
+  loads, so not known whether the browser or the engine lost the event.
+- An aborted live stream may keep its place for up to 5 seconds: Chromium
+  sometimes keeps the connection to use it again. A page that opens the
+  stream again replaces it sooner.
+- [ ] `integration_tests.zig` picks a free port, closes it and starts a
+  server on it, so another test can take it first: the likely cause of
+  one failed run on 2026-12-26, whose log did not show the server's error.
+- [ ] `<button id="insert">` in a render is refused by the build, which
+  takes the word for SQL (seen in the trial of `page-tests.md`).
+- [ ] SQL's `'localtime'` and `'utc'`, and `total_changes()`, are not
+  refused, though their answers do not come from what the handler was
+  given (`syntax-audit.md`, `decision-database.md`).
+- [ ] Adding `?? {}` after a `JSON.parse` in the shop made five actions
+  take two round trips. Only the build's trip report shows it.
+- [x] `server.zig` was within 1 KB of the 256 KiB limit on a file. It
+  is exempt by name now, and says at its top what belongs in it: a part
+  leaves it for the state it owns, not for room.
+- [ ] Several older `decision-*.md` files contradict later rulings
+  (`../internal/lifecycles.md`, its end).
+- [ ] `CLAUDE.md`'s file tables miss files added since
+  (`server_mutations.zig`, `connection_refusal.zig`,
+  `connection_bounds.zig` and their tests, once merged). Left for the
+  owner, whose instructions they are.
+
+In the example shop:
+
+- [ ] A login code can be asked for without limit, with five guesses at
+  each.
+- [ ] Editing a product, moving stock, placing an order and completing
+  one answer with messages, but no page has a form for them.
+- [ ] The limits on what a person types are in the handlers and not in
+  the schema, and a row written before them can still break the lists of
+  an old database.
+- [ ] Stock lost to orders cancelled before #124 is not given back.
+
+In the tests and measurements:
+
+- [ ] `test-production`, the comparison of the simulated server with the
+  real one, is not one of the gates: it is run by hand.
+- [ ] A test run leaves its shared memory in `/dev/shm`: about 4 GB had
+  gathered. A test should remove its own.
+- [ ] `compare` takes one read, and fails only below 0.93, so it cannot
+  show a loss of 3%, which is more than the owner accepts. The
+  throughput log has no writes.
+- [ ] Two tests fail now and then: Rust's
+  `a_worker_reads_rows_into_its_struct` (it swaps the process's panic
+  hook), and "a sidecar socket that cannot be made stops the server",
+  when its random port has shared memory left over.
+- [ ] The nightly run of seeds has not been seen to start by itself yet.
+  First one due: 2026-12-27, 08:17 UTC.
+
+## The whole toolbox, and what it does not cover
+
+2026-12-26, counted for the owner and put to the architecture chat.
+Eighteen tools in the finished state, behind six commands (`build`,
+`check`, `failures`, `replay`, `trace`, `benchmark`) and four things a
+developer writes (`assert`, constraints, `.expectRows`, `maybe`).
+
+- Built: the build's refusals, `assert`, constraints, `.expectRows`,
+  `failures`, `replay`, `replay --all`, a CALL as text, `trace`.
+- Being built: written tests.
+- Planned: `maybe`, random requests, simulated trouble, shortening, the
+  report of what was reached, runs until stopped (`check.md`).
+- Not usable: `tiger-web benchmark` refuses every project but the Zig
+  shop (`ProjectHasNoBenchmarkLoad`), though the reference lists it.
+- Not planned: a guard against an application getting slower.
+
+Not covered by any of them. Proposed, none ruled; each is an ability of
+a command there is, not a new one:
+
+- **Slow as tables grow.** SQLite can count the rows a query walks
+  through. That is the same on every machine, so `check` could compare
+  it where a time could not be compared.
+- **Load from the project's own tests and recorded requests**, for
+  `benchmark`. Times are reported, never a failure.
+- **A migration against real rows.** The build proves the tables, on
+  empty ones. Run on a copy of the real database, then the tests.
+- **Links and forms that lead nowhere.** `check` follows those of each
+  page it is answered (the owner's note of March 2026: crawl first, a
+  browser second).
+- **The page in a real browser**: a button that clears the wrong thing.
+- **The code of a worker itself.** `check` decides how a worker ends and
+  never runs it, so one that charges the wrong amount passes.
+- **An upgrade with work in flight**: a page opened before it, a worker
+  dispatched before it.
+
+## Everyday features an application lacks
+
+Counted 2026-12-26 for the owner; not ruled unless said.
+
+- A person sent to another page: JavaScript, `page.run("location.assign(url)",
+  { url })`, no primitive (the owner, 2026-12-22, and again 2026-12-26).
+  The guide does not show it, nor the page a signed-out person opens.
+- An address no action has is answered with the bare text "invalid
+  request".
+- An answer is HTML and nothing else: no CSV, no PDF. Asked in the
+  design of `pack`.
+- A call from another service (a payment's webhook) cannot be checked, and
+  one the server failed to carry out is answered 200, so it is not sent
+  again. Designed and approved (`webhooks.md`).
+- Text search is `LIKE`: SQLite's search index is not built in.
+
+## Decided against, or as it is
+
+- A half-sent request keeps its place for its 20 seconds even when every
+  place is taken: giving it up sooner would cut a person on a slow link.
+  Asked of the owner, who asked what TigerBeetle would say: most likely
+  that one limit is enough. Left so.
+- No limit by address in the server: behind a proxy every client has the
+  same one. The guide says to set it in the proxy.
+- `rules.sql`, `before.` and a table of the step just run: not in the
+  first version, or refused (`check.md`).
+- `unreachable`: `assert(false)` says it.
+- Under a load of 60% reads, #108 makes writes 12 to 16% fewer and
+  reads more, 7.6% more in all. The owner keeps that split
+  (`../internal/decision-mutation-turn.md`).
+
+## Put off by the owner
+
+Not to be brought up again until the owner does: escaping of text in
+TypeScript, live pages' open problems, types, forms that work without
+JavaScript, a license, macOS, the first release and its install, the
+README, the framework's own fuzzing around the clock, a database without
+SQL.
+
+- #38, a worker's work through a machine failure, stays open and held:
+  its cost is too high until writing to the disk is made cheaper (owner,
+  2026-12-23).
+
+## Ideas for later
+
+- Break a handler on purpose and say whether any `assert` or constraint
+  noticed (`check.md`, "Looked at elsewhere").
+- A machine kept for measuring, so that a benchmark does not share one
+  with builds.
+- Design sessions of their own: what a database's adapter must state for
+  the build to hold SQL to it, and live pages.
+- Try it on a Windows computer with WSL 2 and on a Mac with Apple
+  Silicon (`HANDOFF.md`). Nobody has yet.

@@ -49,6 +49,8 @@ const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
 
+const auth = @import("auth.zig");
+
 const HmacSha256 = std.crypto.auth.hmac.sha2.HmacSha256;
 
 /// The bytes of an operation's seed: one HMAC-SHA256.
@@ -113,15 +115,13 @@ comptime {
 /// handler's `ctx.fw.random` holds. One HMAC per operation. Keyed by
 /// the server's secret key so that the reference, which failure pages
 /// and log lines show, does not reveal it (see the top of this file).
-pub fn seed_derive(key: *const [HmacSha256.key_length]u8, reference: u128) Seed {
+pub fn seed_derive(key: *const auth.Key, reference: u128) Seed {
     assert(reference != 0); // An idle slot's: no operation.
     var message: [seed_label.len + 1 + 16]u8 = undefined;
     stdx.copy_disjoint(.exact, u8, message[0..seed_label.len], seed_label);
     message[seed_label.len] = 0;
     std.mem.writeInt(u128, message[seed_label.len + 1 ..][0..16], reference, .little);
-    var seed: Seed = undefined;
-    HmacSha256.create(&seed, &message, key);
-    return seed;
+    return key.sign(&message);
 }
 
 /// An operation's randomness: its seed, and the three ways of drawing
@@ -215,7 +215,8 @@ const testing = std.testing;
 
 /// The key and reference the tests and the vectors derive their seed
 /// from: the simulation's key (`sim_io.test_key`).
-const test_key: *const [HmacSha256.key_length]u8 = "tiger-web-test-key-0123456789ab!";
+const test_secret = "tiger-web-test-key-0123456789ab!";
+const test_key: *const auth.Key = &auth.Key.init(test_secret);
 const test_reference: u128 = 0x0123456789abcdef0011223344556677;
 
 fn hex_decode(comptime size: usize, comptime text: *const [2 * size]u8) [size]u8 {
@@ -277,7 +278,10 @@ test "handler random: one name gives one value; names, kinds and seeds are apart
     const other_operation: HandlerRandom = .{ .seed = seed_derive(test_key, test_reference + 1) };
     try testing.expect(random.id("order") != other_operation.id("order"));
     // Another key, another seed: the reference alone does not give it.
-    const other_key = seed_derive("tiger-web-dev-default-key-0!!!!!", test_reference);
+    const other_key = seed_derive(
+        &auth.Key.init("tiger-web-dev-default-key-0!!!!!"),
+        test_reference,
+    );
     try testing.expect(!std.mem.eql(u8, &random.seed, &other_key));
 }
 
@@ -329,7 +333,7 @@ test "handler random: the cross-language vectors are the committed ones" {
     const names = [_][]const u8{ "x", "order", "login_code", "token", "caf\xc3\xa9", name_longest };
 
     try w.print("{{\n  \"label\": \"{s}\",\n", .{seed_label});
-    try w.print("  \"key\": \"{s}\",\n", .{std.fmt.fmtSliceHexLower(test_key)});
+    try w.print("  \"key\": \"{s}\",\n", .{std.fmt.fmtSliceHexLower(test_secret)});
     try w.print("  \"reference\": \"{x:0>32}\",\n", .{test_reference});
     try w.print("  \"seed\": \"{s}\",\n", .{std.fmt.fmtSliceHexLower(&seed)});
     try w.print("  \"name_max\": {d},\n  \"bytes_max\": {d},\n  \"int_bound_max\": {d},\n", .{

@@ -5,6 +5,10 @@
 //! write_row_set_header, write_value, read_row_set_header, read_value
 //! must be reachable by some seed.
 //!
+//! The storage that fills row sets is run too: with its prepared
+//! statements kept, and prepared at every run, which must answer the
+//! same (`row_format_fuzz_statements.zig`).
+//!
 //! Follows TigerBeetle's fuzz pattern: library called by fuzz_tests.zig.
 
 const std = @import("std");
@@ -12,6 +16,7 @@ const assert = std.debug.assert;
 const protocol = @import("framework/protocol.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const PRNG = @import("stdx").PRNG;
+const Statements = @import("row_format_fuzz_statements.zig").Pair;
 
 const log = std.log.scoped(.fuzz);
 
@@ -22,6 +27,10 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
 
     var stats = Stats{};
 
+    var statements: Statements = undefined;
+    try statements.init();
+    defer statements.deinit();
+
     for (0..events_max) |_| {
         const event = prng.chances(.{
             .valid_row_set = 8,
@@ -30,6 +39,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
             .max_columns = 1,
             .corrupt_read = 3,
             .skip_params = 3,
+            .statements = 8,
         });
 
         switch (event) {
@@ -39,6 +49,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
             .max_columns => fuzz_max_columns(&stats),
             .corrupt_read => fuzz_corrupt_read(&prng, &stats),
             .skip_params => fuzz_skip_params(&prng, &stats),
+            .statements => for (0..2) |_| statements.step(&prng),
         }
     }
 
@@ -48,6 +59,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         \\  valid_row_sets={} empty={} single_values={}
         \\  max_columns={} corrupt_reads={} corrupt_rejected={}
         \\  skip_params_valid={} skip_params_rejected={}
+        \\  statements={}
     , .{
         events_max,
         stats.valid_row_sets,
@@ -58,6 +70,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         stats.corrupt_rejected,
         stats.skip_params_valid,
         stats.skip_params_rejected,
+        statements.stats,
     });
 
     // Sanity: we exercised all paths.
@@ -66,6 +79,9 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
     assert(stats.corrupt_reads > 0);
     assert(stats.skip_params_valid > 0);
     assert(stats.skip_params_rejected > 0);
+    inline for (std.meta.fields(@TypeOf(statements.stats))) |field| {
+        assert(@field(statements.stats, field.name) > 0);
+    }
 }
 
 const Stats = struct {

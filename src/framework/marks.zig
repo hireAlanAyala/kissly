@@ -19,6 +19,9 @@
 //!     on purpose (a dispatch held, `server_workers.zig`) is the test's
 //!     to assert, by its mark (`expect_hit`), not the runner's to fail.
 //!     An error no mark expects still fails the test.
+//!   - `Mark.clear`, for a test's `errdefer`: a test that fails before it
+//!     expects its mark would leave it set, and `check`'s assertion would
+//!     end the whole program in the next test, hiding the failure.
 //!   - `enabled` predicate adds an `enable_marks` opt-in for executables
 //!     (line 16-20 below). TB's marks are gated only on `builtin.is_test`
 //!     because TB's only mark consumers are unit tests. Tiger-web also runs
@@ -76,6 +79,17 @@ pub const Mark = struct {
         return global_state.message_buffer[0..global_state.message_len];
     }
 
+    /// For a test that fails between `check` and what it expects
+    /// (`errdefer mark.clear()`): left set, the mark is an assertion in
+    /// the next test that checks one, and that panic is read in place of
+    /// the failure. Nothing when the expectation has cleared it (ours).
+    pub fn clear(mark: Mark) void {
+        comptime assert(enabled);
+        const name = global_state.mark_name orelse return;
+        assert(name.ptr == mark.name.ptr);
+        global_state = .{};
+    }
+
     pub fn expect_not_hit(mark: Mark) !void {
         comptime assert(enabled);
         assert(global_state.mark_name.?.ptr == mark.name.ptr);
@@ -94,7 +108,18 @@ pub fn check(name: []const u8) Mark {
     assert(global_state.mark_hit_count == 0);
 
     global_state.mark_name = name;
+    // Left set by a test that failed before it expected its mark, it
+    // would be the assertion above in the next test that checks one, and
+    // that panic would be read in place of the failure. The runner calls
+    // this after a test that failed (ours).
+    if (comptime @hasDecl(@import("root"), "after_failure")) {
+        @import("root").after_failure = &clear;
+    }
     return Mark{ .name = name };
+}
+
+fn clear() void {
+    global_state = .{};
 }
 
 pub fn wrap_log(comptime base: type) type {

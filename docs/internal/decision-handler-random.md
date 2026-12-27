@@ -45,7 +45,8 @@ Taken when the slot takes its reference (`slot_reference_take` in
 `server_failures.zig`): one HMAC per operation, about 0.57 µs (measured
 2026-12-12, ReleaseSafe, on the owner's machine; the cookie verify of
 `hmac_session_benchmark.zig`, one HMAC over 40 bytes plus hex decoding,
-is calibrated at 2.1 to 2.7 µs). Held on the slot beside the reference
+is calibrated at 2.1 to 2.7 µs), and half that since 2026-12-26, when
+the hash of the key was kept from the start (`auth.Key`). Held on the slot beside the reference
 (`PipelineSlot.random`) and cleared with it in `pipeline_reset`. Every
 CALL of the operation carries it, after the user, in the operation's
 context (`protocol.operation_context_size`, 72 bytes; protocol 13). An
@@ -60,12 +61,12 @@ failure page compute every value the operation's handlers drew (a login
 code, a token). Keyed by the server's secret key (the one cookies are
 signed with, `SECRET_KEY`), the seed does not follow from the reference.
 
-**The mutation turn.** A request that finds the turn taken before it
-holds a slot (`mutation_wait`) has run no phase and sent no CALL. Its
+**The mutation turn.** A request that has to wait on its connection
+(`Mutations.wait`) has run no phase and sent no CALL. Its
 slot, reference and seed are given back, and it takes new ones when it
 is dispatched again: its seed changes with its reference, and no handler
-saw the first. A two-trip mutation that waits in its slot
-(`execute_route_prefetch`) keeps its slot, reference and seed: its
+saw the first. A two-trip mutation that waits for the turn in its slot
+(`.execute_route_prefetch`) keeps its slot, reference and seed: its
 second CALL carries the seed its first did. `sim_sidecar_random.zig`
 states both.
 

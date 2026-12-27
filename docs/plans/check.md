@@ -1,5 +1,7 @@
 # Plan: `tiger-web check`, the application's own simulator
 
+Where it stands in the whole: `mvp-2.md`.
+
 What a developer gets to test their business rules without writing test
 code: the framework plays users against their handlers, and their rules
 are SQL queries that must return no rows. Why it is owed:
@@ -78,6 +80,65 @@ one action should do is that handler written twice, and its place is an
 primitives can hold (a total across rows, a step from one state to
 another). Rulings 2 and 3 say what they are when that day comes.
 
+## The page an auditor reads
+
+The owner, 2026-12-26: yes to all three parts below. Of the mission's
+writing, testing and auditing (`../internal/mission.md`), auditing had no
+tool. An auditor asks what the rules are, whether they are tested, and
+what changed since the last time. `check` answers from what the developer
+already wrote. **No new syntax, and nothing to declare.**
+
+It is the committed list of ruling 4, grown, so a rule that goes away or a
+new step is a changed line in review. Shapes, not final wording:
+
+```
+cancel_order                      src/cancel_order.ts
+  order_paid        tested        cancel_charged.test
+  not_found         NOT TESTED
+  assert line 34    NEVER RUN
+
+orders.payment_status             changed by 5 handlers
+  payment_charged   charging -> paid, unknown -> paid
+  payment_declined  charging -> declined
+  retry_payment     declined -> charging, unknown -> charging
+  mark_paid         NO TEST REACHED IT
+```
+
+1. **The rules, and what tested each**: every status an action can
+   answer, every `assert`, every constraint of the schema, with its place
+   and the tests that reached it. Those none reached are named.
+2. **The steps**: for a column whose `CHECK` lists its values, each change
+   from one value to another that was seen at a commit, and the action
+   that made it. It is the application's state machine, drawn from what
+   the code did.
+3. **Who changes what**: the handlers that write a column, from the SQL
+   the build reads, so also those no test ran.
+
+Three is known from the code and is whole; one and two say what was seen,
+and are as good as the tests and the random requests. Neither knows that
+a step is wrong: a person does. A rule nobody wrote is not in it, and
+"tested" means that a test got there, not that the rule is right.
+
+**No state machine to declare.** Refused before
+(`developer-primitives.md`) and again: it would be a second place for a
+rule the handler holds, able to disagree with it; many rules are not about
+states; and it is one more choice for the developer. Who wants the steps
+in one place writes a function and calls it.
+
+**Beside `// writes:`** (`draft_handle-write-ownership.md`, after the MVP
+as the owner ruled): that says who may change a column and the build
+refuses another; this shows who does, and how. An allowed handler that
+makes a wrong step passes the first and is seen in the second. The
+booking application is to show whether seeing is enough.
+
+To settle when it is built: SQL whose column the build cannot tell; how an
+`assert` is named, since its line moves (as `maybe`: by its file and
+condition); a column changed twice in one commit; what is left out so that
+the page stays short.
+
+Later, not ruled: switch off each `assert` and constraint in turn and see
+whether a test notices.
+
 ## `maybe`: what must be tried
 
 The owner, 2026-12-26: planned, built with `check` and not before it.
@@ -112,8 +173,38 @@ at all in a release.
 Not added: `unreachable`, which is `assert(false)`; `ALWAYS` and `NEVER`
 (SQLite) and `always` (Antithesis), which are `assert`.
 
-To settle before it is built: `maybe` in a worker, which `check` does not
-run; and whether the name misleads people who know `Maybe` as a type.
+Settled by the owner, 2026-12-26 ("keep maybe as recommended"), after
+both advisers were asked:
+
+- **The name stays.** The other candidate, `sometimes`, reads better to
+  a stranger, but means "true at least once" where people may know it
+  from (Antithesis), which is half of this. Its page opens: "sometimes
+  true, sometimes false; `check` tries both".
+- **The build refuses it in a worker**, whose code `check` does not run,
+  and says where it goes: in the action the worker names, or its failure
+  action. A helper that a worker calls too is not refused; called from a
+  worker it does nothing and is not counted.
+- **It is built after `check` plays workers' ends.** Every order of the
+  example shop starts as `charging` and only a worker's end changes that,
+  so before then a `maybe` about it would be reported for a gap of
+  `check`'s own.
+
+Taken from the advisers, the owner's to change:
+
+- It means the same in a route, a prefetch, a handle, a render and a
+  cron's phases. Outside any function, and in the browser's code, it is
+  refused.
+- One `maybe` is one place in the source, whichever actions reach it: in
+  a helper it is a claim about the helper. The committed name is the
+  file, the function, the condition, and a number when that repeats.
+- Its condition runs in a live server too, and is never compiled away, so
+  that code is the same live as it was in `check`. (One adviser would
+  have removed it.)
+- Refused by the build: any use that is not a statement of its own
+  (`if (maybe(x))`), a literal, an `await` in the condition, two on one
+  line, more than a fixed number in a project. Allowed: in a loop.
+- Something seen for the first time as "never true" or "never false" is a
+  note; it is an error only when that side was seen before.
 
 ### Looked at elsewhere, and what we take
 
@@ -134,14 +225,15 @@ run; and whether the name misleads people who know `Maybe` as a type.
 - [x] **Does the simulated server do what the production server does?**
       Yes, 2026-12-26, for one request at a time. See "What the
       comparison with production found".
-- [ ] A harness that knows no project (`sim_sidecar_harness.zig` knows
-      the shop), carried by the CLI.
+- [x] A harness that knows no project (`src/sim_project.zig`), carried
+      by the CLI.
 - [ ] Written tests (`action-tests.md`).
 - [ ] The first version: the driver, the framework's own findings, the
       report of what was reached, shortening, kept runs.
+- [ ] Workers' ends.
 - [ ] `maybe`.
+- [ ] A crash and the request sent again, the quiet end.
 - [ ] Runs that keep going until stopped.
-- [ ] Workers' ends, a crash and the request sent again, the quiet end.
 
 ## What the test of the inputs found
 
@@ -198,11 +290,13 @@ recorded, in 50 runs of 200.
 
 What `check` can take from it:
 
-- `src/sim_production_simulated.zig` is a harness that names no shop:
-  the simulated server with a project's own handlers on the pipes. Its
-  cost is one trip through a pipe for each CALL.
+- `src/sim_project.zig` is a harness that names no shop: the simulated
+  server with a project's own handlers on the pipes. Its cost is one
+  trip through a pipe for each CALL.
 - Two things are the driver's to give, or a run does not repeat: the
-  clock, and the state of the server's random source.
+  clock, and the state of the server's random source. The clock twice for
+  an operation that signs in or revokes: at its start, and again when it
+  commits, which stamps the cookie and the cutoff.
 
 What it does not show, because each step waits for the one before it to
 be done:
@@ -227,8 +321,9 @@ be done:
   What a person typed is judged in the handle, by a function of the
   application's that returns a message for each field; the handle answers
   a status, and the render calls the function again and shows the
-  messages. The example shop checked in the route, and is to be changed.
-  In development, the answer to a request that every route turned away
-  names the action and says so.
+  messages. The example shop does so (`limits.ts`, `answer.ts`), and
+  `docs/guide/where-a-rule-goes.md` shows it whole. In development, the
+  answer to a request that every route turned away names the action and
+  says so.
 - **Forms that work without JavaScript** are not in MVP 2.0 (the owner,
   2026-12-26).

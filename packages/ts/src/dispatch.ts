@@ -498,7 +498,9 @@ const { submitted, workerFunctions } = registry;
 const kinds: Record<string, OperationKind> = Object.create(null);
 for (const operation of Object.keys(phases)) kinds[operation] = operationKind(registry, operation);
 
-const _decoder = new TextDecoder();
+// `ignoreBOM`: a U+FEFF a request's body begins with is the client's, and
+// `route` is given the body as it was sent (serde.ts says it too).
+const _decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 const _encoder = new TextEncoder();
 
 // Every answer is built in a buffer of this size: a slot's, as the
@@ -524,7 +526,7 @@ const _emptyParams: Record<string, string> = {};
 // each CALL's seed before any phase runs (random.ts).
 const _random = new HandlerRandom();
 const _handleCtx: any = {
-  action: "", id: "", now: 0, visitor: null, user: null, random: _random, dispatch: null,
+  action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, dispatch: null,
   data: {},
   params: _emptyParams,
   rows: _emptyRows, prefetched: {},
@@ -535,7 +537,7 @@ const _writeDb: WriteDb = { execute: dbExecute };
 const _noItems: readonly RenderItem[] = Object.freeze([]);
 
 const _renderCtx: any = {
-  action: "", id: "", now: 0, visitor: null, user: null, random: _random, dispatch: null,
+  action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, dispatch: null,
   status: "", data: {},
   params: _emptyParams,
   rows: _emptyRows, prefetched: {},
@@ -562,7 +564,7 @@ function answerCall(funcIndex: number, requestId: bigint, args: Uint8Array): Uin
     const read = operationContextRead(args);
     _random.seedSet(read.seed);
     const context: RequestContext = {
-      now: read.now, visitor: read.visitor, user: read.user, random: _random,
+      now: read.now, now_us: read.now_us, visitor: read.visitor, user: read.user, random: _random,
       dispatch: read.dispatch,
     };
     const rest = args.subarray(operation_context_size);
@@ -713,6 +715,7 @@ function prefetchResult(
     // The operation's, whatever `route` returned: the server runs the
     // queries declared here with them, and gives `handle` the same.
     now: context.now,
+    now_us: context.now_us,
     visitor: context.visitor,
     user: context.user,
     random: context.random,
@@ -912,7 +915,7 @@ function dispatchHandleRender(
   const prefetched = prefetchedRead(args, pos, opName, prefetchKeyMap[opName] || []);
 
   const ctx = _handleCtx;
-  ctx.action = opName; ctx.id = id; ctx.now = context.now; ctx.data = body;
+  ctx.action = opName; ctx.id = id; ctx.now = context.now; ctx.now_us = context.now_us; ctx.data = body;
   ctx.visitor = context.visitor; ctx.user = context.user; ctx.dispatch = context.dispatch;
   ctx.prefetched = prefetched; ctx.rows = _emptyRows;
   // A cron's run and a submitted operation have no visitor: no page.
@@ -988,7 +991,7 @@ function dispatchSubmittedPrefetch(
   assert(typeof prefetch === "function", `${opName} has a prefetch`);
   const prefetchCtx = {
     action: opName, id, data: body,
-    now: context.now, visitor: null, user: null, random: context.random, dispatch: null,
+    now: context.now, now_us: context.now_us, visitor: null, user: null, random: context.random, dispatch: null,
   };
   let captured: PrefetchCapture;
   try {
@@ -1116,7 +1119,7 @@ function handleRender(
     const renderFn = entry.render;
     assert(typeof renderFn === "function", `${opName} has a render`);
     const rc = _renderCtx;
-    rc.action = opName; rc.id = id; rc.now = ctx.now; rc.status = status;
+    rc.action = opName; rc.id = id; rc.now = ctx.now; rc.now_us = ctx.now_us; rc.status = status;
     rc.visitor = ctx.visitor; rc.user = ctx.user; rc.dispatch = ctx.dispatch;
     rc.data = body; rc.prefetched = prefetched;
     // A page of its own for this CALL: what the render writes on it is

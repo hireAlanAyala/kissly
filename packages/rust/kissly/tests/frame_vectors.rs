@@ -109,7 +109,7 @@ impl Fields {
 
 fn frames() -> Vec<Fields> {
     let frames = vector("frames.json");
-    assert!(frames.get("protocol_version").u128() == 26);
+    assert!(frames.get("protocol_version").u128() == 27);
     frames
         .get("frames")
         .items()
@@ -147,7 +147,7 @@ fn every_frame_is_checked() {
 
 fn context_check(frame: &Fields, prefix: &str, context: &call::Context) {
     let field = |name: &str| format!("{prefix}.context.{name}");
-    assert!(context.now_ms == frame.i64_or_int(&field("now_ms")));
+    assert!(context.now_us == frame.i64_or_int(&field("now_us")));
     assert!(context.visitor == frame.id(&field("visitor")));
     assert!(context.user == frame.id(&field("user")));
     assert!(context.seed[..] == frame.bytes(&field("seed")));

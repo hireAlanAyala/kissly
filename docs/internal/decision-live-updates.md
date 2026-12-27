@@ -95,7 +95,9 @@ operations submitted for workers and crons. One re-render in flight for the whol
 server: one sidecar runs handlers in turn, so each more would only
 delay requests. While a connection waits for a slot, only a stream due
 for more than 5 s goes first; a request waiting for the mutation turn
-does not hold re-renders back. Streams are taken round robin. A stream
+does not hold re-renders back, and when such requests take every slot
+that is let go, a re-render that found none is left the next one
+(`Server.stream_owed`). Streams are taken round robin. A stream
 is not rendered within 500 ms of the end of its last render, so changes
 inside that time arrive as one event.
 

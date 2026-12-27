@@ -8,6 +8,8 @@ binary and most documents still say Tiger Web.
 
 ## Where things stand
 
+- **What is in progress, next and loose, as of 2026-12-26:
+  `docs/plans/mvp-2.md`.** Where this page differs, that one holds.
 - **Every lifecycle of the MVP is built** in the TypeScript SDK:
   request, worker, cron, live page, handler time limits.
 - **The syntax audit is finished**: all 16 pieces are ruled
@@ -49,9 +51,8 @@ its history, with every adviser round and the owner's rulings: `docs/plans/clien
 | `62a002ee` | Two essays on the site (hidden control flow, two copies of the truth). |
 
 One branch is open: **#38**, workers through a machine failure (about
-10,700 lines added, in conflict with `main`). Whether it is still
-wanted, and in that shape, is the owner's to say, with a design session
-first.
+10,700 lines added, in conflict with `main`). Held by the owner
+(2026-12-23) until writing to the disk is made cheaper.
 
 ### Render, as ruled (owner, 2026-12-24)
 

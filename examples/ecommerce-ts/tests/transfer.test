@@ -1,0 +1,13 @@
+test: a transfer moves stock, and takes no more than there is
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+ann POST /products {"id": "$spare", "name": "Spare", "price_cents": 1999, "inventory": 1}
+    -> create_product ok
+ann POST /products/$lamp/transfer-inventory/$spare {"quantity": 6}
+    -> transfer_inventory insufficient_inventory
+ann POST /products/$lamp/transfer-inventory/$spare {"quantity": 5}
+    -> transfer_inventory ok
+expect SELECT name, inventory FROM products ORDER BY name
+    -> Lamp, 0
+    -> Spare, 6

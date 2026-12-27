@@ -121,10 +121,28 @@ pub fn project_add(
     compile.root_module.addImport("project", project);
 }
 
-/// The server executable for one project. Not installed: the caller
-/// decides what becomes of it.
+/// The programs a project is compiled into.
+pub const Program = enum {
+    /// Its server.
+    server,
+    /// Its server simulated, for `tiger-web check`
+    /// (`src/check_main.zig`): a program of its own, so that nothing of
+    /// the simulation is in the server.
+    check,
+
+    pub fn root(program: Program) []const u8 {
+        return switch (program) {
+            .server => "src/main.zig",
+            .check => "src/check_main.zig",
+        };
+    }
+};
+
+/// An executable of one project. Not installed: the caller decides what
+/// becomes of it.
 pub fn server_add(b: *std.Build, options: struct {
     name: []const u8,
+    program: Program = .server,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     stdx_module: *std.Build.Module,
@@ -133,7 +151,7 @@ pub fn server_add(b: *std.Build, options: struct {
 }) *std.Build.Step.Compile {
     const exe = b.addExecutable(.{
         .name = options.name,
-        .root_source_file = b.path("src/main.zig"),
+        .root_source_file = b.path(options.program.root()),
         .target = options.target,
         .optimize = options.optimize,
     });
@@ -239,7 +257,7 @@ pub fn target_option(b: *std.Build) std.Build.ResolvedTarget {
 /// The build a user's machine runs. `-Dproject` is the absolute path of
 /// the project's root file: the file the scanner wrote, or the
 /// project's own root if it has Zig code. Installs `bin/tiger-web`
-/// under the prefix.
+/// under the prefix, or with `-Dprogram=check`, `bin/tiger-web-check`.
 pub fn build(b: *std.Build) void {
     const target = target_option(b);
     // No preferred mode: the CLI always says which (`-Doptimize=`), and
@@ -256,6 +274,9 @@ pub fn build(b: *std.Build) void {
         @panic("-Dproject must be an absolute path");
     }
 
+    const program = b.option(Program, "program", "server (default): the project's server. " ++
+        "check: its server simulated, for `tiger-web check`") orelse .server;
+
     const git_commit_str = b.option(
         []const u8,
         "git-commit",
@@ -264,7 +285,11 @@ pub fn build(b: *std.Build) void {
     if (git_commit_str.len != 40) @panic("-Dgit-commit must be 40 hex digits");
 
     const exe = server_add(b, .{
-        .name = "tiger-web",
+        .name = switch (program) {
+            .server => "tiger-web",
+            .check => "tiger-web-check",
+        },
+        .program = program,
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module_add(b),

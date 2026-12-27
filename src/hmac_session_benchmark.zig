@@ -64,7 +64,7 @@ const budget_ns_smoke_max: stdx.Duration = .{ .ns = 30_000 };
 const budget_revocations_ns_smoke_max: stdx.Duration = .{ .ns = 6_000 };
 
 // Fixed test key. Not a secret.
-const bench_key: *const [auth.key_length]u8 = "tiger-web-bench-hmac-key-0123456";
+const bench_key: *const auth.Key = &auth.Key.init("tiger-web-bench-hmac-key-0123456");
 
 test "benchmark: hmac_session" {
     var bench: Bench = .init();

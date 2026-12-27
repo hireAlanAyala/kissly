@@ -670,6 +670,7 @@ fn tidy_process_exit(file: SourceFile, errors: *Errors) void {
         "src/replay.zig",
         "src/zig_sidecar.zig",
         "src/fuzz_tests.zig",
+        "src/test_runner.zig",
         "src/source_archive.zig",
         "src/docs_check.zig",
         "src/write_ledger.zig",
@@ -2000,9 +2001,12 @@ const DeadFilesDetector = struct {
             "cli.zig",
             "tiger_web.zig",
             "tiger_unit_tests.zig",
+            "test_runner.zig",
             "main.zig",
+            "check_main.zig",
             "sim.zig",
             "sim_sidecar.zig",
+            "sim_sidecar_slots.zig",
             "memory_snapshot_test.zig",
             // The root of the sidecar simulation's project module.
             "sim_sidecar_project.zig",
@@ -2106,6 +2110,10 @@ test "tidy no large blobs" {
 
         if (std.mem.eql(u8, path, "src/vsr/replica.zig")) continue; // :-)
         if (std.mem.eql(u8, path, "src/state_machine.zig")) continue; // :-|
+        // Our replica.zig: the server's pipeline is one state machine, and
+        // is not cut to fit a limit on what git carries. What belongs in
+        // the file is said at its top.
+        if (std.mem.eql(u8, path, "src/framework/server.zig")) continue; // :-)
         // History only: the sidecar simulation's one file passed
         // 256 KiB in d338e6c, and history keeps those blobs. Split by
         // subject on 2026-12-09 into sim_sidecar_harness.zig and
@@ -2189,6 +2197,7 @@ test "tidy extensions" {
         .{".bin"}, // packages/vectors/*.bin (cross-language test vectors)
         .{".litmus"}, // docs/internal/models/handoff/*.litmus (herd7's tests of rule H)
         .{".lock"}, // packages/rust/kissly/Cargo.lock (the Rust SDK's committed lockfile)
+        .{".test"}, // examples/*/tests/*.test (written tests that `tiger-web check` plays)
         // .dockerignore is a dotfile, not an extension — handled in exceptions below.
     });
 

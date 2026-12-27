@@ -42,7 +42,7 @@ const budget = struct {
     const update_product: Duration = .{ .ns = 200_000 }; // 200 µs
 };
 
-const bench_test_key: *const [auth.key_length]u8 = "tiger-web-test-key-0123456789ab!";
+const bench_test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
 
 /// Test pipeline helper — runs the full prefetch + commit pipeline for native handlers.
 fn pipeline_execute(sm: *StateMachine, msg: message.Message) message.Status {

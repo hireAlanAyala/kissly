@@ -6,6 +6,153 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#141](https://github.com/hireAlanAyala/tiger_web/pull/141)
+
+  Every call you make of the TypeScript SDK takes the same arguments each time. None is optional:
+  what there is nothing to say about is given empty. So there is one way to write each call, and the
+  same one in every language to come.
+
+  - Breaking: the parameters of `db.query`, `db.queryAll` and `db.execute` are one list, always
+    there: `db.query(sql, [ctx.id])`, and `db.queryAll(sql, [])` with none. A list made before is
+    spread into it, `[...ids]`.
+  - Breaking: `page.html(markup, {})`, `page.run(code, {})`, `worker.<name>(id, {})` and
+    `action.<name>(id, {})`, in a page's script too. The last argument could be left out before.
+  - `tiger-web build` refuses each old call at its line and shows the call to write. One the build
+    cannot read is refused when it is made.
+
+- [#140](https://github.com/hireAlanAyala/tiger_web/pull/140)
+
+  Fixed: a text value that begins with a byte order mark (U+FEFF) reached a TypeScript handler or
+  worker without it. A handler that read such a value and wrote it back changed what was stored,
+  with nothing said. `req.body` lost it the same way.
+
+  - A request whose JSON body begins with a byte order mark is now refused by
+    `JSON.parse(req.body)`. No browser sends one.
+  - The server and a TypeScript sidecar check what they send each other in a quarter of the time:
+    for a page of 130 KB, 261,000 cycles of the server instead of 1,042,000.
+  - A browser's request headers take 11,900 instructions to read instead of 54,600. What is refused
+    is as before.
+  - What a handler answers is checked for control bytes in a twentieth of the work: for a page of
+    130 KB, 110,000 instructions instead of 2,210,000. That was most of what such a page cost the
+    server. What is refused, and the log's words for it, are as before.
+  - Checking a visitor's cookie and making a request's random seed take half the work. Cookies and
+    seeds are the same.
+
+- [#139](https://github.com/hireAlanAyala/tiger_web/pull/139)
+
+  Actions that write do less work: the server keeps the prepared statement of every write, as it
+  did of reads. Before, SQLite prepared each `INSERT`, `UPDATE` and `DELETE` again at every run.
+
+  - Two queries can no longer cost each other: reads were kept in 32 places, one text to a place,
+    so two texts of one place were each prepared at every run. An action with four queries had a
+    chance of 18% of holding such a pair, and nothing said so.
+  - 256 statements are kept. Text made at run time (a value put into the SQL, not bound) takes the
+    place of at most 16 of them, whatever number is made.
+  - A statement with two or more `IN (...)` lists, those of the table's CHECKs among them, took its
+    memory from the system again at every run. The server now keeps up to 4 MB of what SQLite
+    frees (Linux with glibc). A large DISTINCT and a value of 100 KB gain as well.
+  - Fixed: after a column was added to a table from outside the server, the first `SELECT *` of it
+    had the old columns.
+  - Requests a second of the example with 64 clients, before and now, on a rented 8-thread AMD
+    machine (medians). The product page's difference is within what the same server differs from
+    itself by:
+
+    |                | before |    now |
+    | -------------- | ------ | ------ |
+    | accepted order |  5,050 | 11,080 |
+    | refused order  | 19,290 | 25,960 |
+    | stock transfer | 13,700 | 16,540 |
+    | product page   | 40,850 | 41,900 |
+
+- [#137](https://github.com/hireAlanAyala/tiger_web/pull/137)
+
+  A whole number that JavaScript cannot hold exactly is refused, never rounded. Before, a handler or
+  a worker that read 9007199254740993 from the database was given 9007199254740992, and nobody was
+  told.
+
+  - Breaking: a row with a whole number past 9007199254740991, either side of zero, fails the action
+    or the worker's query, and the failure names the query, the column and the number. Read it as
+    text, `CAST(total AS TEXT) AS total`; `BigInt(row.total)` is the number.
+  - Breaking: a JavaScript number from 9007199254740992 to 2^63 given to `db.execute`, `db.query` or
+    `db.queryAll` is refused at its line. Before, it was sent as a float, and a column of text or of
+    no type lost its last digits. Give a bigint, which is stored exactly.
+  - The Rust SDK reads and writes every 64-bit integer exactly, as before.
+
+- [#135](https://github.com/hireAlanAyala/tiger_web/pull/135)
+
+  `tiger-web check` plays your business rules as written tests: what each person does, and what they
+  should see. Your own handlers run against a real database made from your migrations, in the
+  simulated server, in seconds: 0.8 s for one test, 7 s for 100. A test says how a worker ends, and
+  lets hours pass, without a card charged or a minute waited. A failure names the line, what
+  happened instead, and the command that runs that call again. `docs/guide/testing.md` is the page
+  to read.
+
+  - The example shop's 23 rules are tests in `examples/ecommerce-ts/tests`.
+  - `build`, `dev` and `check` find your actions in `src/` or `handlers/` without being told.
+
+- [#131](https://github.com/hireAlanAyala/tiger_web/pull/131)
+
+  Nobody can shut everyone else out by holding the server's 128 connections. Before, one person who
+  opened 128 and left them open, or sent half a request on each, did: nothing ended a connection
+  whose client was alive.
+
+  - When all are taken and a new client waits, the connection idle longest, for a second at least,
+    is closed for it. A request that is arriving or being answered, and a live page, never are.
+  - A request has 20 seconds to arrive whole, from its first byte. A client that reads less than
+    16 KiB of its answer in 30 seconds is cut off. A connection with no request on it is closed
+    after 620 seconds: longer than Caddy, nginx and Google's load balancer keep one, so that a proxy
+    never sends on a connection that is closing.
+  - The metrics count them: `connections_ended_idle`, `connections_ended_room`,
+    `connections_ended_request_late` and `connections_ended_send_slow`.
+
+- [#132](https://github.com/hireAlanAyala/tiger_web/pull/132)
+
+  Handlers, workers and the build hook are no longer given `SECRET_KEY`. Before, any package an
+  application used could read the key the server signs logins with, and sign in as anyone.
+
+  - Breaking: `process.env.SECRET_KEY` is `undefined` in your code, under `start`, `dev` and
+    `replay`. If your application used it as a key of its own, give that key another name. Every
+    other variable still arrives.
+  - If you ran a package you do not trust, set a new `SECRET_KEY`. That signs everyone out.
+
+- [#130](https://github.com/hireAlanAyala/tiger_web/pull/130)
+
+  The example shop says what is wrong when what a person typed is refused: a message beside each
+  field, and what was typed stays. Before, a name over the limit or an empty price was answered
+  only "This could not be done", because the shop checked them in `route`, whose null says nothing.
+  The guide shows how to write it: `docs/guide/where-a-rule-goes.md`.
+
+  - In development, a request that every route declined is answered with the action's name and what
+    a null from `route` means. Production's answer is unchanged.
+
+- [#108](https://github.com/hireAlanAyala/tiger_web/pull/108)
+
+  Actions that write commit in the order of their times, even when the machine's clock is set back
+  and across a restart. `ctx.now` never goes back from one write to the next, and `ctx.now_us` is
+  new: the same time to the microsecond, different for every write, for "newest" and "changed
+  since".
+
+  - `ctx.now` may be the same for two writes of one millisecond. Order rows by `now_us`.
+  - A read's `now` is still the clock's, so after the clock was set back it can be earlier than a
+    time a write recorded. Past 60 s the log says so once.
+  - Fixed: one-trip writes (a prefetch the build can read) were not answered at all while other
+    clients kept sending two-trip writes. With 32 clients of each: 0 a second before, 19,300 now.
+  - Writes, and reads beside writes, are as fast as before to within 1%, with 64 clients at once and
+    with one.
+  - Slower: where some clients send only one-trip writes and others only two-trip writes, the
+    two-trip ones. They were faster before because the one-trip writes were not answered, or were
+    answered last. Requests a second, before and now:
+
+    | 64 clients | two-trip writes | one-trip writes | reads |
+    |---|---|---|---|
+    | half and half, no reads | 58,900 and 19,300 | 0 and 19,300 | |
+    | a third each | 33,000 and 11,100 | 3,300 and 11,100 | 38,400 and 54,500 |
+    | 60% reads, 20% each write | 13,900 and 11,700 | 12,100 and 10,800 | 45,900 and 53,400 |
+  - Breaking: sidecar protocol 27. A sidecar of protocol 26 is refused at READY; rebuild against
+    this server.
+  - Breaking: a CALL written as text by an older version (`failures --export=x.json`) is refused.
+    Export it again.
+
 - [#127](https://github.com/hireAlanAyala/tiger_web/pull/127)
 
   A request that is too large is answered. Before, a body over the project's `body_max`, or an
