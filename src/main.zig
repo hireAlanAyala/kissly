@@ -539,6 +539,21 @@ fn cmd_trace(cli: TraceArgs) void {
     std.posix.close(fd);
 }
 
+/// The commands that read a failure record, which serve no request:
+/// also the simulated server's program (`check_main.zig`), for the
+/// records of its runs.
+pub const RecordCommand = union(enum) {
+    failures: FailuresArgs,
+    replay: ReplayArgs,
+
+    pub fn run(command: RecordCommand) void {
+        switch (command) {
+            .failures => |cli| cmd_failures(cli),
+            .replay => |cli| cmd_replay(cli),
+        }
+    }
+};
+
 fn cmd_failures(cli: FailuresArgs) void {
     failures_run(gpa.allocator(), cli) catch |err| {
         std.io.getStdErr().writer().print("error: {}\n", .{err}) catch {};

@@ -158,6 +158,11 @@ comptime {
     _ = @import("framework/server_failures.zig");
     _ = @import("failures_command.zig");
     _ = @import("call_text.zig");
+    _ = @import("check_steps.zig");
+    _ = @import("check_before.zig");
+    _ = @import("check_page.zig");
+    _ = @import("check_failure.zig");
+    _ = @import("check_notes.zig");
     _ = @import("replay_command.zig");
 
     // NOTE: framework/stdx/* files are intentionally NOT imported
@@ -312,6 +317,7 @@ const excluded_files = [_][]const u8{
     // Imported by project_tests.zig, in its binary.
     "src/project_tests_fingerprint.zig",
     "src/project_tests_call_text.zig",
+    "src/project_tests_check.zig",
     "src/project_tests_failure_page.zig",
     "src/project_tests_constraints.zig",
     "src/project_tests_binding.zig",

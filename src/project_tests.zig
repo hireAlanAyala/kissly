@@ -782,6 +782,7 @@ const item_name = "project-test-item";
 comptime {
     _ = @import("project_tests_fingerprint.zig");
     _ = @import("project_tests_call_text.zig");
+    _ = @import("project_tests_check.zig");
     _ = @import("project_tests_failure_page.zig");
     _ = @import("project_tests_constraints.zig");
     _ = @import("project_tests_migrations.zig");
@@ -4472,7 +4473,7 @@ pub const ProjectServer = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" exec \"$0\" dev --port=0 src/ >dev.log 2>&1",
+            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" exec \"$0\" dev --port=0 >dev.log 2>&1",
             cli_exe,
             zig_exe,
             try toolchain_cache(shell),

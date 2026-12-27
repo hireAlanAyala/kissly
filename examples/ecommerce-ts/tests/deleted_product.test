@@ -1,0 +1,16 @@
+test: a deleted product is gone, and an edit does not bring it back
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+bob DELETE /products/$lamp
+    -> delete_product ok
+ann PUT /products/$lamp {"name": "Lamp", "price_cents": 1, "inventory": 1, "version": 1}
+    -> update_product not_found
+    shows "Product not found"
+ann GET /products/$lamp
+    -> get_product not_found
+ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 1}]}
+    -> create_order not_found
+ann GET /products
+    -> list_products ok
+    hides "Lamp"

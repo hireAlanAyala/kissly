@@ -166,8 +166,8 @@ Taken from the advisers, the owner's to change:
 - [x] **Does the simulated server do what the production server does?**
       Yes, 2026-12-26, for one request at a time. See "What the
       comparison with production found".
-- [ ] A harness that knows no project (`sim_sidecar_harness.zig` knows
-      the shop), carried by the CLI.
+- [x] A harness that knows no project (`src/sim_project.zig`), carried
+      by the CLI.
 - [ ] Written tests (`action-tests.md`).
 - [ ] The first version: the driver, the framework's own findings, the
       report of what was reached, shortening, kept runs.
@@ -231,9 +231,9 @@ recorded, in 50 runs of 200.
 
 What `check` can take from it:
 
-- `src/sim_production_simulated.zig` is a harness that names no shop:
-  the simulated server with a project's own handlers on the pipes. Its
-  cost is one trip through a pipe for each CALL.
+- `src/sim_project.zig` is a harness that names no shop: the simulated
+  server with a project's own handlers on the pipes. Its cost is one
+  trip through a pipe for each CALL.
 - Two things are the driver's to give, or a run does not repeat: the
   clock, and the state of the server's random source. The clock twice for
   an operation that signs in or revokes: at its start, and again when it
