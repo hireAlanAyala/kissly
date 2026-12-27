@@ -25,6 +25,7 @@ pub const Command = union(enum) {
         \\Usage:
         \\  tiger-web start     [options] [-- sidecar-command...]
         \\  tiger-web trace     --max=<size> :<port>
+        \\  tiger-web trace     <file>.json
         \\  tiger-web schema    --db=<path> reset
         \\  tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
         \\                      <db> [<reference>]
@@ -64,7 +65,12 @@ pub const Command = union(enum) {
         \\             of at most --max=<size> (50mb, 1gb; at least 1kb): the
         \\             server writes trace-YYYY-MM-DD-HHMMSS.json, the time it
         \\             began, in its working directory, never over another,
-        \\             and stops at the bound
+        \\             and stops at the bound. When it has stopped, and for
+        \\             <file>.json, a trace made before: where the time went,
+        \\             as text on stdout. Each kind of span (the stage and the
+        \\             action) with its count, total, median, p99 and longest,
+        \\             the slowest single spans, and whether the trace reached
+        \\             its bound. Exit 0: read; 1: refused, or not a trace
         \\  schema     reset: delete the database --db names, every row of it, and
         \\             what its log holds. The next start makes a new one. Its
         \\             tables are made and changed by start, from the migrations
@@ -163,10 +169,12 @@ pub const StartArgs = struct {
 };
 
 pub const TraceArgs = struct {
-    max: []const u8,
+    /// The bound of a trace to make: given with a port and only with it.
+    max: ?[]const u8 = null,
     /// Positional args follow @"--" sentinel.
     @"--": void,
-    /// Positional: ":port" (e.g. ":3000")
+    /// Positional: ":port" (e.g. ":3000"), or a trace made before, a name
+    /// ending `.json`, to print the summary of (`trace_command.zig`).
     target: []const u8,
 };
 

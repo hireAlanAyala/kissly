@@ -6,6 +6,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  `tiger-web trace` says where the time went, as text in the terminal. Before, its file could only
+  be read in a browser's tool.
+
+  - When a trace of a running server stops, it prints each kind of work (the stage and the action)
+    with its count, total, median, p99 and longest, then the slowest single ones, and whether the
+    trace reached its bound. `tiger-web trace <file>.json` prints the same for a trace made before.
+    The file is as it was.
+  - At its bound the command ends by itself. Before, it waited for Ctrl-C with nothing being traced.
+  - Breaking: what `trace` says while it runs goes to stderr. Stdout holds the summary only.
+
 - [#143](https://github.com/hireAlanAyala/tiger_web/pull/143)
 
   Every call you make of the TypeScript SDK takes the same arguments each time. None is optional:

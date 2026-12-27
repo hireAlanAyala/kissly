@@ -183,6 +183,7 @@ comptime {
     // Trace engine + event tests (need libc).
     _ = @import("trace_event.zig");
     _ = @import("trace.zig");
+    _ = @import("trace_command.zig");
 
     // Shell + scripts.
     _ = @import("shell.zig");

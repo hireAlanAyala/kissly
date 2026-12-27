@@ -1117,6 +1117,140 @@ test "start --trace: a trace from the start, whole events, within its bound" {
     try std.testing.expect(events > 0);
 }
 
+test "trace: a running server's trace ends in its summary, at the bound and at Ctrl-C" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const arena = shell.arena.allocator();
+
+    // The server in a directory of its own, the command in this one: it
+    // finds the file by the whole path the server answers.
+    var random_bytes: [4]u8 = undefined;
+    std.crypto.random.bytes(&random_bytes);
+    const dir_path = try shell.fmt(
+        "./.zig-cache/tmp/tiger-web-int-trace-text-{s}",
+        .{&std.fmt.bytesToHex(random_bytes, .lower)},
+    );
+    try std.fs.cwd().makePath(dir_path);
+    defer std.fs.cwd().deleteTree(dir_path) catch {};
+
+    const exe = try std.fs.cwd().realpathAlloc(arena, tiger_web);
+    var server = std.process.Child.init(&.{
+        "sh",
+        "-c",
+        "cd \"$1\" && exec \"$0\" start --port=0 --db=trace.db >port 2>log",
+        exe,
+        dir_path,
+    }, arena);
+    server.stdin_behavior = .Ignore;
+    try server.spawn();
+    defer {
+        _ = std.posix.kill(server.id, std.posix.SIG.KILL) catch {};
+        _ = server.wait() catch {};
+    }
+
+    const log_path = try shell.fmt("{s}/log", .{dir_path});
+    const port = try port_wait(arena, try shell.fmt("{s}/port", .{dir_path}), log_path);
+    const target = try shell.fmt(":{d}", .{port});
+    var client = std.http.Client{ .allocator = std.testing.allocator };
+    defer client.deinit();
+
+    const url = try shell.fmt("http://127.0.0.1:{d}/products", .{port});
+    const Case = struct { max: []const u8, limit: bool, bound: []const u8 };
+    const cases = [_]Case{
+        .{ .max = "--max=4kb", .limit = true, .bound = "\nbound    reached: the trace " },
+        .{ .max = "--max=1mb", .limit = false, .bound = "\nbound    not reached: --max was " },
+    };
+    for (cases, 1..) |case, traces| {
+        // A trace is named by the second it began in, and never written over.
+        if (traces > 1) std.time.sleep(1100 * std.time.ns_per_ms);
+        var tracing = std.process.Child.init(&.{ exe, "trace", case.max, target }, arena);
+        tracing.stdin_behavior = .Ignore;
+        tracing.stdout_behavior = .Pipe;
+        tracing.stderr_behavior = .Pipe;
+        try tracing.spawn();
+        for (0..500) |_| {
+            if (try log_count(arena, log_path, "tracing started: ") == traces) break;
+            std.time.sleep(10 * std.time.ns_per_ms);
+        } else return error.TheTraceNeverBegan;
+        for (0..30) |_| {
+            const response = try client.fetch(.{ .location = .{ .url = url } });
+            try std.testing.expectEqual(std.http.Status.ok, response.status);
+        }
+        // At the bound the command ends by itself.
+        if (!case.limit) {
+            // The command sets its handler after the server's answer.
+            std.time.sleep(500 * std.time.ns_per_ms);
+            try std.posix.kill(tracing.id, std.posix.SIG.INT);
+        }
+        var out: std.ArrayListUnmanaged(u8) = .{};
+        var err: std.ArrayListUnmanaged(u8) = .{};
+        try tracing.collectOutput(arena, &out, &err, 64 * 1024);
+        const term = try tracing.wait();
+        errdefer std.debug.print("stdout:\n{s}\nstderr:\n{s}\n", .{ out.items, err.items });
+        try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, term);
+
+        // The summary, whole, and nothing else on stdout.
+        try std.testing.expect(std.mem.startsWith(u8, out.items, "trace    /"));
+        try std.testing.expect(std.mem.indexOf(u8, out.items, case.bound) != null);
+        try std.testing.expect(std.mem.indexOf(u8, out.items, "render list_products ") != null);
+        try std.testing.expect(std.mem.indexOf(u8, err.items, "started: /") != null);
+
+        // The same file read again gives the same text, but for the bound,
+        // which only the server knows.
+        const path_end = std.mem.indexOf(u8, out.items, ".json").? + ".json".len;
+        const path = out.items["trace    ".len..path_end];
+        const again = try shell.exec_raw("{exe} trace {path}", .{ .exe = exe, .path = path });
+        errdefer said_print(again);
+        try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, again.term);
+        try std.testing.expectEqualStrings("", again.stderr);
+        const bound_at = std.mem.indexOf(u8, out.items, "\nbound ").?;
+        try std.testing.expectEqualStrings(out.items[0..bound_at], again.stdout[0..bound_at]);
+        const unknown = std.mem.indexOf(u8, again.stdout, "\nbound    not known: ");
+        try std.testing.expectEqual(bound_at, unknown.?);
+    }
+}
+
+test "trace: what is refused, on stderr alone, exit 1" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    try std.fs.cwd().makePath("./.zig-cache/tmp");
+    const not_trace = "./.zig-cache/tmp/tiger-web-int-not-a-trace.json";
+    try std.fs.cwd().writeFile(.{ .sub_path = not_trace, .data = "{\"a\": 1}\n" });
+    defer std.fs.cwd().deleteFile(not_trace) catch {};
+
+    const absent = "./.zig-cache/tmp/tiger-web-int-no-such-trace.json";
+    const directory = "./.zig-cache/tmp/tiger-web-int-directory.json";
+    try std.fs.cwd().makePath(directory);
+    defer std.fs.cwd().deleteDir(directory) catch {};
+
+    const Case = struct { arguments: []const []const u8, said: []const u8 };
+    const cases = [_]Case{
+        .{ .arguments = &.{not_trace}, .said = "not a trace: it does not begin with" },
+        .{ .arguments = &.{absent}, .said = "there is no such file" },
+        .{ .arguments = &.{directory}, .said = "not a file" },
+        .{ .arguments = &.{ "--max=50mb", not_trace }, .said = "--max is the bound of a trace" },
+        .{ .arguments = &.{":3000"}, .said = "needs --max=<size>" },
+        .{ .arguments = &.{ "--max=50mb", "3000" }, .said = "expected the port of a running" },
+        .{ .arguments = &.{ "--max=50mb", ":0" }, .said = "expected the port of a running" },
+    };
+    for (cases) |case| {
+        const result = try shell.exec_raw(
+            "{tiger_web} trace {arguments}",
+            .{ .tiger_web = tiger_web, .arguments = case.arguments },
+        );
+        errdefer said_print(result);
+        try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
+        try std.testing.expect(std.mem.indexOf(u8, result.stderr, case.said) != null);
+        try std.testing.expectEqualStrings("", result.stdout);
+    }
+}
+
 test "start: --trace and --trace-max are given together, with a bound that holds an event" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 

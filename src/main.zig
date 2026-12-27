@@ -431,65 +431,131 @@ fn worker_processes_count(opts: ServerOptions) u8 {
 }
 
 fn cmd_trace(cli: TraceArgs) void {
+    const command = @import("trace_command.zig");
+    const stderr = std.io.getStdErr().writer();
+    if (std.mem.endsWith(u8, cli.target, ".json")) {
+        if (cli.max != null) {
+            stderr.print("error: --max is the bound of a trace to make: {s} is a file, made " ++
+                "already\n", .{cli.target}) catch {};
+            std.process.exit(1);
+        }
+        trace_summary(cli.target, .unknown);
+    }
     // Parse ":port" target.
-    if (cli.target.len < 2 or cli.target[0] != ':') {
-        log.err("invalid target '{s}' — expected :port (e.g. :3000)", .{cli.target});
-        std.process.exit(1);
-    }
-    const port = std.fmt.parseInt(u16, cli.target[1..], 10) catch 0;
+    const port = if (std.mem.startsWith(u8, cli.target, ":"))
+        std.fmt.parseInt(u16, cli.target[1..], 10) catch 0
+    else
+        0;
     if (port == 0) {
-        log.err("invalid port in '{s}'", .{cli.target});
+        stderr.print("error: '{s}': expected the port of a running server, as in :3000, or a " ++
+            "trace, <file>.json\n", .{cli.target}) catch {};
         std.process.exit(1);
     }
-
+    const max = cli.max orelse {
+        stderr.print("error: a trace of a running server needs --max=<size> (e.g. 50mb): a " ++
+            "trace file has a bound\n", .{}) catch {};
+        std.process.exit(1);
+    };
     // Refused before the server is asked: the server holds the bound
     // to the same rule (`trace_start`).
-    const max_bytes = trace_size_parse("--max", cli.max) orelse std.process.exit(1);
+    const max_bytes = trace_size_parse("--max", max) orelse std.process.exit(1);
+
+    var path_buffer: [admin.answer_size_max]u8 = undefined;
+    const path, const end = trace_capture(port, max_bytes, &path_buffer);
+    trace_summary(path, switch (end) {
+        .stopped => command.Bound{ .not_reached = max_bytes },
+        .limit_reached => command.Bound{ .reached = max_bytes },
+        .server_silent => command.Bound.unknown,
+    });
+}
+
+/// Print the summary of the trace at `path`, and exit.
+fn trace_summary(path: []const u8, bound: @import("trace_command.zig").Bound) noreturn {
+    const command = @import("trace_command.zig");
+    const exit = command.run(gpa.allocator(), path, &operation_name, bound) catch |err| {
+        std.io.getStdErr().writer().print("error: {s}: {}\n", .{ path, err }) catch {};
+        std.process.exit(@intFromEnum(command.Exit.refused));
+    };
+    std.process.exit(@intFromEnum(exit));
+}
+
+/// How a trace of a running server ended.
+const TraceEnd = enum {
+    /// Ctrl-C, and the server said it stopped.
+    stopped,
+    /// The server stopped it at its bound.
+    limit_reached,
+    /// The server is gone, or did not answer: its file holds what it
+    /// wrote until then.
+    server_silent,
+};
+
+/// Have the server on `port` write a trace, until Ctrl-C or the bound.
+/// The file's path, in `path_buffer`, and how it ended. Exits when no
+/// trace was begun. All it says is on stderr: the result is the summary.
+fn trace_capture(
+    port: u16,
+    max_bytes: u64,
+    path_buffer: *[admin.answer_size_max]u8,
+) struct { []const u8, TraceEnd } {
+    assert(port != 0);
+    assert(max_bytes >= trace_size_min);
 
     // Connect to admin socket.
-    var path_buf: admin.PathBuffer = undefined;
-    const admin_path = admin.path_format(&path_buf, port);
+    var admin_path_buffer: admin.PathBuffer = undefined;
+    const admin_path = admin.path_format(&admin_path_buffer, port);
 
-    const stdout = std.io.getStdOut().writer();
-    stdout.print("connecting to server at :{d}...\n", .{port}) catch {};
+    const stderr = std.io.getStdErr().writer();
+    stderr.print("connecting to server at :{d}...\n", .{port}) catch {};
 
     // Connect to the admin socket.
     const fd = std.posix.socket(std.posix.AF.UNIX, std.posix.SOCK.STREAM, 0) catch |err| {
-        stdout.print("failed to create socket: {}\n", .{err}) catch {};
+        stderr.print("failed to create socket: {}\n", .{err}) catch {};
         std.process.exit(1);
     };
+    defer std.posix.close(fd);
+
     var addr: std.posix.sockaddr.un = .{ .family = std.posix.AF.UNIX, .path = undefined };
     @memset(&addr.path, 0);
     stdx.copy_disjoint(.exact, u8, addr.path[0..admin_path.len], admin_path);
     std.posix.connect(fd, @ptrCast(&addr), @sizeOf(std.posix.sockaddr.un)) catch {
-        stdout.print("could not connect to {s}\n", .{admin_path}) catch {};
-        stdout.print("is the server running on port {d}?\n", .{port}) catch {};
+        stderr.print("could not connect to {s}\n", .{admin_path}) catch {};
+        stderr.print("is the server running on port {d}?\n", .{port}) catch {};
         std.process.exit(1);
     };
 
     // Send start_trace command with max bytes.
-    var cmd_buf: [48]u8 = undefined;
+    var cmd_buf: [admin.command_size_max]u8 = undefined;
     const cmd = std.fmt.bufPrint(&cmd_buf, "start_trace {d}\n", .{max_bytes}) catch unreachable;
     _ = std.posix.sendto(fd, cmd, 0, null, 0) catch {
-        stdout.print("failed to send command\n", .{}) catch {};
+        stderr.print("failed to send command\n", .{}) catch {};
         std.process.exit(1);
     };
 
     // Read response.
-    var resp_buf: [128]u8 = undefined;
-    const resp_n = std.posix.recv(fd, &resp_buf, 0) catch {
-        stdout.print("failed to read response\n", .{}) catch {};
+    const resp_n = std.posix.recv(fd, path_buffer, 0) catch {
+        stderr.print("failed to read response\n", .{}) catch {};
         std.process.exit(1);
     };
-    const resp = std.mem.trimRight(u8, resp_buf[0..resp_n], "\n");
-    stdout.print("{s}\n", .{resp}) catch {};
-
-    if (!std.mem.startsWith(u8, resp, "started")) {
+    const resp = std.mem.trimRight(u8, path_buffer[0..resp_n], "\n");
+    stderr.print("{s}\n", .{resp}) catch {};
+    const started = "started: ";
+    if (!std.mem.startsWith(u8, resp, started)) {
         std.process.exit(1);
     }
+    stderr.print("tracing... press Ctrl-C to stop\n", .{}) catch {};
+    const end = trace_wait(fd);
+    stderr.print("{s}\n", .{switch (end) {
+        .stopped => "stopped",
+        .limit_reached => "stopped: the trace reached its bound",
+        .server_silent => "stopped: no answer from the server",
+    }}) catch {};
+    return .{ resp[started.len..], end };
+}
 
-    stdout.print("tracing... press Ctrl-C to stop\n", .{}) catch {};
-
+/// Wait for Ctrl-C, then have the server stop the trace; or for the
+/// server's word that it reached its bound.
+fn trace_wait(fd: std.posix.fd_t) TraceEnd {
     // Wait for Ctrl-C (SIGINT).
     const handler = struct {
         var stop: bool = false;
@@ -504,20 +570,8 @@ fn cmd_trace(cli: TraceArgs) void {
     };
     std.posix.sigaction(std.posix.SIG.INT, &act, null);
 
-    while (!handler.stop) {
-        std.time.sleep(100 * std.time.ns_per_ms);
-    }
-
-    // Send stop_trace command. Set a receive timeout so we don't
-    // hang if the server is slow or the connection is broken.
-    stdout.print("\nstopping trace...\n", .{}) catch {};
-    _ = std.posix.sendto(fd, "stop_trace\n", 0, null, 0) catch {
-        stdout.print("failed to send stop command\n", .{}) catch {};
-        std.posix.close(fd);
-        return;
-    };
-
-    // Set 2-second receive timeout for the response.
+    // Set a receive timeout so we don't hang if the server is slow or
+    // the connection is broken.
     const timeout = std.posix.timeval{ .sec = 2, .usec = 0 };
     std.posix.setsockopt(
         fd,
@@ -526,15 +580,23 @@ fn cmd_trace(cli: TraceArgs) void {
         std.mem.asBytes(&timeout),
     ) catch {};
 
-    const stop_n = std.posix.recv(fd, &resp_buf, 0) catch 0;
-    if (stop_n > 0) {
-        const stop_resp = std.mem.trimRight(u8, resp_buf[0..stop_n], "\n");
-        stdout.print("{s}\n", .{stop_resp}) catch {};
+    // The server says nothing until it is asked, unless the bound is
+    // reached or it is gone: then the wait is over too.
+    var polled = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 }};
+    while (!handler.stop) {
+        const ready = std.posix.poll(&polled, 100) catch return .server_silent;
+        if (ready > 0) break;
     } else {
-        stdout.print("trace stopped (no response from server)\n", .{}) catch {};
+        _ = std.posix.sendto(fd, "stop_trace\n", std.posix.MSG.NOSIGNAL, null, 0) catch
+            return .server_silent;
     }
 
-    std.posix.close(fd);
+    var answer_buffer: [128]u8 = undefined;
+    const answer_size = std.posix.recv(fd, &answer_buffer, 0) catch 0;
+    const answer = answer_buffer[0..answer_size];
+    if (std.mem.startsWith(u8, answer, admin.trace_limit_answer)) return .limit_reached;
+    if (std.mem.startsWith(u8, answer, "stopped")) return .stopped;
+    return .server_silent;
 }
 
 /// The commands that read a failure record, which serve no request:
@@ -1417,7 +1479,7 @@ fn run_loop(state: *RunState) void {
                     .{tw.bytes_written},
                 );
                 if (state.trace_client) |client| {
-                    state.admin.respond(client, "stopped: limit reached\n");
+                    state.admin.respond(client, admin.trace_limit_answer);
                 }
                 state.trace_close();
             }
@@ -1490,17 +1552,19 @@ fn runtime_trace_start(state: *RunState, client: admin.Client, max_bytes: u64) v
         state.admin.respond(client, "error: the bound is below one event\n");
         return;
     }
-    var resp_buf: [80]u8 = undefined;
+    var resp_buf: [admin.answer_size_max]u8 = undefined;
     const path = trace_start(state, client, max_bytes) catch |err| {
         const resp = std.fmt.bufPrint(&resp_buf, "error: {}\n", .{err}) catch "error\n";
         state.admin.respond(client, resp);
         return;
     };
-    const resp = std.fmt.bufPrint(
-        &resp_buf,
-        "started: {s}\n",
-        .{@as([]const u8, &path)},
-    ) catch "started\n";
+    // The whole path: the client reads the file, from a directory of its
+    // own. One too long for the answer is given by its name.
+    var whole_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const name: []const u8 = &path;
+    const whole = std.fs.cwd().realpath(name, &whole_buf) catch name;
+    const resp = std.fmt.bufPrint(&resp_buf, "started: {s}\n", .{whole}) catch
+        std.fmt.bufPrint(&resp_buf, "started: {s}\n", .{name}) catch unreachable;
     state.admin.respond(client, resp);
 }
 

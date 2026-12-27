@@ -440,5 +440,55 @@ docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 |---|---|
 | `tiger-web failures app.db [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
 | `tiger-web schema --db=app.db reset` | Delete the database, every row of it, and empty its log. The next start makes a new one. Refused while a server runs on it |
-| `tiger-web trace --max=50mb :3000` | Capture a Chrome Tracing file from the running server on port 3000 |
+| `tiger-web trace --max=50mb :3000` | Trace the running server on port 3000 until Ctrl-C, then say where the time went ([When a page is slow](#when-a-page-is-slow)) |
+| `tiger-web trace <file>.json` | Say it again of a trace made before |
 | `tiger-web start --log-debug ...` | Debug log output |
+
+## When a page is slow
+
+Trace the server while the page is asked for, and read which part of
+the work took the time. In the project directory, with the server
+running:
+
+```
+tiger-web trace --max=50mb :3000
+```
+
+Open the slow page a few times, then press Ctrl-C. The trace also stops
+by itself when its file has reached the size `--max` gives. What is
+printed looks like this (three lines of it):
+
+```
+kind     handle_pending create_product  count     400  total     20.311 ms  median   0.026 ms  p99   0.279 ms  longest   1.113 ms
+slowest    1.113 ms  start 13003540 us  handle_pending create_product
+bound    not reached: --max was 52428800 bytes
+```
+
+A `kind` line is one stage of one action, the most time first. The stage
+says where to look:
+
+| Stage | What took the time |
+|---|---|
+| `handle_pending` | Your handlers, `handle` and `render`, with the way to the sidecar and back. The sidecar runs one request's at a time, so the wait for another's is in it too |
+| `route_prefetch_pending` | Your `route` or `prefetch`, when the server has to ask the sidecar for it. It has no action's name: which one it is, is not known yet |
+| `execute_route_prefetch` | The queries that `prefetch` asked for: look at their SQL and the table's indexes. For an action that writes, the wait for the write before it too |
+| `execute_writes` | The writes of `handle`, and their commit |
+| `render` | The server making the answer from your page. It is short |
+
+What a trace does not hold: the queries of a `prefetch` that the server
+runs without asking the sidecar, and the time a request waits before the
+server takes it up. So when a page is slow and no line here is, time its
+queries. A request that failed is counted, with the time until the
+server gave up on it.
+
+- **Do not add the totals up.** Requests are served side by side, so
+  their times overlap.
+- **A `slowest` line's start** is that span's `"ts"` in the file: search
+  for the number to see what the server did around it.
+- **The lines are text.** `tiger-web trace <file>.json | grep
+  create_product` is one action's; the file is the one named in the
+  first line, and stays where the server was started.
+- The file is in the Chrome Tracing format. To see the spans drawn on a
+  line of time, open it in a viewer such as <https://ui.perfetto.dev>.
+- A server that `tiger-web dev` started is a Debug build, slower than the
+  one you ship. Measure the one `tiger-web build` made.

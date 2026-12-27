@@ -3,7 +3,7 @@
 //! command. Its commands:
 //!
 //! - `start_trace <bytes>`, `stop_trace`: the runtime trace
-//!   (`tiger-web trace`), answered `started: <file>`, `stopped: <bytes>
+//!   (`tiger-web trace`), answered `started: <path>`, `stopped: <bytes>
 //!   bytes`, and `stopped: limit reached` when the trace fills.
 //! - `sidecars-restart`: every sidecar process the server started is
 //!   replaced by one started now, from the command as it is on the disk
@@ -76,8 +76,16 @@ pub const SidecarsStatus = enum {
     failed,
 };
 
+/// What the client that began a trace is told when it reaches its bound.
+pub const trace_limit_answer = "stopped: limit reached\n";
+
 /// The most bytes of one command.
 pub const command_size_max = 48;
+
+/// The most bytes of an answer: `started: ` and the trace's path. 2 KiB
+/// is room for a directory deeper than any met; a longer one is answered
+/// with the file's name alone.
+pub const answer_size_max = 2048;
 
 pub const Command = union(enum) {
     /// The trace's most bytes.
