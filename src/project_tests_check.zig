@@ -892,9 +892,8 @@ const failing = [_]Failing{
         \\  |
         \\
     ++
-        "  = note: the `route` of `keep_item` refused the request (it returned " ++
-        "null, or threw): a field it needs is missing from the data, misspelt, " ++
-        "or not what it takes\n" ++
+        "  = keep_item: its route returned null: the page sent the wrong shape, or a rule " ++
+        "about typed input belongs in the handle\n" ++
         \\
         ,
     },

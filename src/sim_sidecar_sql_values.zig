@@ -241,7 +241,8 @@ test "worker: its own SQL may ask for the time and for randomness" {
     const index = h.worker_unanswered_index().?;
     const shm_slot = &h.server.worker_dispatch.region.?.slots[index];
     const answer = shm_slot.request[0..shm_slot.header.request_len];
-    try std.testing.expectEqualStrings("1", row_set_first_value(answer[1 + 8 + 2 ..]).text);
+    const answered = protocol.parse_query_answer(answer[1 + 8 + 2 ..]).?;
+    try std.testing.expectEqualStrings("1", row_set_first_value(answered.rows).text);
 }
 
 test "worker: a query whose SQL cannot be run as given is answered as a failed query" {
@@ -255,14 +256,26 @@ test "worker: a query whose SQL cannot be run as given is answered as a failed q
 
     var over_buf: [protocol.sql_max + 1]u8 = undefined;
     const no_statement = "the SQL holds no statement";
-    const cases = [_]struct { sql: []const u8, said: []const u8 }{
+    const cases = [_]struct {
+        sql: []const u8,
+        said: []const u8,
+        fault: protocol.SqlFault = .sql,
+    }{
         .{ .sql = sql_spaces, .said = no_statement },
         .{ .sql = sql_comment, .said = no_statement },
-        .{ .sql = sql_placeholder_300, .said = "the SQL names 300 parameters, the limit is 255" },
+        .{
+            .sql = sql_placeholder_300,
+            .said = "the SQL names 300 parameters, the limit is 255",
+            .fault = .limit,
+        },
         .{ .sql = sql_one_placeholder, .said = "the SQL has 1 placeholders and was given 0" },
-        .{ .sql = sql_over_limit(&over_buf), .said = "its SQL is 4097 bytes, the limit is 4096" },
+        .{
+            .sql = sql_over_limit(&over_buf),
+            .said = "its SQL is 4097 bytes, the limit is 4096",
+            .fault = .limit,
+        },
         .{ .sql = "", .said = "it has no SQL" },
-        .{ .sql = "SELECT email FROM login_code", .said = "no such table: login_code: SELECT" },
+        .{ .sql = "SELECT email FROM login_code", .said = "no such table: login_code" },
     };
     for (cases, 0..) |case, query_id| {
         const mark = marks.check("query failed");
@@ -275,6 +288,10 @@ test "worker: a query whose SQL cannot be run as given is answered as a failed q
         try std.testing.expect(std.mem.indexOf(u8, line, who) != null);
         try std.testing.expect(std.mem.indexOf(u8, line, case.said) != null);
         try mark.expect_hit();
+        // The worker is told the same: the error it is thrown.
+        try std.testing.expectEqual(case.fault, h.query_failed);
+        const told = h.query_failed_buf[0..h.query_failed_len];
+        try std.testing.expect(std.mem.indexOf(u8, told, case.said) != null);
         try std.testing.expect(h.worker_in_flight());
     }
     // The worker's next query runs.
@@ -564,7 +581,8 @@ test "values: a worker's query over a limit is answered as a failed query" {
     const index = h.worker_unanswered_index().?;
     const shm_slot = &h.server.worker_dispatch.region.?.slots[index];
     const answer = shm_slot.request[0..shm_slot.header.request_len];
-    const value = row_set_first_value(answer[1 + 8 + 2 ..]);
+    const answered = protocol.parse_query_answer(answer[1 + 8 + 2 ..]).?;
+    const value = row_set_first_value(answered.rows);
     try std.testing.expectEqual(@as(usize, protocol.cell_value_max), value.text.len);
     try std.testing.expect(std.mem.allEqual(u8, value.text, 'x'));
 }

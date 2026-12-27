@@ -348,6 +348,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// (`wire_sidecar`, `wire_sidecar_test`): the failure record is
         /// set by then, and nothing is dispatched before.
         pub fn recovered_end(server: *Server) void {
+            const restarted_reason = "the server stopped before the worker's run ended: " ++
+                "whether it ran is not known";
             assert(server.sidecar_bus_wired);
             assert(server.tick_count == 0);
             const index = &server.pending_index;
@@ -383,7 +385,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                     continue;
                 }
                 assert(dispatch.reference == 0);
-                dispatch.end_set(.{ .failed = .{ .ended = .no_answer } }, "");
+                dispatch.end_set(.{ .failed = .{ .ended = .no_answer } }, restarted_reason);
                 dispatch.reference = Server.Failures.reference_take(server);
                 run_ended_append(server, dispatch);
                 Server.Failures.worker_run_failed(server, .{
@@ -631,7 +633,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                         .{ .failed = .{ .ended = .threw } },
                         "",
                         failure_record.Cause.of_class(entry.result_class.?, true),
-                        text[0..@min(text.len, protocol.failure_text_max)],
+                        text,
                         call_ticks,
                     );
                 },
@@ -675,6 +677,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                     entry,
                     .threw,
                     cause,
+                    "",
                     entry.answered_tick -% entry.dispatched_tick,
                 );
             }
@@ -787,8 +790,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// The end of one run: the pending dispatch is `ended` (I3:
         /// once), and the worker slot is done with it: nothing that
         /// arrives later for the run is read. A failed run has a
-        /// failure record and a warning, `cause` saying why; any other
-        /// end is not a failure, and has neither.
+        /// failure record and a warning, `cause` saying why, and the
+        /// dispatch keeps the same words for its failure operation
+        /// (`failure_reason`); any other end is not a failure, and has
+        /// none of these. `data` is a named operation's, else empty.
         fn run_end(
             server: *Server,
             id: pd.DispatchId,
@@ -802,11 +807,18 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(text.len <= protocol.failure_text_max);
             assert((cause != null) == (end == .failed));
             if (cause == null) assert(text.len == 0);
+            assert((data.len > 0) == (end == .named));
             const dispatch = server.pending_index.find_mut(id).?;
             assert(dispatch.state == .running);
             assert(!dispatch.recovered);
             assert(!dispatch.in_slot);
-            dispatch.end_set(end, data);
+            if (cause) |failed_cause| {
+                // Here, so that a run that did not fail does not fill it.
+                var reason_buf: [protocol.failure_text_max]u8 = undefined;
+                dispatch.end_set(end, failure_reason(&reason_buf, failed_cause, text));
+            } else {
+                dispatch.end_set(end, data);
+            }
             assert(dispatch.state == .ended);
             // Recorded as it is set: a restart submits what the run came
             // to. A run that named none is resolved by entry 3 in the
@@ -882,6 +894,27 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(wal.op == op_before + 1);
         }
 
+        /// Why a run failed, as its failure operation is told it: what
+        /// the worker said (`text`), or the server's words where the
+        /// worker said nothing, with what `text` adds to them.
+        fn failure_reason(
+            buffer: *[protocol.failure_text_max]u8,
+            cause: failure_record.Cause,
+            text: []const u8,
+        ) []const u8 {
+            if (cause.answered_by_sidecar() and text.len > 0) return text;
+            var stream = std.io.fixedBufferStream(buffer);
+            const writer = stream.writer();
+            // A full buffer cuts it: the record holds the text whole.
+            if (text.len == 0) {
+                writer.writeAll(cause_said(cause)) catch {};
+            } else {
+                writer.print("{s}: {s}", .{ cause_said(cause), text }) catch {};
+            }
+            assert(stream.pos > 0);
+            return protocol.text_stopped(stream.getWritten());
+        }
+
         /// Why a run failed, in the words of its warning.
         fn cause_said(cause: failure_record.Cause) []const u8 {
             return switch (cause) {
@@ -889,7 +922,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 .sidecar_assertion => "an assertion failed",
                 .sidecar_limit => "its SDK refused a limit at the call",
                 .sidecar_call_unreadable => "its SDK could not read its CALL",
-                .worker_deadline => "it ran past its `// timeout`, and is stopped",
+                .worker_deadline => "it is stopped",
                 .worker_process_ended => "its process ended while it ran",
                 .worker_queries_too_many => "it asked more queries than a worker may",
                 .answer_violation => "its answer is not one a worker may give",
@@ -914,7 +947,12 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 assert(entry.timeout_ticks == App.worker_timeout_ticks(worker));
                 const call_ticks = server.tick_count -% entry.dispatched_tick;
                 assert(call_ticks >= entry.timeout_ticks);
-                run_stop(server, entry, .no_answer, .worker_deadline, call_ticks);
+                const deadline_words = "it did not end within its `// timeout`, ";
+                var text_buf: [deadline_words.len + 20 + " ms".len]u8 = undefined;
+                const text = std.fmt.bufPrint(&text_buf, deadline_words ++ "{d} ms", .{
+                    @as(u64, entry.timeout_ticks) * constants.tick_ms,
+                }) catch unreachable; // A u64 has 20 digits at most.
+                run_stop(server, entry, .no_answer, .worker_deadline, text, call_ticks);
             }
             // Bounded: each pass marks one entry `kill_asked`.
             while (server.worker_dispatch.stop_overdue(server.tick_count)) |entry| {
@@ -946,12 +984,13 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             entry: *WorkerDispatch.Entry,
             ended: protocol.WorkerEnded,
             cause: failure_record.Cause,
+            text: []const u8,
             call_ticks: u32,
         ) void {
             assert(entry.state == .in_flight);
             comptime assert(constants.worker_stop_grace_ticks > 0);
             const end: pd.PendingDispatch.End = .{ .failed = .{ .ended = ended } };
-            run_end(server, entry.dispatch_id(), end, "", cause, "", call_ticks);
+            run_end(server, entry.dispatch_id(), end, "", cause, text, call_ticks);
             server.worker_dispatch.stop(
                 entry,
                 server.tick_count,
@@ -1087,6 +1126,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             return true;
         }
 
+        const named_failed_words = "it named an action that did not commit: .";
+        const reason_unlogged = "not known: the run ended under an older server, whose log " ++
+            "does not say why";
+
         /// The message of the operation submitted for `dispatch` into
         /// `msg`, and its body's length:
         ///
@@ -1103,6 +1146,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             const worker: App.Operation = @enumFromInt(dispatch.operation);
             assert(worker.is_worker());
             var failure_body: [protocol.worker_failure_body_max]u8 = undefined;
+            var reason_buf: [named_failed_words.len + protocol.operation_name_max]u8 = undefined;
             var operation: App.Operation = .root;
             var id: u128 = 0;
             const body: []const u8 = switch (dispatch.end) {
@@ -1120,10 +1164,21 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                         .id = call.id,
                         .data = dispatch.end_data_slice(),
                     } else null;
+                    // What the named operation met is its own record's:
+                    // this one failed only in that it did not commit.
+                    const reason = if (named) |call|
+                        std.fmt.bufPrint(&reason_buf, named_failed_words ++ "{s}", .{
+                            call.operation,
+                        }) catch unreachable // The names are at most `operation_name_max`.
+                    else if (dispatch.end_data_slice().len > 0)
+                        dispatch.end_data_slice()
+                    else
+                        reason_unlogged;
                     const len = pd.failure_body_build(
                         &failure_body,
                         dispatch.name_slice(),
                         failed.ended,
+                        reason,
                         dispatch.body_slice(),
                         named,
                     );

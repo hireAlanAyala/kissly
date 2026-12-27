@@ -47,10 +47,33 @@ export function projectDirectory(): string {
   return realpathSync(process.cwd());
 }
 
-/** " (at src/job.ts:14:22)", the first of the project's lines in the
- *  stack of `error`; empty when it has none: a value that is no Error,
- *  or what the SDK refused once the handler had returned. */
+/** The places of errors whose stack does not hold them (`placeSet`). */
+const places = new WeakMap<object, string>();
+
+/** `error`, which the SDK made once the handler had returned, with the
+ *  line of the project's it is about. */
+export function placeSet<E extends Error>(error: E, place: string): E {
+  if (place !== "") places.set(error, place);
+  return error;
+}
+
+/** `to`, made again around `from`, with the place `from` was given. */
+export function placeCarry(to: Error, from: unknown): void {
+  const place = from !== null && typeof from === "object" ? places.get(from) : undefined;
+  if (place !== undefined) places.set(to, place);
+}
+
+/** A place after the words it belongs to, on one line. */
+export function placeSaid(place: string): string {
+  return place === "" ? "" : ` (at ${place})`;
+}
+
+/** `src/job.ts:14:22`, the first of the project's lines in the stack of
+ *  `error`; empty when it has none: a value that is no Error, or what
+ *  the SDK refused once the handler had returned. */
 export function thrownPlace(error: unknown): string {
+  const given = error !== null && typeof error === "object" ? places.get(error) : undefined;
+  if (given !== undefined) return given;
   const stack = (error as any)?.stack;
   if (typeof stack !== "string") return "";
   const project = projectDirectory();
@@ -60,12 +83,12 @@ export function thrownPlace(error: unknown): string {
     const own = projectPath(path, project);
     // What is generated is not the developer's to read.
     if (own === null || own.startsWith("tigerweb/")) continue;
-    return ` (at ${own}:${match[2]}:${match[3]})`;
+    return `${own}:${match[2]}:${match[3]}`;
   }
   return "";
 }
 
-/** " (at src/probe.ts:9:12)", where the route of `operation` returns its
+/** `src/probe.ts:9:12`, where the route of `operation` returns its
  *  id: for a refusal made once `route` has returned, whose stack holds no
  *  line of the project's. The `id` its body returns, or, when it returns
  *  several, the function. Read from the files only when a request has
@@ -94,7 +117,7 @@ export function routeIdPlace(operation: string): string {
     }
     const place = found.length === 1 ? found[0]
       : `${start + 1}:${lines[start].search(/\S/) + 1}`;
-    return ` (at ${file[1]}:${place})`;
+    return `${file[1]}:${place}`;
   } catch {
     return "";
   }

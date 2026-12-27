@@ -150,6 +150,16 @@ the database said, which write it was and its SQL:
 CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE products SET inventory = inventory - ?2 WHERE id = ?1
 ```
 
+A `route` that ran and did not accept the request is recorded too. The
+browser gets the answer of an address that does not exist, and under
+`dev` the page says which of the three it was:
+
+| Cause | What your `route` did | What to do |
+|---|---|---|
+| `route_null` | returned `null` | nothing, if you meant it. Otherwise the page sent another shape than the route reads |
+| `route_nothing` | ended without a `return` | return an object to run the action, or `null` to turn the request away |
+| `route_id_malformed` | returned an id that is not 32 lowercase hex digits; the record shows it | look at where the page gets the id |
+
 A `db.query` that finds a second row is `query_several_rows`, the
 application's too: its record names the query and its SQL
 ([Prefetch](prefetch.md)). SQL that asks for the current time is

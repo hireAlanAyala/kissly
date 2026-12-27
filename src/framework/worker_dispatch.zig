@@ -805,29 +805,28 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
                 entry.run_failure = .answer_malformed;
                 return;
             };
-            const data: []const u8 = switch (result) {
-                .none => "",
-                .named => |named| named.data,
-                .failed => |failed| failed.text,
-            };
-            // `parse_worker_result` refuses data over the limit.
-            assert(data.len <= constants.worker_result_max);
             switch (result) {
                 .none => entry.result_kind = .none,
                 .named => |named| {
+                    // `parse_worker_result` refuses data over the limit.
+                    assert(named.data.len <= constants.worker_result_max);
                     assert(named.data.len > 0);
                     entry.result_kind = .named;
                     entry.result_operation = named.operation;
                     entry.result_id = named.id;
+                    const data = entry.result_data[0..named.data.len];
+                    stdx.copy_disjoint(.exact, u8, data, named.data);
+                    entry.result_len = @intCast(data.len);
                 },
                 .failed => |failed| {
                     entry.result_kind = .failed;
                     entry.run_failure = .failed;
                     entry.result_class = failed.class;
+                    comptime assert(protocol.failure_text_max <= constants.worker_result_max);
+                    const said = failed.said(entry.result_data[0..protocol.failure_text_max]);
+                    entry.result_len = @intCast(said.len);
                 },
             }
-            stdx.copy_disjoint(.exact, u8, entry.result_data[0..data.len], data);
-            entry.result_len = @intCast(data.len);
         }
 
         /// The server's turn in a run (`turn = g + k`): the k-th QUERY,
@@ -837,7 +836,7 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
         /// last: the turn is the process's again. The entry stays
         /// `in_flight`. A QUERY that is not one is not answered, and
         /// cuts the run short (`query_malformed`). The one past the most
-        /// is answered with no row set and cuts it short
+        /// is answered as a query that failed and cuts it short
         /// (`queries_too_many`).
         fn query_take(
             self: *WorkerDispatch,
@@ -858,10 +857,10 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
             };
 
             // A worker has a fixed number of queries. One more and it
-            // has failed: it is told so (a QUERY_RESULT with no row
-            // set is a query that could not run), the database is not
-            // asked, and nothing it sends after this is read as its
-            // run's. The server ends the run on its own word, as at a
+            // has failed: it is told so (a QUERY_RESULT that says
+            // why there are no rows), the database is not asked, and
+            // nothing it sends after this is read as its run's. The
+            // server ends the run on its own word, as at a
             // deadline (`take_cut_short`): the process is still in its
             // function, which may catch the failed query and go on.
             const over_limit = entry.queries == constants.worker_queries_max;
@@ -879,14 +878,16 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
             // the room for its header, so whatever the query returns
             // fits the frame, then the header. The process reads none
             // of it until `reply`, below, and `query` is the server's
-            // copy of its QUERY. A failed query sends the header alone,
-            // whatever it wrote behind it.
+            // copy of its QUERY. A failed query's answer says why, over
+            // whatever it wrote behind the header, and nothing of that.
             const header_size = protocol.query_result_header_size;
             var failure: QueryFailure = .{};
-            const row_set = if (over_limit)
-                null
-            else
-                query_run(query, storage, slot.request[header_size..], &failure);
+            const row_set = if (over_limit) refused: {
+                failure.set(.limit, "a worker makes at most {d} queries", .{
+                    constants.worker_queries_max,
+                });
+                break :refused null;
+            } else query_run(query, storage, slot.request[header_size..], &failure);
             if (!over_limit and row_set == null) {
                 log.mark.warn("ref={x:0>32}: worker .{s}: query failed: {s}: {s}", .{
                     entry.reference,
@@ -896,15 +897,23 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
                     query.sql[0..@min(query.sql.len, protocol.sql_max)],
                 });
             }
-            if (row_set) |rows| assert(rows.ptr == slot.request[header_size..].ptr);
-            const row_set_len = if (row_set) |rows| rows.len else 0;
-            const header_len = protocol.query_result_header_write(
+            const answer_len = if (row_set) |rows| rows_len: {
+                assert(rows.ptr == slot.request[header_size..].ptr);
+                const header_len = protocol.query_result_header_write(
+                    &slot.request,
+                    entry.request_id,
+                    query.query_id,
+                );
+                assert(header_len == header_size);
+                break :rows_len header_len + rows.len;
+            } else protocol.query_result_failed_write(
                 &slot.request,
                 entry.request_id,
                 query.query_id,
+                failure.fault,
+                failure.text(),
             );
-            assert(header_len == header_size);
-            const len32: u32 = @intCast(header_len + row_set_len);
+            const len32: u32 = @intCast(answer_len);
             assert(len32 <= slot_data_size);
             slot.header.request_len = len32;
             slot.header.request_crc = shm_layout.crc_frame(len32, &slot.request);
@@ -955,12 +964,13 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
         /// reason, SQLite's words or the server's.
         const QueryFailure = struct {
             fault: protocol.SqlFault = .sql,
-            text_buf: [256]u8 = undefined,
+            text_buf: [protocol.query_failure_text_max]u8 = undefined,
             text_len: u16 = 0,
 
             fn text(failure: *const QueryFailure) []const u8 {
                 assert(failure.text_len > 0);
-                return failure.text_buf[0..failure.text_len];
+                // Cut on a character: SQLite's words may quote the SQL.
+                return protocol.text_stopped(failure.text_buf[0..failure.text_len]);
             }
 
             fn set(
@@ -980,9 +990,9 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
         };
 
         /// The row set of one of a worker's queries, or null when it
-        /// failed, with why in `failure`. SQL that is empty or longer than `protocol.sql_max`
-        /// fails here, where the QUERY is read, and never reaches the
-        /// database. Not in `parse_query_payload`: a QUERY that does not
+        /// failed, with why in `failure`. SQL that is empty or longer
+        /// than `protocol.sql_max` fails here, where the QUERY is read,
+        /// and never reaches the database. Not in `parse_query_payload`: a QUERY that does not
         /// parse is not answered at all, and this one is answered as
         /// any query that could not run.
         ///
@@ -1387,7 +1397,8 @@ test "WorkerDispatch: a RESULT naming none, one that threw, and one that is no w
     wd.dispatch(2, "c", "", .{ .op = 3, .index = 0 }, 0x5E00, 10, test_timeout_ticks);
 
     simulate_result(&wd, 0, 1, .success, &.{ 0, 0 }); // operation 0: none.
-    simulate_result(&wd, 1, 2, .failure, "\x02error: card declined"); // class assertion.
+    simulate_result(&wd, 1, 2, .failure, "\x02" ++ // class assertion, its place and text.
+        "\x00\x08a.ts:1:2" ++ "\x00\x14error: card declined");
     simulate_result(&wd, 2, 3, .success, &.{0}); // cut short.
     wd.poll_completions(&DummyStorage{}, 20);
     wd.invariants();
@@ -1400,7 +1411,11 @@ test "WorkerDispatch: a RESULT naming none, one that threw, and one that is no w
     try testing.expectEqual(TestDispatch.Entry.ResultKind.failed, wd.entries[1].result_kind);
     try testing.expectEqual(TestDispatch.Entry.RunFailure.failed, wd.entries[1].run_failure);
     try testing.expectEqual(protocol.FailureClass.assertion, wd.entries[1].result_class.?);
-    try testing.expectEqualSlices(u8, "error: card declined", wd.entries[1].result_data_slice());
+    try testing.expectEqualSlices(
+        u8,
+        "error: card declined (at a.ts:1:2)",
+        wd.entries[1].result_data_slice(),
+    );
 
     try testing.expectEqual(EntryState.completed, wd.entries[2].state);
     try testing.expectEqual(
@@ -1759,10 +1774,10 @@ test "WorkerDispatch: queries are answered on their turns up to the limit, one m
 
         try testing.expectEqual(@as(u32, query_id) + 1, calls);
         try testing.expectEqual(EntryState.in_flight, wd.entries[0].state);
-        // The answer: [tag][request_id][query_id][row set of 6 bytes],
+        // The answer: [tag][request_id][query_id][0][row set of 6 bytes],
         // under reply = g + k: the turn is the process's again.
         try testing.expectEqual(assignment + query + 1, test_word(&wd, 0, "reply"));
-        try testing.expectEqual(@as(u32, 1 + 8 + 2 + 6), slot.header.request_len);
+        try testing.expectEqual(@as(usize, 6), test_answer(slot).rows.len);
         try testing.expectEqual(@intFromEnum(protocol.CallTag.query_result), slot.request[0]);
         try testing.expectEqual(query_id, std.mem.readInt(u16, slot.request[9..11], .big));
         // The same turn polled again: answered once.
@@ -1772,7 +1787,7 @@ test "WorkerDispatch: queries are answered on their turns up to the limit, one m
     }
 
     // One more. The database is not asked; the worker is told its
-    // query failed (no row set), and the run is cut short: the server
+    // query failed, and why, and the run is cut short: the server
     // ends it, and the process, still in its function, is not idle.
     simulate_query(&wd, 0, request_id, constants.worker_queries_max, .query);
     wd.poll_completions(&storage, 40);
@@ -1786,7 +1801,13 @@ test "WorkerDispatch: queries are answered on their turns up to the limit, one m
     try testing.expectEqual(TestDispatch.Entry.RunFailure.queries_too_many, cut.run_failure);
     try testing.expectEqual(@as(u32, 40), cut.answered_tick);
     try testing.expectEqual(@as(u16, 0), cut.result_len);
-    try testing.expectEqual(@as(u32, 1 + 8 + 2), slot.header.request_len);
+    try testing.expectEqual(protocol.SqlFault.limit, test_answer(slot).failed.fault);
+    try testing.expectEqualStrings(
+        std.fmt.comptimePrint("a worker makes at most {d} queries", .{
+            constants.worker_queries_max,
+        }),
+        test_answer(slot).failed.text,
+    );
     try testing.expectEqual(
         @as(u16, constants.worker_queries_max),
         std.mem.readInt(u16, slot.request[9..11], .big),
@@ -1862,6 +1883,11 @@ test "WorkerDispatch: a turn with no QUERY of its run cuts the run short, unansw
     }
 }
 
+/// The answer the server gave the last query, as its process reads it.
+fn test_answer(slot: *const TestDispatch.SlotPair) protocol.QueryAnswer {
+    return protocol.parse_query_answer(slot.request[11..slot.header.request_len]).?;
+}
+
 test "WorkerDispatch: a read of one row that finds two fails; a list may hold any number" {
     var wd = TestDispatch.init_test();
     defer wd.deinit_test();
@@ -1875,17 +1901,17 @@ test "WorkerDispatch: a read of one row that finds two fails; a list may hold an
     for ([_]u32{ 0, 1 }) |rows| {
         simulate_query(&wd, 0, request_id, @intCast(rows), .query);
         wd.poll_completions(&CountingStorage{ .calls = &calls, .rows = rows }, 0);
-        try testing.expectEqual(@as(u32, 1 + 8 + 2 + 6), slot.header.request_len);
+        try testing.expectEqual(@as(usize, 6), test_answer(slot).rows.len);
     }
-    // Two: a failed query, answered with no row set. The run goes on.
+    // Two: a failed query, answered with why. The run goes on.
     simulate_query(&wd, 0, request_id, 2, .query);
     wd.poll_completions(&CountingStorage{ .calls = &calls, .rows = 2 }, 0);
-    try testing.expectEqual(@as(u32, 1 + 8 + 2), slot.header.request_len);
+    try testing.expectEqual(protocol.SqlFault.several_rows, test_answer(slot).failed.fault);
     try testing.expectEqual(EntryState.in_flight, wd.entries[0].state);
     // A list of two: the row set.
     simulate_query(&wd, 0, request_id, 3, .query_all);
     wd.poll_completions(&CountingStorage{ .calls = &calls, .rows = 2 }, 0);
-    try testing.expectEqual(@as(u32, 1 + 8 + 2 + 6), slot.header.request_len);
+    try testing.expectEqual(@as(usize, 6), test_answer(slot).rows.len);
     try testing.expectEqual(@as(u32, 4), calls);
     wd.invariants();
 }
@@ -1928,7 +1954,8 @@ test "WorkerDispatch: a QUERY_RESULT in place is what protocol.build_query_resul
     const expected = try testing.allocator.alloc(u8, protocol.frame_max);
     defer testing.allocator.free(expected);
 
-    const rows = try testing.allocator.alloc(u8, protocol.frame_max - 11);
+    const rows_size = protocol.frame_max - protocol.query_result_header_size;
+    const rows = try testing.allocator.alloc(u8, rows_size);
     defer testing.allocator.free(rows);
 
     for (rows, 0..) |*byte, index| byte.* = @truncate(index *% 31);
@@ -1941,10 +1968,11 @@ test "WorkerDispatch: a QUERY_RESULT in place is what protocol.build_query_resul
             simulate_query(&wd, 0, request_id, query_id, .query_all);
             wd.poll_completions(&storage, 0);
 
-            // A failed query: the header alone, whatever it wrote.
-            const answer = if (fails) "" else storage.rows;
-            const len =
-                protocol.build_query_result(expected, request_id, query_id, answer).?;
+            // A failed query: why, whatever it wrote.
+            const len = protocol.build_query_result(expected, request_id, query_id, if (fails)
+                .{ .failed = .{ .fault = .sql, .text = storage.raw_error() } }
+            else
+                .{ .rows = storage.rows }).?;
             const frame = slot.request[0..slot.header.request_len];
             try testing.expectEqualSlices(u8, expected[0..len], frame);
             try testing.expectEqual(

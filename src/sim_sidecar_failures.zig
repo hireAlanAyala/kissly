@@ -141,6 +141,140 @@ test "failures: an engine's call's failure notice carries the reference too" {
     try std.testing.expect(h.failure_find(reference) != null);
 }
 
+/// A route that turns a request away: how, as the sidecar says it, and
+/// what its line, its record and nothing else say of it.
+const Declined = struct {
+    decline: protocol.RouteDecline,
+    id: []const u8 = "",
+    cause: failure_record.Cause,
+    text: []const u8,
+};
+
+const declined_cases = [_]Declined{
+    .{
+        .decline = .returned_null,
+        .cause = .route_null,
+        .text = "its route returned null: the page sent the wrong shape, or a rule about " ++
+            "typed input belongs in the handle",
+    },
+    .{
+        .decline = .returned_nothing,
+        .cause = .route_nothing,
+        .text = "its route returned nothing: a path through it ends with no `return`. " ++
+            "Return an object to run the action, or null to turn the request away",
+    },
+    .{
+        .decline = .id_malformed,
+        .id = "B3\n",
+        .cause = .route_id_malformed,
+        .text = "its route returned an id that is not 32 lowercase hex digits, so the " ++
+            "action did not run: B3\\n",
+    },
+};
+
+test "failures: a route that gives nothing usable is recorded, its three causes apart" {
+    for (&declined_cases) |*case| {
+        for ([_]bool{ false, true }) |two_trips| try expect_declined(case, two_trips);
+    }
+}
+
+fn expect_declined(case: *const Declined, two_trips: bool) !void {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try h.failures_record(slot_count, true);
+    h.connect_sidecar();
+    h.connect_http();
+    h.sidecar.route_decline = .routed;
+    h.sidecar.decline = case.decline;
+    h.sidecar.decline_id = case.id;
+    if (two_trips) h.sidecar.route_operation = .create_product;
+    const mark = marks.check("turned away");
+    if (two_trips) {
+        h.io.inject_post(TestHarness.http_slot, two_trips_path, "{\"q\":\"anything\"}");
+    } else h.inject_post();
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    var line_buffer: [1024]u8 = undefined;
+    const line_kept = line_copy(mark, &line_buffer);
+    try mark.expect_hit();
+    // The client is told what it was before: this is not its page's
+    // reader's to know.
+    try std.testing.expectEqualStrings("invalid request\n", response.body);
+    try std.testing.expect(std.mem.endsWith(u8, line_kept, case.text));
+
+    const reference = h.failure_newest().?.reference;
+    const header = try expect_recorded(&h, reference, line_kept, .{
+        .operation = .create_product,
+        .cause = case.cause,
+        .outcome = .nothing_applied,
+        .stage = if (two_trips) .route_prefetch_pending else .handle_pending,
+        .text = case.text,
+    });
+    try std.testing.expectEqual(failure_record.Kind.application, failure_record.kind_of(
+        case.cause,
+    ));
+    try expect_frames(&h, &header);
+    // The next one its route takes is served.
+    h.sidecar.route_decline = .never;
+    h.prepare_next_request();
+    h.inject_post();
+    const next = h.wait_response() orelse return error.TestUnexpectedResult;
+    try next.expect_ok();
+}
+
+test "failures: an address no route takes has a line with its reference, and no record" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try h.failures_record(slot_count, false);
+    h.connect_sidecar();
+    h.connect_http();
+    h.sidecar.route_decline = .routed;
+    h.sidecar.decline = .no_match;
+    const mark = marks.check("turned away");
+    h.io.inject_post(TestHarness.http_slot, two_trips_path, "{}");
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectStringStartsWith(mark.message(), "ref=");
+    const said = ": turned away: no route of the handlers takes this address";
+    try std.testing.expectStringEndsWith(mark.message(), said);
+    try mark.expect_hit();
+    try std.testing.expectEqualStrings("invalid request\n", response.body);
+    try std.testing.expectEqual(null, h.failure_newest());
+}
+
+test "failures: a declined route that does not say which action's and how breaks the protocol" {
+    const worker: u16 = @intFromEnum(sidecar_harness.worker_operation);
+    const refused = [_][]const u8{
+        "", // as before protocol 28
+        "\x01\x00",
+        "\x05\x00\x01\x00\x00", // no such decline
+        "\x01\xff\xff\x00\x00", // no such action
+        "\x01\x00\x00\x00\x00", // the root, which has no route
+        "\x03\x00\x01\x00\x00", // an id that is none, not said
+        "\x01" ++ std.mem.toBytes(std.mem.nativeToBig(u16, worker)) ++ "\x00\x00",
+    };
+    for (refused) |data| {
+        var h: TestHarness = undefined;
+        try h.init();
+        defer h.deinit();
+
+        try h.failures_record(slot_count, false);
+        h.connect_sidecar();
+        h.connect_http();
+        h.sidecar.route_decline = .routed;
+        h.sidecar.decline_raw = data;
+        const mark = marks.check("do not say which action's and how");
+        h.inject_post();
+        const response = h.wait_response() orelse return error.TestUnexpectedResult;
+        try mark.expect_hit();
+        try response.expect_failure(.failed);
+        const violation = @intFromEnum(failure_record.Cause.answer_violation);
+        try std.testing.expectEqual(violation, h.failure_newest().?.cause);
+    }
+}
+
 test "failures: a route that threw on two round trips is named by its text" {
     var h: TestHarness = undefined;
     try h.init();
@@ -857,7 +991,11 @@ fn worker_run_fault(fault: RunFault) !void {
         .result_too_large => .answer_violation,
         .queries_too_many => .worker_queries_too_many,
         .deadline => .worker_deadline,
-    }, if (fault == .threw) "card declined" else "", dispatch_op, 1);
+    }, switch (fault) {
+        .threw => "card declined",
+        .deadline => "it did not end within its `// timeout`, 30000 ms",
+        .result_too_large, .queries_too_many => "",
+    }, dispatch_op, 1);
     try std.testing.expectEqual(@as(u32, 1), h.sidecar.submitted_handle_calls);
     // Timed from its CALL: a deadline to its timeout exactly, an answer
     // to when it arrived, within the timeout.
@@ -1410,8 +1548,16 @@ test "failures: a failure of each class fails its CALL, and its process answers 
     }
 }
 
-test "failures: a failure with no class, or a byte that is no class, breaks the protocol" {
-    for ([_]?[]const u8{ null, "\x00why", "\x05why" }) |data| {
+test "failures: a failure that is not one of this protocol's breaks the protocol" {
+    const refused = [_][]const u8{
+        "",
+        "\x00\x00\x00\x00\x03why", // no such class
+        "\x05\x00\x00\x00\x03why",
+        "\x01why", // as in protocol 26: a class, then the text
+        "\x01\x00\x00\x00\x04why", // a text cut short
+        "\x01\x00\x00\x00\x02why", // bytes after it
+    };
+    for (refused) |data| {
         var h: TestHarness = undefined;
         try h.init();
         defer h.deinit();
@@ -1422,8 +1568,8 @@ test "failures: a failure with no class, or a byte that is no class, breaks the 
         h.sidecar.handle_fails = true;
         // None at all: an empty failure; or the bytes given, as they are.
         h.sidecar.fail_class = null;
-        h.sidecar.fail_text = data orelse "";
-        const mark = marks.check("a failure with no class of protocol");
+        h.sidecar.fail_text = data;
+        const mark = marks.check("bytes are not one of protocol");
         h.inject_post();
         const response = h.wait_response() orelse return error.TestUnexpectedResult;
         try mark.expect_hit();

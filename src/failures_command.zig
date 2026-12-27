@@ -430,12 +430,18 @@ fn class_write(out: anytype, header: *const SlotHeader) !void {
 }
 
 /// The protocol whose failures carry their class (`protocol.FailureClass`):
-/// a RESULT with the failure flag is `[class][text]` from it on, and was
-/// `[text]` before it.
+/// a RESULT with the failure flag was `[class][text]` in it, and `[text]`
+/// before it.
 pub const protocol_failure_class: u16 = 26;
 
+/// The protocol whose failures carry their place beside their text, each
+/// with its size (`protocol.Failure`), and whose declined routes say
+/// which action's and how (`protocol.RouteDeclined`).
+pub const protocol_failure_sized: u16 = 28;
+
 comptime {
-    assert(protocol.protocol_version >= protocol_failure_class);
+    assert(protocol_failure_sized > protocol_failure_class);
+    assert(protocol.protocol_version >= protocol_failure_sized);
 }
 
 /// The answer, decoded field by field (`answer_decode`), as the
@@ -502,9 +508,10 @@ pub fn call_function(call: []const u8) []const u8 {
 /// queries, the names they are read under). Anything cut short is said
 /// as a field, not trusted. Read as the protocol `protocol_version` (a
 /// record's own: `failures` shows records of earlier protocols): a
-/// failure's first byte is its class from protocol 26 on
-/// (`protocol_failure_class`), and part of its text before. Allocates
-/// from `arena`.
+/// failure is its class, place and text, each sized, from protocol 28 on
+/// (`protocol_failure_sized`), its class and its text in 26 and 27
+/// (`protocol_failure_class`), and its text alone before. Allocates from
+/// `arena`.
 pub fn answer_decode(
     arena: std.mem.Allocator,
     function: []const u8,
@@ -534,7 +541,7 @@ pub fn answer_decode(
         return .{ .fields = fields.items, .page = null };
     }) {
         .failure => failure_decode(arena, &fields, &reader, protocol_version),
-        .route_declined => {},
+        .route_declined => declined_decode(arena, &fields, &reader, protocol_version),
         .rerouted => route_answer_decode(arena, &fields, &reader),
         .success => if (route)
             route_answer_decode(arena, &fields, &reader)
@@ -553,8 +560,7 @@ pub fn answer_decode(
         },
         else => |e| return e,
     };
-    const failure = flag == @intFromEnum(protocol.ResultFlag.failure);
-    if (reader.pos < reader.bytes.len and !failure) {
+    if (reader.pos < reader.bytes.len) {
         try fields.append(.{ .label = "trailing", .value = try std.fmt.allocPrint(
             arena,
             "{d} bytes after the answer",
@@ -564,8 +570,30 @@ pub fn answer_decode(
     return .{ .fields = fields.items, .page = page };
 }
 
-/// A failure's data: `[class][text]` from protocol 26, `[text]` before
-/// (`answer_decode`).
+/// A declined route's data: which action's, by its number, and how. It
+/// had none before protocol 28.
+fn declined_decode(
+    arena: std.mem.Allocator,
+    fields: *std.ArrayList(Field),
+    reader: *Reader,
+    protocol_version: u16,
+) !void {
+    if (protocol_version < protocol_failure_sized) return;
+    const decline = (try reader.take(1))[0];
+    try fields.append(.{ .label = "declined", .value = enum_name(
+        protocol.RouteDecline,
+        decline,
+    ) });
+    try fields.append(.{ .label = "operation", .value = try std.fmt.allocPrint(
+        arena,
+        "{d}",
+        .{try reader.int(protocol.OperationValue, .big)},
+    ) });
+    const id = try reader.take(try reader.int(u16, .big));
+    if (id.len > 0) try fields.append(.{ .label = "id", .value = try quoted(arena, id) });
+}
+
+/// A failure's data, by the protocol it is of (`answer_decode`).
 fn failure_decode(
     arena: std.mem.Allocator,
     fields: *std.ArrayList(Field),
@@ -579,7 +607,18 @@ fn failure_decode(
             class_byte,
         ) });
     }
-    try fields.append(.{ .label = "text", .value = try quoted(arena, reader.bytes[reader.pos..]) });
+    if (protocol_version >= protocol_failure_sized) {
+        const place = try reader.take(try reader.int(u16, .big));
+        if (place.len > 0) {
+            try fields.append(.{ .label = "place", .value = try quoted(arena, place) });
+        }
+        const text = try reader.take(try reader.int(u16, .big));
+        try fields.append(.{ .label = "text", .value = try quoted(arena, text) });
+        return;
+    }
+    const text = reader.bytes[reader.pos..];
+    reader.pos = reader.bytes.len;
+    try fields.append(.{ .label = "text", .value = try quoted(arena, text) });
 }
 
 /// `[status_len][status][session][user, when it names one][keep]
@@ -1537,8 +1576,18 @@ test "failures command: an answer is decoded, and two are compared by what they 
     // A failure where an answer was: the flag and what each held.
     output.clearRetainingCapacity();
     var failure_buffer: [64]u8 = undefined;
-    const failure_data = [_]u8{@intFromEnum(protocol.FailureClass.threw)} ++ "[handle] .x: boom".*;
-    const failure_len = protocol.build_result(&failure_buffer, 9, .failure, &failure_data).?;
+    var failure_data: [protocol.failure_data_max]u8 = undefined;
+    const failure_data_len = protocol.build_failure(&failure_data, .{
+        .class = .threw,
+        .place = "src/x.ts:1:2",
+        .text = "[handle] .x: boom",
+    });
+    const failure_len = protocol.build_result(
+        &failure_buffer,
+        9,
+        .failure,
+        failure_data[0..failure_data_len],
+    ).?;
     const failure_frame = failure_buffer[0..failure_len];
     const failed = try answer_decode(arena, "handle_render", failure_frame, version);
     _ = try answers_compare(output.writer(), &recorded, &failed);
@@ -1600,11 +1649,34 @@ test "failures command: a failure is read by its record's own protocol, an old o
     );
     try testing.expectEqualStrings("(unknown)", as_new.field("class").?);
 
-    // A record of this protocol: `[flag][class][text]`, its class shown
-    // from its cause and from its answer.
+    // A record of protocol 27: `[flag][class][text]`.
     output.clearRetainingCapacity();
-    const data = [_]u8{@intFromEnum(protocol.FailureClass.assertion)} ++ text.*;
-    const new_len = protocol.build_result(frames[call_len..], 9, .failure, &data).?;
+    const classed = [_]u8{@intFromEnum(protocol.FailureClass.assertion)} ++ text.*;
+    const classed_len = protocol.build_result(frames[call_len..], 9, .failure, &classed).?;
+    header.protocol_version = protocol_failure_sized - 1;
+    header.cause = @intFromEnum(failure_record.Cause.sidecar_assertion);
+    header.answer_len = @intCast(classed_len);
+    const classed_frames = frames[0 .. call_len + classed_len];
+    try show(testing.allocator, output.writer(), &header, test_names, classed_frames);
+    try expect_has(output.items, "answer class      assertion\n");
+    try expect_has(output.items, "answer text       \"" ++ text ++ "\"\n");
+    try testing.expect(std.mem.indexOf(u8, output.items, "answer place") == null);
+
+    // A record of this protocol: `[flag][class][place][text]`, its class
+    // shown from its cause and from its answer.
+    output.clearRetainingCapacity();
+    var data: [protocol.failure_data_max]u8 = undefined;
+    const data_len = protocol.build_failure(&data, .{
+        .class = .assertion,
+        .place = "src/x.ts:1:2",
+        .text = text,
+    });
+    const new_len = protocol.build_result(
+        frames[call_len..],
+        9,
+        .failure,
+        data[0..data_len],
+    ).?;
     header.protocol_version = protocol.protocol_version;
     header.cause = @intFromEnum(failure_record.Cause.sidecar_assertion);
     header.answer_len = @intCast(new_len);
@@ -1613,6 +1685,7 @@ test "failures command: a failure is read by its record's own protocol, an old o
     try expect_has(output.items, "cause             sidecar_assertion\n");
     try expect_has(output.items, "class             assertion\n");
     try expect_has(output.items, "answer class      assertion\n");
+    try expect_has(output.items, "answer place      \"src/x.ts:1:2\"\n");
     try expect_has(output.items, "answer text       \"" ++ text ++ "\"\n");
 
     // A worker's run that threw, of this protocol: class threw.

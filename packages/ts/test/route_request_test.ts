@@ -11,9 +11,10 @@
 
 import {
   idParse, methodNames, routedBody, routedBodyJson, routedId, runRoute,
-  type RouteEntry, type RouteFunction, type RouteOutcome,
+  type RouteDeclined, type RouteEntry, type RouteFunction, type RouteOutcome,
   expectedParams, prefetchParamsMatch, type PrefetchQuerySpec,
 } from "../src/route_request.ts";
+import { declined_id_max } from "../src/protocol_generated.ts";
 import { HandlerRandom } from "../src/random.ts";
 
 // Routes shaped like the example app's (examples/ecommerce-ts/handlers),
@@ -100,6 +101,10 @@ const user = "00000000000000000000000000000007";
 const random = new HandlerRandom();
 random.seedSet(new Uint8Array(32).fill(0x5e));
 const context = { now, now_us, visitor, user, random };
+/** What the routes run below declined, and how: emptied by who reads it. */
+const declines: RouteDeclined[] = [];
+const declinesTake = () => declines.splice(0).map((one) =>
+  `${one.decline} .${one.operation} ${new TextDecoder().decode(one.id)}`);
 const uuid_a = "aabbccdd11223344aabbccdd11223344";
 const uuid_b = "0123456789abcdef0123456789abcdef";
 
@@ -114,12 +119,12 @@ assertEq(methodNames, ["get", "put", "post", "delete"], "method wire values");
   let seen: any = null;
   const accept: RouteFunction = (request) => { seen = request; return { id: request.params.id }; };
 
-  assert(runRoute(entry, accept, "post", "/things/1", "", context) === null, "method mismatch → null");
+  assert(runRoute(entry, accept, "post", "/things/1", "", context, declines) === null, "method mismatch → null");
   assert(seen === null, "route not called on method mismatch");
-  assert(runRoute(entry, accept, "get", "/other/1", "", context) === null, "pattern mismatch → null");
+  assert(runRoute(entry, accept, "get", "/other/1", "", context, declines) === null, "pattern mismatch → null");
   assert(seen === null, "route not called on pattern mismatch");
 
-  const outcome = runRoute(entry, accept, "get", `/things/${uuid_a}?tab=stock&ignored=x`, "{}", context);
+  const outcome = runRoute(entry, accept, "get", `/things/${uuid_a}?tab=stock&ignored=x`, "{}", context, declines);
   assertEq(outcome, { id: uuid_a }, "route result returned");
   assertEq(seen.params, { id: uuid_a, tab: "stock" }, "path param + declared query param only");
   assertEq(seen.path, `/things/${uuid_a}?tab=stock&ignored=x`, "route sees the full request target");
@@ -131,8 +136,10 @@ assertEq(methodNames, ["get", "put", "post", "delete"], "method wire values");
   assertEq(seen.user, user, "route sees the user");
   assert(seen.random === random, "route sees the operation's randomness");
 
-  assert(runRoute(entry, () => null, "get", "/things/7", "", context) === null, "declined → null");
-  assert(runRoute(entry, () => undefined, "get", "/things/7", "", context) === null, "undefined → null");
+  assert(runRoute(entry, () => null, "get", "/things/7", "", context, declines) === null, "declined → null");
+  assertEq(declinesTake(), ["returned_null .get_thing "], "null is said, and no route that was not run");
+  assert(runRoute(entry, () => undefined, "get", "/things/7", "", context, declines) === null, "undefined → null");
+  assertEq(declinesTake(), ["returned_nothing .get_thing "], "a path with no return is said apart");
 }
 
 // --- Ids: an id `route` returns that is not one is a route that does
@@ -152,24 +159,26 @@ assertEq(methodNames, ["get", "put", "post", "delete"], "method wire values");
   for (const id of refused) {
     assert(idParse(id) === null, `idParse refuses ${JSON.stringify(id)}`);
     const returned: RouteFunction = () => ({ id: id as string, data: { kept: 1 } });
-    assert(runRoute(entry, returned, "get", "/things/x", "", context) === null,
+    assert(runRoute(entry, returned, "get", "/things/x", "", context, declines) === null,
       `route returning id ${JSON.stringify(id)} does not match`);
+    const shown = (typeof id === "string" ? id : JSON.stringify(id)).slice(0, declined_id_max);
+    assertEq(declinesTake(), [`id_malformed .get_thing ${shown}`], "the id is said, cut");
   }
   for (const path of ["/things/ff", `/things/${uuid_a.toUpperCase()}`, `/things/${uuid_a}0`]) {
-    assert(runRoute(entry, pathId, "get", path, "", context) === null, `${path} does not match`);
+    assert(runRoute(entry, pathId, "get", path, "", context, declines) === null, `${path} does not match`);
   }
   // An id left out, or null, is none: the zero id.
   const absent: RouteFunction = () => ({ data: {} });
-  const none = runRoute(entry, absent, "get", "/things/x", "", context);
+  const none = runRoute(entry, absent, "get", "/things/x", "", context, declines);
   assert(none !== null, "no id: the route matches");
   assertEq(routedId(none!), "0".repeat(32), "no id → zero");
-  const nothing = runRoute(entry, () => ({ id: null as any }), "get", "/things/x", "", context);
+  const nothing = runRoute(entry, () => ({ id: null as any }), "get", "/things/x", "", context, declines);
   assert(nothing !== null, "a null id: the route matches");
   assertEq(routedId(nothing!), "0".repeat(32), "null id → zero");
   // Written, and undefined: refused, with the names there are. It ran
   // the action on the zero id, and said nothing.
   const said = (at: RouteEntry, path: string, returned: RouteFunction): string => {
-    try { runRoute(at, returned, "get", path, "", context); } catch (e: any) { return e.message; }
+    try { runRoute(at, returned, "get", path, "", context, declines); } catch (e: any) { return e.message; }
     return "";
   };
   const cause = "and a field the body does not have is undefined; the action did not run. " +
@@ -193,7 +202,7 @@ assertEq(methodNames, ["get", "put", "post", "delete"], "method wire values");
   }
   assertEq(routedId({ id: uuid_a }), uuid_a, "32 hex kept");
   assertEq(idParse("0".repeat(32)), "0".repeat(32), "the zero id written out is an id");
-  const dashed = runRoute(entry, pathId, "get", "/things/aabbccdd-1122-3344-aabb-ccdd11223344", "", context);
+  const dashed = runRoute(entry, pathId, "get", "/things/aabbccdd-1122-3344-aabb-ccdd11223344", "", context, declines);
   assert(dashed !== null, "an id with dashes matches");
   assertEq(routedId(dashed!), uuid_a, "dashes removed");
   let threw = false;
@@ -221,7 +230,7 @@ assertEq(routedBody({ data: { b: 2 } }), { b: 2 }, "route data");
   };
   const refusal = (returned: object): string => {
     try {
-      runRoute(entry, () => returned as RouteOutcome, "get", `/things/${uuid_a}`, "", context);
+      runRoute(entry, () => returned as RouteOutcome, "get", `/things/${uuid_a}`, "", context, declines);
     } catch (e: any) {
       return String(e.message);
     }
@@ -264,7 +273,7 @@ function sameOnBothPaths(
   name: string, entry: RouteEntry, routeFn: RouteFunction,
   method: string, path: string, body: string, expected: { id: string; data: unknown } | null,
 ): void {
-  const outcome = runRoute(entry, routeFn, method, path, body, context);
+  const outcome = runRoute(entry, routeFn, method, path, body, context, declines);
   if (expected === null) {
     assert(outcome === null, `${name}: declined`);
     return;

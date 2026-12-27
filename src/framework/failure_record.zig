@@ -312,6 +312,36 @@ pub const Cause = enum(u8) {
     /// The database's file, its disk or the memory failed a query or a
     /// write: nothing in the SQL.
     database_fault = 35,
+    /// An action's `route` returned null for a request to its address
+    /// (`protocol.RouteDecline`, protocol 28; before it, no record): the
+    /// request was answered as one no route takes. A route may mean it.
+    /// Its text says how the server read it, as for the two after it.
+    route_null = 36,
+    /// An action's `route` returned nothing: a path through it has no
+    /// `return`. Answered as `route_null` is.
+    route_nothing = 37,
+    /// An action's `route` returned an id that is not 32 lowercase hex
+    /// digits, which its text shows. Answered as `route_null` is.
+    route_id_malformed = 38,
+
+    /// The cause of a route that turned a request away, or null when no
+    /// action's did: nothing is recorded of an address no route takes.
+    pub fn of_decline(decline: protocol.RouteDecline) ?Cause {
+        return switch (decline) {
+            .returned_null => .route_null,
+            .returned_nothing => .route_nothing,
+            .id_malformed => .route_id_malformed,
+            .no_match => null,
+        };
+    }
+
+    /// Of `of_decline`.
+    pub fn declined(cause: Cause) bool {
+        return switch (cause) {
+            .route_null, .route_nothing, .route_id_malformed => true,
+            else => false,
+        };
+    }
 
     /// The cause of a handler's write that failed.
     pub fn of_write(fault: protocol.SqlFault) Cause {
@@ -425,6 +455,9 @@ pub fn kind_of(cause: Cause) Kind {
         .worker_failed,
         .refusal_unkept,
         .sidecar_assertion,
+        .route_null,
+        .route_nothing,
+        .route_id_malformed,
         => .application,
         .answer_over_limit,
         .handle_refused,

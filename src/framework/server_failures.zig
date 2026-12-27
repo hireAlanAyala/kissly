@@ -71,6 +71,10 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         pub const Failure = struct {
             cause: failure_record.Cause,
             text: []const u8 = "",
+            /// The action whose route turned the request away
+            /// (`route_declined`), which the slot does not name; null
+            /// for any other cause.
+            operation: ?App.Operation = null,
         };
 
         comptime {
@@ -138,7 +142,8 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         /// it). There the sidecar's failure text names it, as its SDK
         /// writes every failure of a phase: `[phase] .operation: why`.
         /// Used for the log and the record only, never to dispatch: a
-        /// text that names no operation leaves the slot's.
+        /// text that names no operation leaves the slot's. A route that
+        /// turned a request away names its own (`Failure.operation`).
         pub fn operation_of(slot: *const PipelineSlot, text: []const u8) App.Operation {
             assert(slot.stage != .idle);
             if (slot.channel == null) return if (slot.msg_set) slot.msg().operation else .root;
@@ -179,30 +184,68 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         }
 
         /// A RESULT with the failure flag, to a request region's CALL:
-        /// why its slot is given up on. Its data is the failure's class
-        /// and text (`protocol.parse_failure`, protocol 26): the cause is
-        /// the class's (`Cause.of_class`). Data with no class, or a byte
-        /// that is no class, is no correct sidecar's: `answer_violation`,
+        /// why its slot is given up on. Its data is the failure's class,
+        /// place and text (`protocol.parse_failure`, protocol 28): the
+        /// cause is the class's (`Cause.of_class`), and the log and the
+        /// record say the text and then the place, on one line
+        /// (`protocol.Failure.said`). Data that is not a failure's is no
+        /// correct sidecar's: `answer_violation`,
         /// its process given up on. Of any class, the process that
         /// answered takes its next CALL (the adapters' contract, 2.7):
         /// nothing of a phase outlives its CALL in a correct SDK, and one
         /// that cannot vouch for its own state ends itself.
-        pub fn answered_failure(slot: *const PipelineSlot, data: []const u8) Failure {
+        pub fn answered_failure(
+            server: *Server,
+            slot: *const PipelineSlot,
+            data: []const u8,
+        ) Failure {
             const failure = protocol.parse_failure(data) orelse {
-                log.mark.warn("ref={x:0>32}: .{s}: sidecar: a failure with no class of " ++
-                    "protocol {d} ({d} bytes)", .{
+                log.mark.warn("ref={x:0>32}: .{s}: sidecar: a failure whose {d} bytes are " ++
+                    "not one of protocol {d}", .{
                     slot.reference,
                     @tagName(slot.sidecar.operation),
-                    protocol.protocol_version,
                     data.len,
+                    protocol.protocol_version,
                 });
                 return .{ .cause = .answer_violation };
             };
-            sidecar_failed_log(slot, failure.text);
+            const said = failure.said(&server.failure_text_buf);
+            sidecar_failed_log(slot, said);
             return .{
                 .cause = failure_record.Cause.of_class(failure.class, false),
-                .text = failure.text,
+                .text = said,
             };
+        }
+
+        /// A request that an action's `route` turned away
+        /// (`protocol.RouteDeclined`): the one line it gets, and its
+        /// cause, for its record. Its client is answered as one no route
+        /// takes; in development its answer says the same words. Null,
+        /// with a line, when no route of the process's took it.
+        pub fn route_declined(
+            server: *Server,
+            slot: *const PipelineSlot,
+            declined: protocol.RouteDeclined,
+            operation: App.Operation,
+        ) ?Failure {
+            assert(slot.connection != null);
+            assert((operation == .root) == (declined.decline == .no_match));
+            const words = failure_page.declined_words(declined.decline);
+            const cause = failure_record.Cause.of_decline(declined.decline) orelse {
+                log.mark.warn("ref={x:0>32}: turned away: {s}", .{ slot.reference, words });
+                return null;
+            };
+            // The id is the client's bytes, or made of them: escaped.
+            const text = std.fmt.bufPrint(&server.failure_text_buf, "{s}{}", .{
+                words,
+                std.zig.fmtEscapes(declined.text),
+            }) catch unreachable; // `failure_page.declined_words_max`.
+            log.mark.warn("ref={x:0>32}: .{s}: turned away: {s}", .{
+                slot.reference,
+                @tagName(operation),
+                text,
+            });
+            return .{ .cause = cause, .text = text, .operation = operation };
         }
 
         /// What waits for a server started with `--failures-on-page`
@@ -258,7 +301,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         fn text_required(cause: failure_record.Cause) bool {
             return switch (cause) {
                 .status_unknown, .get_writes => true,
-                else => cause.of_statement(),
+                else => cause.of_statement() or cause.declined(),
             };
         }
 
@@ -292,7 +335,9 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         /// A slot given up on, before its client is answered and the
         /// slot reset: the one line every failure gets, with its
         /// reference, and a failed request's record. `unmapped` is not
-        /// a failure: the request is one the app does not accept.
+        /// a failure of the operation's: the request is one the app does
+        /// not accept, and has its line already (`route_declined`). It
+        /// is recorded when an action's route turned it away.
         pub fn slot_failed(
             server: *Server,
             slot: *const PipelineSlot,
@@ -301,9 +346,12 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         ) void {
             assert(slot.stage != .idle);
             assert(slot.reference != 0);
-            // Pair: `unmapped` is the one outcome with no cause.
-            assert((outcome == .unmapped) == (failure_maybe == null));
+            // Pair: `unmapped` is the one outcome that may have no cause,
+            // and the only one of a cause that is a route's.
+            if (failure_maybe == null) assert(outcome == .unmapped);
             const failure = failure_maybe orelse return;
+            assert((outcome == .unmapped) == failure.cause.declined());
+            assert((failure.operation != null) == failure.cause.declined());
             // The text is the sidecar's (what a handler threw), the
             // database's (why it ran no statement: `Storage.raw_error`)
             // or the server's (`text_required`).
@@ -314,11 +362,12 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             if (text_required(failure.cause)) assert(failure.text.len > 0);
             assert(failure.text.len <= protocol.failure_text_max);
             // Only a sidecar's text names an operation (`operation_of`).
-            const operation = operation_of(
+            const operation = failure.operation orelse operation_of(
                 slot,
                 if (failure.cause.answered_by_sidecar()) failure.text else "",
             );
-            log.mark.warn("ref={x:0>32}: given up: {s} .{s} at {s}: {s} ({s}), {s}{s}", .{
+            const format = "ref={x:0>32}: given up: {s} .{s} at {s}: {s} ({s}), {s}{s}";
+            if (outcome != .unmapped) log.mark.warn(format, .{
                 slot.reference,
                 @tagName(slot.kind),
                 @tagName(operation),
@@ -338,6 +387,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             const written = record_write(server, &record);
             // Only a request's client is given a page.
             if (slot.kind != .request) return;
+            if (outcome == .unmapped) return;
             const development = server.failure_development orelse return;
             development.shown_set(.{
                 .reference = record.reference,
@@ -698,7 +748,10 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             assert(run.dispatch_op > 0);
             assert(run.attempt == 1);
             assert(text.len <= protocol.failure_text_max);
-            if (text.len > 0) assert(cause.answered_by_sidecar() or cause == .answer_violation);
+            if (text.len > 0) {
+                assert(cause.answered_by_sidecar() or cause == .answer_violation or
+                    cause == .worker_deadline);
+            }
             // Pair: the run's deadline is its timeout, checked each tick.
             if (cause == .worker_deadline) assert(run.call_ticks > 0);
             _ = record_write(server, &.{
@@ -861,8 +914,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
 
         fn outcome_of(outcome: CancelOutcome) failure_record.Outcome {
             return switch (outcome) {
-                .unmapped => unreachable,
-                .nothing_applied, .no_room => .nothing_applied,
+                .unmapped, .nothing_applied, .no_room => .nothing_applied,
                 .failed, .violation, .no_log => .failed,
                 .saved_not_shown => .saved_not_shown,
             };

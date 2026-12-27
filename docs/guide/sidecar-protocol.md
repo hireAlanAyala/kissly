@@ -51,8 +51,9 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
 [handlers_fingerprint: u128 BE][build_digest: u128 BE][role: u8]
 ```
 
-- `version` is `protocol_version` (27: the operation's time in
-  microseconds; since 26, a failure's class, the first byte of a
+- `version` is `protocol_version` (28: a failure's place, why a
+  worker's query did not run, and how a route declined; since 27, the
+  operation's time in microseconds; since 26, a failure's class, the first byte of a
   failure's data; since 25, rule H, the hand-off, in both
   regions, 24 having brought it to the request region; since 22,
   `process` is the id the server started the process with).
@@ -345,23 +346,31 @@ answer to a later one.
 |------|-------|---------|-----------------|
 | success | 0x00 | `data` is the function's result | the rendered page |
 | failure | 0x01 | the sidecar ran the CALL and refused it (a handler threw, an assertion failed, a limit refused at the call, a CALL it could not read); `data` is the failure's class and the reason (below) | the failure page, "nothing was changed, trying again will not help", and nothing of the reason |
-| route_declined | 0x02 | no handler's `route` accepted this request | the same response as an unknown URL |
+| route_declined | 0x02 | no handler's `route` accepted this request; `data` says how, and whose route (below) | the same response as an unknown URL |
 | rerouted | 0x03 | the named operation's `route` declined and another's accepted; `data` is a `route_prefetch` result | the rendered page, after one more CALL |
 
-With `failure`, `data` is `[class: u8][text]` (protocol 26):
+With `failure`, `data` is (protocol 28):
+
+```
+[class: u8]
+[place_len: u16 BE][place]    — the line of the project to open, as `src/a.ts:14:22`; empty when none is known
+[text_len: u16 BE][text]      — what went wrong
+```
 
 | Class | Value | Means, in every language | Cause in the failure record (kind) |
 |---|---|---|---|
 | `threw` | 1 | handler code failed in any way but the SDK's assert: a throw of any type, a panic of any origin | `sidecar_failed` (application); a worker's run, `worker_failed` |
-| `assertion` | 2 | the SDK's `assert` was not given true, caught or not; the text says where | `sidecar_assertion` (application) |
+| `assertion` | 2 | the SDK's `assert` was not given true, caught or not; the place says where | `sidecar_assertion` (application) |
 | `limit` | 3 | the SDK refused something at a call, a limit of the wire's (`reference-limits.md`), or a whole number the language cannot hold exactly ([Type Tags](#type-tags)); the text names the limit | `sidecar_limit` (limit) |
 | `call_unreadable` | 4 | the SDK could not read the CALL, and ran no handler | `sidecar_call_unreadable` (protocol) |
 
-The text is at most `failure_text_max` (1024) bytes after the class
-byte, cut on a character; the server reads no more. A failure with no
-class byte, or a byte that is no class, breaks the protocol: the
-request fails, the sidecar's connection is closed and its process
-killed. `packages/vectors/frames.json` holds a failure of each class.
+The text is at most `failure_text_max` (1024) bytes, cut on a
+character. The place is at most `failure_place_max` (512): of a longer
+one keep the end, which has the line. A failure with a byte that is no
+class, a part over its limit, or bytes missing or left over breaks the
+protocol: the request fails, the sidecar's connection is closed and its
+process killed. The server writes the two as `text (at place)`; do not
+put the place in the text as well. `packages/vectors/frames.json` holds a failure of each class.
 
 A failure of any class costs the process nothing: it answers its next
 CALL as if this one had not been. An adapter keeps no state from one
@@ -392,6 +401,29 @@ not help. Send it only for that. Failures a retry can mend (no sidecar,
 one that died, no answer in time) the server sees itself, and tells the
 client to try again.
 
+With `route_declined`, `data` is (protocol 28):
+
+```
+[decline: u8]                 — how, below
+[operation: u16 BE]           — the operation whose route it was; 0 for no_match
+[id_len: u16 BE][id]          — id_malformed: what it returned as its id, as text, cut to `declined_id_max` (64) bytes; else empty
+```
+
+| Decline | Value | Means | Cause in the failure record |
+|---|---|---|---|
+| `returned_null` | 1 | the route ran and returned null (`None`) | `route_null` (application) |
+| `returned_nothing` | 2 | the route ran and returned nothing at all: a path through it has no `return` | `route_nothing` (application) |
+| `id_malformed` | 3 | the route returned an id that is not one ([handle_render CALL args](#handle_render-call-args)) | `route_id_malformed` (application) |
+| `no_match` | 4 | no route of the table takes the method and path: none ran | none: a line in the log |
+
+When several routes ran and declined, say the first that is a mistake
+(2 or 3), else the first that returned null. In answer to a
+`handle_render`, the route the server named counts as the first. A
+language whose types leave a route no way to return nothing, or an id
+that is none, never sends those two. The browser is told the same for
+all four; a development server says which on the page. An answer that is
+not of this layout breaks the protocol.
+
 `route_declined` is valid only in answer to a CALL that asked for
 `route`: `route_prefetch`, or `handle_render` with a route section.
 `rerouted` is valid only in answer to `handle_render` with a route
@@ -420,15 +452,31 @@ Sent during worker execution when the worker calls `db.query()`.
 [tag: u8 = 0x13]
 [request_id: u64 BE]
 [query_id: u16 BE]
+[outcome: u8]                 — 0: the query ran; else why it did not (below)
+
+outcome 0:
 [row_set: remaining bytes]    — serialized rows (see Row Set Format)
+
+any other outcome:
+[text_len: u16 BE][text]      — the reason, in the database's words or the server's
 ```
 
-A query the server could not run (SQL the database refuses, a
-statement that writes, parameters that do not match) is answered with
-no row set at all: the frame ends after `query_id`. An answer with no
-rows still has its columns, so the two cannot be confused. The adapter
-must give the worker an error for the first and "no rows" for the
-second.
+| Outcome | Value | Why the query did not run |
+|---|---|---|
+| `sql` | 1 | SQL the database cannot run, one that writes, parameters that do not match |
+| `constraint` | 2 | a rule of a table (no query meets one) |
+| `several_rows` | 3 | a second row for `db.query` |
+| `rows_unexpected` | 4 | another number of rows than a write said (no query meets one) |
+| `limit` | 5 | rows, or a value, over a limit of the row format |
+| `locked` | 6 | another program held the database's lock |
+| `disk_full` | 7 | no room on the disk |
+| `database` | 8 | the database's file, its disk or the memory failed |
+
+The reason is 1 to `query_failure_text_max` (256) bytes (protocol 28).
+The adapter must give the worker an error that carries it, and "no
+rows" for a row set with no rows. A worker that does not catch the error
+has thrown it, so the reason is in the failure its run answers, and so
+in the failure record and the failure operation's data.
 
 A worker that the server gave up on (its timeout passed) may still be
 running in the adapter. The server stores `cancel = g` and gives the
@@ -604,14 +652,16 @@ The route section says whether the handler's `route` still has to run.
   `route_prefetch`: if one accepts, answer `rerouted` with its
   `route_prefetch` result, and the server runs that operation's
   queries and sends a second `handle_render` with no route section.
-  If none accepts, answer `route_declined`.
+  If none accepts, answer `route_declined`, which says how the first of
+  them declined (above).
 
   An id is 32 lowercase hex digits once its dashes are removed. The
   server matches a route whose path's `:id` is anything else as not
   matching, and does not ask the sidecar. A `route` that returns
   anything else as its id (a string of other characters or another
   length, uppercase, a value that is not a string) has not matched:
-  go on as if it had returned null. Never pad, cut or read such an id
+  go on as if it had returned null, and, when no other accepts, say
+  so with `id_malformed`. Never pad, cut or read such an id
   as another: it is most often the client's, and names nothing. A
   `route` that returns no id (left out, or null) gives the zero id. An
   id written with a value that is nothing (`undefined`, the empty string,
@@ -789,14 +839,14 @@ id and data given (the body, as the handlers' `ctx.data`).
 [operation: u16 BE]           — the named or failure operation
 [id: 16 bytes LE]             — the id the worker named, or the one that was dispatched
 [body_len: u16 BE]
-[body: body_len bytes]        — JSON: the data the worker named, or { worker, ended, data[, named] }
+[body: body_len bytes]        — JSON: the data the worker named, or { worker, ended, reason, data[, named] }
 ```
 
 An adapter refuses an operation that no worker can submit (the
 generated table's targets). For a failure operation the body is
 
 ```
-{"worker":"<worker's name>","ended":"<threw|no_answer|operation_failed>","data":<the dispatched JSON>}
+{"worker":"<worker's name>","ended":"<threw|no_answer|operation_failed>","reason":"<why, in words>","data":<the dispatched JSON>}
 ```
 
 and, when `ended` is `operation_failed`, with what the run named before
@@ -806,7 +856,10 @@ the closing brace:
 ,"named":{"operation":"<its name>","id":"<32 hex>","data":<the JSON the worker gave>}
 ```
 
-at most `worker_failure_body_max` (8,616) bytes. The server sizes a
+`reason` (protocol 28) is never empty and at most 1,024 bytes: the text
+and place of the failure the run answered, or what the server says of a
+run that answered none. In all the body is
+at most `worker_failure_body_max` (9,652) bytes. The server sizes a
 project's message for it, whatever the project's `body_max`; both
 JSON parts were checked to be JSON where they entered the server. The
 same operation may be sent more than once (it did not commit, and was
@@ -1018,12 +1071,13 @@ it names an operation and one this worker's source names; a RESULT
 that fails either check, or does not parse (bytes after operation 0,
 data under 2 bytes or over the limit, a flag that is neither), fails
 the run as `threw`, with the cause `answer_violation`. With the failure
-flag, `data` is the failure's class (as a request's: `threw`,
-`assertion`, `limit`, `call_unreadable`), then an error text for the
-server's log: the worker threw, an assertion failed, the adapter
+flag, `data` is a failure as a request's is: its class (`threw`,
+`assertion`, `limit`, `call_unreadable`), its place and its text: the
+worker threw, an assertion failed, the adapter
 refused a limit or what the worker did (a second `operation` call, a
 throw after one, a returned value). The class goes into the failure
-record; the failure operation is told `ended: "threw"` for each. The
+record; the failure operation is told `ended: "threw"` for each, and
+the text and place as its `reason`. The
 process takes its next run. `route_declined` and `rerouted` break
 the protocol. `packages/vectors/worker_result_vectors.json` holds
 frames and their meaning for testing an implementation.
@@ -1084,7 +1138,7 @@ A column has no type of its own: read each value by its own tag.
 | Name | Value | Description |
 |------|-------|-------------|
 | `frame_max` | 262144 (256 KB) | Maximum payload per slot |
-| `protocol_version` | 27 | Sent in READY; the server refuses any other |
+| `protocol_version` | 28 | Sent in READY; the server refuses any other |
 | `ready_frame_size` | 48 | READY payload, its `role` last |
 | `operation_context_size` | 92 | The operation's time, visitor, user, seed and order of dispatch that begin the args of route_prefetch, handle_render and submitted_prefetch |
 | `session_user_size` | 16 | The user a handle answer's sign-in names |
@@ -1098,7 +1152,11 @@ A column has no type of its own: read each value by its own tag.
 | `submitted_dispatches_max` | 1 | Max dispatches in the RESULT of an operation a worker's run submitted (the one it named, or its failure operation): it takes that run's place |
 | `worker_args_max` | 4096 | Max dispatch args: the 16-byte id and the JSON body |
 | `worker_result_max` | 4096 | Max data of the operation a worker names (JSON) |
-| `worker_failure_body_max` | 8616 | Max body of a failure operation: the dispatched JSON, the worker's name, what its run named and the envelopes |
+| `worker_failure_body_max` | 9652 | Max body of a failure operation: the dispatched JSON, the worker's name, why the run failed, what its run named and the envelopes |
+| `failure_text_max` | 1024 | Max text of a failure |
+| `failure_place_max` | 512 | Max place of a failure |
+| `query_failure_text_max` | 256 | Max reason a worker's query did not run |
+| `declined_id_max` | 64 | Max bytes sent of the id a declined route gave |
 | `sql_max` | 4096 | Max SQL of one statement, at least 1 byte: a write, a prefetch query, a worker query |
 | `parameters_max` | 255 | Max parameters of one statement |
 | `writes_max` | 21 | Max writes in one handle answer |

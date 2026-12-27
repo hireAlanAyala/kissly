@@ -14,10 +14,13 @@ users: `docs/guide/failures.md`. Code: `src/framework/failure_record.zig`
 ## Why
 
 The failure page tells a user nothing on purpose (`decision-teapot.md`),
-and a worker's failure operation is told only how its worker ended
-(`ended`: `threw`, `no_answer`, `operation_failed`), never why. Both are sound only if the why is kept for
-the developer. Before this, it was one line in the server's log and one
-in the sidecar's output, kept as long as the operator kept them.
+which is sound only if the why is kept for the developer. Before this,
+it was one line in the server's log and one in the sidecar's output,
+kept as long as the operator kept them. (A worker's failure operation
+was told only how its worker ended, never why, for the same reason;
+since protocol 28 its data carries the `reason` too, for a person to
+read, `ended` staying the one word to decide by: 2026-12-27,
+`decision-error-messages.md`, facts travel with the failure.)
 
 ## Where
 
@@ -216,6 +219,9 @@ gives up names a cause; `kind_of` maps each to its kind.
 | `write_refused` | application | SQL of a handler's write the database cannot run (added 2026-12-27) |
 | `write_rows_unexpected` | application | a handler's write changed another number of rows than it said (added 2026-12-27) |
 | `write_failed` | application | any of a handler's writes that failed, written by servers before the three above and the three of the database below |
+| `route_null` | application | a route ran and returned null for a request to its address, which was answered as one no route takes; a route may mean it, so this is the one cause that may be no mistake (added 2026-12-27, protocol 28) |
+| `route_nothing` | application | a route ran and returned nothing: a path with no `return` (added 2026-12-27, protocol 28) |
+| `route_id_malformed` | application | a route returned an id that is not 32 lowercase hex digits, which its text shows (added 2026-12-27, protocol 28) |
 | `worker_failed` | application | a worker's run threw (class `threw`; before protocol 26, any failure it answered) |
 | `refusal_unkept` | application | a handle refused (a status not `ok`) with writes or dispatches and no `keep: true`; none applied (added 2026-12-22) |
 | `status_unknown` | application | a handle returned a status the build did not read in it (`App.operation_statuses`); none of its answer applied, its render not run; its text names the status (added 2026-12-25) |
@@ -248,6 +254,15 @@ The kind decides what follows: a submitted operation that met a locked,
 full or failing database was lost, not by its doing, and is sent again
 once, as one whose process closed; one whose write broke a rule is not.
 
+A route's cause is the byte its answer carries
+(`protocol.RouteDecline`, `Cause.of_decline`). The browser is told the
+same as for an address no route takes, and a development server says on
+the page which it was. An address no route takes leaves a line and no
+record: nobody's code ran. These records are bounded as every other is
+(8 a tick, the newest `--failures` kept), which also means that a
+visitor who keeps sending requests a route declines can push older
+failures out of the file.
+
 A RESULT that names an operation that does not exist, or one the
 worker's source does not name, is `answer_violation`, the run's
 failure: no cause of its own was needed.
@@ -255,13 +270,17 @@ failure: no cause of its own was needed.
 A failure the sidecar answered carries its class since protocol 26
 (`protocol.FailureClass`): the record keeps it as the cause
 (`Cause.of_class`; a throw keeps `sidecar_failed` and `worker_failed`),
-so the slot header's format did not change. The failure text is the
-text after the class byte, at most `failure_text_max`. The answer frame
+so the slot header's format did not change. Since protocol 28 the
+place travels beside the text (`protocol.Failure`), each with its size,
+and the record's text is the two together, `text (at place)`
+(`Failure.said`), at most `failure_text_max`. The answer frame
 a record keeps is read by the record's own `protocol_version`
 (`failures_command.answer_decode`): a record of protocol 25 or before
-has no class byte, and its first byte is its text's. A worker's failure
+has no class byte, and its first byte is its text's; one of 26 or 27
+has no sizes. A worker's failure
 operation is told `ended: "threw"` for every class: the class is the
-record's alone, so the log's format did not change either. No class
+record's alone. Its `reason` is kept in the run's end entry (WAL format
+7), so a server that restarts before the operation ran gives it the same. No class
 costs its process: a request process takes its next CALL, and a worker
 process its next run; only a run the server stopped, or whose answer
 broke the protocol, has its process replaced

@@ -29,7 +29,7 @@ pub const SQL_MAX: usize = 4096;
 /// The most writes of one handle.
 pub const WRITES_MAX: usize = 21;
 /// The protocol's version, sent in READY.
-pub const PROTOCOL_VERSION: u16 = 27;
+pub const PROTOCOL_VERSION: u16 = 28;
 /// The bytes of a READY frame.
 pub const READY_FRAME_SIZE: usize = 48;
 /// The most worker dispatches of one handle.
@@ -44,8 +44,14 @@ pub const WORKER_ARGS_MAX: usize = 4096;
 pub const WORKER_RESULT_MAX: usize = 4096;
 /// The most queries of one worker's run.
 pub const WORKER_QUERIES_MAX: usize = 64;
-/// The most bytes of a failure's text, after its class byte.
+/// The most bytes of a failure's text.
 pub const FAILURE_TEXT_MAX: usize = 1024;
+/// The most bytes of a failure's place.
+pub const FAILURE_PLACE_MAX: usize = 512;
+/// The most bytes of the reason a query did not run.
+pub const QUERY_FAILURE_TEXT_MAX: usize = 256;
+/// The most bytes of the id a declined route gave.
+pub const DECLINED_ID_MAX: usize = 64;
 /// The most queries of one prefetch.
 pub const QUERIES_MAX: usize = 16;
 /// The most bytes of a prefetch's declarations.
@@ -59,7 +65,7 @@ pub const OPERATION_CONTEXT_SIZE: usize = 92;
 /// The most worker processes.
 pub const WORKER_PROCESSES_MAX: u8 = 16;
 /// The most bytes of the body a failure operation is given.
-pub const WORKER_FAILURE_BODY_MAX: u32 = 8616;
+pub const WORKER_FAILURE_BODY_MAX: u32 = 9652;
 /// The most items of a render's list.
 pub const ITEMS_MAX: usize = 16;
 /// How deep the JSON of a js or signals item may nest.
@@ -269,6 +275,116 @@ impl FailureClass {
             FailureClass::Assertion => "assertion",
             FailureClass::Limit => "limit",
             FailureClass::CallUnreadable => "call_unreadable",
+        }
+    }
+}
+
+/// Why a query did not run, the byte after a QUERY_RESULT's query id (0: it did).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SqlFault {
+    /// `sql`
+    Sql = 1,
+    /// `constraint`
+    Constraint = 2,
+    /// `several_rows`
+    SeveralRows = 3,
+    /// `rows_unexpected`
+    RowsUnexpected = 4,
+    /// `limit`
+    Limit = 5,
+    /// `locked`
+    Locked = 6,
+    /// `disk_full`
+    DiskFull = 7,
+    /// `database`
+    Database = 8,
+}
+
+impl SqlFault {
+    /// Every one, in the order the server declares them.
+    pub const ALL: [SqlFault; 8] = [
+        SqlFault::Sql,
+        SqlFault::Constraint,
+        SqlFault::SeveralRows,
+        SqlFault::RowsUnexpected,
+        SqlFault::Limit,
+        SqlFault::Locked,
+        SqlFault::DiskFull,
+        SqlFault::Database,
+    ];
+
+    /// The one whose value is `value`.
+    pub const fn from_value(value: u8) -> Option<SqlFault> {
+        match value {
+            1 => Some(SqlFault::Sql),
+            2 => Some(SqlFault::Constraint),
+            3 => Some(SqlFault::SeveralRows),
+            4 => Some(SqlFault::RowsUnexpected),
+            5 => Some(SqlFault::Limit),
+            6 => Some(SqlFault::Locked),
+            7 => Some(SqlFault::DiskFull),
+            8 => Some(SqlFault::Database),
+            _ => None,
+        }
+    }
+
+    /// Its name in the protocol.
+    pub const fn name(self) -> &'static str {
+        match self {
+            SqlFault::Sql => "sql",
+            SqlFault::Constraint => "constraint",
+            SqlFault::SeveralRows => "several_rows",
+            SqlFault::RowsUnexpected => "rows_unexpected",
+            SqlFault::Limit => "limit",
+            SqlFault::Locked => "locked",
+            SqlFault::DiskFull => "disk_full",
+            SqlFault::Database => "database",
+        }
+    }
+}
+
+/// How a route turned a request away, the first byte of its data (protocol 28).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum RouteDecline {
+    /// `returned_null`
+    ReturnedNull = 1,
+    /// `returned_nothing`
+    ReturnedNothing = 2,
+    /// `id_malformed`
+    IdMalformed = 3,
+    /// `no_match`
+    NoMatch = 4,
+}
+
+impl RouteDecline {
+    /// Every one, in the order the server declares them.
+    pub const ALL: [RouteDecline; 4] = [
+        RouteDecline::ReturnedNull,
+        RouteDecline::ReturnedNothing,
+        RouteDecline::IdMalformed,
+        RouteDecline::NoMatch,
+    ];
+
+    /// The one whose value is `value`.
+    pub const fn from_value(value: u8) -> Option<RouteDecline> {
+        match value {
+            1 => Some(RouteDecline::ReturnedNull),
+            2 => Some(RouteDecline::ReturnedNothing),
+            3 => Some(RouteDecline::IdMalformed),
+            4 => Some(RouteDecline::NoMatch),
+            _ => None,
+        }
+    }
+
+    /// Its name in the protocol.
+    pub const fn name(self) -> &'static str {
+        match self {
+            RouteDecline::ReturnedNull => "returned_null",
+            RouteDecline::ReturnedNothing => "returned_nothing",
+            RouteDecline::IdMalformed => "id_malformed",
+            RouteDecline::NoMatch => "no_match",
         }
     }
 }

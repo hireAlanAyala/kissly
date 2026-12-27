@@ -490,6 +490,13 @@ pub const met = [_]Limit{
 const not_met = [_][]const u8{
     // protocol.zig
     "failure_text_max",
+    "failure_place_max",
+    "failure_data_max",
+    "query_failure_text_max",
+    "query_result_failed_max",
+    "declined_id_max",
+    "route_declined_data_max",
+    "worker_failure_reason_max",
     "function_name_max",
     "worker_failure_ended_longest",
     "worker_result_payload_max",

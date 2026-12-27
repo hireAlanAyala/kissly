@@ -325,7 +325,7 @@ pub const Script = struct {
                 draws.items[committing].commit_us = cutoff.before_ms * std.time.us_per_ms;
             }
             if (entry.header.entry_flags != .run_ended) continue;
-            const run = wal_format.RunEnded.read(entry.body).?;
+            const run = wal_format.RunEnded.read(entry.header.version, entry.body).?;
             const next = submitted_next(step.records, &submitted) orelse
                 return error.RunSubmittedNothing;
             try draws.append(.{ .value = run.reference, .time_us = record_time_us(next) });
@@ -613,8 +613,8 @@ fn differences_print(production: *const Run, differences: []const Difference) vo
 }
 
 /// What the handler answered the step's request: its status, `failed`,
-/// or `none` when neither server keeps a record of an answer (refused
-/// before a CALL, or declined by `route`).
+/// or `none` when it gave none (refused before a CALL, or turned away by
+/// `route`).
 fn step_status(step: *const Step) []const u8 {
     var status: []const u8 = "none";
     for (step.records) |*record| {
@@ -701,7 +701,7 @@ const Reached = struct {
                 if (entry.header.entry_flags != .run_ended) continue;
                 const step_s = @divFloor(step.records[0].header.time_ms, std.time.ms_per_s);
                 reached.runs_ended_later += @intFromBool(entry.header.timestamp > step_s);
-                switch (wal_format.RunEnded.read(entry.body).?.end) {
+                switch (wal_format.RunEnded.read(entry.header.version, entry.body).?.end) {
                     .none => unreachable,
                     .named => reached.runs_named += 1,
                     .failed => reached.runs_failed += 1,
@@ -730,9 +730,9 @@ const Reached = struct {
                 reached.kept += @intFromBool(answer.kept);
             },
             .failure => reached.handler_failed += 1,
-            // Neither server keeps a record of the CALL of a route that
-            // declined: its response is compared, and nothing of its own.
-            .route_declined => unreachable,
+            // Its record and its response are compared: there is nothing
+            // of its own to reach.
+            .route_declined => {},
             .rerouted => reached.rerouted += 1,
         }
     }

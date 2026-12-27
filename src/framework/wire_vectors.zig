@@ -494,12 +494,22 @@ fn walk_result(walk: *Walk, answers: Answers) !void {
             walk.enter("failure", null);
             defer walk.leave();
 
-            // Its class (protocol 26), then its text.
+            // Its class, its place and its text (protocol 28).
             _ = std.meta.intToEnum(protocol.FailureClass, try walk.int(.u8, "class")) catch
                 return error.TestUnexpectedResult;
-            try walk.rest("text");
+            _ = try walk.bytes_field("place", try walk.int(.u16_be, "place_length"));
+            _ = try walk.bytes_field("text", try walk.int(.u16_be, "text_length"));
         },
-        .route_declined => {},
+        .route_declined => {
+            walk.enter("route_declined", null);
+            defer walk.leave();
+
+            // How, which action's, and the id that is none (protocol 28).
+            _ = std.meta.intToEnum(protocol.RouteDecline, try walk.int(.u8, "decline")) catch
+                return error.TestUnexpectedResult;
+            _ = try walk.int(.u16_be, "operation");
+            _ = try walk.bytes_field("id", try walk.int(.u16_be, "id_length"));
+        },
         .rerouted => try walk_route_result(walk),
         .success => switch (answers) {
             .route => try walk_route_result(walk),
@@ -543,7 +553,12 @@ fn walk_frame(walk: *Walk, answers: ?Answers) !void {
             defer walk.leave();
 
             _ = try walk.int(.u16_be, "query_id");
-            try walk.row_set();
+            // 0: it ran, and its rows. Else why it did not (protocol 28).
+            if (try walk.int(.u8, "outcome") == 0) {
+                try walk.row_set();
+            } else {
+                _ = try walk.bytes_field("text", try walk.int(.u16_be, "text_length"));
+            }
         },
         .ready => {
             _ = try walk.int(.u8, "tag");
@@ -772,7 +787,7 @@ fn frames_build(arena: std.mem.Allocator) ![]const Frame {
             .operation = @intFromEnum(App.Operation.create_order),
             .id = order_id,
             .body = "{\"worker\":\"charge_payment\",\"ended\":\"threw\"," ++
-                "\"data\":{\"amount\":4999}}",
+                "\"reason\":\"card declined\",\"data\":{\"amount\":4999}}",
         });
         try list.append(try call_frame(arena, "submitted_prefetch", buf[0..len]));
     }
@@ -798,13 +813,24 @@ fn frames_build(arena: std.mem.Allocator) ![]const Frame {
         rows.row_set(&.{ "id", "inventory" }, &.{
             &.{ .{ .text = product_hex }, .{ .integer = 7 } },
         });
-        const len = protocol.build_query_result(buf, 6, 0, rows.written()).?;
-        try list.append(.{
-            .name = "QUERY_RESULT: a worker's query answered",
-            .from = "server",
-            .over = "workers",
-            .bytes = try arena.dupe(u8, buf[0..len]),
-        });
+        const query_answers = [_]struct { name: []const u8, answer: protocol.QueryAnswer }{
+            .{ .name = "QUERY_RESULT: a worker's query answered", .answer = .{
+                .rows = rows.written(),
+            } },
+            .{ .name = "QUERY_RESULT: a worker's query that did not run, and why", .answer = .{
+                .failed = .{ .fault = .sql, .text = "no such column: qty" },
+            } },
+        };
+        for (query_answers) |entry| {
+            const len = protocol.build_query_result(buf, 6, 0, entry.answer).?;
+            try testing.expect(protocol.parse_query_answer(buf[11..len]) != null);
+            try list.append(.{
+                .name = entry.name,
+                .from = "server",
+                .over = "workers",
+                .bytes = try arena.dupe(u8, buf[0..len]),
+            });
+        }
     }
     try answers_build(arena, &list, buf);
     {
@@ -888,15 +914,38 @@ fn answers_build(arena: std.mem.Allocator, list: *std.ArrayList(Frame), buf: []u
                 "handle_render's answer, rerouted: another action's route accepted",
         ));
     }
-    try list.append(try result_frame(
-        arena,
-        buf,
-        1,
-        .route_declined,
-        "",
-        .route,
-        "route_declined: no route accepted the request",
-    ));
+    const declines = [_]struct { name: []const u8, declined: protocol.RouteDeclined }{
+        .{ .name = "route_declined: the action's route returned null", .declined = .{
+            .decline = .returned_null,
+            .operation = @intFromEnum(App.Operation.create_order),
+        } },
+        .{ .name = "route_declined: the action's route returned nothing", .declined = .{
+            .decline = .returned_nothing,
+            .operation = @intFromEnum(App.Operation.create_order),
+        } },
+        .{ .name = "route_declined: the action's route returned an id that is none", .declined = .{
+            .decline = .id_malformed,
+            .operation = @intFromEnum(App.Operation.create_order),
+            .text = "B3",
+        } },
+        .{ .name = "route_declined: no route takes the request", .declined = .{
+            .decline = .no_match,
+            .operation = 0,
+        } },
+    };
+    for (declines) |entry| {
+        const len = protocol.build_route_declined(&data_buf, entry.declined);
+        try testing.expect(protocol.parse_route_declined(data_buf[0..len]) != null);
+        try list.append(try result_frame(
+            arena,
+            buf,
+            1,
+            .route_declined,
+            data_buf[0..len],
+            .route,
+            entry.name,
+        ));
+    }
     {
         var data: Bytes = .{ .buf = &data_buf };
         declarations_write(&data, list_sql);
@@ -947,17 +996,24 @@ fn answers_build(arena: std.mem.Allocator, list: *std.ArrayList(Frame), buf: []u
             answer.name,
         ));
     }
-    // A failure of each class (protocol 26): `[class][text]`.
-    const Failure = struct { class: protocol.FailureClass, text: []const u8, name: []const u8 };
+    // A failure of each class: `[class][place][text]` (protocol 28).
+    const Failure = struct {
+        class: protocol.FailureClass,
+        place: []const u8 = "",
+        text: []const u8,
+        name: []const u8,
+    };
     const failures = [_]Failure{
         .{
             .class = .threw,
-            .text = "[handle] .create_order threw: TypeError: x is undefined",
+            .place = "handlers/orders.ts:40:9",
+            .text = "[handle] .create_order: x is undefined",
             .name = "failure, threw: the CALL failed, its reason for the log",
         },
         .{
             .class = .assertion,
-            .text = "[handle] .create_order: assertion failed (handlers/orders.ts:41:3)",
+            .place = "handlers/orders.ts:41:3",
+            .text = "[handle] .create_order: assertion failed",
             .name = "failure, assertion: the SDK's assert was given false; where, for the log",
         },
         .{
@@ -974,9 +1030,12 @@ fn answers_build(arena: std.mem.Allocator, list: *std.ArrayList(Frame), buf: []u
     for (failures) |failure| {
         var failure_data: Bytes = .{ .buf = &data_buf };
         failure_data.byte(@intFromEnum(failure.class));
-        failure_data.slice(failure.text);
+        failure_data.text16(failure.place);
+        failure_data.text16(failure.text);
         const parsed = protocol.parse_failure(failure_data.written()).?;
         try testing.expectEqual(failure.class, parsed.class);
+        try testing.expectEqualStrings(failure.place, parsed.place);
+        try testing.expectEqualStrings(failure.text, parsed.text);
         try list.append(try result_frame(
             arena,
             buf,
@@ -998,11 +1057,13 @@ fn answers_build(arena: std.mem.Allocator, list: *std.ArrayList(Frame), buf: []u
         } } },
         .{ .name = "a worker's RESULT: it threw", .result = .{ .failed = .{
             .class = .threw,
-            .text = "Error: card declined",
+            .place = "workers/charge.ts:14:22",
+            .text = "card declined",
         } } },
         .{ .name = "a worker's RESULT: an assertion failed", .result = .{ .failed = .{
             .class = .assertion,
-            .text = "assertion failed (workers/charge.ts:12:5)",
+            .place = "workers/charge.ts:12:5",
+            .text = "assertion failed",
         } } },
     };
     for (worker_results) |entry| {

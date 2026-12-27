@@ -226,13 +226,18 @@ pub const DispatchEnd = enum(u8) {
 ///   named:  [u16 operation][u128 id][u16 data_len][data]
 ///   failed: [u8 WorkerEnded]
 ///           with operation_failed: [u16 operation][u128 id][u16 data_len][data]
+///           with any other: [u16 reason_len][reason], since version 7
 ///
+/// The reason is what the failure operation is told of why the run
+/// failed (`protocol.worker_failure_envelope`): a restart submits that
+/// operation again, and tells it the same.
 /// A lost one degrades to `no_answer` at the next start; it never makes
 /// a second record.
 pub const RunEnded = struct {
     reference: u128,
     end: pd.PendingDispatch.End,
-    /// The named operation's data, or empty.
+    /// The named operation's data, or why the run failed (empty only
+    /// when read from an entry before `format_version_reason`).
     data: []const u8,
 
     const end_named: u8 = 1;
@@ -245,6 +250,8 @@ pub const RunEnded = struct {
 
     comptime {
         assert(size_max == 4_134);
+        // A failure with its reason is shorter.
+        assert(1 + 16 + 1 + 2 + protocol.failure_text_max < size_max);
     }
 
     /// Write the body into `buf`, and return its length.
@@ -274,15 +281,20 @@ pub const RunEnded = struct {
             stdx.copy_disjoint(.exact, u8, buf[pos..][0..run_ended.data.len], run_ended.data);
             pos += run_ended.data.len;
         } else {
-            assert(run_ended.data.len == 0);
+            assert(run_ended.data.len <= protocol.failure_text_max);
+            std.mem.writeInt(u16, buf[pos..][0..2], @intCast(run_ended.data.len), .little);
+            pos += 2;
+            stdx.copy_disjoint(.exact, u8, buf[pos..][0..run_ended.data.len], run_ended.data);
+            pos += run_ended.data.len;
         }
         assert(pos <= size_max);
         return pos;
     }
 
-    /// The body read back, or null when it is not one: read from disk,
-    /// so checked. `data` is a slice of `body`.
-    pub fn read(body: []const u8) ?RunEnded {
+    /// The body of an entry of `version` read back, or null when it is
+    /// not one: read from disk, so checked. `data` is a slice of `body`.
+    pub fn read(version: u8, body: []const u8) ?RunEnded {
+        assert(version_read(version));
         if (body.len < 1 + 16) return null;
         const kind = body[0];
         const reference = std.mem.readInt(u128, body[1..17], .little);
@@ -296,9 +308,17 @@ pub const RunEnded = struct {
                 ended = std.meta.intToEnum(protocol.WorkerEnded, body[pos]) catch return null;
                 pos += 1;
                 if (ended.? != .operation_failed) {
-                    if (body.len != pos) return null;
                     const end: pd.PendingDispatch.End = .{ .failed = .{ .ended = ended.? } };
-                    return .{ .reference = reference, .end = end, .data = "" };
+                    if (version < format_version_reason) {
+                        if (body.len != pos) return null;
+                        return .{ .reference = reference, .end = end, .data = "" };
+                    }
+                    if (body.len < pos + 2) return null;
+                    const reason_len = std.mem.readInt(u16, body[pos..][0..2], .little);
+                    if (body.len != pos + 2 + reason_len) return null;
+                    const reason = body[pos + 2 ..];
+                    if (!pd.PendingDispatch.end_valid(end, reason)) return null;
+                    return .{ .reference = reference, .end = end, .data = reason };
                 }
             },
             else => return null,
@@ -343,7 +363,9 @@ pub const RunEnded = struct {
 /// downgrade is not supported. Version 6: the `migration` field, of
 /// bytes that were zero until then. A start reads it and does nothing
 /// with it: `tiger-replay` stops where it changes (`replay.zig`),
-/// because the SQL after it was written for other tables.
+/// because the SQL after it was written for other tables. Version 7: a
+/// `run_ended` entry of a run that failed holds why (`RunEnded`); an
+/// entry of 5 or 6 is read without.
 ///
 /// Entries are written in this version. A log is read when its root
 /// and each of its entries are of a version from
@@ -359,7 +381,7 @@ pub const RunEnded = struct {
 /// first entry of version 4, which it does not take for an entry, and
 /// sets that entry and all after it aside: a downgrade on such a log
 /// is not supported.
-pub const format_version: u8 = 6;
+pub const format_version: u8 = 7;
 
 /// The oldest version a log is read in: 3, the version of the logs
 /// written before the entry kinds of 4 (`format_version`), which a
@@ -369,6 +391,9 @@ pub const format_version_oldest_read: u8 = 3;
 
 /// The first version whose entries say the migration of their tables.
 pub const format_version_migration: u8 = 6;
+
+/// The first version whose entries say why a run failed (`RunEnded`).
+pub const format_version_reason: u8 = 7;
 
 /// A log, or an entry, of `version` is read.
 pub fn version_read(version: u8) bool {
@@ -383,7 +408,7 @@ pub fn entry_kind_known(version: u8, flags: u8) bool {
     const last: EntryFlags = switch (version) {
         3 => .dead_dispatch,
         4 => .completion_failure,
-        5, 6 => .run_ended,
+        5, 6, 7 => .run_ended,
         else => unreachable,
     };
     return flags <= @intFromEnum(last);
@@ -1587,7 +1612,7 @@ pub fn WalType(comptime Operation: type) type {
             assert(completes.op < hdr.op);
             const body = hdr.body_sections(entry_data[0..hdr.entry_len]) orelse return false;
             const run_ended = if (hdr.write_count == 0 and hdr.dispatch_count == 0)
-                RunEnded.read(body)
+                RunEnded.read(hdr.version, body)
             else
                 null;
             if (run_ended) |ended| {

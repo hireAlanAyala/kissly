@@ -101,7 +101,7 @@ again when they are.
 | The worker's `ctx` | `ctx.id` and `ctx.data`: what the dispatch passed. `ctx.signal`: an `AbortSignal`, aborted when the worker's time is up ("How long a worker may run"). No `now` and no `random`: a worker runs outside any action, and may read the clock and use the platform's randomness |
 | `action.<name>(id, data)` | `id`: 32 hex characters, usually `ctx.id`. `data`: an object, sent as JSON; `{}` when there is none |
 | The named action's `ctx` | `id` and `data`: what the worker passed to `action`. `now`: the time of this action, taken when it starts; not the time of the request that dispatched the worker ([`now`](prefetch.md#the-time-now)). `random`: its own ([`random`](prefetch.md#randomness-random)). `visitor` and `user`: `null` |
-| The failure action's `ctx` | `id`: the id that was dispatched. `data`: `{ worker, ended, data }`, and `named` when the action the worker named did not commit (below). The rest as for a named action |
+| The failure action's `ctx` | `id`: the id that was dispatched. `data`: `{ worker, ended, reason, data }`, and `named` when the action the worker named did not commit (below). The rest as for a named action |
 
 A named action and a failure action read what they were given
 from `ctx.data`, as every other `prefetch` and `handle` does, and as
@@ -152,6 +152,7 @@ The failure action is given, as its `ctx.data`:
 {
   worker: "charge_payment",            // the worker that failed
   ended: "operation_failed",           // "threw", "no_answer" or "operation_failed"
+  reason: "...",                       // why, in words
   data: { amount: 1999, key: "..." },  // what was dispatched, unchanged
   named: {                             // only with "operation_failed":
     operation: "payment_charged",      //   what the worker named (the key keeps the server's word),
@@ -185,10 +186,11 @@ What `ended` tells you, and what it does not:
 - **`"threw"`**: the worker threw, failed an `assert` (caught or not:
   [a rule about rows](where-a-rule-goes.md)), broke a rule of `action` (a
   second call, a throw after the call, a returned value: "Naming the
-  action"), or passed a limit (a query too many). What it threw is
-  written to the server's log and to the failure record
-  ([When something fails](failures.md)); it is not given to the
-  failure action.
+  action"), or passed a limit (a query too many). `reason` is what it
+  threw and the line it threw at, as the server's log and the failure
+  record have it ([When something fails](failures.md)). A `db.query`
+  that did not run throws with what the database said, so that is there
+  too: `db.query: no such column: qty: SELECT qty FROM ...`.
 - **`"no_answer"`**: the worker's time was up, or its process ended
   under it: a crash, the server killing it after its timeout, `dev`
   reloading your change, the server restarting.
@@ -205,8 +207,15 @@ What `ended` tells you, and what it does not:
   against the service, as `unknown` above, not one that says the charge
   never happened.
 
+`reason` is for a person: keep it on the row, or show it where you look
+at failed jobs. Do not decide by its words, which may change; `ended` is
+for that. It can hold anything your worker put in what it threw, so do
+not show it to your users. It is never empty: when nothing was thrown it
+says what the server knows (``it is stopped: it did not end within
+its `// timeout`, 30000 ms``).
+
 The dispatched `data`, the named `data` and the framework's fields
-beside them make its data larger than what was dispatched: up to 8,616
+beside them make its data larger than what was dispatched: up to 9,652
 bytes. The framework makes room for that in a project with a worker,
 whatever its `body_max`; you set nothing.
 
@@ -651,7 +660,7 @@ What it cannot do, and you should plan for:
 | A dispatch's `data`, as JSON | 4,080 bytes |
 | Calls to `action` in one run | 1 |
 | Its `data`, as JSON | 4,096 bytes |
-| A failure action's `data` | up to 8,616 bytes, whatever the project's `body_max`: the framework makes room |
+| A failure action's `data` | up to 9,652 bytes, whatever the project's `body_max`: the framework makes room |
 | A worker's SQL | 4,096 bytes per query |
 | Queries by one run | 64 |
 | Time a worker has | its own `// timeout`, 1 second to 10 minutes, required |

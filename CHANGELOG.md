@@ -18,7 +18,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     cannot run, another number of rows, a locked database, a full disk, a disk that fails. Every
     one had the advice about constraints and column types, and the cause `write_failed`.
   - A failed query, of a prefetch or a worker, has its reason in its own line and record. It was
-    in the line before, which named no request.
+    in the line before, which named no request. A worker's `db.query` throws with the reason; it
+    said to look in the server's log.
+  - A worker's failure action is given why the run failed: `ctx.data.reason`, what was thrown and
+    at which line. It was given only `threw`, `no_answer` or `operation_failed`.
+  - A `route` that ran and turned the request away is recorded, by which of three it did: returned
+    `null`, returned nothing, or returned an id that is not one. There was no line and no record,
+    and `dev` had one text for all three. The browser is told what it was.
+  - Breaking: a `route` in TypeScript that returns `0`, `""` or `false` fails. It was read as
+    `null`.
+  - Breaking: protocol 28. A failure carries its place beside its text, `route_declined` says how
+    and by which action, and a worker's query that did not run is answered with its reason. The
+    write-ahead log is format 7; older logs are read.
   - Every line of the log about a request or a worker begins with its reference and names the
     action.
 

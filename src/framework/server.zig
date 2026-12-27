@@ -35,6 +35,7 @@ const marks = @import("marks.zig");
 const fw_worker = @import("worker.zig");
 const cron = @import("cron.zig");
 const database_files = @import("database_files.zig");
+const protocol = @import("protocol.zig");
 const revocations = @import("revocations.zig");
 const ServerStreamsType = @import("server_streams.zig").ServerStreamsType;
 const ServerMutationsType = @import("server_mutations.zig").ServerMutationsType;
@@ -553,6 +554,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         failures: ?*FailureWriter = null,
         /// Failure pages show their record (`--failures-on-page`).
         failure_development: ?*failure_page.Development = null,
+        /// The words of the failure being told, where they are made of
+        /// more than one part (`Failures.answered_failure`,
+        /// `route_declined`): written, logged, recorded and answered
+        /// with before the next failure is read.
+        failure_text_buf: [protocol.failure_text_max]u8 = undefined,
         /// Cross-site writes refused: their warnings (`cross_site.zig`).
         cross_site_refusals: cross_site.Refusals = .{},
         /// The connections' bounds in time, and refusals in progress.
@@ -1183,7 +1189,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 "unmapped request: {s} {s} fd={d}",
                 .{ @tagName(request.method), request.path, conn.fd },
             );
-            server.unmapped_respond(conn);
+            server.unmapped_respond(conn, null);
         }
 
         /// Native dispatch: acquire an idle pipeline slot, set
@@ -1932,12 +1938,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             switch (result.flag) {
                 .success => server.shm_on_success(slot, result.data),
                 .failure => {
-                    const failure = Failures.answered_failure(slot, result.data);
+                    const failure = Failures.answered_failure(server, slot, result.data);
                     const outcome: CancelOutcome =
                         if (failure.cause == .answer_violation) .violation else .failed;
                     server.cancel_slot(slot, .out_of_dispatch, outcome, failure);
                 },
-                .route_declined => server.shm_on_route_declined(slot),
+                .route_declined => server.shm_on_route_declined(slot, result.data),
                 .rerouted => server.shm_on_rerouted(slot, result.data),
             }
         }
@@ -2063,11 +2069,17 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.shm_route_result(slot, data);
         }
 
-        /// The sidecar ran the handler's `route` and it returned null.
-        /// That is the handler's answer, not a fault: respond as for a
-        /// request no pattern matches. A sidecar that declines a route
-        /// it was never given breaks the protocol (`.violation`).
-        fn shm_on_route_declined(server: *Server, slot: *PipelineSlot) void {
+        /// The sidecar ran the handler's `route` and it turned the
+        /// request away: it returned null, or nothing, or an id that is
+        /// none (`protocol.RouteDeclined`). Respond as for a request no
+        /// pattern matches, and record which action's it was and how. A
+        /// sidecar that declines a route it was never given breaks the
+        /// protocol (`.violation`), as one whose answer does not say.
+        fn shm_on_route_declined(
+            server: *Server,
+            slot: *PipelineSlot,
+            data: []const u8,
+        ) void {
             const route_requested = switch (slot.stage) {
                 // A submitted operation's first CALL carries no route.
                 .route_prefetch_pending => slot.kind != .submitted,
@@ -2086,12 +2098,35 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
             // A submitted operation is never routed.
             assert(slot.connection != null);
-            log.mark.warn(
-                "sidecar: route declined, slot={d} stage={s}",
-                .{ server.slot_index(slot), @tagName(slot.stage) },
-            );
-            // Not a failure: no cause, no line, no record.
-            server.cancel_slot(slot, .out_of_dispatch, .unmapped, null);
+            const declined = protocol.parse_route_declined(data);
+            const operation = if (declined) |value| declined_operation(value) else null;
+            if (operation == null) {
+                log.mark.warn(
+                    "ref={x:0>32}: .{s}: sidecar: a declined route whose {d} bytes do not " ++
+                        "say which action's and how",
+                    .{ slot.reference, @tagName(slot.sidecar.operation), data.len },
+                );
+                server.cancel_slot(slot, .out_of_dispatch, .violation, .{
+                    .cause = .answer_violation,
+                });
+                return;
+            }
+            const failure = Failures.route_declined(server, slot, declined.?, operation.?);
+            server.cancel_slot(slot, .out_of_dispatch, .unmapped, failure);
+        }
+
+        /// The action a declined route is of: one of the project's that
+        /// a request can be for, the root for an address no route takes,
+        /// or null for a number that is neither.
+        fn declined_operation(declined: protocol.RouteDeclined) ?App.Operation {
+            if (declined.decline == .no_match) return .root;
+            const operation = project_shapes.operation_from_value(
+                App.Operation,
+                declined.operation,
+            ) orelse return null;
+            if (operation == .root or operation.is_worker()) return null;
+            if (App.is_cron(operation)) return null;
+            return operation;
         }
 
         pub fn suspend_connection(server: *Server, conn: *Connection) void {
@@ -2810,7 +2845,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 // The slot is let go before its answer is sent, at every
                 // site (`encode_and_respond`).
                 server.dispatch_complete(slot);
-                server.unmapped_respond(conn);
+                server.unmapped_respond(conn, null);
                 return false;
             };
             // Pair: `dispatch_native` gave the slot its connection's.
@@ -4092,7 +4127,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         );
                     }
                 } else {
-                    server.unmapped_respond(told.conn);
+                    server.unmapped_respond(told.conn, if (failure) |value| .{
+                        .action = @tagName(value.operation.?),
+                        .words = value.text,
+                    } else null);
                 }
             }
             // Before the drain: no waiting request is given to it.
@@ -4624,9 +4662,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Answer a request no route takes, or whose route declined it,
         /// and close: the engine's notice "This could not be done" to the
         /// engine's call (`server_answers.zig`); to anything else the
-        /// plain answer.
-        fn unmapped_respond(server: *Server, conn: *Connection) void {
-            if (Answers.declined_respond(server, conn)) return;
+        /// plain answer. `declined` is which action's route, and how, when
+        /// a handlers' process said it.
+        fn unmapped_respond(
+            server: *Server,
+            conn: *Connection,
+            declined: ?Answers.Declined,
+        ) void {
+            if (Answers.declined_respond(server, conn, declined)) return;
             switch (conn.client()) {
                 .engine_call, .engine_stream => {
                     return Answers.notice_respond(server, conn, .not_done);

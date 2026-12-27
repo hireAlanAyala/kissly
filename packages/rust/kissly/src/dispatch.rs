@@ -12,7 +12,8 @@
 //!   compared byte for byte with the server's. Equal: its handle and
 //!   render on the rows given. Otherwise `rerouted` and its route
 //!   result; when its routes decline, as `route_prefetch` over the
-//!   table's other routes.
+//!   table's other routes. `route_declined` names the first action whose
+//!   route returned `None`.
 //! - `handle_render` with none: its handle, and its render when the
 //!   CALL has a visitor; the handle's answer.
 //! - `submitted_prefetch`: the capture of an action a worker names; its
@@ -201,9 +202,20 @@ struct Accepted {
     declarations: Declarations<'static>,
 }
 
+/// What a route of the table made of a request.
+enum Tried {
+    /// Its pattern is not the request's: its function did not run.
+    Unmatched,
+    /// Its function returned `None`.
+    Declined,
+    Accepted(Accepted),
+}
+
 /// A one-trip CALL, once its action's route has run.
 enum Trip {
-    Declined,
+    /// Whether one of its routes ran and returned `None`: otherwise none
+    /// of them takes the request.
+    Declined(bool),
     Rerouted(Accepted),
     Handled(Handled, Handle<'static>),
 }
@@ -256,7 +268,7 @@ impl Process {
 
     fn call(&mut self, request_id: u64, call: &Call<'_>) -> Result<(), Refusal> {
         match call {
-            Call::RoutePrefetch(call) => self.route_prefetch(request_id, call, None),
+            Call::RoutePrefetch(call) => self.route_prefetch(request_id, call, None, false),
             Call::HandleRender(call) => self.handle_render(request_id, call),
             Call::SubmittedPrefetch(call) => self.submitted_prefetch(request_id, call),
         }
@@ -273,52 +285,58 @@ impl Process {
     /// Tries the table's routes in order, but `skip`'s, which declined
     /// already (a one-trip CALL's): the first whose `route` accepts
     /// answers with its route result, `rerouted` when `skip` is some.
+    /// `skip_declined`: a route of `skip`'s ran and returned `None`.
     fn route_prefetch(
         &mut self,
         request_id: u64,
         call: &RoutePrefetch<'_>,
         skip: Option<u16>,
+        skip_declined: bool,
     ) -> Result<(), Refusal> {
+        assert!(!skip_declined || skip.is_some());
         let table: &'static Table = self.table;
+        let mut declined = skip.filter(|_| skip_declined);
         for entry in table.routes {
             let operation = table.operations.iter().find(|o| o.name == entry.action);
             let operation = operation.expect("checked at start");
             if skip == Some(operation.value) {
                 continue;
             }
-            let accepted =
-                with_phases(operation, |phases| self.accepts(phases, &entry.route, call))?;
-            if let Some(accepted) = accepted {
-                return self.route_result(request_id, operation, &accepted, skip.is_some());
+            match with_phases(operation, |phases| self.tried(phases, &entry.route, call))? {
+                Tried::Unmatched => {}
+                Tried::Declined => declined = declined.or(Some(operation.value)),
+                Tried::Accepted(accepted) => {
+                    return self.route_result(request_id, operation, &accepted, skip.is_some());
+                }
             }
         }
-        answer::route_declined(&mut self.out, request_id);
+        answer::route_declined(&mut self.out, request_id, declined);
         Ok(())
     }
 
     /// The route of `phases` on the request, when `route` matches it, and
     /// then, when it accepts, its prefetch's capture.
-    fn accepts(
+    fn tried(
         &self,
         phases: &dyn RequestPhases,
         route: &Route,
         call: &RoutePrefetch<'_>,
-    ) -> Result<Option<Accepted>, Refusal> {
+    ) -> Result<Tried, Refusal> {
         let Some(request) = route.request(call.method, call.target, call.body) else {
-            return Ok(None);
+            return Ok(Tried::Unmatched);
         };
         let action = phases.plan().action;
         let routed = self
             .boundary
             .run(Phase::Route, action, || phases.route(&request))?;
         let Some(routed) = routed else {
-            return Ok(None);
+            return Ok(Tried::Declined);
         };
         route_data_check(&routed.data, self.table.body_max)
             .map_err(|refusal| refusal.within(&prefix(Phase::Route, action)))?;
         let given = given(action, routed.id, call.context);
         let declarations = self.capture(phases, &given, &routed.data)?;
-        Ok(Some(Accepted {
+        Ok(Tried::Accepted(Accepted {
             routed,
             declarations,
         }))
@@ -408,7 +426,9 @@ impl Process {
             self.one_trip(phases, &request, section.parameters, &call.row_sets)
         })?;
         match trip {
-            Trip::Declined => self.route_prefetch(request_id, &request, Some(operation.value)),
+            Trip::Declined(ran) => {
+                self.route_prefetch(request_id, &request, Some(operation.value), ran)
+            }
             Trip::Rerouted(accepted) => self.route_result(request_id, operation, &accepted, true),
             Trip::Handled(handled, handle) => {
                 self.handle_result(request_id, operation, &handled, &handle)
@@ -431,14 +451,19 @@ impl Process {
         let action = phases.plan().action;
         let routes = self.table.routes.iter().filter(|r| r.action == action);
         let mut found = None;
+        let mut declined = false;
         for route in routes {
-            found = self.accepts(phases, &route.route, request)?;
-            if found.is_some() {
-                break;
+            match self.tried(phases, &route.route, request)? {
+                Tried::Unmatched => {}
+                Tried::Declined => declined = true,
+                Tried::Accepted(accepted) => {
+                    found = Some(accepted);
+                    break;
+                }
             }
         }
         let Some(accepted) = found else {
-            return Ok(Trip::Declined);
+            return Ok(Trip::Declined(declined));
         };
         parameters_write(&accepted.declarations, &mut self.parameters);
         if self.parameters != server {
