@@ -111,6 +111,12 @@ have a table instead: the build's, which works, and a failed request's
 causes, which are printed in five places. Rust moved its words to files of
 their own and moved them back.
 
+**The case that led to an error is its test**, and there is no register of
+cases beside it. The test makes the mistake somebody made and is named for
+that mistake, not for a number or a date. Where the test alone does not
+show why, one sentence over it says what it cost: "a visitor's name read
+other people's rows". Who and when is in the history of the code.
+
 **What the machine refuses:**
 
 | | |
