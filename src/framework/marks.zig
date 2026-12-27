@@ -108,7 +108,18 @@ pub fn check(name: []const u8) Mark {
     assert(global_state.mark_hit_count == 0);
 
     global_state.mark_name = name;
+    // Left set by a test that failed before it expected its mark, it
+    // would be the assertion above in the next test that checks one, and
+    // that panic would be read in place of the failure. The runner calls
+    // this after a test that failed (ours).
+    if (comptime @hasDecl(@import("root"), "after_failure")) {
+        @import("root").after_failure = &clear;
+    }
     return Mark{ .name = name };
+}
+
+fn clear() void {
+    global_state = .{};
 }
 
 pub fn wrap_log(comptime base: type) type {

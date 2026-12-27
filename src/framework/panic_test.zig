@@ -1,4 +1,4 @@
-//! `panic.zig` in a child process: that it stops, soon, and what it
+//! `stdx/panic.zig` in a child process: that it stops, soon, and what it
 //! says. On aarch64 Linux the first two are what Zig 0.14.1's own
 //! handler fails (`std.debug.defaultPanic` never ends there); CI runs
 //! them on such a machine (`test-arm64`).
@@ -8,7 +8,7 @@ const builtin = @import("builtin");
 const testing = std.testing;
 const posix = std.posix;
 
-const panic_bounded = @import("panic.zig");
+const panic_bounded = @import("stdx").panic_bounded;
 
 const Stop = enum {
     panics,
@@ -18,6 +18,8 @@ const Stop = enum {
     nobody_reads,
     lock_held,
     lock_needed,
+    limit_loops,
+    limit_waits,
 
     /// What the child's panic is given. A test of the bound has the
     /// server's own. A test of what is written has more: the server's
@@ -29,6 +31,7 @@ const Stop = enum {
         return switch (how) {
             .nobody_reads, .lock_needed => panic_bounded.write_max_s,
             .panics, .faults, .panics_twice, .stack_broken, .lock_held => 120,
+            .limit_loops, .limit_waits => 120,
         };
     }
 };
@@ -129,12 +132,18 @@ fn child_prepare(how: Stop, stderr: posix.fd_t) !void {
     _ = try posix.fcntl(posix.STDERR_FILENO, posix.F.SETFL, flags & ~@as(usize, nonblock));
     panic_bounded.write_max_tests_s = how.write_max_s();
     panic_bounded.faults_install();
+    if (how == .limit_loops or how == .limit_waits) {
+        panic_bounded.doing_set("{s}", .{limit_doing});
+        panic_bounded.limit_start(1);
+    }
     if (how == .lock_held or how == .lock_needed) {
         const holder = try std.Thread.spawn(.{}, lock_hold, .{});
         holder.detach();
         while (!lock_is_held.load(.acquire)) std.time.sleep(std.time.ns_per_ms);
     }
 }
+
+const limit_doing = "in the test 'planted', seed 0x7";
 
 var lock_is_held: std.atomic.Value(bool) = .init(false);
 
@@ -173,6 +182,11 @@ noinline fn inner(how: Stop, count: u32) void {
             panic_bounded.writing.store(true, .seq_cst);
             panic_bounded.panic.call("the words", null);
         },
+        .limit_loops => {
+            var step: u32 = 1;
+            while (step != 0) step = (step +% 2) | 1;
+        },
+        .limit_waits => while (true) std.time.sleep(std.time.ns_per_s),
         .stack_broken => {
             // A caller's frame where there is no memory.
             const frame: *volatile usize = @ptrFromInt(@frameAddress());
@@ -254,6 +268,21 @@ test "panic: a lock another thread holds does not keep it, and the bound stops o
     errdefer needed.print();
     try testing.expectEqualStrings("", needed.said);
     try testing.expect(needed.ms >= bound_ms_min);
+}
+
+test "limit: a loop that never ends and a wait are stopped, and say what ran and where" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    for ([_]Stop{ .limit_loops, .limit_waits }) |how| {
+        var buffer: [64 * 1024]u8 = undefined;
+        const stopped = try stop(how, &buffer);
+        try stopped.aborted();
+        errdefer stopped.print();
+        const words = "it has not ended after 1 s\n" ++ limit_doing ++ "\nstack: 0x";
+        try testing.expect(std.mem.startsWith(u8, stopped.said, words));
+        try testing.expect(std.mem.indexOf(u8, stopped.said, " in inner (") != null);
+        try testing.expect(std.mem.indexOf(u8, stopped.said, " in outer (") != null);
+        try testing.expect(stopped.ms >= std.time.ms_per_s - 100);
+    }
 }
 
 test "panic: a walk of the stack ends, whatever the frames point at" {
