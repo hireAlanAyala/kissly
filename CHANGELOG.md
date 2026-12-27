@@ -6,6 +6,12 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#153](https://github.com/hireAlanAyala/tiger_web/pull/153)
+
+  Fixed: with two projects on one machine, building one made the next build of the other compile
+  its whole server again, though nothing in it had changed, and two builds at once ran one after
+  the other. Each project now keeps its own compiled server, and they build side by side.
+
 - [#148](https://github.com/hireAlanAyala/tiger_web/pull/148)
 
   Fixed: a project stopped compiling as it grew, with an error from inside the framework that named

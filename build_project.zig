@@ -51,6 +51,11 @@ pub const response_large_buffers_default: u8 = 8;
 pub const release_default = "65535.0.0";
 pub const release_client_min_default = "0.0.0";
 
+/// The largest root file of a project the build reads, for its digest
+/// (`project_name`): far over what the scanner writes, 16 KiB for a
+/// small project and some MiB for one at every limit of its size at once.
+const project_size_max = 64 * 1024 * 1024;
+
 /// Link SQLite from the vendored amalgamation. Zero system dependencies.
 pub fn sqlite_link(step: *std.Build.Step.Compile) void {
     const sqlite_flags: []const []const u8 = &.{
@@ -304,5 +309,31 @@ pub fn build(b: *std.Build) void {
         }),
         .project_root = .{ .cwd_relative = project_path },
     });
+    // The project once more, under a name made of what is in its file,
+    // which nothing imports. The compiler keeps one record, and one
+    // lock, for each set of arguments, and the arguments of every
+    // project's build are the same: it runs in the project's directory
+    // and names the file relative to it. So of two projects on one
+    // machine each build threw away the record of the other's and
+    // compiled its server whole again, and two builds at once ran one
+    // after the other, the second waiting on the lock (found
+    // 2026-12-27, in the tests that build a project). The name is one
+    // of the arguments: each project, as it is now, has its own.
+    exe.root_module.addImport(
+        project_name(b, project_path),
+        exe.root_module.import_table.get("project").?,
+    );
     b.getInstallStep().dependOn(&b.addInstallArtifact(exe, .{}).step);
+}
+
+/// "project_" and the digest of the file at `path`: the first 16 bytes
+/// of its SHA-256, in hex.
+fn project_name(b: *std.Build, path: []const u8) []const u8 {
+    assert(std.fs.path.isAbsolute(path));
+    const text = std.fs.cwd().readFileAlloc(b.allocator, path, project_size_max) catch |err| {
+        std.debug.panic("-Dproject: {s}: {s}", .{ path, @errorName(err) });
+    };
+    var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(text, &digest, .{});
+    return b.fmt("project_{s}", .{std.fmt.fmtSliceHexLower(digest[0..16])});
 }

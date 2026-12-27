@@ -1,5 +1,5 @@
 //! The root of every test program: Zig 0.14.1's own runner
-//! (`zig/lib/compiler/test_runner.zig`), with four things of ours, each
+//! (`zig/lib/compiler/test_runner.zig`), with five things of ours, each
 //! marked "(ours)" where it is. `test_add` in `build.zig` gives it to
 //! every test program.
 //!
@@ -14,6 +14,10 @@
 //!     ends and a wait that nothing answers fail like any other.
 //!   - The coverage mark a failed test left set is cleared, so that what
 //!     is read is that failure (`framework/marks.zig`).
+//!   - One program can be run as several processes that share its tests
+//!     (`--shared=`): each takes the next one nobody has, and writes
+//!     down what it ran, for the build to check (`test_shared` in
+//!     `build.zig`).
 //!
 //! Left out of Zig's: the coverage-guided fuzzing of `std.testing.fuzz`,
 //! which no test uses (the fuzzers are programs of their own,
@@ -22,6 +26,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
+const assert = std.debug.assert;
 const testing = std.testing;
 const stdx = @import("stdx");
 
@@ -46,6 +51,12 @@ var time_limit_s: u32 = time_limit_default_s;
 /// command that runs it again (ours).
 var step_name: []const u8 = "";
 var step_buffer: [64]u8 = undefined;
+
+/// The directory in which the processes that share this program's tests
+/// take them, and this process's record there of those it ran. Null for
+/// a program that runs all of its own (ours).
+var shared_dir: ?std.fs.Dir = null;
+var shared_record: std.fs.File = undefined;
 
 /// Set by what a test may leave behind when it fails and the next test
 /// is not to find: `framework/marks.zig` (ours).
@@ -84,6 +95,9 @@ pub fn main() void {
         } else if (std.mem.startsWith(u8, arg, "--step=")) {
             step_name = std.fmt.bufPrint(&step_buffer, "{s}", .{arg["--step=".len..]}) catch
                 @panic("--step: too long");
+        } else if (std.mem.startsWith(u8, arg, "--shared=")) {
+            shared_open(arg["--shared=".len..]) catch
+                @panic("--shared: the record could not be made");
         } else {
             @panic("unrecognized command line argument");
         }
@@ -99,15 +113,51 @@ pub fn main() void {
     }
 }
 
+/// Begin the record at `path` with how many tests the program has. The
+/// first process to come makes the directory it is in (ours).
+fn shared_open(path: []const u8) !void {
+    assert(shared_dir == null);
+    const dir_path = std.fs.path.dirname(path) orelse return error.NoDirectory;
+    shared_dir = try std.fs.cwd().makeOpenPath(dir_path, .{});
+    shared_record = try shared_dir.?.createFile(std.fs.path.basename(path), .{
+        .exclusive = true,
+    });
+    try shared_record.writer().print("{d} tests\n", .{builtin.test_functions.len});
+}
+
+/// Whether test `index` is this process's to run: it is the first to make
+/// the file of its number, which the file system lets one do (ours).
+fn shared_take(index: u32) !bool {
+    const dir = shared_dir orelse return true;
+    var name_buffer: [32]u8 = undefined;
+    const name = try std.fmt.bufPrint(&name_buffer, "test-{d}", .{index});
+    const file = dir.createFile(name, .{ .exclusive = true }) catch |err| switch (err) {
+        error.PathAlreadyExists => return false,
+        else => return err,
+    };
+    file.close();
+    return true;
+}
+
 /// Run one test, bounded and with its name at hand (ours).
 fn test_run(test_fn: std.builtin.TestFn) anyerror!void {
     @disableInstrumentation();
     const build = "./zig/zig build ";
-    stdx.panic_bounded.doing_set("in the test '{s}', seed 0x{x}; again: {s}{s} --seed{s}0x{x}", .{
+    // A step whose tests are shared is a long one, and can be given one
+    // test's name (`test_shared` in `build.zig`).
+    var one_buffer: [512]u8 = undefined;
+    const one = if (shared_dir == null) "" else std.fmt.bufPrint(
+        &one_buffer,
+        " -D{s}-filter=\"{s}\"",
+        .{ step_name, test_fn.name },
+    ) catch "";
+    stdx.panic_bounded.doing_set("in the test '{s}', seed 0x{x}; " ++
+        "again: {s}{s}{s} --seed{s}0x{x}", .{
         test_fn.name,
         testing.random_seed,
         if (step_name.len > 0) build else "this program",
         step_name,
+        one,
         if (step_name.len > 0) " " else "=",
         testing.random_seed,
     });
@@ -172,6 +222,18 @@ fn mainServer() !void {
                 testing.allocator_instance = .{};
                 log_err_count = 0;
                 const index = try server.receiveBody_u32();
+                // Another process has it: to the build, skipped here (ours).
+                if (!try shared_take(index)) {
+                    try server.serveTestResults(.{ .index = index, .flags = .{
+                        .fail = false,
+                        .skip = true,
+                        .leak = false,
+                        .fuzz = false,
+                        .log_err_count = 0,
+                    } });
+                    continue;
+                }
+                var timer = try std.time.Timer.start();
                 const test_fn = builtin.test_functions[index];
                 var fail = false;
                 var skip = false;
@@ -186,6 +248,14 @@ fn mainServer() !void {
                 };
 
                 const leak = testing.allocator_instance.deinit() == .leak;
+                if (shared_dir != null) {
+                    try shared_record.writer().print("{d} {d} {s} {s}\n", .{
+                        index,
+                        @divFloor(timer.read(), std.time.ns_per_ms),
+                        if (skip) "skipped" else "ran",
+                        test_fn.name,
+                    });
+                }
                 try server.serveTestResults(.{
                     .index = index,
                     .flags = .{
@@ -210,6 +280,8 @@ fn mainServer() !void {
 
 fn mainTerminal() void {
     @disableInstrumentation();
+    // The build's to ask for, and to check afterwards (ours).
+    if (shared_dir != null) @panic("--shared: only with --listen=-");
     const test_fn_list = builtin.test_functions;
     var ok_count: usize = 0;
     var skip_count: usize = 0;

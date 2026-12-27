@@ -4,8 +4,8 @@
 # (src/scripts/pre-commit.sh) refuses a commit whose files are not the
 # ones recorded, so a red gate stops the commit mechanically.
 #
-# Usage: bash src/scripts/gates.sh          every gate, stopping at the
-#                                      first that fails
+# Usage: bash src/scripts/gates.sh          every gate; after one that
+#                                      fails, no other is started
 #        bash src/scripts/gates.sh --keep-going   every gate, whatever fails
 #        bash src/scripts/gates.sh --docs   tidy only; accepted for a commit
 #                                      that changes only documentation
@@ -18,7 +18,10 @@
 # ones tidy exempts by name. Then,
 # when the build cache is over its bound (8 GiB) and nothing else is
 # using it, it is emptied (build_cache_trim, below).
-# The gates, in order (each a `./zig/zig` command):
+# The gates (each a `./zig/zig` command). Those that write into the tree
+# run first, one at a time; most of the rest run side by side; those
+# that measure time run last, one at a time (gates_first, gates_together
+# and gates_alone, below):
 #   build ci -- smoke     CI's smoke job: fmt --check, check (the shop),
 #                         check (the TypeScript example's project), tidy,
 #                         scripts --help
@@ -37,7 +40,7 @@
 #                         toolchain, refusing any other (rustfmt, clippy,
 #                         its tests; src/scripts/test_rust.sh). Fails,
 #                         never skips, where that toolchain is missing
-#   build ledger          after bench, and not in CI: the large writes of
+#   build ledger          not in CI: the large writes of
 #                         a fixed size in the production server, against
 #                         src/write_ledger.txt (src/write_ledger.zig)
 #   build test-integration
@@ -109,27 +112,39 @@ tree_of_worktree() {
     rm -f "$index"
 }
 
-if [ $mode = docs ]; then
-    gates=("build tidy")
-else
-    gates=(
-        "build ci -- smoke"
-        "build ci -- scan"
-        "example"
-        "build unit-test"
-        "build bench"
-        "build ledger"
-        "build test"
-        "build test-sidecar"
-        "build fuzz -- smoke"
-        "build test-adapter"
-        "build test-surface"
-        "build test-rust"
-        "build test-integration"
-        "build test-project"
-        "build test-client"
-    )
-fi
+gates_docs=("build tidy")
+# One at a time: these write generated files into the tree and compare
+# them, and the first also reads the whole tree. Every other gate reads
+# some of those files, and one read while it is written is cut short.
+gates_first=(
+    "build ci -- smoke"
+    "build ci -- scan"
+    "example"
+)
+# Side by side (gates_run, below), the longest first. What two of them
+# share is safe to share: the build cache is Zig's to lock, zig-out/ is
+# installed by a rename and only when it differs, a server's port is the
+# kernel's to give and names its shared memory, and what a test makes in
+# /tmp has its process's id in it (src/framework/testing/paths.zig).
+gates_together=(
+    "build test-project"
+    "build unit-test"
+    "build test"
+    "build ledger"
+    "build fuzz -- smoke"
+    "build test-sidecar"
+    "build test-adapter"
+    "build test-surface"
+    "build test-rust"
+    "build test-integration"
+)
+# One at a time again: these measure time. The benchmarks do nothing
+# else, and the browser tests wait fixed times, of 100 ms and up, for a
+# page to have done something.
+gates_alone=(
+    "build bench"
+    "build test-client"
+)
 
 tree_before=$(tree_of_worktree)
 rm -f "$state/passed"
@@ -221,12 +236,31 @@ flock -s 9
 # of which test-project 680 s). So a full run first takes one of gates_slots_max slots
 # (a file lock each, held for the run; the gates' children do not
 # inherit it, so an orphaned child cannot keep a slot) and waits, saying
-# so, while all are taken. 3: each run still gets a third of the
-# machine while it compiles, and most of a run is tests on few cores.
-# TIGER_GATES_SLOTS changes it for one run. The docs mode takes no slot:
-# it runs for seconds.
+# so, while all are taken. 2: with three and four, a test's two minutes
+# for its server to be compiled were not enough (2026-12-27).
+#
+# A slot is also a share of the cores: slot k of n has every n-th core
+# from the k-th, and the run keeps to them (taskset; what it starts
+# inherits it, the compiler, servers and browsers too). So whatever its
+# gates start, a run has its share and no more, and the runs in the
+# other slots have theirs. `nproc` and Zig count the cores a process
+# may use, so everything below that counts cores counts the share. What
+# is started outside the gates is in no slot.
+# TIGER_GATES_SLOTS changes the number for one run: 1, on a machine where
+# nothing else runs, gives it every core. The docs mode takes no slot: it
+# runs for seconds.
 gates_queue=${XDG_RUNTIME_DIR:-/tmp}/tiger-gates-queue
-gates_slots_max=${TIGER_GATES_SLOTS:-3}
+gates_slots_max=${TIGER_GATES_SLOTS:-2}
+gates_cores_keep() {
+    local slot=$1 cores
+    cores=$(seq -s, $((slot - 1)) "$gates_slots_max" $(($(nproc --all) - 1)))
+    # Fewer cores than slots: no share to keep to.
+    [ -n "$cores" ] || return 0
+    taskset -cp "$cores" $$ >/dev/null || {
+        echo "gates.sh: the run could not be kept to its cores ($cores)"
+        return 1
+    }
+}
 gates_slot_take() {
     local slot waited=0
     mkdir -p "$gates_queue"
@@ -234,6 +268,7 @@ gates_slot_take() {
         for slot in $(seq 1 "$gates_slots_max"); do
             exec 8>"$gates_queue/slot-$slot.lock"
             if flock -xn 8; then
+                gates_cores_keep "$slot" || exit 1
                 [ $waited -eq 0 ] || echo "gates: slot $slot taken after $waited s"
                 return 0
             fi
@@ -313,41 +348,104 @@ example_gate() {
     fi
 }
 
+# How many gates run at once in the second group. test-project's processes
+# take two thirds of the run's cores (build.zig,
+# `project_processes_for_machine`), and nearly all of any other gate is
+# one program compiling or testing on one core: with a third of the
+# cores for the number of gates, they fit. At least one: with few cores
+# they run in turn.
+gates_at_once=$(($(nproc) / 3))
+[ "$gates_at_once" -ge 1 ] || gates_at_once=1
+
 failed=0
-for gate in "${gates[@]}"; do
-    name=$(echo "$gate" | tr ' /=-' '____')
-    log="$state/logs/$name.log"
-    start=$(date +%s)
+# The gates that are running: each one's process, and when it started.
+declare -A gate_of=() started_at=()
+
+gate_log() { echo "$state/logs/$(echo "$1" | tr ' /=-' '____').log"; }
+
+# Start a gate. In a process group of its own (set -m), so that a run
+# stopped by hand stops what its gates started: a process in the
+# background of a script does not hear Ctrl-C.
+gate_start() {
+    local gate=$1 log
+    log=$(gate_log "$gate")
+    set -m
     if [ "$gate" = example ]; then
-        GIT_INDEX_FILE=$gates_index example_gate >"$log" 2>&1 8>&- 9>&-
+        GIT_INDEX_FILE=$gates_index example_gate >"$log" 2>&1 </dev/null 8>&- 9>&- &
     else
         # shellcheck disable=SC2086
-        GIT_INDEX_FILE=$gates_index ./zig/zig $gate >"$log" 2>&1 8>&- 9>&-
+        GIT_INDEX_FILE=$gates_index ./zig/zig $gate >"$log" 2>&1 </dev/null 8>&- 9>&- &
     fi
+    set +m
+    gate_of[$!]=$gate
+    started_at[$!]=$(date +%s)
+}
+
+gates_stop() {
+    local pid
+    for pid in "${!gate_of[@]}"; do kill -TERM -- "-$pid" 2>/dev/null; done
+    echo "gates: stopped: nothing recorded"
+    exit 130
+}
+trap gates_stop INT TERM
+
+# Wait for one of the running gates to end, and say how it did. One at a
+# time, here, so that what two gates say is never mixed.
+gate_finish() {
+    local pid='' rc gate log kept
+    wait -n -p pid "${!gate_of[@]}"
     rc=$?
-    echo "$gate: rc=$rc ($(($(date +%s) - start)) s)"
-    # The example's refusals say what to do: shown here, not only kept.
-    if [ $rc -ne 0 ] && [ "$gate" = example ]; then tail -n 30 "$log" | sed 's/^/  /'; fi
-    if [ $rc -ne 0 ]; then
-        failed=1
-        kept="$state/failures/$(date +%Y%m%d-%H%M%S)-$name.log"
-        {
-            echo "# gate: $gate"
-            echo "# rc: $rc"
-            echo "# tree: $tree_before"
-            echo "# head: $(git rev-parse HEAD)"
-            echo "# date: $(date -Is)"
-            cat "$log"
-        } >"$kept"
-        echo "  output kept: $kept"
-        # A failed gate refuses the commit whatever the rest do: the
-        # run ends here, and its slot goes to the next run.
-        if [ $keep_going -eq 0 ]; then
-            echo "stopped at the first failing gate (--keep-going runs the rest)"
-            break
-        fi
+    if [ -z "$pid" ]; then
+        echo "gates.sh: a gate was started and cannot be waited for: nothing recorded"
+        exit 1
     fi
-done
+    gate=${gate_of[$pid]}
+    log=$(gate_log "$gate")
+    echo "$gate: rc=$rc ($(($(date +%s) - started_at[$pid])) s)"
+    unset "gate_of[$pid]" "started_at[$pid]"
+    [ $rc -ne 0 ] || return 0
+    failed=1
+    # The example's refusals say what to do: shown here, not only kept.
+    if [ "$gate" = example ]; then tail -n 30 "$log" | sed 's/^/  /'; fi
+    kept="$state/failures/$(date +%Y%m%d-%H%M%S)-$(basename "$log")"
+    {
+        echo "# gate: $gate"
+        echo "# rc: $rc"
+        echo "# tree: $tree_before"
+        echo "# head: $(git rev-parse HEAD)"
+        echo "# date: $(date -Is)"
+        cat "$log"
+    } >"$kept"
+    echo "  output kept: $kept"
+    echo "  the machine then: load $(cut -d' ' -f1 /proc/loadavg) on $(nproc --all) cores, this run kept to $(nproc)"
+}
+
+# Run gates, at most $1 at once, in the order given. A failed gate
+# refuses the commit whatever the rest do: no other starts after it, the
+# ones running end and are said, and the run's slot goes to the next run.
+gates_run() {
+    local at_once=$1 gate
+    shift
+    for gate in "$@"; do
+        while [ ${#gate_of[@]} -ge "$at_once" ]; do gate_finish; done
+        [ $failed -eq 0 ] || [ $keep_going -eq 1 ] || break
+        gate_start "$gate"
+        gates_run_count=$((gates_run_count + 1))
+    done
+    while [ ${#gate_of[@]} -gt 0 ]; do gate_finish; done
+}
+
+gates_run_count=0
+if [ $mode = docs ]; then
+    gates_run 1 "${gates_docs[@]}"
+else
+    gates_run 1 "${gates_first[@]}"
+    gates_run "$gates_at_once" "${gates_together[@]}"
+    gates_run 1 "${gates_alone[@]}"
+fi
+if [ $failed -ne 0 ] && [ $keep_going -eq 0 ]; then
+    echo "stopped at the first failing gate (--keep-going runs the rest)"
+fi
 
 tree_after=$(tree_of_worktree)
 if [ "$tree_before" != "$tree_after" ]; then
@@ -356,6 +454,13 @@ if [ "$tree_before" != "$tree_after" ]; then
 fi
 if [ $failed -ne 0 ]; then
     echo "a gate failed: nothing recorded, a commit will be refused"
+    exit 1
+fi
+# Pair assertion: each gate of the mode was run, and none is running.
+gates_all=("${gates_first[@]}" "${gates_together[@]}" "${gates_alone[@]}")
+[ $mode = all ] || gates_all=("${gates_docs[@]}")
+if [ $gates_run_count -ne ${#gates_all[@]} ] || [ ${#gate_of[@]} -ne 0 ]; then
+    echo "gates.sh: $gates_run_count gates ran of ${#gates_all[@]}: nothing recorded"
     exit 1
 fi
 echo "$mode $tree_after" >"$state/passed"

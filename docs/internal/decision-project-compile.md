@@ -114,6 +114,10 @@ hub, and a rebuild of how the unit-test binaries run.
   unpacked beside their name and renamed, so one that exists is whole.
   The build cache is per machine, so a second project does not compile
   SQLite again.
+  Each project has a record of its own in it (`project_name`,
+  `build_project.zig`): until 2026-12-27 all of them had the same one,
+  so building one project made the next build of another compile its
+  whole server, and two builds at once ran one after the other.
 - **`build` makes the server that ships, `dev` makes its own.** `build`
   compiles ReleaseSafe to `tigerweb/bin/tiger-web`; `dev` compiles Debug
   (every check on) to `tigerweb/dev/` and runs that. A plain `build`
