@@ -106,8 +106,9 @@ Found by the building of it:
 - [ ] Signing in is 37% of the lines of the application's tests: about
   six a person, in each test. Tests share no steps, and **sharing is not
   the cure** by the same rule. TigerBeetle's tests repeat their accounts
-  in every test too, at one line each. Whether a signed-in person can be
-  one line is syntax, and the owner's.
+  in every test too, at one line each. Nothing is built for it now
+  (`../internal/decision-repeat-checks.md`); the owner's own application
+  shows whether it is felt.
 - [ ] `check` prints a note for every name that is a letter from another.
   All 13 here were meant.
 - [ ] A step of `check` stops at 50,000 actions, and `at` takes no
