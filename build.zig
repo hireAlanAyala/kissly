@@ -1443,6 +1443,7 @@ fn build_unit_tests(
         "src/framework/time.zig",
         "src/framework/auth.zig",
         "src/framework/checksum.zig",
+        "src/framework/secrets.zig",
         "src/framework/parse.zig",
     });
 
