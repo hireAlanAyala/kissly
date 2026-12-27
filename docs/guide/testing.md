@@ -406,15 +406,18 @@ mistakes are in what it was given, and in who was asked.
 | Exit code | Meaning |
 |---|---|
 | 0 | Every test passed |
-| 1 | A test failed, or the build refused the project |
+| 1 | A test failed, the build refused the project, or [`audit.txt`](#the-list-of-your-rules) waits for you |
 | 2 | A test was refused before it ran, none could be run, or there are none |
 
 A run gives the same output each time for the same code and tests: the
 clock and the ids are the test's, and so is `ctx.random`. Each test has
 a database and a process for your handlers of its own, so their order
 does not matter. One test that fails, or is refused, does not stop the
-others. When all pass, a run prints one line on stdout; its notes, and
-all that is wrong, go to stderr.
+others. What failed, the notes and the count go to stdout. What is
+refused, and what is said of `audit.txt`, goes to stderr.
+
+In CI, follow `tiger-web check` with `git diff --exit-code audit.txt`: it
+fails when somebody changed a rule and did not commit the list.
 
 To run one test, or a few, name the files:
 `tiger-web check tests/one_vote.test`.
@@ -422,6 +425,68 @@ To run one test, or a few, name the files:
 Your handlers may be in `src/` or `handlers/`. In another folder, name
 it: `tiger-web check actions/`. What your handlers print is not shown
 here; `tiger-web dev` shows it.
+
+## The list of your rules
+
+When all of your tests pass, `check` writes `audit.txt` beside your
+`schema.sql`. It is for whoever has to know what your application does:
+you in half a year, a colleague, an auditor. You declare nothing for it.
+It is taken from your code, and from what the tests did. Commit it.
+
+Each line is one fact, with its action or its column in it, so `grep`
+answers questions. These lines are the shop's (`tiger-web check` pads
+them into columns):
+
+```
+rule  cancel_order order_paid  handlers/cancel_order.ts  tested by cancel_charged.test
+rule  complete_order invalid  handlers/complete_order.ts  NOT TESTED
+rule  orders order_total_not_negative CHECK (total_cents >= 0)  schema.sql  held by the database
+writes  orders.status cancel_order  handlers/cancel_order.ts  in a row there is
+step  orders.status pending -> cancelled cancel_order  seen in cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
+step  orders.email_status order_email_sent  NOT SEEN: it writes this column, and no test saw it change
+```
+
+| Question | Command |
+|---|---|
+| Which rules has no test reached? | `grep "NOT TESTED" audit.txt` |
+| Which actions change an order's status? | `grep "^writes.*orders.status" audit.txt` |
+| What can happen to a payment, as far as the tests saw? | `grep "^step.*payment_status" audit.txt` |
+| What did my change do to the rules? | `git diff audit.txt` |
+
+- **`rule`**: each status an action answers, each `assert`, each
+  constraint of your schema, and for each worker whether a test says what
+  it was `given`. "Tested by" means that a test got there. It does not
+  mean that the rule is right. A constraint has no test, because SQLite
+  refuses whatever breaks it.
+- **`writes`** and **`deletes`**: the actions whose SQL writes a column or
+  deletes rows, tested or not. Look here after you fix a rule in one
+  action: the others may need it too.
+- **`step`**: for a column whose `CHECK` lists its values, each change a
+  test made. A change that is missing was not seen; it may still be
+  possible. The list names the actions that could make one, and the
+  values no row was seen to take or to leave.
+
+**`check` fails when a step is new**, until you have accepted it:
+
+```
+error[step_new]: the tests took 1 step that audit.txt does not have
+  step     orders.payment_status paid -> charging retry_payment           seen in pay_twice.test
+  = why: rows now go where none was seen to go: a person says whether they may
+  = help: if they may: `mv tigerweb/check/audit.txt audit.txt`; if not, correct the action
+```
+
+Here a change let a customer who has paid be charged again. No test
+failed, since nobody had thought to write that one down. If it is right, run the `mv`, and the change is
+in your next commit for others to see. If it is not, you have found a
+mistake.
+
+`check` also fails (`reach_lost`) when nothing reaches what a test used to
+reach: a test was deleted, or no longer tests what it did. Anything else
+that is new, such as a status nobody has tested yet, changes the file and
+fails nothing. A run of tests you name leaves the file alone.
+
+The list does not know the rules you never wrote, what migrations and
+other programs do to your rows, or what a worker's own code does.
 
 ## What these tests do not cover
 

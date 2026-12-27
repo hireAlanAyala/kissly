@@ -18,18 +18,29 @@
 //! other. When all passed, it says which may prove less than they state
 //! (`check_notes.zig`).
 //!
+//! When every test of the project was played and passed, it writes the
+//! list an auditor reads, `audit.txt` (`check_audit_list.zig`): the
+//! project's rules and what tested each, who writes each column, and the
+//! steps the rows took. The list is committed with the project. A step it
+//! does not have yet, or what it says was reached and no test reaches now,
+//! fails the run until a person has accepted the new one.
+//!
 //! The same tests and the same code give the same output: no time taken
 //! is in it, and no path of the machine.
 //!
-//! Exit code: 0 when every test passed, 1 when one failed, 2 when a test
-//! was refused or none could be run, or there is none.
+//! Exit code: 0 when every test passed, 1 when one failed or the list
+//! waits for a person, 2 when a test was refused or none could be run, or
+//! there is none.
 
 const std = @import("std");
 const assert = std.debug.assert;
 
 const stdx = @import("stdx");
 const App = @import("app.zig");
+const audit_facts = @import("audit_facts.zig");
 const build_diagnostic = @import("build_diagnostic.zig");
+const check_audit = @import("check_audit.zig");
+const check_audit_list = @import("check_audit_list.zig");
 const check_before = @import("check_before.zig");
 const check_failure = @import("check_failure.zig");
 const check_notes = @import("check_notes.zig");
@@ -56,12 +67,15 @@ const Arguments = struct {
     handlers: []const u8,
     /// Where the runs' files are kept: emptied first.
     runs: []const u8,
+    /// What the build read of the project (`audit_facts.zig`).
+    facts: []const u8,
     /// The tests to play follow; none, and all of the project's are.
     @"--": void,
 
     pub const help =
         \\Usage:
-        \\  tiger-web-check --handlers=<command> --runs=<directory> [-- <test> ...]
+        \\  tiger-web-check --handlers=<command> --runs=<directory> --facts=<file>
+        \\      [-- <test> ...]
         \\
         \\  Started by `tiger-web check`.
         \\
@@ -84,6 +98,19 @@ const processes_ahead_max = 8;
 /// language on every machine, so that a page with a date on it is the
 /// same page. UTC, as `at` is.
 const handlers_environment = "export TZ=UTC LC_ALL=en_US.UTF-8; ";
+
+/// The list an auditor reads, beside the project's `schema.sql` and
+/// committed as it is. The new one, when it waits for a person, is beside
+/// what a failed test left, and is accepted by putting it in its place.
+const audit_path = "audit.txt";
+const audit_waiting_path = "tigerweb/check/" ++ audit_path;
+const audit_accept_command = "mv " ++ audit_waiting_path ++ " " ++ audit_path;
+
+/// The most bytes read of `audit.txt`. What it bounds: the memory of the
+/// comparison. Why this number: the largest application met has 40 KiB of
+/// it, and this is hundreds of times that. A larger one is refused, with
+/// its name.
+const audit_size_max = 16 * 1024 * 1024;
 
 pub fn main() !u8 {
     stdx.panic_bounded.faults_install();
@@ -156,6 +183,9 @@ fn error_text(err: anyerror) []const u8 {
             "tests/ holds more than {d} tests",
             .{check_steps.tests_max},
         ),
+        error.LogNotReplayed, error.LogCutShort, error.RowsAlike, error.TableNotRead => "a " ++
+            "test's log, replayed, does not give the test's database, so " ++ audit_path ++
+            " was not written. This is a fault of tiger-web, not of the project",
         else => @errorName(err),
     };
 }
@@ -171,7 +201,8 @@ fn run(
     defer arena_instance.deinit();
 
     const arena = arena_instance.allocator();
-    const paths = try tests_named(arena, names) orelse return .refused;
+    const named = try tests_named(arena, names) orelse return .refused;
+    const paths = named.paths;
     if (paths.len == 0) {
         try std.io.getStdErr().writer().writeAll("nothing checked: the project has no tests. " ++
             "Write tests/home.test, three lines: `test: the home page opens`, `ann GET /`, " ++
@@ -189,10 +220,19 @@ fn run(
 
     try std.fs.cwd().deleteTree(arguments.runs);
     try std.fs.cwd().makePath(arguments.runs);
+    const facts = try audit_facts.read(arena, arguments.facts);
     var suite: Suite = .{
         .allocator = allocator,
         .runs = arguments.runs,
-        .handlers = try std.mem.concat(arena, u8, &.{ handlers_environment, arguments.handlers }),
+        .handlers = try std.mem.concat(arena, u8, &.{
+            handlers_environment,
+            // Of its own for each process: the shell becomes it.
+            "export TIGERWEB_ASSERTS_SEEN=",
+            arguments.runs,
+            "/" ++ check_audit.asserts_seen_prefix ++ "$$; ",
+            arguments.handlers,
+        }),
+        .audit = try check_audit.Audit.init(arena, &facts),
         .notes = .{ .arena = arena },
         .ahead = .{ .tests_left = @intCast(files.len) },
         // Megabytes: too large for the stack.
@@ -225,7 +265,55 @@ fn run(
     }
     try stdout.flush();
     if (refused > 0) return .refused;
-    return if (suite.failed == 0) .passed else .failed;
+    if (suite.failed > 0) return .failed;
+    // Of some of the tests it would say of the others' rules that nothing
+    // tests them.
+    if (!named.all) return .passed;
+    return if (try audit_keep(arena, &facts, &suite.audit.seen)) .passed else .failed;
+}
+
+/// Write the list, or compare it with the one a person accepted. False
+/// when it waits for a person: the accepted one is then left as it is.
+fn audit_keep(
+    arena: std.mem.Allocator,
+    facts: *const audit_facts.Facts,
+    seen: *const check_audit_list.Seen,
+) !bool {
+    const stderr = std.io.getStdErr().writer();
+    const cwd = std.fs.cwd();
+    const lines = try check_audit_list.lines_make(arena, facts, seen);
+    const text = try check_audit_list.text_of(arena, lines);
+    const accepted = cwd.readFileAlloc(arena, audit_path, audit_size_max) catch |err| switch (err) {
+        error.FileNotFound => {
+            try cwd.writeFile(.{ .sub_path = audit_path, .data = text });
+            try stderr.writeAll("note: " ++ audit_path ++ " is new: the rules, which tests " ++
+                "reach each, and the steps the rows took. Read it and commit it\n");
+            return true;
+        },
+        else => return err,
+    };
+    const difference = try check_audit_list.compare(arena, facts, accepted, lines);
+    if (!difference.none()) {
+        try cwd.writeFile(.{ .sub_path = audit_waiting_path, .data = text });
+        var buffered = std.io.bufferedWriter(stderr);
+        try check_audit_list.difference_write(
+            buffered.writer(),
+            &difference,
+            audit_path,
+            audit_accept_command,
+        );
+        try buffered.flush();
+        return false;
+    }
+    // One that waited, and does no more, would undo this one.
+    cwd.deleteFile(audit_waiting_path) catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    };
+    if (std.mem.eql(u8, accepted, text)) return true;
+    try cwd.writeFile(.{ .sub_path = audit_path, .data = text });
+    try stderr.writeAll("note: " ++ audit_path ++ " changed: `git diff " ++ audit_path ++ "`\n");
+    return true;
 }
 
 fn tests_word(count: usize) []const u8 {
@@ -238,6 +326,7 @@ const Suite = struct {
     runs: []const u8,
     handlers: []const u8,
     notes: check_notes.Notes,
+    audit: check_audit.Audit,
     ahead: Ahead,
     sim: *check_run.Simulation,
     frames: *[failure_record.frames_size]u8,
@@ -264,6 +353,13 @@ const Suite = struct {
             .sim = suite.sim,
             .frames = suite.frames,
         }, &file.written);
+        // Of a test that failed too, or the next would be given them.
+        try suite.audit.asserts_take(
+            arena,
+            std.fs.path.basename(file.path),
+            suite.runs,
+            try suite.ahead.numbers(arena),
+        );
         if (result.failure) |*failure| {
             suite.failed += 1;
             // Its files stay, for `replay` and `failures`.
@@ -272,6 +368,7 @@ const Suite = struct {
         suite.passed += 1;
         suite.steps += @intCast(result.steps.len);
         try suite.notes.test_passed(arena, file, result.steps);
+        try suite.audit.test_passed(arena, file, db, &result);
         try std.fs.cwd().deleteTree(data);
     }
 };
@@ -335,6 +432,15 @@ const Ahead = struct {
         return process;
     }
 
+    /// The numbers of those kept.
+    fn numbers(ahead: *const Ahead, arena: std.mem.Allocator) ![]const std.posix.pid_t {
+        const found = try arena.alloc(std.posix.pid_t, ahead.count);
+        for (found, ahead.first..) |*number, place| {
+            number.* = ahead.processes[place % processes_ahead_max].child.id;
+        }
+        return found;
+    }
+
     /// Those no test took: the run stopped before it.
     fn deinit(ahead: *Ahead) void {
         while (ahead.count > 0) : (ahead.count -= 1) {
@@ -344,10 +450,16 @@ const Ahead = struct {
     }
 };
 
+const Named = struct {
+    paths: []const []const u8,
+    /// None was named: they are the project's.
+    all: bool,
+};
+
 /// The tests to play: the ones `names` gives, in that order, each once;
 /// or all of the project's. Null when one that is named cannot be played,
 /// which is said: a part played in silence would read as all of it.
-fn tests_named(arena: std.mem.Allocator, names: *std.process.ArgIterator) !?[]const []const u8 {
+fn tests_named(arena: std.mem.Allocator, names: *std.process.ArgIterator) !?Named {
     var paths: std.ArrayListUnmanaged([]const u8) = .empty;
     const stderr = std.io.getStdErr().writer();
     next: while (names.next()) |name| {
@@ -375,9 +487,9 @@ fn tests_named(arena: std.mem.Allocator, names: *std.process.ArgIterator) !?[]co
         if (paths.items.len == check_steps.tests_max) return error.TestsTooMany;
         try paths.append(arena, path);
     }
-    if (paths.items.len > 0) return paths.items;
+    if (paths.items.len > 0) return .{ .paths = paths.items, .all = false };
     try tests_left_out_say(arena, stderr);
-    return try tests_list(arena);
+    return .{ .paths = try tests_list(arena), .all = true };
 }
 
 /// The most files that are named as left out, and the most entries of
