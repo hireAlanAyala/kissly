@@ -135,6 +135,8 @@ comptime {
     _ = @import("framework/scratch_memory.zig");
     _ = @import("framework/set_associative_cache.zig");
     _ = @import("framework/shm_bus.zig");
+    _ = @import("framework/statement_cache.zig");
+    _ = @import("framework/statement_cache_test.zig");
     _ = @import("framework/shm_layout.zig");
     _ = @import("framework/shm_process.zig");
     _ = @import("framework/sidecar_dispatch.zig");

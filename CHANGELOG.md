@@ -6,6 +6,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  Actions that write do less work: the server keeps the prepared statement of every write, as it
+  did of reads. Before, SQLite prepared each `INSERT`, `UPDATE` and `DELETE` again at every run.
+
+  - Two queries can no longer cost each other: reads were kept in 32 places, one text to a place,
+    so two texts of one place were each prepared at every run. An action with four queries had a
+    chance of 18% of holding such a pair, and nothing said so.
+  - 256 statements are kept. Text made at run time (a value put into the SQL, not bound) takes the
+    place of at most 16 of them, whatever number is made.
+  - Fixed: after a column was added to a table from outside the server, the first `SELECT *` of it
+    had the old columns.
+
 - [#108](https://github.com/hireAlanAyala/tiger_web/pull/108)
 
   Actions that write commit in the order of their times, even when the machine's clock is set back

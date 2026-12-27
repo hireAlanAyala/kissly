@@ -128,7 +128,7 @@ Fastify's 38K (+52%).
 | `framework/server.zig` | try_dispatch_1rt, process_route_prefetch_complete, adaptive polling |
 | `framework/shm_bus.zig` | get_slot_request_buf, finalize_slot_send, epoch counter, slot_delivered |
 | `framework/io.zig` | Adaptive epoll timeout, shm_poll_fn returns bool |
-| `storage.zig` | raw_cache_get/put (prepared statement cache) |
+| `statement_cache.zig` | The prepared statements of a sidecar's SQL, reads and writes, by their text |
 | `addons/shm/shm.c` | pollDispatch (C-side SHM I/O + CRC + frame parse), futexWait/spinWait |
 | `adapters/call_runtime_shm.ts` | dispatchHandleRender, pre-allocated buffers, prefetchKeyMap |
 | `adapters/shm_client.ts` | ShmClient with region header, startWaiting/startPolling |

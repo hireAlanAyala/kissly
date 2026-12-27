@@ -1,3 +1,21 @@
+//! TigerBeetle's `src/lsm/set_associative_cache.zig` (at 5d934474e),
+//! which keeps the prepared statements here (`statement_cache.zig`).
+//! What differs from it, and why:
+//!
+//! - A value and a key are compared by a function (`key_equal`), not by
+//!   `==` on a key taken from the value: our key is a text, compared
+//!   whole, and the value holds only what leads to it. So `upsert` is
+//!   given the key too, and the asserts of the key's size are gone: they
+//!   are about keys that lie in the values' cache lines.
+//! - The arrays are in the struct, sized at compile time by
+//!   `value_count_max`, not allocated: a `Storage` is opened with no
+//!   allocator, and moved before it is used, so it holds no pointer to
+//!   itself. `init` and `deinit` are the fields' defaults, `sets` a
+//!   constant, and `get` takes the cache to change, since the counts are
+//!   its own.
+//! - No name: TigerBeetle tells its several caches apart by it in a
+//!   trace, and here is one.
+
 const std = @import("std");
 const builtin = @import("builtin");
 
@@ -8,8 +26,6 @@ const meta = std.meta;
 
 const stdx = @import("stdx");
 
-const div_ceil = stdx.div_ceil;
-const maybe = stdx.maybe;
 const fastrange = stdx.fastrange;
 
 pub const Layout = struct {
@@ -30,11 +46,11 @@ const Metrics = struct {
 pub fn SetAssociativeCacheType(
     comptime Key: type,
     comptime Value: type,
-    comptime key_from_value: fn (*const Value) callconv(.@"inline") Key,
+    comptime key_equal: fn (*const Value, Key) callconv(.@"inline") bool,
     comptime hash: fn (Key) callconv(.@"inline") u64,
+    comptime value_count_max: u64,
     comptime layout: Layout,
 ) type {
-    assert(math.isPowerOfTwo(@sizeOf(Key)));
     assert(math.isPowerOfTwo(@sizeOf(Value)));
 
     switch (layout.ways) {
@@ -62,10 +78,6 @@ pub fn SetAssociativeCacheType(
     assert(math.isPowerOfTwo(layout.clock_bits));
     assert(math.isPowerOfTwo(layout.cache_line_size));
 
-    assert(@sizeOf(Key) <= @sizeOf(Value));
-    assert(@sizeOf(Key) < layout.cache_line_size);
-    assert(layout.cache_line_size % @sizeOf(Key) == 0);
-
     if (layout.cache_line_size > @sizeOf(Value)) {
         assert(layout.cache_line_size % @sizeOf(Value) == 0);
     } else {
@@ -92,7 +104,7 @@ pub fn SetAssociativeCacheType(
         const Count = meta.Int(.unsigned, layout.clock_bits);
         const Clock = meta.Int(.unsigned, clock_hand_bits);
 
-        /// We don't require `value_count_max` in `init` to be a power of 2, but we do require
+        /// We don't require `value_count_max` to be a power of 2, but we do require
         /// it to be a multiple of `value_count_max_multiple`. The calculation below
         /// follows from a multiple which will satisfy all asserts.
         pub const value_count_max_multiple: u64 = @max(
@@ -104,20 +116,26 @@ pub fn SetAssociativeCacheType(
             @divExact(layout.cache_line_size * 8, layout.clock_bits), // `counts`
         );
 
-        name: []const u8,
-        sets: u64,
+        const sets = @divExact(value_count_max, layout.ways);
 
-        metrics: *Metrics,
+        comptime {
+            assert(value_count_max > 0);
+            assert(value_count_max >= layout.ways);
+            assert(value_count_max % layout.ways == 0);
+            assert(value_count_max % value_count_max_multiple == 0);
+        }
+
+        metrics: Metrics = .{},
 
         /// A short, partial hash of a Key, corresponding to a Value.
         /// Because the tag is small, collisions are possible:
         /// `tag(v₁) = tag(v₂)` does not imply `v₁ = v₂`.
         /// However, most of the time, where the tag differs, a full key comparison can be avoided.
         /// Since tags are 16-32x smaller than keys, they can also be kept hot in cache.
-        tags: []Tag,
+        tags: [value_count_max]Tag = .{0} ** value_count_max,
 
         /// When the corresponding Count is zero, the Value is absent.
-        values: []align(value_alignment) Value,
+        values: [value_count_max]Value align(value_alignment) = undefined,
 
         /// Each value has a Count, which tracks the number of recent reads.
         ///
@@ -125,7 +143,7 @@ pub fn SetAssociativeCacheType(
         /// * A Count is decremented when a cache write to the value's Set misses.
         /// * The value is evicted when its Count reaches zero.
         ///
-        counts: PackedUnsignedIntegerArrayType(Count),
+        counts: PackedUnsignedIntegerArrayType(Count, value_count_max) = .{},
 
         /// Each set has a Clock: a counter that cycles between each of the set's ways (i.e. slots).
         ///
@@ -139,92 +157,16 @@ pub fn SetAssociativeCacheType(
         ///   "Kangaroo: Caching Billions of Tiny Objects on Flash".
         /// * For more general information on CLOCK algorithms, see:
         ///   https://en.wikipedia.org/wiki/Page_replacement_algorithm.
-        clocks: PackedUnsignedIntegerArrayType(Clock),
-
-        pub const Options = struct { name: []const u8 };
-
-        pub fn init(
-            allocator: mem.Allocator,
-            value_count_max: u64,
-            options: Options,
-        ) !SetAssociativeCache {
-            const sets = @divExact(value_count_max, layout.ways);
-
-            assert(value_count_max > 0);
-            assert(value_count_max >= layout.ways);
-            assert(value_count_max % layout.ways == 0);
-
-            const values_size_max = value_count_max * @sizeOf(Value);
-            assert(values_size_max >= layout.cache_line_size);
-            assert(values_size_max % layout.cache_line_size == 0);
-
-            const counts_size = @divExact(value_count_max * layout.clock_bits, 8);
-            assert(counts_size >= layout.cache_line_size);
-            assert(counts_size % layout.cache_line_size == 0);
-
-            // Each clock hand is guaranteed (by comptime asserts) to not span multiple cache lines.
-            // But in order to shrink the lower-bound cache size, we do not require that `clocks`
-            // itself is a multiple of the cache line size.
-            const clocks_size = @divExact(sets * clock_hand_bits, 8);
-            maybe(clocks_size >= layout.cache_line_size);
-            maybe(clocks_size % layout.cache_line_size == 0);
-
-            assert(value_count_max % value_count_max_multiple == 0);
-
-            const tags = try allocator.alloc(Tag, value_count_max);
-            errdefer allocator.free(tags);
-
-            const values = try allocator.alignedAlloc(
-                Value,
-                value_alignment,
-                value_count_max,
-            );
-            errdefer allocator.free(values);
-
-            const counts = try allocator.alloc(u64, @divExact(counts_size, @sizeOf(u64)));
-            errdefer allocator.free(counts);
-
-            const clocks = try allocator.alloc(u64, div_ceil(clocks_size, @sizeOf(u64)));
-            errdefer allocator.free(clocks);
-
-            // Explicitly allocated so that get / get_index can be `*const SetAssociativeCache`.
-            const metrics = try allocator.create(Metrics);
-            errdefer allocator.destroy(metrics);
-
-            var self = SetAssociativeCache{
-                .name = options.name,
-                .sets = sets,
-                .tags = tags,
-                .values = values,
-                .counts = .{ .words = counts },
-                .clocks = .{ .words = clocks },
-                .metrics = metrics,
-            };
-
-            self.reset();
-
-            return self;
-        }
-
-        pub fn deinit(self: *SetAssociativeCache, allocator: mem.Allocator) void {
-            assert(self.sets > 0);
-            self.sets = 0;
-
-            allocator.free(self.tags);
-            allocator.free(self.values);
-            allocator.free(self.counts.words);
-            allocator.free(self.clocks.words);
-            allocator.destroy(self.metrics);
-        }
+        clocks: PackedUnsignedIntegerArrayType(Clock, sets) = .{},
 
         pub fn reset(self: *SetAssociativeCache) void {
-            @memset(self.tags, 0);
-            @memset(self.counts.words, 0);
-            @memset(self.clocks.words, 0);
-            self.metrics.* = .{};
+            @memset(&self.tags, 0);
+            @memset(&self.counts.words, 0);
+            @memset(&self.clocks.words, 0);
+            self.metrics = .{};
         }
 
-        pub fn get_index(self: *const SetAssociativeCache, key: Key) ?usize {
+        pub fn get_index(self: *SetAssociativeCache, key: Key) ?usize {
             const set = self.associate(key);
             if (self.search(set, key)) |way| {
                 self.metrics.hits += 1;
@@ -237,7 +179,7 @@ pub fn SetAssociativeCacheType(
             }
         }
 
-        pub fn get(self: *const SetAssociativeCache, key: Key) ?*align(value_alignment) Value {
+        pub fn get(self: *SetAssociativeCache, key: Key) ?*align(value_alignment) Value {
             const index = self.get_index(key) orelse return null;
             return @alignCast(&self.values[index]);
         }
@@ -265,7 +207,7 @@ pub fn SetAssociativeCacheType(
         }
 
         /// If the key is present in the set, returns the way. Otherwise returns null.
-        inline fn search(self: *const SetAssociativeCache, set: Set, key: Key) ?u16 {
+        inline fn search(self: *SetAssociativeCache, set: Set, key: Key) ?u16 {
             const ways: u16 = search_tags(set.tags, set.tag);
             if (ways == 0) return null;
 
@@ -274,7 +216,7 @@ pub fn SetAssociativeCacheType(
                 if ((ways >> @as(u4, @intCast(way)) & 1) == 1 and
                     self.counts.get(set.offset + way) > 0)
                 {
-                    if (key_from_value(&set.values[way]) == key) {
+                    if (key_equal(&set.values[way], key)) {
                         return @intCast(way);
                     }
                 }
@@ -295,12 +237,12 @@ pub fn SetAssociativeCacheType(
 
         /// Upsert a value, evicting an older entry if needed. The evicted value, if an update or
         /// insert was performed and the index at which the value was inserted is returned.
-        pub fn upsert(self: *SetAssociativeCache, value: *const Value) struct {
+        pub fn upsert(self: *SetAssociativeCache, key: Key, value: *const Value) struct {
             index: usize,
             updated: UpdateOrInsert,
             evicted: ?Value,
         } {
-            const key = key_from_value(value);
+            assert(key_equal(value, key));
             const set = self.associate(key);
             if (self.search(set, key)) |way| {
                 // Overwrite the old entry for this key.
@@ -364,7 +306,7 @@ pub fn SetAssociativeCacheType(
             tags: *[layout.ways]Tag,
             values: *[layout.ways]Value,
 
-            fn inspect(set: Set, sac: SetAssociativeCache) void {
+            fn inspect(set: Set, sac: *const SetAssociativeCache) void {
                 const clock_index = @divExact(set.offset, layout.ways);
                 std.debug.print(
                     \\{{
@@ -393,11 +335,11 @@ pub fn SetAssociativeCacheType(
             }
         };
 
-        inline fn associate(self: *const SetAssociativeCache, key: Key) Set {
+        inline fn associate(self: *SetAssociativeCache, key: Key) Set {
             const entropy = hash(key);
 
             const tag: Tag = @truncate(entropy);
-            const index = fastrange(entropy, self.sets);
+            const index = fastrange(entropy, sets);
             const offset = index * layout.ways;
 
             return .{
@@ -443,8 +385,9 @@ fn set_associative_cache_test(
     const SAC = SetAssociativeCacheType(
         Key,
         Value,
-        context.key_from_value,
+        context.key_equal,
         context.hash,
+        16 * 16 * 8,
         layout,
     );
 
@@ -452,9 +395,7 @@ fn set_associative_cache_test(
         fn run() !void {
             if (log) SAC.inspect();
 
-            // TODO Add a nice calculator method to help solve the minimum value_count_max required:
-            var sac = try SAC.init(testing.allocator, 16 * 16 * 8, .{ .name = "test" });
-            defer sac.deinit(testing.allocator);
+            var sac: SAC = .{};
 
             for (sac.tags) |tag| try testing.expectEqual(@as(SAC.Tag, 0), tag);
             for (sac.counts.words) |word| try testing.expectEqual(@as(u64, 0), word);
@@ -466,8 +407,8 @@ fn set_associative_cache_test(
                 while (i < layout.ways) : (i += 1) {
                     try expectEqual(i, sac.clocks.get(0));
 
-                    const key = i * sac.sets;
-                    _ = sac.upsert(&key);
+                    const key = i * SAC.sets;
+                    _ = sac.upsert(key, &key);
                     try expect(sac.counts.get(i) == 1);
                     try expectEqual(key, sac.get(key).?.*);
                     try expect(sac.counts.get(i) == 2);
@@ -475,12 +416,12 @@ fn set_associative_cache_test(
                 try expect(sac.clocks.get(0) == 0);
             }
 
-            if (log) sac.associate(0).inspect(sac);
+            if (log) sac.associate(0).inspect(&sac);
 
             // Insert another element into the first set, causing key 0 to be evicted.
             {
-                const key = layout.ways * sac.sets;
-                _ = sac.upsert(&key);
+                const key = layout.ways * SAC.sets;
+                _ = sac.upsert(key, &key);
                 try expect(sac.counts.get(0) == 1);
                 try expectEqual(key, sac.get(key).?.*);
                 try expect(sac.counts.get(0) == 2);
@@ -495,11 +436,11 @@ fn set_associative_cache_test(
                 }
             }
 
-            if (log) sac.associate(0).inspect(sac);
+            if (log) sac.associate(0).inspect(&sac);
 
             // Ensure removal works.
             {
-                const key = 5 * sac.sets;
+                const key = 5 * SAC.sets;
                 assert(sac.get(key).?.* == key);
                 try expect(sac.counts.get(5) == 2);
 
@@ -520,8 +461,8 @@ fn set_associative_cache_test(
                 while (i < layout.ways) : (i += 1) {
                     try expectEqual(i, sac.clocks.get(0));
 
-                    const key = i * sac.sets;
-                    _ = sac.upsert(&key);
+                    const key = i * SAC.sets;
+                    _ = sac.upsert(key, &key);
                     try expect(sac.counts.get(i) == 1);
                     var j: usize = 2;
                     while (j <= math.maxInt(SAC.Count)) : (j += 1) {
@@ -534,12 +475,12 @@ fn set_associative_cache_test(
                 try expect(sac.clocks.get(0) == 0);
             }
 
-            if (log) sac.associate(0).inspect(sac);
+            if (log) sac.associate(0).inspect(&sac);
 
             // Insert another element into the first set, causing key 0 to be evicted.
             {
-                const key = layout.ways * sac.sets;
-                _ = sac.upsert(&key);
+                const key = layout.ways * SAC.sets;
+                _ = sac.upsert(key, &key);
                 try expect(sac.counts.get(0) == 1);
                 try expectEqual(key, sac.get(key).?.*);
                 try expect(sac.counts.get(0) == 2);
@@ -554,7 +495,7 @@ fn set_associative_cache_test(
                 }
             }
 
-            if (log) sac.associate(0).inspect(sac);
+            if (log) sac.associate(0).inspect(&sac);
         }
     };
 }
@@ -564,8 +505,8 @@ test "SetAssociativeCache: eviction" {
     const Value = u64;
 
     const context = struct {
-        inline fn key_from_value(value: *const Value) Key {
-            return value.*;
+        inline fn key_equal(value: *const Value, key: Key) bool {
+            return value.* == key;
         }
         inline fn hash(key: Key) u64 {
             return key;
@@ -580,8 +521,8 @@ test "SetAssociativeCache: hash collision" {
     const Value = u64;
 
     const context = struct {
-        inline fn key_from_value(value: *const Value) Key {
-            return value.*;
+        inline fn key_equal(value: *const Value, key: Key) bool {
+            return value.* == key;
         }
         /// This hash function is intentionally broken to simulate hash collision.
         inline fn hash(key: Key) u64 {
@@ -598,7 +539,7 @@ test "SetAssociativeCache: hash collision" {
 
 /// A little simpler than PackedIntArray in the std lib, restricted to little endian 64-bit words,
 /// and using words exactly without padding.
-fn PackedUnsignedIntegerArrayType(comptime UInt: type) type {
+fn PackedUnsignedIntegerArrayType(comptime UInt: type, comptime count: u64) type {
     const Word = u64;
 
     assert(builtin.target.cpu.arch.endian() == .little);
@@ -623,27 +564,26 @@ fn PackedUnsignedIntegerArrayType(comptime UInt: type) type {
     return struct {
         const PackedUnsignedIntegerArray = @This();
 
-        words: []Word,
+        const words_count = stdx.div_ceil(count, uints_per_word);
+
+        words: [words_count]Word = .{0} ** words_count,
 
         /// Returns the unsigned integer at `index`.
-        pub inline fn get(self: PackedUnsignedIntegerArray, index: u64) UInt {
+        pub inline fn get(self: *const PackedUnsignedIntegerArray, index: u64) UInt {
             // This truncate is safe since we want to mask the right-shifted word by exactly a UInt:
-            return @as(UInt, @truncate(self.word(index).* >> bits_index(index)));
+            const w = self.words[@divFloor(index, uints_per_word)];
+            return @as(UInt, @truncate(w >> bits_index(index)));
         }
 
         /// Sets the unsigned integer at `index` to `value`.
-        pub inline fn set(self: PackedUnsignedIntegerArray, index: u64, value: UInt) void {
-            const w = self.word(index);
+        pub inline fn set(self: *PackedUnsignedIntegerArray, index: u64, value: UInt) void {
+            const w = &self.words[@divFloor(index, uints_per_word)];
             w.* &= ~mask(index);
             w.* |= @as(Word, value) << bits_index(index);
         }
 
         inline fn mask(index: u64) Word {
             return @as(Word, math.maxInt(UInt)) << bits_index(index);
-        }
-
-        inline fn word(self: PackedUnsignedIntegerArray, index: u64) *Word {
-            return &self.words[@divFloor(index, uints_per_word)];
         }
 
         inline fn bits_index(index: u64) BitsIndex {
@@ -660,11 +600,10 @@ fn PackedUnsignedIntegerArrayType(comptime UInt: type) type {
 test "PackedUnsignedIntegerArray: unit" {
     const expectEqual = std.testing.expectEqual;
 
-    var words = [8]u64{ 0, 0b10110010, 0, 0, 0, 0, 0, 0 };
-
-    var p: PackedUnsignedIntegerArrayType(u2) = .{
-        .words = &words,
+    var p: PackedUnsignedIntegerArrayType(u2, 8 * 32) = .{
+        .words = .{ 0, 0b10110010, 0, 0, 0, 0, 0, 0 },
     };
+    const words = &p.words;
 
     try expectEqual(@as(u2, 0b10), p.get(32 + 0));
     try expectEqual(@as(u2, 0b00), p.get(32 + 1));
@@ -708,31 +647,27 @@ fn ContextType(comptime UInt: type) type {
     return struct {
         const Context = @This();
 
-        const Array = PackedUnsignedIntegerArrayType(UInt);
+        const len = 1024;
+        const Array = PackedUnsignedIntegerArrayType(UInt, len);
         prng: *stdx.PRNG,
 
         array: Array,
         reference: []UInt,
 
-        fn init(prng: *stdx.PRNG, len: usize) !Context {
-            const words = try testing.allocator.alloc(u64, @divExact(len * @bitSizeOf(UInt), 64));
-            errdefer testing.allocator.free(words);
-
+        fn init(prng: *stdx.PRNG) !Context {
             const reference = try testing.allocator.alloc(UInt, len);
             errdefer testing.allocator.free(reference);
 
-            @memset(words, 0);
             @memset(reference, 0);
 
             return .{
                 .prng = prng,
-                .array = Array{ .words = words },
+                .array = .{},
                 .reference = reference,
             };
         }
 
         fn deinit(context: *Context) void {
-            testing.allocator.free(context.array.words);
             testing.allocator.free(context.reference);
         }
 
@@ -764,7 +699,7 @@ test "PackedUnsignedIntegerArray: fuzz" {
     inline for (.{ u1, u2, u4 }) |UInt| {
         const Context = ContextType(UInt);
 
-        var context = try Context.init(&prng, 1024);
+        var context = try Context.init(&prng);
         defer context.deinit();
 
         try context.run();
@@ -777,8 +712,8 @@ fn search_tags_test(comptime Key: type, comptime Value: type, comptime layout: L
     const log = false;
 
     const context = struct {
-        inline fn key_from_value(value: *const Value) Key {
-            return value.*;
+        inline fn key_equal(value: *const Value, key: Key) bool {
+            return value.* == key;
         }
         inline fn hash(key: Key) u64 {
             return key;
@@ -791,8 +726,9 @@ fn search_tags_test(comptime Key: type, comptime Value: type, comptime layout: L
     const SAC = SetAssociativeCacheType(
         Key,
         Value,
-        context.key_from_value,
+        context.key_equal,
         context.hash,
+        16 * 16 * 8,
         layout,
     );
 
