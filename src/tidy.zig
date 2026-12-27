@@ -249,6 +249,13 @@ const Errors = struct {
         );
     }
 
+    pub fn add_database_open(errors: *Errors, file: SourceFile, offset: usize) void {
+        errors.emit(
+            "{s}:{d}: error: opens the database's file: its close drops SQLite's locks\n",
+            .{ file.path, file.line_number(offset) },
+        );
+    }
+
     pub fn add_vector_write(errors: *Errors, file: SourceFile, offset: usize) void {
         errors.emit(
             "{s}:{d}: error: writes a vector file; use framework/vectors.zig\n",
@@ -326,6 +333,7 @@ fn tidy_file(
         tidy_process_exit(file, errors);
         tidy_shared_paths(file, errors);
         tidy_vector_writes(file, errors);
+        tidy_database_opens(file, errors);
         tidy_assert_cost(file, errors);
 
         var tree = try std.zig.Ast.parse(gpa, file.text, .zig);
@@ -832,6 +840,56 @@ test tidy_shared_paths {
             \\
         ),
     );
+}
+
+/// Tiger-web addition (no TB analog): a server opens its database's file
+/// once (`framework/database_lock.zig`), and SQLite does. When any other
+/// descriptor of the file is closed, the kernel drops every lock SQLite
+/// has on it (fcntl(2)), and another program may write what the server is
+/// reading. Everything else is asked of the path. The rule is on the
+/// literal: a call that opens a file, and first in it a name that is `db`
+/// or ends in `db_path`, as every one of them is called. Tests and
+/// fuzzers are other processes.
+fn tidy_database_opens(file: SourceFile, errors: *Errors) void {
+    if (!std.mem.startsWith(u8, file.path, "src/")) return;
+    if (std.mem.startsWith(u8, file.path, "src/scripts/")) return;
+    for ([_][]const u8{ "test", "fuzz", "src/tidy.zig" }) |other| {
+        if (std.mem.indexOf(u8, file.path, other) != null) return;
+    }
+    const calls = [_][]const u8{
+        "openFile(", "openFileAbsolute(", "createFile(", "posix.open(", "posix.openZ(",
+        "readFile(", "copyFile(",
+    };
+    for (calls) |call| {
+        var offset: usize = 0;
+        while (std.mem.indexOfPos(u8, file.text, offset, call)) |found| {
+            offset = found + call.len;
+            const argument_end = std.mem.indexOfAnyPos(u8, file.text, offset, ",)") orelse break;
+            const argument = std.mem.trim(u8, file.text[offset..argument_end], " \n");
+            const dot = std.mem.lastIndexOfScalar(u8, argument, '.');
+            const name = if (dot) |at| argument[at + 1 ..] else argument;
+            if (std.mem.eql(u8, name, "db") or std.mem.endsWith(u8, name, "db_path")) {
+                errors.add_database_open(file, found);
+            }
+        }
+    }
+}
+
+test tidy_database_opens {
+    const text =
+        "pub const a = std.fs.cwd().openFile(db, .{});\n" ++
+        "pub const b = posix.open(\n    opts.db_path,\n    .{},\n    0,\n);\n" ++
+        "pub const c = std.fs.cwd().openFile(wal_path, .{});\n" ++
+        "pub const d = std.fs.cwd().statFile(db);\n";
+    try check_tidy_file("src/example.zig", text, snap(@src(),
+        \\src/example.zig:1: error: opens the database's file: its close drops SQLite's locks
+        \\src/example.zig:2: error: opens the database's file: its close drops SQLite's locks
+        \\
+    ));
+    // Another process than the server.
+    try check_tidy_file("src/integration_tests_data.zig", text, snap(@src(),
+        \\
+    ));
 }
 
 /// Tiger-web addition (no TB analog): a cross-language vector file

@@ -259,7 +259,8 @@ pub const Production = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --port=0 --db=\"$1\" --sidecar=\"$2\" --workers=1 " ++
+            "exec \"$0\" start --development --port=0 --data=\"$3\" " ++
+                "--sidecar=\"$2\" --workers=1 " ++
                 std.fmt.comptimePrint("--failures={d} ", .{sim_production.record_slots}) ++
                 "--failures-calls -- sh -c 'exec node --import tsx " ++
                 "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts \"$SHM\" \"$SOCK\"' " ++
@@ -267,6 +268,7 @@ pub const Production = struct {
             test_options.cli_exe,
             production.db,
             try arena.dupe(u8, paths.temporary(&socket_buf, "sim_production", ".sock")),
+            std.fs.path.dirname(production.db).?,
         }, arena);
         child.cwd = sim_production.project_path;
         child.env_map = &environment;

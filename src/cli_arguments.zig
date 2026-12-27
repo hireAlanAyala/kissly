@@ -19,7 +19,7 @@ pub const CLIArgs = union(enum) {
         \\
         \\  In a project that has been built, the commands of its server
         \\  (tigerweb/bin/tiger-web), which this program passes on to it:
-        \\  tiger-web start | trace | schema | failures | replay | benchmark
+        \\  tiger-web create | start | trace | schema | failures | replay | benchmark
         \\                                                 [their own arguments]
         \\  `failures` and `replay` only read: with no build, they go to the server
         \\  `dev` runs, and those of a failed test's record (tigerweb/check/runs/) to
@@ -142,6 +142,7 @@ pub const CheckArgs = struct {
 
 /// The commands of a project's server (`src/main.zig`, `CLIArgs`).
 pub const server_commands = [_][]const u8{
+    "create",
     "start",
     "trace",
     "schema",

@@ -1,4 +1,4 @@
-//! `tiger-web failures <db> [<reference>] [--calls] [--call=<n>] [--raw]`:
+//! `tiger-web failures <folder> [<reference>] [--calls] [--call=<n>] [--raw]`:
 //! reads the failure record (`framework/failure_record.zig`) and prints
 //! it.
 //!
@@ -214,7 +214,7 @@ pub const ExportError = error{ NotFound, FramesDamaged };
 /// Copy the records of `reference`, or of its CALL `call_number`,
 /// oldest first, into a new file at `path` with as many slots
 /// (`failure_record.record_copy`): the failure record's own format, so
-/// `failures` and `replay` read it as they read `<db>.failures`, and
+/// `failures` and `replay` read it as they read `tiger_web.db.failures`, and
 /// it outlives the ring. A record whose frames do not check is not
 /// copied: the export is refused whole. Returns how many were copied.
 pub fn export_records(

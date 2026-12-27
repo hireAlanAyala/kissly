@@ -326,9 +326,8 @@ fn file_write(run: *const Run) !void {
 }
 
 const Damage = struct {
+    /// The header is neither whole nor a new file's.
     file_header: bool,
-    /// The file's size after the damage: 0 is a new file to `open`.
-    size: u64,
 };
 
 fn damage_apply(run: *Run, stats: *Stats) !Damage {
@@ -393,7 +392,9 @@ fn damage_apply(run: *Run, stats: *Stats) !Damage {
     const file_header_damaged = head_len < header_size or
         !std.mem.eql(u8, &head, run.pristine[0..header_size]);
     if (file_header_damaged) stats.file_header_damaged += 1;
-    return .{ .file_header = file_header_damaged, .size = (try file.stat()).size };
+    // All zeros, or nothing: a new file, begun again where it is.
+    const file_header_zeroed = std.mem.allEqual(u8, head[0..head_len], 0);
+    return .{ .file_header = file_header_damaged and !file_header_zeroed };
 }
 
 /// Whether the file holds `expected` bytes at `offset`, all of them.
@@ -638,14 +639,11 @@ fn open_check(allocator: std.mem.Allocator, run: *Run, damage: Damage, stats: *S
         assert(failure_record.count_valid(writer.target, run.slot_count) == 0);
         // The damaged file, kept: its records are all still read.
         var aside_buf: [200]u8 = undefined;
-        const aside_found = try aside_path(run.dir, &aside_buf);
-        assert((aside_found != null) == (damage.size > 0));
-        if (aside_found) |aside| {
-            const file = try std.fs.cwd().openFile(aside, .{});
-            defer file.close();
+        const aside = (try aside_path(run.dir, &aside_buf)).?;
+        const file = try std.fs.cwd().openFile(aside, .{});
+        defer file.close();
 
-            _ = try readers_check(allocator, run, file.handle, stats);
-        }
+        _ = try readers_check(allocator, run, file.handle, stats);
     } else {
         const newest = try readers_check(allocator, run, fd, stats);
         assert(writer.sequence_next == if (newest) |sequence| sequence + 1 else 0);

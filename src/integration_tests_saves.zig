@@ -1,6 +1,6 @@
 //! What a real server keeps of what it said was saved
-//! (`src/database_guarantees.zig`, promises 1, 4 and 5): the built
-//! server of the Zig shop, its database a file, clients over TCP.
+//! (`src/database_guarantees.zig`, promises 4 and 5): the built
+//! server of the Zig shop, its database in a folder, clients over TCP.
 //!
 //! Imported by `integration_tests.zig`, in its binary: no code of the
 //! server's is here, and what the database holds is asked of a server.
@@ -28,19 +28,18 @@ const clients_count = 8;
 const orders_max = 4096;
 
 const Shop = struct {
-    db: [:0]const u8,
     server: std.process.Child,
     port: u16,
     /// Not yet waited for: its process id is still its own.
     running: bool = true,
 
-    /// Start a server on `db`, whose file writes past a limit fail with
-    /// an error and do not kill it.
-    fn start(db: [:0]const u8) !Shop {
+    /// Start a server on the folder `data`, whose file writes past a limit
+    /// fail with an error and do not kill it.
+    fn start(data: []const u8) !Shop {
         // No failure record: it would write past the limit too.
-        const script = "trap '' XFSZ; exec \"$0\" start --port=0 --failures=0 --db=\"$1\"";
+        const script = "trap '' XFSZ; exec \"$0\" start --port=0 --failures=0 --data=\"$1\"";
         var server = std.process.Child.init(
-            &.{ "sh", "-c", script, tiger_web, db },
+            &.{ "sh", "-c", script, tiger_web, data },
             std.testing.allocator,
         );
         server.stdout_behavior = .Pipe;
@@ -53,7 +52,7 @@ const Shop = struct {
         if (size == 0) return error.ServerDidNotStart;
         const port = try std.fmt.parseInt(u16, std.mem.trim(u8, line[0..size], "\n"), 10);
         assert(port > 0);
-        return .{ .db = db, .server = server, .port = port };
+        return .{ .server = server, .port = port };
     }
 
     fn kill(shop: *Shop) !void {
@@ -167,23 +166,30 @@ fn expect_page(page: []const u8, outcome: ?failure_page.Outcome) !void {
     try std.testing.expectEqual(outcome, failure_page.outcome_of(page));
 }
 
-/// A path for this test's database, and every file beside one.
+/// A folder for this test, with the database that `create` makes in it.
 const Files = struct {
-    buffer: [128]u8 = undefined,
-    db: [:0]const u8 = undefined,
+    tmp: std.testing.TmpDir,
+    buffer: [std.fs.max_path_bytes]u8 = undefined,
+    data: []const u8 = undefined,
 
-    fn init(files: *Files, comptime name: []const u8) !void {
-        try std.fs.cwd().makePath("./.zig-cache/tmp");
-        files.db = try std.fmt.bufPrintZ(&files.buffer, "./.zig-cache/tmp/tiger-web-saves-" ++
-            name ++ "-{x:0>8}.db", .{std.crypto.random.int(u32)});
+    fn init(files: *Files) !void {
+        files.* = .{ .tmp = std.testing.tmpDir(.{}) };
+        errdefer files.tmp.cleanup();
+
+        files.data = try files.tmp.dir.realpath(".", &files.buffer);
+        const result = try std.process.Child.run(.{
+            .allocator = std.testing.allocator,
+            .argv = &.{ tiger_web, "create", files.data },
+        });
+        defer std.testing.allocator.free(result.stdout);
+        defer std.testing.allocator.free(result.stderr);
+
+        errdefer std.debug.print("{s}", .{result.stderr});
+        try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, result.term);
     }
 
     fn deinit(files: *Files) void {
-        for ([_][]const u8{ "", "-wal", "-shm", ".wal", ".failures" }) |suffix| {
-            var path: [160]u8 = undefined;
-            const text = std.fmt.bufPrint(&path, "{s}{s}", .{ files.db, suffix }) catch unreachable;
-            std.fs.cwd().deleteFile(text) catch {};
-        }
+        files.tmp.cleanup();
     }
 };
 
@@ -259,14 +265,14 @@ const Orders = struct {
 test "saves: a server killed right after its answers has every save it answered" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
-    var files: Files = .{};
-    try files.init("killed");
+    var files: Files = undefined;
+    try files.init();
     defer files.deinit();
 
     var orders: Orders = .{};
     // The first save is the product's, and the kill comes with nothing
     // else going on. Then one order alone; then many on their way.
-    var shop = try Shop.start(files.db);
+    var shop = try Shop.start(files.data);
     defer shop.stop();
 
     try shop.product_make();
@@ -276,23 +282,23 @@ test "saves: a server killed right after its answers has every save it answered"
         .{ 1, 1 }, .{ clients_count, 5 }, .{ clients_count, 150 }, .{ 2, 40 },
     };
     for (rounds) |round| {
-        shop = try Shop.start(files.db);
+        shop = try Shop.start(files.data);
         try orders.expect_kept(&shop);
         try orders.round(&shop, round[0], round[1], .kill);
     }
-    shop = try Shop.start(files.db);
+    shop = try Shop.start(files.data);
     try orders.expect_kept(&shop);
 }
 
 test "saves: a server that is not killed has every save it answered" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
-    var files: Files = .{};
-    try files.init("running");
+    var files: Files = undefined;
+    try files.init();
     defer files.deinit();
 
     var orders: Orders = .{};
-    var shop = try Shop.start(files.db);
+    var shop = try Shop.start(files.data);
     defer shop.stop();
 
     try shop.product_make();
@@ -306,12 +312,12 @@ test "saves: a server that is not killed has every save it answered" {
 test "saves: a COMMIT the disk refuses is never answered, and the next start has what was saved" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
-    var files: Files = .{};
-    try files.init("full");
+    var files: Files = undefined;
+    try files.init();
     defer files.deinit();
 
     var orders: Orders = .{};
-    var shop = try Shop.start(files.db);
+    var shop = try Shop.start(files.data);
     defer shop.stop();
 
     try shop.product_make();
@@ -320,9 +326,7 @@ test "saves: a COMMIT the disk refuses is never answered, and the next start has
 
     // From here no file of the server's grows past what SQLite's log has:
     // the next COMMIT, which adds to it, gets an error from the disk.
-    var path: [160]u8 = undefined;
-    const sqlite_log = try std.fmt.bufPrint(&path, "{s}-wal", .{files.db});
-    const size = (try std.fs.cwd().statFile(sqlite_log)).size;
+    const size = (try files.tmp.dir.statFile("tiger_web.db-wal")).size;
     try std.testing.expect(size > 0);
     const limit: posix.rlimit = .{ .cur = size, .max = size };
     const code = std.os.linux.prlimit(shop.server.id, .FSIZE, &limit, null);
@@ -342,37 +346,9 @@ test "saves: a COMMIT the disk refuses is never answered, and the next start has
 
     // With room again: what was saved is there, what was not is not, and
     // the server saves.
-    shop = try Shop.start(files.db);
+    shop = try Shop.start(files.data);
     try std.testing.expect(!try shop.order_there(saved));
     try orders.expect_kept(&shop);
     try std.testing.expectEqual(Answer.saved, try shop.order_make(saved));
     try std.testing.expect(try shop.order_there(saved));
-}
-
-// Wrong today, and written down as missing in `database_guarantees.zig`
-// (promise 1). The lock on the database itself turns this round.
-test "saves: a database by a second name is given a second server" {
-    if (builtin.os.tag != .linux) return error.SkipZigTest;
-
-    var files: Files = .{};
-    try files.init("named");
-    defer files.deinit();
-
-    var link: Files = .{};
-    try link.init("link");
-    defer link.deinit();
-
-    var shop = try Shop.start(files.db);
-    defer shop.stop();
-
-    try shop.product_make();
-    try std.fs.cwd().symLink(std.fs.path.basename(files.db), link.db, .{});
-    var second = try Shop.start(link.db);
-    defer second.stop();
-
-    // Each saves to the one database, and has the other's saves in it.
-    try std.testing.expectEqual(Answer.saved, try shop.order_make(0));
-    try std.testing.expectEqual(Answer.saved, try second.order_make(1));
-    try std.testing.expect(try shop.order_there(1));
-    try std.testing.expect(try second.order_there(0));
 }

@@ -327,6 +327,15 @@ fn measure(shell: *Shell, name: []const u8, dir: []const u8) !u32 {
     if (!try shell.dir_exists("tigerweb/schema")) {
         try shell.exec("tigerweb/bin/tiger-web schema --db={db} apply schema.sql", .{ .db = db });
     }
+    // A server is given a folder; one from before that (2026-12-27), the
+    // database's file.
+    var data_buf: [paths.path_max]u8 = undefined;
+    const data = paths.temporary(&data_buf, "compare", ".data");
+    const by_file = std.meta.isError(shell.cwd.access("../../src/data_folder.zig", .{}));
+    const data_flags = if (by_file)
+        try shell.fmt("--db={s}", .{db})
+    else
+        try shell.fmt("--development --data={s}", .{data});
 
     // A key to sign cookies with: any will do.
     try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
@@ -336,9 +345,9 @@ fn measure(shell: *Shell, name: []const u8, dir: []const u8) !u32 {
     const server_log = paths.temporary(&log_buf, "compare", ".log");
     // `exec`: the process started is the server.
     const script = try shell.fmt("exec taskset -c {s} tigerweb/bin/tiger-web start --port=0 " ++
-        "--db={s} --sidecar={s} -- sh -c \"$COMPARE_SIDECAR\" 2>{s}", .{
+        "{s} --sidecar={s} -- sh -c \"$COMPARE_SIDECAR\" 2>{s}", .{
         core_server,
-        db,
+        data_flags,
         paths.temporary(&sock_buf, "compare", ".sock"),
         server_log,
     });
@@ -417,6 +426,8 @@ fn hey_parse(output: []const u8, count: u32) !u32 {
 }
 
 fn database_remove() void {
+    var data_buf: [paths.path_max]u8 = undefined;
+    std.fs.cwd().deleteTree(paths.temporary(&data_buf, "compare", ".data")) catch {};
     inline for (.{
         ".db",
         ".db-wal",

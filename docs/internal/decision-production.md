@@ -29,7 +29,7 @@ migrations' numbers are the order they are applied in.
 
 1. Stop the old binary. A new one started beside it is refused: one
    server holds a database.
-2. When there is a migration, copy the database and its log
+2. When there is a migration, make a backup with SQLite
    (`docs/guide/build-dev-deploy.md`, "Backups").
 3. Start the new binary. It applies the migrations it has and the
    database lacks (`decision-database.md`, "A start").
@@ -42,8 +42,9 @@ Downtime is the restart — milliseconds, and the migrations' time.
 Without a migration between the two: start the old binary.
 
 With one: the old binary refuses the database, which is newer than it.
-Put back the copy made before the migration, database and log together,
-and start the old binary; what was written since is lost. When that is
+Start the old binary on the backup made before the migration, in its own
+folder, and leave the other files as they are; what was written since is
+not in the backup. <!-- restore: name the command here --> When that is
 too much to lose, go forward instead: a new build, with a migration that
 undoes the change. A migration may drop and rebuild tables (owner,
 2026-12-17), so an old binary on new tables is no longer safe, and the

@@ -47,7 +47,7 @@ test "recipe: a page shows that a worker is running, in a browser" {
         defer shell.popd();
 
         const calls = try shell.exec_stdout(
-            "{cli} failures --calls tiger_web.db",
+            "{cli} failures --calls .",
             .{ .cli = project_tests.cli_exe },
         );
         errdefer std.debug.print("{s}\n", .{calls});

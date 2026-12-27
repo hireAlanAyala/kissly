@@ -36,6 +36,7 @@ const check_notes = @import("check_notes.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
+const data_folder = @import("data_folder.zig");
 const failure_record = @import("framework/failure_record.zig");
 const replay = @import("replay_command.zig");
 
@@ -251,7 +252,10 @@ const Suite = struct {
 
         const arena = arena_instance.allocator();
         const name = std.fs.path.stem(file.path);
-        const db = try std.fmt.allocPrintZ(arena, "{s}/{s}.db", .{ suite.runs, name });
+        // Each run's data is in a folder of its own, as a server's is.
+        const data = try std.fs.path.join(arena, &.{ suite.runs, name });
+        try std.fs.cwd().makePath(data);
+        const db = try data_folder.database_path(arena, data);
         const result = try check_run.run(arena, &.{
             .allocator = suite.allocator,
             .db = db,
@@ -263,28 +267,23 @@ const Suite = struct {
         if (result.failure) |*failure| {
             suite.failed += 1;
             // Its files stay, for `replay` and `failures`.
-            return failure_write(arena, file, db, &result, failure);
+            return failure_write(arena, file, data, &result, failure);
         }
         suite.passed += 1;
         suite.steps += @intCast(result.steps.len);
         try suite.notes.test_passed(arena, file, result.steps);
-        for ([_][]const u8{ "", "-wal", "-shm", ".wal", ".failures" }) |suffix| {
-            const path = try std.mem.concat(arena, u8, &.{ db, suffix });
-            std.fs.cwd().deleteFile(path) catch |err| switch (err) {
-                error.FileNotFound => {},
-                else => return err,
-            };
-        }
+        try std.fs.cwd().deleteTree(data);
     }
 };
 
 fn failure_write(
     arena: std.mem.Allocator,
     file: *const check_notes.File,
-    db: []const u8,
+    data: []const u8,
     result: *const check_run.Result,
     failure: *const check_failure.Failure,
 ) !void {
+    const db = try data_folder.database_path(arena, data);
     const log_path = try std.mem.concat(arena, u8, &.{ db, ".wal" });
     const log_size = result.steps[result.steps.len - 1].log_end;
     // To where the last step left it: a server that stops writes what
@@ -302,7 +301,7 @@ fn failure_write(
         .steps = result.steps,
         .log_start = result.log_start,
         .log = log,
-        .db = db,
+        .data = data,
     }, failure);
     try stdout.flush();
 }

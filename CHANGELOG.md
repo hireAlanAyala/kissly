@@ -6,6 +6,33 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#159](https://github.com/hireAlanAyala/tiger_web/pull/159)
+
+  A running application never loses what it said was saved.
+
+  - Fixed: messages and the guide told you to delete, move or copy files of the database, and doing
+    so could lose saved rows. None does any more. A backup is made with SQLite, in a folder of its
+    own, and a server is started on it there.
+  - A start tells apart a disk that is full, a database another program has locked (and names the
+    program), one it may not write, one that is damaged, a file that is no database, and a disk
+    that failed. A full disk was said to be a damaged database.
+  - Fixed: on a disk with too little room the failure record filled what was left. It is kept only
+    when 64 MB stay free after it, and gives back what it took. A start needs 64 MB free.
+  - Fixed: a failure record that a power cut left empty was moved aside, with its 130 MB.
+  - Breaking: a site's data is a folder, made once. In place of `tiger-web start --db=app.db`, type
+    `tiger-web create /var/lib/shop` once, and then `tiger-web start --data=/var/lib/shop`. In place
+    of `schema --db=app.db reset`, `failures app.db` and `replay app.db`, type
+    `schema --data=<folder> reset`, `failures <folder>` and `replay <folder>`. In `.tigerweb`,
+    `data = <folder>` takes the place of `db = <file>`. `dev` still makes its own database.
+  - A start never makes a database, so a disk that is not mounted or a deleted file is refused and
+    not served as a new, empty site. `create` and `start` refuse a folder inside the project, in
+    memory, on a network file system, in a container's own files, or that this user may not write
+    in, and database files that are another user's.
+  - The files of a database can be read by its user alone.
+  - One server runs on a database by whatever name it is reached: a link, a second mount and another
+    container on the volume are refused as the plain name is, and the message names the server. A
+    database's file with a second hard link is refused.
+
 - [#158](https://github.com/hireAlanAyala/tiger_web/pull/158)
 
   Every SQL statement a TypeScript action runs is now one the build has checked.

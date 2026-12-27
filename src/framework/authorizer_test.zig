@@ -326,7 +326,7 @@ const functions_other = [_][]const u8{
 
 test "side effects: every function SQLite does not call deterministic has been looked at" {
     var db: ?*c.sqlite3 = null;
-    try testing.expectEqual(c.SQLITE_OK, authorizer.open(":memory:", &db));
+    try testing.expectEqual(c.SQLITE_OK, authorizer.open(":memory:", &db, .create));
     defer _ = c.sqlite3_close(db);
 
     var stmt: ?*c.sqlite3_stmt = null;
