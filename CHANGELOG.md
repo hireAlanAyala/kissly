@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#141](https://github.com/hireAlanAyala/tiger_web/pull/141)
+- [#142](https://github.com/hireAlanAyala/tiger_web/pull/142)
 
   Every call you make of the TypeScript SDK takes the same arguments each time. None is optional:
   what there is nothing to say about is given empty. So there is one way to write each call, and the
@@ -20,7 +20,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - `tiger-web build` refuses each old call at its line and shows the call to write. One the build
     cannot read is refused when it is made.
 
-- [#140](https://github.com/hireAlanAyala/tiger_web/pull/140)
+- [#141](https://github.com/hireAlanAyala/tiger_web/pull/141)
 
   Fixed: a text value that begins with a byte order mark (U+FEFF) reached a TypeScript handler or
   worker without it. A handler that read such a value and wrote it back changed what was stored,
