@@ -535,6 +535,7 @@ not here yet.
   - correct code: "query_raw: single row round trip" in `src/framework/storage.zig`
   - break: in `src/framework/storage.zig`, caught by "guarantees: a value made to look like SQL is stored as text, and runs nothing"
 - **open.** That holds for SQL in a function the handler calls with its `db`.
+  - as it is today: "sql: `db` given to a function is not refused" in `src/annotation_handle_checks_test.zig`
 - **held.** A worker may not give its `db` away, so every read of its is seen.
   - the mistake: "worker reads: db is only called, so every read is one the build sees" in `src/annotation_scanner_worker_test.zig`
   - correct code: "worker reads: through a second parameter named db" in `src/annotation_scanner_worker_test.zig`
@@ -576,7 +577,7 @@ not here yet.
   - correct code: "sql: written out where it is run, as a string or a template with no ${}" in `src/annotation_handle_checks_test.zig`
   - break: in `src/annotation_sql.zig`, caught by "sql: read in any quote, escapes decoded, against what its phase may run"
 - **open.** It is refused too in a function the handler calls, and by the server.
-  - as it is today: "execute_raw: the rows SQLite counts, for each form of write" in `src/framework/storage.zig`
+  - as it is today: "sql: `db` given to a function is not refused" in `src/annotation_handle_checks_test.zig`
 - **open.** `ON CONFLICT REPLACE` in `schema.sql` is refused.
   - as it is today: "guarantees: ON CONFLICT REPLACE in the tables replaces a row, and one row is counted" in `src/database_guarantees_test.zig`
 

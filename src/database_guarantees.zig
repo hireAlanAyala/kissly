@@ -1790,6 +1790,12 @@ pub const guarantees = [_]Guarantee{
                         "`db` to another function.",
                     .waits = "the build: it refuses such a function, or reads it (step 4 of " ++
                         "the plan)",
+                    .today = &.{
+                        .{
+                            .file = build_handles,
+                            .name = "sql: `db` given to a function is not refused",
+                        },
+                    },
                 },
             },
             .{
@@ -2042,9 +2048,8 @@ pub const guarantees = [_]Guarantee{
                         "the plan)",
                     .today = &.{
                         .{
-                            .file = storage,
-                            .name = "execute_raw: the rows SQLite counts, for each form of " ++
-                                "write",
+                            .file = build_handles,
+                            .name = "sql: `db` given to a function is not refused",
                         },
                     },
                 },
