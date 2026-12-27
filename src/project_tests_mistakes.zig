@@ -184,6 +184,46 @@ const mistakes_sdk = [_]Mistake{
         .to = "db.all(",
         .at = "all",
     },
+    // A prefetch all of whose queries are elsewhere: one error, and not
+    // also that it returns no query.
+    .{
+        .kind = .db_not_called,
+        .path = list,
+        .from = "    items: db.queryAll(\"SELECT id, name FROM items ORDER BY created_at " ++
+            "DESC, id LIMIT 50\", []),",
+        .to = "    items: load(db),",
+        .at = "db)",
+    },
+    .{
+        .kind = .db_not_called,
+        .path = list,
+        .from = "return {\n    items: db.queryAll(\"SELECT id, name FROM items ORDER BY " ++
+            "created_at DESC, id LIMIT 50\", []),\n  };",
+        .to = "return load(ctx, db);",
+        .at = "db)",
+    },
+    // The handle of a GET: not also that it writes.
+    .{
+        .kind = .db_not_called,
+        .path = list,
+        .from = "_ctx: HandleContext): string {",
+        .to = "_ctx: HandleContext, db: any): string {\n  save({ db });",
+        .at = "db }",
+    },
+    .{
+        .kind = .db_not_named,
+        .path = list,
+        .from = "_ctx: HandleContext): string {",
+        .to = "_ctx: HandleContext, store: any): string {\n  store.execute(\"DELETE\");",
+        .at = "store: ",
+    },
+    .{
+        .kind = .db_call_not_read,
+        .path = create,
+        .from = "  db.execute(",
+        .to = "  db?.execute(",
+        .at = "db?.",
+    },
     .{
         .kind = .render_reads_database,
         .path = list,

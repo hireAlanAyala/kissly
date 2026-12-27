@@ -14,7 +14,7 @@
 //!
 //! And on the pages whose code a reader copies (`code_pages`), each block
 //! of code is one a test runs: its text, whole, is in one of the files
-//! that test builds.
+//! that test builds. A recipe's (`recipes`) is in its own app.
 //!
 //! What is checked is only that the thing exists, not that the sentence
 //! around it is true: `5 seconds` passes wherever it is written. What
@@ -143,6 +143,14 @@ const code_pages = [_][]const u8{
     "docs/guide/pagination.md",
     "docs/guide/testing.md",
 };
+/// The website's recipes, each page's code taken from the app of its own
+/// that a test runs (`project_tests_recipe_*.zig`): a file of `schema.sql`
+/// or `src/`. Every page of `recipes_root` is here.
+const recipes_root = "site/docs/recipes/";
+const recipes = [_]struct { page: []const u8, app: []const u8 }{
+    .{ .page = "show-a-worker-is-running.md", .app = "examples/recipes/worker-progress" },
+};
+
 const code_languages = [_][]const u8{ "ts", "js", "html", "sql", "test" };
 
 /// How many times each entry of the lists above was met.
@@ -344,9 +352,15 @@ fn page_check(path: []const u8, text: []const u8) void {
     }
 }
 
-/// Each block of code of a page of `code_pages` is in one of `files`, as
-/// it is written.
-fn code_check(path: []const u8, text: []const u8, files: []const []const u8) void {
+/// Each block of code of a page of `code_pages` or `recipes` is in one of
+/// `files`, as it is written, or with each line two spaces further in: a
+/// page shows lines of a function's body from its own margin.
+fn code_check(
+    arena: std.mem.Allocator,
+    path: []const u8,
+    text: []const u8,
+    files: []const []const u8,
+) !void {
     assert(files.len > 0);
     const fence = "```";
     var blocks: u32 = 0;
@@ -368,17 +382,57 @@ fn code_check(path: []const u8, text: []const u8, files: []const []const u8) voi
         } else false;
         if (read) {
             blocks += 1;
+            const code_inner = try indented(arena, code);
             const found = for (files) |file| {
                 if (std.mem.indexOf(u8, file, code) != null) break true;
+                if (std.mem.indexOf(u8, file, code_inner) != null) break true;
             } else false;
             if (!found) fail(path, line_number, "this code is in no file that a test runs " ++
-                "(`code_files`, src/docs_check.zig): take it from one", .{});
+                "(`code_files`, `recipes`, src/docs_check.zig): take it from one", .{});
         }
         line_number += @intCast(std.mem.count(u8, rest[code_start .. code_end + 1], "\n"));
         const fence_end = code_end + 1 + fence.len;
         rest = rest[fence_end..];
     }
     if (blocks == 0) fail(path, line_number, "no block of code was read", .{});
+}
+
+/// `code` with two spaces before each line that has text.
+fn indented(arena: std.mem.Allocator, code: []const u8) ![]const u8 {
+    var text = std.ArrayList(u8).init(arena);
+    var lines = std.mem.splitScalar(u8, code, '\n');
+    while (lines.next()) |line| {
+        if (line.len > 0) try text.appendSlice("  ");
+        try text.appendSlice(line);
+        if (lines.index != null) try text.append('\n');
+    }
+    assert(text.items.len >= code.len);
+    return text.items;
+}
+
+/// A page of `recipes_root` is in `recipes`, and its code in its app.
+fn recipe_check(arena: std.mem.Allocator, path: []const u8, text: []const u8) !void {
+    assert(std.mem.startsWith(u8, path, recipes_root));
+    const recipe = for (recipes) |recipe| {
+        if (std.mem.eql(u8, recipe.page, path[recipes_root.len..])) break recipe;
+    } else return fail(path, 1, "this recipe's app is not named in `recipes`, " ++
+        "src/docs_check.zig", .{});
+
+    var app = try std.fs.cwd().openDir(recipe.app, .{});
+    defer app.close();
+
+    var src = try app.openDir("src", .{ .iterate = true });
+    defer src.close();
+
+    var files = std.ArrayList([]const u8).init(arena);
+    try files.append(try app.readFileAlloc(arena, "schema.sql", 1024 * 1024));
+    var entries = src.iterate();
+    while (try entries.next()) |entry| {
+        if (entry.kind != .file) continue;
+        try files.append(try src.readFileAlloc(arena, entry.name, 1024 * 1024));
+    }
+    assert(files.items.len > 1);
+    try code_check(arena, path, text, files.items);
 }
 
 fn generated_page(path: []const u8) bool {
@@ -417,17 +471,25 @@ pub fn main() !void {
     // Every generated page is where this says it is.
     for (generated) |path| try std.fs.cwd().access(path, .{});
 
+    var recipes_read: u32 = 0;
     for (paths.items) |path| {
         const text = try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024);
         page_check(path, text);
+        if (std.mem.startsWith(u8, path, recipes_root)) {
+            recipes_read += 1;
+            try recipe_check(arena, path, text);
+        }
     }
+    // Every page read is in the list once, or was said not to be.
+    if (errors_count == 0) assert(recipes_read == recipes.len);
 
     var files: [code_files.len][]const u8 = undefined;
     for (code_files, &files) |path, *file| {
         file.* = try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024);
     }
     for (code_pages) |path| {
-        code_check(path, try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024), &files);
+        const text = try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024);
+        try code_check(arena, path, text, &files);
     }
 
     const stderr = std.io.getStdErr().writer();
@@ -467,11 +529,20 @@ test "docs_check: the numbers with a unit in a line" {
 }
 
 test "docs_check: a block of code is in a file, or is said not to be" {
-    const files = [_][]const u8{"first\nsecond\n"};
+    var arena_instance = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const files = [_][]const u8{"first\nsecond {\n  a;\n\n    b;\n}\n"};
+    const page = "Text.\n\n```\na command\n```\n\n```ts\n{s}\n```\n";
     // Passes with nothing said: a failure would be printed and counted.
     const before = errors_count;
-    code_check("page.md", "Text.\n\n```\na command\n```\n\n```ts\nsecond\n```\n", &files);
+    // As the file has it, and from the margin of the page.
+    try code_check(arena, "page.md", try std.fmt.allocPrint(arena, page, .{"  a;"}), &files);
+    try code_check(arena, "page.md", try std.fmt.allocPrint(arena, page, .{"a;\n\n  b;"}), &files);
     try std.testing.expectEqual(before, errors_count);
+
+    try std.testing.expectEqualStrings("  a;\n\n    b;\n", try indented(arena, "a;\n\n  b;\n"));
 }
 
 test "docs_check: a mention is a limit's value or it is not" {

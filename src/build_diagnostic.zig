@@ -973,6 +973,10 @@ pub const Kind = enum(u16) {
     route_return_key_unknown,
     sdk_name_not_imported,
     db_method_unknown,
+    // `annotation_database_use.zig`.
+    db_not_called,
+    db_not_named,
+    db_call_not_read,
     render_reads_database,
     await_not_needed,
     request_body_is_text,

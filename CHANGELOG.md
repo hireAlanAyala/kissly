@@ -33,12 +33,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Every line of the log about a request or a worker begins with its reference and names the
     action.
 
-- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+- [#163](https://github.com/hireAlanAyala/tiger_web/pull/163)
 
-  A running application never loses what it said was saved.
+  A site is backed up and put back with two commands, and a server whose files are taken away
+  saves everything first.
 
-  - Fixed: messages and the guide told you to delete, move or copy files of the database, and doing
-    so could lose saved rows. None does any more.
   - `tiger-web backup --data=<folder> <file>` writes the database into one file, while the site runs
     or not. `tiger-web restore --data=<folder> <file>` puts one in its place: it keeps what was
     there, refuses a file that is damaged or from a newer version, and can be stopped at any step
@@ -47,6 +46,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     second and writes every save into a new file first. It went on answering "saved", and all of it
     was lost. A start refuses until that file is restored, and says the command. Without room for
     the file the server stays, says why, and tries again.
+
+- [#159](https://github.com/hireAlanAyala/tiger_web/pull/159)
+
+  A running application never loses what it said was saved.
+
+  - Fixed: messages and the guide told you to delete, move or copy files of the database, and doing
+    so could lose saved rows. None does any more. A backup is made with SQLite, in a folder of its
+    own, and a server is started on it there.
   - A start tells apart a disk that is full, a database another program has locked (and names the
     program), one it may not write, one that is damaged, a file that is no database, and a disk
     that failed. A full disk was said to be a damaged database.
@@ -67,7 +74,33 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     container on the volume are refused as the plain name is, and the message names the server. A
     database's file with a second hard link is refused.
 
-- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+- [#158](https://github.com/hireAlanAyala/tiger_web/pull/158)
+
+  Every SQL statement a TypeScript action runs is now one the build has checked.
+
+  - Breaking: a prefetch and a handle may not give their `db` away. `load(db, ctx.id)`,
+    `const d = db`, `{ db }`, `db["execute"]` and the like are refused at their line, and so is a
+    second parameter that is not named `db`. The build reads the SQL where the function itself
+    calls `db`, so in a function given `db` it saw nothing: a visitor's text pasted into SQL there
+    ran, and so did a `REPLACE`. Have your function return values, and write the SQL in the
+    prefetch or the handle. A function written inside the handle that calls `db.execute("...")`
+    itself is read, as before.
+  - A prefetch whose queries were all in such a function ran none of them, and the handle was given
+    no rows, with nothing said. That is refused too, for the same reason.
+  - A call written so that the build cannot find its SQL (`db?.execute(`, or `.execute(` on the next
+    line) is refused. It ran unchecked.
+
+- [#157](https://github.com/hireAlanAyala/tiger_web/pull/157)
+
+  The docs have recipes: short answers with the whole code. The first shows that a worker is
+  running. The guide on workers showed SQL joined with `+`, which the build refuses.
+
+- [#156](https://github.com/hireAlanAyala/tiger_web/pull/156)
+
+  The server's one thread no longer takes SQLite's lock at every call into it. A small write costs
+  6% fewer instructions; measured over HTTP, about 1% more requests a second.
+
+- [#155](https://github.com/hireAlanAyala/tiger_web/pull/155)
 
   What the tools say when something is wrong now leads to the place and the cure.
 

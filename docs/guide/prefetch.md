@@ -199,7 +199,21 @@ error[prefetch_async]: a [prefetch] is async
   = help: remove `async` and return the queries: `return { order: db.query(...) };`
 ```
 
-What it cannot read (a helper that returns a promise, a query made on
+The database is yours only in the function it is given to: in a prefetch
+and a handle, the second parameter is named `db`, and all you do with it
+is call it there. The build checks the SQL of each such call, and in a
+function given `db` it would see none, so that is refused
+(`db_not_called`). A function of your own makes values; the prefetch or
+the handle holds the SQL:
+
+```ts
+// [prefetch] .get_order
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return { order: db.query("SELECT id, note FROM orders WHERE id = ?1", [order_id(ctx)]) };
+}
+```
+
+What it cannot read (a function that returns a promise, a query made on
 some requests and not others) is refused when it runs: the request
 fails, and the reason is in the server's log. The client gets the
 framework's failure page, which says only that nothing was changed and

@@ -9,6 +9,7 @@ const Ast = std.zig.Ast;
 
 const stdx = @import("stdx");
 const Shell = @import("./shell.zig");
+const guarantees = @import("./database_guarantees.zig");
 
 const Snap = stdx.Snap;
 const module_path = "src";
@@ -2194,6 +2195,78 @@ test "tidy changelog" {
     if (errors.count > 0) return error.Untidy;
     assert(errors.count == 0);
 }
+
+// Tiger-web addition: each test that `src/database_guarantees.zig` names
+// is in its file once, and so is the text of each of its breaks. A test
+// that was renamed or removed proves nothing, and an edit whose text is
+// gone would break nothing.
+test "tidy database guarantees" {
+    const gpa = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+
+    var files: GuaranteeFiles = .{ .arena = arena.allocator() };
+    var errors: u32 = 0;
+    for (&guarantees.guarantees) |*guarantee| {
+        for (guarantee.claims) |*claim| {
+            const today = if (claim.missing) |missing| missing.today else &.{};
+            for ([_][]const guarantees.Test{ claim.mistakes, claim.correct, today }) |proofs| {
+                for (proofs) |proof| {
+                    if (try files.test_count(proof) == 1) continue;
+                    errors += 1;
+                    std.debug.print("guarantee {d}: not one test \"{s}\" in {s}\n", .{
+                        guarantee.number, proof.name, proof.file,
+                    });
+                }
+            }
+            for (claim.breaks) |*edit| {
+                const count = mem.count(u8, try files.text(edit.file), edit.text);
+                if (count == 1) continue;
+                errors += 1;
+                std.debug.print("guarantee {d}: the text of a break is {d} times in {s}, " ++
+                    "not once: {s}\n", .{ guarantee.number, count, edit.file, edit.text });
+            }
+        }
+    }
+    if (errors > 0) {
+        std.debug.print("change src/database_guarantees.zig with what it names\n", .{});
+        return error.Untidy;
+    }
+}
+
+const GuaranteeFiles = struct {
+    arena: Allocator,
+    read: std.StringHashMapUnmanaged([]const u8) = .empty,
+
+    fn text(files: *GuaranteeFiles, path: []const u8) ![]const u8 {
+        if (files.read.get(path)) |content| return content;
+        const content = try fs.cwd().readFileAlloc(files.arena, path, 1 * MiB);
+        try files.read.put(files.arena, path, content);
+        return content;
+    }
+
+    /// How often the file declares the test: a `test "..."`, or in a
+    /// file of the TypeScript package a `check("...")`, whose name may be
+    /// a template.
+    fn test_count(files: *GuaranteeFiles, proof: guarantees.Test) !usize {
+        const content = try files.text(proof.file);
+        const typescript = std.mem.endsWith(u8, proof.file, ".ts");
+        const forms: []const [2][]const u8 = if (typescript)
+            &.{ .{ "check(\"", "\"" }, .{ "check(`", "`" } }
+        else
+            &.{.{ "\ntest \"", "\" {" }};
+        // As its file writes it, in quotes.
+        const name = try mem.replaceOwned(u8, files.arena, proof.name, "\"", "\\\"");
+        var count: usize = 0;
+        for (forms) |form| {
+            const declared = try std.fmt.allocPrint(files.arena, "{s}{s}{s}", .{
+                form[0], name, form[1],
+            });
+            count += mem.count(u8, content, declared);
+        }
+        return count;
+    }
+};
 
 test "tidy no large blobs" {
     const allocator = std.testing.allocator;

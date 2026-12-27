@@ -835,6 +835,10 @@ pub fn phases_check(
     annotations: []const Annotation,
     targets: []const WorkerTarget,
 ) void {
+    // Once, not for each operation: it reads every annotation for every
+    // target, and for each operation as well it was minutes of a build
+    // of the largest project.
+    const failure_unknown = failure_unknown_in(annotations, targets);
     for (annotations, 0..) |ann, index| {
         if (ann.phase == .worker) {
             // Every annotation came through the walk, from a file an
@@ -849,7 +853,7 @@ pub fn phases_check(
             if (std.mem.eql(u8, earlier.operation, ann.operation)) break true;
         } else false;
         if (checked) continue;
-        operation_phases_check(diagnostics, annotations, targets, ann.operation);
+        operation_phases_check(diagnostics, annotations, targets, ann.operation, failure_unknown);
     }
 }
 
@@ -858,9 +862,17 @@ fn operation_phases_check(
     annotations: []const Annotation,
     targets: []const WorkerTarget,
     operation: []const u8,
+    failure_unknown: bool,
 ) void {
     const kind = operation_kind(annotations, targets, operation);
-    if (kind == .request and failure_unknown_may_name(annotations, targets, operation)) return;
+    if (kind == .request and failure_unknown) {
+        // It may be the action a worker meant. It has neither a [route]
+        // nor a [render] then, as a submitted operation has none. What
+        // else it lacks would follow from the worker's error, which is
+        // the one error, and the build stops on it.
+        const own = phases_of(annotations, operation);
+        if (!own.contains(.translate) and !own.contains(.render)) return;
+    }
     if (kind == .request) {
         if (request_said(annotations, operation)) |said| {
             if (said.found) |error_| diagnostics.add(error_);
@@ -936,33 +948,20 @@ fn phases_of(annotations: []const Annotation, operation: []const u8) std.EnumSet
     return phases;
 }
 
-/// Whether `operation`, read as a request, may instead be the one a
-/// worker meant: a worker's `// failed` was refused or left out, or a
-/// worker names an operation that is not there. It has neither a
-/// [route] nor a [render], as a submitted operation has none. Its
-/// phases are not checked then; what they lack would follow from the
-/// refusal, which is the one error, and the build stops on it.
-fn failure_unknown_may_name(
-    annotations: []const Annotation,
-    targets: []const WorkerTarget,
-    operation: []const u8,
-) bool {
-    assert(operation.len > 0);
-    const failure_unknown = for (annotations) |ann| {
-        // Either is an error of its own, said when the worker was read.
-        if (ann.phase == .worker and ann.failed == null) break true;
-    } else for (targets) |target| {
+/// Whether the operation a worker's failure runs is not known: a
+/// worker's `// failed` was refused or left out, or a worker names an
+/// operation that is not there. Either is an error of its own, said
+/// when the worker was read.
+fn failure_unknown_in(annotations: []const Annotation, targets: []const WorkerTarget) bool {
+    for (annotations) |ann| {
+        if (ann.phase == .worker and ann.failed == null) return true;
+    }
+    return for (targets) |target| {
         const there = for (annotations) |ann| {
             if (std.mem.eql(u8, ann.operation, target.operation)) break true;
         } else false;
         if (!there) break true;
     } else false;
-    if (!failure_unknown) return false;
-    for (annotations) |ann| {
-        if (!std.mem.eql(u8, ann.operation, operation)) continue;
-        if (ann.phase == .translate or ann.phase == .render) return false;
-    }
-    return true;
 }
 
 fn forbidden_diagnostic(kind: OperationKind, ann: Annotation) diagnostic.Diagnostic {
