@@ -10,10 +10,10 @@ first, with what to do until it does.
 
 | | Held | In part | Open |
 |---|---|---|---|
-| The 35 promises | 10 | 21 | 4 |
-| Their claims | 55 | 4 | 27 |
-| The nine nobody can do without | 3 | 5 | 1 |
-| Their claims | 21 | 1 | 7 |
+| The 35 promises | 11 | 20 | 4 |
+| Their claims | 56 | 4 | 26 |
+| The nine nobody can do without | 4 | 4 | 1 |
+| Their claims | 22 | 1 | 6 |
 
 The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 
@@ -50,14 +50,6 @@ The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 - Today: A TypeScript handler is given it with each bad byte turned into the sign U+FFFD, and no word of it. A handler that saves what it read then saves the changed text.
 - Until then: Make sure of the encoding of what you import into the database.
 - Waits for: the TypeScript package: it is to refuse such text as it refuses a number it cannot hold.
-
-### 20. A value is never pasted into SQL
-
-**That holds for SQL in a function the handler calls with its `db`.**
-
-- Today: The build does not read such a function. In a handle, SQL put together there with a visitor's text runs: tried in a project, a visitor's name read other rows and saved them. In a prefetch such a function does not run at all, or the action fails.
-- Until then: Write every `db.` call in the handler itself, and never give `db` to another function.
-- Waits for: the build: it refuses such a function, or reads it (step 4 of the plan).
 
 ### 2. No other program writes to the database
 
@@ -141,10 +133,10 @@ The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 
 ### 23. A write that replaces a row in silence is refused
 
-**It is refused too in a function the handler calls, and by the server.**
+**The server refuses it too, for what the build does not read: SQL that a Zig handler keeps in a constant or in a function.**
 
 - Today: It runs. The row it meets is deleted with its other columns, and `.expectRows(1)` counts one row, as if nothing had been lost.
-- Until then: Write every `db.` call in the handler itself, where the build reads it.
+- Until then: In a TypeScript handler, nothing: the build reads every SQL. In a Zig handler, write the SQL at the call.
 - Waits for: the build and the server asking one reader of SQL (step 5b of the plan).
 
 ### 23. A write that replaces a row in silence is refused
@@ -165,9 +157,9 @@ The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 
 ### 26. Every statement fits the tables, and is given all its values, before the server runs
 
-**That holds for SQL kept in a constant of a Zig handler, for a list of values with a spread in it, and for SQL in a function the handler calls.**
+**That holds for SQL that a Zig handler keeps in a constant or in a function, and for a list of values with a spread in it.**
 
-- Today: The build reads none of them. A mistake in one is found when a visitor meets it.
+- Today: The build reads neither. A mistake in one is found when a visitor meets it.
 - Until then: In a TypeScript handler, write the SQL and its values at the call.
 - Waits for: the build reading them.
 
@@ -237,7 +229,7 @@ not here yet.
 **The build and the server refuse the same statements.**
 
 - Today: The tests give the two different lists, and one difference is known: the server runs a `REPLACE` that the build refuses.
-- Until then: Write every `db.` call in the handler itself.
+- Until then: In a TypeScript handler, nothing: the build reads every SQL.
 - Waits for: one list of statements given to both, with the one reader of SQL (step 5b of the plan).
 
 ### 29. A migration happens whole, with its record, or not at all
@@ -523,7 +515,7 @@ not here yet.
   - correct code: "as text it is read whole" in `packages/ts/test/rows_test.ts`
   - break: in `packages/ts/src/serde.ts`, caught by "the whole number ${value} is refused, exactly named"
 
-### 20. A value is never pasted into SQL: in part (one of the nine)
+### 20. A value is never pasted into SQL: held (one of the nine)
 
 - **held.** The build refuses SQL that is not written out as one text at the call, in a handler and in a worker.
   - the mistake: "sql: a constant, a join, a template with ${}, a tag or a call is refused at it" in `src/annotation_handle_checks_test.zig`
@@ -534,8 +526,12 @@ not here yet.
   - the mistake: "guarantees: a value made to look like SQL is stored as text, and runs nothing" in `src/database_guarantees_test.zig`
   - correct code: "query_raw: single row round trip" in `src/framework/storage.zig`
   - break: in `src/framework/storage.zig`, caught by "guarantees: a value made to look like SQL is stored as text, and runs nothing"
-- **open.** That holds for SQL in a function the handler calls with its `db`.
-  - as it is today: "sql: `db` given to a function is not refused" in `src/annotation_handle_checks_test.zig`
+- **held.** A handler may not give its `db` away, so every SQL it runs is seen: the build refuses `db` as an argument, under another name or in a value.
+  - the mistake: "db use: each way `db` leaves the function it is given to" in `src/annotation_database_use_test.zig`
+  - the mistake: "db use: the parameter is the one name `db`" in `src/annotation_database_use_test.zig`
+  - the mistake: "db use: a call whose SQL is not found" in `src/annotation_database_use_test.zig`
+  - correct code: "db use: what is no use of the parameter" in `src/annotation_database_use_test.zig`
+  - break: in `src/annotation_database_use.zig`, caught by "db use: each way `db` leaves the function it is given to"
 - **held.** A worker may not give its `db` away, so every read of its is seen.
   - the mistake: "worker reads: db is only called, so every read is one the build sees" in `src/annotation_scanner_worker_test.zig`
   - correct code: "worker reads: through a second parameter named db" in `src/annotation_scanner_worker_test.zig`
@@ -576,8 +572,8 @@ not here yet.
   - the mistake: "sql: read in any quote, escapes decoded, against what its phase may run" in `src/annotation_handle_checks_test.zig`
   - correct code: "sql: written out where it is run, as a string or a template with no ${}" in `src/annotation_handle_checks_test.zig`
   - break: in `src/annotation_sql.zig`, caught by "sql: read in any quote, escapes decoded, against what its phase may run"
-- **open.** It is refused too in a function the handler calls, and by the server.
-  - as it is today: "sql: `db` given to a function is not refused" in `src/annotation_handle_checks_test.zig`
+- **open.** The server refuses it too, for what the build does not read: SQL that a Zig handler keeps in a constant or in a function.
+  - as it is today: "execute_raw: the rows SQLite counts, for each form of write" in `src/framework/storage.zig`
 - **open.** `ON CONFLICT REPLACE` in `schema.sql` is refused.
   - as it is today: "guarantees: ON CONFLICT REPLACE in the tables replaces a row, and one row is counted" in `src/database_guarantees_test.zig`
 
@@ -638,7 +634,7 @@ not here yet.
 - **in part.** The build and the server refuse the same statements.
   - the mistake: "queries: the server's refusals are the build's" in `src/annotation_queries.zig`
   - correct code: "queries: SQL the server runs is not refused" in `src/annotation_queries_test.zig`
-- **open.** That holds for SQL kept in a constant of a Zig handler, for a list of values with a spread in it, and for SQL in a function the handler calls.
+- **open.** That holds for SQL that a Zig handler keeps in a constant or in a function, and for a list of values with a spread in it.
   - as it is today: "queries: SQL the server runs is not refused" in `src/annotation_queries_test.zig`
 
 ### 27. The migrations make exactly what `schema.sql` makes: held

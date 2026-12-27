@@ -188,6 +188,7 @@ const statement_cache = "src/framework/statement_cache_test.zig";
 const database_lock = "src/framework/database_lock.zig";
 const worker_dispatch = "src/framework/worker_dispatch.zig";
 const build_handles = "src/annotation_handle_checks_test.zig";
+const build_database_use = "src/annotation_database_use_test.zig";
 const build_workers = "src/annotation_scanner_worker_test.zig";
 const build_queries = "src/annotation_queries_test.zig";
 const build_queries_inner = "src/annotation_queries.zig";
@@ -1779,21 +1780,37 @@ pub const guarantees = [_]Guarantee{
                 },
             },
             .{
-                .says = "That holds for SQL in a function the handler calls with its `db`.",
-                .missing = .{
-                    .kind = .not_so,
-                    .happens = "The build does not read such a function. In a handle, SQL put " ++
-                        "together there with a visitor's text runs: tried in a project, a " ++
-                        "visitor's name read other rows and saved them. In a prefetch such a " ++
-                        "function does not run at all, or the action fails.",
-                    .meanwhile = "Write every `db.` call in the handler itself, and never give " ++
-                        "`db` to another function.",
-                    .waits = "the build: it refuses such a function, or reads it (step 4 of " ++
-                        "the plan)",
-                    .today = &.{
-                        .{
-                            .file = build_handles,
-                            .name = "sql: `db` given to a function is not refused",
+                .says = "A handler may not give its `db` away, so every SQL it runs is seen: " ++
+                    "the build refuses `db` as an argument, under another name or in a value.",
+                .mistakes = &.{
+                    .{
+                        .file = build_database_use,
+                        .name = "db use: each way `db` leaves the function it is given to",
+                    },
+                    .{
+                        .file = build_database_use,
+                        .name = "db use: the parameter is the one name `db`",
+                    },
+                    .{
+                        .file = build_database_use,
+                        .name = "db use: a call whose SQL is not found",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = build_database_use,
+                        .name = "db use: what is no use of the parameter",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/annotation_database_use.zig",
+                        .text = "if (eql(kind, \"arguments\")) return .{ .other = \"given to a " ++
+                            "function\" };",
+                        .wrong = "if (eql(kind, \"arguments\")) return .type_only;",
+                        .fails = .{
+                            .file = build_database_use,
+                            .name = "db use: each way `db` leaves the function it is given to",
                         },
                     },
                 },
@@ -2037,19 +2054,21 @@ pub const guarantees = [_]Guarantee{
                 },
             },
             .{
-                .says = "It is refused too in a function the handler calls, and by the server.",
+                .says = "The server refuses it too, for what the build does not read: SQL that " ++
+                    "a Zig handler keeps in a constant or in a function.",
                 .missing = .{
                     .kind = .not_so,
                     .happens = "It runs. The row it meets is deleted with its other columns, " ++
                         "and `.expectRows(1)` counts one row, as if nothing had been lost.",
-                    .meanwhile = "Write every `db.` call in the handler itself, where the " ++
-                        "build reads it.",
+                    .meanwhile = "In a TypeScript handler, nothing: the build reads every SQL. " ++
+                        "In a Zig handler, write the SQL at the call.",
                     .waits = "the build and the server asking one reader of SQL (step 5b of " ++
                         "the plan)",
                     .today = &.{
                         .{
-                            .file = build_handles,
-                            .name = "sql: `db` given to a function is not refused",
+                            .file = storage,
+                            .name = "execute_raw: the rows SQLite counts, for each form of " ++
+                                "write",
                         },
                     },
                 },
@@ -2423,17 +2442,17 @@ pub const guarantees = [_]Guarantee{
                     .kind = .not_proved,
                     .happens = "The tests give the two different lists, and one difference is " ++
                         "known: the server runs a `REPLACE` that the build refuses.",
-                    .meanwhile = "Write every `db.` call in the handler itself.",
+                    .meanwhile = "In a TypeScript handler, nothing: the build reads every SQL.",
                     .waits = "one list of statements given to both, with the one reader of SQL " ++
                         "(step 5b of the plan)",
                 },
             },
             .{
-                .says = "That holds for SQL kept in a constant of a Zig handler, for a list of " ++
-                    "values with a spread in it, and for SQL in a function the handler calls.",
+                .says = "That holds for SQL that a Zig handler keeps in a constant or in a " ++
+                    "function, and for a list of values with a spread in it.",
                 .missing = .{
                     .kind = .not_so,
-                    .happens = "The build reads none of them. A mistake in one is found when a " ++
+                    .happens = "The build reads neither. A mistake in one is found when a " ++
                         "visitor meets it.",
                     .meanwhile = "In a TypeScript handler, write the SQL and its values at the " ++
                         "call.",

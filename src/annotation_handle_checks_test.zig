@@ -698,33 +698,6 @@ test "sql: a constant, a join, a template with ${}, a tag or a call is refused a
     });
 }
 
-// Wrong today, and written down as missing in `database_guarantees.zig`
-// (promises 20 and 23): the build reads what is called on `db`, and not
-// what a function given `db` calls. A repair turns this round.
-test "sql: `db` given to a function is not refused" {
-    try test_sql_refused(
-        \\function rows(db: PrefetchDb, name: string) {
-        \\  return db.queryAll(`SELECT id FROM t WHERE name = '${name}' LIMIT 5`, []);
-        \\}
-        \\function put(db: WriteDb, name: string) {
-        \\  db.execute(`INSERT INTO t VALUES ('${name}')`, []);
-        \\  db.execute("REPLACE INTO t VALUES (1)", []);
-        \\}
-        \\
-        \\// [prefetch] .t
-        \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-        \\  return { rows: rows(db, ctx.id) };
-        \\}
-        \\
-        \\// [handle] .t
-        \\export function handle(ctx: HandleContext, db: WriteDb): string {
-        \\  put(db, ctx.id);
-        \\  return "ok";
-        \\}
-        \\
-    , &.{});
-}
-
 test "sql: read in any quote, escapes decoded, against what its phase may run" {
     try test_sql_refused(
         \\// [prefetch] .t
