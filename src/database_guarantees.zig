@@ -175,6 +175,7 @@ const sim_values = "src/sim_sidecar_sql_values.zig";
 const sim_streams = "src/sim_sidecar_streams.zig";
 const sim_workers = "src/sim_sidecar_workers.zig";
 const sim_guarantees = "src/sim_sidecar_guarantees.zig";
+const unit_guarantees = "src/database_guarantees_test.zig";
 const server_saves = "src/integration_tests_saves.zig";
 const server_starts = "src/integration_tests.zig";
 const project_migrations = "src/project_tests_migrations.zig";
@@ -286,6 +287,13 @@ pub const guarantees = [_]Guarantee{
                         "link to that file.",
                     .waits = "the lock on the database itself, which the work on starts and " ++
                         "backups makes",
+                    .today = &.{
+                        .{
+                            .file = server_saves,
+                            .name = "saves: a database by a second name is given a second " ++
+                                "server",
+                        },
+                    },
                 },
             },
         },
@@ -405,12 +413,31 @@ pub const guarantees = [_]Guarantee{
             },
             .{
                 .says = "A server killed between two writes of one save leaves neither.",
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test kills a server there. SQLite undoes a save that was " ++
-                        "not finished, so half a save is not expected.",
-                    .meanwhile = "Nothing to do.",
-                    .waits = "a test, which needs no change to the framework",
+                .mistakes = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a process killed between two writes of a save " ++
+                            "leaves neither",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a save that was committed is there when its " ++
+                            "process is killed",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "exec(self.db, \"BEGIN;\");",
+                        .wrong = "exec(self.db, \"\");",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a process killed between two writes of a save " ++
+                                "leaves neither",
+                        },
+                    },
                 },
             },
             .{
@@ -984,6 +1011,13 @@ pub const guarantees = [_]Guarantee{
                         "full, locked or malformed, look at the machine and not at your code.",
                     .waits = "the causes while serving, which the work on starts and backups " ++
                         "makes",
+                    .today = &.{
+                        .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a write the full disk refuses is told apart " ++
+                                "by its words alone",
+                        },
+                    },
                 },
             },
         },
@@ -1014,6 +1048,13 @@ pub const guarantees = [_]Guarantee{
                     .meanwhile = "Do not write to the database with another program while the " ++
                         "server runs.",
                     .waits = "promise 2",
+                    .today = &.{
+                        .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: another program's save falls between two " ++
+                                "queries of one handler",
+                        },
+                    },
                 },
             },
         },
@@ -1120,16 +1161,29 @@ pub const guarantees = [_]Guarantee{
                 .says = "The server refuses a query that writes, however it got past the " ++
                     "build: a write that returns rows, one behind WITH, one in a helper.",
                 .mistakes = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a query that writes is refused by the server, in " ++
+                            "every form, a worker's too",
+                    },
                     .{ .file = storage, .name = "query_raw: rejects write statement" },
                 },
                 .correct = &.{
                     .{ .file = storage, .name = "query_raw: single row round trip" },
                 },
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "The test tries one form of write and not a worker's.",
-                    .meanwhile = "Nothing to do: reading the code finds it right.",
-                    .waits = "a test, which needs no change to the framework",
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "if (c.sqlite3_stmt_readonly(real_stmt) == 0) " ++
+                            "{\n                log.mark",
+                        .wrong = "if (c.sqlite3_column_count(real_stmt) == 0) " ++
+                            "{\n                log.mark",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a query that writes is refused by the server, " ++
+                                "in every form, a worker's too",
+                        },
+                    },
                 },
             },
         },
@@ -1257,6 +1311,12 @@ pub const guarantees = [_]Guarantee{
                         "says that there were more.",
                     .meanwhile = "In a Zig handler, query by a key that is unique.",
                     .waits = "a change to the framework's Zig reads",
+                    .today = &.{
+                        .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a Zig query for one row gives the first of two",
+                        },
+                    },
                 },
             },
         },
@@ -1388,6 +1448,13 @@ pub const guarantees = [_]Guarantee{
                     .meanwhile = "Do not use them in a handler: count with `.expectRows`, and " ++
                         "give your rows ids of your own.",
                     .waits = "both on the list of refused functions, and a rule for row numbers",
+                    .today = &.{
+                        .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: total_changes and last_insert_rowid are " ++
+                                "answered to a handler",
+                        },
+                    },
                 },
             },
         },
@@ -1406,16 +1473,40 @@ pub const guarantees = [_]Guarantee{
                         "are given, and make them local in the page.",
                     .waits = "a check in the server and in the build of what a date function " ++
                         "is given",
+                    .today = &.{
+                        .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: SQL may ask for the machine's time zone",
+                        },
+                    },
                 },
             },
             .{
                 .says = "Upper and lower case, `LIKE` and the order of text do not follow the " ++
                     "machine's language.",
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test sets another language.",
-                    .meanwhile = "Nothing to do: SQLite asks for none.",
-                    .waits = "a test, which needs no change to the framework",
+                .mistakes = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: case and order of text are the same in every " ++
+                            "language",
+                    },
+                },
+                .correct = &.{
+                    .{ .file = storage, .name = "query_raw: each value has its own type" },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "const timeout_code = c.sqlite3_busy_timeout(real_db, 1000);",
+                        .wrong = "_ = c.sqlite3_exec(real_db, \"PRAGMA " ++
+                            "case_sensitive_like=ON;\", null, null, null);\n            const " ++
+                            "timeout_code = c.sqlite3_busy_timeout(real_db, 1000);",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: case and order of text are the same in every " ++
+                                "language",
+                        },
+                    },
                 },
             },
         },
@@ -1427,11 +1518,32 @@ pub const guarantees = [_]Guarantee{
             .{
                 .says = "Rows sort in one order everywhere: null, then numbers, then text by " ++
                     "its bytes, then bytes.",
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test says the order.",
-                    .meanwhile = "Nothing to do.",
-                    .waits = "a test, which needs no change to the framework",
+                .mistakes = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: rows of mixed values sort in one order, text by " ++
+                            "its bytes",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a column with NOCASE sorts without case",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "c.sqlite3_bind_text_transient(stmt, col, val.ptr, " ++
+                            "@intCast(len))",
+                        .wrong = "c.sqlite3_bind_blob_transient(stmt, col, val.ptr, " ++
+                            "@intCast(len))",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: rows of mixed values sort in one order, text " ++
+                                "by its bytes",
+                        },
+                    },
                 },
             },
         },
@@ -1498,6 +1610,11 @@ pub const guarantees = [_]Guarantee{
                     "byte, empty text, bytes, no bytes and null are read from the database as " ++
                     "they were written.",
                 .mistakes = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: every value read is the value written, at its " ++
+                            "extremes",
+                    },
                     .{ .file = storage, .name = "query_raw: each value has its own type" },
                 },
                 .correct = &.{
@@ -1507,11 +1624,29 @@ pub const guarantees = [_]Guarantee{
                             "more fails the query",
                     },
                 },
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test writes a zero byte, no bytes or the largest numbers.",
-                    .meanwhile = "Nothing to do.",
-                    .waits = "a test, which needs no change to the framework",
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "if (len == 0) break :blk .{ .blob = &.{} };",
+                        .wrong = "if (len == 0) break :blk .{ .null = {} };",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: every value read is the value written, at its " ++
+                                "extremes",
+                        },
+                    },
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "c.sqlite3_bind_text_transient(stmt, col, val.ptr, " ++
+                            "@intCast(len))",
+                        .wrong = "c.sqlite3_bind_text_transient(stmt, col, val.ptr, " ++
+                            "@intCast(std.mem.indexOfScalar(u8, val, 0) orelse len))",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: every value read is the value written, at its " ++
+                                "extremes",
+                        },
+                    },
                 },
             },
             .{
@@ -1526,6 +1661,13 @@ pub const guarantees = [_]Guarantee{
                         "database.",
                     .waits = "the TypeScript package: it is to refuse such text as it refuses " ++
                         "a number it cannot hold",
+                    .today = &.{
+                        .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: text that is not UTF-8 leaves the server as " ++
+                                "it is",
+                        },
+                    },
                 },
             },
         },
@@ -1611,11 +1753,29 @@ pub const guarantees = [_]Guarantee{
             },
             .{
                 .says = "A value given as a parameter is never read as SQL, whatever is in it.",
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test tries a hostile value.",
-                    .meanwhile = "Nothing to do: the value is never part of the SQL.",
-                    .waits = "a test, which needs no change to the framework",
+                .mistakes = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a value made to look like SQL is stored as text, " ++
+                            "and runs nothing",
+                    },
+                },
+                .correct = &.{
+                    .{ .file = storage, .name = "query_raw: single row round trip" },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "c.sqlite3_bind_text_transient(stmt, col, val.ptr, " ++
+                            "@intCast(len))",
+                        .wrong = "c.sqlite3_bind_text_transient(stmt, col, val.ptr, " ++
+                            "@intCast(std.mem.indexOfScalar(u8, val, '\\'') orelse len))",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a value made to look like SQL is stored as " ++
+                                "text, and runs nothing",
+                        },
+                    },
                 },
             },
             .{
@@ -1808,11 +1968,30 @@ pub const guarantees = [_]Guarantee{
             },
             .{
                 .says = "A write that sets the value a row already has counts that row.",
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test says so.",
-                    .meanwhile = "Nothing to do.",
-                    .waits = "a test, which needs no change to the framework",
+                .mistakes = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a write that sets the value a row has already " ++
+                            "counts the row",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = storage,
+                        .name = "execute_raw: the rows SQLite counts, for each form of write",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "const changed = c.sqlite3_changes64(self.storage.db);",
+                        .wrong = "const changed = c.sqlite3_changes64(self.storage.db) - 1;",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a write that sets the value a row has already " ++
+                                "counts the row",
+                        },
+                    },
                 },
             },
         },
@@ -1879,6 +2058,13 @@ pub const guarantees = [_]Guarantee{
                     .meanwhile = "Do not write it: use `ON CONFLICT ... DO UPDATE` in the " ++
                         "handler.",
                     .waits = "step 5 of the plan",
+                    .today = &.{
+                        .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: ON CONFLICT REPLACE in the tables replaces a " ++
+                                "row, and one row is counted",
+                        },
+                    },
                 },
             },
         },
@@ -1925,11 +2111,28 @@ pub const guarantees = [_]Guarantee{
             },
             .{
                 .says = "The same for a `NOT NULL`.",
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test tries it.",
-                    .meanwhile = "Nothing to do.",
-                    .waits = "a test, which needs no change to the framework",
+                .mistakes = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a NOT NULL broken by a write is refused, and its " ++
+                            "column named",
+                    },
+                },
+                .correct = &.{
+                    .{ .file = storage, .name = "execute_raw: insert and verify" },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "else => std.mem.sliceTo(c.sqlite3_errmsg(self.db), " ++
+                            "0),\n                    };",
+                        .wrong = "else => \"the write failed\",\n                    };",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a NOT NULL broken by a write is refused, and " ++
+                                "its column named",
+                        },
+                    },
                 },
             },
             .{
@@ -1974,6 +2177,12 @@ pub const guarantees = [_]Guarantee{
                         "has the write's SQL and not the reference.",
                     .meanwhile = "Read the SQL of the failure beside your `REFERENCES`.",
                     .waits = "the server asking SQLite which rows are broken",
+                    .today = &.{
+                        .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a broken REFERENCES is refused with no name",
+                        },
+                    },
                 },
             },
             .{
@@ -2020,16 +2229,31 @@ pub const guarantees = [_]Guarantee{
                     "`SAVEPOINT`) is refused, as a write and as a query.",
                 .mistakes = &.{
                     .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: no statement of a handler begins, ends or divides " ++
+                            "its save",
+                    },
+                    .{
                         .file = sim_failures,
                         .name = "failures: a write whose conflict clause is ROLLBACK ends the " ++
                             "transaction; nothing remains",
                     },
                 },
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "Only a write that rolls back is tested.",
-                    .meanwhile = "Nothing to do: reading the code finds it right.",
-                    .waits = "a test, which needs no change to the framework",
+                .correct = &.{
+                    .{ .file = storage, .name = "execute_raw: insert and verify" },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "if (c.sqlite3_stmt_readonly(real_stmt) != 0) " ++
+                            "{\n                log.mark",
+                        .wrong = "if (false) {\n                log.mark",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: no statement of a handler begins, ends or " ++
+                                "divides its save",
+                        },
+                    },
                 },
             },
             .{
@@ -2153,11 +2377,27 @@ pub const guarantees = [_]Guarantee{
             .{
                 .says = "The server refuses the wrong number of values too, for what the build " ++
                     "cannot count.",
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test tries it.",
-                    .meanwhile = "Nothing to do: reading the code finds it right.",
-                    .waits = "a test, which needs no change to the framework",
+                .mistakes = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a statement given too few or too many values is " ++
+                            "refused by the server",
+                    },
+                },
+                .correct = &.{
+                    .{ .file = storage, .name = "execute_raw: insert and verify" },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "if (params_count != sql_param_count) {",
+                        .wrong = "if (params_count > sql_param_count) {",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a statement given too few or too many values " ++
+                                "is refused by the server",
+                        },
+                    },
                 },
             },
             .{
@@ -2245,11 +2485,31 @@ pub const guarantees = [_]Guarantee{
             },
             .{
                 .says = "The same for a view and a trigger.",
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test has one that differs.",
-                    .meanwhile = "Read a migration that changes a view or a trigger twice.",
-                    .waits = "a test, which needs no change to the framework",
+                .mistakes = &.{
+                    .{
+                        .file = build_tables,
+                        .name = "a project's tables: a view or a trigger that differs is " ++
+                            "refused, at its difference",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = build_tables,
+                        .name = "a project's tables: a view and a trigger that agree are taken",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/annotation_migrations.zig",
+                        .text = "if (try objects_same(checker, object, other)) continue;",
+                        .wrong = "if (!std.mem.eql(u8, object.type, \"table\") or\n            " ++
+                            "try objects_same(checker, object, other)) continue;",
+                        .fails = .{
+                            .file = build_tables,
+                            .name = "a project's tables: a view or a trigger that differs is " ++
+                                "refused, at its difference",
+                        },
+                    },
                 },
             },
         },
@@ -2340,11 +2600,35 @@ pub const guarantees = [_]Guarantee{
             },
             .{
                 .says = "So does one that the database refuses to finish.",
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test makes the end of a migration fail.",
-                    .meanwhile = "Nothing to do: reading the code finds it right.",
-                    .waits = "a test, which needs no change to the framework",
+                .mistakes = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a migration whose COMMIT returns an error is " ++
+                            "refused, and nothing of it is kept",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = migrations,
+                        .name = "migrations: a database that is behind gets what is missing, " ++
+                            "one after the other",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/migrations.zig",
+                        .text = "const reason: Refusal.Reason = .{ .failed = failure_of(db, 0, " ++
+                            "0) };\n        rollback(db);",
+                        .wrong = "const reason: Refusal.Reason = .{ .failed = failure_of(db, " ++
+                            "0, 0) };\n        _ = run(db, \"BEGIN;\");\n        _ = " ++
+                            "transact_body(db, schema, unit, now_ms);\n        _ = run(db, " ++
+                            "\"COMMIT;\");",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a migration whose COMMIT returns an error is " ++
+                                "refused, and nothing of it is kept",
+                        },
+                    },
                 },
             },
             .{
@@ -2517,6 +2801,11 @@ pub const guarantees = [_]Guarantee{
                         .name = "tables: a statement SQLite prepares again after a schema " ++
                             "change is captured again",
                     },
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a key that is changed or taken away writes the " ++
+                            "tables that name it",
+                    },
                 },
                 .correct = &.{
                     .{
@@ -2548,6 +2837,13 @@ pub const guarantees = [_]Guarantee{
                     .happens = "A page that reads it is not made again when a counter moves.",
                     .meanwhile = "Do not read `sqlite_sequence`: use `max(id)`.",
                     .waits = "the counters' table counted as written, or refused",
+                    .today = &.{
+                        .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a counter SQLite keeps moves with no write of " ++
+                                "its table",
+                        },
+                    },
                 },
             },
         },

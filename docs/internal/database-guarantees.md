@@ -10,10 +10,10 @@ first, with what to do until it does.
 
 | | Held | In part | Open |
 |---|---|---|---|
-| The 35 promises | 5 | 24 | 6 |
-| Their claims | 43 | 7 | 36 |
-| The nine nobody can do without | 1 | 7 | 1 |
-| Their claims | 16 | 4 | 9 |
+| The 35 promises | 10 | 21 | 4 |
+| Their claims | 55 | 4 | 27 |
+| The nine nobody can do without | 3 | 5 | 1 |
+| Their claims | 21 | 1 | 7 |
 
 The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 
@@ -210,14 +210,6 @@ not here yet.
 
 ### 3. A save goes in whole or not at all
 
-**A server killed between two writes of one save leaves neither.**
-
-- Today: No test kills a server there. SQLite undoes a save that was not finished, so half a save is not expected.
-- Until then: Nothing to do.
-- Waits for: a test, which needs no change to the framework.
-
-### 3. A save goes in whole or not at all
-
 **A worker an action asks for is started when its save went in, and never when it did not.**
 
 - Today: After a kill, which workers were asked for is read from the server's own log, a file beside the database, and the tests of that go when the log does. A database put back without that file has forgotten its unfinished workers.
@@ -240,78 +232,6 @@ not here yet.
 - Until then: Nothing to do: reading the code finds it right.
 - Waits for: a comparison of the count of saves before and after a handler's queries, which goes into the server.
 
-### 10. A read cannot write
-
-**The server refuses a query that writes, however it got past the build: a write that returns rows, one behind WITH, one in a helper.**
-
-- Today: The test tries one form of write and not a worker's.
-- Until then: Nothing to do: reading the code finds it right.
-- Waits for: a test, which needs no change to the framework.
-
-### 18. What was written is what is read
-
-**Whole numbers of 64 bits, numbers with a fraction, text with a zero byte, empty text, bytes, no bytes and null are read from the database as they were written.**
-
-- Today: No test writes a zero byte, no bytes or the largest numbers.
-- Until then: Nothing to do.
-- Waits for: a test, which needs no change to the framework.
-
-### 20. A value is never pasted into SQL
-
-**A value given as a parameter is never read as SQL, whatever is in it.**
-
-- Today: No test tries a hostile value.
-- Until then: Nothing to do: the value is never part of the SQL.
-- Waits for: a test, which needs no change to the framework.
-
-### 25. A handler cannot end the save, change a table or a setting, or touch the framework's tables
-
-**SQL that begins, ends or divides a save (`COMMIT`, `ROLLBACK`, `SAVEPOINT`) is refused, as a write and as a query.**
-
-- Today: Only a write that rolls back is tested.
-- Until then: Nothing to do: reading the code finds it right.
-- Waits for: a test, which needs no change to the framework.
-
-### 15. A handler's SQL does not depend on the machine's time zone or language
-
-**Upper and lower case, `LIKE` and the order of text do not follow the machine's language.**
-
-- Today: No test sets another language.
-- Until then: Nothing to do: SQLite asks for none.
-- Waits for: a test, which needs no change to the framework.
-
-### 16. The same rows sort and compare the same on every machine
-
-**Rows sort in one order everywhere: null, then numbers, then text by its bytes, then bytes.**
-
-- Today: No test says the order.
-- Until then: Nothing to do.
-- Waits for: a test, which needs no change to the framework.
-
-### 22. `.expectRows(n)` counts the rows the write matched
-
-**A write that sets the value a row already has counts that row.**
-
-- Today: No test says so.
-- Until then: Nothing to do.
-- Waits for: a test, which needs no change to the framework.
-
-### 24. `UNIQUE`, `CHECK`, `NOT NULL` and `REFERENCES` are enforced, and the one broken is named
-
-**The same for a `NOT NULL`.**
-
-- Today: No test tries it.
-- Until then: Nothing to do.
-- Waits for: a test, which needs no change to the framework.
-
-### 26. Every statement fits the tables, and is given all its values, before the server runs
-
-**The server refuses the wrong number of values too, for what the build cannot count.**
-
-- Today: No test tries it.
-- Until then: Nothing to do: reading the code finds it right.
-- Waits for: a test, which needs no change to the framework.
-
 ### 26. Every statement fits the tables, and is given all its values, before the server runs
 
 **The build and the server refuse the same statements.**
@@ -319,22 +239,6 @@ not here yet.
 - Today: The tests give the two different lists, and one difference is known: the server runs a `REPLACE` that the build refuses.
 - Until then: Write every `db.` call in the handler itself.
 - Waits for: one list of statements given to both, with the one reader of SQL (step 5b of the plan).
-
-### 27. The migrations make exactly what `schema.sql` makes
-
-**The same for a view and a trigger.**
-
-- Today: No test has one that differs.
-- Until then: Read a migration that changes a view or a trigger twice.
-- Waits for: a test, which needs no change to the framework.
-
-### 29. A migration happens whole, with its record, or not at all
-
-**So does one that the database refuses to finish.**
-
-- Today: No test makes the end of a migration fail.
-- Until then: Nothing to do: reading the code finds it right.
-- Waits for: a test, which needs no change to the framework.
 
 ### 29. A migration happens whole, with its record, or not at all
 
@@ -383,6 +287,7 @@ not here yet.
   - correct code: "database lock: a start waits for the lock of a server that is ending" in `src/framework/database_lock.zig`
   - break: in `src/framework/database_lock.zig`, caught by "database lock: held until its descriptor is closed, and not inherited"
 - **open.** A second server that reaches the database by another name, a link to its file, is refused too.
+  - as it is today: "saves: a database by a second name is given a second server" in `src/integration_tests_saves.zig`
 
 ### 2. No other program writes to the database: in part
 
@@ -403,7 +308,10 @@ not here yet.
   - the mistake: "cron: a run whose write breaks a CHECK applies nothing, its record names the constraint" in `src/sim_sidecar_cron.zig`
   - correct code: "handle answer: writes of more than 64 KiB commit whole" in `src/sim_sidecar_answers.zig`
   - break: in `src/framework/server.zig`, caught by "sidecar: a write that fails rolls the request back and fails it"
-- **open.** A server killed between two writes of one save leaves neither.
+- **held.** A server killed between two writes of one save leaves neither.
+  - the mistake: "guarantees: a process killed between two writes of a save leaves neither" in `src/database_guarantees_test.zig`
+  - correct code: "guarantees: a save that was committed is there when its process is killed" in `src/database_guarantees_test.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: a process killed between two writes of a save leaves neither"
 - **held.** A sign-in, a sign-out or a revoke goes in with the action's writes, or not at all.
   - the mistake: "sessions: a revoke whose transaction fails revokes nobody" in `src/sim_sidecar_sessions.zig`
   - the mistake: "sessions: a write that fails sets no session; a new visitor still gets its cookie" in `src/sim_sidecar_sessions.zig`
@@ -490,11 +398,13 @@ not here yet.
   - correct code: "failures: a request that succeeds is not recorded, and has no reference" in `src/sim_sidecar_failures.zig`
   - break: in `src/framework/storage.zig`, caught by "failures: a request whose write breaks a CHECK: nothing applied, the constraint named"
 - **open.** While it serves, a full disk, a lock and a damaged file are reported as what they are.
+  - as it is today: "guarantees: a write the full disk refuses is told apart by its words alone" in `src/database_guarantees_test.zig`
 
 ### 8. All the rows given to one handler are of one moment: open (one of the nine)
 
 - **open.** No save of this server's falls between two queries of one handler.
 - **open.** No other program's save falls between them.
+  - as it is today: "guarantees: another program's save falls between two queries of one handler" in `src/database_guarantees_test.zig`
 
 ### 9. What an action read is still true when it saves: in part
 
@@ -506,16 +416,18 @@ not here yet.
 - **open.** No other program saves between them either.
   - as it is today: "commits: data_version marks every table when another connection commits" in `src/framework/storage.zig`
 
-### 10. A read cannot write: in part (one of the nine)
+### 10. A read cannot write: held (one of the nine)
 
 - **held.** The build refuses a prefetch whose SQL is not a SELECT, a worker's too, where the SQL is written in the handler itself.
   - the mistake: "sql: read in any quote, escapes decoded, against what its phase may run" in `src/annotation_handle_checks_test.zig`
   - the mistake: "worker reads: each a SELECT written out as one string literal" in `src/annotation_scanner_worker_test.zig`
   - correct code: "sql: written out where it is run, as a string or a template with no ${}" in `src/annotation_handle_checks_test.zig`
   - break: in `src/annotation_sql.zig`, caught by "sql: read in any quote, escapes decoded, against what its phase may run"
-- **in part.** The server refuses a query that writes, however it got past the build: a write that returns rows, one behind WITH, one in a helper.
+- **held.** The server refuses a query that writes, however it got past the build: a write that returns rows, one behind WITH, one in a helper.
+  - the mistake: "guarantees: a query that writes is refused by the server, in every form, a worker's too" in `src/database_guarantees_test.zig`
   - the mistake: "query_raw: rejects write statement" in `src/framework/storage.zig`
   - correct code: "query_raw: single row round trip" in `src/framework/storage.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: a query that writes is refused by the server, in every form, a worker's too"
 
 ### 11. A list has a limit, a fixed number in the SQL: in part
 
@@ -541,6 +453,7 @@ not here yet.
   - correct code: "query_raw: empty result returns 0 rows" in `src/framework/storage.zig`
   - break: in `src/framework/storage.zig`, caught by "statement cache: a run is ended however it goes"
 - **open.** The same in a handler written in Zig.
+  - as it is today: "guarantees: a Zig query for one row gives the first of two" in `src/database_guarantees_test.zig`
 
 ### 13. One statement cannot hold up the server for long: open
 
@@ -563,15 +476,23 @@ not here yet.
   - correct code: "queries: SQL the server runs is not refused" in `src/annotation_queries_test.zig`
   - break: in `src/annotation_queries.zig`, caught by "queries: each statement SQLite cannot prepare, and what is said of it"
 - **open.** Two functions whose answer depends on what ran before, `total_changes()` and `last_insert_rowid()`, and a row number SQLite draws at random when the numbers run out, are refused.
+  - as it is today: "guarantees: total_changes and last_insert_rowid are answered to a handler" in `src/database_guarantees_test.zig`
 
-### 15. A handler's SQL does not depend on the machine's time zone or language: open
+### 15. A handler's SQL does not depend on the machine's time zone or language: in part
 
 - **open.** SQL that asks for the machine's time zone is refused.
-- **open.** Upper and lower case, `LIKE` and the order of text do not follow the machine's language.
+  - as it is today: "guarantees: SQL may ask for the machine's time zone" in `src/database_guarantees_test.zig`
+- **held.** Upper and lower case, `LIKE` and the order of text do not follow the machine's language.
+  - the mistake: "guarantees: case and order of text are the same in every language" in `src/database_guarantees_test.zig`
+  - correct code: "query_raw: each value has its own type" in `src/framework/storage.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: case and order of text are the same in every language"
 
-### 16. The same rows sort and compare the same on every machine: open
+### 16. The same rows sort and compare the same on every machine: held
 
-- **open.** Rows sort in one order everywhere: null, then numbers, then text by its bytes, then bytes.
+- **held.** Rows sort in one order everywhere: null, then numbers, then text by its bytes, then bytes.
+  - the mistake: "guarantees: rows of mixed values sort in one order, text by its bytes" in `src/database_guarantees_test.zig`
+  - correct code: "guarantees: a column with NOCASE sorts without case" in `src/database_guarantees_test.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: rows of mixed values sort in one order, text by its bytes"
 
 ### 17. A list without ORDER BY has no promised order, and you are told so: in part
 
@@ -584,10 +505,14 @@ not here yet.
 
 ### 18. What was written is what is read: in part (one of the nine)
 
-- **in part.** Whole numbers of 64 bits, numbers with a fraction, text with a zero byte, empty text, bytes, no bytes and null are read from the database as they were written.
+- **held.** Whole numbers of 64 bits, numbers with a fraction, text with a zero byte, empty text, bytes, no bytes and null are read from the database as they were written.
+  - the mistake: "guarantees: every value read is the value written, at its extremes" in `src/database_guarantees_test.zig`
   - the mistake: "query_raw: each value has its own type" in `src/framework/storage.zig`
   - correct code: "query_raw: a value of cell_value_max is read whole; one byte more fails the query" in `src/framework/storage.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: every value read is the value written, at its extremes"
+  - break: in `src/framework/storage.zig`, caught by "guarantees: every value read is the value written, at its extremes"
 - **open.** Text that is not good UTF-8, put there by another program, is refused and not changed.
+  - as it is today: "guarantees: text that is not UTF-8 leaves the server as it is" in `src/database_guarantees_test.zig`
 
 ### 19. A number the language cannot hold is refused, never rounded: held
 
@@ -605,7 +530,10 @@ not here yet.
   - the mistake: "worker reads: each a SELECT written out as one string literal" in `src/annotation_scanner_worker_test.zig`
   - correct code: "sql: written out where it is run, as a string or a template with no ${}" in `src/annotation_handle_checks_test.zig`
   - break: in `src/annotation_sql.zig`, caught by "sql: a constant, a join, a template with ${}, a tag or a call is refused at it"
-- **open.** A value given as a parameter is never read as SQL, whatever is in it.
+- **held.** A value given as a parameter is never read as SQL, whatever is in it.
+  - the mistake: "guarantees: a value made to look like SQL is stored as text, and runs nothing" in `src/database_guarantees_test.zig`
+  - correct code: "query_raw: single row round trip" in `src/framework/storage.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: a value made to look like SQL is stored as text, and runs nothing"
 - **open.** That holds for SQL in a function the handler calls with its `db`.
 - **held.** A worker may not give its `db` away, so every read of its is seen.
   - the mistake: "worker reads: db is only called, so every read is one the build sees" in `src/annotation_scanner_worker_test.zig`
@@ -626,7 +554,7 @@ not here yet.
   - correct code: "query_raw: single row round trip" in `src/framework/storage.zig`
   - break: in `src/framework/storage.zig`, caught by "query_raw: columns the row format cannot carry fail the query"
 
-### 22. `.expectRows(n)` counts the rows the write matched: in part
+### 22. `.expectRows(n)` counts the rows the write matched: held
 
 - **held.** A write that says a count and matches another number of rows fails the action, and nothing is saved.
   - the mistake: "handle answer: a write held to its rows: the count said commits, another fails it all" in `src/sim_sidecar_answers.zig`
@@ -636,7 +564,10 @@ not here yet.
   - the mistake: "rows: unsaid, refused at the call; a count not written out, at the count" in `src/annotation_handle_checks_test.zig`
   - correct code: "rows: a write that can miss says its rows, a whole number or "any"" in `src/annotation_handle_checks_test.zig`
   - break: in `src/annotation_handle_checks.zig`, caught by "rows: unsaid, refused at the call; a count not written out, at the count"
-- **open.** A write that sets the value a row already has counts that row.
+- **held.** A write that sets the value a row already has counts that row.
+  - the mistake: "guarantees: a write that sets the value a row has already counts the row" in `src/database_guarantees_test.zig`
+  - correct code: "execute_raw: the rows SQLite counts, for each form of write" in `src/framework/storage.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: a write that sets the value a row has already counts the row"
 
 ### 23. A write that replaces a row in silence is refused: in part
 
@@ -647,6 +578,7 @@ not here yet.
 - **open.** It is refused too in a function the handler calls, and by the server.
   - as it is today: "execute_raw: the rows SQLite counts, for each form of write" in `src/framework/storage.zig`
 - **open.** `ON CONFLICT REPLACE` in `schema.sql` is refused.
+  - as it is today: "guarantees: ON CONFLICT REPLACE in the tables replaces a row, and one row is counted" in `src/database_guarantees_test.zig`
 
 ### 24. `UNIQUE`, `CHECK`, `NOT NULL` and `REFERENCES` are enforced, and the one broken is named: in part
 
@@ -655,22 +587,29 @@ not here yet.
   - the mistake: "execute_raw: a refused write says what SQLite said, which write, and its SQL" in `src/framework/storage.zig`
   - correct code: "handle answer: writes of more than 64 KiB commit whole" in `src/sim_sidecar_answers.zig`
   - break: in `src/framework/storage.zig`, caught by "failures: a request whose write breaks a CHECK: nothing applied, the constraint named"
-- **open.** The same for a `NOT NULL`.
+- **held.** The same for a `NOT NULL`.
+  - the mistake: "guarantees: a NOT NULL broken by a write is refused, and its column named" in `src/database_guarantees_test.zig`
+  - correct code: "execute_raw: insert and verify" in `src/framework/storage.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: a NOT NULL broken by a write is refused, and its column named"
 - **held.** A write that breaks a `REFERENCES` fails.
   - the mistake: "ready: foreign keys are checked, whatever a handler asks" in `src/framework/storage.zig`
   - the mistake: "migrations: refused, rows whose foreign key names no row, at a start and in a migration" in `src/framework/migrations_test.zig`
   - correct code: "tables: ON DELETE CASCADE writes the child table" in `src/framework/storage.zig`
   - break: in `src/framework/storage.zig`, caught by "ready: foreign keys are checked, whatever a handler asks"
 - **open.** Its failure names which.
+  - as it is today: "guarantees: a broken REFERENCES is refused with no name" in `src/database_guarantees_test.zig`
 - **held.** A `REFERENCES` that is checked only at the end of a save is refused by the build, since the server could not refuse one write for it.
   - the mistake: "a project's tables: what the build refuses, and what it does not" in `src/annotation_migrations_test.zig`
   - correct code: "a project's tables: both shops of this repository agree with their migrations" in `src/annotation_migrations_test.zig`
   - break: in `src/annotation_migrations.zig`, caught by "a project's tables: what the build refuses, and what it does not"
 
-### 25. A handler cannot end the save, change a table or a setting, or touch the framework's tables: in part (one of the nine)
+### 25. A handler cannot end the save, change a table or a setting, or touch the framework's tables: held (one of the nine)
 
-- **in part.** SQL that begins, ends or divides a save (`COMMIT`, `ROLLBACK`, `SAVEPOINT`) is refused, as a write and as a query.
+- **held.** SQL that begins, ends or divides a save (`COMMIT`, `ROLLBACK`, `SAVEPOINT`) is refused, as a write and as a query.
+  - the mistake: "guarantees: no statement of a handler begins, ends or divides its save" in `src/database_guarantees_test.zig`
   - the mistake: "failures: a write whose conflict clause is ROLLBACK ends the transaction; nothing remains" in `src/sim_sidecar_failures.zig`
+  - correct code: "execute_raw: insert and verify" in `src/framework/storage.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: no statement of a handler begins, ends or divides its save"
 - **held.** SQL that makes, changes or drops a table, or a setting of SQLite, is refused.
   - the mistake: "authorizer: a handler's SQL makes, changes and drops no table" in `src/framework/storage.zig`
   - the mistake: "authorizer: a handler's SQL runs no PRAGMA, one that reads or one read as a table" in `src/framework/storage.zig`
@@ -691,21 +630,27 @@ not here yet.
   - the mistake: "queries: each statement SQLite cannot prepare, and what is said of it" in `src/annotation_queries_test.zig`
   - correct code: "queries: SQL the server runs is not refused" in `src/annotation_queries_test.zig`
   - break: in `src/annotation_queries.zig`, caught by "queries: each statement SQLite cannot prepare, and what is said of it"
-- **open.** The server refuses the wrong number of values too, for what the build cannot count.
+- **held.** The server refuses the wrong number of values too, for what the build cannot count.
+  - the mistake: "guarantees: a statement given too few or too many values is refused by the server" in `src/database_guarantees_test.zig`
+  - correct code: "execute_raw: insert and verify" in `src/framework/storage.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: a statement given too few or too many values is refused by the server"
 - **in part.** The build and the server refuse the same statements.
   - the mistake: "queries: the server's refusals are the build's" in `src/annotation_queries.zig`
   - correct code: "queries: SQL the server runs is not refused" in `src/annotation_queries_test.zig`
 - **open.** That holds for SQL kept in a constant of a Zig handler, for a list of values with a spread in it, and for SQL in a function the handler calls.
   - as it is today: "queries: SQL the server runs is not refused" in `src/annotation_queries_test.zig`
 
-### 27. The migrations make exactly what `schema.sql` makes: in part
+### 27. The migrations make exactly what `schema.sql` makes: held
 
 - **held.** The build refuses migrations whose tables, columns, indexes or rows differ from those of `schema.sql`.
   - the mistake: "a project's tables: what the build refuses, and what it does not" in `src/annotation_migrations_test.zig`
   - the mistake: "a project's tables: what differs is shown, from both sides, and bounded" in `src/annotation_migrations_test.zig`
   - correct code: "a project's tables: both shops of this repository agree with their migrations" in `src/annotation_migrations_test.zig`
   - break: in `src/annotation_migrations.zig`, caught by "a project's tables: what the build refuses, and what it does not"
-- **open.** The same for a view and a trigger.
+- **held.** The same for a view and a trigger.
+  - the mistake: "a project's tables: a view or a trigger that differs is refused, at its difference" in `src/annotation_migrations_test.zig`
+  - correct code: "a project's tables: a view and a trigger that agree are taken" in `src/annotation_migrations_test.zig`
+  - break: in `src/annotation_migrations.zig`, caught by "a project's tables: a view or a trigger that differs is refused, at its difference"
 
 ### 28. An error of the build names your line and shows your tables: held
 
@@ -723,7 +668,10 @@ not here yet.
   - the mistake: "migrations: refused, a migration whose failed statement ended the transaction itself" in `src/framework/migrations_test.zig`
   - correct code: "migrations: a database that is behind gets what is missing, one after the other" in `src/framework/migrations_test.zig`
   - break: in `src/framework/migrations.zig`, caught by "migrations: refused, a migration the rows do not allow, rolled back whole"
-- **open.** So does one that the database refuses to finish.
+- **held.** So does one that the database refuses to finish.
+  - the mistake: "guarantees: a migration whose COMMIT returns an error is refused, and nothing of it is kept" in `src/database_guarantees_test.zig`
+  - correct code: "migrations: a database that is behind gets what is missing, one after the other" in `src/framework/migrations_test.zig`
+  - break: in `src/framework/migrations.zig`, caught by "guarantees: a migration whose COMMIT returns an error is refused, and nothing of it is kept"
 - **in part.** A server killed in the middle of one leaves it to the next start, which makes it whole.
   - the mistake: "scaffolded project: a server killed in a migration leaves it to the next, whole" in `src/project_tests_migrations.zig`
   - correct code: "migrations: a database that is behind gets what is missing, one after the other" in `src/framework/migrations_test.zig`
@@ -759,9 +707,11 @@ not here yet.
   - the mistake: "tables: ON DELETE CASCADE writes the child table" in `src/framework/storage.zig`
   - the mistake: "statement cache: the tables are kept with the statement" in `src/framework/statement_cache_test.zig`
   - the mistake: "tables: a statement SQLite prepares again after a schema change is captured again" in `src/framework/storage.zig`
+  - the mistake: "guarantees: a key that is changed or taken away writes the tables that name it" in `src/database_guarantees_test.zig`
   - correct code: "streams: a write to a table its page read sends it again, one to another table does not" in `src/sim_sidecar_streams.zig`
   - break: in `src/framework/storage.zig`, caught by "tables: ON DELETE CASCADE writes the child table"
 - **open.** Also SQLite's own table of counters, `sqlite_sequence`.
+  - as it is today: "guarantees: a counter SQLite keeps moves with no write of its table" in `src/database_guarantees_test.zig`
 
 ### 34. `check` runs your tests in seconds, each on a database of its own: in part
 

@@ -348,3 +348,31 @@ test "saves: a COMMIT the disk refuses is never answered, and the next start has
     try std.testing.expectEqual(Answer.saved, try shop.order_make(saved));
     try std.testing.expect(try shop.order_there(saved));
 }
+
+// Wrong today, and written down as missing in `database_guarantees.zig`
+// (promise 1). The lock on the database itself turns this round.
+test "saves: a database by a second name is given a second server" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var files: Files = .{};
+    try files.init("named");
+    defer files.deinit();
+
+    var link: Files = .{};
+    try link.init("link");
+    defer link.deinit();
+
+    var shop = try Shop.start(files.db);
+    defer shop.stop();
+
+    try shop.product_make();
+    try std.fs.cwd().symLink(std.fs.path.basename(files.db), link.db, .{});
+    var second = try Shop.start(link.db);
+    defer second.stop();
+
+    // Each saves to the one database, and has the other's saves in it.
+    try std.testing.expectEqual(Answer.saved, try shop.order_make(0));
+    try std.testing.expectEqual(Answer.saved, try second.order_make(1));
+    try std.testing.expect(try shop.order_there(1));
+    try std.testing.expect(try second.order_there(0));
+}

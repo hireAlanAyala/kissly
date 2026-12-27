@@ -85,6 +85,7 @@ comptime {
     _ = @import("css_tokenizer.zig");
     _ = @import("build_diagnostic.zig");
     _ = @import("database_guarantees.zig");
+    _ = @import("database_guarantees_test.zig");
     _ = @import("annotation_migrations.zig");
     _ = @import("annotation_migrations_test.zig");
     _ = @import("annotation_queries.zig");

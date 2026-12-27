@@ -511,6 +511,77 @@ test "a project's tables: what differs is shown, from both sides, and bounded" {
     }
 }
 
+test "a project's tables: a view or a trigger that differs is refused, at its difference" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const table = "CREATE TABLE a (b, c);\n";
+    const view = table ++ "CREATE VIEW v AS SELECT b FROM a;";
+    const trigger = table ++ "CREATE TRIGGER t AFTER INSERT ON a BEGIN DELETE FROM a; END;";
+    const wrongs = [_]struct {
+        kind: Kind,
+        schema: []const u8,
+        initial: []const u8,
+        says: []const u8,
+    }{
+        .{
+            .kind = .schema_object_differs,
+            .schema = view,
+            .initial = table ++ "CREATE VIEW v AS SELECT c FROM a;",
+            .says = "schema.sql:2:25\n",
+        },
+        .{
+            .kind = .schema_object_differs,
+            .schema = trigger,
+            .initial = table ++ "CREATE TRIGGER t AFTER UPDATE ON a BEGIN DELETE FROM a; END;",
+            .says = "schema.sql:2:24\n",
+        },
+        .{
+            .kind = .schema_not_migrated,
+            .schema = view,
+            .initial = table,
+            .says = "schema.sql:2",
+        },
+        .{
+            .kind = .schema_not_migrated,
+            .schema = trigger,
+            .initial = table,
+            .says = "schema.sql:2",
+        },
+    };
+    for (wrongs) |wrong| {
+        var built = try files_build(arena, &.{
+            .{ "schema.sql", wrong.schema }, .{ first, wrong.initial },
+        });
+        const text = try built.text(arena);
+        errdefer std.debug.print("{s}\n{s}", .{ wrong.initial, text });
+        const errors = built.diagnostics.errors_slice();
+        try testing.expectEqual(@as(usize, 1), errors.len);
+        try testing.expectEqual(wrong.kind, errors[0].kind);
+        try testing.expect(std.mem.indexOf(u8, text, wrong.says) != null);
+        // The other way round: what the migrations make and it does not.
+        built = try files_build(arena, &.{
+            .{ "schema.sql", wrong.initial }, .{ first, wrong.schema },
+        });
+        try testing.expectEqual(@as(usize, 1), built.diagnostics.errors_slice().len);
+    }
+}
+
+test "a project's tables: a view and a trigger that agree are taken" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const made = "CREATE TABLE a (b);\nCREATE VIEW v AS SELECT b FROM a;\n" ++
+        "CREATE TRIGGER t AFTER INSERT ON a BEGIN DELETE FROM a; END;";
+    // Written another way: case and space do not count.
+    const same = "create table a (b);\ncreate view v as select b\n  from a;\n" ++
+        "create trigger t after insert on a begin delete from a; end;";
+    var built = try files_build(arena, &.{ .{ "schema.sql", made }, .{ first, same } });
+    try testing.expectEqual(@as(usize, 0), built.diagnostics.errors_slice().len);
+}
+
 test "a project's tables: a statement is written only when it was run and brought agreement" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
