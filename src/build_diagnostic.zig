@@ -445,6 +445,26 @@ fn place_write(
 /// caller writes the label. Also what a written test is refused with
 /// (`check_refusal.zig`), so that every error of the CLI looks the same.
 pub fn place_caret_write(writer: anytype, gutter: u32, file: File, span: Span) !void {
+    const start = line_start(file.content, span.start);
+    const above = if (start > 0) line_start(file.content, start - 1) else start;
+    try place_caret_from_write(writer, gutter, file, above, span);
+}
+
+/// The most lines shown above the caret's: a step of a written test and
+/// what is expected of it before the line that does not hold.
+const lines_above_max = 6;
+
+/// A place as `place_caret_write` shows it, with the lines above it
+/// from the one that holds the offset `from`; when they are many, the
+/// first of them and the last ones.
+pub fn place_caret_from_write(
+    writer: anytype,
+    gutter: u32,
+    file: File,
+    from: u32,
+    span: Span,
+) !void {
+    assert(from <= span.start);
     const content = file.content;
     const at = location(content, span.start);
     try writer.writeByteNTimes(' ', gutter);
@@ -457,10 +477,7 @@ pub fn place_caret_write(writer: anytype, gutter: u32, file: File, span: Span) !
     try writer.writeAll("\n");
 
     const start = line_start(content, span.start);
-    if (start > 0) {
-        const above_start = line_start(content, start - 1);
-        try source_line_write(writer, gutter, at.line - 1, content, above_start);
-    }
+    try lines_above_write(writer, gutter, content, from, span.start);
     try source_line_write(writer, gutter, at.line, content, start);
 
     // The caret: under the span's characters on its first line (a span
@@ -475,6 +492,32 @@ pub fn place_caret_write(writer: anytype, gutter: u32, file: File, span: Span) !
     try writer.writeByteNTimes(' ', caret.before);
     try writer.writeByteNTimes('^', caret.width);
     try writer.writeByte(' ');
+}
+
+/// The lines from the one that holds `from` to the one above `offset`'s.
+fn lines_above_write(
+    writer: anytype,
+    gutter: u32,
+    content: []const u8,
+    from: u32,
+    offset: u32,
+) !void {
+    const line = location(content, offset).line;
+    var number = location(content, from).line;
+    const skipped = (line - number) -| lines_above_max;
+    const first = number;
+    var start = line_start(content, from);
+    while (number < line) : (number += 1) {
+        const newline = std.mem.indexOfScalarPos(u8, content, start, '\n').?;
+        if (number > first and number <= first + skipped) {
+            if (number == first + 1) {
+                try gutter_write(writer, gutter);
+                try writer.writeAll(" ...\n");
+            }
+        } else try source_line_write(writer, gutter, number, content, start);
+        start = @intCast(newline + 1);
+    }
+    assert(start == line_start(content, offset));
 }
 
 const Caret = struct { before: u32, width: u32 };

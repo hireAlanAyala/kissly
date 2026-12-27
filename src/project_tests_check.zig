@@ -30,12 +30,27 @@ fn check_expect(
     });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
     if (expected.stderr.len == 0) {
-        try std.testing.expectEqualStrings(expected.stdout, result.stdout);
+        const stdout = try again_left_out(shell.arena.allocator(), result.stdout);
+        try std.testing.expectEqualStrings(expected.stdout, stdout);
         try std.testing.expectEqualStrings("", result.stderr);
         return;
     }
     try std.testing.expectEqualStrings("", result.stdout);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, expected.stderr) != null);
+}
+
+/// The output of `check` without the commands that run a call again: a
+/// reference in one is made of everything the simulated server drew from
+/// its random source before. `tests_failing` runs one.
+fn again_left_out(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
+    var kept: std.ArrayListUnmanaged(u8) = .empty;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.indexOf(u8, line, "= again: tiger-web replay ") != null) continue;
+        try kept.appendSlice(arena, line);
+        if (lines.index != null) try kept.append(arena, '\n');
+    }
+    return kept.items;
 }
 
 /// `source` with the first `from` in it, which is there, made `to`.
@@ -66,17 +81,14 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
 
     // Nothing but the scaffold and its packages: no build came before.
-    try check_expect(shell, project, 0, .{ .stdout = "1 pages opened, 0 failed\n" });
-    const db = "tigerweb/check/runs/pages.db";
-    const files = [_][]const u8{ db, db ++ ".wal" };
-    var first: [files.len][]const u8 = undefined;
-    for (&first, files) |*bytes, file| bytes.* = try dir.readFileAlloc(arena, file, 1 << 24);
-    try check_expect(shell, project, 0, .{ .stdout = "1 pages opened, 0 failed\n" });
-    for (first, files) |bytes, file| {
-        try std.testing.expectEqualSlices(u8, bytes, try dir.readFileAlloc(arena, file, 1 << 24));
-    }
-
-    try written_tests(shell, project, dir);
+    try check_expect(shell, project, 2, .{ .stderr = "nothing checked: the project has no tests" });
+    try dir.makeDir("tests");
+    try dir.writeFile(.{ .sub_path = "src/keep_item.ts", .data = keep_item });
+    try dir.writeFile(.{ .sub_path = "src/drop_item.ts", .data = drop_item });
+    try dir.writeFile(.{ .sub_path = "src/list_kept.ts", .data = list_kept });
+    try tests_passing(shell, project, dir);
+    try tests_failing(shell, project, dir);
+    try tests_refused(shell, project, dir);
 
     // The handler that runs is the project's, as it is now: one that
     // throws fails, and one the build refuses is not run.
@@ -88,8 +100,18 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
         "  return \"ok\";\n",
         "  if (_ctx.now > 0) throw new Error(\"planted\");\n  return \"ok\";\n",
     ) });
-    try check_expect(shell, project, 1, .{
-        .stdout = "GET / (list_items): failed\n1 pages opened, 1 failed\n",
+    try check_expect(shell, project, 1, .{ .stdout = 
+        \\failed: an item made is listed
+        \\ --> tests/items.test:6:19
+        \\  |
+        \\5 | ann GET /
+        \\6 |     -> list_items ok
+        \\  |                   ^^ `list_items` gave no status: it threw
+        \\  |
+        \\  = list_items: [handle] .list_items: planted (at handle (tigerweb/run/src/list_items.ts:23:27))
+        \\
+        \\1 of 1 test failed
+        \\
     });
     try dir.writeFile(.{ .sub_path = path, .data = try replaced(
         arena,
@@ -106,31 +128,744 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     try check_expect(shell, project, 2, .{ .stderr = "a handler file throws as it is loaded" });
 }
 
-/// Tests of the scaffold, read and checked against it: its paths, its
-/// statuses and its tables.
-fn written_tests(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
-    const pages = "1 pages opened, 0 failed\n";
-    try dir.makeDir("tests");
-    defer dir.deleteTree("tests") catch {};
+/// Three actions beside the scaffold's: an item that is its maker's, by
+/// the cookie; its end, whose path matches too; and the page that lists
+/// only a person's own.
+const keep_item =
+    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+    \\
+    \\// [route] .keep_item
+    \\// match POST /kept/:id
+    \\export function route(req: RouteRequest) {
+    \\  const { sure, exit } = JSON.parse(req.body);
+    \\  return sure === true ? { id: req.params.id, data: { exit } } : null;
+    \\}
+    \\
+    \\// [prefetch] .keep_item
+    \\export function prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .keep_item
+    \\export function handle(ctx: HandleContext, db: WriteDb): string {
+    \\  if (ctx.data.exit) process.kill(process.pid, "SIGKILL");
+    \\  db.execute(
+    \\    "INSERT INTO items (id, name, created_at) VALUES (?1, ?2, ?3)", ctx.id, ctx.visitor, ctx.now,
+    \\  ).expectRows(1);
+    \\  return "ok";
+    \\}
+    \\
+    \\// [render] .keep_item
+    \\export function render(ctx: RenderContext, page: Page): void {
+    \\  if (ctx.status === "ok") page.html(`<p>Kept at ${new Date(ctx.now).toLocaleString()}</p>`);
+    \\}
+    \\
+;
+const drop_item =
+    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+    \\
+    \\// [route] .drop_item
+    \\// match POST /kept/:item
+    \\export function route(req: RouteRequest) {
+    \\  return JSON.parse(req.body).drop === true ? { id: req.params.item } : null;
+    \\}
+    \\
+    \\// [prefetch] .drop_item
+    \\export function prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .drop_item
+    \\export function handle(ctx: HandleContext, db: WriteDb): string {
+    \\  db.execute("DELETE FROM items WHERE id = ?1 AND name = ?2", ctx.id, ctx.visitor)
+    \\    .expectRows("any");
+    \\  return "ok";
+    \\}
+    \\
+    \\// [render] .drop_item
+    \\export function render(_ctx: RenderContext, page: Page): void {
+    \\  page.remove("#item");
+    \\}
+    \\
+;
+const list_kept =
+    \\import type { PrefetchContext, PrefetchDb, RenderContext, Page } from "tigerweb-node";
+    \\
+    \\// [route] .list_kept
+    \\// match GET /kept
+    \\export function route() {
+    \\  return {};
+    \\}
+    \\
+    \\// [prefetch] .list_kept
+    \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+    \\  return { kept: db.queryAll("SELECT id FROM items WHERE name = ?1", ctx.visitor) };
+    \\}
+    \\
+    \\// [handle] .list_kept
+    \\export function handle(): string {
+    \\  return "ok";
+    \\}
+    \\
+    \\// [render] .list_kept
+    \\export function render(ctx: RenderContext, page: Page): void {
+    \\  if (ctx.status === "ok") page.html(`<p>You keep ${ctx.prefetched.kept.length}</p>`);
+    \\}
+    \\
+;
 
-    const items =
-        \\test: an item made is listed
+const items_test =
+    \\test: an item made is listed
+    \\
+    \\ann POST /items/$item {"name": "Lamp"}
+    \\    -> create_item ok
+    \\ann GET /
+    \\    -> list_items ok
+    \\    shows "Lamp"
+    \\expect SELECT name FROM items WHERE id = $item
+    \\    -> Lamp
+    \\
+;
+
+/// What holds passes, and is the same twice; and what may prove nothing
+/// is said, and fails nothing.
+fn tests_passing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
+    // Not a test, by its name.
+    try dir.writeFile(.{ .sub_path = "tests/notes.md", .data = "nothing\n" });
+    try check_expect(shell, project, 0, .{ .stdout = "1 test passed, 3 steps\n" });
+
+    // A person is a browser, with a cookie of its own; a database and a
+    // process of handlers are one test's; the clock stands, in UTC.
+    try dir.writeFile(.{ .sub_path = "tests/kept.test", .data = 
+        \\test: what a person keeps is theirs
+        \\
+        \\expect SELECT count(*) FROM items
+        \\    -> 0
+        \\ann POST /kept/$ours {"sure": true}
+        \\    -> keep_item ok
+        \\    shows "Kept at 1/1/2026, 12:00:00 AM"
+        \\ann POST /kept/$second {"sure": true}
+        \\    -> keep_item ok
+        \\bob POST /kept/$other {"sure": true}
+        \\    -> keep_item ok
+        \\ann GET /kept
+        \\    -> list_kept ok
+        \\    shows "You keep 2"
+        \\    hides "You keep 1"
+        \\bob GET /kept
+        \\    -> list_kept ok
+        \\    shows "You keep 1"
+        \\    hides "You keep 2"
+        \\cat GET /kept
+        \\    -> list_kept ok
+        \\    shows "You keep 0"
+        \\cat POST /kept/$other {"drop": true}
+        \\    -> drop_item ok
+        \\bob GET /kept
+        \\    -> list_kept ok
+        \\    shows "You keep 1"
+        \\let visitor = SELECT name FROM items WHERE id = $other
+        \\expect SELECT id = $other, 1.5, name = $visitor, NULL FROM items WHERE name = $visitor
+        \\    -> 1, 1.5, 1, null
+        \\
+    });
+    defer dir.deleteFile("tests/kept.test") catch {};
+
+    try check_expect(shell, project, 0, .{ .stdout = "2 tests passed, 14 steps\n" });
+    try check_expect(shell, project, 0, .{ .stdout = "2 tests passed, 14 steps\n" });
+
+    try dir.writeFile(.{ .sub_path = "tests/slips.test", .data = 
+        \\test: slips that pass
+        \\
+        \\ann POST /items/$lamp {"nam": "Lamp"}
+        \\    -> create_item name_missing
+        \\    hides "Lmap"
+        \\    hides "Added Lamp"
+        \\ann POST /items/$lamp {"name": "Lamp"}
+        \\    -> create_item ok
+        \\    shows "Added Lamp"
+        \\expect SELECT count(*) FROM items WHERE id = $lamp
+        \\    -> 1
+        \\ann POST /items/$lmap {"name": "Lamp"}
+        \\    -> create_item ok
+        \\
+    });
+    defer dir.deleteFile("tests/slips.test") catch {};
+
+    try check_expect(shell, project, 0, .{ .stdout = "note: tests/slips.test:5: no page of any " ++
+        "test says \"Lmap\", so this `hides` would hold with a letter wrong: a test whose page " ++
+        "`shows` it settles that\n" ++
+        "note: tests/slips.test:3: `create_item` never answered `ok` to a request with " ++
+        "\"nam\": misspelt, it would be refused too\n" ++
+        "note: tests/slips.test:12: `$lmap` is written once, and is a letter from `$lamp`: a " ++
+        "name first seen in a request is a new id\n" ++
+        "3 tests passed, 18 steps\n" });
+}
+
+/// Every way a step fails, each on its line and with what was found; and
+/// one that fails stops no other.
+fn tests_failing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const arena = shell.arena.allocator();
+    var expected: std.ArrayListUnmanaged(u8) = .empty;
+    for (failing, 0..) |case, index| {
+        const name = try shell.fmt("tests/f{d:0>2}.test", .{index});
+        try dir.writeFile(.{ .sub_path = name, .data = case.written });
+        const shown = try std.mem.replaceOwned(u8, arena, case.shown, "{file}", name);
+        try expected.appendSlice(arena, shown);
+        try expected.appendSlice(arena, "\n");
+    }
+    defer for (0..failing.len) |index| {
+        dir.deleteFile(shell.fmt("tests/f{d:0>2}.test", .{index}) catch unreachable) catch {};
+    };
+
+    try expected.writer(arena).print("{d} of {d} tests failed\n", .{
+        failing.len, failing.len + 1,
+    });
+    try check_expect(shell, project, 1, .{ .stdout = expected.items });
+    // Another process, another time: the same to the byte.
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const cli = project_tests.cli_exe;
+    const first = try shell.exec_raw("{cli} check src/", .{ .cli = cli });
+    const second = try shell.exec_raw("{cli} check src/", .{ .cli = cli });
+    try std.testing.expectEqualStrings(first.stdout, second.stdout);
+
+    // The command a failure ends with runs that call again, in a project
+    // no server was built for.
+    const again = "again: tiger-web replay ";
+    const start = std.mem.indexOf(u8, first.stdout, again).? + again.len;
+    const line = first.stdout[start..std.mem.indexOfScalarPos(u8, first.stdout, start, '\n').?];
+    var words = std.mem.splitScalar(u8, line, ' ');
+    const replayed = try shell.exec_raw("{cli} replay {db} {reference}", .{
+        .cli = cli,
+        .db = words.next().?,
+        .reference = words.next().?,
+    });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, replayed.term);
+    try std.testing.expect(std.mem.indexOf(u8, replayed.stdout, "byte for byte") != null);
+}
+
+const Failing = struct { written: []const u8, shown: []const u8 };
+
+const failing = [_]Failing{
+    .{
+        .written =
+        \\test: a wrong status
+        \\
+        \\ann POST /items/$item {"name": ""}
+        \\    -> create_item ok
+        \\    shows "Added"
+        \\
+        ,
+        .shown =
+        \\failed: a wrong status
+        \\ --> {file}:4:20
+        \\  |
+        \\3 | ann POST /items/$item {"name": ""}
+        \\4 |     -> create_item ok
+        \\  |                    ^^ it answered `name_missing`
+        \\  |
+        \\  = page: { message : Give the item a name. }
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: hides what the page says
         \\
         \\ann POST /items/$item {"name": "Lamp"}
         \\    -> create_item ok
         \\ann GET /
         \\    -> list_items ok
         \\    shows "Lamp"
-        \\expect SELECT name FROM items WHERE id = $item
-        \\    -> Lamp
+        \\    hides "No items yet."
+        \\    hides "Items"
         \\
-    ;
-    try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items });
-    // Not a test, by its name.
-    try dir.writeFile(.{ .sub_path = "tests/notes.md", .data = "nothing\n" });
-    try check_expect(shell, project, 0, .{ .stdout = "1 tests read, 0 refused\n" ++ pages });
+        ,
+        .shown =
+        \\failed: hides what the page says
+        \\ --> {file}:9:11
+        \\  |
+        \\5 | ann GET /
+        \\6 |     -> list_items ok
+        \\7 |     shows "Lamp"
+        \\8 |     hides "No items yet."
+        \\9 |     hides "Items"
+        \\  |           ^^^^^^^ the page says it
+        \\  |
+        \\  = page:
+        \\      Items
+        \\      Items
+        \\      Name
+        \\      Add
+        \\      Lamp
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: shows what the page does not say
+        \\
+        \\ann GET /
+        \\    -> list_items ok
+        \\    shows "Lamp"
+        \\
+        ,
+        .shown =
+        \\failed: shows what the page does not say
+        \\ --> {file}:5:11
+        \\  |
+        \\3 | ann GET /
+        \\4 |     -> list_items ok
+        \\5 |     shows "Lamp"
+        \\  |           ^^^^^^ the page does not say it
+        \\  |
+        \\  = page:
+        \\      Items
+        \\      Items
+        \\      Name
+        \\      Add
+        \\      No items yet.
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: another first row
+        \\
+        \\ann POST /items/$b {"name": "Bed"}
+        \\    -> create_item ok
+        \\ann POST /items/$a {"name": "Arc"}
+        \\    -> create_item ok
+        \\expect SELECT name, length(name) FROM items ORDER BY name
+        \\    -> Arc, 4
+        \\    -> Bed, 3
+        \\
+        ,
+        .shown =
+        \\failed: another first row
+        \\ --> {file}:8:8
+        \\  |
+        \\7 | expect SELECT name, length(name) FROM items ORDER BY name
+        \\8 |     -> Arc, 4
+        \\  |        ^^^^^^ the row holds Arc, 3
+        \\  |
+        \\  = wrote: line 5 was the last to write what this reads:
+        \\      INSERT OR IGNORE INTO items (id, name, created_at) VALUES ($a, 'Arc', 1767225600000)
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: another second row
+        \\
+        \\ann POST /items/$b {"name": "Bed"}
+        \\    -> create_item ok
+        \\ann POST /items/$a {"name": "Arc"}
+        \\    -> create_item ok
+        \\ann GET /
+        \\    -> list_items ok
+        \\expect SELECT name, length(name) FROM items ORDER BY name
+        \\    -> Arc, 3
+        \\    -> Bed, 4
+        \\
+        ,
+        .shown =
+        \\failed: another second row
+        \\  --> {file}:11:8
+        \\   |
+        \\ 9 | expect SELECT name, length(name) FROM items ORDER BY name
+        \\10 |     -> Arc, 3
+        \\11 |     -> Bed, 4
+        \\   |        ^^^^^^ the row holds Bed, 3
+        \\   |
+        \\   = wrote: line 5 was the last to write what this reads:
+        \\       INSERT OR IGNORE INTO items (id, name, created_at) VALUES ($a, 'Arc', 1767225600000)
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a row too many
+        \\
+        \\ann POST /items/$b {"name": "Bed"}
+        \\    -> create_item ok
+        \\ann POST /items/$a {"name": "Arc"}
+        \\    -> create_item ok
+        \\expect SELECT name FROM items ORDER BY name
+        \\    -> Arc
+        \\
+        ,
+        .shown =
+        \\failed: a row too many
+        \\ --> {file}:7:8
+        \\  |
+        \\7 | expect SELECT name FROM items ORDER BY name
+        \\  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 2 rows are found, 1 expected: the next holds Bed
+        \\  |
+        \\  = wrote: line 5 was the last to write what this reads:
+        \\      INSERT OR IGNORE INTO items (id, name, created_at) VALUES ($a, 'Arc', 1767225600000)
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a row too few
+        \\
+        \\ann POST /items/$b {"name": "Bed"}
+        \\    -> create_item ok
+        \\expect SELECT id, name FROM items ORDER BY name
+        \\    -> 0, Bed
+        \\
+        ,
+        .shown =
+        \\failed: a row too few
+        \\ --> {file}:6:8
+        \\  |
+        \\5 | expect SELECT id, name FROM items ORDER BY name
+        \\6 |     -> 0, Bed
+        \\  |        ^^^^^^ the row holds "5c9aed15d449afa3ec6758c9d6ceca88" ($b), Bed
+        \\  |
+        \\  = wrote: line 3 was the last to write what this reads:
+        \\      INSERT OR IGNORE INTO items (id, name, created_at) VALUES ($b, 'Bed', 1767225600000)
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a row that is not there
+        \\
+        \\ann POST /items/$b {"name": "Bed"}
+        \\    -> create_item ok
+        \\expect SELECT name FROM items ORDER BY name
+        \\    -> Bed
+        \\    -> Cot
+        \\
+        ,
+        .shown =
+        \\failed: a row that is not there
+        \\ --> {file}:7:8
+        \\  |
+        \\5 | expect SELECT name FROM items ORDER BY name
+        \\6 |     -> Bed
+        \\7 |     -> Cot
+        \\  |        ^^^ 1 row is found, and no more
+        \\  |
+        \\  = wrote: line 3 was the last to write what this reads:
+        \\      INSERT OR IGNORE INTO items (id, name, created_at) VALUES ($b, 'Bed', 1767225600000)
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: no row
+        \\
+        \\expect SELECT name FROM items
+        \\    -> Bed
+        \\
+        ,
+        .shown =
+        \\failed: no row
+        \\ --> {file}:4:8
+        \\  |
+        \\3 | expect SELECT name FROM items
+        \\4 |     -> Bed
+        \\  |        ^^^ no row is found
+        \\  |
+        \\  = wrote: nothing in this test has written what this reads
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a text is not a number
+        \\
+        \\ann POST /items/$five {"name": "5"}
+        \\    -> create_item ok
+        \\expect SELECT name FROM items
+        \\    -> 5
+        \\
+        ,
+        .shown =
+        \\failed: a text is not a number
+        \\ --> {file}:6:8
+        \\  |
+        \\5 | expect SELECT name FROM items
+        \\6 |     -> 5
+        \\  |        ^ the row holds "5"
+        \\  |
+        \\  = wrote: line 3 was the last to write what this reads:
+        \\      INSERT OR IGNORE INTO items (id, name, created_at) VALUES ($five, '5', 1767225600000)
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a blob
+        \\
+        \\expect SELECT x'0102'
+        \\    -> 1
+        \\
+        ,
+        .shown =
+        \\failed: a blob
+        \\ --> {file}:4:8
+        \\  |
+        \\3 | expect SELECT x'0102'
+        \\4 |     -> 1
+        \\  |        ^ the row holds a blob of 2 bytes, which a row cannot say: select `hex(...)` of it
+        \\  |
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: let of no row
+        \\
+        \\let name = SELECT name FROM items
+        \\
+        ,
+        .shown =
+        \\failed: let of no row
+        \\ --> {file}:3:12
+        \\  |
+        \\3 | let name = SELECT name FROM items
+        \\  |            ^^^^^^^^^^^^^^^^^^^^^^ no row is found: `let` takes the value of one
+        \\  |
+        \\  = wrote: nothing in this test has written what this reads
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: let of two rows
+        \\
+        \\ann POST /items/$b {"name": "Bed"}
+        \\    -> create_item ok
+        \\ann POST /items/$a {"name": "Arc"}
+        \\    -> create_item ok
+        \\let name = SELECT name FROM items
+        \\
+        ,
+        .shown =
+        \\failed: let of two rows
+        \\ --> {file}:7:12
+        \\  |
+        \\7 | let name = SELECT name FROM items
+        \\  |            ^^^^^^^^^^^^^^^^^^^^^^ more than one row is found: `let` takes the value of one
+        \\  |
+        \\  = wrote: line 5 was the last to write what this reads:
+        \\      INSERT OR IGNORE INTO items (id, name, created_at) VALUES ($a, 'Arc', 1767225600000)
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: let of null
+        \\
+        \\let last = SELECT max(name) FROM items
+        \\
+        ,
+        .shown =
+        \\failed: let of null
+        \\ --> {file}:3:12
+        \\  |
+        \\3 | let last = SELECT max(name) FROM items
+        \\  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ the value is null, which is equal to nothing
+        \\  |
+        \\  = wrote: nothing in this test has written what this reads
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: SQL that fails as it runs
+        \\
+        \\expect SELECT abs(-9223372036854775807 - 1)
+        \\    -> 1
+        \\
+        ,
+        .shown =
+        \\failed: SQL that fails as it runs
+        \\ --> {file}:3:8
+        \\  |
+        \\3 | expect SELECT abs(-9223372036854775807 - 1)
+        \\  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ integer overflow
+        \\  |
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: SQL with no end
+        \\
+        \\expect SELECT max(i) FROM (WITH n(i) AS (SELECT 1 UNION ALL SELECT i FROM n) SELECT i FROM n)
+        \\    -> 1
+        \\
+        ,
+        .shown = 
+        \\failed: SQL with no end
+        \\ --> {file}:3:8
+        \\  |
+        \\3 | expect SELECT max(i) FROM (WITH n(i) AS (SELECT 1 UNION ALL SELECT i FROM n) SELECT i FROM n)
+        \\
+    ++
+        "  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^" ++
+        "^^^^^^^^^^^^^^^^^^^^^^^^^^^ stopped: it runs on and on\n" ++
+        \\  |
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a route that refuses
+        \\
+        \\ann POST /kept/$item {"shure": true}
+        \\    -> keep_item ok
+        \\
+        ,
+        .shown = 
+        \\failed: a route that refuses
+        \\ --> {file}:4:8
+        \\  |
+        \\3 | ann POST /kept/$item {"shure": true}
+        \\4 |     -> keep_item ok
+        \\  |        ^^^^^^^^^ no action took it
+        \\  |
+        \\
+    ++
+        "  = note: the `route` of `keep_item` refused the request (it returned " ++
+        "null, or threw): a field it needs is missing from the data, misspelt, " ++
+        "or not what it takes\n" ++
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a write the schema refuses
+        \\
+        \\ann POST /kept/$item {"sure": true}
+        \\    -> keep_item ok
+        \\bob POST /kept/$item {"sure": true}
+        \\    -> keep_item ok
+        \\
+        ,
+        .shown = 
+        \\failed: a write the schema refuses
+        \\ --> {file}:6:18
+        \\  |
+        \\5 | bob POST /kept/$item {"sure": true}
+        \\6 |     -> keep_item ok
+        \\
+    ++
+        "  |                  ^^ `keep_item` gave no status: the database refus" ++
+        "ed a write, and nothing of it is saved\n" ++
+        \\  |
+        \\
+    ++
+        "  = keep_item: UNIQUE constraint failed: items.id, in write 1: INSERT " ++
+        "INTO items (id, name, created_at) VALUES (?1, ?2, ?3)\n" ++
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a handler that ends its process
+        \\
+        \\ann POST /kept/$item {"sure": true, "exit": true}
+        \\    -> keep_item ok
+        \\expect SELECT 1
+        \\    -> 2
+        \\
+        ,
+        .shown =
+        \\failed: a handler that ends its process
+        \\ --> {file}:4:8
+        \\  |
+        \\3 | ann POST /kept/$item {"sure": true, "exit": true}
+        \\4 |     -> keep_item ok
+        \\  |        ^^^^^^^^^ a handler ended the process it runs in
+        \\  |
+        \\  = note: what the handlers print is not shown here: `tiger-web dev` shows it
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a path too long
+        \\
+        \\let long = SELECT hex(zeroblob(3000))
+        \\ann GET /kept?name=$long
+        \\    -> list_kept ok
+        \\
+        ,
+        .shown =
+        \\failed: a path too long
+        \\ --> {file}:4:9
+        \\  |
+        \\4 | ann GET /kept?name=$long
+        \\  |         ^^^^^^^^^^^^^^^^ longer than the server reads, with the values of its `$names`
+        \\  |
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: data too long
+        \\
+        \\let long = SELECT hex(zeroblob(40000))
+        \\ann POST /items/$item {"name": "$long"}
+        \\    -> create_item name_too_long
+        \\
+        ,
+        .shown = 
+        \\failed: data too long
+        \\ --> {file}:4:23
+        \\  |
+        \\4 | ann POST /items/$item {"name": "$long"}
+        \\
+    ++
+        "  |                       ^^^^^^^^^^^^^^^^^ longer than the server rea" ++
+        "ds, with the values of its `$names`\n" ++
+        \\  |
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: another action on the path
+        \\
+        \\ann POST /kept/$item {"sure": true}
+        \\    -> drop_item ok
+        \\
+        ,
+        .shown = 
+        \\failed: another action on the path
+        \\ --> {file}:4:8
+        \\  |
+        \\3 | ann POST /kept/$item {"sure": true}
+        \\4 |     -> drop_item ok
+        \\  |        ^^^^^^^^^ `keep_item` answered: ok
+        \\  |
+        \\
+    ++
+        "  = note: `drop_item` and `keep_item` share this path, and their `rout" ++
+        "e` functions chose `keep_item`\n" ++
+        \\  = page: Kept at 1/1/2026, 12:00:00 AM
+        \\  = this step wrote:
+        \\
+    ++
+        "      INSERT INTO items (id, name, created_at) VALUES ($item, '61da6f3" ++
+        "dc380d50753175d61490b23df', 1767225600000)\n" ++
+        \\
+        ,
+    },
+};
 
-    // Each file's mistakes, and nothing is run.
+/// Tests refused before a run, each file's mistakes, and nothing is run.
+fn tests_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     const wrong =
         \\test: what the project does not have
         \\
@@ -141,6 +876,8 @@ fn written_tests(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         \\
     ;
     try dir.writeFile(.{ .sub_path = "tests/wrong.test", .data = wrong });
+    defer dir.deleteFile("tests/wrong.test") catch {};
+
     for ([_][]const u8{
         "error[status_never]",
         " --> tests/wrong.test:4:20\n",

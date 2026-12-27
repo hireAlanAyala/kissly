@@ -97,6 +97,25 @@ each can be widened later without breaking a test.
   step; a test begins at 2026-01-01 00:00 otherwise.
 - `shows` and `hides` take their text as it is: one with a known `$name`
   in it is refused, since its `hides` could never fail.
+- What they look at is the text a person reads: of the page, or of every
+  part an answer places, with its tags gone, its `&amp;` read and its
+  spaces made one, and the texts its signals and its `js` calls carry.
+  Text in a tag's `alt`, `title`, `placeholder`, `aria-label` and shown
+  `value` counts; a script, a style, a comment and any other attribute do
+  not. What CSS hides counts as shown, so that a `hides` errs to failing.
+- A request is sent as the page's own script sends one, with its page's
+  number, so that every answer an action gives can be given; a project
+  whose pages use no client code is sent plain requests.
+- The first step that does not hold ends its test, and no other test. A
+  step fails too when anything in it threw or was refused by the
+  database, whatever it expects.
+- What passes and may prove nothing is said in one line each, after a
+  run that passed, and fails nothing: a `hides` whose text no page of any
+  test said; a field that an action only ever refused; an action never
+  answered `ok`; a `$name` written once that is a letter from another.
+- Each test has a new database and a handlers' process of its own, in UTC
+  and `en_US`. What a failed test left stays in `tigerweb/check/runs/`,
+  where `replay` and `failures` read it.
 
 ## Order
 
@@ -109,8 +128,10 @@ each can be widened later without breaking a test.
       first on a machine, 15 s, as `build`'s.
 - [x] Steps, the parser and printer (`src/check_steps.zig`), and the
       checks before a run (`src/check_before.zig`). `check` reads
-      `tests/*.test` and refuses the wrong ones; it does not play them.
-- [ ] The runner: requests, `->`, `shows`, `hides`, `expect`, `let`.
+      `tests/*.test` and refuses the wrong ones.
+- [x] The runner (`src/check_run.zig`): requests, `->`, `shows`, `hides`,
+      `expect`, `let`; what a failure says (`src/check_failure.zig`), and
+      what a passing run may not prove (`src/check_notes.zig`).
 - [ ] Workers' ends, the clock, crons.
 - [ ] The example shop's rules as tests; its Zig end-to-end tests of the
       same rules go when these hold them.

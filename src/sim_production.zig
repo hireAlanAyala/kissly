@@ -53,6 +53,7 @@ const wal_format = @import("framework/wal.zig");
 const c = @import("framework/sqlite.zig").c;
 const Shell = @import("shell.zig");
 const sim_project = @import("sim_project.zig");
+const sim_records = @import("sim_records.zig");
 const Production = @import("sim_production_real.zig").Production;
 const Simulated = @import("sim_production_simulated.zig").Simulated;
 const Plant = @import("sim_production_simulated.zig").Plant;
@@ -62,8 +63,8 @@ const Plant = @import("sim_production_simulated.zig").Plant;
 pub const tiger_web = @import("tiger_web.zig");
 
 const EntryHeader = wal_format.EntryHeader;
+const Entries = sim_records.Entries;
 const SlotHeader = failure_record.SlotHeader;
-const SlotKind = failure_record.SlotKind;
 
 pub const secret_key = @import("sim_io.zig").test_key;
 
@@ -72,7 +73,7 @@ pub const project_path = "examples/ecommerce-ts";
 
 /// The slots of both servers' failure records: more than a sequence
 /// has CALLs, so that none is written over before it is read
-/// (`records_read`). The files are sparse.
+/// (`sim_records.Reader`). The files are sparse.
 pub const record_slots = 4_096;
 
 /// One item of a sequence, which is a JSON array of them.
@@ -132,15 +133,7 @@ pub const Step = struct {
 
 pub const Response = sim_project.Response;
 
-pub const Record = struct {
-    header: *SlotHeader,
-    call: []u8,
-    answer: []u8,
-
-    fn kind(record: *const Record) SlotKind {
-        return @enumFromInt(record.header.slot_kind);
-    }
-};
+pub const Record = sim_records.Record;
 
 pub const Run = struct {
     steps: []const Step,
@@ -165,30 +158,13 @@ pub fn cookie_value(head: []const u8, comptime header: []const u8) ?[]const u8 {
     return value[prefix.len..end];
 }
 
-/// The records from number `next.*` on, which it moves past them.
-pub fn records_read(arena: std.mem.Allocator, path: []const u8, next: *u64) ![]const Record {
-    const file = try std.fs.cwd().openFile(path, .{});
-    defer file.close();
-
-    const source: failure_record.Target = .{ .file = file.handle };
-    var records = std.ArrayList(Record).init(arena);
-    const frames = try arena.create([failure_record.frames_size]u8);
-    while (next.* < record_slots) : (next.* += 1) {
-        const index: u32 = @intCast(next.*);
-        const header = try arena.create(SlotHeader);
-        const read = failure_record.slot_header_read(source, record_slots, index, header);
-        if (read != .valid) break;
-        assert(header.sequence == next.*);
-        const whole = failure_record.slot_frames_read(source, record_slots, index, header, frames);
-        if (!whole) return error.RecordTorn;
-        const bytes = try arena.dupe(u8, frames[0 .. header.call_len + header.answer_len]);
-        try records.append(.{
-            .header = header,
-            .call = bytes[0..header.call_len],
-            .answer = bytes[header.call_len..],
-        });
-    } else return error.RecordsPastTheRing;
-    return records.items;
+/// The records of the server on the database `db`.
+pub fn records_of(arena: std.mem.Allocator, db: []const u8) !sim_records.Reader {
+    return .{
+        .path = try std.fmt.allocPrint(arena, "{s}.failures", .{db}),
+        .slot_count = record_slots,
+        .frames = try arena.create([failure_record.frames_size]u8),
+    };
 }
 
 /// Every row of every table, and the tables themselves, as text.
@@ -404,23 +380,6 @@ fn call_context(call: []const u8) protocol.OperationContext {
     return protocol.operation_context_read(shm_process.call_parse(call).?.args).?;
 }
 
-/// The entries of a piece of a log, the root entry too.
-pub const Entries = struct {
-    bytes: []const u8,
-    at: usize = 0,
-
-    pub const Entry = struct { header: EntryHeader, body: []const u8 };
-
-    pub fn next(entries: *Entries) ?Entry {
-        if (entries.at == entries.bytes.len) return null;
-        const bytes = entries.bytes[entries.at..];
-        const header = std.mem.bytesToValue(EntryHeader, bytes[0..@sizeOf(EntryHeader)]);
-        assert(header.entry_len >= @sizeOf(EntryHeader));
-        entries.at += header.entry_len;
-        return .{ .header = header, .body = bytes[@sizeOf(EntryHeader)..header.entry_len] };
-    }
-};
-
 // ----- the comparison -----
 
 pub const Part = enum { response, record, log, database };
@@ -616,39 +575,14 @@ fn differences_print(production: *const Run, differences: []const Difference) vo
 fn step_status(step: *const Step) []const u8 {
     var status: []const u8 = "none";
     for (step.records) |*record| {
-        if (record.kind() != .request or record.answer.len < result_header_size) continue;
-        status = switch (result_flag(record.answer)) {
-            .success => if (handle_answer(record)) |answer| answer.status else continue,
+        if (record.kind() != .request) continue;
+        status = switch (record.flag() orelse continue) {
+            .success => if (record.handle_answer()) |answer| answer.status else continue,
             .failure => "failed",
             .route_declined, .rerouted => continue,
         };
     }
     return status;
-}
-
-/// RESULT: [tag][request_id: u64][flag].
-const result_header_size = 1 + 8 + 1;
-
-fn result_flag(answer: []const u8) protocol.ResultFlag {
-    return @enumFromInt(answer[result_header_size - 1]);
-}
-
-/// The status of a handle's answer, and whether it is a refusal that
-/// keeps its writes (`keep: true`): the beginning of the layout beside
-/// `protocol.handle_result_status_offset`. Null for the first of two
-/// trips, which answers no handle.
-fn handle_answer(record: *const Record) ?struct { status: []const u8, kept: bool } {
-    assert(result_flag(record.answer) == .success);
-    const call = shm_process.call_parse(record.call).?;
-    if (!std.mem.eql(u8, call.name, "handle_render")) return null;
-    const payload = record.answer[result_header_size..];
-    const status_len = std.mem.readInt(u16, payload[0..2], .big);
-    const session: protocol.SessionByte = @enumFromInt(payload[2 + status_len]);
-    const user_size: usize = if (session.names_user()) 16 else 0;
-    return .{
-        .status = payload[2..][0..status_len],
-        .kept = payload[2 + status_len + 1 + user_size] == 1,
-    };
 }
 
 /// Hold production's run to what each line says it is there for. The
@@ -734,9 +668,8 @@ const Reached = struct {
         const whole = std.mem.eql(u8, call.name, "handle_render");
         if (first and whole) reached.one_trip += 1;
         if (first and !whole) reached.two_trips += 1;
-        if (record.answer.len < result_header_size) return;
-        switch (result_flag(record.answer)) {
-            .success => if (handle_answer(record)) |answer| {
+        switch (record.flag() orelse return) {
+            .success => if (record.handle_answer()) |answer| {
                 reached.kept += @intFromBool(answer.kept);
             },
             .failure => reached.handler_failed += 1,

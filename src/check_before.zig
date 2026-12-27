@@ -404,21 +404,12 @@ pub fn BeforeType(comptime Project: type) type {
         /// and none anywhere else.
         fn data_check(before: *Before, data: Word) Error!void {
             assert(data.text[0] == '{');
-            var pos: usize = 0;
-            while (std.mem.indexOfScalarPos(u8, data.text, pos, '"')) |quote| {
-                // It is JSON (`check_steps.zig`): every string ends.
-                const string = parse.json_string_bounds(data.text, quote).?;
-                assert(string.first == quote + 1);
-                pos = string.end + 1;
-                const text = data.text[string.first..string.end];
-                const word = data.part(string.first, string.end);
-                const after = std.mem.indexOfNonePos(u8, data.text, pos, " \t\r").?;
-                const is_key = data.text[after] == ':';
-                const whole = text.len > 1 and text[0] == '$' and
-                    check_steps.name_valid(text[1..]);
-                if (whole and !is_key) {
+            var texts: check_steps.DataTexts = .{ .data = data.text };
+            while (texts.next()) |found| {
+                const word = data.part(found.start + 1, found.end - 1);
+                if (found.name() != null) {
                     try before.name_note(word);
-                } else if (before.name_known_in(text)) |name| {
+                } else if (before.name_known_in(found.text)) |name| {
                     try before.refuse(.value_inside_text, word, "not the value of `${s}`", .{
                         name,
                     }, "a value is the whole text: `\"id\": \"${s}\"`", .{name});

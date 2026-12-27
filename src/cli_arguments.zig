@@ -20,16 +20,19 @@ pub const CLIArgs = union(enum) {
         \\  tiger-web build [--check] [--cpu=native] <path>
         \\                                                 Scan, generate, compile the server
         \\  tiger-web dev [--port=N] [--timeout=N] <path>  Build + server + sidecar + watch + reload
-        \\  tiger-web check <path>                         Build, refuse the wrong tests of
-        \\                                                 tests/*.test, then try the handlers
-        \\                                                 against the simulated server
+        \\  tiger-web check <path>                         Play the project's tests, tests/*.test,
+        \\                                                 against its handlers and a database,
+        \\                                                 in the simulated server. Exit 0: all
+        \\                                                 passed; 1: one failed; 2: one was
+        \\                                                 refused, or there is none
         \\
         \\  In a project that has been built, the commands of its server
         \\  (tigerweb/bin/tiger-web), which this program passes on to it:
         \\  tiger-web start | trace | schema | failures | replay | benchmark
         \\                                                 [their own arguments]
         \\  `failures` and `replay` only read: with no build, they go to the server
-        \\  `dev` runs. `replay` runs the handlers with the TypeScript SDK's command
+        \\  `dev` runs, and those of a failed test's record (tigerweb/check/runs/) to
+        \\  the program that ran it. `replay` runs the handlers with the TypeScript SDK's command
         \\  unless given --handlers=<command>.
         \\
     ;

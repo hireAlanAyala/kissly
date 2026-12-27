@@ -302,6 +302,45 @@ pub fn name_next(text: []const u8, start: usize) ?struct { start: usize, end: us
     return null;
 }
 
+/// A text of a JSON object: a key, or a value of any depth.
+pub const DataText = struct {
+    /// From its opening quote to past its closing one.
+    start: usize,
+    end: usize,
+    /// Between them, its escapes as written.
+    text: []const u8,
+    is_key: bool,
+
+    /// The name it stands for, when it is a value that is a `$name` and
+    /// nothing else.
+    pub fn name(found: *const DataText) ?[]const u8 {
+        if (found.is_key or found.text.len < 2 or found.text[0] != '$') return null;
+        return if (name_valid(found.text[1..])) found.text[1..] else null;
+    }
+};
+
+/// The texts of a JSON object, in the order they are written.
+pub const DataTexts = struct {
+    /// Known to be an object (`json_check`): every text in it ends.
+    data: []const u8,
+    pos: usize = 0,
+
+    pub fn next(texts: *DataTexts) ?DataText {
+        const data = texts.data;
+        const quote = std.mem.indexOfScalarPos(u8, data, texts.pos, '"') orelse return null;
+        const bounds = parse_bytes.json_string_bounds(data, quote).?;
+        assert(bounds.first == quote + 1);
+        texts.pos = bounds.end + 1;
+        const after = std.mem.indexOfNonePos(u8, data, texts.pos, " \t\r").?;
+        return .{
+            .start = quote,
+            .end = texts.pos,
+            .text = data[bounds.first..bounds.end],
+            .is_key = data[after] == ':',
+        };
+    }
+};
+
 // =====================================================================
 // The parser
 // =====================================================================

@@ -11,7 +11,7 @@
 //!
 //! What it plays in the place of a process or of the machine: the
 //! client (`request_run`), the request process (`calls_answer`), the
-//! worker process (`runs_play`: no worker function runs), the supervisor
+//! worker processes (`runs_play`: no worker function runs), the supervisor
 //! (`kills_take`) and the clock (`Clock`). What is left to choose is its
 //! driver's: when a cron runs, how a worker's run ends and when, and
 //! what the random source and the clock give.
@@ -30,6 +30,7 @@ const auth = @import("framework/auth.zig");
 const constants = @import("framework/constants.zig");
 const cron = @import("framework/cron.zig");
 const failure_record = @import("framework/failure_record.zig");
+const pending_dispatch = @import("framework/pending_dispatch.zig");
 const protocol = @import("framework/protocol.zig");
 const replay = @import("replay_command.zig");
 const shm_process = @import("framework/shm_process.zig");
@@ -48,12 +49,13 @@ const sidecar_listen_fd = 2;
 
 const client_http = 0;
 const client_requests = 1;
-const client_worker = 2;
+/// The first worker process; the others follow it.
+const client_worker_first = 2;
 
 /// The supervisor's places (`Supervisor.processes`): the request
-/// processes, then the workers'. One of each here.
+/// processes, of which there is one here, then the workers'.
 const place_requests = 0;
-const place_worker = App.sidecar_count;
+const place_worker_first = App.sidecar_count;
 
 const tick_ns = constants.tick_ms * std.time.ns_per_ms;
 /// More than any request takes when nothing is wrong: a page of the
@@ -75,7 +77,7 @@ pub const Response = struct {
 pub const RunEnd = union(enum) {
     /// It answers: with an action it names, or with why it threw.
     result: protocol.WorkerResult,
-    /// Its process dies with the run in it, at this time.
+    /// Its process, which runs no other, dies with it, at this time.
     process_lost: struct { now_us: i64 },
 };
 
@@ -112,6 +114,13 @@ pub const Clock = struct {
 /// A process of the simulation: what its supervisor told the server.
 const Process = struct { id: u64 = 0, group: std.posix.pid_t = 0 };
 
+/// A worker process, and the slots of the workers' region as it has
+/// them.
+const Worker = struct {
+    process: Process = .{},
+    holders: [constants.in_flight_workers_max]shm_process.Holder = @splat(.{}),
+};
+
 pub const Options = struct {
     /// The lineage a new log is given.
     lineage: u128,
@@ -120,6 +129,14 @@ pub const Options = struct {
     record_slots: u32,
     /// What the handlers' processes are started with (`sh -c`).
     handlers: []const u8,
+    /// The worker processes, each of which runs one run at a time.
+    workers: u8 = 1,
+    /// The server's ticks do not count while it works: a tick is the
+    /// server's unit of time, for its workers' timeouts and its crons,
+    /// so with them time stands still but where the driver lets it pass
+    /// (`server.tick_count`). How many turns of its loop a step takes is
+    /// then nothing a test can see.
+    ticks_stand: bool = false,
 };
 
 /// The simulation of `Driver`, which has:
@@ -152,15 +169,17 @@ pub fn SimulationType(comptime Driver: type) type {
         failures: failure_record.Writer,
         server: Server,
         handlers: replay.HandlersProcess,
+        /// The process the next start takes, started before it was needed;
+        /// null, and the start makes its own.
+        handlers_started: ?replay.HandlersProcess,
         handlers_fingerprint: u128,
         running: bool,
 
         requests: Process,
-        worker: Process,
+        workers: [constants.worker_processes_max]Worker,
         processes_started: u32,
         call_holders: [constants.pipeline_slots_max]shm_process.Holder,
-        worker_holders: [constants.in_flight_workers_max]shm_process.Holder,
-        /// The runs the worker process has, by the entry of each.
+        /// The runs the worker processes have, by the entry of each.
         worker_runs: [constants.in_flight_workers_max]?Run,
         call_buf: [protocol.frame_max]u8,
 
@@ -180,10 +199,12 @@ pub fn SimulationType(comptime Driver: type) type {
             sim.arena = arena;
             sim.driver = driver;
             sim.db = db;
+            assert(options.workers <= constants.worker_processes_max);
             sim.options = options;
             sim.clock = .{ .now_us = now_us };
             sim.running = false;
             sim.processes_started = 0;
+            sim.handlers_started = null;
         }
 
         pub fn path(sim: *const Simulation, suffix: []const u8) ![:0]const u8 {
@@ -259,7 +280,9 @@ pub fn SimulationType(comptime Driver: type) type {
 
         fn handlers_start(sim: *Simulation) !void {
             const Handlers = replay.HandlersProcess;
-            sim.handlers = try Handlers.start(sim.allocator, sim.options.handlers, .held_back);
+            sim.handlers = sim.handlers_started orelse
+                try Handlers.start(sim.allocator, sim.options.handlers, .held_back);
+            sim.handlers_started = null;
             errdefer _ = sim.handlers.end() catch {};
             var deadline = try replay.Deadline.start(call_timeout_ms);
             const ready = switch (try sim.handlers.frame_receive(&deadline)) {
@@ -276,8 +299,28 @@ pub fn SimulationType(comptime Driver: type) type {
         fn processes_start(sim: *Simulation) void {
             Server.Processes.supervised_enable(&sim.server);
             sim.call_holders = @splat(.{});
-            sim.process_start(&sim.requests, .requests);
-            sim.process_start(&sim.worker, .worker);
+            sim.process_start(&sim.requests, .requests, place_requests, client_requests);
+            sim.worker_runs = @splat(null);
+            for (0..sim.options.workers) |index| sim.worker_start(index);
+        }
+
+        fn worker_start(sim: *Simulation, index: usize) void {
+            assert(index < sim.options.workers);
+            sim.workers[index] = .{};
+            sim.process_start(
+                &sim.workers[index].process,
+                .worker,
+                @intCast(place_worker_first + index),
+                client_worker_first + index,
+            );
+        }
+
+        /// Which worker process has this id; null when none has it now.
+        fn worker_of(sim: *const Simulation, id: u64) ?usize {
+            for (sim.workers[0..sim.options.workers], 0..) |*worker, index| {
+                if (worker.process.id == id) return index;
+            }
+            return null;
         }
 
         /// Start a process in its place, connect it, and have it say READY.
@@ -285,20 +328,14 @@ pub fn SimulationType(comptime Driver: type) type {
             sim: *Simulation,
             process: *Process,
             role: protocol.ProcessRole,
+            place: u8,
+            client: usize,
         ) void {
             sim.processes_started += 1;
             process.* = .{
                 .id = sim.processes_started,
                 .group = 1_000 + @as(std.posix.pid_t, @intCast(sim.processes_started)),
             };
-            const place: u8, const client: usize = switch (role) {
-                .requests => .{ place_requests, client_requests },
-                .worker => .{ place_worker, client_worker },
-            };
-            if (role == .worker) {
-                sim.worker_holders = @splat(.{});
-                sim.worker_runs = @splat(null);
-            }
             Server.Processes.supervised_started(&sim.server, place, .{
                 .id = process.id,
                 .role = role,
@@ -323,18 +360,17 @@ pub fn SimulationType(comptime Driver: type) type {
         /// (`SimIO.peer_groups`).
         fn client_group(context: *anyopaque, client: usize) ?std.posix.pid_t {
             const sim: *Simulation = @ptrCast(@alignCast(context));
-            return switch (client) {
-                client_requests => sim.requests.group,
-                client_worker => sim.worker.group,
-                else => null,
-            };
+            if (client == client_requests) return sim.requests.group;
+            if (client < client_worker_first) return null;
+            const index = client - client_worker_first;
+            return if (index < sim.options.workers) sim.workers[index].process.group else null;
         }
 
         /// The server stopped, if it runs; its files are left.
         pub fn stop(sim: *Simulation) void {
             if (!sim.running) return;
             sim.running = false;
-            for (0..SimIO.clients_large) |client| {
+            for (0..client_worker_first + sim.options.workers) |client| {
                 if (sim.io.clients[client].connected) sim.io.disconnect_client(client);
             }
             // The closes are read, and every kill they ask is dropped: the
@@ -383,25 +419,62 @@ pub fn SimulationType(comptime Driver: type) type {
             return error.NoResponse;
         }
 
-        /// Until nothing is left to do: no operation, no run of a worker
-        /// and no cron.
+        /// Until nothing is left to do but what the driver leaves standing:
+        /// no operation in a slot, no cron, and no worker but those that
+        /// run on (`run_end` says they do) or cannot start.
         pub fn settle(sim: *Simulation) !void {
             for (0..ticks_max) |_| {
                 try sim.tick();
-                const slots_idle = for (sim.server.pipeline_slots) |*slot| {
-                    if (slot.stage != .idle) break false;
-                } else true;
-                const crons_wait = for (sim.crons()) |*entry| {
-                    if (entry.state != .waiting) break false;
-                } else true;
-                if (sim.server.pending_index.len == 0 and slots_idle and crons_wait) return;
+                if (sim.at_rest()) return;
             }
             return error.NeverSettled;
+        }
+
+        fn at_rest(sim: *Simulation) bool {
+            for (sim.server.pipeline_slots) |*slot| {
+                if (slot.stage != .idle) return false;
+            }
+            for (sim.crons()) |*entry| {
+                if (entry.state != .waiting) return false;
+            }
+            const index = &sim.server.pending_index;
+            for (index.entries[0..index.len]) |*dispatch| {
+                switch (dispatch.state) {
+                    // It starts once a process is free.
+                    .pending => if (sim.worker_idle()) return false,
+                    .running => if (!sim.run_stands(dispatch.id)) return false,
+                    // What it came to is submitted, unless its failure
+                    // action was refused: the server holds that one.
+                    .ended => if (!dispatch.held) return false,
+                }
+            }
+            return true;
+        }
+
+        fn worker_idle(sim: *const Simulation) bool {
+            for (sim.workers[0..sim.options.workers]) |*worker| {
+                if (sim.server.worker_dispatch.idle(worker.process.id)) return true;
+            }
+            return false;
+        }
+
+        /// Whether the run of this dispatch is with a process, which was
+        /// told to go on.
+        fn run_stands(sim: *const Simulation, id: pending_dispatch.DispatchId) bool {
+            const entries = &sim.server.worker_dispatch.entries;
+            for (entries, &sim.worker_runs) |*entry, *run| {
+                if (entry.state != .in_flight) continue;
+                if (entry.dispatch_id().eql(id)) return run.* != null;
+            }
+            return false;
         }
 
         fn tick(sim: *Simulation) !void {
             sim.driver.tick_give(sim);
             sim.driver.crons_give(sim);
+            // Counted back before the tick counts it, not after: every
+            // tick the server notes is the one it is at.
+            if (sim.options.ticks_stand) sim.server.tick_count -%= 1;
             sim.server.tick();
             sim.driver.tick_give(sim);
             try sim.kills_take();
@@ -431,7 +504,8 @@ pub fn SimulationType(comptime Driver: type) type {
                 if (sent == .late) return error.HandlersNeverAnswered;
                 const answer = switch (try sim.handlers.frame_receive(&deadline)) {
                     .frame => |frame| frame,
-                    .ended, .late => return error.HandlersNeverAnswered,
+                    .ended => return error.HandlersEnded,
+                    .late => return error.HandlersNeverAnswered,
                 };
                 stdx.copy_disjoint(.exact, u8, slot.response[0..answer.len], answer);
                 sim.driver.answer_given(slot.response[0..answer.len]);
@@ -440,21 +514,25 @@ pub fn SimulationType(comptime Driver: type) type {
             }
         }
 
-        /// The worker process: it takes each run it is sent, and the run
-        /// ends when and as the driver says.
+        /// The worker processes: each takes the run it is sent, and the
+        /// run ends when and as the driver says.
         fn runs_play(sim: *Simulation) !void {
             const dispatch = &sim.server.worker_dispatch;
-            for (&dispatch.entries, &sim.worker_holders, 0..) |*entry, *holder, index| {
-                const mine = entry.state == .in_flight and entry.owner == sim.worker.id;
-                if (!mine) {
+            for (&dispatch.entries, 0..) |*entry, index| {
+                const owner = if (entry.state == .in_flight) sim.worker_of(entry.owner) else null;
+                const place = owner orelse {
                     // Ended by the server, past its time: the process
                     // was told, and holds it no longer.
                     sim.worker_runs[index] = null;
                     continue;
-                }
-                if (!sim.io.clients[client_worker].connected) continue;
+                };
+                const worker = &sim.workers[place];
+                const client = client_worker_first + place;
+                if (!sim.io.clients[client].connected) continue;
                 const slot = &dispatch.region.?.slots[index];
-                const taken = shm_process.call_take(slot, holder, sim.worker.id, &sim.call_buf);
+                const holder = &worker.holders[index];
+                const id = worker.process.id;
+                const taken = shm_process.call_take(slot, holder, id, &sim.call_buf);
                 switch (taken) {
                     .call => |call| sim.worker_runs[index] = .{
                         .assignment = call.assignment,
@@ -471,7 +549,7 @@ pub fn SimulationType(comptime Driver: type) type {
                         // Its connection closes, which the server reads
                         // in this tick's IO.
                         sim.sm.set_time(lost.now_us);
-                        sim.io.disconnect_client(client_worker);
+                        sim.io.disconnect_client(client);
                         continue;
                     },
                 };
@@ -481,7 +559,7 @@ pub fn SimulationType(comptime Driver: type) type {
                 shm_process.worker_finish(
                     slot,
                     run.assignment,
-                    sim.worker.id,
+                    id,
                     tag,
                     run.request_id,
                     payload[0..len],
@@ -493,11 +571,12 @@ pub fn SimulationType(comptime Driver: type) type {
         /// reaped, and another started in its place.
         fn kills_take(sim: *Simulation) error{RequestProcessLost}!void {
             while (sim.server.sidecar_kill_take()) |id| {
-                if (id != sim.worker.id) return error.RequestProcessLost;
-                Server.Processes.supervised_reaped(&sim.server, place_worker);
-                const client = &sim.io.clients[client_worker];
-                if (client.connected) sim.io.disconnect_client(client_worker);
-                sim.process_start(&sim.worker, .worker);
+                const index = sim.worker_of(id) orelse return error.RequestProcessLost;
+                const place: u8 = @intCast(place_worker_first + index);
+                Server.Processes.supervised_reaped(&sim.server, place);
+                const client = client_worker_first + index;
+                if (sim.io.clients[client].connected) sim.io.disconnect_client(client);
+                sim.worker_start(index);
             }
         }
     };

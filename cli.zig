@@ -174,24 +174,27 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     } else false;
     const release_exists = path_exists(server_release_path);
     const dev_exists = path_exists(server_dev_path);
-    const server_path = server_for(either, release_exists, dev_exists) orelse {
-        if (either) {
-            stderr.print(
-                "error: no server at {s} or {s}: '{s}' is a command of this project's " ++
-                    "server.\nBuild it or run it first, from the project's directory: " ++
-                    "tiger-web build <handlers path>, or tiger-web dev <handlers path>\n",
-                .{ server_release_path, server_dev_path, argv[1] },
-            ) catch {};
-        } else {
-            stderr.print(
-                "error: no server at {s}: '{s}' is a command of this project's server.\n" ++
-                    "Build it first, from the project's directory: " ++
-                    "tiger-web build <handlers path>\n",
-                .{ server_release_path, argv[1] },
-            ) catch {};
-        }
-        std.process.exit(1);
-    };
+    const server_path = if (check_record(argv))
+        check_program_path
+    else
+        server_for(either, release_exists, dev_exists) orelse {
+            if (either) {
+                stderr.print(
+                    "error: no server at {s} or {s}: '{s}' is a command of this project's " ++
+                        "server.\nBuild it or run it first, from the project's directory: " ++
+                        "tiger-web build <handlers path>, or tiger-web dev <handlers path>\n",
+                    .{ server_release_path, server_dev_path, argv[1] },
+                ) catch {};
+            } else {
+                stderr.print(
+                    "error: no server at {s}: '{s}' is a command of this project's server.\n" ++
+                        "Build it first, from the project's directory: " ++
+                        "tiger-web build <handlers path>\n",
+                    .{ server_release_path, argv[1] },
+                ) catch {};
+            }
+            std.process.exit(1);
+        };
 
     // `replay` runs the project's handlers: the SDK this program
     // installs, written again so that its replay entry is the one this
@@ -225,6 +228,18 @@ fn server_for(either: bool, release_exists: bool, dev_exists: bool) ?[]const u8 
     if (release_exists) return server_release_path;
     if (either and dev_exists) return server_dev_path;
     return null;
+}
+
+/// Whether a command reads the record of a written test's run: the
+/// program that wrote it reads it, as a project that was only checked
+/// has no server (`check_main.zig`).
+fn check_record(argv: []const [:0]const u8) bool {
+    assert(argv.len >= 2);
+    if (!std.mem.eql(u8, argv[1], "replay") and !std.mem.eql(u8, argv[1], "failures")) return false;
+    for (argv[2..]) |argument| {
+        if (std.mem.startsWith(u8, argument, check_runs_path ++ "/")) break;
+    } else return false;
+    return path_exists(check_program_path);
 }
 
 fn path_exists(path: []const u8) bool {

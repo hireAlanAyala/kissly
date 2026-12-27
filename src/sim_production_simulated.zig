@@ -17,6 +17,7 @@ const stdx = @import("stdx");
 const protocol = @import("framework/protocol.zig");
 const sim_production = @import("sim_production.zig");
 const sim_project = @import("sim_project.zig");
+const sim_records = @import("sim_records.zig");
 const Shell = @import("shell.zig");
 const Response = sim_production.Response;
 const Run = sim_production.Run;
@@ -58,7 +59,7 @@ pub const Simulated = struct {
     outcomes_given: usize,
     step_last: bool,
 
-    record_next: u64,
+    records: sim_records.Reader,
     log_read: usize,
 
     /// Play the steps of `production`'s run, and return what the
@@ -78,7 +79,7 @@ pub const Simulated = struct {
             .prng_set = null,
             .outcomes_given = 0,
             .step_last = false,
-            .record_next = 0,
+            .records = try sim_production.records_of(arena, db),
             .log_read = 0,
         };
         // Megabytes: too large for the stack.
@@ -139,11 +140,7 @@ pub const Simulated = struct {
         return .{
             .input = recorded.input,
             .response = response,
-            .records = try sim_production.records_read(
-                driver.arena,
-                try sim.path(".failures"),
-                &driver.record_next,
-            ),
+            .records = try driver.records.read(driver.arena),
             .log = log[driver.log_read..],
         };
     }

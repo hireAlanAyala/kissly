@@ -158,6 +158,9 @@ comptime {
     _ = @import("call_text.zig");
     _ = @import("check_steps.zig");
     _ = @import("check_before.zig");
+    _ = @import("check_page.zig");
+    _ = @import("check_failure.zig");
+    _ = @import("check_notes.zig");
     _ = @import("replay_command.zig");
 
     // NOTE: framework/stdx/* files are intentionally NOT imported
