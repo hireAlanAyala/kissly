@@ -61,7 +61,8 @@ Each line points to where the thing is worked out. A line that says
    stopped: how a developer asks for one is not ruled.
 3. The syntax that is ruled and not built (below), beside 1 and 2.
 4. The shared core for the language adapters, then Rust on it
-   (`multi-language-adapters.md`, "The shared core"). It does not hold
+   (`multi-language-adapters.md`, "The shared core"). After SQL has one
+   reader, the database's (the same plan, "First"). It does not hold
    up the rest. The Rust work was stopped by the owner on 2026-12-26;
    when it starts again it follows the two decisions named there.
 5. Proof: an agent builds a small application from the documents alone,
