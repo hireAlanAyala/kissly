@@ -14,18 +14,19 @@ Each line points to where the thing is worked out. A line that says
   merged 2026-12-26.
 - [x] Nobody holds a connection without making progress: #131, merged
   2026-12-26. No speed lost.
-- [ ] Written tests, `tests/*.test` (`action-tests.md`).
+- [x] Written tests, `tests/*.test` (`action-tests.md`): #135, merged
+  2026-12-26.
 - [ ] Every call takes the same arguments, in every language
   (`../internal/decision-one-call-shape.md`).
 - [ ] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`).
 - [x] Handlers and workers are not given `SECRET_KEY`, which signs the
   login cookies: #132, merged 2026-12-26.
-- [ ] A test program that never ends names its seed and fails within
+- [x] A test program that never ends names its seed and fails within
   minutes (the owner, 2026-12-26). #131 hung once on GitHub's ARM
   machine: a flaky test of its own failed, and on ARM a failing test
   program can loop for ever while it prints its trace. Not the server.
-  Written: #134.
+  Merged: #134.
 - [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
   steps. Steps 1 and 5 are written; 2 to 4 follow when they are merged.
 - [ ] What one request costs, measured 2026-12-26
@@ -43,7 +44,7 @@ Each line points to where the thing is worked out. A line that says
   (`pack-measure.md`), and the limited loop after them. They led to the
   owner's choice: a bucket for a real site, a folder for development only.
 - [ ] A request no longer pays for live pages when none is open: written
-  and reviewed, waits for its turn to merge.
+  and reviewed: #136.
 - [ ] The server remembers prepared SQL for writes too, and two reads no
   longer push each other out (approved by the owner, 2026-12-26). Written
   and reviewed. Measured on a rented machine: refused orders 33% more a
