@@ -2280,7 +2280,7 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         const line = std.mem.count(u8, dot_tigerweb_new, "\n") + 1;
         const said = try shell.fmt(
             ".tigerweb:{d}: unknown key `body_mx`; did you mean `body_max`? " ++
-                "The keys are: build, start, db, body_max",
+                "The keys are: build, start, data, body_max",
             .{line},
         );
         if (std.mem.indexOf(u8, build.stderr, said) == null) {
