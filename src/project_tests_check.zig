@@ -7,13 +7,14 @@
 //! helpers, and so is in its binary.
 
 const std = @import("std");
+const assert = std.debug.assert;
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
 
 /// Run `tiger-web check` in the project, and hold it to its exit code
 /// and to text of its output.
-fn check_expect(
+pub fn check_expect(
     shell: *Shell,
     project: []const u8,
     exit: u8,
@@ -133,6 +134,69 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
         source,
     }) });
     try check_expect(shell, project, 2, .{ .stderr = "a handler file throws as it is loaded" });
+}
+
+test "example shop: its rules, as its own tests state them" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_scaffold_example(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    const arena = shell.arena.allocator();
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+
+    // As the shop is laid out: its handlers are in `handlers/`.
+    try dir.rename("src", "handlers");
+    try dir.makeDir("tests");
+    var tests = try std.fs.cwd().openDir("examples/ecommerce-ts/tests", .{ .iterate = true });
+    defer tests.close();
+
+    var steps_tests: u32 = 0;
+    var entries = tests.iterate();
+    while (try entries.next()) |entry| {
+        const target = try shell.fmt("tests/{s}", .{entry.name});
+        try tests.copyFile(entry.name, dir, target, .{});
+        if (std.mem.endsWith(u8, entry.name, ".test")) steps_tests += 1;
+    }
+    assert(steps_tests > 0);
+
+    try shell.pushd(project);
+    defer shell.popd();
+
+    // All of them pass, and none with a note: each may prove what it says.
+    const passed = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
+    const expected = try shell.fmt("{d} tests passed, ", .{steps_tests});
+    errdefer std.debug.print("{s}\n{s}\n", .{ passed.stdout, passed.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, passed.term);
+    try std.testing.expectEqualStrings("", passed.stderr);
+    try std.testing.expect(std.mem.startsWith(u8, passed.stdout, expected));
+
+    // The functions' own, in the language's tool (docs/guide/testing.md).
+    try shell.exec("node --import tsx --test tests/money.test.ts", .{});
+
+    // A rule broken in a handler is found, by the test that states it.
+    const path = "handlers/cancel_order.ts";
+    const source = try dir.readFileAlloc(arena, path, 1 << 20);
+    try dir.writeFile(.{ .sub_path = path, .data = try replaced(
+        arena,
+        source,
+        "inventory = inventory + ?2",
+        "inventory = inventory + 0 * ?2",
+    ) });
+    const failed = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
+    errdefer std.debug.print("{s}\n{s}\n", .{ failed.stdout, failed.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, failed.term);
+    const place = "failed: a cancelled order's stock goes back, once\n  --> tests/cancel_returns";
+    try std.testing.expect(std.mem.startsWith(u8, failed.stdout, place));
+    const count = try shell.fmt("\n1 of {d} tests failed\n", .{steps_tests});
+    try std.testing.expect(std.mem.endsWith(u8, failed.stdout, count));
 }
 
 /// Three actions beside the scaffold's: an item that is its maker's, by

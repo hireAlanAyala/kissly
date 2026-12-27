@@ -153,6 +153,23 @@ each can be widened later without breaking a test.
       The whole command on the shop: 0.8 s for one test, 7 s for 100 of
       6 to 12 steps. A step takes about 1 ms; the rest is a handlers'
       process for each test, 0.25 s of processor time, which cores share.
-- [ ] The example shop's rules as tests; its Zig end-to-end tests of the
-      same rules go when these hold them.
-- [ ] The guide: a page of its own, and where helpers are tested.
+- [x] The example shop's rules as tests (`examples/ecommerce-ts/tests/`),
+      one for each rule. Each rule bug that #124 fixed, put back, is
+      found by the build or by the test that states the rule. Its Zig
+      end-to-end tests of the same rules (`src/project_tests_shop.zig`)
+      stay for now, though these hold them.
+- [x] The guide: `docs/guide/testing.md`, whose tests are run
+      (`docs_check.zig`, `code_files`).
+
+Met in writing the shop's tests:
+
+- The shop takes only the thumbnail of a product's latest image. The way
+  to break that is a worker that is still busy with the older one: two
+  runs of one worker for one id, which a step cannot tell apart.
+  `image_of_another.test` has a run name an older image instead.
+- A code that a cron has deleted is `invalid_code`, and nothing in the
+  failure names the cron. The "wrote" note has when each table was last
+  written, but not which tables the failed action read: the server
+  drops that with the request. It can be had from the queries the build
+  has read, some 40 lines of `check_run.zig`, for an action of one round
+  trip; more for one of two.

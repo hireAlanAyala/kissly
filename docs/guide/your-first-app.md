@@ -399,6 +399,8 @@ and the handler makes it polite. Put the line back.
 
 ## Where to go next
 
+- [Test your rules](testing.md): the rule above as a test, which you run
+  each time you change something.
 - [Where a rule goes](where-a-rule-goes.md): the schema, a handler, or
   the page.
 - [After a write](after-a-write.md): everything `page` can do, and how

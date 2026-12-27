@@ -1,0 +1,387 @@
+# Test your rules
+
+A business rule is a sentence: "a person votes for an item once", "a
+cancelled order's stock goes back". This page shows how to write such a
+sentence as a test, and how to have Kissly play it against your code
+each time you change something.
+
+You write what people do, and what they should then see. You write no
+code for it, and start no server.
+
+## A rule and its test
+
+The app of [your first app](your-first-app.md) is a list people add to
+and vote on. Its rule: a person votes for an item once.
+
+Two of its actions matter here. `create_item` answers
+`POST /items/<id>`, and `add_vote` answers `POST /items/<id>/votes`.
+Each `handle` returns a status: `add_vote` returns `"ok"`,
+`"already_voted"` or `"not_found"`.
+
+Make a folder `tests`, beside `src`, and in it `one_vote.test`:
+
+```test
+test: a person votes for an item once
+
+ann POST /items/$milk {"name": "Milk"}
+    -> create_item ok
+ann POST /items/$milk/votes
+    -> add_vote ok
+    shows "You voted for Milk."
+ann POST /items/$milk/votes
+    -> add_vote already_voted
+    shows "You have already voted for Milk."
+
+bob POST /items/$milk/votes
+    -> add_vote ok
+expect SELECT count(*) FROM votes WHERE item_id = $milk
+    -> 2
+```
+
+Read it aloud. Ann adds milk, and `create_item` answers `ok`. She votes,
+and is told so. She votes again, and is told that she has already. Bob
+votes for the same item, and may. The database then holds two votes.
+
+Run it, in the project's folder:
+
+```
+tiger-web check
+```
+
+```
+1 test passed, 5 steps
+```
+
+Your own `route`, `prefetch`, `handle` and `render` ran, with a real
+database made from your migrations. The server around them was
+simulated, inside one program, and the database was the test's own. The
+one `tiger-web dev` uses was not read or changed.
+
+## What a failure looks like
+
+A test is worth something when it fails for a real mistake. Here is one
+that is easy to make. The query that looks for an earlier vote forgets
+to ask whose:
+
+```
+vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1", ctx.id),
+```
+
+Everything builds, and Ann alone would notice nothing. Run
+`tiger-web check`:
+
+```
+failed: a person votes for an item once
+  --> tests/one_vote.test:13:17
+   |
+12 | bob POST /items/$milk/votes
+13 |     -> add_vote ok
+   |                 ^^ it answered `already_voted`
+   |
+   = page: { message : You have already voted for Milk. }
+   = again: tiger-web replay tigerweb/check/runs/one_vote.db 10ea073de9aa
+
+1 of 1 test failed
+```
+
+It names the line, says what happened instead, and shows the page Bob
+got. The command after `again` runs that one call once more, so that you
+can stop in it with a debugger ([when something fails](failures.md)).
+
+This is also why the test has a Bob. A rule about a person needs a
+second person, or it only shows that the first one is served.
+
+## Write one test for each rule
+
+Start from the sentences you would say to someone who works in your
+shop, not from the list of your actions. Each sentence is one file, and
+the sentence is its name.
+
+Then ask of each: what would a person do to get round it? Do it twice,
+do it as someone else, do it too late, do it in the other order. Those
+are the steps to write.
+
+The rest of this page uses a shop, whose tests are in
+`examples/ecommerce-ts/tests` in the framework's source. Its orders are
+placed, charged by a [worker](workers.md), and cancelled or confirmed.
+
+## Who does what
+
+A step begins at the start of its line. What you expect of it is
+indented, on the lines under it.
+
+```test
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+```
+
+- **`ann`** is a browser with its own cookie. Any lowercase word will
+  do, and the first use of a new one is a new visitor. A person with two
+  browsers is two names: `ann`, `phone`. To be signed in, she signs in,
+  as people do ("A value to use later", below).
+- **`POST /products`** is the method and path that a `// match` line of
+  yours answers. A query string may follow the path.
+- **`{...}`** is the data the page would send, on the same line. Leave
+  it out when there is none.
+- **`$lamp`** is an id: 32 hex digits, as `genId()` makes. Its first use
+  makes it, and it is the same one after that, in the whole test and in
+  every run. In data it stands in quotes, `"$lamp"`, as the text it is;
+  in SQL it does not.
+- **`-> create_product ok`** is the action that answers and its status:
+  what your `handle` returns, or its `status`. Every request has one.
+
+Empty lines are for you. There are no comments: the name says what the
+test is for, and a second thing to say is a second test.
+
+## What the person sees
+
+The database can be right and the page wrong. `shows` and `hides` look
+at the page:
+
+```test
+bob GET /orders/$order
+    -> get_order not_found
+    shows "Order not found"
+    hides "39.98"
+```
+
+They look at the text a person reads: tags are taken out, `&amp;` is
+`&`, and spaces and line ends count as one space. What a field holds, a
+picture's `alt`, a `title` and a `placeholder` count too. So do the
+texts an answer sets with `page.sig`.
+
+They do not look at your markup, and do not know what a style sheet
+hides: a text that is there and not displayed counts as shown.
+
+Be careful with `hides`. One with a word spelled wrong is always true.
+`check` tells you when no page of any test has said the text, and the
+surest is to have both: in the shop's test, Ann's own page `shows` the
+same "39.98" that Bob's `hides`.
+
+## What the database holds
+
+Prefer what a page shows. Use `expect` for what no page does, such as
+the stock that is left:
+
+```test
+expect SELECT name, inventory FROM products ORDER BY name
+    -> Chair, 5
+    -> Lamp, 5
+```
+
+Each `->` is a row, its values with commas between them. Values are
+numbers, `null`, or text, in double quotes when it holds a comma. The
+rows must be all there are, so a `SELECT` that may find several needs an
+`ORDER BY`. For no rows, write `SELECT count(*)` and `-> 0`.
+
+A test reads the database and never writes to it. What it needs, it gets
+as people do, through your actions. It then cannot begin from a state
+your app never gets into.
+
+## A value to use later
+
+A code is sent to Ann by email, and she types it in. The test reads it
+from the database, once, with `let`:
+
+```test
+ann POST /login/request {"email": "ann@example.com"}
+    -> request_login_code ok
+let code = SELECT code FROM login_codes
+ann POST /login/verify {"email": "ann@example.com", "code": "$code"}
+    -> verify_login_code ok
+```
+
+`$code` is then a value like any other, in data, paths and SQL. Ann is
+signed in from here on, as `ann` has the cookie she was given.
+
+`let` is also how to have a value that is wrong on purpose:
+`let wrong = SELECT printf('%06d', (code + 1) % 1000000) FROM login_codes`.
+
+## What a worker comes back with
+
+`create_order` asks a worker to charge the card. In a test your worker
+does not run: no card is charged, and no email is sent. You say how it
+ends, and your action for that end does run. This is the whole of the
+shop's test for its best known rule:
+
+```test
+test: a cancelled order's stock goes back, once
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+ann POST /products {"id": "$chair", "name": "Chair", "price_cents": 4500, "inventory": 5}
+    -> create_product ok
+ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}, {"product_id": "$chair", "quantity": 3}]}
+    -> create_order ok
+charge_payment $order ends payment_declined {"reason": "card refused"}
+    -> ok
+expect SELECT name, inventory FROM products ORDER BY name
+    -> Chair, 2
+    -> Lamp, 3
+
+ann POST /orders/$order/cancel
+    -> cancel_order ok
+    shows "Cancelled"
+ann POST /orders/$order/cancel
+    -> cancel_order order_not_pending
+expect SELECT name, inventory FROM products ORDER BY name
+    -> Chair, 5
+    -> Lamp, 5
+```
+
+- **`charge_payment $order`** is the worker, and the id it was asked for
+  with: `worker.charge_payment(ctx.id, ...)`.
+- **`ends payment_declined {...}`** is the action it names, and the data
+  it gives it.
+- **`-> ok`** is what that action answers.
+
+A worker can also fail, in three ways. Each runs its `// failed` action:
+
+| You write | What happened |
+|---|---|
+| `charge_payment $order ends threw` | It threw an error |
+| `charge_payment $order ends no answer` | The process it ran in was lost |
+| `charge_payment $order ends timed out` | Its `// timeout` passed |
+
+These are the ends worth testing most. They are rare while you develop,
+and what your app then says to a person who may have paid is a rule too:
+
+```test
+charge_payment $order ends no answer
+    -> payment_failed ok
+ann POST /orders/$order/cancel
+    -> cancel_order payment_unknown
+    shows "It is not known whether the payment went through"
+```
+
+A failed end names the action as well, `-> payment_failed ok`, as the
+step itself does not say which runs.
+
+Until you end it, the worker is running, and you can test what may be
+done meanwhile. A test that ends with a worker still running fails, and
+shows the lines that would end it. When the same worker is asked for
+again with the same id, end the first run before that step: two at once
+cannot be told apart in a test.
+
+## Time
+
+The clock stands still in a test. It begins at midnight of 1 January
+2026, and moves when you say so:
+
+```test
+after 10m
+ann POST /login/verify {"email": "ann@example.com", "code": "$code"}
+    -> verify_login_code ok
+after 1s
+bob POST /login/verify {"email": "bob@example.com", "code": "$code_bob"}
+    -> verify_login_code code_expired
+    shows "Code expired"
+```
+
+- **`after 10m`** lets time pass: a number and `s`, `m` or `h`.
+- **`at 2026-12-24 18:00`** is a moment, in UTC. As the first step it is
+  when the test begins; later, the time until then passes.
+
+[Crons](cron.md) that fall due while time passes run then, each at its
+time. The first run of one is a whole interval after the test begins. A
+worker you have not ended is timed out when its timeout passes.
+
+A cron can explain an answer that surprises you. Had Bob waited until
+the next minute, he would have been told `invalid_code` and not
+`code_expired`: by then the shop's `purge_login_codes` had deleted his
+code.
+
+## What passes and proves nothing
+
+After a run that passed, `check` may add a note. It fails nothing, and
+is worth reading:
+
+```
+note: tests/price.test:5: no page of any test says "Product aded", so this `hides` would hold with a letter wrong: a test whose page `shows` it settles that
+note: tests/price.test:4: `create_product` never answered `ok`: whatever is wrong with its data, it is refused
+```
+
+The second is about refusals. A test that a price below zero is refused
+also passes when the field's name is misspelt, since a missing price is
+refused too. The cure is to have the same request in a test where it is
+answered `ok`.
+
+A test you have never seen fail may be wrong. Break the rule in your
+handler, run `check`, and put it back.
+
+## What you need not test
+
+- **What the build refuses.** A path no action has, a status an action
+  never returns, a worker that does not exist, and SQL that does not
+  prepare are errors before anything runs, in your code and in your
+  tests ([what the build says](build-errors.md)).
+- **What the schema makes impossible.** A `CHECK` or a `UNIQUE` holds
+  whatever a handler does ([where a rule goes](where-a-rule-goes.md)).
+  Test that the person is told in words, and not with the failure page.
+
+## Functions of your own
+
+A function that only computes, such as one that writes an amount as
+"$12.50", needs no server and no database. Test it with the tool of the
+language it is written in. Node has one built in. This is
+`tests/money.test.ts` of the shop:
+
+```ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { price } from "../handlers/money.ts";
+
+test("an amount is shown in dollars and cents", () => {
+  assert.equal(price(5), "$0.05");
+  assert.equal(price(1250), "$12.50");
+});
+```
+
+```
+node --import tsx --test "tests/*.test.ts"
+```
+
+`tiger-web check` reads only the files whose names end in `.test`.
+
+A rule about what people may do belongs in the other kind of test, even
+when one function decides it. Called alone, the function is right. The
+mistakes are in what it was given, and in who was asked.
+
+## In CI, and for an AI agent
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every test passed |
+| 1 | A test failed, or the build refused the project |
+| 2 | A test was refused before it ran, none could be run, or there are none |
+
+A run gives the same output each time for the same code and tests: the
+clock and the ids are the test's, and so is `ctx.random`. Each test has
+a database and a process for your handlers of its own, so their order
+does not matter. One test that fails does not stop the others. When all
+pass, a run prints one line, and its notes.
+
+Your handlers may be in `src/` or `handlers/`. In another folder, name
+it: `tiger-web check actions/`. What your handlers print is not shown
+here; `tiger-web dev` shows it.
+
+## What these tests do not cover
+
+- **The page's own script.** A step sends what a page would send. That
+  the button sends it, that a signal is shown, and how the page looks
+  are for a browser.
+- **What a worker does.** You say how it ends. That it asks the payment
+  provider in the right words is for a test of your own against the
+  provider's test account.
+- **Pages that are open while something changes**
+  ([live pages](live-partial-updates.md)). A step opens a page and reads
+  it once.
+- **Two people at the same moment.** Steps run one after the other.
+  Kissly runs one action that writes at a time, so your handler need not
+  expect another in its middle.
+- **Your real data.** A test begins with what your migrations make, and
+  nothing else.
+- **Speed, and the machine.** Many people at once, a full disk and a
+  power cut are not here.
+- **What you have not written down.** `check` plays the stories you
+  tell it, and invents none.

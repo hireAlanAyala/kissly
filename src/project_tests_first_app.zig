@@ -14,6 +14,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
+const project_tests_check = @import("project_tests_check.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const Shell = @import("shell.zig");
 
@@ -30,6 +31,7 @@ const example_files = [_][]const u8{
     "src/create_item.ts",
     "src/add_vote.ts",
     "src/browse_items.ts",
+    "tests/one_vote.test",
 };
 
 /// What `dev` prints when the handlers' process ended before it was
@@ -66,6 +68,7 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
     var app = try std.fs.cwd().openDir(example, .{});
     defer app.close();
 
+    try dir.makeDir("tests");
     for (example_files) |path| try app.copyFile(path, dir, path, .{});
     // The guide leaves the form's action as the scaffold wrote it, and the
     // first migration, which a migration that was applied has to be.
@@ -80,6 +83,16 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
             64 * 1024,
         ),
         try app.readFileAlloc(arena, pair[1], 64 * 1024),
+    );
+
+    // Its rule, as `docs/guide/testing.md` tests it.
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try project_tests_check.check_expect(
+        shell,
+        project,
+        0,
+        .{ .stdout = "1 test passed, 5 steps\n" },
     );
 
     var dev = try ProjectServer.start(shell, project);
