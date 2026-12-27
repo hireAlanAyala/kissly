@@ -20,8 +20,9 @@ pub const CLIArgs = union(enum) {
         \\  tiger-web build [--check] [--cpu=native] <path>
         \\                                                 Scan, generate, compile the server
         \\  tiger-web dev [--port=N] [--timeout=N] <path>  Build + server + sidecar + watch + reload
-        \\  tiger-web check <path>                         Play the project's tests, tests/*.test,
-        \\                                                 against its handlers and a database,
+        \\  tiger-web check [<path>]                       Play the project's tests, tests/*.test,
+        \\                                                 against its handlers (in src/ or
+        \\                                                 handlers/, or <path>) and a database,
         \\                                                 in the simulated server. Exit 0: all
         \\                                                 passed; 1: one failed; 2: one was
         \\                                                 refused, or there is none
@@ -73,9 +74,10 @@ pub const DevArgs = struct {
 };
 
 pub const CheckArgs = struct {
-    /// Positional: handler source path
+    /// Positional: handler source path; when not given, `src/` or
+    /// `handlers/`, whichever the project has.
     @"--": void,
-    path: []const u8,
+    path: ?[]const u8 = null,
 };
 
 /// The commands of a project's server (`src/main.zig`, `CLIArgs`).

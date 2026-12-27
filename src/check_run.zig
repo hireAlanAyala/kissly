@@ -922,16 +922,9 @@ const Runner = struct {
 
     /// The last step that wrote one of these tables; null when none did.
     fn wrote_last(runner: *const Runner, tables: storage_tables.TableSet) ?u32 {
-        var written_at: u64 = 0;
-        var rest = tables;
-        while (rest != 0) : (rest &= rest - 1) {
-            written_at = @max(written_at, runner.sim.storage.commits.written_at[@ctz(rest)]);
-        }
-        if (written_at <= runner.commits_start) return null;
-        for (runner.steps.items, 0..) |*step, index| {
-            if (step.commits_end >= written_at) return @intCast(index);
-        }
-        unreachable;
+        const written_at = &runner.sim.storage.commits.written_at;
+        const steps = runner.steps.items;
+        return check_failure.step_wrote_last(tables, written_at, runner.commits_start, steps);
     }
 };
 

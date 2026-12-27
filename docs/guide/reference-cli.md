@@ -22,8 +22,9 @@ Usage:
   tiger-web build [--check] [--cpu=native] <path>
                                                  Scan, generate, compile the server
   tiger-web dev [--port=N] [--timeout=N] <path>  Build + server + sidecar + watch + reload
-  tiger-web check <path>                         Play the project's tests, tests/*.test,
-                                                 against its handlers and a database,
+  tiger-web check [<path>]                       Play the project's tests, tests/*.test,
+                                                 against its handlers (in src/ or
+                                                 handlers/, or <path>) and a database,
                                                  in the simulated server. Exit 0: all
                                                  passed; 1: one failed; 2: one was
                                                  refused, or there is none
@@ -68,7 +69,7 @@ Arguments, in order: `<path>`.
 
 No flags.
 
-Arguments, in order: `<path>`.
+Arguments, in order: `<path>` (optional).
 
 ## The project's server
 

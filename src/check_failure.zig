@@ -27,6 +27,7 @@ const protocol = @import("framework/protocol.zig");
 const sim_records = @import("sim_records.zig");
 
 const DispatchId = @import("framework/pending_dispatch.zig").DispatchId;
+const TableSet = @import("framework/storage.zig").TableSet;
 const Word = check_steps.Word;
 
 /// The most characters of a label or a line of a note.
@@ -154,6 +155,25 @@ pub const StepRun = struct {
     /// How many transactions had committed after it.
     commits_end: u64,
 };
+
+/// The step in which one of the tables was last written; null when none
+/// was in the test. `written_at` holds, for each table, how many
+/// transactions had committed with its last write.
+pub fn step_wrote_last(
+    tables: TableSet,
+    written_at: []const u64,
+    commits_start: u64,
+    steps: []const StepRun,
+) ?u32 {
+    var last: u64 = 0;
+    var rest = tables;
+    while (rest != 0) : (rest &= rest - 1) last = @max(last, written_at[@ctz(rest)]);
+    if (last <= commits_start) return null;
+    for (steps, 0..) |*step, index| {
+        if (step.commits_end >= last) return @intCast(index);
+    }
+    unreachable;
+}
 
 /// What a failure is written from: the test, and what its run left.
 pub const Context = struct {
@@ -432,6 +452,29 @@ fn param_write(
 // =====================================================================
 
 const testing = std.testing;
+
+test "failure: the step that last wrote what was read" {
+    // The first step's commits are 3 and 4, the third's 5.
+    var steps: [4]StepRun = undefined;
+    for (&steps, [_]u64{ 4, 4, 5, 5 }) |*step, commits_end| {
+        step.* = .{ .log_end = 0, .log_op_next = 1, .commits_end = commits_end };
+    }
+    // Table 0 was written before the test, and table 4 never.
+    const written_at = [_]u64{ 2, 3, 5, 4, 0 };
+    const cases = [_]struct { TableSet, ?u32 }{
+        .{ 0b00000, null },
+        .{ 0b10001, null },
+        .{ 0b00010, 0 },
+        .{ 0b00100, 2 },
+        // The latest of several, wherever it stands among them.
+        .{ 0b00110, 2 },
+        .{ 0b01100, 2 },
+        .{ 0b11011, 0 },
+    };
+    for (cases) |case| {
+        try testing.expectEqual(case[1], step_wrote_last(case[0], &written_at, 2, &steps));
+    }
+}
 
 test "failure: a write is shown with its values, a known id as its name" {
     const value_text = @intFromEnum(protocol.TypeTag.text);

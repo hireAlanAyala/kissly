@@ -9,7 +9,7 @@
 //!   new --ts <name>    Scaffold a TypeScript project
 //!   build <path>       Scan annotations, generate dispatch, compile the server
 //!   dev <path>         Build + server + sidecar + watch + reload
-//!   check <path>       Build, then try the handlers in the simulated server
+//!   check [<path>]     Build, then try the handlers in the simulated server
 //!   start, trace, schema, benchmark
 //!                      The project's server's own commands, passed on
 //!                      to the server `build` left in the project
@@ -456,6 +456,7 @@ const check_runs_path = check_dir ++ "/runs";
 /// Build the project's simulated server and become it (`exec`), so that
 /// its exit code is this command's.
 fn cmd_check(gpa: std.mem.Allocator, args: CheckArgs) !void {
+    const path = args.path orelse handlers_dir_find() orelse return error.ProjectRefused;
     {
         // What a build says of a project it accepts is not said: `check`
         // is run again and again, and its output is its tests'. What it
@@ -469,7 +470,7 @@ fn cmd_check(gpa: std.mem.Allocator, args: CheckArgs) !void {
         try std.posix.dup2(nowhere.handle, std.posix.STDOUT_FILENO);
         defer std.posix.dup2(stdout, std.posix.STDOUT_FILENO) catch unreachable;
 
-        try project_generate(gpa, args.path, .{
+        try project_generate(gpa, path, .{
             .registry_check = false,
             .development = client_development(gpa),
         });
@@ -483,6 +484,26 @@ fn cmd_check(gpa: std.mem.Allocator, args: CheckArgs) !void {
     const err = std.process.execv(gpa, &argv);
     stderr.print("error: could not run {s}: {}\n", .{ check_program_path, err }) catch {};
     return error.CommandFailed;
+}
+
+/// The folder of the project's handlers, for a `check` that was not told
+/// it: the scaffold's `src/`, or `handlers/`. Null, and said on standard
+/// error, when the project has neither or both: nothing states which.
+fn handlers_dir_find() ?[]const u8 {
+    var found: ?[]const u8 = null;
+    for ([_][]const u8{ "src", "handlers" }) |name| {
+        const stat = std.fs.cwd().statFile(name) catch continue;
+        if (stat.kind != .directory) continue;
+        if (found != null) {
+            stderr.writeAll("error: both src/ and handlers/ are here: say which holds the " ++
+                "project's actions, as in `tiger-web check src/`\n") catch {};
+            return null;
+        }
+        found = name;
+    }
+    if (found == null) stderr.writeAll("error: no src/ or handlers/ is here. In the project's " ++
+        "folder, say where its actions are, as in `tiger-web check src/`\n") catch {};
+    return found;
 }
 
 /// Whether the client file now in the project is `dev`'s. `check`

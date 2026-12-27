@@ -22,7 +22,7 @@ fn check_expect(
     try shell.pushd(project);
     defer shell.popd();
 
-    const result = try shell.exec_raw("{cli} check src/", .{ .cli = project_tests.cli_exe });
+    const result = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
     errdefer std.debug.print("exit: {}\nstdout: {s}\nstderr: {s}\n", .{
         result.term,
         result.stdout,
@@ -79,6 +79,12 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     const arena = shell.arena.allocator();
     try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+
+    // The folder is found when there is one it may be, and asked for when
+    // there are two.
+    try dir.makeDir("handlers");
+    try check_expect(shell, project, 1, .{ .stderr = "both src/ and handlers/ are here" });
+    try dir.deleteDir("handlers");
 
     // Nothing but the scaffold and its packages: no build came before.
     try check_expect(shell, project, 2, .{ .stderr = "nothing checked: the project has no tests" });
