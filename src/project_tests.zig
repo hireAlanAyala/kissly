@@ -47,6 +47,14 @@ pub const zig_exe: []const u8 = @import("test_options").zig_exe;
 /// each up to this long (two minutes).
 const ready_poll_interval_ms = 100;
 const ready_poll_count_max = 1200;
+
+/// `dev` listens only when it has compiled the server, and the largest
+/// project's (`project_tests_size.zig`) takes 30 s of a core in Debug on
+/// an idle workstation. On a machine that ran four of these gates at
+/// once it took more than the two minutes above, twice (2026-12-27).
+/// Five minutes: ten times the measured one, and still inside the time
+/// limit of a test (`--time-limit-s=600`), which stops what never ends.
+const compile_poll_count_max = 3000;
 /// How long a newly started sidecar is left alone before it is asked
 /// anything: time for it to read every slot of the shared memory once
 /// and act on what it finds there. It polls many times a millisecond.
@@ -798,6 +806,7 @@ comptime {
     _ = @import("project_tests_handle_answers.zig");
     _ = @import("project_tests_first_app.zig");
     _ = @import("project_tests_load_failure.zig");
+    _ = @import("project_tests_size.zig");
     _ = @import("project_tests_assert.zig");
     _ = @import("project_tests_shop.zig");
     _ = @import("project_tests_whole_numbers.zig");
@@ -4763,7 +4772,7 @@ pub const ProjectServer = struct {
     /// listens.
     fn read_port(dev: *const ProjectServer) !u16 {
         const marker = "http://localhost:";
-        for (0..ready_poll_count_max) |_| {
+        for (0..compile_poll_count_max) |_| {
             const text = dev.log_read() catch "";
             if (std.mem.indexOf(u8, text, marker)) |index| {
                 const digits_start = index + marker.len;

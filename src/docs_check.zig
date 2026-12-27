@@ -6,7 +6,7 @@
 //! - a build error, `error[name]`: a kind the build has
 //!   (`build_diagnostic.Kind`);
 //! - a number with its unit, `4,096 bytes`, `5 seconds`, `64 KB`: the
-//!   value of a limit (`framework/limits.zig`).
+//!   value of a limit (`limits_build.zig`).
 //!
 //! A mention that does not is an error naming the file and line; there
 //! are no warnings. `./zig/zig build tidy` runs it (so `ci -- smoke` and
@@ -266,7 +266,7 @@ const MentionIterator = struct {
 fn limit_exists(mention: Mention) bool {
     assert(mention.unit.size > 0);
     const number = mention.number orelse return false;
-    for (limits.met) |limit| {
+    for (limits.all) |limit| {
         const dimension: Dimension = switch (limit.unit) {
             .count => continue,
             .bytes => .bytes,
