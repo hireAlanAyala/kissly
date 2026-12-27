@@ -453,6 +453,36 @@ test "streams: refusals held fill every connection; the next connection waits to
     try std.testing.expectEqual(@as(u64, refused_count + 1), streams_refused(&h));
 }
 
+test "streams: every place taken: an idle connection gives way, never a stream" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    // The streams first: the longest open, and quiet but for heartbeats.
+    for (0..constants.live_streams_max) |index| {
+        h.io.cookie = cookie_of(1 + index / constants.live_streams_per_visitor_max);
+        try stream_open(&h, client_first + index, order_path);
+    }
+    const idle_first = client_first + constants.live_streams_max;
+    const idle_count = constants.connections_max - constants.live_streams_max;
+    for (idle_first..idle_first + idle_count) |client| try client_connect(&h, client);
+    try std.testing.expectEqual(constants.connections_max, h.server.connections_used);
+
+    // One more client: it is given the place idle longest.
+    for (0..constants.connection_idle_min_ticks + 1) |_| h.tick_all();
+    const again = idle_first + idle_count;
+    comptime assert(again < SimIO.max_clients);
+    h.io.connect_client(again, TestHarness.http_listen_fd);
+    for (0..2) |_| h.tick_all();
+    try std.testing.expect(h.io.clients[again].accepted);
+    try std.testing.expect(connection_of(&h, idle_first) == null);
+
+    // Nor does a stream end for its age, which no request's bound is for.
+    for (0..constants.request_arrival_max_ticks) |_| h.tick_all();
+    try std.testing.expectEqual(@as(u32, constants.live_streams_max), streams_open(&h));
+}
+
 test "streams: the 65th is refused, and a place freed is taken again" {
     var h: TestHarness = undefined;
     try h.init();

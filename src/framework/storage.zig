@@ -1026,7 +1026,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
         /// Prepare a statement of the project's, recording the tables
         /// it reads and writes into `sets`, which start empty.
-        fn prepare_captured(
+        pub fn prepare_captured(
             self: *Storage,
             sql: [*]const u8,
             sql_len: c_int,

@@ -20,7 +20,7 @@ const PRNG = stdx.PRNG;
 const App = @import("app.zig");
 const SimIO = @import("sim_io.zig").SimIO;
 const ConnectionType = @import("framework/connection.zig").ConnectionType;
-const connection_refusal = @import("framework/connection_refusal.zig");
+const connection_bounds = @import("framework/connection_bounds.zig");
 const constants = @import("framework/constants.zig");
 const failure_page = @import("framework/failure_page.zig");
 const http = @import("framework/http.zig");
@@ -43,7 +43,7 @@ const smuggled = "GET /smuggled HTTP/1.1\r\n\r\n";
 const Harness = struct {
     io: SimIO,
     pool: ResponsePool,
-    refusals: connection_refusal.Refusals,
+    bounds: connection_bounds.Bounds,
     conns: [1]Connection,
     prng: PRNG,
     fd: SimIO.fd_t,
@@ -56,7 +56,7 @@ const Harness = struct {
         errdefer std.testing.allocator.destroy(h);
         h.io.init_in_place(seed);
         h.pool = try ResponsePool.init(std.testing.allocator);
-        h.refusals = .{};
+        h.bounds = .{};
         h.conns[0] = Connection.init(
             &h.io,
             @ptrCast(h),
@@ -64,7 +64,7 @@ const Harness = struct {
             on_close,
             on_stream_sent,
             &h.pool,
-            &h.refusals,
+            &h.bounds,
         );
         h.prng = PRNG.from_seed(seed);
         return h;
@@ -115,7 +115,7 @@ const Harness = struct {
     /// A tick of the server's.
     fn tick(h: *Harness) void {
         h.run();
-        _ = h.refusals.tick(&h.conns);
+        _ = h.bounds.refusals.tick(&h.conns);
         h.conns[0].invariants();
         h.ticks += 1;
     }
@@ -160,7 +160,7 @@ const Harness = struct {
     fn expect_free(h: *Harness) !void {
         try std.testing.expectEqual(.free, h.conns[0].state);
         try std.testing.expectEqual(@as(u32, 1), h.closed);
-        try std.testing.expectEqual(@as(u32, 0), h.refusals.open);
+        try std.testing.expectEqual(@as(u32, 0), h.bounds.refusals.open);
         try std.testing.expectEqual(@as(u32, 0), h.io.pending_on(h.fd));
         try std.testing.expectEqual(@as(u32, 0), h.io.pending_count);
         h.conns[0].invariants();

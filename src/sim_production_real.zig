@@ -16,6 +16,7 @@ const paths = @import("framework/testing/paths.zig");
 const shm_layout = @import("framework/shm_layout.zig");
 const test_options = @import("test_options");
 const sim_production = @import("sim_production.zig");
+const sim_records = @import("sim_records.zig");
 const Shell = @import("shell.zig");
 const Input = sim_production.Input;
 const Line = sim_production.Line;
@@ -69,7 +70,7 @@ pub const Production = struct {
     connection: ?std.net.Stream = null,
     /// The cookie each `who` was given last.
     jars: std.StringHashMapUnmanaged([]const u8) = .{},
-    record_next: u64 = 0,
+    records: sim_records.Reader,
     log_read: usize = 0,
 
     /// Build the example in its place, as `npm run build` does. What it
@@ -102,6 +103,7 @@ pub const Production = struct {
             .arena = arena,
             .db = db,
             .life = try std.time.Timer.start(),
+            .records = try sim_production.records_of(arena, db),
         };
         defer production.stop();
 
@@ -179,11 +181,7 @@ pub const Production = struct {
         return .{
             .input = input,
             .response = response,
-            .records = try sim_production.records_read(
-                arena,
-                try production.path(".failures"),
-                &production.record_next,
-            ),
+            .records = try production.records.read(arena),
             .log = log[production.log_read..],
         };
     }
@@ -285,6 +283,10 @@ pub const Production = struct {
             }
             std.time.sleep(poll_ms * std.time.ns_per_ms);
         }
+        const log_path = try production.path(".server.log");
+        const log = std.fs.cwd().readFileAlloc(arena, log_path, 16 << 20) catch "";
+        const last = log[log.len -| 4096..];
+        std.debug.print("\nthe server never listened, and last said:\n{s}\n", .{last});
         return error.ServerNeverListened;
     }
 
@@ -381,11 +383,11 @@ pub const Production = struct {
     }
 
     fn records_wait(production: *Production) !void {
-        const failures_path = try production.path(".failures");
         for (0..polls_max) |_| {
-            var next = production.record_next;
-            _ = try sim_production.records_read(production.arena, failures_path, &next);
-            if (next > production.record_next) return;
+            // A copy: the step reads them again, as its own.
+            var records = production.records;
+            _ = try records.read(production.arena);
+            if (records.next > production.records.next) return;
             std.time.sleep(poll_ms * std.time.ns_per_ms);
         }
         return error.CronNeverRan;

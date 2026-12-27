@@ -374,31 +374,59 @@ The list moved, and `add_vote` says nothing about a list. The page read
 ## Watch the rule hold
 
 Your `handle` asks before it writes, so the database never has to
-refuse. See what happens when a handler forgets. In `src/add_vote.ts`,
-delete this line, and save:
+refuse. Suppose someone forgets. In `src/add_vote.ts`, delete this
+line, and save:
 
 ```ts
   if (ctx.prefetched.vote) return "already_voted";
 ```
 
-Reload when `dev` says it has restarted, and vote for an item you have
-voted for. The page says "This could not be done. Nothing was changed",
-and under `dev` it shows why:
+You do not get as far as voting. The build refuses it, and `dev` says
+so where it runs:
+
+```
+error[render_status_unreturned]: a [render] tests for a status its [handle] does not return
+  --> src/add_vote.ts:30:10
+   |
+29 |       return;
+30 |     case "already_voted":
+   |          ^^^^^^^^^^^^^^^ never the status here
+```
+
+`render` still has words for a status that nothing returns now, so one
+of the two is a mistake. The app that was running goes on running, with
+the rule in it. Put the line back, and save.
+
+The build cannot see every mistake. Here is one it accepts. In
+`prefetch`, the query that looks for an earlier vote ends in
+`ctx.id, ctx.visitor`. Write them the wrong way round:
+
+```
+    vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1 AND visitor = ?2", ctx.visitor, ctx.id),
+```
+
+Save. When `dev` says that the server and sidecar restarted, reload the
+page, and vote for an item you have voted for. `handle` now finds no
+earlier vote, and writes a second one. The database refuses it. The
+page says "This could not be done" and "Nothing was changed", the count
+stays as it was, and under `dev` the page also shows why:
 
 ```
 error      UNIQUE constraint failed: votes.item_id, votes.visitor, in write 1: INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)
 ```
 
-It also shows two commands. `tiger-web failures` prints the whole
+Under that are two commands. `tiger-web failures` prints the whole
 record, and `tiger-web replay` runs your code again on the same request
 ([when something fails](failures.md)). People who use your app see only
 a reference number.
 
 This is how a rule is divided: the schema makes it impossible to break,
-and the handler makes it polite. Put the line back.
+and the handler makes it polite. Put `ctx.id, ctx.visitor` back.
 
 ## Where to go next
 
+- [Test your rules](testing.md): the rule above as a test, which you run
+  each time you change something.
 - [Where a rule goes](where-a-rule-goes.md): the schema, a handler, or
   the page.
 - [After a write](after-a-write.md): everything `page` can do, and how

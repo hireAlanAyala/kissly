@@ -47,6 +47,7 @@ const flags_foreign = [_]struct { flag: []const u8, whose: []const u8 }{
     .{ .flag = "--security-opt", .whose = "docker run" },
     .{ .flag = "--inspect-brk", .whose = "node" },
     .{ .flag = "--import", .whose = "node" },
+    .{ .flag = "--test", .whose = "node" },
     .{ .flag = "--image", .whose = "CSS: a custom property" },
     .{ .flag = "--no", .whose = "tsc: --noEmit, read up to its capital" },
 };
@@ -107,8 +108,9 @@ const excused = [_]Excused{
     },
 };
 
-/// Files `zig build test-project` builds and runs in a browser
-/// (`project_tests_first_app.zig`): the scaffold and the guide's app.
+/// Files `zig build test-project` builds and runs: the scaffold and the
+/// guide's app, in a browser (`project_tests_first_app.zig`), and the
+/// shop's own tests (`project_tests_check.zig`).
 const code_files = [_][]const u8{
     "templates/ts/src/list_items.ts",
     "templates/ts/src/create_item.ts",
@@ -118,6 +120,13 @@ const code_files = [_][]const u8{
     "examples/first-app/src/list_items.ts",
     "examples/first-app/src/add_vote.ts",
     "examples/first-app/src/browse_items.ts",
+    "examples/first-app/tests/one_vote.test",
+    "examples/ecommerce-ts/tests/cancel_charged.test",
+    "examples/ecommerce-ts/tests/cancel_returns_stock.test",
+    "examples/ecommerce-ts/tests/code_expires.test",
+    "examples/ecommerce-ts/tests/code_once.test",
+    "examples/ecommerce-ts/tests/money.test.ts",
+    "examples/ecommerce-ts/tests/order_is_private.test",
 };
 
 /// Pages whose blocks of `code_languages` are taken from `code_files`.
@@ -125,8 +134,9 @@ const code_files = [_][]const u8{
 const code_pages = [_][]const u8{
     "docs/guide/your-first-app.md",
     "docs/guide/pagination.md",
+    "docs/guide/testing.md",
 };
-const code_languages = [_][]const u8{ "ts", "js", "html", "sql" };
+const code_languages = [_][]const u8{ "ts", "js", "html", "sql", "test" };
 
 /// How many times each entry of the lists above was met.
 var flags_foreign_met = [_]u32{0} ** flags_foreign.len;

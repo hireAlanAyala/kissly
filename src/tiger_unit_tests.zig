@@ -143,8 +143,10 @@ comptime {
     _ = @import("framework/rust_constants.zig");
     _ = @import("framework/files.zig");
     _ = @import("framework/testing/paths.zig");
+    _ = @import("framework/testing/port_held.zig");
     _ = @import("framework/time.zig");
     _ = @import("framework/auth.zig");
+    _ = @import("framework/secrets.zig");
     _ = @import("framework/checksum.zig");
     _ = @import("framework/cron.zig");
     _ = @import("framework/cross_site.zig");
@@ -156,6 +158,11 @@ comptime {
     _ = @import("framework/server_failures.zig");
     _ = @import("failures_command.zig");
     _ = @import("call_text.zig");
+    _ = @import("check_steps.zig");
+    _ = @import("check_before.zig");
+    _ = @import("check_page.zig");
+    _ = @import("check_failure.zig");
+    _ = @import("check_notes.zig");
     _ = @import("replay_command.zig");
 
     // NOTE: framework/stdx/* files are intentionally NOT imported
@@ -290,6 +297,7 @@ const excluded_files = [_][]const u8{
     "src/sim_os.zig",
     "src/sim_io.zig",
     "src/sim_connection_streams.zig",
+    "src/sim_connection_bounds.zig",
     "src/sim_connection_refusal.zig",
     // Rule H on threads, built with ThreadSanitizer as a test root of
     // its own (build.zig, unit-test): in this binary it would run
@@ -309,6 +317,7 @@ const excluded_files = [_][]const u8{
     // Imported by project_tests.zig, in its binary.
     "src/project_tests_fingerprint.zig",
     "src/project_tests_call_text.zig",
+    "src/project_tests_check.zig",
     "src/project_tests_failure_page.zig",
     "src/project_tests_constraints.zig",
     "src/project_tests_binding.zig",
@@ -325,6 +334,8 @@ const excluded_files = [_][]const u8{
     "src/project_tests_load_failure.zig",
     "src/project_tests_assert.zig",
     "src/project_tests_shop.zig",
+    // project-tests binary too: a whole number JavaScript would round.
+    "src/project_tests_whole_numbers.zig",
     // Build-script entry points.
     "build.zig",
     // stdx — wired as a module via build.zig's addImport("stdx").

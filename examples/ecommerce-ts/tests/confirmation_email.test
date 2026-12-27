@@ -1,0 +1,18 @@
+test: a confirmed order's page says how its email went
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}]}
+    -> create_order ok
+charge_payment $order ends payment_charged {"charge_id": "ch_1"}
+    -> ok
+ann POST /orders/$order/complete {"result": "confirmed", "email": "ann@example.com"}
+    -> complete_order ok
+ann GET /orders/$order
+    -> get_order ok
+    shows "email: sending"
+send_order_email $order ends threw
+    -> order_email_failed ok
+ann GET /orders/$order
+    -> get_order ok
+    shows "email: failed"

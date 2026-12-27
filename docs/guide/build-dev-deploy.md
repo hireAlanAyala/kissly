@@ -66,8 +66,12 @@ machine yet. Five rules:
 ## Develop: `tiger-web dev`
 
 ```
-tiger-web dev [--port=N] src/
+tiger-web dev [--port=N]
 ```
+
+`dev`, `build` and `check` find your actions in `src/`, or in
+`handlers/`. If they are in another folder, name it last:
+`tiger-web dev actions/`.
 
 Builds the server, starts it, and watches `src/`, `assets/`,
 `schema.sql` and `migrations/`. The server makes the database's tables
@@ -211,6 +215,14 @@ arguments.
   wait that doubles each time, up to 5 seconds.
 - Set `SECRET_KEY` to 32 bytes. Without it the server signs session
   cookies with a development key and says so.
+- Your handlers and workers do not get `SECRET_KEY`: in them
+  `process.env.SECRET_KEY` is `undefined`, under `dev` and `replay`
+  too, and the build hook is not given it either. It is the server's
+  alone, because any code that has it, a package you install included,
+  can sign in as anyone. They get every other variable the server was
+  started with. When your application needs a key of its own, to sign a
+  link or call a payment service, give it another name (`LINK_KEY`,
+  say) and another value.
 
 What the server keeps, and where:
 
@@ -384,6 +396,19 @@ Caddy 2.11 in Chromium, Firefox and WebKitGTK:
   being told. Over plain HTTP/1.1 a WebKitGTK browser (GNOME Web)
   shows an update only when the next bytes arrive: the next update
   or the stream's next heartbeat.
+- **Let it hold the slow and the idle clients.** The server has 128
+  connections, and ends one that makes no progress: a request that has
+  not arrived whole in 20 seconds, an answer read at less than 16 KiB
+  in 30 seconds, a connection with nothing on it for 620 seconds.
+  When all are taken and somebody waits, the one idle longest is closed
+  for them, never a live page or a request being answered. A proxy keeps
+  thousands of clients at little cost and passes on whole requests, and
+  only it can tell them apart: count connections by address there.
+- **Its idle connections need no setting.** Caddy keeps one for 2
+  minutes and nginx (with `keepalive` in the `upstream`) for 60
+  seconds, both less than the server does, so the proxy ends it and no
+  request meets a connection that is closing. If yours keeps them for
+  over 10 minutes, shorten that.
 - **Nothing is needed for many tabs.** A visitor has four live pages
   at a time, whatever the protocol: a fifth tab loads, shows the page
   as it was, and asks again until another is closed.

@@ -108,6 +108,7 @@ const Fuzzer = enum {
     json_check,
     prefetch_params,
     migrations,
+    check_steps,
     sidecar_answer,
     mutation_turn,
     streams,
@@ -199,6 +200,9 @@ const Fuzzer = enum {
         // synced), and the one randomized test of what a start does to a
         // database.
         .migrations = 3,
+        // A written test printed and parsed, and damaged texts: cheap per
+        // event, and the one test of its parser against any bytes.
+        .check_steps = 1,
         // Every request through the whole server, with SQLite: the
         // slowest per event, and the boundary every sidecar answer
         // crosses.

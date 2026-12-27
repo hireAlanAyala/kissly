@@ -1,0 +1,1606 @@
+//! A written test (`tests/*.test`): its steps as data, the text's parser
+//! and its printer. The format is the owner's (`docs/plans/action-tests.md`):
+//!
+//!     test: the stock is back after a cancel
+//!
+//!     ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}]}
+//!         -> create_order ok
+//!     charge_payment $order ends payment_declined {"reason": "card refused"}
+//!         -> ok
+//!     ann POST /orders/$order/cancel
+//!         -> cancel_order ok
+//!         hides "Order not found"
+//!     expect SELECT inventory FROM products WHERE id = $lamp
+//!         -> 5
+//!
+//! One type of step for every run: one a person writes, and one `check`
+//! finds and keeps as a test. `write` prints what `parse` reads, and
+//! `check_steps_fuzz.zig` holds the two to each other.
+//!
+//! A step begins its line, and what is expected of it is indented under
+//! it. A line is one step, or one expectation; empty lines are passed
+//! over. Nothing here knows a project: which actions there are, and
+//! whether its SQL prepares, is `check_before.zig`'s.
+//!
+//! `parse` reads outside input: any bytes. It refuses what it does not
+//! know, naming the place, and goes on with the next step, so that a
+//! developer sees every mistake of a file at once.
+
+const std = @import("std");
+const assert = std.debug.assert;
+const http = @import("framework/http.zig");
+const json_check = @import("framework/json_check.zig");
+const parse_bytes = @import("framework/parse.zig");
+const protocol = @import("framework/protocol.zig");
+const check_refusal = @import("check_refusal.zig");
+
+const Refusals = check_refusal.Refusals;
+
+/// The most bytes of a test's file. The whole file is read into memory
+/// before it is parsed. A step of a test a person writes is under 200
+/// bytes; a run of `check` kept as a test is 200 requests
+/// (`docs/plans/check.md`), whose longest bodies are 64 KiB but whose
+/// usual ones are under 1 KiB. A longer file is refused.
+pub const file_size_max = 1024 * 1024;
+
+/// The most steps of a test: five times the 200 requests of a run of
+/// `check`, which may be kept as one, with its workers' ends between
+/// them. At a few milliseconds a step, a test at the limit takes
+/// seconds. One more is refused.
+pub const steps_max = 1000;
+
+/// The most bytes of a test's name: a sentence, shown on one line.
+pub const test_name_size_max = 128;
+
+/// The most bytes of a person's or a value's name, and of an action's,
+/// a status's or a worker's: the build's own limit for an action's name.
+pub const name_size_max = protocol.operation_name_max;
+
+/// The most people of a test. Each is a browser with a cookie of its
+/// own; a story with more than a few is not one a person follows.
+pub const people_max = 16;
+
+/// The most `$names` of a test, given by first use or by `let`: each is
+/// bound to the SQL that uses it, and looked for by name. A run of 200
+/// requests that each make a row of their own needs 200.
+pub const names_max = 256;
+
+/// The most `shows` and `hides` of one request.
+pub const page_lines_max = 32;
+
+/// The most rows an `expect` lists. A test that needs more says the
+/// same with `count(*)` or `sum(...)`.
+pub const rows_max = 64;
+
+/// The most values of a row, the columns of its `SELECT`: a line of 32
+/// values is past what a person compares.
+pub const columns_max = 32;
+
+/// The most time one `after` lets pass: a year, longer than anything
+/// the framework keeps (a session is 30 days). Crons run at each of
+/// their times in it, which the runner bounds.
+pub const after_seconds_max = 366 * std.time.s_per_day;
+
+/// The years `at` takes: from 2000, before any application of this
+/// framework, to the last a date writes in four digits.
+pub const at_year_min = 2000;
+pub const at_year_max = 9999;
+
+/// A part of the file's text, and where it begins in it. A step made in
+/// memory, not read from a file, has places of zero: nothing that
+/// compares or prints steps reads them.
+pub const Word = struct {
+    text: []const u8,
+    at: u32 = 0,
+
+    fn eql(a: Word, b: Word) bool {
+        return std.mem.eql(u8, a.text, b.text);
+    }
+
+    fn eql_maybe(a: ?Word, b: ?Word) bool {
+        if (a == null or b == null) return a == null and b == null;
+        return a.?.eql(b.?);
+    }
+
+    /// The part of the word from `start` to `end`.
+    pub fn part(word: Word, start: usize, end: usize) Word {
+        assert(start <= end);
+        assert(end <= word.text.len);
+        return .{ .text = word.text[start..end], .at = word.at + @as(u32, @intCast(start)) };
+    }
+};
+
+pub const Test = struct {
+    name: Word,
+    steps: []const Step,
+};
+
+pub const Step = struct {
+    /// The step's line, whole.
+    line: Word,
+    action: Action,
+};
+
+pub const Action = union(enum) {
+    request: Request,
+    worker_end: WorkerEnd,
+    expect: Expect,
+    let: Let,
+    at: At,
+    after: After,
+};
+
+/// `ann POST /orders {...}`: who asks, and for what.
+pub const Request = struct {
+    who: Word,
+    method: http.Method,
+    /// As written, with its `$names`.
+    path: Word,
+    /// One JSON object, as written, with its `$names`; none for a GET.
+    body: ?Word,
+    /// The action the path reaches, and the status it answers.
+    expected: struct { action: Word, status: Word },
+    page: []const PageLine,
+};
+
+/// `shows "..."` or `hides "..."`.
+pub const PageLine = struct {
+    kind: enum { shows, hides },
+    /// What the quoted text says, its escapes read.
+    text: []const u8,
+    /// The quoted text, as written.
+    source: Word,
+};
+
+/// `charge_payment $order ends ...`: the worker running for an id ends,
+/// and how.
+pub const WorkerEnd = struct {
+    worker: Word,
+    /// The name of the id's value, without its `$`.
+    id: Word,
+    ending: Ending,
+    /// The status of the action the end gives the app: the one named, or
+    /// the worker's failure action.
+    status: Word,
+};
+
+pub const Ending = union(enum) {
+    named: struct {
+        action: Word,
+        /// One JSON object, as written, with its `$names`.
+        data: ?Word,
+    },
+    /// The worker's failure action, as the test names it after `->`.
+    threw: Word,
+    timed_out: Word,
+    no_answer: Word,
+};
+
+/// `expect SELECT ...` and the rows it must return.
+pub const Expect = struct {
+    sql: Word,
+    rows: []const Row,
+};
+
+pub const Row = struct {
+    /// The row, as written after its `->`.
+    source: Word,
+    values: []const Value,
+};
+
+/// A value as SQLite keeps it. No blob: a page or a count says more.
+pub const Value = union(enum) {
+    null,
+    integer: i64,
+    /// Never NaN or an infinity: SQLite keeps no NaN, and neither is
+    /// written.
+    real: f64,
+    text: []const u8,
+
+    pub fn eql(a: Value, b: Value) bool {
+        if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+        return switch (a) {
+            .null => true,
+            .integer => |integer| integer == b.integer,
+            .real => |real| @as(u64, @bitCast(real)) == @as(u64, @bitCast(b.real)),
+            .text => |text| std.mem.eql(u8, text, b.text),
+        };
+    }
+};
+
+/// `let code = SELECT ...`: the one value of one row, by a name.
+pub const Let = struct { name: Word, sql: Word };
+
+/// `at 2026-12-26 10:00`, in UTC: minutes since 1970.
+pub const At = struct { minutes: u32 };
+
+/// `after 10m`.
+pub const After = struct {
+    count: u32,
+    unit: Unit,
+
+    pub const Unit = enum(u8) {
+        s = 's',
+        m = 'm',
+        h = 'h',
+
+        pub fn seconds(unit: Unit) u32 {
+            return switch (unit) {
+                .s => 1,
+                .m => std.time.s_per_min,
+                .h => std.time.s_per_hour,
+            };
+        }
+    };
+
+    pub fn seconds(after: After) u32 {
+        // Both factors were bounded where the step was read.
+        return after.count * after.unit.seconds();
+    }
+};
+
+/// When a test begins, unless its first step is `at`: the same minute for
+/// every run, tomorrow's too.
+pub const start_text = "2026-01-01 00:00";
+pub const start_minutes = minutes_parse(start_text).?;
+
+pub const minutes_min = minutes_of(at_year_min, 1, 1, 0, 0).?;
+pub const minutes_max = minutes_of(at_year_max, 12, 31, 23, 59).?;
+
+/// The words a step begins with, and those of an expectation: never a
+/// person's name.
+const words_reserved = [_][]const u8{
+    "test", "expect", "let", "at", "after", "shows", "hides", "ends",
+};
+
+// =====================================================================
+// Names
+// =====================================================================
+
+/// A name in a test: a person's, a value's, an action's, a status's or a
+/// worker's. Lowercase letters, digits and `_`, no digit first, as the
+/// build holds an action's name to.
+pub fn name_valid(text: []const u8) bool {
+    if (text.len == 0 or text.len > name_size_max) return false;
+    if (std.ascii.isDigit(text[0])) return false;
+    return name_length(text) == text.len;
+}
+
+/// How many of the first bytes of `text` a name may hold.
+fn name_length(text: []const u8) usize {
+    for (text, 0..) |byte, index| {
+        switch (byte) {
+            'a'...'z', '0'...'9', '_' => {},
+            else => return index,
+        }
+    }
+    return text.len;
+}
+
+pub fn person_valid(text: []const u8) bool {
+    if (!name_valid(text)) return false;
+    for (words_reserved) |word| {
+        if (std.mem.eql(u8, text, word)) return false;
+    }
+    return true;
+}
+
+/// The next `$name` of `text` from `start` on: from its `$` to the end
+/// of the name, which is as long as a name's characters go. A `$` with
+/// no name after it is text.
+pub fn name_next(text: []const u8, start: usize) ?struct { start: usize, end: usize } {
+    assert(start <= text.len);
+    var pos = start;
+    while (std.mem.indexOfScalarPos(u8, text, pos, '$')) |dollar| {
+        const length = name_length(text[dollar + 1 ..]);
+        const end = dollar + 1 + length;
+        if (length > 0 and name_valid(text[dollar + 1 .. end])) {
+            return .{ .start = dollar, .end = end };
+        }
+        pos = end;
+    }
+    return null;
+}
+
+/// A text of a JSON object: a key, or a value of any depth.
+pub const DataText = struct {
+    /// From its opening quote to past its closing one.
+    start: usize,
+    end: usize,
+    /// Between them, its escapes as written.
+    text: []const u8,
+    is_key: bool,
+
+    /// The name it stands for, when it is a value that is a `$name` and
+    /// nothing else.
+    pub fn name(found: *const DataText) ?[]const u8 {
+        if (found.is_key or found.text.len < 2 or found.text[0] != '$') return null;
+        return if (name_valid(found.text[1..])) found.text[1..] else null;
+    }
+};
+
+/// The texts of a JSON object, in the order they are written.
+pub const DataTexts = struct {
+    /// Known to be an object (`json_check`): every text in it ends.
+    data: []const u8,
+    pos: usize = 0,
+
+    pub fn next(texts: *DataTexts) ?DataText {
+        const data = texts.data;
+        const quote = std.mem.indexOfScalarPos(u8, data, texts.pos, '"') orelse return null;
+        const bounds = parse_bytes.json_string_bounds(data, quote).?;
+        assert(bounds.first == quote + 1);
+        texts.pos = bounds.end + 1;
+        const after = std.mem.indexOfNonePos(u8, data, texts.pos, " \t\r").?;
+        return .{
+            .start = quote,
+            .end = texts.pos,
+            .text = data[bounds.first..bounds.end],
+            .is_key = data[after] == ':',
+        };
+    }
+};
+
+// =====================================================================
+// The parser
+// =====================================================================
+
+/// The test `content` holds, or null when it holds none: what is wrong
+/// with it is then in `refusals`, every step's. What is returned points
+/// into `content`, and into `arena`.
+pub fn parse(
+    arena: std.mem.Allocator,
+    content: []const u8,
+    refusals: *Refusals,
+) error{OutOfMemory}!?Test {
+    assert(refusals.total == 0);
+    if (content.len > file_size_max) {
+        // The place is the first byte: the file is not read further.
+        refusals.add(.limit, .{ .text = "", .at = 0 }, "a file over the limit", try std.fmt
+            .allocPrint(arena, "a test's file is at most {d} bytes", .{file_size_max}));
+        return null;
+    }
+    if (character_refused(content)) |at| {
+        refusals.add(.character, .{ .text = content[at..][0..1], .at = @intCast(at) }, "this " ++
+            "byte", "save the file as UTF-8; in quotes, JSON writes a control character as " ++
+            "\\u0007");
+        return null;
+    }
+    var parser: Parser = .{ .arena = arena, .refusals = refusals };
+    var lines = std.mem.splitScalar(u8, content, '\n');
+    while (lines.next()) |line| {
+        const at: u32 = @intCast(@intFromPtr(line.ptr) - @intFromPtr(content.ptr));
+        try parser.line_read(.{ .text = std.mem.trimRight(u8, line, " \t\r"), .at = at });
+    }
+    try parser.step_close();
+    if (parser.name == null and refusals.total == 0) {
+        refusals.add(.name_missing, .{ .text = "", .at = 0 }, "an empty file", help_name);
+    }
+    if (parser.steps.items.len == 0 and refusals.total == 0) {
+        refusals.add(.steps_missing, parser.name.?, "no step follows", help_steps);
+    }
+    if (refusals.total > 0) return null;
+    assert(parser.steps.items.len <= steps_max);
+    return .{ .name = parser.name.?, .steps = parser.steps.items };
+}
+
+/// The first byte no test's file holds: one that is not UTF-8, or a
+/// control character other than a tab and a line's end.
+fn character_refused(content: []const u8) ?usize {
+    var pos: usize = 0;
+    while (pos < content.len) {
+        const byte = content[pos];
+        if (byte < ' ' and byte != '\n' and byte != '\t' and byte != '\r') return pos;
+        const size = std.unicode.utf8ByteSequenceLength(byte) catch return pos;
+        if (pos + size > content.len) return pos;
+        if (!std.unicode.utf8ValidateSlice(content[pos..][0..size])) return pos;
+        pos += size;
+    }
+    assert(pos == content.len);
+    return null;
+}
+
+const help_name = "the first line is the test's name: `test: the stock is back after a cancel`";
+const help_steps =
+    "a step begins its line, and is one of: `ann GET /orders`, `ann POST /orders {...}`, " ++
+    "`<worker> $id ends <action> {...}`, `expect SELECT ...`, `let name = SELECT ...`, " ++
+    "`at 2026-12-26 10:00`, `after 10m`";
+
+const Parser = struct {
+    arena: std.mem.Allocator,
+    refusals: *Refusals,
+    name: ?Word = null,
+    steps: std.ArrayListUnmanaged(Step) = .empty,
+    /// The step whose expectations are being read.
+    open: Open = .none,
+
+    const Open = union(enum) {
+        /// No step was read yet.
+        none,
+        /// The step was refused: what is under it is passed over, so
+        /// that one mistake is one error.
+        refused,
+        step: struct {
+            line: Word,
+            begun: Begun,
+            /// The `->` lines, each without its `->`.
+            expected: std.ArrayListUnmanaged(Word) = .empty,
+            page: std.ArrayListUnmanaged(PageLine) = .empty,
+        },
+    };
+
+    /// A step's own line, before what is expected of it is known.
+    const Begun = union(enum) {
+        request: struct { who: Word, method: http.Method, path: Word, body: ?Word },
+        worker_end: struct { worker: Word, id: Word, how: How },
+        expect: Word,
+        let: Let,
+        at: At,
+        after: After,
+    };
+
+    const How = union(enum) {
+        named: struct { action: Word, data: ?Word },
+        threw,
+        timed_out,
+        no_answer,
+    };
+
+    const Error = error{ OutOfMemory, Refused };
+
+    /// Refuse the line being read, at `word`.
+    fn refuse(
+        parser: *Parser,
+        kind: check_refusal.Kind,
+        word: Word,
+        label: []const u8,
+        help: []const u8,
+    ) error{Refused} {
+        parser.refusals.add(kind, word, label, help);
+        return error.Refused;
+    }
+
+    fn line_read(parser: *Parser, line: Word) error{OutOfMemory}!void {
+        if (line.text.len == 0) return;
+        const indented = line.text[0] == ' ' or line.text[0] == '\t';
+        if (parser.name == null) {
+            parser.name_read(line);
+            return;
+        }
+        if (indented) {
+            if (parser.open == .refused) return;
+            parser.expectation_read(line) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                // The rest of the step is not read: an `->` refused here
+                // is not also said to be missing.
+                error.Refused => if (parser.open == .step) {
+                    parser.open = .refused;
+                },
+            };
+            return;
+        }
+        try parser.step_close();
+        assert(parser.open == .none);
+        const begun = parser.step_read(line) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Refused => {
+                parser.open = .refused;
+                return;
+            },
+        };
+        parser.open = .{ .step = .{ .line = line, .begun = begun } };
+    }
+
+    /// The first line that is not empty. Refused, the steps are read all
+    /// the same, for their own mistakes.
+    fn name_read(parser: *Parser, line: Word) void {
+        const prefix = "test:";
+        const text = std.mem.trimLeft(u8, if (std.mem.startsWith(u8, line.text, prefix))
+            line.text[prefix.len..]
+        else
+            "", " \t");
+        parser.name = .{ .text = text, .at = line.at + @as(u32, @intCast(line.text.len -
+            text.len)) };
+        if (!std.mem.startsWith(u8, line.text, prefix)) {
+            parser.refusals.add(.name_missing, line, "not a name", help_name);
+            // It may be a step: what is under it is not blamed for it.
+            parser.open = .refused;
+        } else if (text.len == 0) {
+            parser.refusals.add(.name_missing, line, "no name", help_name);
+        } else if (text.len > test_name_size_max) {
+            parser.refusals.add(.limit, parser.name.?, "too long", std.fmt.comptimePrint(
+                "a test's name is at most {d} bytes",
+                .{test_name_size_max},
+            ));
+        }
+    }
+
+    // --- A step's line ---
+
+    fn step_read(parser: *Parser, line: Word) Error!Begun {
+        assert(line.text.len > 0);
+        if (parser.steps.items.len == steps_max) {
+            return parser.refuse(.limit, line, "one step too many", std.fmt.comptimePrint(
+                "a test is at most {d} steps: say it in two tests",
+                .{steps_max},
+            ));
+        }
+        var words: Words = .{ .line = line };
+        const first = words.next().?;
+        if (std.mem.startsWith(u8, first.text, "test:")) {
+            return parser.refuse(.name_repeated, line, "a second name", "put this test in a " ++
+                "file of its own in tests/");
+        }
+        for ([_][]const u8{ "->", "shows", "hides" }) |word| {
+            if (!std.mem.eql(u8, first.text, word)) continue;
+            return parser.refuse(.expectation_place, first, "not indented", "what is expected " ++
+                "of a step is indented under it, with spaces");
+        }
+        if (std.mem.eql(u8, first.text, "expect")) {
+            return .{ .expect = try parser.sql_read(line, words.rest()) };
+        }
+        if (std.mem.eql(u8, first.text, "let")) return parser.let_read(line, &words);
+        if (std.mem.eql(u8, first.text, "at")) return parser.at_read(line, words.rest());
+        if (std.mem.eql(u8, first.text, "after")) return parser.after_read(line, words.rest());
+
+        const second = words.next() orelse {
+            return parser.refuse(.step_unknown, line, "not a step", help_steps);
+        };
+        if (std.mem.startsWith(u8, second.text, "$")) {
+            return parser.worker_end_read(first, second, &words);
+        }
+        return parser.request_read(first, second, &words);
+    }
+
+    /// The SQL of an `expect` or a `let`.
+    fn sql_read(parser: *Parser, line: Word, sql_maybe: ?Word) Error!Word {
+        const help = "write a query of your database: `SELECT inventory FROM products WHERE " ++
+            "id = $lamp`";
+        const sql = sql_maybe orelse return parser.refuse(.sql_form, line, "no SELECT", help);
+        const select = "SELECT";
+        const starts = std.ascii.startsWithIgnoreCase(sql.text, select);
+        // Its next character ends the word: `SELECTED` is another.
+        if (!starts or sql.text.len == select.len or
+            std.ascii.isAlphanumeric(sql.text[select.len]) or sql.text[select.len] == '_')
+        {
+            return parser.refuse(.sql_form, sql, "not a SELECT", help);
+        }
+        if (sql.text.len > protocol.sql_max) {
+            return parser.refuse(.limit, sql, "too long", std.fmt.comptimePrint(
+                "SQL is at most {d} bytes, as a handler's is",
+                .{protocol.sql_max},
+            ));
+        }
+        return sql;
+    }
+
+    fn let_read(parser: *Parser, line: Word, words: *Words) Error!Begun {
+        const help = "write `let code = SELECT code FROM login_codes`, and `$code` where it " ++
+            "is used";
+        const name = words.next() orelse return parser.refuse(.let_form, line, "no name", help);
+        if (!name_valid(name.text)) {
+            return parser.refuse(.name_form, name, "not a name", help_name_form);
+        }
+        const equals = words.next();
+        if (equals == null or !std.mem.eql(u8, equals.?.text, "=")) {
+            return parser.refuse(.let_form, equals orelse line, "no `=` after the name", help);
+        }
+        return .{ .let = .{ .name = name, .sql = try parser.sql_read(line, words.rest()) } };
+    }
+
+    fn at_read(parser: *Parser, line: Word, time_maybe: ?Word) Error!Begun {
+        const help = "write a date and a time of day, in UTC: `at 2026-12-26 10:00`; seconds " ++
+            "are `after 5s`";
+        const time = time_maybe orelse return parser.refuse(.time_form, line, "no time", help);
+        const minutes = minutes_parse(time.text) orelse {
+            return parser.refuse(.time_form, time, "not a time", help);
+        };
+        assert(minutes >= minutes_min);
+        assert(minutes <= minutes_max);
+        return .{ .at = .{ .minutes = minutes } };
+    }
+
+    fn after_read(parser: *Parser, line: Word, time_maybe: ?Word) Error!Begun {
+        const help = "write one number and its unit: `after 30s`, `after 10m` or `after 24h`";
+        const time = time_maybe orelse return parser.refuse(.time_form, line, "no time", help);
+        const after = after_parse(time.text) orelse {
+            return parser.refuse(.time_form, time, "not a length of time", help);
+        };
+        const seconds = std.math.mul(u32, after.count, after.unit.seconds()) catch
+            std.math.maxInt(u32);
+        if (seconds > after_seconds_max) {
+            return parser.refuse(.limit, time, "more than a year", "one `after` is at most " ++
+                "366 days, 8784h");
+        }
+        return .{ .after = after };
+    }
+
+    fn worker_end_read(parser: *Parser, worker: Word, id: Word, words: *Words) Error!Begun {
+        const help = "write `charge_payment $order ends payment_charged {...}`, or `ends " ++
+            "threw`, `ends timed out`, `ends no answer`";
+        if (!name_valid(worker.text)) {
+            return parser.refuse(.name_form, worker, "not a worker's name", help_name_form);
+        }
+        if (!name_valid(id.text[1..])) {
+            return parser.refuse(.name_form, id, "not a `$name`", help_name_form);
+        }
+        const ends = words.next();
+        if (ends == null or !std.mem.eql(u8, ends.?.text, "ends")) {
+            return parser.refuse(.ending_form, ends orelse id, "no `ends`", help);
+        }
+        const ending = words.rest() orelse {
+            return parser.refuse(.ending_form, ends.?, "ends how?", help);
+        };
+        var how: Words = .{ .line = ending };
+        const action = how.next().?;
+        const data = how.rest();
+        const end = .{ .worker = worker, .id = id.part(1, id.text.len) };
+        // Before an action's name: no action can be named by these words
+        // here, so that how a worker ended is never read as an action.
+        if (std.mem.eql(u8, ending.text, "threw")) {
+            return .{ .worker_end = .{ .worker = end.worker, .id = end.id, .how = .threw } };
+        }
+        if (how.is_two("timed", "out")) {
+            return .{ .worker_end = .{ .worker = end.worker, .id = end.id, .how = .timed_out } };
+        }
+        if (how.is_two("no", "answer")) {
+            return .{ .worker_end = .{ .worker = end.worker, .id = end.id, .how = .no_answer } };
+        }
+        if (!name_valid(action.text)) {
+            return parser.refuse(.ending_form, action, "not an action's name", help);
+        }
+        return .{ .worker_end = .{ .worker = end.worker, .id = end.id, .how = .{ .named = .{
+            .action = action,
+            .data = if (data) |word| try parser.object_read(word, "the worker's data") else null,
+        } } } };
+    }
+
+    fn request_read(parser: *Parser, who: Word, method_word: Word, words: *Words) Error!Begun {
+        const method = method_parse(method_word.text) orelse {
+            const upper = std.ascii.isUpper(method_word.text[0]);
+            if (!upper) return parser.refuse(.step_unknown, words.line, "not a step", help_steps);
+            return parser.refuse(.method_unknown, method_word, "not a method", "a request is " ++
+                "GET, POST, PUT or DELETE");
+        };
+        if (!person_valid(who.text)) {
+            return parser.refuse(.name_form, who, "not a person's name", help_name_form ++
+                "; `expect`, `let`, `at`, `after`, `shows`, `hides`, `ends` and `test` are " ++
+                "the format's own");
+        }
+        const path = words.next() orelse {
+            return parser.refuse(.path_form, method_word, "no path", help_path);
+        };
+        if (path_refused(path.text)) |index| {
+            // The character it is refused for, or the path's first.
+            const word = if (index == path.text.len) path else path.part(index, index + 1);
+            return parser.refuse(.path_form, word, "not a path's", help_path);
+        }
+        const body = words.rest();
+        if (body != null and method == .get) {
+            return parser.refuse(.body_form, body.?, "a GET's body", "a GET sends no body: put " ++
+                "what it asks for in its path, or use POST");
+        }
+        return .{ .request = .{
+            .who = who,
+            .method = method,
+            .path = path,
+            .body = if (body) |word| try parser.object_read(word, "the request's body") else null,
+        } };
+    }
+
+    /// One JSON object, to the end of its line.
+    fn object_read(parser: *Parser, word: Word, what: []const u8) Error!Word {
+        assert(word.text.len > 0);
+        if (word.text[0] == '{' and json_check.valid(word.text)) return word;
+        return parser.refuse(.body_form, word, "not a JSON object", try std.fmt.allocPrint(
+            parser.arena,
+            "{s} is one JSON object on the step's own line, its names in double quotes: " ++
+                "{{\"id\": \"$order\", \"quantity\": 2}}",
+            .{what},
+        ));
+    }
+
+    // --- What is expected of it ---
+
+    fn expectation_read(parser: *Parser, line: Word) Error!void {
+        var words: Words = .{ .line = line };
+        const first = words.next().?;
+        const rest = words.rest();
+        const is_answer = std.mem.eql(u8, first.text, "->");
+        const is_page = std.mem.eql(u8, first.text, "shows") or
+            std.mem.eql(u8, first.text, "hides");
+        if (!is_answer and !is_page) {
+            return parser.refuse(.expectation_place, first, "neither a step nor an " ++
+                "expectation", "a step begins its line; under it, indented, are `-> ...`, " ++
+                "`shows \"...\"` and `hides \"...\"`");
+        }
+        const step = switch (parser.open) {
+            .none => return parser.refuse(.expectation_place, first, "of no step", help_steps),
+            .refused => unreachable,
+            .step => |*step| step,
+        };
+        if (is_answer) {
+            switch (step.begun) {
+                .request, .worker_end, .expect => {},
+                .let, .at, .after => return parser.refuse(.expectation_place, first, "of a step " ++
+                    "that answers nothing", "`let`, `at` and `after` have no `->`"),
+            }
+            const expected = rest orelse {
+                return parser.refuse(.answer_form, first, "nothing follows", answer_help(
+                    step.begun,
+                ));
+            };
+            try parser.answer_read(step, expected);
+        } else {
+            try parser.page_read(step, first, rest);
+        }
+    }
+
+    fn answer_read(parser: *Parser, step: anytype, expected: Word) Error!void {
+        const rows = step.begun == .expect;
+        switch (step.begun) {
+            .request, .worker_end, .expect => {},
+            // Refused before what follows the `->` was read.
+            .let, .at, .after => unreachable,
+        }
+        if (!rows and step.expected.items.len == 1) {
+            return parser.refuse(.answer_form, expected, "a second answer", "a step is " ++
+                "answered once: one `->`");
+        }
+        if (rows and step.expected.items.len == rows_max) {
+            return parser.refuse(.limit, expected, "one row too many", std.fmt.comptimePrint(
+                "an `expect` lists at most {d} rows: say it with count(*) or sum(...)",
+                .{rows_max},
+            ));
+        }
+        if (step.page.items.len > 0) {
+            const help = "the `->` comes first, then `shows` and `hides`";
+            return parser.refuse(.expectation_place, expected, "after what the page shows", help);
+        }
+        try step.expected.append(parser.arena, expected);
+    }
+
+    fn page_read(parser: *Parser, step: anytype, kind: Word, source_maybe: ?Word) Error!void {
+        const help = "write the text the page holds in double quotes: `shows \"Order not found\"`";
+        if (step.begun != .request) {
+            return parser.refuse(.expectation_place, kind, "of a step with no page", "only a " ++
+                "request is answered with a page: open it with one, `ann GET /orders`");
+        }
+        if (step.page.items.len == page_lines_max) {
+            return parser.refuse(.limit, kind, "one line too many", std.fmt.comptimePrint(
+                "a request has at most {d} `shows` and `hides`",
+                .{page_lines_max},
+            ));
+        }
+        const source = source_maybe orelse {
+            return parser.refuse(.page_text_form, kind, "no text", help);
+        };
+        const text = try string_parse(parser.arena, source.text) orelse {
+            return parser.refuse(.page_text_form, source, "not one quoted text", help);
+        };
+        if (std.mem.trim(u8, text, " \t\r\n").len == 0) {
+            return parser.refuse(.page_text_form, source, "says nothing", "every page holds an " ++
+                "empty text: write a word of it");
+        }
+        try step.page.append(parser.arena, .{
+            .kind = if (std.mem.eql(u8, kind.text, "shows")) .shows else .hides,
+            .text = text,
+            .source = source,
+        });
+    }
+
+    // --- The step, whole ---
+
+    /// The step's line and what is expected of it are read: keep it, or
+    /// refuse it for what it lacks.
+    fn step_close(parser: *Parser) error{OutOfMemory}!void {
+        const step = switch (parser.open) {
+            .none => return,
+            .refused => {
+                parser.open = .none;
+                return;
+            },
+            .step => |step| step,
+        };
+        parser.open = .none;
+        const action = parser.step_action(&step) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Refused => return,
+        };
+        assert(parser.steps.items.len < steps_max);
+        try parser.steps.append(parser.arena, .{ .line = step.line, .action = action });
+    }
+
+    fn step_action(parser: *Parser, step: anytype) Error!Action {
+        const expected = step.expected.items;
+        switch (step.begun) {
+            .let => |let| return .{ .let = let },
+            .at => |at| return .{ .at = at },
+            .after => |after| return .{ .after = after },
+            .request, .worker_end, .expect => if (expected.len == 0) {
+                return parser.refuse(.answer_missing, step.line, "no `->` under it", answer_help(
+                    step.begun,
+                ));
+            },
+        }
+        switch (step.begun) {
+            .let, .at, .after => unreachable,
+            .request => |request| {
+                const answer = try parser.action_status_read(expected[0], step.begun);
+                return .{ .request = .{
+                    .who = request.who,
+                    .method = request.method,
+                    .path = request.path,
+                    .body = request.body,
+                    .expected = .{ .action = answer.action, .status = answer.status },
+                    .page = step.page.items,
+                } };
+            },
+            .worker_end => |end| return parser.worker_end_action(end, expected[0], step.begun),
+            .expect => |sql| {
+                const rows = try parser.arena.alloc(Row, expected.len);
+                for (rows, expected) |*row, source| row.* = try parser.row_read(source);
+                return .{ .expect = .{ .sql = sql, .rows = rows } };
+            },
+        }
+    }
+
+    fn worker_end_action(parser: *Parser, end: anytype, expected: Word, begun: Begun) Error!Action {
+        const ending: Ending, const status = switch (end.how) {
+            .named => |named| named: {
+                if (!name_valid(expected.text)) {
+                    return parser.refuse(.answer_form, expected, "not one status", answer_help(
+                        begun,
+                    ));
+                }
+                break :named .{
+                    .{ .named = .{ .action = named.action, .data = named.data } },
+                    expected,
+                };
+            },
+            inline .threw, .timed_out, .no_answer => |_, how| failed: {
+                const answer = try parser.action_status_read(expected, begun);
+                break :failed .{ @unionInit(Ending, @tagName(how), answer.action), answer.status };
+            },
+        };
+        return .{ .worker_end = .{
+            .worker = end.worker,
+            .id = end.id,
+            .ending = ending,
+            .status = status,
+        } };
+    }
+
+    /// `create_order ok`.
+    fn action_status_read(parser: *Parser, expected: Word, begun: Begun) Error!struct {
+        action: Word,
+        status: Word,
+    } {
+        var words: Words = .{ .line = expected };
+        const action = words.next().?;
+        const status = words.rest() orelse {
+            return parser.refuse(.answer_form, expected, "one word", answer_help(begun));
+        };
+        if (!name_valid(action.text) or !name_valid(status.text)) {
+            const label = "not an action and its status";
+            return parser.refuse(.answer_form, expected, label, answer_help(begun));
+        }
+        return .{ .action = action, .status = status };
+    }
+
+    /// `paid, ch_1`: a row's values, with commas between.
+    fn row_read(parser: *Parser, source: Word) Error!Row {
+        var values: std.ArrayListUnmanaged(Value) = .empty;
+        var pos: usize = 0;
+        for (0..columns_max + 1) |_| {
+            const value = value_end(source.text, pos);
+            const text = std.mem.trim(u8, source.text[pos..value], " \t");
+            const start = if (text.len == 0)
+                pos
+            else
+                @intFromPtr(text.ptr) - @intFromPtr(source.text.ptr);
+            const word = source.part(start, start + text.len);
+            if (values.items.len == columns_max) {
+                return parser.refuse(.limit, word, "one value too many", std.fmt.comptimePrint(
+                    "a row is at most {d} values",
+                    .{columns_max},
+                ));
+            }
+            try values.append(parser.arena, try value_parse(parser.arena, text) orelse {
+                return parser.refuse(.value_form, word, "not a value", "a value is a number, " ++
+                    "null, a word, or text in double quotes; an id is compared in the SQL: " ++
+                    "`WHERE id = $lamp`; true and false are 1 and 0 in SQLite");
+            });
+            if (value == source.text.len) break;
+            assert(source.text[value] == ',');
+            pos = value + 1;
+        } else unreachable;
+        assert(values.items.len > 0);
+        return .{ .source = source, .values = values.items };
+    }
+
+    fn answer_help(begun: Begun) []const u8 {
+        return switch (begun) {
+            .request => "write the action the path reaches and the status it answers: " ++
+                "`-> create_order ok`",
+            .worker_end => |end| switch (end.how) {
+                .named => "write the status of the action it ended with: `-> ok`",
+                .threw, .timed_out, .no_answer => "write the worker's failure action and the " ++
+                    "status it answers: `-> payment_failed ok`",
+            },
+            .expect => "write the row it returns, its values with commas between: `-> paid, " ++
+                "ch_1`; for no row, count them: `SELECT count(*) ...` and `-> 0`",
+            .let, .at, .after => unreachable,
+        };
+    }
+};
+
+const help_name_form = std.fmt.comptimePrint(
+    "a name is lowercase letters, digits and `_`, no digit first, at most {d} characters",
+    .{name_size_max},
+);
+const help_path =
+    "a path begins with `/` and is written as in a browser's address, a space as `%20`; " ++
+    "`$order` in it is that value";
+
+/// A line's words, by the spaces between them.
+const Words = struct {
+    line: Word,
+    pos: usize = 0,
+
+    fn next(words: *Words) ?Word {
+        const text = words.line.text;
+        const start = std.mem.indexOfNonePos(u8, text, words.pos, " \t") orelse return null;
+        const end = std.mem.indexOfAnyPos(u8, text, start, " \t") orelse text.len;
+        assert(end > start);
+        words.pos = end;
+        return words.line.part(start, end);
+    }
+
+    /// What is left of the line.
+    fn rest(words: *const Words) ?Word {
+        const text = words.line.text;
+        const start = std.mem.indexOfNonePos(u8, text, words.pos, " \t") orelse return null;
+        // A line's end was trimmed.
+        return words.line.part(start, text.len);
+    }
+
+    /// Whether the line is these two words and no more.
+    fn is_two(words: *const Words, first: []const u8, second: []const u8) bool {
+        var again: Words = .{ .line = words.line };
+        const one = again.next() orelse return false;
+        const two = again.rest() orelse return false;
+        return std.mem.eql(u8, one.text, first) and std.mem.eql(u8, two.text, second);
+    }
+};
+
+fn method_parse(text: []const u8) ?http.Method {
+    inline for (@typeInfo(http.Method).@"enum".fields) |field| {
+        if (std.mem.eql(u8, text, method_text(@field(http.Method, field.name)))) {
+            return @field(http.Method, field.name);
+        }
+    }
+    return null;
+}
+
+pub fn method_text(method: http.Method) []const u8 {
+    return switch (method) {
+        .get => "GET",
+        .put => "PUT",
+        .post => "POST",
+        .delete => "DELETE",
+    };
+}
+
+/// Where a path has a character no path has, or its length when it does
+/// not begin with `/` or is empty; null for a path. A `%` needs its two
+/// digits, and a `$` a name after it.
+fn path_refused(text: []const u8) ?usize {
+    if (text.len == 0 or text[0] != '/') return text.len;
+    for (text, 0..) |byte, index| {
+        switch (byte) {
+            'a'...'z', 'A'...'Z', '0'...'9' => {},
+            '-', '.', '_', '~', '/', '?', '&', '=', '+', ':', '@', '!', '\'', '(', ')' => {},
+            '*', ',', ';' => {},
+            '%' => {
+                if (index + 2 >= text.len) return index;
+                if (!std.ascii.isHex(text[index + 1])) return index;
+                if (!std.ascii.isHex(text[index + 2])) return index;
+            },
+            '$' => {
+                const name = name_next(text, index) orelse return index;
+                if (name.start != index) return index;
+            },
+            else => return index,
+        }
+    }
+    return null;
+}
+
+/// One JSON string, whole, read: null when `text` is anything else.
+fn string_parse(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}!?[]const u8 {
+    const bounds = parse_bytes.json_string_bounds(text, 0) orelse return null;
+    if (bounds.first != 1 or bounds.end + 1 != text.len) return null;
+    return std.json.parseFromSliceLeaky([]const u8, arena, text, .{}) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => null,
+    };
+}
+
+/// Where the value that begins at `start` ends: at its comma, or the
+/// row's end. A comma in quotes is the text's.
+fn value_end(row: []const u8, start: usize) usize {
+    assert(start <= row.len);
+    const first = std.mem.indexOfNonePos(u8, row, start, " \t") orelse return row.len;
+    const from = if (parse_bytes.json_string_bounds(row, first)) |string| string.end else first;
+    return std.mem.indexOfScalarPos(u8, row, from, ',') orelse row.len;
+}
+
+fn value_parse(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}!?Value {
+    if (text.len == 0) return null;
+    if (text[0] == '"') {
+        const string = try string_parse(arena, text) orelse return null;
+        return .{ .text = string };
+    }
+    if (std.mem.eql(u8, text, "null")) return .null;
+    if (text[0] == '-' or std.ascii.isDigit(text[0])) return number_parse(text);
+    return if (text_bare(text)) .{ .text = text } else null;
+}
+
+/// Whether text is written in a row as it is, without quotes. Not a
+/// word that says something else: `true` in a row would be taken for
+/// SQLite's 1.
+fn text_bare(text: []const u8) bool {
+    if (text.len == 0 or !std.ascii.isAlphabetic(text[0])) return false;
+    if (text[text.len - 1] == ' ') return false;
+    for (text) |byte| {
+        switch (byte) {
+            'a'...'z', 'A'...'Z', '0'...'9', '_', '-', '.', ':', '/', '@', ' ' => {},
+            else => return false,
+        }
+    }
+    for ([_][]const u8{ "null", "true", "false" }) |word| {
+        if (std.ascii.eqlIgnoreCase(text, word)) return false;
+    }
+    return true;
+}
+
+/// A number as JSON writes one: with a `.` or an exponent a real, else
+/// an integer.
+fn number_parse(text: []const u8) ?Value {
+    assert(text.len > 0);
+    if (!json_check.valid(text)) return null;
+    if (std.mem.indexOfAny(u8, text, ".eE") == null) {
+        return .{ .integer = std.fmt.parseInt(i64, text, 10) catch return null };
+    }
+    const real = std.fmt.parseFloat(f64, text) catch return null;
+    return if (std.math.isFinite(real)) .{ .real = real } else null;
+}
+
+fn after_parse(text: []const u8) ?After {
+    if (text.len < 2) return null;
+    const digits = text[0 .. text.len - 1];
+    for (digits) |byte| if (!std.ascii.isDigit(byte)) return null;
+    if (digits[0] == '0') return null;
+    const count = std.fmt.parseInt(u32, digits, 10) catch std.math.maxInt(u32);
+    assert(count > 0);
+    return .{ .count = count, .unit = switch (text[text.len - 1]) {
+        's' => .s,
+        'm' => .m,
+        'h' => .h,
+        else => return null,
+    } };
+}
+
+/// `2026-12-26 10:00`, exactly.
+fn minutes_parse(text: []const u8) ?u32 {
+    const shape = "0000-00-00 00:00";
+    if (text.len != shape.len) return null;
+    for (text, shape) |byte, expected| {
+        const fits = if (expected == '0') std.ascii.isDigit(byte) else byte == expected;
+        if (!fits) return null;
+    }
+    // Digits only, of at most four: no parse fails.
+    const year = std.fmt.parseInt(u16, text[0..4], 10) catch unreachable;
+    const month = std.fmt.parseInt(u8, text[5..7], 10) catch unreachable;
+    const day = std.fmt.parseInt(u8, text[8..10], 10) catch unreachable;
+    const hour = std.fmt.parseInt(u8, text[11..13], 10) catch unreachable;
+    const minute = std.fmt.parseInt(u8, text[14..16], 10) catch unreachable;
+    if (year < at_year_min) return null;
+    return minutes_of(year, month, day, hour, minute);
+}
+
+/// Minutes from 1970 to a minute of the calendar; null for one it does
+/// not have. The standard library reads the days of a date, and does
+/// not count them.
+fn minutes_of(year: u16, month: u8, day: u8, hour: u8, minute: u8) ?u32 {
+    assert(year >= 1970);
+    assert(year <= at_year_max);
+    if (month < 1 or month > 12 or hour > 23 or minute > 59) return null;
+    const leap: std.time.epoch.YearLeapKind =
+        if (std.time.epoch.isLeapYear(year)) .leap else .not_leap;
+    const month_days = std.time.epoch.getDaysInMonth(leap, @enumFromInt(month));
+    if (day < 1 or day > month_days) return null;
+    const past: u32 = year - 1;
+    // Leap days before the year, less those before 1970 (477).
+    const leaps = past / 4 - past / 100 + past / 400 - 477;
+    var days: u32 = (@as(u32, year) - 1970) * 365 + leaps;
+    for (1..month) |before| {
+        days += std.time.epoch.getDaysInMonth(leap, @enumFromInt(before));
+    }
+    days += day - 1;
+    return (days * 24 + hour) * 60 + minute;
+}
+
+// =====================================================================
+// The printer
+// =====================================================================
+
+/// Print a test as `parse` reads it: its name, an empty line, and a line
+/// for each step and each expectation.
+pub fn write(writer: anytype, written: *const Test) !void {
+    assert(written.name.text.len > 0);
+    assert(written.steps.len > 0);
+    assert(written.steps.len <= steps_max);
+    try writer.print("test: {s}\n\n", .{written.name.text});
+    for (written.steps) |*step| try step_write(writer, &step.action);
+}
+
+pub fn step_write(writer: anytype, action: *const Action) !void {
+    switch (action.*) {
+        .request => |*request| {
+            try writer.print("{s} {s} {s}", .{
+                request.who.text,
+                method_text(request.method),
+                request.path.text,
+            });
+            if (request.body) |body| try writer.print(" {s}", .{body.text});
+            try writer.print("\n" ++ indent ++ "-> {s} {s}\n", .{
+                request.expected.action.text,
+                request.expected.status.text,
+            });
+            for (request.page) |line| {
+                try writer.print(indent ++ "{s} ", .{@tagName(line.kind)});
+                try std.json.stringify(line.text, .{}, writer);
+                try writer.writeAll("\n");
+            }
+        },
+        .worker_end => |*end| try worker_end_write(writer, end),
+        .expect => |expect| {
+            try writer.print("expect {s}\n", .{expect.sql.text});
+            for (expect.rows) |row| {
+                try writer.writeAll(indent ++ "-> ");
+                for (row.values, 0..) |value, index| {
+                    if (index > 0) try writer.writeAll(", ");
+                    try value_write(writer, value);
+                }
+                try writer.writeAll("\n");
+            }
+        },
+        .let => |let| try writer.print("let {s} = {s}\n", .{ let.name.text, let.sql.text }),
+        .at => |at| {
+            try writer.writeAll("at ");
+            try minutes_write(writer, at.minutes);
+            try writer.writeAll("\n");
+        },
+        .after => |after| try writer.print("after {d}{c}\n", .{
+            after.count,
+            @intFromEnum(after.unit),
+        }),
+    }
+}
+
+const indent = "    ";
+
+fn worker_end_write(writer: anytype, end: *const WorkerEnd) !void {
+    try writer.print("{s} ${s} ends ", .{ end.worker.text, end.id.text });
+    const failed: ?Word = switch (end.ending) {
+        .named => |named| named: {
+            try writer.writeAll(named.action.text);
+            if (named.data) |data| try writer.print(" {s}", .{data.text});
+            break :named null;
+        },
+        .threw => |action| failed: {
+            try writer.writeAll("threw");
+            break :failed action;
+        },
+        .timed_out => |action| failed: {
+            try writer.writeAll("timed out");
+            break :failed action;
+        },
+        .no_answer => |action| failed: {
+            try writer.writeAll("no answer");
+            break :failed action;
+        },
+    };
+    try writer.writeAll("\n" ++ indent ++ "-> ");
+    if (failed) |action| try writer.print("{s} ", .{action.text});
+    try writer.print("{s}\n", .{end.status.text});
+}
+
+/// A value as a row holds it: also how a row that was found is shown
+/// beside the one expected.
+pub fn value_write(writer: anytype, value: Value) !void {
+    switch (value) {
+        .null => try writer.writeAll("null"),
+        .integer => |integer| try writer.print("{d}", .{integer}),
+        .real => |real| {
+            assert(std.math.isFinite(real));
+            const size = @abs(real);
+            const plain = size == 0 or (size >= 1e-6 and size < 1e15);
+            if (!plain) return writer.print("{e}", .{real});
+            try writer.print("{d}", .{real});
+            // A real that is whole is still a real: `5.0`, not `5`.
+            if (@trunc(real) == real) try writer.writeAll(".0");
+        },
+        .text => |text| if (text_bare(text)) {
+            try writer.writeAll(text);
+        } else {
+            try std.json.stringify(text, .{}, writer);
+        },
+    }
+}
+
+fn minutes_write(writer: anytype, minutes: u32) !void {
+    assert(minutes >= minutes_min);
+    assert(minutes <= minutes_max);
+    const seconds: std.time.epoch.EpochSeconds = .{ .secs = @as(u64, minutes) * 60 };
+    const year = seconds.getEpochDay().calculateYearDay();
+    const month = year.calculateMonthDay();
+    const day = seconds.getDaySeconds();
+    try writer.print("{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}", .{
+        year.year,
+        month.month.numeric(),
+        month.day_index + 1,
+        day.getHoursIntoDay(),
+        day.getMinutesIntoHour(),
+    });
+}
+
+// =====================================================================
+// Equality
+// =====================================================================
+
+/// Whether two tests say the same, wherever they were read from.
+pub fn equal(a: *const Test, b: *const Test) bool {
+    if (!a.name.eql(b.name)) return false;
+    if (a.steps.len != b.steps.len) return false;
+    for (a.steps, b.steps) |*step_a, *step_b| {
+        if (!action_equal(&step_a.action, &step_b.action)) return false;
+    }
+    return true;
+}
+
+fn action_equal(a: *const Action, b: *const Action) bool {
+    if (std.meta.activeTag(a.*) != std.meta.activeTag(b.*)) return false;
+    return switch (a.*) {
+        .request => |*request| request_equal(request, &b.request),
+        .worker_end => |*end| worker_end_equal(end, &b.worker_end),
+        .expect => |expect| expect_equal(expect, b.expect),
+        .let => |let| let.name.eql(b.let.name) and let.sql.eql(b.let.sql),
+        .at => |at| at.minutes == b.at.minutes,
+        .after => |after| after.count == b.after.count and after.unit == b.after.unit,
+    };
+}
+
+fn request_equal(a: *const Request, b: *const Request) bool {
+    if (!a.who.eql(b.who) or a.method != b.method or !a.path.eql(b.path)) return false;
+    if (!Word.eql_maybe(a.body, b.body)) return false;
+    if (!a.expected.action.eql(b.expected.action)) return false;
+    if (!a.expected.status.eql(b.expected.status)) return false;
+    if (a.page.len != b.page.len) return false;
+    for (a.page, b.page) |line_a, line_b| {
+        if (line_a.kind != line_b.kind) return false;
+        if (!std.mem.eql(u8, line_a.text, line_b.text)) return false;
+    }
+    return true;
+}
+
+fn worker_end_equal(a: *const WorkerEnd, b: *const WorkerEnd) bool {
+    if (!a.worker.eql(b.worker) or !a.id.eql(b.id) or !a.status.eql(b.status)) return false;
+    if (std.meta.activeTag(a.ending) != std.meta.activeTag(b.ending)) return false;
+    return switch (a.ending) {
+        .named => |named| named.action.eql(b.ending.named.action) and
+            Word.eql_maybe(named.data, b.ending.named.data),
+        .threw => |action| action.eql(b.ending.threw),
+        .timed_out => |action| action.eql(b.ending.timed_out),
+        .no_answer => |action| action.eql(b.ending.no_answer),
+    };
+}
+
+fn expect_equal(a: Expect, b: Expect) bool {
+    if (!a.sql.eql(b.sql)) return false;
+    if (a.rows.len != b.rows.len) return false;
+    for (a.rows, b.rows) |row_a, row_b| {
+        if (row_a.values.len != row_b.values.len) return false;
+        for (row_a.values, row_b.values) |value_a, value_b| {
+            if (!value_a.eql(value_b)) return false;
+        }
+    }
+    return true;
+}
+
+// =====================================================================
+// Tests
+// =====================================================================
+
+const testing = std.testing;
+
+/// The plan's own example, and each word of the format.
+const test_text =
+    \\test: the stock is back after a cancel
+    \\
+    \\at 2026-12-26 10:00
+    \\ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    \\    -> create_product ok
+    \\ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}]}
+    \\    -> create_order ok
+    \\charge_payment $order ends payment_declined {"reason": "card refused"}
+    \\    -> ok
+    \\
+    \\bob POST /orders/$order/cancel
+    \\    -> cancel_order not_found
+    \\    shows "Order not found"
+    \\    hides "say \"Lamp\""
+    \\
+    \\charge_payment $order ends threw
+    \\    -> payment_failed ok
+    \\charge_payment $order ends timed out
+    \\    -> payment_failed ok
+    \\charge_payment $order ends no answer
+    \\    -> payment_failed ok
+    \\let code = SELECT code FROM login_codes WHERE email = 'ann@example.com'
+    \\after 10m
+    \\expect SELECT status, charge_id, note, total FROM orders ORDER BY status
+    \\    -> paid, ch_1, "a, b", 5
+    \\    -> pending, null, "", 5.0
+    \\
+;
+
+fn test_parse(arena: std.mem.Allocator, text: []const u8) !Test {
+    var refusals: Refusals = .{};
+    const read = try parse(arena, text, &refusals);
+    try refusals.write(std.io.getStdErr().writer(), .{ .path = "a.test", .content = text });
+    return read orelse error.TestUnexpectedResult;
+}
+
+test "parse: each word of the format, and its printing" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const read = try test_parse(arena, test_text);
+    try testing.expectEqualStrings("the stock is back after a cancel", read.name.text);
+    try testing.expectEqual(@as(usize, 11), read.steps.len);
+
+    const order = read.steps[2].action.request;
+    try testing.expectEqualStrings("ann", order.who.text);
+    try testing.expectEqual(http.Method.post, order.method);
+    try testing.expectEqualStrings("create_order", order.expected.action.text);
+    try testing.expectEqualStrings("card refused", try string_of(
+        arena,
+        read.steps[3].action.worker_end.ending.named.data.?,
+        "reason",
+    ));
+    const cancel = read.steps[4].action.request;
+    try testing.expect(cancel.body == null);
+    try testing.expect(cancel.page[1].kind == .hides);
+    try testing.expectEqualStrings("say \"Lamp\"", cancel.page[1].text);
+    try testing.expectEqualStrings(
+        "payment_failed",
+        read.steps[6].action.worker_end.ending.timed_out.text,
+    );
+    try testing.expectEqual(@as(u32, 600), read.steps[9].action.after.seconds());
+    const values = read.steps[10].action.expect.rows[0].values;
+    try testing.expectEqualStrings("a, b", values[2].text);
+    try testing.expectEqual(@as(i64, 5), values[3].integer);
+    const second = read.steps[10].action.expect.rows[1].values;
+    try testing.expect(second[1] == .null);
+    try testing.expectEqual(@as(f64, 5), second[3].real);
+
+    // Printed as it was written, but for the empty lines between steps.
+    var printed: std.ArrayListUnmanaged(u8) = .empty;
+    try write(printed.writer(arena), &read);
+    const size = std.mem.replacementSize(u8, test_text, "\n\n", "\n");
+    const compact = try arena.alloc(u8, size);
+    _ = std.mem.replace(u8, test_text, "\n\n", "\n", compact);
+    const first = "test: the stock is back after a cancel\n";
+    try testing.expectEqualStrings(first, printed.items[0..first.len]);
+    try testing.expectEqualStrings(compact[first.len..], printed.items[first.len + 1 ..]);
+}
+
+fn string_of(arena: std.mem.Allocator, object: Word, field: []const u8) ![]const u8 {
+    const value = try std.json.parseFromSliceLeaky(std.json.Value, arena, object.text, .{});
+    return value.object.get(field).?.string;
+}
+
+/// `text`'s first mistake is `kind`, with `under` under its caret, and it
+/// is the only one.
+fn refused_expect(kind: check_refusal.Kind, under: []const u8, text: []const u8) !void {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    var refusals: Refusals = .{};
+    const read = try parse(arena_instance.allocator(), text, &refusals);
+    errdefer {
+        const stderr = std.io.getStdErr().writer();
+        stderr.print("for:\n{s}\n", .{text}) catch {};
+        refusals.write(stderr, .{ .path = "a.test", .content = text }) catch {};
+    }
+    try testing.expect(read == null);
+    try testing.expectEqual(@as(u32, 1), refusals.total);
+    const refusal = refusals.items.get(0);
+    try testing.expectEqual(kind, refusal.kind);
+    try testing.expectEqualStrings(under, refusal.span.text(text));
+}
+
+test "parse: what is not the format is refused, at its place" {
+    const cases = [_]struct { check_refusal.Kind, []const u8, []const u8 }{
+        // Of the file.
+        .{ .name_missing, "", "" },
+        .{ .name_missing, "test:", "test:" },
+        .{ .name_missing, "ann GET /", "ann GET /\n    -> root ok" },
+        .{ .steps_missing, "a", "test: a\n\n" },
+        .{ .character, "\x07", "test: a\x07" },
+        .{ .character, "\xff", "test: \xff" },
+        .{ .limit, "n" ** 129, "test: " ++ "n" ** 129 ++ "\nafter 1s" },
+        // Of a step.
+        .{ .name_repeated, "test: b", "test: a\nafter 1s\ntest: b" },
+        .{ .step_unknown, "retry", "test: a\nretry" },
+        .{ .step_unknown, "if paid then", "test: a\nif paid then" },
+        .{ .step_unknown, "# a note", "test: a\n# a note" },
+        .{ .name_form, "Ann", "test: a\nAnn GET /\n    -> root ok" },
+        .{ .name_form, "let2$", "test: a\nlet2$ GET /\n    -> root ok" },
+        .{ .method_unknown, "PATCH", "test: a\nann PATCH /\n    -> root ok" },
+        .{ .path_form, "GET", "test: a\nann GET" },
+        .{ .path_form, "orders", "test: a\nann GET orders\n    -> root ok" },
+        .{ .path_form, "\"", "test: a\nann GET /a\"b\n    -> root ok" },
+        .{ .path_form, "%", "test: a\nann GET /100%\n    -> root ok" },
+        .{ .path_form, "$", "test: a\nann GET /$/1\n    -> root ok" },
+        .{ .body_form, "{\"a\": 1", "test: a\nann POST / {\"a\": 1\n    -> root ok" },
+        .{ .body_form, "[1]", "test: a\nann POST / [1]\n    -> root ok" },
+        .{ .body_form, "{}", "test: a\nann GET / {}\n    -> root ok" },
+        .{ .ending_form, "end", "test: a\npay $o end threw\n    -> root ok" },
+        .{ .ending_form, "ends", "test: a\npay $o ends\n    -> root ok" },
+        .{ .name_form, "$O", "test: a\npay $O ends threw\n    -> root ok" },
+        .{ .sql_form, "expect", "test: a\nexpect\n    -> 1" },
+        .{ .sql_form, "DELETE FROM a", "test: a\nexpect DELETE FROM a\n    -> 1" },
+        .{ .sql_form, "SELECTED", "test: a\nexpect SELECTED\n    -> 1" },
+        .{ .let_form, "SELECT", "test: a\nlet code SELECT 1" },
+        .{ .name_form, "$code", "test: a\nlet $code = SELECT 1" },
+        .{ .time_form, "10:00", "test: a\nat 10:00" },
+        .{ .time_form, "2026-02-29 10:00", "test: a\nat 2026-02-29 10:00" },
+        .{ .time_form, "1999-12-31 10:00", "test: a\nat 1999-12-31 10:00" },
+        .{ .time_form, "10m 1s", "test: a\nafter 10m 1s" },
+        .{ .time_form, "0m", "test: a\nafter 0m" },
+        .{ .time_form, "1d", "test: a\nafter 1d" },
+        .{ .limit, "8785h", "test: a\nafter 8785h" },
+        .{ .limit, "9999999999s", "test: a\nafter 9999999999s" },
+        // Of what is expected.
+        .{ .expectation_place, "->", "test: a\n-> root ok" },
+        .{ .expectation_place, "->", "test: a\n    -> root ok" },
+        .{ .expectation_place, "->", "test: a\nafter 1s\n    -> 1" },
+        // With nothing after it: the fuzzer's find.
+        .{ .expectation_place, "->", "test: a\nafter 1s\n    ->" },
+        .{ .expectation_place, "->", "test: a\nat 2026-12-26 10:00\n    ->" },
+        .{ .expectation_place, "->", "test: a\nlet a = SELECT 1\n    ->" },
+        .{ .answer_form, "->", "test: a\nexpect SELECT 1\n    ->" },
+        .{ .expectation_place, "ann", "test: a\nafter 1s\n  ann GET /" },
+        .{ .expectation_place, "shows", "test: a\nexpect SELECT 1\n  -> 1\n  shows \"1\"" },
+        .{ .answer_missing, "ann GET /", "test: a\nann GET /\n    shows \"a\"" },
+        .{ .answer_missing, "expect SELECT 1", "test: a\nexpect SELECT 1\n\nafter 1s" },
+        .{ .answer_form, "root", "test: a\nann GET /\n    -> root" },
+        .{ .answer_form, "root ok ok", "test: a\nann GET /\n    -> root ok ok" },
+        .{ .answer_form, "root ok", "test: a\nann GET /\n    -> root ok\n    -> root ok" },
+        .{ .answer_form, "paid ok", "test: a\npay $o ends paid\n    -> paid ok" },
+        .{ .answer_form, "ok", "test: a\npay $o ends threw\n    -> ok" },
+        .{ .page_text_form, "Lamp", "test: a\nann GET /\n  -> root ok\n  shows Lamp" },
+        .{ .page_text_form, "\" \"", "test: a\nann GET /\n  -> root ok\n  hides \" \"" },
+        .{ .page_text_form, "\"a\" b", "test: a\nann GET /\n  -> root ok\n  hides \"a\" b" },
+        .{ .value_form, "$lamp", "test: a\nexpect SELECT 1\n    -> $lamp" },
+        .{ .value_form, "true", "test: a\nexpect SELECT 1\n    -> 1, true" },
+        .{ .value_form, "", "test: a\nexpect SELECT 1\n    -> 1," },
+        .{ .value_form, "2026-12-26", "test: a\nexpect SELECT 1\n    -> 2026-12-26" },
+        .{ .value_form, "9223372036854775808", "test: a\nexpect SELECT 1\n" ++
+            "    -> 9223372036854775808" },
+        .{ .value_form, "1e999", "test: a\nexpect SELECT 1\n    -> 1e999" },
+    };
+    for (cases) |case| try refused_expect(case[0], case[1], case[2]);
+}
+
+test "parse: every mistake of a file is shown, one for each step" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    // The first step's expectations are not blamed for its method.
+    const text =
+        \\test: a
+        \\ann FETCH /orders
+        \\    -> list_orders ok
+        \\    shows Lamp
+        \\ann GET /orders
+        \\after ten minutes
+    ;
+    var refusals: Refusals = .{};
+    try testing.expect(try parse(arena_instance.allocator(), text, &refusals) == null);
+    var written: std.ArrayListUnmanaged(u8) = .empty;
+    defer written.deinit(testing.allocator);
+
+    const file: @import("build_diagnostic.zig").File = .{ .path = "tests/a.test", .content = text };
+    try refusals.write(written.writer(testing.allocator), file);
+    try testing.expectEqualStrings(
+        \\error[method_unknown]: a request's method is not one
+        \\ --> tests/a.test:2:5
+        \\  |
+        \\1 | test: a
+        \\2 | ann FETCH /orders
+        \\  |     ^^^^^ not a method
+        \\  |
+        \\  = why: the server refuses every other method before it reaches an action
+        \\  = help: a request is GET, POST, PUT or DELETE
+        \\
+        \\error[answer_missing]: a step does not say what is expected
+        \\ --> tests/a.test:5:1
+        \\  |
+        \\4 |     shows Lamp
+        \\5 | ann GET /orders
+        \\  | ^^^^^^^^^^^^^^^ no `->` under it
+        \\  |
+        \\  = why: a step that fails without a word would leave the next ones to explain it
+        \\  = help: write the action the path reaches and the status it answers: `-> create_order ok`
+        \\
+        \\error[time_form]: a step's time is not one
+        \\ --> tests/a.test:6:7
+        \\  |
+        \\5 | ann GET /orders
+        \\6 | after ten minutes
+        \\  |       ^^^^^^^^^^^ not a length of time
+        \\  |
+        \\  = why: the clock stands still but for these steps, so their time is exact
+        \\  = help: write one number and its unit: `after 30s`, `after 10m` or `after 24h`
+        \\
+        \\
+    , written.items);
+}
+
+test "parse: at a limit, and one over it" {
+    const step = "after 1s\n";
+    const row = "    -> 1\n";
+    const page = "    hides \"a\"\n";
+    const get = "test: a\nann GET /\n    -> root ok\n";
+    const expect = "test: a\nexpect SELECT 1\n";
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    _ = try test_parse(arena, "test: a\n" ++ step ** steps_max);
+    try refused_expect(.limit, "after 1s", "test: a\n" ++ step ** (steps_max + 1));
+    _ = try test_parse(arena, expect ++ row ** rows_max);
+    try refused_expect(.limit, "1", expect ++ row ** (rows_max + 1));
+    _ = try test_parse(arena, expect ++ "    -> 0" ++ ", 0" ** (columns_max - 1));
+    try refused_expect(.limit, "0", expect ++ "    -> 0" ++ ", 0" ** columns_max);
+    _ = try test_parse(arena, get ++ page ** page_lines_max);
+    try refused_expect(.limit, "hides", get ++ page ** (page_lines_max + 1));
+    _ = try test_parse(arena, "test: a\nafter 8784h\nafter 31622400s");
+
+    // More mistakes than are kept are counted.
+    const text = "test: a\n" ++ "nothing\n" ** (check_refusal.refusals_max + 3);
+    var refusals: Refusals = .{};
+    try testing.expect(try parse(arena, text, &refusals) == null);
+    try testing.expectEqual(@as(usize, check_refusal.refusals_max), refusals.items.count());
+    var written: std.ArrayListUnmanaged(u8) = .empty;
+    try refusals.write(written.writer(arena), .{ .path = "a.test", .content = text });
+    try testing.expect(std.mem.endsWith(u8, written.items, "a.test: 3 more not shown\n\n"));
+}
+
+test "minutes_of: against dates counted elsewhere" {
+    // `date -u -d ... +%s`, over 60.
+    try testing.expectEqual(@as(u32, 0), minutes_of(1970, 1, 1, 0, 0).?);
+    try testing.expectEqual(@as(u32, 15_778_080), minutes_of(2000, 1, 1, 0, 0).?);
+    try testing.expectEqual(@as(u32, 15_864_479), minutes_of(2000, 2, 29, 23, 59).?);
+    try testing.expectEqual(@as(u32, 29_453_760), start_minutes);
+    try testing.expectEqual(@as(u32, 29_971_320), minutes_of(2026, 12, 26, 10, 0).?);
+    try testing.expectEqual(@as(u32, 4_223_371_679), minutes_max);
+    try testing.expect(minutes_of(2100, 2, 29, 0, 0) == null);
+    try testing.expect(minutes_of(2026, 4, 31, 0, 0) == null);
+}

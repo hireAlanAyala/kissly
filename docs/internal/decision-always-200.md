@@ -49,6 +49,14 @@ The SSE path already proved this: follow-up responses are always HTTP 200, with
 errors delivered as `<div class="error">` fragments. The non-SSE path was the
 inconsistency.
 
+> **Two exceptions approved by the owner, 2026-12-26, not built yet**
+> (`../plans/webhooks.md`). A route marked as another service's answers an
+> error status when the framework could not carry the call out, because
+> such a caller reads 200 as delivered and does not send it again. And one
+> status of one operation can be given an HTTP code with an `// http` line
+> (`decision-opt-out.md`). Everything else stays 200, a person's failure
+> page included.
+
 ## Decision
 
 Every response is HTTP 200 OK. Always. The HTML body is the only error channel.

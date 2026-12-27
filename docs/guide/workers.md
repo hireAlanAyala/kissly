@@ -434,6 +434,9 @@ When every worker process is busy:
   total_cents FROM orders WHERE id = ?1` has no column "total"; it has
   total_cents``. An empty column is `null`. `ctx.data` is JSON, and a
   name it does not have is `undefined`.
+- **A whole number past 9007199254740991 fails the read**, as in a
+  handler, and unless the worker catches it, the run ends `"threw"`:
+  read it as text ([prefetch](prefetch.md)).
 - **It may ask SQLite for the time and for randomness** (`'now'`,
   `random()`), which a handler's SQL may not: a run is not run again.
 - **At most 64 queries per run**, of at most 4,096 bytes each. The

@@ -118,7 +118,24 @@ pub const met = [_]Limit{
     }),
     of(.requests, constants, "connections_max", .count, .{
         .what = "Connections open at once",
-        .why = "Every connection's buffers are allocated when the server starts.",
+        .why = "Every connection's buffers are allocated when the server starts. When all are " ++
+            "taken, the one idle longest is closed for a client that waits; a request being " ++
+            "sent or answered never is.",
+    }),
+    of(.requests, constants, "request_arrival_max_ms", .milliseconds, .{
+        .what = "The time a request has to arrive, from its first byte to its last",
+        .why = "Past it the connection is closed and nothing has run; a byte now and then " ++
+            "would otherwise hold a connection for good.",
+    }),
+    of(.requests, constants, "connection_idle_max_ms", .milliseconds, .{
+        .what = "The time a connection stays open with no request on it",
+        .why = "Longer than the proxies in front keep one, so that it is the proxy that ends " ++
+            "it, not the server as a request is sent.",
+    }),
+    of(.requests, constants, "send_progress_bytes_min", .bytes, .{
+        .what = "The least a client reads of an answer in every 30 s",
+        .why = "A slower one is cut off: about 500 bytes a second, a fifth of the slowest " ++
+            "phone networks.",
     }),
     of(.requests, protocol, "sidecar_response_timeout_ms", .milliseconds, .{
         .what = "The time a handler has to answer one call (a route, a prefetch, a handle with " ++
@@ -369,7 +386,8 @@ pub const met = [_]Limit{
     }),
     of(.sessions, constants, "auth_key_length", .bytes, .{
         .what = "The key in `SECRET_KEY`, which signs cookies and seeds handlers' randomness",
-        .why = "The server refuses to start with a key of any other length.",
+        .why = "The server refuses to start with a key of any other length. Handlers and " ++
+            "workers are not given it.",
     }),
 
     // The failure record.
@@ -430,6 +448,10 @@ const not_met = [_][]const u8{
     "live_refusal_bucket_ms",
     "live_ending_hold_ms",
     "refusal_quiet_max_ms",
+    "connection_idle_min_ms",
+    "connection_room_per_tick_max",
+    "connection_sweep_ms",
+    "send_progress_window_ms",
     "live_spread_percent",
     // http.zig
     "request_size_min",

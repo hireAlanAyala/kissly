@@ -1,0 +1,499 @@
+//! What `tiger-web check` says of a written test that failed: the step,
+//! from its line to the one that does not hold, what was found in its
+//! place, and what a developer looks for next: what the page says, what
+//! the step wrote, what else ran in it, and how to run its call again.
+//!
+//!     failed: the stock is back after a cancel
+//!       --> tests/cancel.test:14:8
+//!        |
+//!     13 | expect SELECT inventory FROM products WHERE id = $lamp
+//!     14 |     -> 5
+//!        |        ^ the row holds 3
+//!        |
+//!        = wrote: line 11, cancel_order, was the last to write what this reads:
+//!            UPDATE orders SET status = 'cancelled' WHERE id = $order
+//!        = again: tiger-web replay tigerweb/check/runs/cancel.db 3f9a0c51d2aa
+//!
+//! It looks as the build's errors do (`build_diagnostic.zig`), in plain
+//! text, and says one thing for each test. The same failure is the same
+//! text, whenever and wherever the test runs.
+
+const std = @import("std");
+const assert = std.debug.assert;
+const build_diagnostic = @import("build_diagnostic.zig");
+const check_steps = @import("check_steps.zig");
+const failure_record = @import("framework/failure_record.zig");
+const protocol = @import("framework/protocol.zig");
+const sim_records = @import("sim_records.zig");
+
+const DispatchId = @import("framework/pending_dispatch.zig").DispatchId;
+const TableSet = @import("framework/storage.zig").TableSet;
+const Word = check_steps.Word;
+
+/// The most characters of a label or a line of a note.
+const words_size_max = 2_000;
+
+/// The most lines of a page, or of what a handler threw, that are
+/// shown: the first says what kind of page it is, and a list's rows
+/// after these would be the developer's to scroll past.
+const lines_shown_max = 12;
+const line_size_max = 400;
+
+/// The most writes shown of one step, the last ones: they are what the
+/// database holds. A handle makes at most 21, and a cron of every minute
+/// 60 in an hour.
+const writes_shown_max = 8;
+
+/// The most characters of a write shown, and of a text in it.
+const write_size_max = 400;
+const write_text_size_max = 60;
+
+/// The digits of a reference shown: enough that no two operations of a
+/// test share them (`failures_command.prefix_min` is 8).
+const reference_digits = 12;
+
+/// A `$name` and its value.
+pub const Name = struct { name: []const u8, value: check_steps.Value };
+
+/// The name whose value this text is.
+pub fn name_of(names: []const Name, text: []const u8) ?[]const u8 {
+    for (names) |*known| {
+        if (known.value == .text and std.mem.eql(u8, known.value.text, text)) return known.name;
+    }
+    return null;
+}
+
+/// An operation the server ran, and what it answered.
+pub const Operation = struct {
+    kind: failure_record.SlotKind,
+    action: []const u8,
+    reference: u128,
+    /// Its CALL is on record: `replay` can run it.
+    replayable: bool = false,
+    /// The worker's run it was submitted for; an op of 0 for any other.
+    dispatch: DispatchId = .{ .op = 0, .index = 0 },
+    answer: Answer = .none,
+
+    pub const Answer = union(enum) {
+        /// None is on record.
+        none,
+        status: []const u8,
+        failed: struct { cause: failure_record.Cause, text: []const u8 },
+    };
+
+    pub fn failed(operation: *const Operation) bool {
+        return operation.answer != .status;
+    }
+
+    /// Its status, or that it gave none and why.
+    pub fn answer_words(operation: *const Operation) []const u8 {
+        return switch (operation.answer) {
+            .none => "nothing",
+            .status => |status| status,
+            .failed => |found| cause_words(found.cause),
+        };
+    }
+};
+
+/// Why an operation gave no status, in a developer's words where the
+/// cause is the application's. The others by their name, which
+/// `docs/guide/failures.md` explains.
+pub fn cause_words(cause: failure_record.Cause) []const u8 {
+    return switch (cause) {
+        .sidecar_failed => "it threw",
+        .sidecar_assertion => "an `assert` in it did not hold",
+        .sidecar_limit => "it went over a limit",
+        .query_failed => "a query of its prefetch failed",
+        .query_several_rows => "a `db.query` of its prefetch found more than one row",
+        .write_failed => "the database refused a write, and nothing of it is saved",
+        .refusal_unkept => "it wrote, and then refused without `keep: true`",
+        .status_unknown => "its status is not one the build read in it",
+        .get_writes => "a GET wrote",
+        else => |other| @tagName(other),
+    };
+}
+
+pub const Failure = struct {
+    /// Which step, from 0.
+    step: u32,
+    /// The part of the test that does not hold.
+    at: Word,
+    label: []const u8,
+    /// One more line, when the label's needs one.
+    note: ?[]const u8 = null,
+    /// The page the step was answered with, where it says more.
+    page: ?[]const u8 = null,
+    /// The step whose writes matter: the last that wrote what a SELECT
+    /// read; null when none did. For any other step, itself.
+    wrote: ?u32 = null,
+    wrote_sought: bool = false,
+    /// The step is right, and is where what is wrong began: what it
+    /// wrote and ran is not shown.
+    begun_here: bool = false,
+    /// The test's `$names` and their values, as they were.
+    names: []const Name,
+
+    pub fn noted(failure: Failure, note: []const u8) Failure {
+        assert(failure.note == null);
+        var with = failure;
+        with.note = note;
+        return with;
+    }
+};
+
+/// What a step came to.
+pub const StepRun = struct {
+    /// The operations it ran, in the order they began.
+    operations: []const Operation = &.{},
+    /// The text of its page, for a request.
+    page: ?[]const u8 = null,
+    /// How long the log was after it.
+    log_end: u64,
+    /// The number of the log's next entry after it: a worker is known
+    /// by the entry that dispatched it.
+    log_op_next: u64,
+    /// How many transactions had committed after it.
+    commits_end: u64,
+};
+
+/// The step in which one of the tables was last written; null when none
+/// was in the test. `written_at` holds, for each table, how many
+/// transactions had committed with its last write.
+pub fn step_wrote_last(
+    tables: TableSet,
+    written_at: []const u64,
+    commits_start: u64,
+    steps: []const StepRun,
+) ?u32 {
+    var last: u64 = 0;
+    var rest = tables;
+    while (rest != 0) : (rest &= rest - 1) last = @max(last, written_at[@ctz(rest)]);
+    if (last <= commits_start) return null;
+    for (steps, 0..) |*step, index| {
+        if (step.commits_end >= last) return @intCast(index);
+    }
+    unreachable;
+}
+
+/// What a failure is written from: the test, and what its run left.
+pub const Context = struct {
+    file: build_diagnostic.File,
+    written: *const check_steps.Test,
+    /// Those played, the last of which failed.
+    steps: []const StepRun,
+    /// How long the log was before the first.
+    log_start: u64,
+    log: []const u8,
+    /// The run's database, as a command names it.
+    db: []const u8,
+};
+
+pub fn write(writer: anytype, context: *const Context, failure: *const Failure) !void {
+    const file = context.file;
+    const step = &context.written.steps[failure.step];
+    assert(failure.at.at + failure.at.text.len <= file.content.len);
+    const line = build_diagnostic.location(file.content, failure.at.at).line;
+    const gutter = build_diagnostic.line_number_width(line);
+
+    try writer.writeAll("failed: ");
+    try build_diagnostic.printable_write(writer, context.written.name.text, words_size_max);
+    try writer.writeAll("\n");
+    try build_diagnostic.place_caret_from_write(writer, gutter, file, step.line.at, .{
+        .start = failure.at.at,
+        .end = failure.at.at + @as(u32, @intCast(failure.at.text.len)),
+    });
+    try build_diagnostic.printable_write(writer, failure.label, words_size_max);
+    try writer.writeAll("\n");
+    try build_diagnostic.gutter_write(writer, gutter);
+    try writer.writeAll("\n");
+    if (failure.note) |note| {
+        try lines_write(writer, gutter, "note", note);
+    }
+    const operations = context.steps[failure.step].operations;
+    var shown: []const u8 = "";
+    for (operations) |*operation| {
+        if (operation.answer != .failed) continue;
+        const text = operation.answer.failed.text;
+        // A cron that throws the same at each of its times: once.
+        if (std.mem.eql(u8, text, shown)) continue;
+        shown = text;
+        if (text.len > 0) try lines_write(writer, gutter, operation.action, text);
+    }
+    if (failure.page) |page| {
+        try lines_write(writer, gutter, "page", if (page.len == 0) "empty" else page);
+    }
+    if (failure.begun_here) return writer.writeAll("\n");
+    try wrote_write(writer, gutter, context, failure);
+    try ran_write(writer, gutter, context.steps[failure.wrote orelse failure.step].operations);
+    try again_write(writer, gutter, context, failure);
+    try writer.writeAll("\n");
+}
+
+/// A note of a text: of one line, after the note's name; of several,
+/// each under it.
+fn lines_write(writer: anytype, gutter: u32, note: []const u8, text: []const u8) !void {
+    var lines = std.mem.splitScalar(u8, std.mem.trimRight(u8, text, "\n"), '\n');
+    if (std.mem.indexOfScalar(u8, lines.buffer, '\n') == null) {
+        try build_diagnostic.gutter_note(writer, gutter, note);
+        try build_diagnostic.printable_write(writer, lines.buffer, line_size_max);
+        return writer.writeAll("\n");
+    }
+    try writer.writeByteNTimes(' ', gutter + 1);
+    try writer.print("= {s}:\n", .{note});
+    var shown: u32 = 0;
+    while (lines.next()) |line| : (shown += 1) {
+        if (shown == lines_shown_max) {
+            const more: u32 = @intCast(std.mem.count(u8, lines.rest(), "\n") + 2);
+            try line_begin(writer, gutter);
+            try writer.print("({d} more {s})\n", .{
+                more,
+                build_diagnostic.plural(more, "line", "lines"),
+            });
+            return;
+        }
+        try line_begin(writer, gutter);
+        try build_diagnostic.printable_write(writer, line, line_size_max);
+        try writer.writeAll("\n");
+    }
+}
+
+fn line_begin(writer: anytype, gutter: u32) !void {
+    try writer.writeByteNTimes(' ', gutter + "   = ".len);
+}
+
+/// What was written: by the step, or by the last one that wrote what
+/// the step's SELECT read.
+fn wrote_write(
+    writer: anytype,
+    gutter: u32,
+    context: *const Context,
+    failure: *const Failure,
+) !void {
+    if (failure.wrote_sought and failure.wrote == null) {
+        try build_diagnostic.gutter_note(writer, gutter, "wrote");
+        return writer.writeAll("nothing in this test has written what this reads\n");
+    }
+    const index = failure.wrote orelse failure.step;
+    // Whether anything was: a step that only read needs no words.
+    var count: u32 = 0;
+    var entries = log_of(context, index);
+    while (entries.next()) |entry| count += entry.header.write_count;
+    if (count == 0) return;
+
+    if (failure.wrote_sought) {
+        const step = &context.written.steps[index];
+        try build_diagnostic.gutter_note(writer, gutter, "wrote");
+        try writer.print("line {d} was the last to write what this reads:\n", .{
+            build_diagnostic.location(context.file.content, step.line.at).line,
+        });
+    } else {
+        try writer.writeByteNTimes(' ', gutter + 1);
+        try writer.writeAll("= this step wrote:\n");
+    }
+    const passed_over = count -| writes_shown_max;
+    if (passed_over > 0) {
+        try line_begin(writer, gutter);
+        try writer.print("({d} before these)\n", .{passed_over});
+    }
+    var number: u32 = 0;
+    entries = log_of(context, index);
+    while (entries.next()) |entry| {
+        var writes = sim_records.Writes.of(&entry);
+        while (writes.next()) |found| : (number += 1) {
+            if (number < passed_over) continue;
+            var buffer: [write_size_max * 2]u8 = undefined;
+            var stream = std.io.fixedBufferStream(&buffer);
+            // Cut where the buffer ends: longer than is shown.
+            sql_write(stream.writer(), &found, failure.names) catch {};
+            try line_begin(writer, gutter);
+            try build_diagnostic.printable_write(writer, stream.getWritten(), write_size_max);
+            try writer.writeAll("\n");
+        }
+    }
+}
+
+fn log_of(context: *const Context, step: u32) sim_records.Entries {
+    const start = if (step == 0) context.log_start else context.steps[step - 1].log_end;
+    return .{ .bytes = context.log[start..context.steps[step].log_end] };
+}
+
+/// Every operation of the step, when there is more than one: crons,
+/// actions that workers named, and what failed. In the order they ran,
+/// those alike that follow each other once, with their number.
+fn ran_write(writer: anytype, gutter: u32, operations: []const Operation) !void {
+    if (operations.len < 2) return;
+    try build_diagnostic.gutter_note(writer, gutter, "ran");
+    var index: usize = 0;
+    var shown: u32 = 0;
+    while (index < operations.len) : (shown += 1) {
+        const operation = &operations[index];
+        var alike: u32 = 1;
+        while (index + alike < operations.len) : (alike += 1) {
+            const next = &operations[index + alike];
+            if (!std.mem.eql(u8, next.action, operation.action)) break;
+            if (!std.mem.eql(u8, next.answer_words(), operation.answer_words())) break;
+        }
+        if (shown == lines_shown_max) {
+            try writer.print(", and {d} more", .{operations.len - index});
+            break;
+        }
+        if (index > 0) try writer.writeAll(", then ");
+        try writer.print("{s} ({s})", .{ operation.action, operation.answer_words() });
+        if (alike > 1) try writer.print(" {d} times", .{alike});
+        index += alike;
+    }
+    try writer.writeAll("\n");
+}
+
+/// How to run the call again that this is about: the one that gave no
+/// status, or the step's last.
+fn again_write(
+    writer: anytype,
+    gutter: u32,
+    context: *const Context,
+    failure: *const Failure,
+) !void {
+    const operations = context.steps[failure.wrote orelse failure.step].operations;
+    var again: ?*const Operation = null;
+    for (operations) |*operation| {
+        if (!operation.replayable) continue;
+        again = operation;
+        if (operation.failed()) break;
+    }
+    const operation = again orelse return;
+    var digits: [32]u8 = undefined;
+    const reference = std.fmt.bufPrint(&digits, "{x:0>32}", .{operation.reference}) catch
+        unreachable;
+    try build_diagnostic.gutter_note(writer, gutter, "again");
+    try writer.print("tiger-web replay {s} {s}\n", .{ context.db, reference[0..reference_digits] });
+}
+
+/// A write as a person would type it: its values in the place of its
+/// parameters, a known id as its `$name`, and one space for each run.
+fn sql_write(
+    writer: anytype,
+    found: *const sim_records.Writes.Write,
+    names: []const Name,
+) !void {
+    const sql = found.sql;
+    var pos: usize = 0;
+    // A `?` with no number is one after the last.
+    var number_last: u32 = 0;
+    var space = false;
+    while (pos < sql.len) {
+        switch (sql[pos]) {
+            ' ', '\t', '\r', '\n' => {
+                space = true;
+                pos += 1;
+                continue;
+            },
+            else => {},
+        }
+        if (space) try writer.writeByte(' ');
+        space = false;
+        const start = pos;
+        switch (sql[pos]) {
+            '\'', '"' => |quote| {
+                // A quote written twice is read as two texts, and
+                // written as they were.
+                pos = (std.mem.indexOfScalarPos(u8, sql, pos + 1, quote) orelse sql.len - 1) + 1;
+                try writer.writeAll(sql[start..pos]);
+            },
+            '?' => {
+                pos += 1;
+                while (pos < sql.len and std.ascii.isDigit(sql[pos])) pos += 1;
+                const number = std.fmt.parseInt(u32, sql[start + 1 .. pos], 10) catch
+                    number_last + 1;
+                number_last = @max(number_last, number);
+                try param_write(writer, found, number, names);
+            },
+            else => |byte| {
+                try writer.writeByte(byte);
+                pos += 1;
+            },
+        }
+        assert(pos > start);
+    }
+}
+
+fn param_write(
+    writer: anytype,
+    found: *const sim_records.Writes.Write,
+    number: u32,
+    names: []const Name,
+) !void {
+    var pos: usize = 0;
+    for (0..found.params_count) |index| {
+        const read = protocol.read_value(found.params, pos).?;
+        pos = read.pos;
+        if (index + 1 != number) continue;
+        switch (read.value) {
+            .null => try writer.writeAll("NULL"),
+            .integer => |integer| try writer.print("{d}", .{integer}),
+            .float => |float| try writer.print("{d}", .{float}),
+            .blob => |blob| try writer.print("x'{x}'", .{
+                std.fmt.fmtSliceHexLower(blob[0..@min(blob.len, 16)]),
+            }),
+            .text => |text| {
+                if (name_of(names, text)) |name| return writer.print("${s}", .{name});
+                try writer.writeByte('\'');
+                try writer.writeAll(text[0..@min(text.len, write_text_size_max)]);
+                try writer.writeAll(if (text.len > write_text_size_max) "...'" else "'");
+            },
+        }
+        return;
+    }
+    // No such parameter: SQLite takes it as NULL.
+    try writer.writeAll("NULL");
+}
+
+// =====================================================================
+// Tests
+// =====================================================================
+
+const testing = std.testing;
+
+test "failure: the step that last wrote what was read" {
+    // The first step's commits are 3 and 4, the third's 5.
+    var steps: [4]StepRun = undefined;
+    for (&steps, [_]u64{ 4, 4, 5, 5 }) |*step, commits_end| {
+        step.* = .{ .log_end = 0, .log_op_next = 1, .commits_end = commits_end };
+    }
+    // Table 0 was written before the test, and table 4 never.
+    const written_at = [_]u64{ 2, 3, 5, 4, 0 };
+    const cases = [_]struct { TableSet, ?u32 }{
+        .{ 0b00000, null },
+        .{ 0b10001, null },
+        .{ 0b00010, 0 },
+        .{ 0b00100, 2 },
+        // The latest of several, wherever it stands among them.
+        .{ 0b00110, 2 },
+        .{ 0b01100, 2 },
+        .{ 0b11011, 0 },
+    };
+    for (cases) |case| {
+        try testing.expectEqual(case[1], step_wrote_last(case[0], &written_at, 2, &steps));
+    }
+}
+
+test "failure: a write is shown with its values, a known id as its name" {
+    const value_text = @intFromEnum(protocol.TypeTag.text);
+    const params = [_]u8{value_text} ++ "\x00\x04abcd".* ++ [_]u8{value_text} ++ "\x00\x02it".*;
+    const cases = [_][2][]const u8{
+        .{ "UPDATE a\n  SET b = ?2 WHERE id = ?1", "UPDATE a SET b = 'it' WHERE id = $order" },
+        .{ "VALUES (?, ?, '?1', ?9)", "VALUES ($order, 'it', '?1', NULL)" },
+        .{ "SELECT 'open", "SELECT 'open" },
+        .{ "a '' ?1", "a '' $order" },
+    };
+    const names = [_]Name{.{ .name = "order", .value = .{ .text = "abcd" } }};
+    for (cases) |case| {
+        var buffer: [256]u8 = undefined;
+        var stream = std.io.fixedBufferStream(&buffer);
+        try sql_write(
+            stream.writer(),
+            &.{ .sql = case[0], .params = &params, .params_count = 2 },
+            &names,
+        );
+        try testing.expectEqualStrings(case[1], stream.getWritten());
+    }
+}
