@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+- [#132](https://github.com/hireAlanAyala/tiger_web/pull/132)
 
   Handlers, workers and the build hook are no longer given `SECRET_KEY`. Before, any package an
   application used could read the key the server signs logins with, and sign in as anyone.
