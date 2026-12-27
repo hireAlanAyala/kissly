@@ -298,6 +298,10 @@ The owner, 2026-12-27. What an error owes its reader:
 - [ ] **The database's guarantees, each with its proof**: 8 of 35 are
   proved today and none of the floor's nine whole. Decided:
   `database-guarantees.md`.
+- [ ] The page's side in the same form: what an answer on the page
+  promises, each with its test. After the database's. Why, and what a
+  runner that is not a browser would need:
+  `../internal/decision-page-runner.md`.
 - [ ] Three things nobody holds with SQLite, found by listing what a
   database's adapter owes (`../internal/decision-database-adapter.md`):
   another program can write to the database of a running server; a query
