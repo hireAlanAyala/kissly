@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#140](https://github.com/hireAlanAyala/tiger_web/pull/140)
+- [#141](https://github.com/hireAlanAyala/tiger_web/pull/141)
 
   Fixed: a text value that begins with a byte order mark (U+FEFF) reached a TypeScript handler or
   worker without it. A handler that read such a value and wrote it back changed what was stored,
