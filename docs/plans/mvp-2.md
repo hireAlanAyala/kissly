@@ -17,8 +17,8 @@ Each line points to where the thing is worked out. A line that says
   (`../internal/decision-one-call-shape.md`).
 - [ ] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`).
-- [ ] Handlers and workers are not given `SECRET_KEY`, which signs the
-  login cookies: found 2026-12-26 that they inherit it: #132.
+- [x] Handlers and workers are not given `SECRET_KEY`, which signs the
+  login cookies: #132, merged 2026-12-26.
 - [ ] A test program that never ends names its seed and fails within
   minutes (the owner, 2026-12-26). #131 hung once on GitHub's ARM
   machine: a flaky test of its own failed, and on ARM a failing test
@@ -36,7 +36,8 @@ Each line points to where the thing is worked out. A line that says
 - [ ] A text that begins with a byte order mark (U+FEFF) reaches a
   TypeScript handler without it, so writing it back changes the data:
   found 2026-12-26, being fixed first.
-- [ ] The two measurements before `pack` is built (`pack.md`).
+- [x] The two measurements before `pack` is built, made 2026-12-26
+  (`pack-measure.md`). Who moves the bytes is to be ruled on them.
 - [ ] A request no longer pays for live pages when none is open: written
   and reviewed, waits for #130 and #131.
 - [ ] The server remembers prepared SQL for writes too, and two reads no
