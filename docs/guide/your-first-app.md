@@ -211,7 +211,8 @@ read shows how things are now** ([after a write](after-a-write.md)).
 Return `null` from `route` only for a request that makes no sense at
 all. The caller is then told no more than "This could not be done". For
 anything a person can cause, let it through and answer with a status,
-as here.
+as here. A form of several fields says what is wrong beside each
+([a message beside each field](where-a-rule-goes.md#what-a-person-typed-a-message-beside-each-field)).
 
 The build checks that `render` has a `case` for each status `handle`
 returns, and for no other: a `case` that is misspelled, or that is left
