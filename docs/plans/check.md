@@ -56,7 +56,7 @@ did not? What does not help to answer that goes somewhere else.
 - **What is broken**: a refusal that never happens, an `assert` or a
   constraint that is not there. More kinds (a comparison off by one, a
   condition left out of an `UPDATE`) are to be settled when it is built.
-- **The page an auditor reads is not another job.** It is what `check`
+- **The list an auditor reads is not another job.** It is what `check`
   writes down after a run.
 - **Kept out**: running the real workers (they talk to services, so a run
   would not repeat; `check` can show what a worker was told), measuring
@@ -110,7 +110,7 @@ one action should do is that handler written twice, and its place is an
 primitives can hold (a total across rows, a step from one state to
 another). Rulings 2 and 3 say what they are when that day comes.
 
-## The page an auditor reads
+## The list an auditor reads
 
 The owner, 2026-12-26: yes to all three parts below. Of the mission's
 writing, testing and auditing (`../internal/mission.md`), auditing had no
@@ -133,6 +133,18 @@ orders.payment_status             steps seen; 5 handlers write it
   payment_charged   unknown -> paid        late_answer.test
   payment_declined  charging -> declined   card_declined.test
   mark_paid         NO TEST REACHED IT
+```
+
+**It is a text file, committed, one fact on a line** (2026-12-27,
+`../internal/decision-plain-text.md`), not the headings sketched above:
+each line has its action or column in it, so that `grep cancel_order` and
+`grep "NOT TESTED"` give whole answers and git shows what changed.
+
+```
+rule   cancel_order order_paid              tested by cancel_charged.test
+rule   cancel_order not_found               NOT TESTED
+writes orders.payment_status cancel_order   src/cancel_order.ts
+step   orders.payment_status charging -> paid   payment_charged   order_paid.test
 ```
 
 1. **The rules, and what tested each**: every status an action can

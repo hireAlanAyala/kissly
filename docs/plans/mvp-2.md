@@ -131,7 +131,7 @@ last two are to be taken out again when 3 and `check`'s crashes are done.
 1. The fixes under way: `given`, the project's size, the errors that leave
    a developer stuck, and with them one refused test no longer stopping
    the others. `schema reset` refusing a file that is no database first.
-2. The page an auditor reads (`check.md`), its rules and writers first.
+2. The list an auditor reads (`check.md`), its rules and writers first.
    It names the refusals that no test reached, which needs no breaking,
    and the other actions that write what one action writes, which is what
    somebody who has just fixed a rule has to know.
