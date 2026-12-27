@@ -558,7 +558,7 @@ test "restore: the workers that had not finished are said by name, and the site 
         "None is run\n");
 }
 
-test "restore: a database of a newer build, of another program, and of no migrations" {
+test "restore: a database of a newer build, of another program, of no migrations, and damaged" {
     const cases = [_]struct { sql: [*:0]const u8, words: []const u8 }{
         .{
             .sql = "INSERT INTO tiger_web_migrations SELECT max(number) + 1, '9000_later.sql', " ++
@@ -572,6 +572,12 @@ test "restore: a database of a newer build, of another program, and of no migrat
         .{
             .sql = "UPDATE tiger_web_migrations SET number = -1;",
             .words = " does not say which migrations it has\n",
+        },
+        .{
+            // A page of no table: only reading the whole file finds it.
+            .sql = "CREATE TABLE extra (n); PRAGMA writable_schema=ON; " ++
+                "DELETE FROM sqlite_master WHERE name = 'extra';",
+            .words = " is damaged, so it was not put in place\n",
         },
     };
     for (cases) |case| {
