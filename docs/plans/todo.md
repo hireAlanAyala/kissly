@@ -675,6 +675,16 @@ awkward:
   does not. Either `// live` counts as a use of the engine, or the build
   refuses it.
 
+- What would make it cheap, noted 2026-12-27 for when it is picked up
+  again. Neither is measured. (1) After a save, run only the page's
+  queries, which the server mostly can without the handlers, and stop when
+  the rows are the same: that takes away most of the cost of watching a
+  whole table. (2) A page that reads neither the visitor nor the user is
+  rendered once and sent to all who have it open. What stays is the cost
+  of each save times those who watch, so the promise is narrow: a small
+  piece of a page, of saved data that changes now and then
+  (`site/docs/recipes/show-a-worker-is-running.md` uses it so).
+
 The owner has parked live ("ignore live for now"; live may be switched
 off). When it is picked up, settle these four on a real page before
 adding any rule.
