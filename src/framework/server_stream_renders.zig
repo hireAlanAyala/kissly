@@ -487,6 +487,10 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
             assert(server.sidecar_bus_wired);
             assert(!server.commit_dispatch_entered);
             server.stream_owed = false;
+            // On nearly every pass of the poll: no clock is read, and no
+            // countdown moved (`ServerStreams.periodic` moves them every
+            // tick, whatever is open).
+            if (server.live.streams.empty()) return;
             const commits = &server.state_machine.storage.commits;
             const waiting = server.suspended_head != null;
             const stream = server.live.streams.next(
