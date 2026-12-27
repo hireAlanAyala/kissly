@@ -414,6 +414,14 @@ When every worker process is busy:
   end, the places fill, and from then on every request that
   dispatches is refused the same way.
 
+**The places are shared by all your workers, so one slow service can
+stop the others.** With a mail service that takes a minute to fail and
+sixteen people asking for a sign-in code, an action that takes a payment
+is refused too, though the card company answers at once. Until Kissly
+keeps them apart, two things help: a short `// timeout` on a worker whose
+service should answer quickly, and a limit in your own handler on how
+often anyone who is not signed in can start one.
+
 ## A worker's reads
 
 `db.query` and `db.queryAll` follow the rules of a prefetch's queries:

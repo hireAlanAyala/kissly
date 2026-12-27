@@ -34,6 +34,36 @@ SELECT a.id FROM before.orders b JOIN orders a USING (id)
 WHERE b.payment_status = 'paid' AND a.payment_status != 'paid';
 ```
 
+## What belongs in it
+
+The owner, 2026-12-27: yes to all of this section.
+
+**One command, seconds by default, deeper when it is left running.** All
+of it answers one question: do my rules hold, and would we notice if they
+did not? What does not help to answer that goes somewhere else.
+
+| | What it does | How long |
+|---|---|---|
+| `tiger-web check` | Plays the written tests, and a small number of random requests | Seconds, after every change |
+| The same, left running (ruling 5) | More random requests with new seeds; then breaks the project's rules, one at a time, and names each that no test noticed | Until it is stopped |
+
+- **Breaking rules is not in the short run.** It plays the tests once for
+  each rule it breaks: for the 88 planted by hand in the booking
+  application, at 25 seconds each, over half an hour one after another.
+  It is there because repeating a check in every action is safe only if
+  each copy has a test (`../internal/decision-repeat-checks.md`): of those
+  88, 16 passed because nobody had written the test.
+- **What is broken**: a refusal that never happens, an `assert` or a
+  constraint that is not there. More kinds (a comparison off by one, a
+  condition left out of an `UPDATE`) are to be settled when it is built.
+- **The page an auditor reads is not another job.** It is what `check`
+  writes down after a run.
+- **Kept out**: running the real workers (they talk to services, so a run
+  would not repeat; `check` can show what a worker was told), measuring
+  speed, and advice about style. Errors in the code are the build's.
+
+Not ruled: how it is asked to keep going.
+
 ## The design the reviews left
 
 - The simulated server, with the project's real handlers behind it on
@@ -167,8 +197,8 @@ To settle when it is built: SQL whose column the build cannot tell; how an
 condition); a column changed twice in one commit; what is left out so that
 the page stays short.
 
-Later, not ruled: switch off each `assert` and constraint in turn and see
-whether a test notices.
+Whether a test would notice each rule broken is found by the run that is
+left going ("What belongs in it").
 
 ## `maybe`: what must be tried
 
