@@ -25,14 +25,17 @@ Each line points to where the thing is worked out. A line that says
   program can loop for ever while it prints its trace. Not the server.
 - [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
   steps, after #131.
-- [ ] What one request costs, by an audit of the code on 2026-12-26 (the
-  owner: measure first, fix only what is confirmed, one at a time). To
-  measure: the frame checksum, one byte at a time and so growing with
-  the page; signing, which prepares its key again each time; and the
-  TypeScript side, never measured. After those: `BEGIN` and `COMMIT`
-  prepared on every write (with the statement cache), the walk of the
-  workers' places on every pass, the route table searched 2 to 4 times a
-  request, SQLite's locks for threads it does not have.
+- [ ] What one request costs, measured 2026-12-26
+  (`../internal/request-cost-findings.md`). Being fixed, one at a time,
+  each checked against how it behaves now: the frame checksum, reading a
+  browser's headers, the check of a page for control characters, the
+  signing key prepared again each time. Speeds are still to be measured.
+  After those, in the TypeScript process: column names decoded again on
+  every CALL. Real but too small to do alone: the route table searched
+  again, SQLite's locks for threads it does not have.
+- [ ] A text that begins with a byte order mark (U+FEFF) reaches a
+  TypeScript handler without it, so writing it back changes the data:
+  found 2026-12-26, being fixed first.
 - [ ] The two measurements before `pack` is built (`pack.md`).
 - [ ] A request no longer pays for live pages when none is open: written
   and reviewed, waits for #130 and #131.
@@ -100,6 +103,11 @@ From `syntax-audit.md` unless said otherwise.
 
 In the server and the build:
 
+- [ ] Three checks of the browser test fail in WebKit (two in section E,
+  one in P), on main as well. WebKit is not in the gates.
+- [ ] `guide/scaling.md` says about 55,000 requests a second on one core,
+  which is older than every number in `internal/`. Measure again once the
+  open pull requests are merged.
 - [ ] Section T of the browser test failed once in Firefox: a broken
   image's own handler never showed its result. Not seen again in 660
   loads, so not known whether the browser or the engine lost the event.
