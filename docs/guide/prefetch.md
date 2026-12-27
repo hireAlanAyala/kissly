@@ -96,8 +96,8 @@ returns nothing; a value it returns fails the request.
 // [prefetch] .transfer_inventory
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    source: db.query("SELECT id, inventory FROM products WHERE id = ?1", ctx.id),
-    target: db.query("SELECT id, inventory FROM products WHERE id = ?1", ctx.data.target_id),
+    source: db.query("SELECT id, inventory FROM products WHERE id = ?1", [ctx.id]),
+    target: db.query("SELECT id, inventory FROM products WHERE id = ?1", [ctx.data.target_id]),
   };
 }
 
@@ -154,7 +154,7 @@ ordinary object: log it, spread it, `JSON.stringify` it. A copy
   may be held in a name first:
 
   ```ts
-  const order = db.query("SELECT ... WHERE id = ?1", ctx.id);
+  const order = db.query("SELECT ... WHERE id = ?1", [ctx.id]);
   return { order };
   ```
 
@@ -165,7 +165,7 @@ ordinary object: log it, spread it, `JSON.stringify` it. A copy
 
   ```ts
   export const prefetch = (ctx: PrefetchContext, db: PrefetchDb) => ({
-    order: db.query("SELECT ... WHERE id = ?1", ctx.id),
+    order: db.query("SELECT ... WHERE id = ?1", [ctx.id]),
   });
   ```
 
@@ -241,11 +241,11 @@ Read it as text, count with a bigint, and give the bigint back:
 
 ```ts
 // In the prefetch.
-db.query("SELECT CAST(balance AS TEXT) AS balance FROM accounts WHERE id = ?1", ctx.id)
+db.query("SELECT CAST(balance AS TEXT) AS balance FROM accounts WHERE id = ?1", [ctx.id])
 
 // In the handle.
 const balance = BigInt(ctx.prefetched.account.balance) + 1n;
-db.execute("UPDATE accounts SET balance = ?2 WHERE id = ?1", ctx.id, balance).expectRows(1);
+db.execute("UPDATE accounts SET balance = ?2 WHERE id = ?1", [ctx.id, balance]).expectRows(1);
 ```
 
 A bigint is stored as the integer it is. So is the text in a column
@@ -266,6 +266,20 @@ A query's SQL is written out where it is run: the first argument of
 `${...}`. A constant, strings joined with `+` or a template with
 `${...}` are refused by the build (`sql_not_literal`); a value goes in
 a parameter (`?1`).
+
+The parameters are the second argument, one list written in the call,
+`?1` its first value. It is always given, `[]` when the query takes
+none, and a list made before is spread into it:
+
+```ts
+db.query("SELECT name FROM items WHERE id = ?1", [ctx.id])
+db.queryAll("SELECT id, name FROM items ORDER BY id LIMIT 50", [])
+db.queryAll("SELECT id FROM items WHERE id IN (?1, ?2)", [...ctx.data.pair])
+```
+
+`db.execute` in a handle and a worker's reads take theirs the same way.
+Anything else is refused by the build, which shows the call to write
+(`sql_parameters_not_list`).
 
 When the build can read a query's SQL and tell where its parameters
 come from (the id, a field of the data, a number), the server runs it
@@ -366,13 +380,13 @@ newest row, or what changed since a page last looked.
 ```ts
 // [handle] .edit_note
 db.execute("UPDATE notes SET text = ?2, changed_us = ?3 WHERE id = ?1",
-  ctx.id, ctx.data.text, ctx.now_us);
+  [ctx.id, ctx.data.text, ctx.now_us]);
 ```
 
 ```ts
 // Every note changed since the last one seen, and none missed.
 db.queryAll("SELECT id, text, changed_us FROM notes WHERE changed_us > ?1 ORDER BY changed_us LIMIT 100",
-  ctx.data.seen_us);
+  [ctx.data.seen_us]);
 ```
 
 The same query on `now` can miss a note for good: one written later in
@@ -400,7 +414,7 @@ A `prefetch` may pass `ctx.now` to a query as it is, and the query still
 runs in one round trip:
 
 ```ts
-return { due: db.queryAll("SELECT id FROM reminders WHERE send_at <= ?1", ctx.now) };
+return { due: db.queryAll("SELECT id FROM reminders WHERE send_at <= ?1", [ctx.now]) };
 ```
 
 Arithmetic on it (`ctx.now - 86_400_000`) and `ctx.now_us` give the
@@ -480,7 +494,7 @@ A date function that is given a time is allowed, and `ctx.now` is one,
 in milliseconds:
 
 ```ts
-db.queryAll("SELECT id FROM reminders WHERE send_at <= datetime(?1 / 1000, 'unixepoch')", ctx.now)
+db.queryAll("SELECT id FROM reminders WHERE send_at <= datetime(?1 / 1000, 'unixepoch')", [ctx.now])
 ```
 
 A date a client sends may be the word `now`: check it in `route`, or the

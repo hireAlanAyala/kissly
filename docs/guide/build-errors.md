@@ -195,7 +195,7 @@ error[arrow_without_semicolon]: an arrow function under an annotation does not e
  --> src/orders.ts:2:14
   |
 1 | // [render] .get_order
-2 | export const render = (ctx, page) => page.html(view(ctx))
+2 | export const render = (ctx, page) => page.html(view(ctx), {})
   |              ^^^^^^ `render` has no `;` at its end
   |
   = in: [render] .get_order
@@ -1197,7 +1197,7 @@ error[render_status_unreturned]: a [render] tests for a status its [handle] does
   --> src/orders.ts:10:10
    |
  9 |   switch (ctx.status) {
-10 |     case "soldout": page.html("Sold out"); return;
+10 |     case "soldout": page.html("Sold out", {}); return;
    |          ^^^^^^^^^ never the status here
   --> src/orders.ts:1:4
    |
@@ -1251,7 +1251,7 @@ a [handle] can end without returning a status.
 error[handle_return_missing]: a [handle] can end without returning a status
  --> src/orders.ts:5:1
   |
-4 |   db.execute("INSERT INTO orders (id) VALUES (?1)", ctx.id);
+4 |   db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id]);
 5 | }
   | ^ reached with no status returned
   |
@@ -1290,13 +1290,13 @@ a [handle] refuses after it has written.
 error[write_before_refusal]: a [handle] refuses after it has written
  --> src/orders.ts:4:30
   |
-3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", ctx.id).expectRows(1);
+3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
 4 |   if (!ctx.data.paid) return "unpaid";
   |                              ^^^^^^^^ a refusal after a write
  --> src/orders.ts:3:3
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", ctx.id).expectRows(1);
+3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
   |   ^^^^^^^^^^ the write it follows
   |
   = in: [handle] .place_order
@@ -1330,12 +1330,12 @@ error[write_rows_unstated]: a write that can miss does not say how many rows it 
  --> src/orders.ts:3:3
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", ctx.id);
+3 |   db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id]);
   |   ^^^^^^^^^^ an UPDATE: how many rows?
   |
   = in: [handle] .pay_order
   = why: only an INSERT of one row with no conflict clause makes exactly one row or fails; any other write can change no row, or more than one; the server compares the rows the write says with the rows SQLite changed (not those a trigger or a foreign key's action changed), and fails the action, nothing saved, when they differ; the count is a whole number written out, or "any"
-  = help: an UPDATE says its rows after the call: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", ctx.id).expectRows(1);`, or `.expectRows("any")` for a write that may rightly change any number
+  = help: an UPDATE says its rows after the call: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id]).expectRows(1);`, or `.expectRows("any")` for a write that may rightly change any number
 ```
 
 ## `status_name_invalid`
@@ -1777,7 +1777,61 @@ error[render_list_renamed]: `html`, `js` and `signals` are now methods of `page`
   |                 ^^^^^^^ `signals` is no export now
   |
   = why: a render writes its answer on its second parameter, `page`, one piece per call, and the browser applies them in the order written; the SDK has no export `html`, `js` or `signals` now, and a render returns nothing
-  = help: remove the import, and write `page.html(markup)` for `html(markup)`, `page.sig({ ... })` for `signals({ ... })`, `page.run(code, { ... })` for `js(code, { ... })`, in the order the list had them
+  = help: remove the import, and write `page.html(markup, {})` for `html(markup)`, `page.sig({ ... })` for `signals({ ... })`, `page.run(code, { ... })` for `js(code, { ... })`, in the order the list had them
+```
+
+## `call_argument_left_out`
+
+a call leaves its last argument out.
+
+```
+error[call_argument_left_out]: a call leaves its last argument out
+ --> src/orders.ts:3:3
+  |
+2 | export function handle(ctx, db) {
+3 |   worker.charge_payment(ctx.id);
+  |   ^^^^^^^^^^^^^^^^^^^^^ `data` is left out
+  |
+  = in: [handle] .place_order
+  = why: a call takes the same arguments every time, in every language: none is optional, and what there is nothing to say about is given empty
+  = help: give `data`, as `{}` when there is none:
+          worker.charge_payment(ctx.id, {})
+```
+
+## `call_argument_extra`
+
+a call is given an argument it does not take.
+
+```
+error[call_argument_extra]: a call is given an argument it does not take
+ --> src/orders.ts:3:44
+  |
+2 | export function handle(ctx, db) {
+3 |   worker.charge_payment(ctx.id, { total }, 3);
+  |                                            ^ `worker.charge_payment` takes two arguments
+  |
+  = in: [handle] .place_order
+  = why: a call takes the same arguments every time, and one it does not take is read by nothing
+  = help: give it these, in this order:
+          worker.charge_payment(id, data)
+```
+
+## `sql_parameters_not_list`
+
+a statement's parameters are not one list.
+
+```
+error[sql_parameters_not_list]: a statement's parameters are not one list
+ --> src/orders.ts:3:66
+  |
+2 | export function prefetch(ctx, db) {
+3 |   return { order: db.query("SELECT * FROM orders WHERE id = ?1", ctx.id) };
+  |                                                                  ^^^^^^ not a list
+  |
+  = in: [prefetch] .get_order
+  = why: a statement's parameters are one list, always given, `?1` its first value. The build reads it where it is written: a name on its own may be a list or one value, and the one taken for the other would run another statement
+  = help: write the list in the call, `[]` when there is none, and spread one made before, `[...ids]`:
+          db.query("SELECT * FROM orders WHERE id = ?1", [ctx.id])
 ```
 
 ## `worker_db_not_named`
@@ -1811,7 +1865,7 @@ error[worker_db_not_called]: a worker uses `db` other than as `db.query(...)` or
   |
   = in: [worker] .charge_payment
   = why: the build reads every query a worker makes, so `db` is only called
-  = help: read with `db.query("SELECT ...", ctx.id)`; `db` cannot be renamed, passed on or stored
+  = help: read with `db.query("SELECT ...", [ctx.id])`; `db` cannot be renamed, passed on or stored
 ```
 
 ## `worker_sql_not_literal`
@@ -1823,12 +1877,12 @@ error[worker_sql_not_literal]: a worker reads with SQL that is not written out
  --> src/orders.ts:3:32
   |
 2 | export async function charge(ctx, db) {
-3 |   const order = await db.query(`SELECT * FROM orders WHERE id = ${ctx.id}`);
+3 |   const order = await db.query(`SELECT * FROM orders WHERE id = ${ctx.id}`, []);
   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not one string literal
   |
   = in: [worker] .charge_payment
   = why: the build reads every statement a worker can run, so its SQL is one string literal
-  = help: write the SQL out and pass values as parameters: `db.query("SELECT ... WHERE id = ?1", ctx.id)`
+  = help: write the SQL out and pass values as parameters: `db.query("SELECT ... WHERE id = ?1", [ctx.id])`
 ```
 
 ## `worker_sql_not_select`
@@ -1840,7 +1894,7 @@ error[worker_sql_not_select]: a worker's SQL is not a SELECT
  --> src/orders.ts:3:18
   |
 2 | export async function charge(ctx, db) {
-3 |   await db.query("UPDATE orders SET paid = 1 WHERE id = ?1", ctx.id);
+3 |   await db.query("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id]);
   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a SELECT
   |
   = in: [worker] .charge_payment
@@ -2027,7 +2081,7 @@ error[templates_too_deep]: template literals are nested deeper than the build re
  --> src/orders.ts:3:34
   |
 2 | export function render(ctx, page) {
-3 |   page.html(`${a ? `${b ? `${c ? `${d}` : ""}` : ""}` : ""}`);
+3 |   page.html(`${a ? `${b ? `${c ? `${d}` : ""}` : ""}` : ""}`, {});
   |                                  ^^^^^^ nested too deep
   |
   = in: [render] .get_order
@@ -2190,7 +2244,7 @@ error[prefetch_sql_not_select]: a [prefetch]'s SQL is not a SELECT
  --> src/orders.ts:3:29
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { order: db.query("DELETE FROM carts") };
+3 |   return { order: db.query("DELETE FROM carts", []) };
   |                             ^^^^^^^^^^^^^^^^^ not a SELECT
   |
   = in: [prefetch] .get_order
@@ -2224,7 +2278,7 @@ error[handle_sql_not_write]: a [handle]'s SQL is not an INSERT, UPDATE or DELETE
  --> src/orders.ts:3:15
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute("SELECT * FROM orders WHERE id = ?1", ctx.id);
+3 |   db.execute("SELECT * FROM orders WHERE id = ?1", [ctx.id]);
   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a write
   |
   = in: [handle] .place_order
@@ -2241,7 +2295,7 @@ error[sql_names_reserved_table]: SQL names a table whose name begins with `tiger
  --> src/orders.ts:3:27
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { log: db.query("SELECT * FROM tiger_web_log") };
+3 |   return { log: db.query("SELECT * FROM tiger_web_log", []) };
   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^ a name of the framework's own
   |
   = in: [prefetch] .get_order
@@ -2258,12 +2312,12 @@ error[sql_not_literal]: SQL is not written out where it is run
  --> src/orders.ts:3:14
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute(statements.paid, ctx.id);
+3 |   db.execute(statements.paid, [ctx.id]);
   |              ^^^^^^^^^^^^^^^ not written out here
   |
   = in: [handle] .place_order
   = why: the build checks a phase's SQL, and the server runs a prefetch's queries itself, only by reading the SQL at the call; a constant, strings joined with `+` or a template with `${}` hide it from both
-  = help: write the SQL at the call, as one string in any quotes, in backticks when it spans lines; a value is a parameter: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", ctx.id)`
+  = help: write the SQL at the call, as one string in any quotes, in backticks when it spans lines; a value is a parameter: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id])`
 ```
 
 ## `sql_too_long`
@@ -2275,7 +2329,7 @@ error[sql_too_long]: SQL is longer than the server runs
  --> src/orders.ts:3:28
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { order: db.query(`SELECT * FROM orders WHERE id IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14 ...`) };
+3 |   return { order: db.query(`SELECT * FROM orders WHERE id IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14 ...`, []) };
   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ over 4096 bytes
   |
   = in: [prefetch] .get_order
@@ -2292,12 +2346,12 @@ error[write_replace]: a write replaces rows (REPLACE)
  --> src/orders.ts:3:15
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute("REPLACE INTO stock (id, n) VALUES (?1, ?2)", ctx.id, 5);
+3 |   db.execute("REPLACE INTO stock (id, n) VALUES (?1, ?2)", [ctx.id, 5]);
   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ deletes the rows it collides with
   |
   = in: [handle] .place_order
   = why: REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE delete every row the new one collides with, and SQLite counts none of the rows they delete, so neither `.expectRows` nor the server can see them
-  = help: write an upsert, which changes the one row it names, and say its row: `db.execute("INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET n = excluded.n", ctx.id, n).expectRows(1);`
+  = help: write an upsert, which changes the one row it names, and say its row: `db.execute("INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET n = excluded.n", [ctx.id, n]).expectRows(1);`
 ```
 
 ## `sql_column_unknown`
@@ -2309,7 +2363,7 @@ error[sql_column_unknown]: SQL names a column that is not there
  --> src/orders.ts:3:40
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { order: db.query("SELECT id, totl FROM orders WHERE id = ?1", ctx.id) };
+3 |   return { order: db.query("SELECT id, totl FROM orders WHERE id = ?1", [ctx.id]) };
   |                                        ^^^^ no column `totl`; there is `orders.total`
   |
   = in: [prefetch] .get_order
@@ -2327,7 +2381,7 @@ error[sql_table_unknown]: SQL names a table that is not there
  --> src/orders.ts:3:44
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { order: db.query("SELECT id FROM receipts WHERE id = ?1", ctx.id) };
+3 |   return { order: db.query("SELECT id FROM receipts WHERE id = ?1", [ctx.id]) };
   |                                            ^^^^^^^^ no table `receipts`
   |
   = in: [prefetch] .get_order
@@ -2345,7 +2399,7 @@ error[sql_not_prepared]: SQL that SQLite cannot run on the project's tables
  --> src/orders.ts:3:44
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { order: db.query("SELECT id FORM orders WHERE id = ?1", ctx.id) };
+3 |   return { order: db.query("SELECT id FORM orders WHERE id = ?1", [ctx.id]) };
   |                                            ^^^^^^ SQLite's words: near "orders": syntax error
   |
   = in: [prefetch] .get_order
@@ -2363,12 +2417,12 @@ error[sql_clock_read]: a handler's SQL reads the clock
  --> src/orders.ts:3:67
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { late: db.queryAll("SELECT id FROM orders WHERE state < CURRENT_TIMESTAMP") };
+3 |   return { late: db.queryAll("SELECT id FROM orders WHERE state < CURRENT_TIMESTAMP", []) };
   |                                                                   ^^^^^^^^^^^^^^^^^ `CURRENT_TIMESTAMP` reads the clock
   |
   = in: [prefetch] .get_order
   = why: a handler run again on the same action (a live page, a replay, a test) must give the same answer, and a write run again from the log must write the same row; the server refuses this SQL too
-  = help: pass the action's time, `ctx.now`, as a parameter: `db.query("SELECT id FROM orders WHERE due_at < ?1", ctx.now)`. It is in milliseconds; as SQLite writes a time it is `datetime(?1 / 1000, 'unixepoch')`
+  = help: pass the action's time, `ctx.now`, as a parameter: `db.query("SELECT id FROM orders WHERE due_at < ?1", [ctx.now])`. It is in milliseconds; as SQLite writes a time it is `datetime(?1 / 1000, 'unixepoch')`
 ```
 
 ## `sql_randomness_drawn`
@@ -2380,12 +2434,12 @@ error[sql_randomness_drawn]: a handler's SQL draws randomness
  --> src/orders.ts:3:62
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { some: db.queryAll("SELECT id FROM orders ORDER BY random() LIMIT 5") };
+3 |   return { some: db.queryAll("SELECT id FROM orders ORDER BY random() LIMIT 5", []) };
   |                                                              ^^^^^^ `random` draws randomness
   |
   = in: [prefetch] .get_order
   = why: a handler run again on the same action (a live page, a replay, a test) must give the same answer, and a write run again from the log must write the same row; the server refuses this SQL too
-  = help: draw it with `ctx.random` and pass it as a parameter: `db.execute("INSERT INTO codes (code) VALUES (?1)", ctx.random.int("code", 1000000))`. For rows in a random order, read them and choose with `ctx.random` in the [handle]
+  = help: draw it with `ctx.random` and pass it as a parameter: `db.execute("INSERT INTO codes (code) VALUES (?1)", [ctx.random.int("code", 1000000)])`. For rows in a random order, read them and choose with `ctx.random` in the [handle]
 ```
 
 ## `sql_values_count`
@@ -2397,11 +2451,11 @@ error[sql_values_count]: a call gives its SQL more or fewer values than the SQL 
  --> src/orders.ts:3:19
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { order: db.query("SELECT total FROM orders WHERE id = ?1") };
+3 |   return { order: db.query("SELECT total FROM orders WHERE id = ?1", []) };
   |                   ^^^^^^^^ its SQL has 1 parameter and it gives 0 values
   |
   = in: [prefetch] .get_order
-  = why: the server binds one value to each parameter, `?1` to the first value after the SQL, and refuses a statement that is given another number
+  = why: the server binds one value to each parameter, `?1` to the first value of the list, and refuses a statement that is given another number
   = help: a statement has as many parameters as the highest number in it: `?3` alone makes three. Give a value for each, and none more
 ```
 
@@ -2489,7 +2543,7 @@ error[client_nested_literal_changes_context]: a literal in a `${}` leaves the ou
  --> src/notes.ts:2:25
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p>${ok ? `<b title="` : ""}x</p>`);
+2 |   page.html(`<p>${ok ? `<b title="` : ""}x</p>`, {});
   |                         ^^^^^^^^ ends in a "..." value
   |
   = why: the outer literal goes on after the `${}` as if this one ended where it began, so the build would read the rest of the page wrong
@@ -2505,7 +2559,7 @@ error[client_hole_in_script_attribute]: a server value in an attribute of a `<sc
  --> src/notes.ts:2:27
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script src="${url}"></script>`);
+2 |   page.html(`<script src="${url}"></script>`, {});
   |                           ^^^^^^ a server value here
   |
   = why: a script's type and address decide what runs; the build reads them, so they are written in the literal
@@ -2521,7 +2575,7 @@ error[client_hole_in_plain_script]: a server value in a script that is not a sig
  --> src/notes.ts:2:54
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="application/json">{"who":"${customer}"}</script>`);
+2 |   page.html(`<script type="application/json">{"who":"${customer}"}</script>`, {});
   |                                                      ^^^^^^^^^^^ a server value here
   |
   = why: a script's text is code, or data its reader parses, and HTML escaping makes a value safe in neither: in a plain script the value runs as code, and in a data script (`application/json`) a quote in it ends the string
@@ -2537,7 +2591,7 @@ error[client_hole_unquoted]: a server value in an unquoted attribute value
  --> src/notes.ts:2:27
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<input value=${draft}>`);
+2 |   page.html(`<input value=${draft}>`, {});
   |                           ^^^^^^^^ not in quotes
   |
   = why: HTML escaping leaves a space, `=` and letters as they are, so a visitor's text there becomes attributes or a tag of its own, a `data-k-` marker among them, and the build cannot know what the browser will read
@@ -2553,7 +2607,7 @@ error[client_hole_in_tag]: a server value inside a tag
  --> src/notes.ts:2:17
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p ${attributes}>x</p>`);
+2 |   page.html(`<p ${attributes}>x</p>`, {});
   |                 ^^^^^^^^^^^^^ a server value between attributes
   |
   = why: HTML escaping leaves a space, `=` and letters as they are, so a visitor's text there becomes attributes or a tag of its own, a `data-k-` marker among them, and the build cannot know what the browser will read
@@ -2569,7 +2623,7 @@ error[client_hole_in_comment]: a server value in a comment
  --> src/notes.ts:2:19
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<!-- ${note} -->`);
+2 |   page.html(`<!-- ${note} -->`, {});
   |                   ^^^^^^^ a server value in a comment
   |
   = why: HTML escaping leaves `-` and letters as they are: text at a comment's start can make the engine's own `<!--k:...-->` marker, or end the comment
@@ -2585,7 +2639,7 @@ error[client_marker_comment]: a comment in the engine's own form
  --> src/notes.ts:2:17
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p><!--k:1-->x</p>`);
+2 |   page.html(`<p><!--k:1-->x</p>`, {});
   |                 ^^^^^^ `<!--k:` or `<!--/k`
   |
   = why: `<!--k:...-->` and `<!--/k-->` are the markers the build writes for `{{ }}`
@@ -2601,7 +2655,7 @@ error[client_markup_declaration]: a `<!...>`, `<?...>` or `</...>` that is neith
  --> src/notes.ts:2:19
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<svg><![CDATA[ a < b ]]></svg>`);
+2 |   page.html(`<svg><![CDATA[ a < b ]]></svg>`, {});
   |                   ^^^^^^^^^ a CDATA section
   |
   = why: a browser reads `<![CDATA[` as a section that runs to `]]>` inside <svg> and <math> and as a comment that ends at the first `>` everywhere else, so what follows it, a server value among it, is markup in one reading and text in the other; the other forms are comments to today's browsers and may be more to the next. The build does not guess which reading a browser takes
@@ -2617,7 +2671,7 @@ error[client_plaintext]: a <plaintext> element
  --> src/notes.ts:2:29
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p>The log:</p><plaintext>`);
+2 |   page.html(`<p>The log:</p><plaintext>`, {});
   |                             ^^^^^^^^^^ nothing after it is markup
   |
   = why: after <plaintext> a browser reads the rest of the page as text, or as markup inside <svg> and <math>: the build cannot place anything that follows it
@@ -2633,7 +2687,7 @@ error[client_raw_text_read_two_ways]: an element whose content is read two ways
  --> src/notes.ts:2:22
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<select><xmp><option title="</xmp>${label}</option></select>`);
+2 |   page.html(`<select><xmp><option title="</xmp>${label}</option></select>`, {});
   |                      ^^^^^ the content of <xmp>
   |
   = why: a browser reads the content of <style>, <script>, <textarea>, <title>, <xmp>, <iframe>, <noembed>, <noframes> and <noscript> as text in most places and as markup in others (inside <svg> and <math>, in a <select>, a <noscript> read without scripts). The build does not guess where this one stands: its content must be safe read both ways, and read as markup this one holds a handler, a script or a marker, does not end where its text ends, or puts a server value where markup's rules do not allow one
@@ -2649,7 +2703,7 @@ error[client_live_in_noscript]: a handler, `{{ }}`, script or marker inside <nos
  --> src/notes.ts:2:24
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<noscript><button onclick="go()">x</button></noscript>`);
+2 |   page.html(`<noscript><button onclick="go()">x</button></noscript>`, {});
   |                        ^^^^^^^ inside <noscript>
   |
   = why: its content shows only where no script runs, and the engine reads it as markup in an arriving page but the browser as text in the document
@@ -2665,7 +2719,7 @@ error[client_framework_attribute]: an attribute in the framework's names
  --> src/notes.ts:2:17
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p data-k-a-1>x</p>`);
+2 |   page.html(`<p data-k-a-1>x</p>`, {});
   |                 ^^^^^^^^^^ `data-k-a-1`
   |
   = why: `data-k-` attributes are the markers the build writes, and the engine binds every one it finds; `data-kissly` is the framework's too
@@ -2681,7 +2735,7 @@ error[client_script_type_encoded]: a character reference in a script's type
  --> src/notes.ts:2:28
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="&#107;issly">sig n = 1;</script>`);
+2 |   page.html(`<script type="&#107;issly">sig n = 1;</script>`, {});
   |                            ^^^^^^ encoded
   |
   = why: the browser decodes it (`&#107;issly` is `kissly`); the build takes a signals script by its type as written, and would leave this one in the page unread
@@ -2697,7 +2751,7 @@ error[client_answer_script]: a script of type kissly-answer
  --> src/notes.ts:2:14
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly-answer">x</script>`);
+2 |   page.html(`<script type="kissly-answer">x</script>`, {});
   |              ^^^^^^^ the server's own
   |
   = why: the server appends the one answer script of a document
@@ -2713,7 +2767,7 @@ error[client_engine_script]: the engine's script element, written by hand
  --> src/notes.ts:2:20
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<head><script src="/kissly-1f.js"></script></head>`);
+2 |   page.html(`<head><script src="/kissly-1f.js"></script></head>`, {});
   |                    ^^^^^^^ the build's own
   |
   = why: the build writes the engine's script element after <head>, with the digest of the engine it built
@@ -2729,7 +2783,7 @@ error[client_failure_element]: a handler or `{{ }}` on the element of id kissly-
  --> src/notes.ts:2:39
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<div id="kissly-failure" onclick="go()"></div>`);
+2 |   page.html(`<div id="kissly-failure" onclick="go()"></div>`, {});
   |                                       ^^^^^^^ the failure notice's element
   |
   = why: the framework swaps its failure notice into that element
@@ -2745,7 +2799,7 @@ error[client_inline_script]: an inline <script> the page's policy refuses
  --> src/notes.ts:2:54
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="start()">Start</button><script>function start() {}</script>`);
+2 |   page.html(`<button onclick="start()">Start</button><script>function start() {}</script>`, {});
   |                                                      ^^^^^^^^ runs nowhere
   |
   = why: this project writes the client's syntax (a handler, a `{{ }}`, a signals script or `js`), so its pages load the engine and are sent with a strict content security policy (no inline script): the browser will not run this and logs an error at every load
@@ -2761,7 +2815,7 @@ error[client_sig_in_plain_script]: a `sig` in a plain <script>
  --> src/notes.ts:2:14
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script>sig n = 1;</script>`);
+2 |   page.html(`<script>sig n = 1;</script>`, {});
   |              ^^^^^^^^ not a signals script
   |
   = why: the page's policy refuses an inline script; a signals script carries a type the browser does not run, and the build compiles it
@@ -2777,7 +2831,7 @@ error[client_script_not_closed]: a signals script is not closed in its literal
  --> src/notes.ts:2:14
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig n = 1;`);
+2 |   page.html(`<script type="kissly">sig n = 1;`, {});
   |              ^^^^^^^ ends before `</script>`
   |
   = why: the build compiles a signals script from one literal; the rest is glued on with `+` or comes from another function, so the build cannot take the script out of the page
@@ -2793,7 +2847,7 @@ error[client_value_outside_sig]: `value(...)` in an attribute
  --> src/notes.ts:2:24
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p title="${value(title)}">x</p>`);
+2 |   page.html(`<p title="${value(title)}">x</p>`, {});
   |                        ^^^^^^^^^^^^^^^ the encoder for a script
   |
   = why: `value` writes JSON for a `sig`'s first value: a string's own `"` ends the attribute, and the rest of it is read as attributes
@@ -2809,7 +2863,7 @@ error[client_srcdoc]: a server value or `{{ }}` in `srcdoc`
  --> src/notes.ts:2:30
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<iframe srcdoc="${preview}"></iframe>`);
+2 |   page.html(`<iframe srcdoc="${preview}"></iframe>`, {});
   |                              ^^^^^^^^^^ a server value in a page of its own
   |
   = why: `srcdoc` is a whole page of the same origin: the browser decodes the attribute and reads its text as markup again, so a visitor's text there is tags and scripts the build never read
@@ -2825,7 +2879,7 @@ error[client_script_type_not_exact]: a signals script whose type is not exactly 
  --> src/notes.ts:2:28
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="Kissly">sig n = 1;</script>`);
+2 |   page.html(`<script type="Kissly">sig n = 1;</script>`, {});
   |                            ^^^^^^ not `type="kissly"`
   |
   = why: the build takes a signals script by its type as written, lower case and without spaces; this one it would leave in the page, and its signals would not exist
@@ -2841,7 +2895,7 @@ error[client_script_comment_open]: `<!--` inside a script
  --> src/notes.ts:2:46
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="application/json"><!-- {"a": 1} --></script>`);
+2 |   page.html(`<script type="application/json"><!-- {"a": 1} --></script>`, {});
   |                                              ^^^^ `<!--` in a script's content
   |
   = why: after `<!--` a browser reads a script otherwise than the build does: a later `<script` there makes the next `</script>` part of the script's text, so the script goes on past where the build read its end, and the markup after it, a server value's place among it, is read as something else. The build does not follow that reading; it refuses what begins it, in a script of any type, with or without `src`
@@ -2949,7 +3003,7 @@ error[client_attribute_duplicate]: an attribute twice on one tag
  --> src/notes.ts:2:22
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="a()" onclick="b()">x</button>`);
+2 |   page.html(`<button onclick="a()" onclick="b()">x</button>`, {});
   |                      ^^^^^^^ `onclick` again
   |
   = why: the browser keeps the first and drops the rest; the build would mark both. Across literals too: an attribute in a `${...}` of a tag is on that tag
@@ -2965,7 +3019,7 @@ error[client_handler_unquoted]: a handler's value is not quoted
  --> src/notes.ts:2:22
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick=go()>x</button>`);
+2 |   page.html(`<button onclick=go()>x</button>`, {});
   |                      ^^^^^^^ `onclick` unquoted
   |
   = why: the build reads a handler's value from its quotes to its quotes
@@ -2996,7 +3050,7 @@ error[client_hole_in_handler]: a server value inside a handler
  --> src/notes.ts:2:36
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="save(${id})">x</button>`);
+2 |   page.html(`<button onclick="save(${id})">x</button>`, {});
   |                                    ^^^^^ in `onclick`
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it. In TypeScript a `${` of the client code's own opens such a value in the string
@@ -3012,7 +3066,7 @@ error[client_hole_in_binding]: a server value inside `{{ }}`
  --> src/notes.ts:2:27
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p>{{count + ${base}}}</p>`);
+2 |   page.html(`<p>{{count + ${base}}}</p>`, {});
   |                           ^^^^^^^ a server value here
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it
@@ -3028,7 +3082,7 @@ error[client_hole_in_script]: a server value inside a signals script's code
  --> src/notes.ts:3:23
   |
 2 |   page.html(`<script type="kissly">sig n = 1;
-3 | function f() { return ${limit}; }</script>`);
+3 | function f() { return ${limit}; }</script>`, {});
   |                       ^^^^^^^^ a server value here
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it. In TypeScript a backtick or `${` of the client code's own ends the string or opens such a value
@@ -3044,7 +3098,7 @@ error[client_hole_beside_binding]: a server value beside `{{ }}` in one value
  --> src/notes.ts:2:37
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p title="{{greeting}} ${who}">x</p>`);
+2 |   page.html(`<p title="{{greeting}} ${who}">x</p>`, {});
   |                                     ^^^^^^ a server value in a bound value
   |
   = why: the engine works a bound value out whole from what the build read; the server's part changes per request and is not in it, so the engine would write over it
@@ -3060,7 +3114,7 @@ error[client_binding_not_closed]: `{{` is not closed in its literal
  --> src/notes.ts:2:17
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p>{{count</p>`);
+2 |   page.html(`<p>{{count</p>`, {});
   |                 ^^ no `}}` after it
   |
   = why: the build compiles a `{{ }}` from one literal, and this one has no `}}` after it
@@ -3076,7 +3130,7 @@ error[client_binding_in_tag]: `{{ }}` in a tag, outside an attribute's value
  --> src/notes.ts:2:17
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p {{shown}}>x</p>`);
+2 |   page.html(`<p {{shown}}>x</p>`, {});
   |                 ^^^^^^^^^ read as an attribute's name
   |
   = why: the browser reads it as an attribute's name
@@ -3092,7 +3146,7 @@ error[client_binding_unquoted]: `{{ }}` in an unquoted value
  --> src/notes.ts:2:23
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p title={{t}}>x</p>`);
+2 |   page.html(`<p title={{t}}>x</p>`, {});
   |                       ^^^^^ `title` unquoted
   |
   = why: the build reads an attribute's value from its quotes to its quotes; unquoted, the browser ends it at the first space
@@ -3108,7 +3162,7 @@ error[client_binding_quote_ends]: an attribute's quote ends inside `{{ }}`
  --> src/notes.ts:2:30
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p title="{{a ? "x" : "y"}}">z</p>`);
+2 |   page.html(`<p title="{{a ? "x" : "y"}}">z</p>`, {});
   |                              ^^^ `title` ends here
   |
   = why: the browser ends the value at its closing quote, in the middle of the expression
@@ -3139,7 +3193,7 @@ error[client_binding_in_title]: `{{ }}` in <title>
  --> src/notes.ts:2:21
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<title>{{heading}}</title>`);
+2 |   page.html(`<title>{{heading}}</title>`, {});
   |                     ^^^^^^^^^^^ in <title>
   |
   = why: the engine fills the body only, and an arriving page's body only is read
@@ -3155,7 +3209,7 @@ error[client_binding_breaks_markup]: a `<` inside `{{ }}` starts a tag
  --> src/notes.ts:2:21
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p>{{a <b}}</p>`);
+2 |   page.html(`<p>{{a <b}}</p>`, {});
   |                     ^^^^ a tag starts here
   |
   = why: the browser reads `<` followed by a letter, `/` or `!` in text as markup, so the `{{ }}` it hands the engine is cut there
@@ -3171,7 +3225,7 @@ error[client_binding_not_whole]: a property is shown from one `{{ }}` and someth
  --> src/notes.ts:2:28
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<input value="n: {{n}}">`);
+2 |   page.html(`<input value="n: {{n}}">`, {});
   |                            ^^^^^^^^ `value` is not one `{{ }}`
   |
   = why: the attribute is a property of the element, not text: the engine sets it from one value
@@ -3187,7 +3241,7 @@ error[client_binding_not_one_expression]: `{{ }}` holds more than one expression
  --> src/notes.ts:2:17
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p>{{a); (b}}</p>`);
+2 |   page.html(`<p>{{a); (b}}</p>`, {});
   |                 ^^^^ not one expression
   |
   = why: a `{{ }}` is worked out to one value
@@ -3203,7 +3257,7 @@ error[client_character_reference]: a character reference the build does not deco
  --> src/notes.ts:2:37
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="go('a &copy; b')">x</button>`);
+2 |   page.html(`<button onclick="go('a &copy; b')">x</button>`, {});
   |                                     ^^^^^^ unknown here
   |
   = why: the engine finds a piece by the text the browser decodes; the build decodes `&amp;` `&lt;` `&gt;` `&quot;` `&apos;` `&nbsp;` and numeric references only
@@ -3219,7 +3273,7 @@ error[client_backslash]: a backslash in client code inside a string
  --> src/notes.ts:2:35
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="go(/\d+/)">x</button>`);
+2 |   page.html(`<button onclick="go(/\d+/)">x</button>`, {});
   |                                   ^^ read as an escape
   |
   = why: the server's language reads a backslash in a string as an escape and drops it in silence (`\S` is `S`), so the browser would run other code than the page shows
@@ -3235,7 +3289,7 @@ error[client_mirror_not_bound]: a control sets a signal from its value and does 
  --> src/notes.ts:2:67
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig draft = "";</script><input oninput="draft = this.value">`);
+2 |   page.html(`<script type="kissly">sig draft = "";</script><input oninput="draft = this.value">`, {});
   |                                                                   ^^^^^^^ sets `draft`
   |
   = why: the control and the signal must have one owner: when the server's page arrives the engine writes the control from the signal, and a control that shows something else can show one value and send another
@@ -3266,7 +3320,7 @@ error[client_binding_reads_no_signal]: a `{{ }}` that reads no signal
  --> src/notes.ts:2:23
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p>Hello {{first_name}}</p>`);
+2 |   page.html(`<p>Hello {{first_name}}</p>`, {});
   |                       ^^^^^^^^^^^^^^ no `sig` or script's function is read here
   |
   = why: a `{{ }}` is worked out again when a signal it reads changes, and the build replaces it with a marker for the engine: one that reads no signal and no function of a signals script never changes, and braces meant for another program (a mail merge, a template shown as text) would be erased
@@ -3282,7 +3336,7 @@ error[client_binding_text_moved]: a `{{ }}` in text where a browser keeps no tex
  --> src/notes.ts:2:66
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig total = 0;</script><table>{{total}}<tr><td>x</td></tr></table>`);
+2 |   page.html(`<script type="kissly">sig total = 0;</script><table>{{total}}<tr><td>x</td></tr></table>`, {});
   |                                                                  ^^^^^^^^^ a browser moves text out of <table>
   |
   = why: text is not allowed directly inside this element: the browser moves it elsewhere and leaves the build's markers behind, so the engine would find no text to change
@@ -3298,7 +3352,7 @@ error[client_binding_in_template]: a `{{ }}` inside a <template>
  --> src/notes.ts:2:68
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig n = 0;</script><template><p>{{n}}</p></template>`);
+2 |   page.html(`<script type="kissly">sig n = 0;</script><template><p>{{n}}</p></template>`, {});
   |                                                                    ^^^^^ in a template's content
   |
   = why: a template's content is no part of the page: a browser shows none of it and the engine fills nothing there, so the `{{ }}` would never change, there or in a copy of the content
@@ -3314,7 +3368,7 @@ error[client_handler_async_returns_false]: `return false` in a handler that awai
  --> src/notes.ts:2:64
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<form onsubmit="await action.save_note(null, {}); return false">x</form>`);
+2 |   page.html(`<form onsubmit="await action.save_note(null, {}); return false">x</form>`, {});
   |                                                                ^^^^^^^^^^^^ returned after the event is over
   |
   = why: a handler that uses `await` is an async function: what it returns is a promise, and by the time it settles the browser has already done the event's default
@@ -3330,7 +3384,7 @@ error[client_sig_not_first]: a `sig` after the script's code, or inside it
  --> src/notes.ts:3:1
   |
 2 |   page.html(`<script type="kissly">function f() {}
-3 | sig n = 1;</script>`);
+3 | sig n = 1;</script>`, {});
   | ^^^^^ not in the first values
   |
   = why: a script declares its signals, then its code: the build takes the `sig`s out of the page and every signal has its first value before any of the code runs
@@ -3346,7 +3400,7 @@ error[client_sig_not_one_name]: a `sig` declares something other than one name
  --> src/notes.ts:2:36
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig a = 1, b = 2;</script>`);
+2 |   page.html(`<script type="kissly">sig a = 1, b = 2;</script>`, {});
   |                                    ^^^^^ one name, one value
   |
   = why: a signal is a name and a primitive value
@@ -3362,7 +3416,7 @@ error[client_sig_declared_twice]: a signal is declared twice in one script
  --> src/notes.ts:2:51
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig n = 1; sig n = 2;</script>`);
+2 |   page.html(`<script type="kissly">sig n = 1; sig n = 2;</script>`, {});
   |                                                   ^^^^^ `n` again
   |
   = why: a page has one signal of a name
@@ -3378,7 +3432,7 @@ error[client_sig_without_value]: a signal has no first value
  --> src/notes.ts:2:40
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig n;</script>`);
+2 |   page.html(`<script type="kissly">sig n;</script>`, {});
   |                                        ^^ `n` has none
   |
   = why: a signal starts with a value the page carries
@@ -3394,7 +3448,7 @@ error[client_sig_encoder_required]: a signal's first value is a server value not
  --> src/notes.ts:2:47
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig body = ${note.body};</script>`);
+2 |   page.html(`<script type="kissly">sig body = ${note.body};</script>`, {});
   |                                               ^^^^^^^^^^^^ `body` is not `value(...)`
   |
   = why: the server's first values travel in the page as a JSON list; only `value()` writes a value as JSON a script element can hold (a `</script>` or a quote in the data would end the element or the string)
@@ -3410,7 +3464,7 @@ error[client_sig_not_a_value]: a signal's first value is neither a literal nor t
  --> src/notes.ts:2:44
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig t = Date.now();</script>`);
+2 |   page.html(`<script type="kissly">sig t = Date.now();</script>`, {});
   |                                            ^^^^^^^^^^ `t` is worked out
   |
   = why: a first value travels in the page as data and no code is run to make it; a signal holds a boolean, a number or a string
@@ -3426,7 +3480,7 @@ error[client_sig_not_json]: a signal's first value is not written as JSON
  --> src/notes.ts:2:44
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig s = 'hi';</script>`);
+2 |   page.html(`<script type="kissly">sig s = 'hi';</script>`, {});
   |                                            ^^^^ `s` is not JSON
   |
   = why: a first value is data, written one way whether it is a literal or the server's: single quotes, a leading `.`, `+`, `_` separators, hex and JavaScript's own escapes are not JSON
@@ -3442,7 +3496,7 @@ error[client_sig_not_finite]: a `sig`'s first value is a number a signal cannot 
  --> src/notes.ts:2:46
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig big = 1e999;</script>`);
+2 |   page.html(`<script type="kissly">sig big = 1e999;</script>`, {});
   |                                              ^^^^^ `big` would be Infinity
   |
   = why: a signal holds a boolean, a finite number or a string; this number is past what JavaScript's numbers hold, and the engine would refuse the page
@@ -3474,7 +3528,7 @@ error[client_sig_reads_signal]: a signal's first value reads a signal
  --> src/notes.ts:2:55
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig a = 1; sig b = a;</script>`);
+2 |   page.html(`<script type="kissly">sig a = 1; sig b = a;</script>`, {});
   |                                                       ^^ reads `a`
   |
   = why: a `sig` is a value, set once: not a formula, and not a copy taken once in silence
@@ -3506,7 +3560,7 @@ error[client_script_name_not_function]: a script's variable is read outside its 
  --> src/notes.ts:2:77
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig n = 1; const limit = 5;</script><p>{{limit}}</p>`);
+2 |   page.html(`<script type="kissly">sig n = 1; const limit = 5;</script><p>{{limit}}</p>`, {});
   |                                                                             ^^^^^^^ `limit` is no function
   |
   = why: handlers and `{{ }}` reach a signals script's functions only; its other top-level names stay inside the script
@@ -3522,7 +3576,7 @@ error[client_signal_redeclared]: a signal is declared again in client code
  --> src/notes.ts:2:76
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig n = 1;</script><button onclick="let n = 2; go(n)">x</button>`);
+2 |   page.html(`<script type="kissly">sig n = 1;</script><button onclick="let n = 2; go(n)">x</button>`, {});
   |                                                                            ^^^^^ `n` again
   |
   = why: a local of a signal's name would make each use mean one or the other, and the build reads each use of the name as the signal
@@ -3538,7 +3592,7 @@ error[client_script_syntax]: a signals script does not parse
  --> src/notes.ts:3:1
   |
 2 |   page.html(`<script type="kissly">sig n = 1;
-3 | function f( {}</script>`);
+3 | function f( {}</script>`, {});
   | ^^^^^^^^^^^ not JavaScript here
   |
   = why: the build reads a signals script as JavaScript
@@ -3554,7 +3608,7 @@ error[client_handler_syntax]: a handler does not parse
  --> src/notes.ts:2:31
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="save(">x</button>`);
+2 |   page.html(`<button onclick="save(">x</button>`, {});
   |                               ^^^^^ in `onclick`
   |
   = why: a handler is the body of a function the engine calls with `event`
@@ -3570,7 +3624,7 @@ error[client_binding_syntax]: the expression in `{{ }}` does not parse
  --> src/notes.ts:2:21
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p>{{a +}}</p>`);
+2 |   page.html(`<p>{{a +}}</p>`, {});
   |                     ^^^ not JavaScript here
   |
   = why: a `{{ }}` holds one JavaScript expression and ends at the first `}}`
@@ -3649,7 +3703,7 @@ error[client_action_computed]: `action[...]`: the build cannot tell which action
  --> src/notes.ts:2:31
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="action[name](null, {})">x</button>`);
+2 |   page.html(`<button onclick="action[name](null, {})">x</button>`, {});
   |                               ^^^^^^^^^^^^ computed
   |
   = why: the build checks each action a page calls against the server's
@@ -3665,7 +3719,7 @@ error[client_action_unknown]: the server has no action of this name
  --> src/notes.ts:2:38
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="action.save_nte(null, {})">x</button>`);
+2 |   page.html(`<button onclick="action.save_nte(null, {})">x</button>`, {});
   |                                      ^^^^^^^^ `save_nte` is not an action
   |
   = why: a page calls the actions the handlers route; their `[route]` annotations name them
@@ -3681,7 +3735,7 @@ error[client_action_in_binding]: an action called inside `{{ }}`
  --> src/notes.ts:2:19
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p>{{action.save_note(null, {})}}</p>`);
+2 |   page.html(`<p>{{action.save_note(null, {})}}</p>`, {});
   |                   ^^^^^^^^^^^^^^^^ sent at every redraw
   |
   = why: a `{{ }}` is worked out again whenever any signal changes
@@ -3697,7 +3751,7 @@ error[client_operation_renamed]: `operation` is now called `action`
  --> src/notes.ts:2:31
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="operation.save_note(null, {})">x</button>`);
+2 |   page.html(`<button onclick="operation.save_note(null, {})">x</button>`, {});
   |                               ^^^^^^^^^ the old name of `action`
   |
   = why: a page calls the server's actions through `action`; `operation` was its name before, and a page has no global of that name now
@@ -3713,7 +3767,7 @@ error[client_document_write]: `document.write` in client code
  --> src/notes.ts:2:31
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="document.write('x')">x</button>`);
+2 |   page.html(`<button onclick="document.write('x')">x</button>`, {});
   |                               ^^^^^^^^^^^^^^ replaces the page
   |
   = why: the engine keeps a page's state in its elements and signals; writing the document replaces it
@@ -3729,7 +3783,7 @@ error[client_document_current_script]: `document.currentScript` in client code
  --> src/notes.ts:2:19
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p>{{document.currentScript.id}}</p>`);
+2 |   page.html(`<p>{{document.currentScript.id}}</p>`, {});
   |                   ^^^^^^^^^^^^^^^^^^^^^^ never the page's script
   |
   = why: the engine runs a page's compiled code from its own file, so the script that runs is never the page's
@@ -3745,7 +3799,7 @@ error[client_with]: `with` in client code
  --> src/notes.ts:2:31
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="with (o) { go(x); }">x</button>`);
+2 |   page.html(`<button onclick="with (o) { go(x); }">x</button>`, {});
   |                               ^^^^ names the build cannot read
   |
   = why: inside `with` a name may be the object's property or a signal, and the build cannot tell which
@@ -3761,12 +3815,12 @@ error[client_same_text_two_ways]: the same text compiled two ways
  --> src/orders.ts:2:62
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig count = 0;</script><p>{{label + count}}</p>`);
+2 |   page.html(`<script type="kissly">sig count = 0;</script><p>{{label + count}}</p>`, {});
   |                                                              ^^^^^^^ `label` is another kind of name here
  --> src/notes.ts:2:83
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig label = "Notes"; sig count = 0;</script><p>{{label + count}}</p>`);
+2 |   page.html(`<script type="kissly">sig label = "Notes"; sig count = 0;</script><p>{{label + count}}</p>`, {});
   |                                                                                   ^^^^^^^ here it is another
   |
   = why: the engine finds a piece's function by its text: in one file this name is a signal or a script's function, in the other something else, so one text would need two functions
@@ -3781,7 +3835,7 @@ a read's render sets a signal the browser's code assigns.
 error[client_signal_sent_by_read]: a read's render sets a signal the browser's code assigns
  --> src/notes.ts:6:14
   |
-5 |   page.html(note);
+5 |   page.html(note, {});
 6 |   page.sig({ draft: ctx.prefetched.note.body });
   |              ^^^^^^ `draft` is the browser's
   |
@@ -3802,7 +3856,7 @@ error[client_render_returns_value]: a [render] returns a value
   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ returned, never sent
   |
   = why: a render writes its answer on its second parameter, `page`, and returns nothing: the browser applies what it wrote, in the order written, and what it returns would be lost
-  = help: write it on the page: `page.html(markup)` for markup, `page.sig({ ... })` for signals, `page.run(code, { ... })` for code; a list of `html(...)`, `signals(...)` and `js(...)` is those calls, in its order
+  = help: write it on the page: `page.html(markup, {})` for markup, `page.sig({ ... })` for signals, `page.run(code, { ... })` for code; a list of `html(...)`, `signals(...)` and `js(...)` is those calls, in its order
 ```
 
 ## `client_js_code_not_literal`
@@ -3894,7 +3948,7 @@ error[client_code_refused_by_browser]: client code a browser refuses to load
  --> src/notes.ts:2:31
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<button onclick="x = a ?? b || c">x</button>`);
+2 |   page.html(`<button onclick="x = a ?? b || c">x</button>`, {});
   |                               ^^^^^ Unexpected token '||'
   |
   = why: the client file is one JavaScript file, and a browser that finds one error of syntax in it runs none of it: no page would have a handler, a signal or a `{{ }}`. The build reads client code with a parser that lets many such errors through (a name declared twice, `await` outside an async function, an octal literal), so it gives the whole file to node's, which is a browser's
@@ -3910,7 +3964,7 @@ error[asset_not_found]: a path under /assets/ that names no file
  --> src/page.ts:2:43
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<link rel="stylesheet" href="/assets/ap.css">`);
+2 |   page.html(`<link rel="stylesheet" href="/assets/ap.css">`, {});
   |                                           ^^^^^^^^^^^^^^ `/assets/ap.css` is not a file of `assets/`
   |
   = why: the build gives each file of `assets/` an address that holds the digest of its bytes, which a browser keeps for good, and rewrites the plain path to it; a file that is not there has no address, and the server serves nothing at the plain path
@@ -3926,7 +3980,7 @@ error[asset_path_query]: a query on a path under /assets/
  --> src/page.ts:2:24
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<img src="/assets/logo.png?v=3" alt="">`);
+2 |   page.html(`<img src="/assets/logo.png?v=3" alt="">`, {});
   |                        ^^^^^^^^^^^^^^^^^^^^ `/assets/logo.png?v=3` has a `?`
   |
   = why: the build gives each file of `assets/` an address that holds the digest of its bytes, which a browser keeps for good, and rewrites the plain path to it; a query that told one version of a file from another has nothing left to do, and the server serves a file at its whole address only
@@ -3974,7 +4028,7 @@ error[asset_path_built]: a path under /assets/ put together when the page is mad
  --> src/page.ts:2:24
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<img src="/assets/${ctx.theme}.png" alt="">`);
+2 |   page.html(`<img src="/assets/${ctx.theme}.png" alt="">`, {});
   |                        ^^^^^^^^^^^^^^^^^^^^^^^^ `/assets/${ctx.theme}.png` is a path only once its parts are joined
   |
   = why: the build gives each file of `assets/` an address that holds the digest of its bytes, which a browser keeps for good, and rewrites the plain path to it; a path with a `${}` in it or beside it, or a string that is a part of one, names no file the build can find, and the server serves nothing at the plain path it becomes
@@ -3990,7 +4044,7 @@ error[asset_path_in_code]: a path under /assets/ in code
  --> src/page.ts:2:57
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<img id="logo" alt="" onclick="logo.src = '/assets/logo.png'">`);
+2 |   page.html(`<img id="logo" alt="" onclick="logo.src = '/assets/logo.png'">`, {});
   |                                                         ^^^^^^^^^^^^^^^^ `/assets/logo.png` is in code, where the build rewrites no path
   |
   = why: the build gives each file of `assets/` an address that holds the digest of its bytes, which a browser keeps for good, and rewrites the plain path to it; the code of a handler attribute, a `{{ }}`, a `<script>` or `page.run()` reaches the browser as it is written, and the server serves nothing at the plain path

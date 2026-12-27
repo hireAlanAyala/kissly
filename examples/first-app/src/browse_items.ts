@@ -28,7 +28,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
        WHERE (created_at, id) < (?1, ?2)
        ORDER BY created_at DESC, id DESC
        LIMIT 21`,
-      ctx.data.before, ctx.data.before_id,
+      [ctx.data.before, ctx.data.before_id],
     ),
   };
 }
@@ -58,5 +58,5 @@ export function render(ctx: RenderContext, page: Page): void {
 <ul>${items.map((item) => `<li>${item.name}</li>`).join("")}</ul>
 ${next}
 </body>
-</html>`);
+</html>`, {});
 }

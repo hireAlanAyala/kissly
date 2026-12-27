@@ -286,7 +286,7 @@ const list_weights_source =
     \\
     \\// [prefetch] .list_items
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { items: db.queryAll("SELECT id, name, weight FROM items ORDER BY id LIMIT ?1", 50) };
+    \\  return { items: db.queryAll("SELECT id, name, weight FROM items ORDER BY id LIMIT ?1", [50]) };
     \\}
     \\
     \\// [handle] .list_items
@@ -297,7 +297,7 @@ const list_weights_source =
     \\// [render] .list_items
     \\export function render(ctx: RenderContext, page: Page): void {
     \\  const items = ctx.prefetched.items as any[] | null;
-    \\  page.html((items ?? []).map((i: any) => `<p>${i.name}:${i.weight}</p>`).join(""));
+    \\  page.html((items ?? []).map((i: any) => `<p>${i.name}:${i.weight}</p>`).join(""), {});
     \\}
     \\
 ;

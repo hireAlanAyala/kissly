@@ -25,7 +25,7 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .create_product
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    existing: db.query("SELECT id FROM products WHERE id = ?1", ctx.id),
+    existing: db.query("SELECT id FROM products WHERE id = ?1", [ctx.id]),
   };
 }
 
@@ -35,7 +35,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.existing) return "version_conflict";
   db.execute(
     "INSERT INTO products (id, name, description, price_cents, inventory, version, active) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-    ctx.data.id, ctx.data.name, ctx.data.description, ctx.data.price_cents, ctx.data.inventory, 1, true,
+    [ctx.data.id, ctx.data.name, ctx.data.description, ctx.data.price_cents, ctx.data.inventory, 1, true],
   );
   return "ok";
 }

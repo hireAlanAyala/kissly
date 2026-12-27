@@ -463,6 +463,10 @@ pub fn build(b: *std.Build) void {
             "Compare the simulated server with the production server on the same requests",
         ),
         .test_adapter = b.step("test-adapter", "Run TypeScript cross-language tests"),
+        .test_surface = b.step(
+            "test-surface",
+            "Hold each SDK's calls to packages/vectors/surface.json",
+        ),
         .test_rust = b.step(
             "test-rust",
             "Run the Rust SDK's rustfmt, clippy and tests on the pinned toolchain",
@@ -645,6 +649,7 @@ pub fn build(b: *std.Build) void {
         .native_addon = native_addon_step,
     });
     build_rust_tests(b, .{ .test_rust = steps.test_rust });
+    build_surface_check(b, .{ .test_surface = steps.test_surface });
     build_client_tests(b, .{ .install = steps.install, .test_client = steps.test_client });
     build_ledger(b, .{ .ledger = steps.ledger }, .{
         .stdx_module = stdx_module,
@@ -1502,6 +1507,7 @@ fn build_unit_tests(
         "src/annotation_sql.zig",
         "src/annotation_binding.zig",
         "src/annotation_binding_test.zig",
+        "src/annotation_call_shape_test.zig",
         "src/annotation_client.zig",
         "src/tree_sitter.zig",
         "src/client_literals.zig",
@@ -1892,6 +1898,25 @@ fn build_rust_tests(b: *std.Build, steps: struct { test_rust: *std.Build.Step })
     run.setName("test_rust.sh");
     run.has_side_effects = true;
     steps.test_rust.dependOn(&run.step);
+}
+
+/// Each SDK's calls, held to the one list of them
+/// (`packages/vectors/surface.json`), and the check held to what it is
+/// there to catch. It reads the TypeScript SDK with the TypeScript
+/// compiler the repository's lockfile installed, and the Rust SDK with
+/// the pinned toolchain's rustdoc; with either missing it fails.
+fn build_surface_check(b: *std.Build, steps: struct { test_surface: *std.Build.Step }) void {
+    var before: ?*std.Build.Step = null;
+    for ([_][]const u8{ "surface_check.ts", "surface_check_test.ts" }) |name| {
+        const run = b.addSystemCommand(&.{ "npx", "--no", "--", "tsx" });
+        run.addArg(b.fmt("src/scripts/{s}", .{name}));
+        run.setName(name);
+        run.has_side_effects = true;
+        // One after the other: each fails with its own words.
+        if (before) |step| run.step.dependOn(step);
+        before = &run.step;
+        steps.test_surface.dependOn(&run.step);
+    }
 }
 
 /// The browser engine (packages/client/): the server's answers against

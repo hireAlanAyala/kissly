@@ -137,7 +137,7 @@ test "declaration_parse: an arrow that is the object it returns, as the guide wr
     // docs/guide/prefetch.md: the body is the parenthesised literal.
     const content =
         \\export const prefetch = (ctx: PrefetchContext, db: PrefetchDb) => ({
-        \\  order: db.query("SELECT 1", ctx.id),
+        \\  order: db.query("SELECT 1", [ctx.id]),
         \\});
         \\
     ;
@@ -145,7 +145,7 @@ test "declaration_parse: an arrow that is the object it returns, as the guide wr
         .content = content,
         .name = "prefetch",
         .header = "export const prefetch = (ctx: PrefetchContext, db: PrefetchDb) => ",
-        .body = "({\n  order: db.query(\"SELECT 1\", ctx.id),\n})",
+        .body = "({\n  order: db.query(\"SELECT 1\", [ctx.id]),\n})",
     }});
 
     // Its checks read the literal's inside, after a header that ends
@@ -156,7 +156,7 @@ test "declaration_parse: an arrow that is the object it returns, as the guide wr
     try std.testing.expect(reading.literal);
     try std.testing.expect(std.mem.endsWith(u8, reading.header, "=> ("));
     try std.testing.expectEqualStrings(
-        "\n  order: db.query(\"SELECT 1\", ctx.id),\n}",
+        "\n  order: db.query(\"SELECT 1\", [ctx.id]),\n}",
         reading.body,
     );
 }

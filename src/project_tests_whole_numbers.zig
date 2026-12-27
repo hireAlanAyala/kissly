@@ -52,13 +52,13 @@ const keep_amount_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const { total, as } = ctx.data;
     \\  const given = as === "bigint" ? BigInt(total) : as === "number" ? Number(total) : total;
-    \\  db.execute("INSERT INTO amounts (id, total) VALUES (?1, ?2)", ctx.id, given);
+    \\  db.execute("INSERT INTO amounts (id, total) VALUES (?1, ?2)", [ctx.id, given]);
     \\  return "ok";
     \\}
     \\
     \\// [render] .keep_amount
     \\export function render(ctx: RenderContext, page: Page): void {
-    \\  switch (ctx.status) { case "ok": page.html("<p>kept</p>"); return; }
+    \\  switch (ctx.status) { case "ok": page.html("<p>kept</p>", {}); return; }
     \\}
     \\
 ;
@@ -78,7 +78,7 @@ const see_amount_source =
     \\
     \\// [prefetch] .NAME
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { amount: db.query("SELECT COLUMNS FROM amounts WHERE id = ?1", ID) };
+    \\  return { amount: db.query("SELECT COLUMNS FROM amounts WHERE id = ?1", [ID]) };
     \\}
     \\
     \\// [handle] .NAME
@@ -87,7 +87,7 @@ const see_amount_source =
     \\// [render] .NAME
     \\export function render(ctx: RenderContext, page: Page): void {
     \\  switch (ctx.status) {
-    \\    case "ok": page.html(`<p>${Object.values(ctx.prefetched.amount).join(" ")}</p>`); return;
+    \\    case "ok": page.html(`<p>${Object.values(ctx.prefetched.amount).join(" ")}</p>`, {}); return;
     \\  }
     \\}
     \\
@@ -131,7 +131,7 @@ const count_amount_source =
     \\
     \\// [render] .count_amount
     \\export function render(ctx: RenderContext, page: Page): void {
-    \\  switch (ctx.status) { case "ok": page.html("<p>asked</p>"); return; }
+    \\  switch (ctx.status) { case "ok": page.html("<p>asked</p>", {}); return; }
     \\}
     \\
     \\// [worker] .read_amount
@@ -140,10 +140,10 @@ const count_amount_source =
     \\export async function read_amount(ctx: WorkerContext, db: ReadDb): Promise<void> {
     \\  if (ctx.data.text) {
     \\    const row = await db.query(
-    \\      "SELECT CAST(total AS TEXT) AS total FROM amounts WHERE id = ?1", ctx.id);
+    \\      "SELECT CAST(total AS TEXT) AS total FROM amounts WHERE id = ?1", [ctx.id]);
     \\    console.error(`the worker read ${row.total}`);
     \\  } else {
-    \\    const row = await db.query("SELECT total FROM amounts WHERE id = ?1", ctx.id);
+    \\    const row = await db.query("SELECT total FROM amounts WHERE id = ?1", [ctx.id]);
     \\    console.error(`the worker read a number, ${row.total}`);
     \\  }
     \\  action.amount_read(ctx.id, {});
@@ -151,7 +151,7 @@ const count_amount_source =
     \\
     \\// [prefetch] .amount_read
     \\export function amount_read_prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { amount: db.query("SELECT total FROM amounts WHERE id = ?1", ctx.id) };
+    \\  return { amount: db.query("SELECT total FROM amounts WHERE id = ?1", [ctx.id]) };
     \\}
     \\
     \\// [handle] .amount_read
@@ -173,7 +173,7 @@ const sweep_amounts_source =
     \\
     \\// [prefetch] .sweep_amounts
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { amounts: db.queryAll("SELECT id, total FROM amounts ORDER BY id LIMIT 10") };
+    \\  return { amounts: db.queryAll("SELECT id, total FROM amounts ORDER BY id LIMIT 10", []) };
     \\}
     \\
     \\// [handle] .sweep_amounts

@@ -114,8 +114,8 @@ fn test_body(comptime body: []const u8, expected: []const Refusal) !void {
 test "render: a switch on the status covers its cases" {
     try test_body(
         \\  switch (ctx.status) {
-        \\    case "ok": page.html("<p>Yes</p>"); return;
-        \\    case 'not_found': { page.html("<p>No</p>"); return; }
+        \\    case "ok": page.html("<p>Yes</p>", {}); return;
+        \\    case 'not_found': { page.html("<p>No</p>", {}); return; }
         \\  }
         \\  throw new Error("unreachable: " + ctx.status);
     , &.{});
@@ -123,70 +123,70 @@ test "render: a switch on the status covers its cases" {
     try test_body(
         \\  switch (/* what became of it */ ctx.status as Status) {
         \\    // Neither is told apart.
-        \\    case "ok": case /* gone */ "not_found": page.html("<p>Done</p>");
+        \\    case "ok": case /* gone */ "not_found": page.html("<p>Done</p>", {});
         \\  }
     , &.{});
     // A `default` covers nothing.
     try test_body(
         \\  switch (ctx.status) {
-        \\    case "ok": page.html("<p>Yes</p>"); return;
-        \\    default: page.html("<p>No</p>");
+        \\    case "ok": page.html("<p>Yes</p>", {}); return;
+        \\    default: page.html("<p>No</p>", {});
         \\  }
     , &.{missing_not_found});
     // Two switches, and one inside a branch of an `if`.
     try test_body(
-        \\  switch (ctx.status) { case "ok": page.html("<p>Yes</p>"); }
-        \\  if (ctx.user) { switch (ctx.status) { case "not_found": page.html("<p>No</p>"); } }
+        \\  switch (ctx.status) { case "ok": page.html("<p>Yes</p>", {}); }
+        \\  if (ctx.user) { switch (ctx.status) { case "not_found": page.html("<p>No</p>", {}); } }
     , &.{});
 }
 
 test "render: a comparison with the status covers it, either way round" {
     try test_body(
-        \\  if (ctx.status === "ok") { page.html("<p>Yes</p>"); return; }
-        \\  if ("not_found" === ctx.status && ctx.user !== null) page.html("<p>No</p>");
+        \\  if (ctx.status === "ok") { page.html("<p>Yes</p>", {}); return; }
+        \\  if ("not_found" === ctx.status && ctx.user !== null) page.html("<p>No</p>", {});
     , &.{});
     // A ternary, in a call's argument, in an object, in a template.
     try test_body(
-        \\  page.html(ctx.status === "ok" ? "Yes" : view({ gone: ctx.status === "not_found" }));
+        \\  page.html(ctx.status === "ok" ? "Yes" : view({ gone: ctx.status === "not_found" }), {});
     , &.{});
     try test_body(
         \\  page.html(`<p class="${a}">${ctx.status === "ok" ? `Yes ${b}` : "No"}</p>
-        \\    ${"not_found" === ctx.status ? "gone" : ""}`);
+        \\    ${"not_found" === ctx.status ? "gone" : ""}`, {});
     , &.{});
     // Every arm but the last is a test; the last names no status.
     try test_body(
-        \\  page.html(ctx.status === "ok" ? "<p>Yes</p>" : "<p>No</p>");
+        \\  page.html(ctx.status === "ok" ? "<p>Yes</p>" : "<p>No</p>", {});
     , &.{missing_not_found});
     // A `switch (true)`'s case is a comparison.
     try test_body(
         \\  switch (true) {
-        \\    case ctx.status === "ok": page.html("<p>Yes</p>"); return;
-        \\    case ctx.status === "not_found": page.html("<p>No</p>");
+        \\    case ctx.status === "ok": page.html("<p>Yes</p>", {}); return;
+        \\    case ctx.status === "not_found": page.html("<p>No</p>", {});
         \\  }
     , &.{});
     // Over lines, with comments between.
     try test_body(
         \\  if (ctx
         \\    .status // what became of it
-        \\    === "ok") page.html("<p>Yes</p>");
-        \\  else if (ctx.status === /* gone */ "not_found") page.html("<p>No</p>");
+        \\    === "ok") page.html("<p>Yes</p>", {});
+        \\  else if (ctx.status === /* gone */ "not_found") page.html("<p>No</p>", {});
     , &.{});
 }
 
 test "render: `!==` covers nothing, and may name only what is returned" {
     try test_body(
-        \\  if (ctx.status !== "ok") { page.html("<p>No</p>"); return; }
-        \\  page.html("<p>Yes</p>");
+        \\  if (ctx.status !== "ok") { page.html("<p>No</p>", {}); return; }
+        \\  page.html("<p>Yes</p>", {});
     , &missing_both);
     try test_body(
-        \\  switch (ctx.status) { case "ok": case "not_found": page.html("<p>Done</p>"); }
+        \\  switch (ctx.status) { case "ok": case "not_found": page.html("<p>Done</p>", {}); }
         \\  if (ctx.status !== "ok") page.sig({ failed: true });
         \\  if ("not_foud" !== ctx.status) page.sig({ found: true });
     , &.{.{ .at = "\"not_foud\"", .name = "`not_found`, which the handle returns" }});
     // `==` is neither.
     try test_body(
-        \\  if (ctx.status == "ok") page.html("<p>Yes</p>");
-        \\  if (ctx.status == "other") page.html("<p>No</p>");
+        \\  if (ctx.status == "ok") page.html("<p>Yes</p>", {});
+        \\  if (ctx.status == "other") page.html("<p>No</p>", {});
     , &missing_both);
 }
 
@@ -195,15 +195,15 @@ test "render: what is not a test of the status is not read" {
     try test_body(
         \\  // case "ok": ctx.status === "ok"
         \\  /* switch (ctx.status) { case "not_found": } */
-        \\  page.html('ctx.status === "ok"');
-        \\  page.html(`switch (ctx.status) { case "ok": case "not_found": }`);
-        \\  page.html(/ctx.status === "ok"/.source);
+        \\  page.html('ctx.status === "ok"', {});
+        \\  page.html(`switch (ctx.status) { case "ok": case "not_found": }`, {});
+        \\  page.html(/ctx.status === "ok"/.source, {});
     , &missing_both);
     // Another value's comparison, and a switch on another, which may
     // name what it likes.
     try test_body(
-        \\  if (ctx.prefetched.order.status === "ok") page.html("<p>Yes</p>");
-        \\  if (order.ctx.status === "not_found") page.html("<p>No</p>");
+        \\  if (ctx.prefetched.order.status === "ok") page.html("<p>Yes</p>", {});
+        \\  if (order.ctx.status === "not_found") page.html("<p>No</p>", {});
         \\  switch (ctx.prefetched.order.state) { case "ok": case "not_found": case "paid": }
         \\  switch (ctx.status.length) { case "ok": }
     , &missing_both);
@@ -213,23 +213,23 @@ test "render: what is not a test of the status is not read" {
         \\  switch (ctx.status) {
         \\    case "ok":
         \\      switch (ctx.prefetched.order.state) {
-        \\        case "paid": page.html("<p>Paid</p>"); return;
-        \\        case "not_found": page.html("<p>Odd</p>"); return;
+        \\        case "paid": page.html("<p>Paid</p>", {}); return;
+        \\        case "not_found": page.html("<p>Odd</p>", {}); return;
         \\      }
         \\      return;
         \\  }
     , &.{missing_not_found});
     try test_body(
         \\  switch (ctx.prefetched.order.state) {
-        \\    case "paid": switch (ctx.status) { case "ok": page.html("<p>Paid</p>"); }
-        \\    case "open": page.html("<p>Open</p>");
+        \\    case "paid": switch (ctx.status) { case "ok": page.html("<p>Paid</p>", {}); }
+        \\    case "open": page.html("<p>Open</p>", {});
         \\  }
-        \\  if (ctx.status === "not_found") page.html("<p>No</p>");
+        \\  if (ctx.status === "not_found") page.html("<p>No</p>", {});
     , &.{});
     // What binds closer than the comparison is what is compared.
     try test_body(
         \\  assert(typeof ctx.status === "string");
-        \\  if (ctx.status === "ok" + suffix || "a" + "ok" === ctx.status) page.html("<p>Yes</p>");
+        \\  if (ctx.status === "ok" + suffix || "a" + "ok" === ctx.status) page.html("<p>Yes</p>", {});
         \\  if (ctx.statuses === "ok" || ctx.status() === "ok" || ctx.status.x === "ok") return;
     , &missing_both);
 }
@@ -237,34 +237,34 @@ test "render: what is not a test of the status is not read" {
 test "render: the status under another name is not read" {
     try test_body(
         \\  const { status } = ctx;
-        \\  switch (status) { case "ok": case "not_found": page.html("<p>Done</p>"); }
+        \\  switch (status) { case "ok": case "not_found": page.html("<p>Done</p>", {}); }
     , &missing_both);
     try test_body(
         \\  const status = ctx.status;
-        \\  if (status === "ok" || status === "not_found") page.html("<p>Done</p>");
+        \\  if (status === "ok" || status === "not_found") page.html("<p>Done</p>", {});
     , &missing_both);
     try test_render(
         \\export function render({ status }, page) {
-        \\  switch (status) { case "ok": case "not_found": page.html("<p>Done</p>"); }
+        \\  switch (status) { case "ok": case "not_found": page.html("<p>Done</p>", {}); }
         \\}
     , &missing_both);
     // The context's own name is the render's to give.
     try test_render(
         \\export const render = (c: RenderContext, page: Page): void => {
-        \\  switch (c.status) { case "ok": case "not_found": page.html("<p>Done</p>"); }
+        \\  switch (c.status) { case "ok": case "not_found": page.html("<p>Done</p>", {}); }
         \\  if (ctx.status === "nobodys") return;
         \\};
     , &.{});
     // An arrow whose body is an expression is the render itself.
     try test_render(
         \\export const render = (ctx, page) =>
-        \\  page.html(ctx.status === "ok" ? "yes" : ctx.status === "not_found" ? "no" : "");
+        \\  page.html(ctx.status === "ok" ? "yes" : ctx.status === "not_found" ? "no" : "", {});
     , &.{});
 }
 
 test "render: a function's tests are its own, not the render's" {
     try test_body(
-        \\  page.html(message(ctx));
+        \\  page.html(message(ctx), {});
     , &missing_both);
     // A declaration, a function expression, a method, arrows of either
     // body, a class: each inside the render.
@@ -276,26 +276,26 @@ test "render: a function's tests are its own, not the render's" {
         \\  const f = () => { if (ctx.status === "ok") return 1; };
         \\  const g = (x) => (y) => ctx.status === "ok" && x;
         \\  class H { i = ctx.status === "ok"; }
-        \\  page.html(rows.map((row) => ctx.status === "ok" ? row.a : `${ctx.status === "ok"}`));
+        \\  page.html(rows.map((row) => ctx.status === "ok" ? row.a : `${ctx.status === "ok"}`), {});
     , &missing_both);
     // And the render's own go on after each: an arrow's expression ends
     // at its `,`, its `)`, its `;` or its line.
     try test_body(
         \\  const f = (x) => x.a
-        \\  if (ctx.status === "ok") page.html("<p>Yes</p>")
+        \\  if (ctx.status === "ok") page.html("<p>Yes</p>", {})
         \\  const g = (x) =>
         \\    x.a
         \\      .b
-        \\  if (ctx.status === "not_found") page.html("<p>No</p>")
+        \\  if (ctx.status === "not_found") page.html("<p>No</p>", {})
     , &.{});
     try test_body(
         \\  const rows = ctx.prefetched.rows.map((row) => row.name).join("");
         \\  const f = (x) => x.a; const list = [(x) => x, ctx.status === "ok"];
         \\  function a(): { b: number } | "c" { return 1; }
-        \\  if (ctx.status === "not_found") page.html(rows);
+        \\  if (ctx.status === "not_found") page.html(rows, {});
     , &.{});
     try test_body(
-        \\  page.html(`<ul>${rows.map((row) => `<li>${row.name}</li>`).join("")}</ul>`);
+        \\  page.html(`<ul>${rows.map((row) => `<li>${row.name}</li>`).join("")}</ul>`, {});
         \\  switch (ctx.status) { case "ok": case "not_found": return; }
     , &.{});
 }
@@ -304,8 +304,8 @@ test "render: a status the handle does not return is refused, where it is named"
     // A typo: the status meant is not covered either.
     try test_body(
         \\  switch (ctx.status) {
-        \\    case "ok": page.html("<p>Yes</p>"); return;
-        \\    case "not_fuond": page.html("<p>No</p>"); return;
+        \\    case "ok": page.html("<p>Yes</p>", {}); return;
+        \\    case "not_fuond": page.html("<p>No</p>", {}); return;
         \\  }
     , &.{
         missing_not_found,
@@ -350,15 +350,15 @@ test "render: a status the handle does not return is refused, where it is named"
 test "render: a handle of one status needs no test, and takes no other" {
     const one = "// [handle] .t\nexport function handle(ctx, db) { return \"added\"; }\n";
     const head = "// [render] .t\nexport function render(ctx, page) {\n";
-    try test_check(one ++ head ++ "  page.html(\"<p>Added</p>\");\n}\n", "src/t.ts", &.{});
+    try test_check(one ++ head ++ "  page.html(\"<p>Added</p>\", {});\n}\n", "src/t.ts", &.{});
     try test_check(
-        one ++ head ++ "  if (ctx.status === \"added\") page.html(\"<p>Added</p>\");\n}\n",
+        one ++ head ++ "  if (ctx.status === \"added\") page.html(\"<p>Added</p>\", {});\n}\n",
         "src/t.ts",
         &.{},
     );
     // `ok` is a status like another: not returned, it is not one.
     try test_check(
-        one ++ head ++ "  if (ctx.status === \"ok\") page.html(\"<p>Added</p>\");\n}\n",
+        one ++ head ++ "  if (ctx.status === \"ok\") page.html(\"<p>Added</p>\", {});\n}\n",
         "src/t.ts",
         &.{.{ .at = "\"ok\"", .name = "a status the handle returns (`added`)" }},
     );
@@ -370,7 +370,7 @@ test "render: a handle of one status needs no test, and takes no other" {
         &.{},
     );
     // A handle with no function answers `ok`, and nothing else.
-    try test_check("// [handle] .t\n\n" ++ head ++ "  page.html(\"\");\n}\n", "src/t.ts", &.{});
+    try test_check("// [handle] .t\n\n" ++ head ++ "  page.html(\"\", {});\n}\n", "src/t.ts", &.{});
     try test_check(
         "// [handle] .t\n\n" ++ head ++
             "  switch (ctx.status) { case \"ok\": case \"not_found\": }\n}\n",
@@ -380,7 +380,7 @@ test "render: a handle of one status needs no test, and takes no other" {
     // One that only throws answers nothing.
     try test_check(
         "// [handle] .t\nexport function handle() { throw new Error(\"no\"); }\n" ++ head ++
-            "  if (ctx.status === \"ok\") page.html(\"\");\n}\n",
+            "  if (ctx.status === \"ok\") page.html(\"\", {});\n}\n",
         "src/t.ts",
         &.{},
     );

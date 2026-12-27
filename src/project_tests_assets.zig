@@ -51,7 +51,7 @@ const styled_source =
     \\// [render] .show_styled
     \\export function render(_ctx: RenderContext, page: Page): void {
     \\  page.html(`<html><head><link rel="stylesheet" href="/assets/css/site.css"></head>
-    \\<body><p>Styled.</p></body></html>`);
+    \\<body><p>Styled.</p></body></html>`, {});
     \\}
     \\
 ;

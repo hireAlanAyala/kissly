@@ -451,12 +451,44 @@ pub fn argument_sql(
     return literal;
 }
 
-/// How many values a call gives after its SQL, whose argument ends at
-/// `stop`, or null when the text alone does not say: a spread
-/// (`...values`), and what this reads no further (`<`, which opens the
-/// types of a generic call as well as it compares; `/`, a regular
-/// expression as well as a division; a template with a quote in its
-/// `${}`; code that does not close). Null is never taken for a number.
+/// The list of a statement's parameters, written in place after its SQL.
+pub const List = struct {
+    /// Between its brackets.
+    inside: Span,
+    /// Past the `)` that ends the call.
+    call_end: usize,
+};
+
+/// The list after the SQL that ends at `from` (its closing quote, or
+/// where the argument ends): `, [...])`, a comma after the list or not.
+/// Null when what follows is not one list and the end of the call.
+pub fn list_read(content: []const u8, from: usize, end: usize, line_comment: []const u8) ?List {
+    assert(from <= end);
+    assert(end <= content.len);
+    const comma = space_skip(content, from, end, line_comment);
+    if (comma == end or content[comma] != ',') return null;
+    const open = space_skip(content, comma + 1, end, line_comment);
+    if (open == end or content[open] != '[') return null;
+    const past = body_checks.skip_balanced(content[0..end], open, '[', ']') orelse return null;
+    assert(past > open + 1);
+    var close = space_skip(content, past, end, line_comment);
+    if (close < end and content[close] == ',') {
+        close = space_skip(content, close + 1, end, line_comment);
+    }
+    if (close == end or content[close] != ')') return null;
+    return .{
+        .inside = .{ .start = @intCast(open + 1), .end = @intCast(past - 1) },
+        .call_end = close + 1,
+    };
+}
+
+/// How many values a call gives in the list after its SQL, whose
+/// argument ends at `stop`, or null when the text alone does not say: no
+/// one list there, a spread in it (`[...values]`), and what this reads no
+/// further (`<`, which opens the types of a generic call as well as it
+/// compares; `/`, a regular expression as well as a division; a template
+/// with a quote in its `${}`; code that does not close). Null is never
+/// taken for a number.
 pub fn values_count(
     content: []const u8,
     stop: usize,
@@ -465,19 +497,18 @@ pub fn values_count(
 ) ?u32 {
     assert(stop <= end);
     assert(end <= content.len);
-    if (stop == end) return null;
-    if (content[stop] == ')') return 0;
-    if (content[stop] != ',') return null;
+    const list = list_read(content, stop, end, line_comment) orelse return null;
+    const list_end = list.inside.end;
     var count: u32 = 0;
     var depth: u32 = 0;
     var begun = false;
-    var pos = stop + 1;
-    while (pos < end) {
-        pos = space_skip(content, pos, end, line_comment);
-        if (pos == end) return null;
+    var pos: usize = list.inside.start;
+    while (true) {
+        pos = space_skip(content, pos, list_end, line_comment);
+        if (pos == list_end) break;
         const char = content[pos];
-        if (char == ')' and depth == 0) return count + @intFromBool(begun);
         if (char == ',' and depth == 0) {
+            // `[, a]`: a value left out.
             if (!begun) return null;
             count += 1;
             begun = false;
@@ -486,10 +517,10 @@ pub fn values_count(
         }
         begun = true;
         pos = switch (char) {
-            '"', '\'', '`' => string_end(content[0..end], pos) orelse return null,
+            '"', '\'', '`' => string_end(content[0..list_end], pos) orelse return null,
             '/' => return null,
             '<' => if (depth == 0) return null else pos + 1,
-            '.' => if (depth == 0 and std.mem.startsWith(u8, content[pos..end], "..."))
+            '.' => if (depth == 0 and std.mem.startsWith(u8, content[pos..list_end], "..."))
                 return null
             else
                 pos + 1,
@@ -505,7 +536,8 @@ pub fn values_count(
             else => pos + 1,
         };
     }
-    return null;
+    if (depth > 0) return null;
+    return count + @intFromBool(begun);
 }
 
 /// Past the literal at `start`, or null when it does not close, or is a
@@ -1144,24 +1176,35 @@ test "rows: only an INSERT of one row with no conflict clause says none" {
 
 test "values: how many a call gives, or that its text does not say" {
     const cases = [_]struct { []const u8, ?u32 }{
-        .{ ")", 0 },
-        .{ ", ctx.id)", 1 },
-        .{ ", ctx.id,)", 1 },
-        .{ ", f(a, b), [c, d], { e, f: 1 })", 3 },
-        .{ ", \"a, b)\", 'c, d', `e, ${f}, g`)", 3 },
-        .{ ", a, /* b, c */ d // e, f\n)", 2 },
-        .{ ", rows.map((row) => row.id), (a < b))", 2 },
-        .{ ", a as string, b ?? 0, !c, ctx.data?.d)", 4 },
+        .{ ", [])", 0 },
+        .{ ", [ // none\n ], )", 0 },
+        .{ ", [ctx.id])", 1 },
+        .{ ", [ctx.id,])", 1 },
+        .{ ", [f(a, b), [c, d], { e, f: 1 }])", 3 },
+        .{ ", [\"a, b)]\", 'c, d]', `e, ${f}, g`])", 3 },
+        .{ ", [a, /* b, c] */ d // e, f\n])", 2 },
+        .{ ", [rows.map((row) => row.id), (a < b)])", 2 },
+        .{ ", [a as string, b ?? 0, !c, ctx.data?.d])", 4 },
+        // Not one list: what the call was given before the parameters
+        // were a list is never read as one.
+        .{ ")", null },
+        .{ ", ctx.id)", null },
+        .{ ", ids)", null },
+        .{ ", ctx.id, ctx.now)", null },
+        .{ ", [a], b)", null },
+        .{ ", [a].concat(b))", null },
+        .{ ", a[0])", null },
         // Not said.
-        .{ ", ...values)", null },
-        .{ ", a, ...values)", null },
-        .{ ", f<A, B>(c))", null },
-        .{ ", a / 2)", null },
-        .{ ", a.replace(/,/g, b))", null },
-        .{ ", `${f(`a`)}`)", null },
-        .{ ", a", null },
-        .{ ", 'a", null },
-        .{ ", , a)", null },
+        .{ ", [...values])", null },
+        .{ ", [a, ...values])", null },
+        .{ ", [f<A, B>(c)])", null },
+        .{ ", [a / 2])", null },
+        .{ ", [a.replace(/,/g, b)])", null },
+        .{ ", [`${f(`a`)}`])", null },
+        .{ ", [a", null },
+        .{ ", [a]", null },
+        .{ ", ['a", null },
+        .{ ", [, a])", null },
         .{ "]", null },
         .{ "", null },
     };

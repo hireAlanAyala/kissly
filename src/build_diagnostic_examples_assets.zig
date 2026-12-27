@@ -48,7 +48,7 @@ comptime {
 }
 
 fn render(comptime markup: []const u8) []const u8 {
-    return "export function render(ctx, page) {\n  page.html(`" ++ markup ++ "`);\n}\n";
+    return "export function render(ctx, page) {\n  page.html(`" ++ markup ++ "`, {});\n}\n";
 }
 
 pub fn example(kind: Kind) ?Example {
@@ -91,7 +91,7 @@ pub fn example(kind: Kind) ?Example {
         .asset_path_built => .{
             .path = page,
             .source = "export function render(ctx, page) {\n" ++
-                "  page.html(`<img src=\"/assets/${ctx.theme}.png\" alt=\"\">`);\n}\n",
+                "  page.html(`<img src=\"/assets/${ctx.theme}.png\" alt=\"\">`, {});\n}\n",
             .at = "/assets/${ctx.theme}.png",
             .name = "/assets/${ctx.theme}.png",
         },

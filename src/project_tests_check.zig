@@ -248,14 +248,14 @@ const keep_item =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  if (ctx.data.exit) process.kill(process.pid, "SIGKILL");
     \\  db.execute(
-    \\    "INSERT INTO items (id, name, created_at) VALUES (?1, ?2, ?3)", ctx.id, ctx.visitor, ctx.now,
+    \\    "INSERT INTO items (id, name, created_at) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, ctx.now],
     \\  ).expectRows(1);
     \\  return "ok";
     \\}
     \\
     \\// [render] .keep_item
     \\export function render(ctx: RenderContext, page: Page): void {
-    \\  if (ctx.status === "ok") page.html(`<p>Kept at ${new Date(ctx.now).toLocaleString()}</p>`);
+    \\  if (ctx.status === "ok") page.html(`<p>Kept at ${new Date(ctx.now).toLocaleString()}</p>`, {});
     \\}
     \\
 ;
@@ -275,7 +275,7 @@ const drop_item =
     \\
     \\// [handle] .drop_item
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("DELETE FROM items WHERE id = ?1 AND name = ?2", ctx.id, ctx.visitor)
+    \\  db.execute("DELETE FROM items WHERE id = ?1 AND name = ?2", [ctx.id, ctx.visitor])
     \\    .expectRows("any");
     \\  return "ok";
     \\}
@@ -297,7 +297,7 @@ const list_kept =
     \\
     \\// [prefetch] .list_kept
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { kept: db.queryAll("SELECT id FROM items WHERE name = ?1", ctx.visitor) };
+    \\  return { kept: db.queryAll("SELECT id FROM items WHERE name = ?1", [ctx.visitor]) };
     \\}
     \\
     \\// [handle] .list_kept
@@ -307,7 +307,7 @@ const list_kept =
     \\
     \\// [render] .list_kept
     \\export function render(ctx: RenderContext, page: Page): void {
-    \\  if (ctx.status === "ok") page.html(`<p>You keep ${ctx.prefetched.kept.length}</p>`);
+    \\  if (ctx.status === "ok") page.html(`<p>You keep ${ctx.prefetched.kept.length}</p>`, {});
     \\}
     \\
 ;
@@ -1007,7 +1007,7 @@ const ask_handlers =
     \\
 ++
     "    \"INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, 'a" ++
-    "sked', ?2)\", ctx.id, ctx.now,\n" ++
+    "sked', ?2)\", [ctx.id, ctx.now],\n" ++
     \\  ).expectRows("any");
     \\  worker.answer(ctx.id, {});
     \\  return "ok";
@@ -1015,7 +1015,7 @@ const ask_handlers =
     \\
     \\// [render] .ask
     \\export function render(_ctx: RenderContext, page: Page): void {
-    \\  page.html("<p>Asked</p>");
+    \\  page.html("<p>Asked</p>", {});
     \\}
     \\
 ;
@@ -1039,7 +1039,7 @@ const answer_handlers =
     \\export function answered(ctx: HandleContext, db: WriteDb): string {
     \\  if (ctx.data.text === "boom") throw new Error("boom");
     \\  if (ctx.data.text === "") return "empty";
-    \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", ctx.id, ctx.data.text).expectRows(1);
+    \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", [ctx.id, ctx.data.text]).expectRows(1);
     \\  return "ok";
     \\}
     \\
@@ -1051,7 +1051,7 @@ const answer_handlers =
     \\// [handle] .answer_failed
     \\export function answer_failed(ctx: HandleContext, db: WriteDb): string {
     \\  const failure = ctx.data as WorkerFailure<{}, {}>;
-    \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", ctx.id, failure.ended).expectRows(1);
+    \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", [ctx.id, failure.ended]).expectRows(1);
     \\  return "ok";
     \\}
     \\
@@ -1072,7 +1072,7 @@ const count_handlers =
     \\  if (new Date(ctx.now).getUTCHours() === 13) throw new Error("not at one");
     \\  db.execute(
     \\    "INSERT INTO items (id, name, created_at) VALUES (?1, 'counted', ?2)",
-    \\    ctx.random.id("item"), ctx.now,
+    \\    [ctx.random.id("item"), ctx.now],
     \\  ).expectRows(1);
     \\  return "ok";
     \\}

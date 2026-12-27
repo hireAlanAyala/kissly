@@ -19,5 +19,5 @@ export function handle(_ctx: HandleContext): { status: string; session: "signOut
 
 // [render] .logout
 export function render(_ctx: RenderContext, page: Page): void {
-  page.html("<div>Logged out</div>");
+  page.html("<div>Logged out</div>", {});
 }

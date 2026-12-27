@@ -357,8 +357,8 @@ What counts is a test of `ctx.status` itself, in the render function:
 ```ts
 export function render(ctx: RenderContext, page: Page): void {
   switch (ctx.status) {
-    case "ok": page.html("<p>Ordered</p>"); return;
-    case "sold_out": page.html("<p>Sold out</p>"); return;
+    case "ok": page.html("<p>Ordered</p>", {}); return;
+    case "sold_out": page.html("<p>Sold out</p>", {}); return;
   }
   throw new Error("unreachable: " + ctx.status);
 }
@@ -373,7 +373,7 @@ they are for, or the build cannot see that it is the status they test:
 | `const { status } = ctx; switch (status)` | `switch (ctx.status)` |
 | `default:`, or a last `else` | a `case` for each status it stood for |
 | `if (ctx.status !== "ok")` | `if (ctx.status === "sold_out")`, for each |
-| `page.html(message(ctx))`, the test inside `message`, or in an arrow function | the test in the render, which gives `message` what it needs |
+| `page.html(message(ctx), {})`, the test inside `message`, or in an arrow function | the test in the render, which gives `message` what it needs |
 
 A handle that returns one status needs no test of it. A handle with no
 function returns `"ok"`.
@@ -436,7 +436,7 @@ export function route(req: RouteRequest): RouteResult | null {
 
 // [prefetch] .create_product
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-  return { existing: db.query("SELECT id FROM products WHERE id = ?1", ctx.id) };
+  return { existing: db.query("SELECT id FROM products WHERE id = ?1", [ctx.id]) };
 }
 
 // [handle] .create_product
@@ -444,7 +444,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (any_problem(product_problems(ctx.data))) return "invalid";
   if (ctx.prefetched.existing) return "version_conflict";
   db.execute("INSERT INTO products (id, name, price_cents) VALUES (?1, ?2, ?3)",
-    ctx.id, ctx.data.name, ctx.data.price_cents);
+    [ctx.id, ctx.data.name, ctx.data.price_cents]);
   return "ok";
 }
 
@@ -522,7 +522,7 @@ Write the change, not the result you computed:
 // The shop's transfer_inventory.ts
 db.execute(
   "UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1",
-  ctx.id, qty,
+  [ctx.id, qty],
 ).expectRows(1);
 ```
 
@@ -649,7 +649,7 @@ only to whoever placed it, by asking only for theirs:
 // [prefetch] .get_order
 order: db.query(
   "SELECT ... FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)",
-  ctx.id, ctx.visitor, ctx.user,
+  [ctx.id, ctx.visitor, ctx.user],
 ),
 ```
 

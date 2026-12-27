@@ -23,7 +23,7 @@ import {
 import type { RenderItem } from "./items.js";
 import { checkedMake, checkedPrototype } from "./rows.js";
 import { readRowSet, valueRefusal, wholeUnsafe, writeParams, writeText16 } from "./serde.js";
-import { invariant as assert, type DispatchOrder } from "./types.js";
+import { invariant as assert, type DispatchOrder, type WriteRows } from "./types.js";
 import { random_seed_size } from "./random.js";
 import type { Dispatch } from "./worker.js";
 import type { CapturedQuery } from "./prefetch_capture.js";
@@ -150,14 +150,14 @@ export type Rows = number | "any" | undefined;
 /// The most rows `.expectRows` can name: the wire's u32.
 export const rows_max = 0xFFFF_FFFF;
 
-/// One write a handle made: `db.execute(sql, ...params)`, returned to
+/// One write a handle made: `db.execute(sql, parameters)`, returned to
 /// the handle so that it can say how many rows the write changes:
 /// `.expectRows(n)` or `.expectRows("any")`. The server compares the
 /// count SQLite gives for the statement, in the transaction, and fails
 /// the operation on a difference, nothing of it applied. The build
 /// requires it on an UPDATE, a DELETE and an upsert
 /// (`write_rows_unstated`).
-export class Write {
+export class Write implements WriteRows {
   rows: Rows = undefined;
   constructor(readonly sql: string, readonly params: unknown[], private readonly name: string) {}
 
@@ -178,8 +178,9 @@ export class Write {
 
 /// Record a write of a handle, or refuse it: more than `writes_max`
 /// writes, SQL that is empty or over `sql_max`, more than `params_max`
-/// parameters, a parameter over `cell_value_max`. `call` names the call in the error ("db.execute") and
-/// is the function the developer called, left off the error's stack.
+/// parameters, a parameter over `cell_value_max`. `name` names the call
+/// in the error ("db.execute"), and `call` is the function the developer
+/// called, left off the error's stack.
 export function writeRecord(
   writes: Write[], name: string, call: Function, sql: unknown, params: unknown[],
 ): Write {

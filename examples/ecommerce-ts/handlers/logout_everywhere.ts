@@ -24,8 +24,8 @@ export function handle(
 // [render] .logout_everywhere
 export function render(ctx: RenderContext, page: Page): void {
   switch (ctx.status) {
-    case "ok": page.html("<div>Signed out on every other browser</div>"); return;
-    case "not_signed_in": page.html('<div class="error">Not signed in</div>'); return;
+    case "ok": page.html("<div>Signed out on every other browser</div>", {}); return;
+    case "not_signed_in": page.html('<div class="error">Not signed in</div>', {}); return;
   }
   throw new Error("unreachable: " + ctx.status);
 }

@@ -37,7 +37,7 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .get_order
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    order: db.query("SELECT id, total_cents, items_len, status, timeout_at, payment_ref, payment_status, charge_id, email_status FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)", ctx.id, ctx.visitor, ctx.user),
+    order: db.query("SELECT id, total_cents, items_len, status, timeout_at, payment_ref, payment_status, charge_id, email_status FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)", [ctx.id, ctx.visitor, ctx.user]),
   };
 }
 
@@ -56,11 +56,11 @@ export function render(ctx: RenderContext, page: Page): void {
         (o.payment_status ? ` &mdash; payment: ${o.payment_status}` : ``) +
         (o.charge_id ? ` (${o.charge_id})` : ``) +
         (o.email_status ? ` &mdash; email: ${o.email_status}` : ``) +
-        `</div>` + retry_button(o.status, o.payment_status)));
+        `</div>` + retry_button(o.status, o.payment_status)), {});
       return;
     }
     case "not_found":
-      page.html(orderPage(ctx.id, '<div id="order-line" class="error">Order not found</div>'));
+      page.html(orderPage(ctx.id, '<div id="order-line" class="error">Order not found</div>'), {});
       return;
   }
   throw new Error("unreachable: " + ctx.status);

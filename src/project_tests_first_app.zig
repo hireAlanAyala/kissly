@@ -130,8 +130,8 @@ fn rule_broken(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         shell,
         dir,
         path,
-        "ctx.id, ctx.visitor),",
-        "ctx.visitor, ctx.id),",
+        "[ctx.id, ctx.visitor]),",
+        "[ctx.visitor, ctx.id]),",
     );
     try shell.pushd(project);
     defer shell.popd();

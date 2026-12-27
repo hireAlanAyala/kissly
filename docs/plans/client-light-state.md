@@ -202,8 +202,8 @@ Each call on `page` pushes one piece onto one ordered list, and the
 browser applies the list in the order written
 (`docs/internal/decision-render-writes-to-page.md`):
 
-- `page.html(markup)`: markup put in place by its elements' ids,
-  through the copied swap; a whole document is `page.html(document)`;
+- `page.html(markup, {})`: markup put in place by its elements' ids,
+  through the copied swap; a whole document is `page.html(document, {})`;
 - `page.html(markup, { append | prepend | before | after: selector })`:
   new markup placed beside the one element the selector names, and
   `page.remove(selector)`: that element removed (the owner's ruling on
@@ -232,7 +232,7 @@ export function render(ctx: RenderContext, page: Page) {
       const rows = ctx.prefetched.messages
         .map((m) => `<li id="message-${m.id}">${m.body}</li>`)
         .join("");
-      page.html(`<ul id="messages">${rows}</ul>`);
+      page.html(`<ul id="messages">${rows}</ul>`, {});
       page.run("document.getElementById(id).scrollIntoView()",
         { id: `message-${ctx.id}` });
       page.sig({ draft: "" });
@@ -311,7 +311,7 @@ from its `sig`.
 ## The first load
 
 - The page carries everything at once, and its markup is rendered on
-  the server: the document is the render's `page.html(document)`, the
+  the server: the document is the render's `page.html(document, {})`, the
   page the browser loads and shows. Its `page.sig` and `page.run`
   pieces are inert data in the document's answer script, which the
   engine applies once it has read the page, in their written order,

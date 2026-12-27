@@ -286,7 +286,7 @@ const stock_source =
     \\
     \\// [prefetch] .stock
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { product: db.query("SELECT inventory FROM products WHERE id = ?1", ctx.id) };
+    \\  return { product: db.query("SELECT inventory FROM products WHERE id = ?1", [ctx.id]) };
     \\}
     \\
     \\// [handle] .stock
@@ -296,7 +296,7 @@ const stock_source =
     \\
     \\// [render] .stock
     \\export function render(ctx: RenderContext, page: Page): void {
-    \\  page.html(`<div>stock: ${ctx.prefetched.product?.inventory}</div>`);
+    \\  page.html(`<div>stock: ${ctx.prefetched.product?.inventory}</div>`, {});
     \\}
     \\
 ;
@@ -320,13 +320,13 @@ const purge_product_source =
     \\
     \\// [handle] .purge_product
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("DELETE FROM products WHERE id = ?1", ctx.id).expectRows(1);
+    \\  db.execute("DELETE FROM products WHERE id = ?1", [ctx.id]).expectRows(1);
     \\  return "ok";
     \\}
     \\
     \\// [render] .purge_product
     \\export function render(_ctx: RenderContext, page: Page): void {
-    \\  page.html("<div>Purged</div>");
+    \\  page.html("<div>Purged</div>", {});
     \\}
     \\
 ;

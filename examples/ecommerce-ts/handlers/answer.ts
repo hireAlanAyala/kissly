@@ -8,7 +8,7 @@ export function answer(
   ctx: RenderContext, page: Page, signals: Record<string, string>, markup: string,
 ): void {
   if (ctx.dispatch === null) {
-    page.html(markup);
+    page.html(markup, {});
     return;
   }
   page.sig(signals);

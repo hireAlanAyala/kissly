@@ -57,11 +57,11 @@ ${ctx.prefetched.assign ? '<p id="assign"><!--k:30--><!--/k--></p>' : ''}
 <div id="parent"><p id="child">old</p></div>
 <section id="places"><ul id="list"><li id="l1">one</li></ul><p class="twin">a</p><p class="twin">b</p></section>
 </body>
-</html>`)
+</html>`, {})
 }
 const edgeAnswers = {
   'plain-form': (page) => {
-    page.html('<form id="ef" action="/edge-submitted"><button id="ef-go">go</button></form>')
+    page.html('<form id="ef" action="/edge-submitted"><button id="ef-go">go</button></form>', {})
   },
   'js-null': (page) => {
     pagePushUnchecked(page, 'js', 'null')
@@ -84,46 +84,46 @@ const edgeAnswers = {
     page.sig({ message: 'clicked' })
   },
   'drop-script': (page) => {
-    page.html('<div id="box"><p id="extra-text">no script</p></div>')
+    page.html('<div id="box"><p id="extra-text">no script</p></div>', {})
   },
   'remove-then-target': (page) => {
-    page.html('<div id="parent"></div>')
-    page.html('<p id="child">new</p>')
+    page.html('<div id="parent"></div>', {})
+    page.html('<p id="child">new</p>', {})
   },
   'bring-then-target': (page) => {
-    page.html('<div id="parent"><p id="child">old</p><p id="brought">first</p></div>')
-    page.html('<p id="brought">second</p>')
+    page.html('<div id="parent"><p id="child">old</p><p id="brought">first</p></div>', {})
+    page.html('<p id="brought">second</p>', {})
   },
   // The pieces in the order written: each js piece records the message as
   // the page draws it and whether markup written after it is there yet.
   'order': (page) => {
     page.sig({ message: 'one' })
-    page.run(seenCode)
-    page.html(laterMarkup)
-    page.run(seenCode)
+    page.run(seenCode, {})
+    page.html(laterMarkup, {})
+    page.run(seenCode, {})
     page.sig({ message: 'two' })
-    page.run(seenCode)
+    page.run(seenCode, {})
   },
   'throw-middle': (page) => {
     page.sig({ message: 'before' })
     page.run('throw new Error(why)', { why: 'planted' })
     page.sig({ message: 'after' })
-    page.html('<div id="parent"><p id="child">new</p></div>')
+    page.html('<div id="parent"><p id="child">new</p></div>', {})
   },
   'not-compiled-middle': (page) => {
     page.sig({ message: 'before' })
-    page.run('notCompiled()')
+    page.run('notCompiled()', {})
     page.sig({ message: 'after' })
   },
   // Placement and removal (protocol 23), each at its turn among the rest.
   'place-each': (page) => {
     page.html('<li id="l2">two</li>', { append: '#list' })
-    page.run(listCode)
+    page.run(listCode, {})
     page.html('<li id="l0">zero</li>', { prepend: '#list' })
     page.html('<p id="lb">before</p>', { before: '#list' })
     page.html('<p id="la">after</p>', { after: '#list' })
     page.remove('#l1')
-    page.run(listCode)
+    page.run(listCode, {})
   },
   'place-none': (page) => {
     page.sig({ message: 'before' })
@@ -152,7 +152,7 @@ const edgeAnswers = {
   },
   'place-then-target': (page) => {
     page.html('<li id="l9">placed</li>', { append: '#list' })
-    page.html('<li id="l9">replaced by id</li>')
+    page.html('<li id="l9">replaced by id</li>', {})
   },
   // On the clobber page, whose live part a stream draws: rule 2.
   'place-live': (page) => {
@@ -175,18 +175,18 @@ export const renderMade = (ctx, page) => {
 export const renderEdgeAnswer = (ctx, page) => edgeAnswers[ctx.prefetched.which](page)
 
 export const renderClobber = (ctx, page) => {
-  page.html(clobberDocument(ctx, 'old', 'Clobber'))
+  page.html(clobberDocument(ctx, 'old', 'Clobber'), {})
 }
 export const renderClobberDocument = (ctx, page) => {
-  page.html(clobberDocument(ctx, 'doc', 'Clobber doc'))
+  page.html(clobberDocument(ctx, 'doc', 'Clobber doc'), {})
 }
 export const renderClobberSwap = (ctx, page) => {
-  page.html(clobberForm(ctx.prefetched.clobber.form, 'new'))
+  page.html(clobberForm(ctx.prefetched.clobber.form, 'new'), {})
   page.sig({ message: 'swapped' })
 }
 export const renderClobberLive = (ctx, page) => {
-  page.html(livePart(ctx.prefetched.shape, ctx.prefetched.clobber.qty))
+  page.html(livePart(ctx.prefetched.shape, ctx.prefetched.clobber.qty), {})
 }
 export const renderClobberWrite = (ctx, page) => {
-  page.html(`<span id="lqty">${ctx.prefetched.qty} (the write's)</span>`)
+  page.html(`<span id="lqty">${ctx.prefetched.qty} (the write's)</span>`, {})
 }

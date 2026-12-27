@@ -3,7 +3,7 @@
 // in the order it was written (docs/internal/decision-render-writes-to-
 // page.md):
 //
-// - `page.html(markup)`: markup, put in place by its elements' ids;
+// - `page.html(markup, {})`: markup, put in place by its elements' ids;
 //   valid UTF-8 (a string always is, once encoded) with no control
 //   character but tab, line feed and carriage return.
 // - `page.sig(values)`: new values for signals, by name: one line of
@@ -53,6 +53,7 @@ import {
 import { checkedIs } from "./rows.js";
 import { jsonLoss } from "./worker.js";
 import { limitError } from "./failure.js";
+import { argumentsCheck } from "./arguments.js";
 
 export type RenderItemKind = keyof typeof ItemKind;
 
@@ -71,7 +72,8 @@ export interface Page {
   /// begins with `<!doctype` or `<html`) is the only markup of its page.
   /// With a place, new markup put beside the one element its selector
   /// names: inside it, last or first, or before or after it.
-  html(markup: string, place?: Place): void;
+  /// `place` is always given: `{}` when the markup's own ids place it.
+  html(markup: string, place: Place): void;
   /// The one element `selector` names, taken away.
   remove(selector: string): void;
   /// New values for signals, by name.
@@ -79,13 +81,15 @@ export interface Page {
   /// JavaScript the browser runs when its turn in the answer comes, with
   /// the values beside it: each key of `values` a name the code reads.
   /// The code is text fixed in the source; a server value goes in
-  /// `values`.
-  run(code: string, values?: Record<string, unknown>): void;
+  /// `values`, always given: `{}` when the code reads none.
+  run(code: string, values: Record<string, unknown>): void;
 }
 
-/// Where `page.html` puts its markup, relative to one element the page
-/// marked beforehand: exactly one of the four, its value a selector.
+/// Where `page.html` puts its markup: `{}`, where the elements' own ids
+/// say; or relative to one element the page marked beforehand, exactly
+/// one of the four, its value a selector.
 export type Place =
+  | Readonly<Record<string, never>>
   | { readonly append: string }
   | { readonly prepend: string }
   | { readonly before: string }
@@ -115,20 +119,21 @@ export function pageMake(): Page {
   const state: PageState = {
     items: [], markupBytes: 0, document: false, sealed: false, refused: null,
   };
-  const page: Page = Object.freeze({
-    html(markup: string, place?: Place): void {
-      const what = place === undefined ? "page.html(markup)" : "page.html(markup, place)";
+  const page: Page = {
+    html(markup: string, place: Place): void {
+      const what = "page.html(markup, place)";
+      argumentsCheck(what, "page.html(markup, {})", arguments.length, place);
       if (typeof markup !== "string") {
         throw new Error(`${what}: markup is ${describe(markup)}; it is a string`);
       }
-      const where = place === undefined ? null : placeRead(place);
+      const where = placeRead(place);
       const refusal = markupRefusal(markup);
       if (refusal !== null) throw new Error(`${what}: ${refusal}`);
       const document = documentIs(markup);
       if (document && where !== null) {
         throw new Error(
           `${what}: a whole document (markup that begins with <!doctype or <html) is not ` +
-          `placed; page.html(document), with no place, is the page`);
+          `placed; page.html(document, {}), with no place, is the page`);
       }
       const markupAny = state.items.some((each) => each.kind === "html" || placed(each.kind));
       if (document && markupAny || state.document) {
@@ -169,22 +174,23 @@ export function pageMake(): Page {
       }
       push(state, "signals", jsonLine("page.sig(values)", values), "page.sig(values)");
     },
-    run(code: string, values?: Record<string, unknown>): void {
+    run(code: string, values: Record<string, unknown>): void {
+      argumentsCheck("page.run(code, values)", "page.run(code, {})", arguments.length, values);
       if (typeof code !== "string") {
         throw new Error(`page.run(code, values): code is ${describe(code)}; it is a string`);
       }
-      const given = values === undefined ? {} : values;
-      if (!plainObject(given)) {
+      if (!plainObject(values)) {
         throw new Error(
           `page.run(code, values): values is ${describe(values)}; it is a plain object of ` +
           `the values the code reads, by name`);
       }
-      const text = jsonLine("page.run(code, values)", { code, values: given });
-      const loss = jsonLoss(given);
+      const text = jsonLine("page.run(code, values)", { code, values });
+      const loss = jsonLoss(values);
       if (loss !== null) throw new Error(`page.run(code, values): values' ${loss}`);
       push(state, "js", text, "page.run(code, values)");
     },
-  });
+  };
+  Object.freeze(page);
   states.set(page, state);
   return page;
 }
@@ -202,7 +208,7 @@ export function pageSeal(page: Page): readonly RenderItem[] {
   if (state.items.length === 0) {
     throw new Error(
       `the render wrote nothing on page; every branch of a render writes its answer: ` +
-      `page.html(markup), page.sig(values) or page.run(code, values)`);
+      `page.html(markup, {}), page.sig(values) or page.run(code, values)`);
   }
   return Object.freeze(state.items.slice());
 }
@@ -236,20 +242,21 @@ function placed(kind: RenderItemKind): boolean {
   return kind === "append" || kind === "prepend" || kind === "before" || kind === "after";
 }
 
-/// The place `page.html` was given: one of the four keys, its value a
-/// selector.
-function placeRead(place: unknown): { kind: typeof placeKeys[number]; selector: string } {
-  const words = `one of { append: selector }, { prepend: selector }, { before: selector } ` +
-    `and { after: selector }`;
+/// The place `page.html` was given: null for `{}`, or one of the four
+/// keys, its value a selector.
+function placeRead(place: unknown): { kind: typeof placeKeys[number]; selector: string } | null {
+  const words = `{}, or one of { append: selector }, { prepend: selector }, ` +
+    `{ before: selector } and { after: selector }`;
   if (!plainObject(place)) {
     throw new Error(`page.html(markup, place): place is ${describe(place)}; it is ${words}`);
   }
   const keys = Object.keys(place);
+  if (keys.length === 0) return null;
   const kind = placeKeys.find((key) => key === keys[0]);
   if (keys.length !== 1 || kind === undefined) {
     throw new Error(
-      `page.html(markup, place): place has ${keys.length === 0 ? "no key" :
-        keys.map((key) => JSON.stringify(key)).join(", ")}; it is ${words}`);
+      `page.html(markup, place): place has ${keys.map((key) => JSON.stringify(key)).join(", ")}; ` +
+      `it is ${words}`);
   }
   const selector = (place as Record<string, unknown>)[kind];
   const refusal = selectorRefusal(selector);

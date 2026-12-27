@@ -51,7 +51,7 @@ const grade_item_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  if (ctx.data.mode === "throw") throw new Error("grade_item: told to throw");
     \\  const id = "f".repeat(32);
-    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", id, "graded")
+    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", [id, "graded"])
     \\    .expectRows("any");
     \\  if (ctx.data.score >= 50) return { status: "passed", keep: true };
     \\  return { status: "low", keep: true };
@@ -62,9 +62,9 @@ const grade_item_source =
     \\  switch (ctx.status) {
     \\    case "passed":
     \\    case "low":
-    \\      page.html(`<p>grade=${ctx.status}</p>`); return;
+    \\      page.html(`<p>grade=${ctx.status}</p>`, {}); return;
     \\  }
-    \\  page.html("");
+    \\  page.html("", {});
     \\}
     \\
 ;

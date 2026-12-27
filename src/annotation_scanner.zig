@@ -87,6 +87,7 @@ const sdk_imports_check = body_checks.sdk_imports_check;
 // What an annotation binds, read once (`annotation_binding.zig` says
 // how), and the phases an operation needs.
 const annotation_binding = @import("annotation_binding.zig");
+const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_get_writes = @import("annotation_get_writes.zig");
 const annotation_statuses = @import("annotation_statuses.zig");
 const render_checks = @import("annotation_render_checks.zig");
@@ -2455,7 +2456,16 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             error.ScanDirectoryRefused, error.ClientFileNotChecked => return error.BuildRefused,
             else => return err,
         };
+        const files_code = files.items.len;
         try annotation_files.assets_report(allocator, &diagnostics, &files, assets);
+        // The handler files and what they import, and no asset: a
+        // script of the project's own may have a `page` of its own.
+        try annotation_call_shape.check(
+            allocator,
+            &diagnostics,
+            annotations.items,
+            files.items[0..files_code],
+        );
     }
 
     var schema: annotation_migrations.Input = .none;
@@ -3712,12 +3722,12 @@ fn extract_prefetch_queries(
         }
         pos = literal.span.end;
 
-        // Extract params — everything between the SQL closing quote and the
-        // closing ) of the db.query() call. Skip the comma after the SQL string.
+        // The parameters: the list after the SQL.
         const params = try extract_param_specs(
             allocator,
             body,
             pos,
+            line_comment,
             param_hints,
             hint_count,
         ) orelse return .{ .two_trips = .parameter };
@@ -3769,50 +3779,31 @@ const ExtractedParams = struct {
     end_pos: usize,
 };
 
-/// Extract parameter specs after the SQL string in a db.query() call.
-/// Parses: `, ctx.id`, `, ctx.data.field`, `, 50`, etc.
-/// Returns null if any param is unrecognized.
+/// Extract parameter specs after the SQL string in a db.query() call:
+/// `, [ctx.id, ctx.data.field, 50])`, the list written in place. Null if
+/// any parameter is unrecognized, or what follows the SQL is not one
+/// list (`annotation_call_shape.zig` refuses that call).
 fn extract_param_specs(
     allocator: std.mem.Allocator,
     body: []const u8,
     start: usize,
+    line_comment: []const u8,
     param_hints: [max_annotation_param_hints]?ParamHint,
     hint_count: u8,
 ) !?ExtractedParams {
     var specs: [max_prefetch_params]ParamSpec = undefined;
     var count: usize = 0;
-    const pos = start;
+    const list = sql_calls.list_read(body, start, body.len, line_comment) orelse return null;
 
-    // Find the closing ) — track depth for nested parens.
-    var depth: u32 = 1;
-    const call_end = blk: {
-        var p = pos;
-        while (p < body.len) {
-            if (body[p] == '"' or body[p] == '\'' or body[p] == '`') {
-                // A string literal is text, whatever brackets it holds.
-                p = skip_string_literal(body, p);
-                continue;
-            }
-            if (body[p] == '(') depth += 1;
-            if (body[p] == ')') {
-                depth -= 1;
-                if (depth == 0) break :blk p;
-            }
-            p += 1;
-        }
-        return null;
-    };
-
-    // Everything between pos and call_end is the param list after SQL.
-    const param_text = body[pos..call_end];
-
-    // Split by comma, parse each param expression.
-    var it = std.mem.splitScalar(u8, param_text, ',');
-    _ = it.next(); // Skip first segment (empty or part of SQL string closing)
-
+    // Split by comma, parse each param expression. A comma after the
+    // last one ends the list; before another it is a value left out.
+    var it = std.mem.splitScalar(u8, list.inside.text(body), ',');
     while (it.next()) |raw_param| {
         const param = std.mem.trim(u8, raw_param, " \t\r\n");
-        if (param.len == 0) continue;
+        if (param.len == 0) {
+            if (it.peek() == null) break;
+            return null;
+        }
         if (count >= max_prefetch_params) return null;
 
         if (std.mem.eql(u8, param, "ctx.id")) {
@@ -3854,7 +3845,7 @@ fn extract_param_specs(
 
     return .{
         .specs = try allocator.dupe(ParamSpec, specs[0..count]),
-        .end_pos = call_end + 1,
+        .end_pos = list.call_end,
     };
 }
 

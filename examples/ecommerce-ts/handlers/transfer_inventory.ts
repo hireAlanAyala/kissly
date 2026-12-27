@@ -21,8 +21,8 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .transfer_inventory
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    source: db.query("SELECT id, name, description, price_cents, inventory, version, active FROM products WHERE id = ?1", ctx.id),
-    target: db.query("SELECT id, name, description, price_cents, inventory, version, active FROM products WHERE id = ?1", ctx.data.target_id),
+    source: db.query("SELECT id, name, description, price_cents, inventory, version, active FROM products WHERE id = ?1", [ctx.id]),
+    target: db.query("SELECT id, name, description, price_cents, inventory, version, active FROM products WHERE id = ?1", [ctx.data.target_id]),
   };
 }
 
@@ -45,11 +45,11 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // below zero, rolling the whole transfer back.
   db.execute(
     "UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1",
-    ctx.id, qty,
+    [ctx.id, qty],
   ).expectRows(1);
   db.execute(
     "UPDATE products SET inventory = inventory + ?2, version = version + 1 WHERE id = ?1",
-    ctx.data.target_id, qty,
+    [ctx.data.target_id, qty],
   ).expectRows(1);
   return "ok";
 }

@@ -63,10 +63,10 @@ export function render(ctx, page) {
     case "ok":
       page.html(`<li id="m-${ctx.id}">${ctx.data.text}</li>`, { append: "#log" });
       page.sig({ draft: "" });
-      page.run("toBottom()");
+      page.run("toBottom()", {});
       break;
     case "empty":
-      page.html(`<p id="error">Type a message first.</p>`);
+      page.html(`<p id="error">Type a message first.</p>`, {});
       break;
   }
 }
@@ -74,7 +74,7 @@ export function render(ctx, page) {
 
 - The pieces are applied in the order written; any number of them (16
   today, `items_max`, likely too low for the style the owner wants).
-- `page.html(markup)` replaces by its elements' ids; with
+- `page.html(markup, {})` replaces by its elements' ids; with
   `{ append | prepend | before | after: selector }` it places new
   markup; `page.remove(selector)`; `page.sig` sets signals;
   `page.run(code, values)` runs literal code, values beside it.

@@ -314,7 +314,7 @@ test "action uses: called in a worker's body, imported, a field of something els
         \\// failed .charge_failed
         \\export async function charge(ctx: WorkerContext) {
         \\  // action.refunded(ctx.id, {}) once refunds exist
-        \\  const note = "action.refunded(ctx.id)";
+        \\  const note = "action.refunded(ctx.id, {})";
         \\  if (ctx.data.kind === ctx.operation) return;
         \\  action.charged (ctx.id, { amount: 5 });
         \\}
@@ -342,7 +342,7 @@ test "action uses: outside a worker's body, renamed, passed on, indexed, in a te
         \\
         \\// [handle] .create
         \\export function handle(ctx, db) {
-        \\  db.execute("INSERT INTO t (id) VALUES (?1)", ctx.id);
+        \\  db.execute("INSERT INTO t (id) VALUES (?1)", [ctx.id]);
         \\  action.charged(ctx.id, {});
         \\  return "ok";
         \\}
@@ -415,14 +415,14 @@ test "action uses: a template's text may name a call, the code of its holes may 
     try test_operation_uses(arena,
         \\// [handle] .create
         \\export function handle(ctx, db) {
-        \\  const note = `call action.create_item({}) from the page`;
+        \\  const note = `call action.create_item({}, {}) from the page`;
         \\  return "ok";
         \\}
         \\
         \\// [render] .create
         \\export function render(ctx) {
-        \\  return `<button onclick="action.create_item({ name: 'x' })">Add</button>
-        \\<p>${ctx.count} of ${"action.create_item(1)"} // action.x(1)</p>
+        \\  return `<button onclick="action.create_item({ name: 'x' }, {})">Add</button>
+        \\<p>${ctx.count} of ${"action.create_item(1, {})"} // action.x(1, {})</p>
         \\<p>${ctx.items.map((item) => `<i>${item.operation.name(1)} ${`}`}</i>`)}</p>`;
         \\}
     , "src/a.ts", &.{});
@@ -439,7 +439,7 @@ test "action uses: a template's text may name a call, the code of its holes may 
         \\
         \\// [render] .create
         \\export function render(ctx) {
-        \\  return `<p onclick="action.create_item({})">${
+        \\  return `<p onclick="action.create_item({}, {})">${
         \\    ctx.items.map((item) => `<i>${ action.create_item(item.id, {}) }</i>`)
         \\  }</p>`;
         \\}
@@ -538,11 +538,11 @@ test "render page: the second parameter named page, in a function, an arrow, wit
         \\
         \\// [render] .a
         \\export function render(ctx: RenderContext, page: Page): void {
-        \\  page.html(html(esc(ctx.status)));
+        \\  page.html(html(esc(ctx.status)), {});
         \\}
         \\
         \\// [render] .b
-        \\export const b_render = (_ctx: RenderContext, page: Page) => page.html("<p>b</p>");
+        \\export const b_render = (_ctx: RenderContext, page: Page) => page.html("<p>b</p>", {});
         \\
         \\// [render] .c
         \\export function c_render(ctx: { status: string /* , out */ }, page /* : Page */) {
@@ -880,10 +880,10 @@ fn test_reads_of(header: []const u8, body: []const u8, said: []const TestRead) !
 test "worker reads: each a SELECT written out as one string literal" {
     try test_reads(
         \\{
-        \\  const order = await db.query("SELECT id, total FROM orders WHERE id = ?1", ctx.id);
-        \\  const items = await db.queryAll('SELECT id FROM items WHERE order_id = ?1', ctx.id);
-        \\  const note = await db.query( /* the note */ "select note FROM notes" );
-        \\  // db.query(sql), said in a comment
+        \\  const order = await db.query("SELECT id, total FROM orders WHERE id = ?1", [ctx.id]);
+        \\  const items = await db.queryAll('SELECT id FROM items WHERE order_id = ?1', [ctx.id]);
+        \\  const note = await db.query( /* the note */ "select note FROM notes", [] );
+        \\  // db.query(sql, []), said in a comment
         \\  const other = mydb.query(sql);
         \\  return { order, items, note, other };
         \\}
@@ -891,10 +891,10 @@ test "worker reads: each a SELECT written out as one string literal" {
 
     // At the first argument: what it is, or the `)` where there is none.
     for ([_]struct { body: []const u8, at: []const u8 }{
-        .{ .body = "{ await db.query(sql, ctx.id); }", .at = "sql" },
-        .{ .body = "{ await db.query(\"SELECT \" + table); }", .at = "\"SELECT" },
-        .{ .body = "{ await db.queryAll(sql_for(ctx.data.kind)); }", .at = "sql_for" },
-        .{ .body = "{ await db.query(`SELECT id FROM t WHERE id = ${ctx.id}`); }", .at = "`" },
+        .{ .body = "{ await db.query(sql, [ctx.id]); }", .at = "sql" },
+        .{ .body = "{ await db.query(\"SELECT \" + table, []); }", .at = "\"SELECT" },
+        .{ .body = "{ await db.queryAll(sql_for(ctx.data.kind), []); }", .at = "sql_for" },
+        .{ .body = "{ await db.query(`SELECT id FROM t WHERE id = ${ctx.id}`, []); }", .at = "`" },
         .{ .body = "{ await db.query(); }", .at = ")" },
         .{ .body = "{ await db.query(\"SELECT 1\n); }", .at = "\"" },
         .{ .body = "{ await db.query('SELECT 1\" , 1); }", .at = "'" },
@@ -904,33 +904,34 @@ test "worker reads: each a SELECT written out as one string literal" {
 
     for ([_]struct { body: []const u8, at: []const u8 }{
         .{
-            .body = "{ await db.query(\"UPDATE orders SET paid = 1 WHERE id = ?1\", ctx.id); }",
+            .body = "{ await db.query(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id]); }",
             .at = "\"UPDATE",
         },
-        .{ .body = "{ await db.queryAll('DELETE FROM orders'); }", .at = "'DELETE" },
-        .{ .body = "{ await db.query(\"\"); }", .at = "\"\"" },
+        .{ .body = "{ await db.queryAll('DELETE FROM orders', []); }", .at = "'DELETE" },
+        .{ .body = "{ await db.query(\"\", []); }", .at = "\"\"" },
     }) |case| {
         try test_reads(case.body, &.{.{ .kind = .worker_sql_not_select, .at = case.at }});
     }
 
     // One error for each read.
     try test_reads(
-        "{ await db.query(a); await db.query(\"SELECT 1\"); await db.query(\"INSERT 1\"); }",
+        "{ await db.query(a, []); await db.query(\"SELECT 1\", []); " ++
+            "await db.query(\"INSERT 1\", []); }",
         &.{
-            .{ .kind = .worker_sql_not_literal, .at = "a)" },
+            .{ .kind = .worker_sql_not_literal, .at = "a," },
             .{ .kind = .worker_sql_not_select, .at = "\"INSERT" },
         },
     );
 
     // A read in a template's `${...}` is code, and read.
     try test_reads(
-        "{ log(`deleted ${await db.query(\"DELETE FROM orders\")}`); }",
+        "{ log(`deleted ${await db.query(\"DELETE FROM orders\", [])}`); }",
         &.{.{ .kind = .worker_sql_not_select, .at = "\"DELETE" }},
     );
 }
 
 test "worker reads: through a second parameter named db" {
-    const body = "{ await db.query(\"SELECT 1\"); }";
+    const body = "{ await db.query(\"SELECT 1\", []); }";
     for ([_][]const u8{
         // A worker that reads nothing may take its context alone.
         "export async function charge(ctx)",
@@ -965,7 +966,7 @@ test "worker reads: db is only called, so every read is one the build sees" {
         "{ await helper(db); }",
         "{ const reader = db; }",
         "{ await db[\"query\"](sql); }",
-        "{ await db.query (sql); }",
+        "{ await db.query (sql, []); }",
         "{ await db?.query(sql); }",
         "{ const { query } = db; }",
         "{ const more = { ...db }; }",

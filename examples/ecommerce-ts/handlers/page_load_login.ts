@@ -11,7 +11,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   // The account of the user signed in on this browser; none (no row)
   // when nobody is.
   return {
-    account: db.query("SELECT email FROM users WHERE user_id = ?1", ctx.user),
+    account: db.query("SELECT email FROM users WHERE user_id = ?1", [ctx.user]),
   };
 }
 
@@ -25,7 +25,7 @@ export function render(ctx: RenderContext, page: Page): void {
   // Who is signed in on this browser, if anyone.
   const account = ctx.prefetched.account;
   if (ctx.user !== null && account) {
-    page.html(`<div data-user="${ctx.user}">Signed in as ${account.email}</div>`); return;
+    page.html(`<div data-user="${ctx.user}">Signed in as ${account.email}</div>`, {}); return;
   }
   page.html(`<!DOCTYPE html>
 <html>
@@ -62,5 +62,5 @@ async function sign_in() {
 </form>
 <p id="message" role="status">{{message}}</p>
 </body>
-</html>`);
+</html>`, {});
 }

@@ -43,13 +43,13 @@ const no_status_source = imports ++
     \\// [handle] .save_note
     \\export function handle(ctx: HandleContext, db: WriteDb): any {
     \\  if (ctx.now > 0) {
-    \\    db.execute("INSERT INTO items (id, name) VALUES (?1, 'note')", ctx.id);
+    \\    db.execute("INSERT INTO items (id, name) VALUES (?1, 'note')", [ctx.id]);
     \\    return "ok";
     \\  }
     \\}
     \\
     \\// [render] .save_note
-    \\export function render(_ctx: RenderContext, page: Page): void { page.html("saved"); }
+    \\export function render(_ctx: RenderContext, page: Page): void { page.html("saved", {}); }
     \\
 ;
 
@@ -71,7 +71,7 @@ const get_writes_source = imports ++
     \\}
     \\
     \\// [render] .peek
-    \\export function render(_ctx: RenderContext, page: Page): void { page.html("peeked"); }
+    \\export function render(_ctx: RenderContext, page: Page): void { page.html("peeked", {}); }
     \\
 ;
 
@@ -95,10 +95,10 @@ fn render_source(comptime handle: []const u8, comptime status: []const u8) []con
         \\
         \\// [render] .look
         \\export function render(ctx: RenderContext, page: Page): void {
-        \\  if (ctx.status === "ok") page.html("seen");
+        \\  if (ctx.status === "ok") page.html("seen", {});
         \\  if (ctx.status === "
     ++ status ++
-        \\") page.html("gone");
+        \\") page.html("gone", {});
         \\}
         \\
     ;
@@ -125,12 +125,12 @@ const answer_source = imports ++
     \\
     \\// [handle] .answer
     \\export function handle(ctx: HandleContext, db: WriteDb): any {
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, 'answered')", ctx.id);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, 'answered')", [ctx.id]);
     \\  return { status: "ok", ...ctx.data.said };
     \\}
     \\
     \\// [render] .answer
-    \\export function render(_ctx: RenderContext, page: Page): void { page.html("answered"); }
+    \\export function render(_ctx: RenderContext, page: Page): void { page.html("answered", {}); }
     \\
 ;
 const leave_source = imports ++
@@ -148,7 +148,7 @@ const leave_source = imports ++
     \\}
     \\
     \\// [render] .leave
-    \\export function render(_ctx: RenderContext, page: Page): void { page.html("left"); }
+    \\export function render(_ctx: RenderContext, page: Page): void { page.html("left", {}); }
     \\
 ;
 

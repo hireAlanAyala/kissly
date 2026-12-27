@@ -28,7 +28,7 @@
  *  key, use `random.id`.
  *
  *  A prefetch may pass it as a query parameter, `ctx.now` as it is
- *  (`db.query("... WHERE send_at <= ?1", ctx.now)`), and the server
+ *  (`db.query("... WHERE send_at <= ?1", [ctx.now])`), and the server
  *  runs that query itself, in one round trip. Arithmetic on it there
  *  (`ctx.now - 86_400_000`) is correct too; the action then takes two
  *  round trips. A `[worker]` function is not given it, and may read the
@@ -177,16 +177,18 @@ export interface PrefetchQuery {
  *  here: the server runs the queries after `prefetch` returns.
  *
  *      export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
- *        return { order: db.query("SELECT ... WHERE id = ?1", ctx.id) };
+ *        return { order: db.query("SELECT ... WHERE id = ?1", [ctx.id]) };
  *      }
  *
  *  A prefetch is not `async`, and returns its queries in the order it
  *  makes them. */
 export interface PrefetchDb {
-  /** Declare a query for one row, or null when there is none. */
-  query(sql: string, ...params: unknown[]): PrefetchQuery;
+  /** Declare a query for one row, or null when there is none.
+   *  `parameters` is one list, always given: `?1` is its first value,
+   *  and `[]` is a query that takes none. */
+  query(sql: string, parameters: readonly unknown[]): PrefetchQuery;
   /** Declare a query for an array of rows. */
-  queryAll(sql: string, ...params: unknown[]): PrefetchQuery;
+  queryAll(sql: string, parameters: readonly unknown[]): PrefetchQuery;
 }
 
 /** Handle context — prefetched rows + the action's data for the handle phase. */
@@ -215,7 +217,7 @@ export interface HandleContext<P = any> {
 //
 //   // [handle] .create_order
 //   export function handle(ctx: HandleContext, db: WriteDb): string {
-//     db.execute("INSERT INTO orders ...", ctx.id);
+//     db.execute("INSERT INTO orders ...", [ctx.id]);
 //     worker.charge_payment(ctx.id, { amount: 500, key: ctx.id });
 //     return "ok";
 //   }
@@ -240,11 +242,11 @@ export interface HandleContext<P = any> {
  *  the worker `<name>` to run after the calling handle's writes are
  *  committed. It records the request and returns nothing: the worker
  *  runs later, in a process of its own. `id` is the 32 hex characters
- *  of the entity the work is about. At most 4 calls per handle, and
- *  4080 bytes of data as JSON; past either the call throws. Only a
- *  `[handle]` can call it. */
+ *  of the entity the work is about; `data` is always given, `{}` when
+ *  there is none. At most 4 calls per handle, and 4080 bytes of data as
+ *  JSON; past either the call throws. Only a `[handle]` can call it. */
 export type Workers = {
-  readonly [name: string]: (id: string, data?: Record<string, unknown>) => void;
+  readonly [name: string]: (id: string, data: Record<string, unknown>) => void;
 };
 
 /** The type of `action` (action.ts): `action.<name>(id, data)`
@@ -252,11 +254,11 @@ export type Workers = {
  *  worker has returned. It records the call and returns nothing. Only a
  *  `[worker]` function calls it, once per run, and only an action
  *  its own body names (the build reads the names there); `id` is 32 hex
- *  characters, `data` an object of at most 4096 bytes as JSON. Past any
- *  of these the call throws, and the run fails even if the throw is
- *  caught. */
+ *  characters, `data` an object of at most 4096 bytes as JSON, always
+ *  given: `{}` when there is none. Past any of these the call throws,
+ *  and the run fails even if the throw is caught. */
 export type Actions = {
-  readonly [name: string]: (id: string, data?: Record<string, unknown>) => void;
+  readonly [name: string]: (id: string, data: Record<string, unknown>) => void;
 };
 
 /** What a `[worker]` function is given: the id and the data of the
@@ -318,22 +320,25 @@ export interface ReadDb {
   /** The one row, or null. A second row fails the read: `query` is for
    *  a query that finds at most one (`queryAll` for more), as in a
    *  prefetch. */
-  query(sql: string, ...params: unknown[]): Promise<any | null>;
+  query(sql: string, parameters: readonly unknown[]): Promise<any | null>;
   /** Every row. */
-  queryAll(sql: string, ...params: unknown[]): Promise<any[]>;
+  queryAll(sql: string, parameters: readonly unknown[]): Promise<any[]>;
 }
 
 /** Write-only database — handle calls db.execute() to queue SQL writes. */
 export interface WriteDb {
-  execute(sql: string, ...params: unknown[]): WriteRows;
+  /** Queue one write. `parameters` is one list, always given: `?1` is
+   *  its first value, and `[]` is a statement that takes none. */
+  execute(sql: string, parameters: readonly unknown[]): WriteRows;
 }
 
 /** What `db.execute` returns: say how many rows the write changes.
  *  Required (the build refuses without it) on an UPDATE, a DELETE and an
- *  `INSERT ... ON CONFLICT`, which can change none or many: `.expectRows(1)`, or `.expectRows("any")` for a write that
- *  may rightly change any number. The server compares SQLite's count of
- *  the rows the statement changed (rows a trigger changes are not
- *  counted), in the transaction; a difference fails the action and
+ *  `INSERT ... ON CONFLICT`, which can change none or many:
+ *  `.expectRows(1)`, or `.expectRows("any")` for a write that may
+ *  rightly change any number. The server compares SQLite's count of the
+ *  rows the statement changed (rows a trigger changes are not counted),
+ *  in the transaction; a difference fails the action and
  *  nothing of it is saved. */
 export interface WriteRows {
   expectRows(rows: number | "any"): void;

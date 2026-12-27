@@ -1285,7 +1285,7 @@ async function sectionW() {
     ['place-two', 'after: ".twin" matched 2 elements; it names exactly one'],
     ['remove-none', 'remove: "#gone" matched 0 elements; it names exactly one'],
     ['place-duplicate', 'append: the markup holds an element of id "child", and the page has one; ' +
-      'page.html(markup) with no place replaces an element by its id'],
+      'page.html(markup, {}) with no place replaces an element by its id'],
   ]) {
     const r0 = (await reports()).length
     check(`${which}: the answer stops there, the piece before it applied and the one after not, and it is said`,

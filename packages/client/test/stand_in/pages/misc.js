@@ -11,7 +11,7 @@ export function render(_ctx, page) {
 <div id="kissly-failure" class="mine"></div>
 <main id="main"><p id="para">Body</p></main>
 </body>
-</html>`)
+</html>`, {})
 }
 
 // 255 rows of four elements.
@@ -25,11 +25,11 @@ export function renderBig(_ctx, page) {
   page.html(`<!DOCTYPE html><html><head>${engineElement}<meta charset="utf-8"><title>Big</title></head><body>
 <script type=application/json data-k-s=2>[]</script>
 ${grid(0)}
-</body></html>`)
+</body></html>`, {})
 }
 
 export function renderGrid(ctx, page) {
-  page.html(grid(ctx.prefetched.n))
+  page.html(grid(ctx.prefetched.n), {})
 }
 
 export function renderLiveBig(ctx, page) {
@@ -37,5 +37,5 @@ export function renderLiveBig(ctx, page) {
 <script type=application/json data-k-s=2>[]</script>
 <input id="typed" value="">
 ${grid(ctx.prefetched.big.version)}
-</body></html>`)
+</body></html>`, {})
 }

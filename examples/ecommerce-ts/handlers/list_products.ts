@@ -26,7 +26,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
        WHERE active = 1 AND (?1 = '' OR name LIKE '%' || ?1 || '%')
        ORDER BY id
        LIMIT 50`,
-      ctx.data.query,
+      [ctx.data.query],
     ),
   };
 }
@@ -40,14 +40,14 @@ export function handle(_ctx: HandleContext): string {
 export function render(ctx: RenderContext, page: Page): void {
   const products = ctx.prefetched.products as unknown[] | null;
   if (ctx.data.query) {
-    if (!products || products.length === 0) { page.html('<div class="search-results">No results</div>'); return; }
+    if (!products || products.length === 0) { page.html('<div class="search-results">No results</div>', {}); return; }
     page.html(`<div class="search-results">${products.map((p: any) =>
       `<div class="card"><strong>${p.name}</strong> &mdash; ${price(p.price_cents)}</div>`
-    ).join("")}</div>`); return;
+    ).join("")}</div>`, {}); return;
   }
-  if (!products || products.length === 0) { page.html('<div class="meta">No products</div>'); return; }
+  if (!products || products.length === 0) { page.html('<div class="meta">No products</div>', {}); return; }
   page.html(products.map((p: any) =>
     `<div class="card"><strong>${p.name}</strong> &mdash; ${price(p.price_cents)}` +
     ` &mdash; inv: ${p.inventory} &mdash; v${p.version}</div>`
-  ).join(""));
+  ).join(""), {});
 }

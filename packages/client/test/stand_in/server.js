@@ -522,7 +522,7 @@ function routesOf(db) {
   return [
     route('get_board', 'GET', '/board', { live: true, reads: ['board'], prefetch: () => ({ board: db().board }), render: board.render }),
     route('board_add', 'POST', '/board/add', { writes: ['board'], handle: boardAdd, render: board.renderAdd }),
-    route('fail', 'POST', '/fail', { handle: () => { throw new Error('the handler threw') }, render: (_ctx, page) => page.html('') }),
+    route('fail', 'POST', '/fail', { handle: () => { throw new Error('the handler threw') }, render: (_ctx, page) => page.html('', {}) }),
     route('get_shop', 'GET', '/shop', { prefetch: () => ({ inventory: db().inventory }), render: shop.render }),
     route('get_inventory', 'GET', '/inventory', {
       live: true, reads: ['inventory'], prefetch: ({ query }) => ({ inventory: db().inventory, filter: query.get('filter') ?? '' }), render: shop.renderInventory,

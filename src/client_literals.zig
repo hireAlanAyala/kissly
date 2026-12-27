@@ -1161,8 +1161,8 @@ test "client_literals: the arguments of a call that runs SQL" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
 
-    const content = "db.query(\"a <\" + `b ${c ? \"d\" : \"e\"}`, \"f\"); " ++
-        "ctx.write([\"g\", \"h\"]); x.query(\"i\"); db.execute((\"j\"), k(\"l\"));";
+    const content = "db.query(\"a <\" + `b ${c ? \"d\" : \"e\"}`, [\"f\"]); " ++
+        "ctx.write([\"g\", \"h\"]); x.query(\"i\"); db.execute((\"j\"), [k(\"l\")]);";
     const literals = try read_test(arena.allocator(), content);
     const expected = [_]struct { []const u8, bool }{
         .{ "a <", true }, .{ "b __kh0__", true }, .{ "d", false }, .{ "e", false },
@@ -1294,8 +1294,8 @@ test "client_literals: the object page.run and page.sig are given" {
 
     const content = "page.run('a()'); page.run('b()', { c, d: 1, /* e */ 'f': g(`,`), });" ++
         " page.run('h()', i); page.run('j()', { ...k }); page.run('l()', {}, m);" ++
-        " page.sig({ n: /}/, o }); page.sig(p); page.run(q); x.run('r'); js('r2()');" ++
-        " page.run('s()', { t() {} }); page.run('u()', { [v]: 1 }); page.html('w');";
+        " page.sig({ n: /}/, o }); page.sig(p); page.run(q, {}); x.run('r'); js('r2()');" ++
+        " page.run('s()', { t() {} }); page.run('u()', { [v]: 1 }); page.html('w', {});";
     const literals = try read_test(arena.allocator(), content);
     try testing.expect(literals.failure == null);
     const calls = literals.calls;
@@ -1329,7 +1329,7 @@ test "client_literals: a function's returns, each with the body it is in" {
     const content =
         \\function a(ctx, page) { if (x) return; return "a"; }
         \\const b = (ctx, page) => `b`;
-        \\const c = (ctx, page) => page.html("c");
+        \\const c = (ctx, page) => page.html("c", {});
         \\function d() { const e = rows.map((r) => { return r.f; }); return undefined; }
         \\function g() { return void h(); return (i()); return /* j */ k; }
     ;
@@ -1340,7 +1340,7 @@ test "client_literals: a function's returns, each with the body it is in" {
         .{ "return;", .none, " if (x)" },
         .{ "return \"a\";", .other, " if (x)" },
         .{ "`b`", .other, "`b`" },
-        .{ "page.html(\"c\")", .call, "page.html" },
+        .{ "page.html(\"c\", {})", .call, "page.html" },
         .{ "return r.f;", .other, " return r.f" },
         .{ "return undefined;", .none, " const e" },
         .{ "return void h();", .none, " return void" },
@@ -1363,7 +1363,7 @@ test "client_literals: the selectors of placements and removals written as strin
         \\page.html(m, { append: "#list" }); page.html(m, { after: '.a > b' });
         \\page.remove("#r\x31"); page.remove(id); page.html(m, { before: `#t` });
         \\page.html(m, { prepend: x }); page.html(m, { append: "#a", before: "#b" });
-        \\page.html(m, { inside: "#c" }); other.remove("#d"); page.html("#e");
+        \\page.html(m, { inside: "#c" }); other.remove("#d"); page.html("#e", {});
     ;
     const literals = try read_test(arena.allocator(), content);
     try testing.expect(literals.failure == null);

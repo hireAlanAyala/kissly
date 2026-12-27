@@ -124,12 +124,14 @@ Rust against TypeScript, read on main at `ae01978b`:
   `html`, its place data always given, last, the four words the same.
   How Rust writes that data, and an empty one, is proposed to the owner
   before it is built.
-- [ ] The options always given, empty when there are none, in
+- [x] The options always given, empty when there are none, in
   TypeScript: `page.html(markup, {})`, `page.run(code, {})`,
   `worker.<name>(id, {})`, `action.<name>(id, {})`, and a list of
   parameters for `db.query`, `db.queryAll` and `db.execute`.
-- [ ] `packages/vectors/surface.json`, each SDK compared with it, and
-  an SDK with no comparison refused.
+- [x] `packages/vectors/surface.json`, each SDK compared with it, and
+  an SDK with no comparison refused. What Rust still does otherwise is
+  `packages/vectors/surface_exceptions.json`; an item here that is done
+  takes its exceptions out with it.
 - [ ] A worker's dispatch: `worker.refund_payment(id, data)` in
   TypeScript, `db.dispatch(worker::refund_payment, id, &data)` in Rust.
   How near Rust can come is the Rust work's to say.

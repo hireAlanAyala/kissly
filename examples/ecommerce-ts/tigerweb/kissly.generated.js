@@ -2307,11 +2307,11 @@ function placementApply(placement, key) {
   }
   // An id is one element's: markup placed with an id the page has already
   // would make two. Markup that replaces an element by its id is
-  // `page.html(markup)` with no place.
+  // `page.html(markup, {})`, with no place.
   for (const id of placementIds(placement)) {
     if (dom.getElementById(document, id) !== null) {
       throw new PieceError(`${placement.kind}: the markup holds an element of id ` +
-        `${JSON.stringify(id)}, and the page has one; page.html(markup) with no place ` +
+        `${JSON.stringify(id)}, and the page has one; page.html(markup, {}) with no place ` +
         `replaces an element by its id`)
     }
   }
@@ -2515,6 +2515,12 @@ function pathOf(name, id) {
 
 function requestOf(name, id, data) {
   const route = routes[name]
+  // Always given, as every call's options are, and an object of its own
+  // (docs/internal/decision-one-call-shape.md). The build refuses a call
+  // it can read that leaves it out (client_build.zig, call_check).
+  if (data === undefined || data === null || typeof data !== 'object' || Array.isArray(data))
+    throw new TypeError(`action.${name}: its data is ${data === undefined ? 'left out' :
+      'not an object'}; it is always given, {} when there is none: action.${name}(id, {})`)
   const path = pathOf(name, id)
   // cache 'no-store': an answer is never the browser's cache's, and a request
   // does not wait on the cache's entry for its address. Firefox holds a
@@ -2525,11 +2531,11 @@ function requestOf(name, id, data) {
   const init = { method: route.method, headers: {}, credentials: 'same-origin', cache: 'no-store' }
   if (route.method !== 'GET') {
     init.headers['content-type'] = 'application/json'
-    init.body = JSON.stringify(data ?? {})
+    init.body = JSON.stringify(data)
     return { url: path, init }
   }
   const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(data ?? {})) {
+  for (const [key, value] of Object.entries(data)) {
     if (!route.params.includes(key))
       throw new TypeError(`action.${name}: the route does not declare "${key}"`)
     if (!primitive(value))

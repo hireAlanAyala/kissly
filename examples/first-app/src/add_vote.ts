@@ -9,8 +9,8 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .add_vote
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    item: db.query("SELECT name FROM items WHERE id = ?1", ctx.id),
-    vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1 AND visitor = ?2", ctx.id, ctx.visitor),
+    item: db.query("SELECT name FROM items WHERE id = ?1", [ctx.id]),
+    vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1 AND visitor = ?2", [ctx.id, ctx.visitor]),
   };
 }
 
@@ -18,7 +18,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!ctx.prefetched.item) return "not_found";
   if (ctx.prefetched.vote) return "already_voted";
-  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", ctx.id, ctx.visitor);
+  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", [ctx.id, ctx.visitor]);
   return "ok";
 }
 

@@ -135,7 +135,7 @@ test "get_writes: a GET's handle refused where it writes, its match beside" {
     const Case = struct { body: []const u8, line: u32, column: u32 };
     const cases = [_]Case{
         .{
-            .body = "  db.execute(\"DELETE FROM t\").expectRows(\"any\");\n  return \"ok\";\n",
+            .body = "  db.execute(\"DELETE FROM t\", []).expectRows(\"any\");\n  return \"ok\";\n",
             .line = 6,
             .column = 3,
         },
@@ -183,7 +183,7 @@ test "get_writes: a GET that reads, and a handle no route asks for, are not refu
     // In a string or a comment it is no write; nor is an object that is
     // not returned.
     try test_check("src/t.ts", test_route("GET",
-        \\  // db.execute("DELETE FROM t")
+        \\  // db.execute("DELETE FROM t", [])
         \\  const shown = { session: "worker.charge()" };
         \\  return shown ? "ok" : "no";
         \\

@@ -28,6 +28,11 @@
 #                         of the Rust SDK's generated constants
 #   build unit-test, build bench, build test, build test-sidecar,
 #   build fuzz -- smoke, build test-adapter: the rest of CI's test job
+#   build test-surface    CI's rust job: each SDK's calls held to the one
+#                         list of them, packages/vectors/surface.json,
+#                         both ways (src/scripts/surface_check.ts), and
+#                         the check held to what it must catch. Needs the
+#                         root's node_modules and the Rust toolchain below
 #   build test-rust       CI's rust job: the Rust SDK on its pinned
 #                         toolchain, refusing any other (rustfmt, clippy,
 #                         its tests; src/scripts/test_rust.sh). Fails,
@@ -118,6 +123,7 @@ else
         "build test-sidecar"
         "build fuzz -- smoke"
         "build test-adapter"
+        "build test-surface"
         "build test-rust"
         "build test-integration"
         "build test-project"

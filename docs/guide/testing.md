@@ -64,7 +64,7 @@ that is easy to make. The query that looks for an earlier vote forgets
 to ask whose:
 
 ```
-vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1", ctx.id),
+vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1", [ctx.id]),
 ```
 
 Everything builds, and Ann alone would notice nothing. Run

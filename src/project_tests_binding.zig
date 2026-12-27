@@ -44,14 +44,14 @@ const save_note_source =
     \\
     \\// [handle] .save_note
     \\export function save(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", ctx.id, "by-save")
+    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", [ctx.id, "by-save"])
     \\    .expectRows("any");
     \\  return "ok";
     \\}
     \\
     \\// [render] .save_note
     \\export const page = (_ctx: RenderContext, page: Page): void => {
-    \\  page.html("<p>note page</p>");
+    \\  page.html("<p>note page</p>", {});
     \\};
     \\
 ;
@@ -76,14 +76,14 @@ const pair_source =
     \\
     \\// [handle] .pair_first
     \\export function first_save(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", ctx.id, "by-first")
+    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", [ctx.id, "by-first"])
     \\    .expectRows("any");
     \\  return "ok";
     \\}
     \\
     \\// [render] .pair_first
     \\export function first_page(_ctx: unknown, page: Page): void {
-    \\  page.html("<p>first page</p>");
+    \\  page.html("<p>first page</p>", {});
     \\}
     \\
     \\// [route] .pair_second
@@ -99,14 +99,14 @@ const pair_source =
     \\
     \\// [handle] .pair_second
     \\export function second_save(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", ctx.id, "by-second")
+    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", [ctx.id, "by-second"])
     \\    .expectRows("any");
     \\  return "ok";
     \\}
     \\
     \\// [render] .pair_second
     \\export const second_page = (_ctx: unknown, page: Page): void =>
-    \\  page.html("<p>second page</p>");
+    \\  page.html("<p>second page</p>", {});
     \\
 ;
 
@@ -136,14 +136,14 @@ const split_b_source =
     \\
     \\// [handle] .split_item
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", ctx.id, "by-split")
+    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", [ctx.id, "by-split"])
     \\    .expectRows("any");
     \\  return "ok";
     \\}
     \\
     \\// [render] .split_item
     \\export function render(_ctx: RenderContext, page: Page): void {
-    \\  page.html("<p>split page</p>");
+    \\  page.html("<p>split page</p>", {});
     \\}
     \\
 ;

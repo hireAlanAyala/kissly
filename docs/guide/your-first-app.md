@@ -73,7 +73,7 @@ export function route(_req: RouteRequest): RouteResult | null {
 // [prefetch] .list_items
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    items: db.queryAll("SELECT id, name FROM items ORDER BY created_at DESC, id LIMIT 50"),
+    items: db.queryAll("SELECT id, name FROM items ORDER BY created_at DESC, id LIMIT 50", []),
   };
 }
 
@@ -170,7 +170,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.data.name.length > 100) return "name_too_long";
   db.execute(
     "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, ?2, ?3)",
-    ctx.id, ctx.data.name, ctx.now,
+    [ctx.id, ctx.data.name, ctx.now],
   ).expectRows("any");
   return "ok";
 }
@@ -290,8 +290,8 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .add_vote
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    item: db.query("SELECT name FROM items WHERE id = ?1", ctx.id),
-    vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1 AND visitor = ?2", ctx.id, ctx.visitor),
+    item: db.query("SELECT name FROM items WHERE id = ?1", [ctx.id]),
+    vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1 AND visitor = ?2", [ctx.id, ctx.visitor]),
   };
 }
 
@@ -299,7 +299,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!ctx.prefetched.item) return "not_found";
   if (ctx.prefetched.vote) return "already_voted";
-  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", ctx.id, ctx.visitor);
+  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", [ctx.id, ctx.visitor]);
   return "ok";
 }
 
@@ -336,7 +336,7 @@ Three changes in `src/list_items.ts`. Read the votes with the items: in
        FROM items LEFT JOIN votes ON votes.item_id = items.id
        GROUP BY items.id
        ORDER BY votes DESC, items.created_at DESC, items.id
-       LIMIT 50`,
+       LIMIT 50`, [],
     ),
 ```
 
@@ -355,7 +355,7 @@ And in the page's script, after `add`, write what the button does:
 
 ```js
 async function vote(button) {
-  await action.add_vote(button.closest("li").dataset.id);
+  await action.add_vote(button.closest("li").dataset.id, {});
 }
 ```
 
@@ -399,10 +399,10 @@ the rule in it. Put the line back, and save.
 
 The build cannot see every mistake. Here is one it accepts. In
 `prefetch`, the query that looks for an earlier vote ends in
-`ctx.id, ctx.visitor`. Write them the wrong way round:
+`[ctx.id, ctx.visitor]`. Write them the wrong way round:
 
 ```
-    vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1 AND visitor = ?2", ctx.visitor, ctx.id),
+    vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1 AND visitor = ?2", [ctx.visitor, ctx.id]),
 ```
 
 Save. When `dev` says that the server and sidecar restarted, reload the
@@ -421,7 +421,7 @@ record, and `tiger-web replay` runs your code again on the same request
 a reference number.
 
 This is how a rule is divided: the schema makes it impossible to break,
-and the handler makes it polite. Put `ctx.id, ctx.visitor` back.
+and the handler makes it polite. Put `[ctx.id, ctx.visitor]` back.
 
 ## Where to go next
 

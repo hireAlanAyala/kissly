@@ -30,8 +30,8 @@ export function route(req: RouteRequest): RouteResult | null {
 // [prefetch] .complete_order
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    order: db.query("SELECT id, total_cents, status, payment_status FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)", ctx.id, ctx.visitor, ctx.user),
-    items: db.queryAll("SELECT product_id, quantity FROM order_items WHERE order_id = ?1", ctx.id),
+    order: db.query("SELECT id, total_cents, status, payment_status FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)", [ctx.id, ctx.visitor, ctx.user]),
+    items: db.queryAll("SELECT product_id, quantity FROM order_items WHERE order_id = ?1", [ctx.id]),
   };
 }
 
@@ -52,14 +52,14 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   }
   db.execute(
     "UPDATE orders SET status = ?2 WHERE id = ?1",
-    ctx.id, ctx.data.result,
+    [ctx.id, ctx.data.result],
   ).expectRows(1);
   if (ctx.data.result === "failed") {
     // Its stock goes back, as a cancelled order's does (cancel_order.ts).
     for (const item of ctx.prefetched.items) {
       db.execute(
         "UPDATE products SET inventory = inventory + ?2, version = version + 1 WHERE id = ?1",
-        item.product_id, item.quantity,
+        [item.product_id, item.quantity],
       ).expectRows("any");
     }
   }
@@ -67,7 +67,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // (send_order_email.ts), which is `sending` until the worker's
   // action records how it went.
   if (ctx.data.result === "confirmed" && ctx.data.email) {
-    db.execute("UPDATE orders SET email_status = 'sending' WHERE id = ?1", ctx.id).expectRows(1);
+    db.execute("UPDATE orders SET email_status = 'sending' WHERE id = ?1", [ctx.id]).expectRows(1);
     worker.send_order_email(ctx.id, { email: ctx.data.email });
   }
   return "ok";

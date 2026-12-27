@@ -19,7 +19,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
        FROM items LEFT JOIN votes ON votes.item_id = items.id
        GROUP BY items.id
        ORDER BY votes DESC, items.created_at DESC, items.id
-       LIMIT 50`,
+       LIMIT 50`, [],
     ),
   };
 }
@@ -55,7 +55,7 @@ async function add() {
   await action.create_item(genId(), { name });
 }
 async function vote(button) {
-  await action.add_vote(button.closest("li").dataset.id);
+  await action.add_vote(button.closest("li").dataset.id, {});
 }
 </script>
 <h1>Items</h1>
@@ -68,5 +68,5 @@ async function vote(button) {
 <ul id="items">${rows.join("")}</ul>
 ${items.length === 0 ? `<p id="empty">No items yet.</p>` : ``}
 </body>
-</html>`);
+</html>`, {});
 }

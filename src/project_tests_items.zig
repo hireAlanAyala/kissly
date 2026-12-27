@@ -44,14 +44,14 @@ pub const create_item =
     \\
     \\// [handle] .create_item
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", ctx.id, ctx.data.name)
+    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name])
     \\    .expectRows("any");
     \\  return "ok";
     \\}
     \\
     \\// [render] .create_item
     \\export function render(_ctx: RenderContext, page: Page): void {
-    \\  page.html("<p>Created.</p>");
+    \\  page.html("<p>Created.</p>", {});
     \\}
     \\
 ;
@@ -71,7 +71,7 @@ pub const list_items =
     \\// [prefetch] .list_items
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
     \\  return {
-    \\    items: db.queryAll("SELECT id, name FROM items ORDER BY id LIMIT ?1", 50),
+    \\    items: db.queryAll("SELECT id, name FROM items ORDER BY id LIMIT ?1", [50]),
     \\  };
     \\}
     \\
@@ -84,10 +84,10 @@ pub const list_items =
     \\export function render(ctx: RenderContext, page: Page): void {
     \\  const items = ctx.prefetched.items as any[] | null;
     \\  if (!items || items.length === 0) {
-    \\    page.html("<p>No items yet. POST / to create one.</p>");
+    \\    page.html("<p>No items yet. POST / to create one.</p>", {});
     \\    return;
     \\  }
-    \\  page.html("<ul>" + items.map((i: any) => `<li>${i.name}</li>`).join("") + "</ul>");
+    \\  page.html("<ul>" + items.map((i: any) => `<li>${i.name}</li>`).join("") + "</ul>", {});
     \\}
     \\
 ;

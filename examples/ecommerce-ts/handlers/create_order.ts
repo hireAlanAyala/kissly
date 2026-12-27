@@ -66,10 +66,10 @@ export function route(req: RouteRequest): RouteResult | null {
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   const ids = JSON.stringify((ctx.data.items as Item[]).map((item) => item.product_id));
   return {
-    existing: db.query("SELECT id FROM orders WHERE id = ?1", ctx.id),
+    existing: db.query("SELECT id FROM orders WHERE id = ?1", [ctx.id]),
     products: db.queryAll(
       "SELECT id, name, price_cents, inventory, active FROM products WHERE id IN (SELECT value FROM json_each(?1))",
-      ids,
+      [ids],
     ),
   };
 }
@@ -121,7 +121,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   for (const item of items) {
     db.execute(
       "UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1",
-      item.product_id, item.quantity,
+      [item.product_id, item.quantity],
     ).expectRows(1);
   }
 
@@ -131,7 +131,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // (retry_payment.ts).
   db.execute(
     "INSERT INTO orders (id, total_cents, items_len, status, timeout_at, payment_status, charge_key, visitor, user_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?1, ?7, ?8)",
-    ctx.id, total, items.length, "pending", 0, "charging", ctx.visitor, ctx.user,
+    [ctx.id, total, items.length, "pending", 0, "charging", ctx.visitor, ctx.user],
   );
 
   // Create order items.
@@ -139,7 +139,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
     const product = productById.get(item.product_id)!;
     db.execute(
       "INSERT INTO order_items (order_id, product_id, name, quantity, price_cents, line_total_cents) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-      ctx.id, item.product_id, product.name, item.quantity, product.price_cents, product.price_cents * item.quantity,
+      [ctx.id, item.product_id, product.name, item.quantity, product.price_cents, product.price_cents * item.quantity],
     );
   }
 

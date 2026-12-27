@@ -1,0 +1,218 @@
+{
+  "about": [
+    "What each SDK does otherwise than packages/vectors/surface.json today,",
+    "each with its reason. `call` texts are the comparison's own words",
+    "(src/scripts/surface_check.ts): the SDK's call as it is declared, or",
+    "the list's when the SDK has none. One that no longer applies is",
+    "refused, so this only gets shorter. It is no place to add a call: that",
+    "is the list, for every language at once."
+  ],
+  "ts": [
+    {
+      "kind": "extra",
+      "calls": ["match_route(raw_path, pattern)"],
+      "reason": "The server matches a route and gives its parameters as `req.params`: no handler needs it. Exported since before that; whether it stays is the owner's to say."
+    }
+  ],
+  "rust": [
+    {
+      "kind": "differs",
+      "calls": ["page.html(markup)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): the place is always given, and the word for an empty one is the owner's to approve."
+    },
+    {
+      "kind": "extra",
+      "calls": ["page.html_at(place, selector, markup)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): a second method for `page.html` with a place."
+    },
+    {
+      "kind": "extra",
+      "calls": ["page.signals(signals)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): `page.sig(values)` under another name."
+    },
+    {
+      "kind": "missing",
+      "calls": ["page.sig(values)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): it is `page.signals` there."
+    },
+    {
+      "kind": "differs",
+      "calls": ["page.run(js)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): code and values are one argument, a `Js`."
+    },
+    {
+      "kind": "extra",
+      "calls": [
+        "js.new(code)",
+        "js.bool(name, value)",
+        "js.int(name, value)",
+        "js.float(name, value)",
+        "js.text(name, value)",
+        "js.null(name)",
+        "js.json(name, value)",
+        "signals.new()",
+        "signals.bool(name, value)",
+        "signals.int(name, value)",
+        "signals.float(name, value)",
+        "signals.text(name, value)"
+      ],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): how the values of `page.run` and `page.sig` are written, a method for each type. Rust has no literal for them; what it is instead is the owner's to approve."
+    },
+    {
+      "kind": "extra",
+      "calls": ["page.new()", "page.items()"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): a render makes its page and returns it, where the list's is given one; reading the list is the framework's."
+    },
+    {
+      "kind": "extra",
+      "calls": [
+        "item.kind()",
+        "item.text()",
+        "item_kind.from_value(value)",
+        "item_kind.name()"
+      ],
+      "reason": "Reached through `page.items`: what the framework reads of a page. A developer calls none of them; they go with it."
+    },
+    {
+      "kind": "extra",
+      "calls": ["write_db.dispatch(worker, id, data)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): `worker.<name>(id, data)`, with the worker as an argument."
+    },
+    {
+      "kind": "missing",
+      "calls": ["worker.<name>(id, data)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): it is `db.dispatch` there."
+    },
+    {
+      "kind": "extra",
+      "calls": ["named.none()", "named.action(action, id, data)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): `action.<name>(id, data)`: a worker returns the action it names, or that it names none."
+    },
+    {
+      "kind": "missing",
+      "calls": ["action.<name>(id, data)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): it is `Named::action` there."
+    },
+    {
+      "kind": "extra",
+      "calls": ["write_rows.expect_any_rows()"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): `.expect_rows(\"any\")`: an integer or a word is one argument in TypeScript, and Rust's takes an integer."
+    },
+    {
+      "kind": "extra",
+      "calls": ["random.bytes<N>(name)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): `random.bytes(name, n)`, its count in the type so that the bytes are an array of that size."
+    },
+    {
+      "kind": "missing",
+      "calls": ["random.bytes(name, n)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): its count is a const parameter there."
+    },
+    {
+      "kind": "missing",
+      "calls": ["assert(condition)"],
+      "reason": "The language has its own, `assert!`, and the crate reads its failure as the list's `assert`."
+    },
+    {
+      "kind": "missing",
+      "calls": ["value(given)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): a signal's first value in a script; `html!` is where it would be."
+    },
+    {
+      "kind": "extra",
+      "calls": ["html!()", "params!()"],
+      "reason": "Macros: Rust's way to write markup with values in it, and a list whose values are of several types, `[...]` in TypeScript. What they take is not compared."
+    },
+    {
+      "kind": "extra",
+      "calls": ["html.trusted(markup)", "html.as_str()", "html.into_string()"],
+      "reason": "Markup is a type in Rust, so that text is escaped unless a developer says it is markup; a string in TypeScript."
+    },
+    {
+      "kind": "extra",
+      "calls": ["id.new(value)", "id.get()"],
+      "reason": "An id is a type in Rust, made from its number and read back; 32 hex characters in TypeScript."
+    },
+    {
+      "kind": "extra",
+      "calls": [
+        "outcome.new(status)",
+        "outcome.keep()",
+        "outcome.sign_in(user)",
+        "outcome.sign_out()",
+        "outcome.revoke(user)",
+        "submitted.new(status)",
+        "submitted.keep()",
+        "submitted.revoke(user)"
+      ],
+      "reason": "What a handle returns, built by calls; an object literal in TypeScript, `{ status, session, keep }`."
+    },
+    {
+      "kind": "extra",
+      "calls": ["routed.new(data)", "routed.id(id)"],
+      "reason": "What a route returns, built by calls; an object literal in TypeScript, `{ id, data }`."
+    },
+    {
+      "kind": "extra",
+      "calls": [
+        "request.method()",
+        "request.target()",
+        "request.path()",
+        "request.body()",
+        "request.param(name)",
+        "request.json()",
+        "request.json_read()"
+      ],
+      "reason": "Fields of the request in TypeScript (`req.method`, `req.params.id`). Rust's borrow the CALL's bytes and are read when asked for."
+    },
+    {
+      "kind": "extra",
+      "calls": [
+        "body.value()",
+        "body.get(name)",
+        "body.text(name)",
+        "value.kind()",
+        "value.is_null()",
+        "value.bool()",
+        "value.number()",
+        "value.i64()",
+        "value.u64()",
+        "value.f64()",
+        "value.str()",
+        "value.count()",
+        "value.items()",
+        "value.members()",
+        "value.get(name)",
+        "value.text(name)",
+        "number.text()",
+        "number.is_integer()",
+        "number.i64()",
+        "number.u64()",
+        "number.f64()"
+      ],
+      "reason": "The JSON of a request's body, read: the language's own `JSON.parse` in TypeScript, and Rust's standard library has none."
+    },
+    {
+      "kind": "extra",
+      "calls": ["method.from_value(value)", "method.name()"],
+      "reason": "A request's method is an enum in Rust; a string in TypeScript."
+    },
+    {
+      "kind": "extra",
+      "calls": ["signal.stopped()"],
+      "reason": "Whether a worker's run was stopped: the platform's `AbortSignal` in TypeScript, `ctx.signal.aborted`."
+    },
+    {
+      "kind": "extra",
+      "calls": [
+        "refusal.limit(text)",
+        "refusal.unreadable(text)",
+        "refusal.threw(text)",
+        "refusal.within(prefix)",
+        "failure_class.from_value(value)",
+        "failure_class.name()"
+      ],
+      "reason": "What a failed call returns, for a Rust developer to pass on with `?`; a throw in TypeScript. Its makers are the SDK's own."
+    }
+  ]
+}
