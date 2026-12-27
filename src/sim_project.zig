@@ -304,7 +304,7 @@ pub fn SimulationType(comptime Driver: type) type {
         }
 
         fn processes_start(sim: *Simulation) void {
-            Server.Processes.supervised_enable(&sim.server);
+            sim.server.processes.supervised_enable();
             sim.call_holders = @splat(.{});
             sim.process_start(&sim.requests, .requests, place_requests, client_requests);
             sim.worker_runs = @splat(null);
@@ -343,7 +343,7 @@ pub fn SimulationType(comptime Driver: type) type {
                 .id = sim.processes_started,
                 .group = 1_000 + @as(std.posix.pid_t, @intCast(sim.processes_started)),
             };
-            Server.Processes.supervised_started(&sim.server, place, .{
+            sim.server.processes.supervised_started(place, .{
                 .id = process.id,
                 .role = role,
                 .group = process.group,

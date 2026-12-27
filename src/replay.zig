@@ -829,3 +829,57 @@ test "replay stops where the log's migration changes, and says why" {
         try std.testing.expectEqualStrings(words, said.items);
     }
 }
+
+test "replay passes over the empty entry of an old log" {
+    // Until 2026-12-27 a Zig handle that changed nothing left an entry
+    // with no body. No server writes one now; logs hold them.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var dir_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const dir = try tmp.dir.realpath(".", &dir_buffer);
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrintZ(&path_buffer, "{s}/log.wal", .{dir});
+
+    const sql = "INSERT INTO t VALUES (1)";
+    var writes: [2 + sql.len + 1]u8 = undefined;
+    std.mem.writeInt(u16, writes[0..2], sql.len, .big);
+    stdx.copy_disjoint(.exact, u8, writes[2..][0..sql.len], sql);
+    writes[2 + sql.len] = 0; // No parameters.
+    var marker = wal_testing.Marker{};
+    {
+        var wal = try Wal.init(path, null, marker.identity());
+        defer wal.deinit();
+
+        var scratch: [1024]u8 = undefined;
+        for ([_]u8{ 1, 0, 1 }) |count| {
+            const data = if (count == 0) "" else &writes;
+            const operation: message.Operation = .create_product;
+            const size_before = (try std.fs.cwd().statFile(path)).size;
+            wal_testing.append_writes(&wal, &marker, operation, 9000, data, count, "", 0, &scratch);
+            const size = (try std.fs.cwd().statFile(path)).size - size_before;
+            try std.testing.expectEqual(@sizeOf(EntryHeader) + data.len, size);
+        }
+    }
+    // A start takes the three as they are.
+    {
+        var wal = try Wal.init(path, null, marker.identity());
+        defer wal.deinit();
+
+        try std.testing.expectEqual(@as(u64, 4), wal.op);
+        try std.testing.expectEqual(@as(u64, 0), wal.recovery.aside_bytes);
+    }
+    const fd = open_wal(path);
+    defer std.posix.close(fd);
+
+    var storage = try Storage.init(":memory:");
+    defer storage.deinit();
+
+    storage.script_execute("CREATE TABLE t (id INTEGER);");
+    const replayed = entries_replay(fd, &storage, 0, null, std.io.null_writer.any());
+    try std.testing.expectEqual(@as(u64, 2), replayed.applied);
+    try std.testing.expect(replayed.migration_other == null);
+    const Row = struct { count: i64 };
+    const row = storage.query(Row, "SELECT count(*) AS count FROM t;", .{}).?;
+    try std.testing.expectEqual(@as(i64, 2), row.count);
+}

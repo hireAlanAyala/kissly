@@ -6,6 +6,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#147](https://github.com/hireAlanAyala/tiger_web/pull/147)
+
+  Fixed: the address that `tiger-web dev` prints when it is ready could come out in two pieces, with
+  a line of your handlers' process between `http://localhost:` and the port.
 - [#153](https://github.com/hireAlanAyala/tiger_web/pull/153)
 
   Fixed: with two projects on one machine, building one made the next build of the other compile

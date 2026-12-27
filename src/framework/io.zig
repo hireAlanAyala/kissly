@@ -285,7 +285,7 @@ pub const IO = struct {
     /// once, at accept, and checks it against the group of the process
     /// a READY says it is, which its supervisor started: a process is
     /// paired only if it runs in that group, so that a kill of that
-    /// group reaches it (`Server.Processes.sidecar_ready_attested`,
+    /// group reaches it (`SidecarProcesses.sidecar_ready_attested`,
     /// `docs/internal/decision-sidecar-fault-model.md`). A pid is never
     /// kept, nor signalled: by the time it is read it may be another
     /// process's. A pid reused between the connect and this call names
@@ -305,7 +305,7 @@ pub const IO = struct {
     /// at accept, beside its group: the server compares it with the pid
     /// of its own child, the process the READY names, which no other
     /// process can have while that child is not reaped (contract clause
-    /// P9, `Server.Processes.sidecar_ready_child`). Never signalled.
+    /// P9, `SidecarProcesses.sidecar_ready_child`). Never signalled.
     pub fn peer_pid(_: *IO, fd: fd_t) ?posix.pid_t {
         assert(fd >= 0);
         const pid: posix.pid_t = switch (builtin.target.os.tag) {

@@ -83,6 +83,16 @@ const CheckArgs = arguments.CheckArgs;
 
 const stderr = std.io.getStdErr().writer();
 
+/// Print to stdout in one write, up to 4,096 bytes: under `dev` the
+/// server and the handlers write to the same terminal, and a line written
+/// piece by piece came out with theirs inside it (`http://localhost:`,
+/// a sidecar's line, and then the port).
+fn stdout_say(comptime format: []const u8, args: anytype) !void {
+    var buffered = std.io.bufferedWriter(std.io.getStdOut().writer());
+    try buffered.writer().print(format, args);
+    try buffered.flush();
+}
+
 /// Whether to emit ANSI color codes (false when piped).
 var use_color: bool = true;
 
@@ -786,14 +796,13 @@ const DevProcesses = struct {
     /// handlers that start late are still told of.
     fn ready_check(dev: *DevProcesses, path: []const u8) !void {
         const starting = if (dev.starting) |*starting| starting else return;
-        const stdout = std.io.getStdOut().writer();
         switch (sidecars_status(dev.server.?.port)) {
             .ready => {
                 const reloaded = starting.reloaded;
                 dev.starting = null;
                 if (dev.running_said) return dev.reloaded_print(reloaded.?);
                 dev.running_said = true;
-                try stdout.print(
+                try stdout_say(
                     \\
                     \\  {s}Tiger Web running on http://localhost:{d}{s}
                     \\  Watching {s} for changes...
@@ -804,7 +813,7 @@ const DevProcesses = struct {
             .failed => {
                 if (starting.failed_said) return;
                 starting.failed_said = true;
-                try stdout.print(
+                try stdout_say(
                     \\{s}[sidecar]{s} your handlers did not start: the process that runs them ended,
                     \\          and what it said is above. Until they start, every page of
                     \\          http://localhost:{d} is "Something went wrong". Save a fix in {s}.
@@ -816,7 +825,7 @@ const DevProcesses = struct {
                 if (waited_ns < handlers_slow_s * std.time.ns_per_s) return;
                 if (starting.slow_said) return;
                 starting.slow_said = true;
-                try stdout.print(
+                try stdout_say(
                     \\{s}[sidecar]{s} your handlers are not ready after {d} s. Until they are, every page
                     \\          of http://localhost:{d} is "Something went wrong". Code that runs as
                     \\          a handler file loads (outside its functions) can hold them up.
@@ -827,7 +836,7 @@ const DevProcesses = struct {
     }
 
     fn reloaded_print(dev: *const DevProcesses, reloaded: Reloaded) !void {
-        try std.io.getStdOut().writer().print("{s}[watch]{s}   {s}\n", .{
+        try stdout_say("{s}[watch]{s}   {s}\n", .{
             color("\x1b[33m"),
             color("\x1b[0m"),
             switch (reloaded) {

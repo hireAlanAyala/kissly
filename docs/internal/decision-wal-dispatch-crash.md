@@ -27,7 +27,7 @@ Neither file is synced per commit:
 
 The commit order is BEGIN → SQL → the marker, for an entry that
 dispatches or completes a worker → WAL write → COMMIT → update the
-in-memory pending index (`commit_execute_writes` in
+in-memory pending index (`transaction_end` in
 `src/framework/server.zig`, `Wal.commit_prepared`).
 
 ## What a crash can do

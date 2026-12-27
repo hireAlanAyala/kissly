@@ -216,7 +216,7 @@ by the time it was signalled. Kept for what it decided that stands
   at accept and a process on that connection is never killed.
 - **The server decides, main kills.** `terminate_sidecar_connection`
   (a response timeout, a protocol violation) records the pid in
-  `Server.sidecar_kills`, before it closes the connection. The server
+  `SidecarProcesses.kills`, before it closes the connection. The server
   makes no kill syscall: the simulation has no processes, and the
   pipeline only updates state. main.zig takes the record after every
   call into the server (`sidecar_kill_take`) and kills.
@@ -277,7 +277,7 @@ one 6.9, and macOS has neither.) So:
   SDK says as READY's `process`. Random, so that a process that is not
   that child's cannot know it; distinct from every id the supervisor's
   places hold.
-- **The server asks a kill by that id** (`sidecar_kills: ?u64`), and
+- **The server asks a kill by that id** (`SidecarProcesses.kills`), and
   names no pid. main.zig carries it out: `Supervisor.kill_process(id)`
   finds the process last started with it, and while its child is not
   reaped kills its group; one reaped already signals nothing.
@@ -294,7 +294,7 @@ one 6.9, and macOS has neither.) So:
   bus reads the peer's process group (the pid `SO_PEERCRED` or
   `LOCAL_PEERPID` gives, then `getpgid`: `IO.peer_group`); main.zig
   tells the server each process the supervisor starts and reaps (its
-  id, role and group: `Server.Processes.supervised_started`,
+  id, role and group: `SidecarProcesses.supervised_started`,
   `supervised_reaped`, from `supervision.zig`, before the server runs
   again). A READY pairs only if its id is one of those, in its role, and
   the connection's peer group is that process's group
@@ -393,7 +393,7 @@ guard's reap said nothing of the command.
   watcher that cannot join, leaves the pipe closed with no byte: the
   command exits before its exec.
 - **A READY is paired only from that child** (contract clause P9,
-  `Server.Processes.sidecar_ready_child`): the peer's pid, as the
+  `SidecarProcesses.sidecar_ready_child`): the peer's pid, as the
   kernel recorded it at the connect, must be the pid `fork` returned,
   which no one else can have while the child is not reaped. A wrapper
   (`sh -c` without `exec`, which dash forks for; `npx`) would map the
@@ -491,7 +491,7 @@ replace them all:
 
 Superseded. The server runs `App.sidecar_count` sidecar processes (a
 build option, `-Dsidecar-count` in this repository; a project's build
-takes 1), each with its own channel in `sidecar_channels` (since
+takes 1), each with its own channel in `SidecarProcesses.channels` (since
 7eba93d, 2026-05-12). The processes hold no state, so there is no
 routing of state and no distributed transaction: the server stays the
 only writer, and one mutation at a time holds across processes

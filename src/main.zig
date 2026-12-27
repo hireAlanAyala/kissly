@@ -347,7 +347,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             .io = &io,
             .time = time_real.time(),
             // From here the server pairs only the processes it is told
-            // of (`Server.Processes.sidecar_ready_attested`).
+            // of (`SidecarProcesses.sidecar_ready_attested`).
             .supervision = Supervision.init(&server, sup),
             .tracer = &tracer,
             .admin = admin.Socket.init(actual_port),
@@ -1546,7 +1546,7 @@ fn sidecars_restart(state: *RunState, client: admin.Client) void {
 /// timeout, a protocol violation, a worker process whose run the server
 /// ended and that did not stop in the grace after it) or replaces (a
 /// worker process whose run did not end cleanly): it names them, by the
-/// id each paired with, and kills none itself (`Server.sidecar_kills`).
+/// id each paired with, and kills none itself (`SidecarProcesses.kills`).
 /// Called after every call into the server, so that each kill follows
 /// its ask in the same turn of the loop, before the supervisor reaps;
 /// `tick` asserts all were taken. Who is killed, and why SIGKILL:

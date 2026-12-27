@@ -149,7 +149,7 @@ test "ready_channel: a request between its round trips counts on its process" {
     h.connect_sidecar();
     h.connect_standby();
     const first = h.server.ready_channel().?;
-    const second = &h.server.sidecar_channels[h.standby_connection.?];
+    const second = &h.server.processes.channels[h.standby_connection.?];
     try std.testing.expect(first != second);
     try std.testing.expect(second.ready);
     try std.testing.expect(h.request_slots_unowned());
@@ -249,6 +249,30 @@ fn two_trip_mutation_waits_in_its_slot(h: *TestHarness, first_slot: u8) !void {
     run_server_ticks(h, 2);
     try std.testing.expect(one_slot_waits_for_the_turn(h));
     try std.testing.expect(h.server.pipeline_slots[other_slot].stage == .execute_route_prefetch);
+}
+
+test "mutation turn: one whose write fails gives the turn on in the same poll" {
+    // It ends inside its dispatch, not between two: the drain that
+    // follows a dispatch wakes the one that waits, not the next tick.
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try two_trip_mutation_waits_in_its_slot(&h, 0);
+    h.sidecar.write_sql = "UPDATE no_such_table SET a = 1";
+    call_passed_over(&h, 0, false);
+    h.sidecar.enabled = true;
+    h.sidecar.tick();
+    try std.testing.expectEqual(@as(?u8, 0), h.server.mutation_turn);
+    h.server.poll();
+    try std.testing.expectEqual(@as(?u8, 1), h.server.mutation_turn);
+    try std.testing.expectEqual(CommitStage.idle, h.server.pipeline_slots[0].stage);
+    try std.testing.expectEqual(CommitStage.handle_pending, h.server.pipeline_slots[1].stage);
+
+    h.sidecar.write_sql = null;
+    const resps = h.wait_both_responses() orelse return error.TestUnexpectedResult;
+    try resps.a.expect_failure(.failed);
+    try resps.b.expect_ok();
 }
 
 fn expect_both_nothing_applied(h: *TestHarness) !void {

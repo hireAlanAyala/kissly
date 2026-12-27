@@ -914,7 +914,7 @@ pub const worker_timeout_max_ticks: u32 = worker_timeout_max_ms / tick_ms;
 /// timeout can keep its process and its slot (`WorkerDispatch.stop`,
 /// `stop_overdue`). Why this number: `protocol.zig` holds it, the
 /// sidecar response timeout, one patience for handler code. What going
-/// over gets: the process's group is killed (`sidecar_kills` in
+/// over gets: the process's group is killed (`SidecarProcesses.kills` in
 /// `server.zig`), the supervisor starts another, and the connection's
 /// close frees the slot. What it costs: the slot and the process are
 /// held, unused, for at most this long after a timeout. Who checks:

@@ -22,7 +22,7 @@
 //! So that a barrier does not keep the first trips behind it from
 //! running, one with a two-trip mutation right behind it is given its
 //! time and place while others are in flight, and waits for the turn in a
-//! slot (`waiting_may_start`, `turn_wait`); any other waits on its
+//! slot (`waiting_may_start`, `Server.turn_wait`); any other waits on its
 //! connection, and a cron as due, until no mutation is in flight.
 //!
 //! It owns the times, the queue and the turn; what a mutation does with
@@ -245,54 +245,6 @@ pub fn ServerMutationsType(comptime App: type, comptime Server: type) type {
             assert(taken);
         }
 
-        /// A barrier with its place in the queue, and others before it:
-        /// it waits in its slot, on no sidecar's channel, for none of it
-        /// has run or been sent but a Zig handler's `route`.
-        pub fn turn_wait(server: *Server, slot: *PipelineSlot) void {
-            assert(slot.kind == .request);
-            assert(slot.call_number == 0);
-            assert(queued(server, slot));
-            assert(!turn_held(server, slot));
-            // Pair: who is let in behind others (`waiting_may_start`).
-            assert(server.mutation_queue.count > 1);
-            slot.channel = null;
-            slot.stage = .mutation_wait;
-            log.mark.debug("mutation turn: a barrier waits in slot={d}", .{
-                server.slot_index(slot),
-            });
-        }
-
-        /// It is the turn of a barrier that waited in its slot: read its
-        /// rows and go on as one that found the queue empty.
-        fn turn_given(server: *Server, slot: *PipelineSlot) void {
-            assert(slot.stage == .mutation_wait);
-            assert(slot.kind == .request);
-            assert(!server.commit_dispatch_entered);
-            const taken = turn_take(server, slot);
-            assert(taken);
-            // A Zig handler's `route` has run, and gave the message.
-            if (slot.msg_set) {
-                slot.stage = .prefetch;
-                return server.commit_dispatch_resume(slot);
-            }
-            const conn = slot.connection.?;
-            assert(conn.state == .ready);
-            const channel = server.ready_channel() orelse {
-                // Its sidecars went while it waited. Nothing was sent:
-                // it waits for one as a request that comes now does.
-                server.pipeline_reset(slot);
-                return server.suspend_connection(conn);
-            };
-            const request = &conn.request.?;
-            const route = Server.native_route(request.method, request.path).?;
-            assert(route.operation == slot.sidecar.operation);
-            slot.sidecar.operation = .root;
-            slot.channel = channel;
-            slot.pending_since = server.tick_count;
-            slot.stage = .idle;
-            server.first_call(slot, conn, &route, request);
-        }
-
         /// The slot waits for the turn, between dispatches: its rows, or
         /// its declared queries, are next.
         pub fn turn_awaited(slot: *const PipelineSlot) bool {
@@ -432,15 +384,9 @@ pub fn ServerMutationsType(comptime App: type, comptime Server: type) type {
                 if (server.mutation_turn != null) return;
                 const first = server.mutation_queue.first() orelse return;
                 const slot = &server.pipeline_slots[first];
-                switch (slot.stage) {
-                    .execute_route_prefetch => {
-                        assert(slot.sidecar.is_mutation);
-                        server.commit_dispatch_resume(slot);
-                    },
-                    .mutation_wait => turn_given(server, slot),
-                    // Its first CALL is out: its RESULT takes the turn.
-                    else => return,
-                }
+                // Its first CALL is out: its RESULT takes the turn.
+                if (!turn_awaited(slot)) return;
+                server.turn_given(slot);
             } else unreachable;
         }
 

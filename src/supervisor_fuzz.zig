@@ -197,7 +197,7 @@ const Env = struct {
     const WorkerDispatch = @FieldType(harness.Server, "worker_dispatch");
     const worker_slots_max = @typeInfo(@FieldType(WorkerDispatch, "entries")).array.len;
     const kills_pending_max = 32;
-    const connections_max = @typeInfo(@FieldType(harness.Server, "sidecar_channels")).array.len;
+    const connections_max = @FieldType(harness.Server, "processes").connections_max;
 
     const KillPending = struct { id: u64, unreaped: bool };
 };
@@ -611,7 +611,7 @@ fn kills_observe(h: *TestHarness, before: bool) void {
     if (before) {
         env.kills_pending_count = 0;
         env.signalled_count = 0;
-        for (h.server.sidecar_kills) |kill| {
+        for (h.server.processes.kills) |kill| {
             const id = kill orelse continue;
             env.kills_pending[env.kills_pending_count] = .{
                 .id = id,
@@ -699,7 +699,7 @@ fn slots_check(env: *Env) void {
         if (seen.* == 0 or seen.* == owner) continue;
         // Let go of by a process whose connection is still ready: it
         // answered, or said it is free.
-        const ready = for (&h.server.sidecar_channels) |*channel| {
+        const ready = for (&h.server.processes.channels) |*channel| {
             if (channel.ready and channel.process == seen.*) break true;
         } else false;
         if (ready) continue;
@@ -715,7 +715,8 @@ fn slots_check(env: *Env) void {
 fn pairs_check(env: *Env) void {
     const h = &env.h;
     const connections = &h.server.sidecar_bus.connections;
-    for (&h.server.sidecar_channels, &env.ready_seen, connections) |*channel, *seen, *connection| {
+    const channels = &h.server.processes.channels;
+    for (channels, &env.ready_seen, connections) |*channel, *seen, *connection| {
         const process: u64 = if (channel.ready) channel.process else 0;
         defer seen.* = process;
 
@@ -725,7 +726,7 @@ fn pairs_check(env: *Env) void {
         env.stats.pairs += 1;
         // Paired from the group of the instance it names: the kill of
         // that group reaches it.
-        const supervised = h.server.supervised.of_id(process) orelse continue;
+        const supervised = h.server.processes.supervised.of_id(process) orelse continue;
         for (&h.os.processes) |*os_process| {
             if (os_process.state != .running) continue;
             if (os_process.instance != process) continue;

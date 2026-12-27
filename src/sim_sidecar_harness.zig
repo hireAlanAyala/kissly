@@ -2348,7 +2348,7 @@ pub const TestHarness = struct {
     /// The index of the ready channel of the worker process `process`.
     pub fn worker_channel_index(h: *const TestHarness, process: u64) ?usize {
         assert(process != 0);
-        for (&h.server.sidecar_channels, 0..) |*channel, index| {
+        for (&h.server.processes.channels, 0..) |*channel, index| {
             if (!channel.ready or channel.process != process) continue;
             assert(channel.role == .worker);
             return index;
@@ -2451,7 +2451,7 @@ pub const TestHarness = struct {
     fn standby_ready(h: *TestHarness) bool {
         // Standby is ready when its slot has completed READY.
         // It won't be active (primary was first).
-        return h.server.sidecar_channels[h.standby_connection.?].ready;
+        return h.server.processes.channels[h.standby_connection.?].ready;
     }
 
     pub fn standby_closed(h: *TestHarness) bool {
@@ -2714,7 +2714,7 @@ pub const TestHarness = struct {
     /// process killed ends: its socket closes with it, and its place is
     /// started again (`actors_follow`).
     pub fn kills_take(h: *TestHarness) void {
-        for (h.server.sidecar_kills) |kill| {
+        for (h.server.processes.kills) |kill| {
             const id = kill orelse continue;
             assert(h.killed_count < killed_max);
             h.killed[h.killed_count] = id;
@@ -2826,7 +2826,7 @@ pub const TestHarness = struct {
     /// after its backoff, which is at most `max_backoff_ticks`.
     /// A sidecar whose process ended connects as the process its place
     /// is started as next: the server asks the kill of every process
-    /// whose connection closed (`Processes.sidecar_process_closed`), so
+    /// whose connection closed (`SidecarProcesses.sidecar_process_closed`), so
     /// one that closed its socket, and would have come back on another,
     /// is killed, and its supervisor starts another.
     pub fn sidecar_process_follow(h: *TestHarness, sidecar: *SimSidecar) void {
@@ -3001,7 +3001,7 @@ pub const TestHarness = struct {
     /// server paired with the role `worker`.
     fn worker_process_ready(h: *const TestHarness, process: u64) bool {
         assert(process != 0);
-        for (&h.server.sidecar_channels) |*channel| {
+        for (&h.server.processes.channels) |*channel| {
             if (channel.process != process) continue;
             return channel.ready and channel.role == .worker;
         }
@@ -3215,7 +3215,7 @@ pub const TestHarness = struct {
     /// process to be killed (`kills`), and its supervisor starts
     /// another.
     pub fn sidecar_replace_closed(h: *TestHarness) void {
-        assert(!h.server.sidecar_channels[0].ready);
+        assert(!h.server.processes.channels[0].ready);
         if (h.io.clients[sidecar_slot].connected) h.io.disconnect_client(sidecar_slot);
         h.sidecar.enabled = false;
         h.run_server_until(TestHarness.primary_closed);
