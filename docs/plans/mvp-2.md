@@ -9,7 +9,8 @@ Each line points to where the thing is worked out. A line that says
 
 - [x] Writes commit in the order of their times, and `ctx.now_us`: #108,
   merged 2026-12-26.
-- [ ] The example shop says what is wrong beside the field: #130.
+- [x] The example shop says what is wrong beside the field: #130,
+  merged 2026-12-26.
 - [ ] Nobody holds a connection without making progress: #131.
 - [ ] Written tests, `tests/*.test` (`action-tests.md`).
 - [ ] Every call takes the same arguments, in every language
@@ -17,7 +18,24 @@ Each line points to where the thing is worked out. A line that says
 - [ ] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`).
 - [ ] Handlers and workers are not given `SECRET_KEY`, which signs the
-  login cookies: found 2026-12-26 that they inherit it.
+  login cookies: found 2026-12-26 that they inherit it: #132.
+- [ ] A test program that never ends names its seed and fails within
+  minutes (the owner, 2026-12-26). #131 hung once on GitHub's ARM
+  machine: a flaky test of its own failed, and on ARM a failing test
+  program can loop for ever while it prints its trace. Not the server.
+- [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
+  steps, after #131.
+- [ ] What one request costs, measured 2026-12-26
+  (`../internal/request-cost-findings.md`). Being fixed, one at a time,
+  each checked against how it behaves now: the frame checksum, reading a
+  browser's headers, the check of a page for control characters, the
+  signing key prepared again each time. Speeds are still to be measured.
+  After those, in the TypeScript process: column names decoded again on
+  every CALL. Real but too small to do alone: the route table searched
+  again, SQLite's locks for threads it does not have.
+- [ ] A text that begins with a byte order mark (U+FEFF) reaches a
+  TypeScript handler without it, so writing it back changes the data:
+  found 2026-12-26, being fixed first.
 - [ ] The two measurements before `pack` is built (`pack.md`).
 - [ ] A request no longer pays for live pages when none is open: written
   and reviewed, waits for #130 and #131.
@@ -39,8 +57,13 @@ Each line points to where the thing is worked out. A line that says
    up the rest. The Rust work was stopped by the owner on 2026-12-26;
    when it starts again it follows the two decisions named there.
 5. Proof: an agent builds a small application from the documents alone,
-   in isolation, when the owner says so; the owner builds a real one;
-   someone else runs it.
+   in isolation. The owner, 2026-12-26: a booking application, begun
+   when the written tests, their guide page and the one call shape are
+   merged. Rules first: before any code it lists each business rule,
+   where the rule lives and the test that proves it. Then a second agent
+   plants faults and tries to break the rules, and what gets through is
+   counted against a list neither was shown. After that the owner builds
+   a real one, and someone else runs it.
 
 ## Pages tested without a browser
 
@@ -62,6 +85,8 @@ the same application code. Two measurements are being made first.
 
 From `syntax-audit.md` unless said otherwise.
 
+- [ ] Webhooks, `// signed`, and an HTTP code chosen now and then,
+  `// http` (`webhooks.md`), after the syntax items here.
 - [ ] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
   build refuses it.
 - [ ] Two routes that match one address: fixed text wins over a
@@ -80,6 +105,17 @@ From `syntax-audit.md` unless said otherwise.
 
 In the server and the build:
 
+- [ ] Three checks of the browser test fail in WebKit (two in section E,
+  one in P), on main as well. WebKit is not in the gates.
+- [ ] `guide/scaling.md` says about 55,000 requests a second on one core,
+  which is older than every number in `internal/`. Measure again once the
+  open pull requests are merged.
+- [ ] Section T of the browser test failed once in Firefox: a broken
+  image's own handler never showed its result. Not seen again in 660
+  loads, so not known whether the browser or the engine lost the event.
+- An aborted live stream may keep its place for up to 5 seconds: Chromium
+  sometimes keeps the connection to use it again. A page that opens the
+  stream again replaces it sooner.
 - [ ] `integration_tests.zig` picks a free port, closes it and starts a
   server on it, so another test can take it first: the likely cause of
   one failed run on 2026-12-26, whose log did not show the server's error.
@@ -173,8 +209,9 @@ Counted 2026-12-26 for the owner; not ruled unless said.
   request".
 - An answer is HTML and nothing else: no CSV, no PDF. Asked in the
   design of `pack`.
-- A route is not given the request's headers, so an application cannot
-  check who signed a call from another service (a payment's webhook).
+- A call from another service (a payment's webhook) cannot be checked, and
+  one the server failed to carry out is answered 200, so it is not sent
+  again. Designed and approved (`webhooks.md`).
 - Text search is `LIKE`: SQLite's search index is not built in.
 
 ## Decided against, or as it is

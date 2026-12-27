@@ -6,6 +6,26 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#132](https://github.com/hireAlanAyala/tiger_web/pull/132)
+
+  Handlers, workers and the build hook are no longer given `SECRET_KEY`. Before, any package an
+  application used could read the key the server signs logins with, and sign in as anyone.
+
+  - Breaking: `process.env.SECRET_KEY` is `undefined` in your code, under `start`, `dev` and
+    `replay`. If your application used it as a key of its own, give that key another name. Every
+    other variable still arrives.
+  - If you ran a package you do not trust, set a new `SECRET_KEY`. That signs everyone out.
+
+- [#130](https://github.com/hireAlanAyala/tiger_web/pull/130)
+
+  The example shop says what is wrong when what a person typed is refused: a message beside each
+  field, and what was typed stays. Before, a name over the limit or an empty price was answered
+  only "This could not be done", because the shop checked them in `route`, whose null says nothing.
+  The guide shows how to write it: `docs/guide/where-a-rule-goes.md`.
+
+  - In development, a request that every route declined is answered with the action's name and what
+    a null from `route` means. Production's answer is unchanged.
+
 - [#108](https://github.com/hireAlanAyala/tiger_web/pull/108)
 
   Actions that write commit in the order of their times, even when the machine's clock is set back

@@ -1107,11 +1107,22 @@ async function sectionP() {
   const rule = control.hold((i) => i.kind === 'first' && i.op === 'get_inventory')
   w0 = await waitCount()
   l0 = ctl.log.length
+  // The signals of the engine's requests from here on. What the engine
+  // does is abort its request; when the connection closes is the
+  // browser's. Chromium closes that of a response aborted while it waits
+  // for more of it, but keeps one aborted between two reads for up to 5
+  // seconds, to use it again. The server then hears of the end by the
+  // engine's next opening, which replaces the stream.
+  await js(`(() => {
+    const send = window.fetch
+    window.__signals = []
+    window.fetch = (url, init) => { window.__signals.push(init.signal); return send(url, init) }
+  })()`)
   control.kill()
   for (let k = 1; k <= 2; k++) {
     await untilServer(() => logged(l0, 'stream-open') === k, `opening ${k}`, 5000)
     control.raw((s) => s.route.op === 'get_inventory', 'event: kissly\ndata: ' + 'x'.repeat(140000))
-    await untilServer(() => logged(l0, 'stream-close', 'client') === k, `the engine closing opening ${k}`, 5000)
+    await until(`window.__signals[${k - 1}].aborted`, `the engine closing opening ${k}`, 5000)
   }
   await until(`${record}.waits.length >= ${w0 + 3}`, 'the waits')
   w = await waits(w0)
@@ -1119,6 +1130,10 @@ async function sectionP() {
     [w.slice(1, 3).map((x) => [x.ended, x.failures]), within(w[1].wait, 100, 120), within(w[2].wait, 160, 240), (await reports()).some((r) => r.startsWith('a stream that cannot be read'))],
     [[['unreadable', 1], ['unreadable', 2]], true, true, true])
   check('... and after two the page says so', await notice(), said)
+  await untilServer(() => logged(l0, 'stream-open') === 3, 'opening 3', 5000)
+  const closes = ctl.log.slice(l0).filter((l) => l.kind === 'stream-close').map((l) => l.why)
+  check('... and by the third opening the server has ended the first two, by their connection\'s close or as replaced',
+    [closes.length, closes[0], closes.slice(1).every((why) => why === 'client' || why === 'replaced')], [3, 'killed', true])
   control.unhold(rule)
   for (const entry of control.held((i) => i.kind === 'first')) control.release(entry)
   await until(`document.querySelector('#kissly-failure [data-kissly-notice]') === null`, 'the notice gone', 5000)

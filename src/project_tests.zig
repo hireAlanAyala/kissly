@@ -33,6 +33,7 @@ const stdx = @import("stdx");
 const Shell = @import("shell.zig");
 const EntryHeader = @import("framework/wal.zig").EntryHeader;
 const project_tests_items = @import("project_tests_items.zig");
+const project_tests_secrets = @import("project_tests_secrets.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const failure_page = @import("framework/failure_page.zig");
 const failure_record = @import("framework/failure_record.zig");
@@ -1266,10 +1267,13 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
 
     try dir.writeFile(.{ .sub_path = "src/count_seen.ts", .data = count_seen_source });
 
+    try project_tests_secrets.prepare(shell, project);
+
     var dev = try ProjectServer.start(shell, project);
     defer dev.stop();
 
     try dev.wait_until_serving();
+    try project_tests_secrets.check_cookie(&dev);
 
     // One trip, a write; two trips; a dispatch whose worker runs; a
     // handle that throws; a worker that throws; the counter, twice.
@@ -1474,6 +1478,9 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
         });
         try replay_expect(replay, 2, &.{"recorded with another registry of actions"}, &.{});
     }
+    // `dev`, its server and the replays were given the server's key, and
+    // the project's code was not.
+    try project_tests_secrets.check(shell, project, &.{ .requests, .worker, .replay, .build });
 }
 
 test "scaffolded project: replay --all gives every recorded call again, each alone" {
@@ -2175,7 +2182,9 @@ test "scaffolded project: a value of 60,000 bytes is written and read back whole
             "{{\"id\":\"{s}\",\"size\":1}}",
             .{id_refused},
         ));
-        try std.testing.expectEqualStrings("invalid request\n", refused.body);
+        // The action is named in development.
+        const said = "invalid request\nstore_long: ";
+        try std.testing.expect(std.mem.startsWith(u8, refused.body, said));
     }
     const padded = try dev.request(.GET, "/long/" ++ "0" ** 30 ++ "ff", null);
     try std.testing.expect(std.mem.indexOf(u8, padded.body, "length=none whole=false<") != null);
@@ -2187,7 +2196,8 @@ test "scaffolded project: a value of 60,000 bytes is written and read back whole
     // The template's create_item refuses an item without an id: it
     // is not given the zero id.
     const nameless = try dev.request(.POST, "/", "{\"name\":\"no id\"}");
-    try std.testing.expectEqualStrings("invalid request\n", nameless.body);
+    const said = "invalid request\ncreate_item: ";
+    try std.testing.expect(std.mem.startsWith(u8, nameless.body, said));
 }
 
 test "scaffolded project: body_max in .tigerweb sets the body limits" {
@@ -2602,39 +2612,25 @@ test "example shop: an order is checked before it is placed" {
     try dev.wait_until_body(.GET, inventory_path, "<div class=\"inventory\">2</div>");
     try dev.wait_until_body_as(.GET, "/orders/" ++ order_id, cookie, "$7.50");
 
-    // Not orders: refused by `route`, as a URL nothing answers is.
+    // Not orders a page sends (no id, or one that is not 32 lowercase hex
+    // digits; an item that is no product): refused by `route`, as a URL
+    // nothing answers is. A quantity a person typed is answered in words
+    // (project_tests_shop.zig).
     const refused = [_][]const u8{
-        // No id, or one that is not 32 lowercase hex digits.
         "{\"items\":[" ++ line ++ "1}]}",
         "{\"id\":\"\",\"items\":[" ++ line ++ "1}]}",
         "{\"id\":\"000000000000000000000000000000B3\",\"items\":[" ++ line ++ "1}]}",
         "{\"id\":\"b3\",\"items\":[" ++ line ++ "1}]}",
-        // No items, or items that are not a product and a positive
-        // whole quantity.
-        "{\"id\":\"000000000000000000000000000000b3\",\"items\":[]}",
+        "{\"id\":\"000000000000000000000000000000b3\"}",
         "{\"id\":\"000000000000000000000000000000b3\",\"items\":[{\"quantity\":1}]}",
-        "{\"id\":\"000000000000000000000000000000b3\",\"items\":[" ++ line ++ "0}]}",
-        "{\"id\":\"000000000000000000000000000000b3\",\"items\":[" ++ line ++ "-1}]}",
-        "{\"id\":\"000000000000000000000000000000b3\",\"items\":[" ++ line ++ "1.5}]}",
-        "{\"id\":\"000000000000000000000000000000b3\",\"items\":[" ++ line ++ "\"1\"}]}",
     };
     for (refused) |body| {
         const answer = try dev.request_with_cookie(.POST, "/orders", body, cookie);
-        try std.testing.expectEqualStrings("invalid request\n", answer.response.body);
-    }
-    // Nor are these products: a name that is not a text is not made one,
-    // and a price or a stock that was not sent is not zero.
-    for ([_][]const u8{
-        "\"name\":{},\"price_cents\":1,\"inventory\":1}",
-        "\"name\":7,\"price_cents\":1,\"inventory\":1}",
-        "\"name\":\"Lamp\",\"inventory\":1}",
-        "\"name\":\"Lamp\",\"price_cents\":1}",
-    }) |rest| {
-        const body = try shell.fmt("{{\"id\":\"{s}\",{s}", .{ order_id, rest });
-        const new = try dev.request(.POST, "/products", body);
-        try std.testing.expectEqualStrings("invalid request\n", new.body);
-        const edit = try dev.request(.PUT, "/products/" ++ product_id, body);
-        try std.testing.expectEqualStrings("invalid request\n", edit.body);
+        // `dev` says which action's route it was.
+        try std.testing.expectEqualStrings(
+            "invalid request\ncreate_order: " ++ failure_page.declined_words ++ "\n",
+            answer.response.body,
+        );
     }
     // Not JSON: `route` throws, and the request fails with nothing applied.
     const malformed = try dev.request_with_cookie(.POST, "/orders", "{\"id\":", cookie);
@@ -2694,7 +2690,7 @@ test "example shop: a visitor signs in with a code, is signed in on later reques
     // A new visitor: nobody signed in, and a cookie naming it.
     const first = try dev.request_with_cookie(.GET, "/login", null, null);
     try first.response.expect_ok();
-    try std.testing.expect(std.mem.indexOf(u8, first.response.body, "<div>Login</div>") != null);
+    try std.testing.expect(std.mem.indexOf(u8, first.response.body, "<h1>Login</h1>") != null);
     const visitor_cookie = first.set_cookie orelse return error.TestUnexpectedResult;
     const visitor = cookie_visitor(visitor_cookie);
     try std.testing.expectEqualStrings("0" ** 32, cookie_user(visitor_cookie));
@@ -2726,7 +2722,7 @@ test "example shop: a visitor signs in with a code, is signed in on later reques
     try std.testing.expectEqualStrings(visitor, cookie_visitor(out_cookie));
     try std.testing.expectEqualStrings("0" ** 32, cookie_user(out_cookie));
     const after = try dev.request_with_cookie(.GET, "/login", null, out_cookie);
-    try std.testing.expect(std.mem.indexOf(u8, after.response.body, "<div>Login</div>") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after.response.body, "<h1>Login</h1>") != null);
 
     // The code's request, replayed while `dev` runs: it draws the code
     // from `ctx.random`, and the record's seed draws the same one again.
@@ -2815,7 +2811,7 @@ test "example shop: signed in on two browsers, one signs out the other and stays
     for (user_cookies) |ended_cookie| {
         const page = try dev.request_with_cookie(.GET, "/login", null, ended_cookie);
         try page.response.expect_ok();
-        try std.testing.expect(std.mem.indexOf(u8, page.response.body, "<div>Login</div>") != null);
+        try std.testing.expect(std.mem.indexOf(u8, page.response.body, "<h1>Login</h1>") != null);
         const rewritten = page.set_cookie orelse return error.TestUnexpectedResult;
         try std.testing.expectEqualStrings(cookie_visitor(ended_cookie), cookie_visitor(rewritten));
         try std.testing.expectEqualStrings("0" ** 32, cookie_user(rewritten));
@@ -3781,6 +3777,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     const project = try project_scaffold(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
 
+    try project_tests_secrets.prepare(shell, project);
     try shell.env.put("TIGERWEB_ZIG", zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
     {
@@ -3809,6 +3806,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     defer paths.shared_memory_remove(port);
 
     try server.wait_until_body(.GET, "/", "No items yet");
+    try project_tests_secrets.check_cookie(&server);
 
     // The project has a worker: beside its sidecar, the server runs its
     // worker processes, four unless told otherwise.
@@ -3900,6 +3898,10 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
             } else return error.SidecarOutlivedServer;
         }
     }
+
+    // The server was given its key, and nothing it started was, the
+    // processes it started again included.
+    try project_tests_secrets.check(shell, project, &.{ .requests, .worker, .build });
 }
 
 test "scaffolded project: a server held up pairs every process that connected meanwhile" {
@@ -4476,6 +4478,7 @@ pub const ProjectServer = struct {
             try toolchain_cache(shell),
         }, shell.arena.allocator());
         child.cwd = project;
+        child.env_map = &shell.env;
         child.stdin_behavior = .Ignore;
         child.stdout_behavior = .Ignore;
         child.stderr_behavior = .Ignore;
@@ -4518,6 +4521,7 @@ pub const ProjectServer = struct {
             try shell.fmt("{d}", .{port}),
         }, arena);
         child.cwd = project;
+        child.env_map = &shell.env;
         child.stdin_behavior = .Ignore;
         child.stdout_behavior = .Ignore;
         child.stderr_behavior = .Ignore;
