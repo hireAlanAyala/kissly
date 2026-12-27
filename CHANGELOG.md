@@ -24,6 +24,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - It is the whole of the data the action passed: a field too many, one missing or another value
     fails the step, which shows both. Without it a test runs as before.
   - Breaking: a person of a test can no longer be named `given`.
+- [#149](https://github.com/hireAlanAyala/tiger_web/pull/149)
+
+  `tiger-web trace` says where the time went, as text in the terminal. Before, its file could only
+  be read in a browser's tool.
+
+  - When a trace of a running server stops, it prints each kind of work (the stage and the action)
+    with its count, total, median, p99 and longest, then the slowest single ones, and whether the
+    trace reached its bound. `tiger-web trace <file>.json` prints the same for a trace made before.
+    The file is as it was.
+  - At its bound the command ends by itself. Before, it waited for Ctrl-C with nothing being traced.
+  - Breaking: what `trace` says while it runs goes to stderr. Stdout holds the summary only.
 
 - [#148](https://github.com/hireAlanAyala/tiger_web/pull/148)
 
