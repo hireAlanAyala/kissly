@@ -561,6 +561,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         failure_text_buf: [protocol.failure_text_max]u8 = undefined,
         /// Cross-site writes refused: their warnings (`cross_site.zig`).
         cross_site_refusals: cross_site.Refusals = .{},
+        /// Requests a route turned away: their lines (`declines.zig`).
+        declines: @import("declines.zig").DeclinesType(App.Operation) = .{},
         /// The connections' bounds in time, and refusals in progress.
         bounds: @import("connection_bounds.zig").Bounds = .{},
         /// Assembly scratch — used by wal.append_writes to build the entry

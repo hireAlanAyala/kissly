@@ -258,10 +258,18 @@ A route's cause is the byte its answer carries
 (`protocol.RouteDecline`, `Cause.of_decline`). The browser is told the
 same as for an address no route takes, and a development server says on
 the page which it was. An address no route takes leaves a line and no
-record: nobody's code ran. These records are bounded as every other is
-(8 a tick, the newest `--failures` kept), which also means that a
-visitor who keeps sending requests a route declines can push older
-failures out of the file.
+record: nobody's code ran.
+
+`route_null` and `route_id_malformed` take no place in the record on a
+server users reach, only where every CALL is kept (`--failures-calls`,
+`dev`): `Cause.of_visitor`, `record_wanted`. Null is the documented way
+to say "not mine", and an id that is none is what the visitor wrote in
+the address or the body, so either comes as often as a visitor likes,
+and 256 of them pushed every real failure out of the ring. `route_nothing`
+is recorded everywhere: a path with no `return` is a mistake whoever
+finds it. The log says them all, bounded for the same reason
+(`declines.zig`): in a minute, a line for the first of each action and
+way, and one with the count of the rest.
 
 A RESULT that names an operation that does not exist, or one the
 worker's source does not name, is `answer_violation`, the run's

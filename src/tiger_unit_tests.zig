@@ -170,6 +170,7 @@ comptime {
     _ = @import("framework/checksum.zig");
     _ = @import("framework/cron.zig");
     _ = @import("framework/cross_site.zig");
+    _ = @import("framework/declines.zig");
     _ = @import("framework/live.zig");
     _ = @import("framework/server_streams.zig");
     _ = @import("framework/server_mutations.zig");

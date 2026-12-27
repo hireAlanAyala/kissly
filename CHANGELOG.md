@@ -22,9 +22,12 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     said to look in the server's log.
   - A worker's failure action is given why the run failed: `ctx.data.reason`, what was thrown and
     at which line. It was given only `threw`, `no_answer` or `operation_failed`.
-  - A `route` that ran and turned the request away is recorded, by which of three it did: returned
-    `null`, returned nothing, or returned an id that is not one. There was no line and no record,
-    and `dev` had one text for all three. The browser is told what it was.
+  - A `route` that ran and turned the request away is said in the log, by which of three it did:
+    returned `null`, returned nothing, or returned an id that is not one. There was no line and no
+    record, and `dev` had one text for all three. `dev` records them all. A deployed server records
+    the second, a mistake; a visitor can send the other two without end, so there they are only
+    logged: in a minute, the first of each action and a count of the rest. The browser is told what
+    it was.
   - Breaking: a `route` in TypeScript that returns `0`, `""` or `false` fails. It was read as
     `null`.
   - Breaking: protocol 28. A failure carries its place beside its text, `route_declined` says how

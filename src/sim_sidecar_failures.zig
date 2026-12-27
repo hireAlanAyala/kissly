@@ -17,6 +17,7 @@ const sqlite = @import("framework/sqlite.zig").c;
 const marks = @import("framework/marks.zig");
 const failure_record = @import("framework/failure_record.zig");
 const failure_page = @import("framework/failure_page.zig");
+const declines = @import("framework/declines.zig");
 const checksum = @import("framework/checksum.zig").checksum;
 const TestHarness = sidecar_harness.TestHarness;
 const Answer = sidecar_harness.Answer;
@@ -183,9 +184,11 @@ fn expect_declined(case: *const Declined, two_trips: bool) !void {
     try h.init();
     defer h.deinit();
 
-    try h.failures_record(slot_count, true);
     h.connect_sidecar();
     h.connect_http();
+    // Where every CALL is kept, as `dev` keeps them; from here on, as
+    // the crons' first runs come with the sidecar.
+    try h.failures_record_calls(slot_count);
     h.sidecar.route_decline = .routed;
     h.sidecar.decline = case.decline;
     h.sidecar.decline_id = case.id;
@@ -221,6 +224,78 @@ fn expect_declined(case: *const Declined, two_trips: bool) !void {
     h.inject_post();
     const next = h.wait_response() orelse return error.TestUnexpectedResult;
     try next.expect_ok();
+}
+
+/// Post a request that the sidecar answers as its `route_decline` says,
+/// and give its body.
+fn post(h: *TestHarness) ![]const u8 {
+    h.prepare_next_request();
+    h.inject_post();
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    return response.body;
+}
+
+test "failures: requests a route turns away do not push a real failure out of the record" {
+    for (&declined_cases) |*case| {
+        // A route with no `return` is a mistake of the route's.
+        if (case.cause == .route_nothing) continue;
+        var h: TestHarness = undefined;
+        try h.init();
+        defer h.deinit();
+
+        try h.failures_record(slot_count, true);
+        h.connect_sidecar();
+        h.connect_http();
+        h.sidecar.handle_fails = true;
+        _ = try post(&h);
+        h.sidecar.handle_fails = false;
+        const real = h.failure_newest().?.reference;
+
+        h.sidecar.route_decline = .routed;
+        h.sidecar.decline = case.decline;
+        h.sidecar.decline_id = case.id;
+        const first = marks.check("turned away");
+        try std.testing.expectEqualStrings("invalid request\n", try post(&h));
+        try std.testing.expectStringStartsWith(first.message(), "ref=");
+        try first.expect_hit();
+        const more = 2 * slot_count;
+        const quiet = marks.check("turned away");
+        for (0..more) |_| {
+            try std.testing.expectEqualStrings("invalid request\n", try post(&h));
+        }
+        try quiet.expect_not_hit();
+        try std.testing.expectEqual(1, h.failures_count());
+        try std.testing.expect(h.failure_find(real) != null);
+
+        // The rest are said in one line, with how many they were.
+        const rest = marks.check("turned away {d} more in a minute");
+        h.server.declines.window_start.? -%= declines.window_ticks;
+        h.tick_server();
+        const said = std.fmt.comptimePrint(".create_product: turned away {d} more ", .{more});
+        try std.testing.expectStringStartsWith(rest.message(), said);
+        try rest.expect_hit();
+    }
+}
+
+test "failures: a route that returned nothing is recorded on a server users reach" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try h.failures_record(slot_count, false);
+    h.connect_sidecar();
+    h.connect_http();
+    h.sidecar.route_decline = .routed;
+    h.sidecar.decline = .returned_nothing;
+    for (1..3) |count| {
+        const mark = marks.check("turned away");
+        _ = try post(&h);
+        try std.testing.expect(std.mem.indexOf(u8, mark.message(), "returned nothing") != null);
+        try mark.expect_hit();
+        try std.testing.expectEqual(@as(u32, @intCast(count)), h.failures_count());
+    }
+    const cause: failure_record.Cause = @enumFromInt(h.failure_newest().?.cause);
+    try std.testing.expectEqual(failure_record.Cause.route_nothing, cause);
 }
 
 test "failures: an address no route takes has a line with its reference, and no record" {

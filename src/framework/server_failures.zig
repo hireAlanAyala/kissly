@@ -50,6 +50,7 @@ const constants = @import("constants.zig");
 const project_shapes = @import("project.zig");
 const failure_page = @import("failure_page.zig");
 const cross_site = @import("cross_site.zig");
+const declines = @import("declines.zig");
 const http = @import("http.zig");
 const handler_random = @import("handler_random.zig");
 const server_file = @import("server.zig");
@@ -220,8 +221,10 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         /// A request that an action's `route` turned away
         /// (`protocol.RouteDeclined`): the one line it gets, and its
         /// cause, for its record. Its client is answered as one no route
-        /// takes; in development its answer says the same words. Null,
-        /// with a line, when no route of the process's took it.
+        /// takes; in development its answer says the same words. Null
+        /// when no route of the process's took it. Where every CALL is
+        /// kept, each has its line, as it has its record; on a server
+        /// users reach, `declines.zig` bounds those a visitor can cause.
         pub fn route_declined(
             server: *Server,
             slot: *const PipelineSlot,
@@ -231,8 +234,12 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             assert(slot.connection != null);
             assert((operation == .root) == (declined.decline == .no_match));
             const words = failure_page.declined_words(declined.decline);
+            const line_wanted = calls_kept(server) or !declines.visitors(declined.decline) or
+                server.declines.line_wanted(operation, declined.decline, server.tick_count);
             const cause = failure_record.Cause.of_decline(declined.decline) orelse {
-                log.mark.warn("ref={x:0>32}: turned away: {s}", .{ slot.reference, words });
+                if (line_wanted) log.mark.warn("ref={x:0>32}: turned away: {s}", .{
+                    slot.reference, words,
+                });
                 return null;
             };
             // The id is the client's bytes, or made of them: escaped.
@@ -240,7 +247,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 words,
                 std.zig.fmtEscapes(declined.text),
             }) catch unreachable; // `failure_page.declined_words_max`.
-            log.mark.warn("ref={x:0>32}: .{s}: turned away: {s}", .{
+            if (line_wanted) log.mark.warn("ref={x:0>32}: .{s}: turned away: {s}", .{
                 slot.reference,
                 @tagName(operation),
                 text,
@@ -382,7 +389,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             if (failure.cause == .sidecar_assertion) {
                 assertion_stop_wait(server, if (slot.kind == .request) slot.connection else null);
             }
-            if (!record_wanted(slot, outcome)) return;
+            if (!record_wanted(server, slot, outcome, failure.cause)) return;
             const record = record_build(server, slot, operation, outcome, failure);
             const written = record_write(server, &record);
             // Only a request's client is given a page.
@@ -665,6 +672,12 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             };
         }
 
+        /// Whether a record of every CALL is kept (`--failures-calls`).
+        fn calls_kept(server: *const Server) bool {
+            const writer = server.failures orelse return false;
+            return writer.calls;
+        }
+
         /// What became of the record, or null when the server keeps none.
         fn record_write(
             server: *Server,
@@ -689,7 +702,17 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         /// ends with it). A cron's run refused for room the server
         /// lacks now is not a failure: the cron runs again without
         /// counting a failure (`cron.zig`); the line says so.
-        fn record_wanted(slot: *const PipelineSlot, outcome: CancelOutcome) bool {
+        ///
+        /// A request a route turned away for what a visitor wrote is
+        /// recorded only where every CALL is: a visitor who keeps
+        /// sending them would push every real failure out of the ring.
+        fn record_wanted(
+            server: *const Server,
+            slot: *const PipelineSlot,
+            outcome: CancelOutcome,
+            cause: failure_record.Cause,
+        ) bool {
+            if (cause.of_visitor() and !calls_kept(server)) return false;
             return switch (slot.kind) {
                 .request, .stream, .submitted => true,
                 .cron => outcome != .no_room,
@@ -925,6 +948,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         pub fn tick(server: *Server) void {
             assertion_stop_check(server);
             server.cross_site_refusals.tick();
+            server.declines.tick(server.tick_count);
             const too_large = server.bounds.refusals.tick(server.connections);
             if (too_large > 0) {
                 server.tracer.count(.{ .requests_by_failure = .{ .outcome = .failed } }, too_large);

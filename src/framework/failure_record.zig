@@ -343,6 +343,17 @@ pub const Cause = enum(u8) {
         };
     }
 
+    /// Of `declined`, those a visitor can cause at will and that may be
+    /// no mistake of the route's: null is how it says "not mine", and an
+    /// id that is none is what the address or the body held. Recorded
+    /// only where every CALL is.
+    pub fn of_visitor(cause: Cause) bool {
+        return switch (cause) {
+            .route_null, .route_id_malformed => true,
+            else => false,
+        };
+    }
+
     /// The cause of a handler's write that failed.
     pub fn of_write(fault: protocol.SqlFault) Cause {
         return switch (fault) {

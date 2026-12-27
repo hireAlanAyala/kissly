@@ -150,7 +150,7 @@ the database said, which write it was and its SQL:
 CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE products SET inventory = inventory - ?2 WHERE id = ?1
 ```
 
-A `route` that ran and did not accept the request is recorded too. The
+A `route` that ran and did not accept the request has a cause too. The
 browser gets the answer of an address that does not exist, and under
 `dev` the page says which of the three it was:
 
@@ -158,7 +158,18 @@ browser gets the answer of an address that does not exist, and under
 |---|---|---|
 | `route_null` | returned `null` | nothing, if you meant it. Otherwise the page sent another shape than the route reads |
 | `route_nothing` | ended without a `return` | return an object to run the action, or `null` to turn the request away |
-| `route_id_malformed` | returned an id that is not 32 lowercase hex digits; the record shows it | look at where the page gets the id |
+| `route_id_malformed` | returned an id that is not 32 lowercase hex digits; the log and the record show it | look at where the page gets the id |
+
+`dev` records all three. On a server you deploy only `route_nothing` is
+recorded: any visitor can cause the other two as often as they like, and
+would push your real failures out of the record. The log says them, and
+is not filled either: in a minute, the first of each action and cause has
+its own line, and the rest are counted in one:
+
+```
+ref=5be1...: .create_order: turned away: its route returned null: the page sent the wrong shape, or a rule about typed input belongs in the handle
+.create_order: turned away 41 more in a minute: its route returned null: the page sent the wrong shape, or a rule about typed input belongs in the handle
+```
 
 A `db.query` that finds a second row is `query_several_rows`, the
 application's too: its record names the query and its SQL
