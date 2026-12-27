@@ -97,7 +97,8 @@ What it asks of Kissly, most important first:
 1. [ ] **What a worker is told is invisible to a test.** An action that
    charged for one hour instead of four passed all 71 tests; so did a
    worker that used a new key for each try of a refund, which pays twice.
-   How a test states what a worker was given is syntax, and the owner's.
+   Ruled by the owner, 2026-12-27: `given {...}` under the worker's end
+   (`action-tests.md`). Being built.
    The worker's own code needs an answer too.
 2. [ ] **Nothing says which rules have no test that would notice.** This
    is what pays for repeating checks (`decision-repeat-checks.md`). The
