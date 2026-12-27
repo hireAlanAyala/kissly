@@ -15,6 +15,15 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   Fixed: with two projects on one machine, building one made the next build of the other compile
   its whole server again, though nothing in it had changed, and two builds at once ran one after
   the other. Each project now keeps its own compiled server, and they build side by side.
+- [#150](https://github.com/hireAlanAyala/tiger_web/pull/150)
+
+  A written test can say what a worker was told: `given {"amount": 3998, "key": "$order"}`, under
+  the worker's end. Before, an action that charged for one hour and not for the four that were
+  booked passed every test, because a test only said how the payment ended.
+
+  - It is the whole of the data the action passed: a field too many, one missing or another value
+    fails the step, which shows both. Without it a test runs as before.
+  - Breaking: a person of a test can no longer be named `given`.
 
 - [#148](https://github.com/hireAlanAyala/tiger_web/pull/148)
 

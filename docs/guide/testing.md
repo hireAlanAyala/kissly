@@ -271,6 +271,46 @@ shows the lines that would end it. When the same worker is asked for
 again with the same id, end the first run before that step: two at once
 cannot be told apart in a test.
 
+## What a worker was told
+
+A payment charged once, and for the wrong amount, passes a test that
+only says how the worker ended. `given` says what your action told it:
+
+```test
+let key_new = SELECT charge_key FROM orders WHERE id = $order
+charge_payment $order ends payment_charged {"charge_id": "ch_1"}
+    given {"amount": 3998, "key": "$key_new"}
+    -> ok
+```
+
+It stands under the worker's end, on one line, before the `->`. You may
+write it with every ending, and leave it out where what the worker was
+told is not the rule.
+
+It is the whole of the data in `worker.charge_payment(ctx.id, {...})`. A
+field too many, one missing or another value fails the step:
+
+```
+failed: a payment whose outcome is not known is tried again as the same charge
+ --> tests/retry_same_charge.test:8:11
+  |
+7 | charge_payment $order ends timed out
+8 |     given {"amount": 3998, "key": "$order"}
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ it was given {"amount": 1999, "key": "$order"}
+  |
+  = note: `amount` is another value
+```
+
+The order of fields does not matter; the order in an array does. `5`,
+`"5"` and `5.0` are three values, as in a row, and `null` is not a field
+left out. TypeScript sends a whole number as `5`. A `$name` is a whole
+value, and has one already: an id the test has used, or a `let`.
+
+**What it proves** is what your action asked for: this charge, of this
+amount, with this key. **What it does not** is what the worker's own
+code then does with it, which does not run in a test: one that is told
+3998 and charges 39 passes.
+
 ## Time
 
 The clock stands still in a test. It begins at midnight of 1 January
@@ -384,9 +424,9 @@ here; `tiger-web dev` shows it.
 - **The page's own script.** A step sends what a page would send. That
   the button sends it, that a signal is shown, and how the page looks
   are for a browser.
-- **What a worker does.** You say how it ends. That it asks the payment
-  provider in the right words is for a test of your own against the
-  provider's test account.
+- **What a worker does.** You say how it ends, and with `given` what it
+  was told. That it then asks the payment provider in the right words is
+  for a test of your own against the provider's test account.
 - **What puts things right after a crash.** A test cannot stop the
   server half way. An action that looks for work left unfinished (a
   payment still `asking` after a restart) is tested only as far as a
