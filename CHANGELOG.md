@@ -11,8 +11,15 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   A running application never loses what it said was saved.
 
   - Fixed: messages and the guide told you to delete, move or copy files of the database, and doing
-    so could lose saved rows. None does any more. A backup is made with SQLite, in a folder of its
-    own, and a server is started on it there.
+    so could lose saved rows. None does any more.
+  - `tiger-web backup --data=<folder> <file>` writes the database into one file, while the site runs
+    or not. `tiger-web restore --data=<folder> <file>` puts one in its place: it keeps what was
+    there, refuses a file that is damaged or from a newer version, and can be stopped at any step
+    and given again. It says which workers had not finished in the backup, and runs none.
+  - A running server whose database is deleted, moved or replaced stops within a hundredth of a
+    second and writes every save into a new file first. It went on answering "saved", and all of it
+    was lost. A start refuses until that file is restored, and says the command. Without room for
+    the file the server stays, says why, and tries again.
   - A start tells apart a disk that is full, a database another program has locked (and names the
     program), one it may not write, one that is damaged, a file that is no database, and a disk
     that failed. A full disk was said to be a damaged database.

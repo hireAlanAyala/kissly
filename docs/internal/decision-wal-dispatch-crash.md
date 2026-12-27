@@ -592,8 +592,14 @@ of the database (or a bound on how far back a copy may be put back),
 and tests of the kind the marker has. It does nothing for plain
 mutations, like the marker.
 
-**What can be said to an operator today**, and is in the guide
-(`build-dev-deploy.md`, "Backups"):
+**Since 2026-12-27 nobody copies either file**: `tiger-web backup` makes
+one file of the database, and `tiger-web restore` gives it a lineage of
+its own and moves the log aside with the rest, so a restored database has
+no pair to be parted from (`decision-database.md`, "Backup and restore").
+What follows is of copies made by hand.
+
+**What could be said to an operator before** (`build-dev-deploy.md`,
+"Backups"):
 
 - Copy both files, and put both back. One file from a copy beside the
   other as it is now is the case that goes wrong.

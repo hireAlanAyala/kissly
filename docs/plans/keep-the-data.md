@@ -46,9 +46,9 @@ start refuses and names `restore` with that file. A database that became
 smaller was written over in place: there is no true copy to save; the
 server exits, and the start names the last backup.
 
-**Two commands.** `tiger-web backup <file>`: one file, whether the server
+**Two commands.** `tiger-web backup --data=<folder> <file>`: one file, whether the server
 runs or not, one moment, checked and synced before it has its name, never
-over another file. `tiger-web restore <file>`: takes the lock, checks the
+over another file. `tiger-web restore --data=<folder> <file>`: takes the lock, checks the
 file, moves what is there aside together, deletes nothing. It refuses a
 file that is damaged or not ours, migrations newer than the build, and too
 little room. Stopped half way, the next start says so and names it again.
@@ -106,7 +106,7 @@ the last backup, when the disk itself is lost.
   at a start, a failed reservation gives back what it took.
 - [x] 2. `create`, `start --data`, the places refused.
 - [x] 3. The lock on the database's file; hard links refused.
-- [ ] 4. The check each tick, and the copy; with it `backup` and
+- [x] 4. The check each tick, and the copy; with it `backup` and
   `restore`.
 - [ ] 5. The floor of free space, and the causes, while running.
 - [ ] 6. The clock.
@@ -116,7 +116,20 @@ over, fill, lock, and kill at every step of the copy and of a restore.
 Then every save that was answered "saved" is in a file the next start
 names.
 
-To be tried before it is relied on: how surely an overwrite in place is
-seen; `flock` beside SQLite's locks on btrfs, xfs and overlayfs; whether
-two ticks refuse saves during an honest short write by a tool; whether a
-start can tell a database copied beside an old `-wal`.
+To be tried before it is relied on: `flock` beside SQLite's locks on
+btrfs, xfs and overlayfs.
+
+Tried with step 4 (2026-12-27):
+
+- **How surely an overwrite in place is seen**: always when the new file
+  is smaller; else by luck (`decision-database.md`, "A server that lost
+  its files").
+- **A start cannot tell a database copied beside an old `-wal`.** The
+  cure is that nobody copies: `restore`.
+- **Two ticks for another program's lock do refuse saves during an honest
+  short write.** With the sqlite3 tool writing beside a server on an SSD:
+  1 row, 100 times: 7 of 52 saves refused; 200,000 rows, 5 times: 12 of
+  95. With one second none was refused, and the
+  longest save took 179 to 504 ms. For step 5 to weigh.
+- **A backup in one step under saves without pause** refuses none and
+  slows none; the `-wal` grew to 29 MB while 864 MB were read.
