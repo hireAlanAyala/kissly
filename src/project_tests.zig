@@ -25,6 +25,7 @@
 
 const std = @import("std");
 const paths = @import("framework/testing/paths.zig");
+const PortHeld = @import("framework/testing/port_held.zig").PortHeld;
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
@@ -3794,12 +3795,17 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     const socket_path = paths.temporary(&socket_path_buf, "web_test", ".sock");
     defer std.fs.cwd().deleteFile(socket_path) catch {};
 
-    var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    // Two servers, one after the other, on one port: held, so that no
+    // other process takes it between them.
+    var held = try PortHeld.take();
+    defer held.release();
+
+    const port = held.port;
+    var server = try ProjectServer.start_built(shell, project, socket_path, port);
     defer server.stop();
     // What a server leaves when it is killed, as this one is: its two
     // regions of shared memory. The next server on the port replaces
     // them (below); the last one's are removed here.
-    const port = server.port;
     defer paths.shared_memory_remove(port);
 
     try server.wait_until_body(.GET, "/", "No items yet");
@@ -4488,7 +4494,7 @@ pub const ProjectServer = struct {
     /// sidecar's command after `--` for the server to run and to
     /// restart. The server tells the sidecar which shared memory and
     /// socket are its own through `SHM` and `SOCK`. `port` 0 lets the
-    /// server pick.
+    /// server pick; another is one the caller holds (`PortHeld`).
     pub fn start_built(
         shell: *Shell,
         project: []const u8,
