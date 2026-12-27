@@ -494,6 +494,13 @@ const Runner = struct {
         };
         const run_id = runner.sim.server.worker_dispatch.entries[place].dispatch_id();
         const id_copy: DispatchId = .{ .op = run_id.op, .index = run_id.index };
+        // Before it ends: what it was given came first.
+        if (end.given) |given| {
+            const dispatch = runner.sim.server.pending_index.find(id_copy).?;
+            if (try runner.given_check(given, dispatch.body_slice(), index)) |failure| {
+                return failure;
+            }
+        }
         try runner.worker_end_give(end, id, place, id_copy);
         assert(runner.sim.driver.ending == null);
         try runner.step_done(null);
@@ -514,6 +521,33 @@ const Runner = struct {
         };
         if (std.mem.eql(u8, status, end.status.text)) return null;
         return try runner.fail(index, end.status, "it answered `{s}`", .{status});
+    }
+
+    /// Whether the data the worker's CALL carried, `found`, is what the
+    /// step says it was given.
+    fn given_check(runner: *Runner, given: Word, found: []const u8, index: u32) !?Failure {
+        const names_count = runner.values.names.count();
+        const expected = try runner.values.data_filled(given.text);
+        // Every one had a value: `check_before.zig`.
+        assert(runner.values.names.count() == names_count);
+        const difference = try check_steps.data_difference(runner.arena, expected, found) orelse
+            return null;
+        // A copy: the dispatch is the server's.
+        var text: std.ArrayListUnmanaged(u8) = .empty;
+        const names = runner.values.names.const_slice();
+        try check_failure.data_write(text.writer(runner.arena), found, names);
+        try runner.step_done(null);
+        const failure = try runner.fail(index, given, "it was given {s}", .{text.items});
+        // What it was given is no object, or holds half a character.
+        if (difference.path.len == 0) return failure;
+        return failure.noted(try std.fmt.allocPrint(runner.arena, "`{s}` {s}", .{
+            difference.path,
+            switch (difference.kind) {
+                .value => "is another value",
+                .missing => "is in the test, and was not given",
+                .extra => "was given, and is not in the test",
+            },
+        }));
     }
 
     /// End the run as the step says, and let the server come to rest.
@@ -626,6 +660,8 @@ const Runner = struct {
         var failure = try runner.fail(step, line, words, .{ @tagName(worker), id });
         var note: std.ArrayListUnmanaged(u8) = .empty;
         const writer = note.writer(runner.arena);
+        // Not what it was given: written here as what is expected, it
+        // would approve whatever the application passes now.
         try writer.writeAll("say how it ends, one of:\n");
         for (App.worker_operations[first.operation]) |action| {
             try writer.print("{s} {s} ends {s} {{...}}\n", .{
