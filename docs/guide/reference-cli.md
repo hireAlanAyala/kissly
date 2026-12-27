@@ -35,8 +35,8 @@ Usage:
 
   In a project that has been built, the commands of its server
   (tigerweb/bin/tiger-web), which this program passes on to it:
-  tiger-web create | start | trace | schema | failures | replay | benchmark
-                                                 [their own arguments]
+  tiger-web create | start | trace | schema | backup | restore | failures |
+            replay | benchmark                   [their own arguments]
   `failures` and `replay` only read: with no build, they go to the server
   `dev` runs, and those of a failed test's record (tigerweb/check/runs/) to
   the program that ran it. `replay` runs the handlers with the TypeScript SDK's
@@ -86,6 +86,8 @@ Usage:
   tiger-web trace     --max=<size> :<port>
   tiger-web trace     <file>.json
   tiger-web schema    --data=<folder> reset
+  tiger-web backup    --data=<folder> <file>
+  tiger-web restore   --data=<folder> <file>
   tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
                       <data> [<reference>]
   tiger-web replay    --handlers=<command> [--call=<n>]
@@ -141,6 +143,16 @@ Usage:
              what its log holds. create makes a new one, and dev its
              own. Its tables are changed by start, from the migrations
              the server was built with
+  backup     Write the database of --data, as it is at one moment, to
+             <file>: while the server runs or not. The copy is read
+             through before it has its name, is its owner's alone to
+             read, and never goes over a file that is there
+  restore    Put <file>, a backup, in the place of the database of --data,
+             with the server stopped. What is there is moved aside
+             together, into a folder beside it, and nothing is deleted.
+             Stopped half way, a start refuses, and the same command
+             ends it. Workers that had not finished in the backup are
+             said, by name, and not run
   failures   The failure record of <data>, the folder a server was started
              on (. for dev's), or a record's own file, one moved aside
              or exported too: every failure, newest first, and with
@@ -225,6 +237,22 @@ Arguments, in order: `<target>`.
 | `--data` | text | required |
 
 Arguments, in order: `<action>`.
+
+### `tiger-web backup`
+
+| Flag | Takes | When not given |
+|---|---|---|
+| `--data` | text | required |
+
+Arguments, in order: `<file>`.
+
+### `tiger-web restore`
+
+| Flag | Takes | When not given |
+|---|---|---|
+| `--data` | text | required |
+
+Arguments, in order: `<file>`.
 
 ### `tiger-web failures`
 

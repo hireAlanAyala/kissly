@@ -14,13 +14,12 @@
 //! from here is its lineage, in the table `tiger_web_log`.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const assert = std.debug.assert;
 const posix = std.posix;
-const stdx = @import("stdx");
 
 const App = @import("app.zig");
 const data_folder = @import("data_folder.zig");
+const database_copy = @import("framework/database_copy.zig");
 const database_lock = @import("framework/database_lock.zig");
 const migrations = @import("framework/migrations.zig");
 
@@ -74,6 +73,8 @@ pub fn create_development(
         error.FileNotFound => {},
         else => return,
     }
+    // A restore that was stopped, which the same checks say.
+    if (try data_folder.unsettled_find(arena, data) != null) return;
     const folder = data_folder.folder_name(data);
     cwd.makePath(folder) catch |err| {
         return refuse(errors, folder, "could not be made", err);
@@ -142,7 +143,7 @@ fn database_make(
         return refuse(errors, wal_path, "was not taken into the database", error.Unexpected);
     } else |_| {}
     posix.fsync(lock) catch |err| return refuse(errors, path, "could not be synced", err);
-    rename_new(path, db) catch |err| switch (err) {
+    database_copy.rename_new(path, db) catch |err| switch (err) {
         error.PathAlreadyExists => {
             const folder = std.fs.path.dirname(db) orelse ".";
             data_folder.database_there_write(errors, folder) catch {};
@@ -191,58 +192,16 @@ fn refuse(
 }
 
 /// The lineage of a new database: random, so that no two share one.
-fn lineage_new() u128 {
+pub fn lineage_new() u128 {
     while (true) {
         const lineage = std.crypto.random.int(u128);
         if (lineage != 0) return lineage;
     }
 }
 
-/// Rename, and never in the place of a file that is there. A file system
-/// without that call (renameat2(2): EINVAL) is asked first: the lock on
-/// the unfinished file keeps any other `create` out in between.
-fn rename_new(from: [:0]const u8, to: [:0]const u8) !void {
-    if (builtin.os.tag == .linux) {
-        const cwd = posix.AT.FDCWD;
-        const no_replace = 1;
-        const rc = std.os.linux.renameat2(cwd, from, cwd, to, no_replace);
-        switch (std.os.linux.E.init(rc)) {
-            .SUCCESS => return,
-            .EXIST => return error.PathAlreadyExists,
-            .INVAL, .NOSYS => {},
-            else => |errno| return stdx.unexpected_errno("renameat2", errno),
-        }
-    }
-    if (std.fs.cwd().access(to, .{})) |_| return error.PathAlreadyExists else |_| {}
-    return posix.renameZ(from, to);
-}
-
 /// So that the names in it survive the machine losing power.
 fn folder_sync(errors: std.io.AnyWriter, folder: []const u8) Error!void {
-    const fd = posix.open(folder, .{ .DIRECTORY = true, .CLOEXEC = true }, 0) catch |err| {
-        return refuse(errors, folder, "could not be opened", err);
+    database_copy.folder_sync(folder) catch |err| {
+        return refuse(errors, folder, "could not be synced", err);
     };
-    defer posix.close(fd);
-
-    posix.fsync(fd) catch |err| return refuse(errors, folder, "could not be synced", err);
-}
-
-test "create: a new name is never put in the place of a file" {
-    var tmp = std.testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    var buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const dir = try tmp.dir.realpath(".", &buffer);
-    var from_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    var to_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const from = try std.fmt.bufPrintZ(&from_buffer, "{s}/from", .{dir});
-    const to = try std.fmt.bufPrintZ(&to_buffer, "{s}/to", .{dir});
-    try tmp.dir.writeFile(.{ .sub_path = "from", .data = "new" });
-    try tmp.dir.writeFile(.{ .sub_path = "to", .data = "rows" });
-    try std.testing.expectError(error.PathAlreadyExists, rename_new(from, to));
-    var read: [8]u8 = undefined;
-    try std.testing.expectEqualStrings("rows", try tmp.dir.readFile("to", &read));
-    try tmp.dir.deleteFile("to");
-    try rename_new(from, to);
-    try std.testing.expectEqualStrings("new", try tmp.dir.readFile("to", &read));
 }

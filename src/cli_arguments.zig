@@ -19,8 +19,8 @@ pub const CLIArgs = union(enum) {
         \\
         \\  In a project that has been built, the commands of its server
         \\  (tigerweb/bin/tiger-web), which this program passes on to it:
-        \\  tiger-web create | start | trace | schema | failures | replay | benchmark
-        \\                                                 [their own arguments]
+        \\  tiger-web create | start | trace | schema | backup | restore | failures |
+        \\            replay | benchmark                   [their own arguments]
         \\  `failures` and `replay` only read: with no build, they go to the server
         \\  `dev` runs, and those of a failed test's record (tigerweb/check/runs/) to
         \\  the program that ran it. `replay` runs the handlers with the TypeScript SDK's
@@ -150,13 +150,17 @@ pub const server_commands = [_][]const u8{
     "start",
     "trace",
     "schema",
+    "backup",
+    "restore",
     "failures",
     "replay",
     "benchmark",
 };
 
 /// The commands that are the same from either of the project's servers:
-/// they read, or delete, files a server left. A project that has only
+/// they read, copy or delete files a server left. A project that has only
 /// been run with `dev` has only the Debug one. The others run or measure
 /// as the server that ships, and take only that one.
-pub const server_commands_either = [_][]const u8{ "schema", "failures", "replay" };
+pub const server_commands_either = [_][]const u8{
+    "schema", "backup", "restore", "failures", "replay",
+};
