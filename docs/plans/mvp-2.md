@@ -294,6 +294,9 @@ The owner, 2026-12-27. What an error owes its reader:
 - [ ] **The server's own log goes**: one durable thing, the database.
   Decided: `one-durable-thing.md`. After the first four steps above, with
   the workers' rows.
+- [ ] **The database's guarantees, each with its proof**: 8 of 35 are
+  proved today and none of the floor's nine whole. Decided:
+  `database-guarantees.md`.
 - [ ] Three things nobody holds with SQLite, found by listing what a
   database's adapter owes (`../internal/decision-database-adapter.md`):
   another program can write to the database of a running server; a query
