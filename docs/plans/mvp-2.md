@@ -23,6 +23,14 @@ Each line points to where the thing is worked out. A line that says
   machine and left nothing to run again. #131 waits for the cause.
 - [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
   steps, after #131.
+- [ ] What one request costs, by an audit of the code on 2026-12-26 (the
+  owner: measure first, fix only what is confirmed, one at a time). To
+  measure: the frame checksum, one byte at a time and so growing with
+  the page; signing, which prepares its key again each time; and the
+  TypeScript side, never measured. After those: `BEGIN` and `COMMIT`
+  prepared on every write (with the statement cache), the walk of the
+  workers' places on every pass, the route table searched 2 to 4 times a
+  request, SQLite's locks for threads it does not have.
 - [ ] The two measurements before `pack` is built (`pack.md`).
 - [ ] A request no longer pays for live pages when none is open: written
   and reviewed, waits for #130 and #131.
