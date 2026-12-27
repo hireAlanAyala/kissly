@@ -153,6 +153,26 @@ and the first is counted again in the same way, by the same reader.
   faults that get through (24 of 88).
 - One run is one run: differences of a few points say nothing.
 
+**The loop is the real test** (the owner, 2026-12-27): nobody, person or
+AI, writes every business rule right the first time, so Kissly is judged
+by how the rules get better, not by the first try. In the booking
+application roughly ten of the 14 faults were in rules that had been
+written down and were wrong in a corner: "a day before" on the day the
+clocks change, a refund the company refuses for good.
+
+- One turn: somebody attacks the application and says what is wrong as a
+  customer or the studio would, in a sentence, not as a test. An agent
+  with the documents alone finds it, says the rule, fixes it and leaves
+  a test that holds it. Then the next attack, by a new attacker.
+- Counted each turn: faults the attacker finds (it should fall: 14, and
+  then?); fixes that broke another rule, and whether `check` said so;
+  faults fixed in one action and left in its sibling; faults that came
+  back; time from the sentence to the fix; the share spent on Kissly.
+- Three turns on the booking application, begun when a project of its
+  size compiles without being bent, before the tool that breaks rules is
+  built. The same again after it: the difference is what the tool is
+  worth.
+
 **The planted faults are the measure of `check`.** The 88 edits are kept,
 with the application, its tests and the 14 failing ones. After each new
 tool (`given`, the auditor's page, random requests, breaking each rule,
