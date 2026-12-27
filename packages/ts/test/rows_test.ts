@@ -162,6 +162,18 @@ check("frozen and sealed", Object.isFrozen(Object.freeze(make())));
   check("JSON.stringify of them", JSON.stringify(odd).includes('"__proto__":3'));
 }
 
+// --- Text that begins with a byte order mark (U+FEFF) ---
+// It is text like any other: a decoder's default drops it, and a handler
+// that read such a value and wrote it back changed what was stored.
+{
+  const marked = "\ufeffabc";
+  const [stored] = read([marked, "twice", "alone"], [[marked, "\ufeff\ufeffa\ufeff", "\ufeff"]]);
+  check("a byte order mark at the start of a value stays", stored.twice === "\ufeff\ufeffa\ufeff" &&
+    stored.alone === "\ufeff", JSON.stringify(stored));
+  check("and of a column's name", Object.hasOwn(stored, marked) && stored[marked] === marked,
+    JSON.stringify(stored));
+}
+
 // --- What the SDK takes a row for ---
 {
   const page = pageMake();

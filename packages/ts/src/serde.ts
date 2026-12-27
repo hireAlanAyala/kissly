@@ -12,7 +12,10 @@ import { checkedMake, checkedPrototype } from "./rows.js";
 
 // --- Row set reader (framework → sidecar) ---
 
-const _decoder = new TextDecoder();
+// `ignoreBOM` means "do not treat it apart": by default a decoder drops
+// a U+FEFF its bytes begin with, and a stored text would reach a handler
+// one character short.
+const _decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 export interface ColumnInfo {
   name: string;

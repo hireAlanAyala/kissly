@@ -6,6 +6,15 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  Fixed: a text value that begins with a byte order mark (U+FEFF) reached a TypeScript handler or
+  worker without it. A handler that read such a value and wrote it back changed what was stored,
+  with nothing said. `req.body` lost it the same way.
+
+  - A request whose JSON body begins with a byte order mark is now refused by
+    `JSON.parse(req.body)`. No browser sends one.
+
 - [#130](https://github.com/hireAlanAyala/tiger_web/pull/130)
 
   The example shop says what is wrong when what a person typed is refused: a message beside each
