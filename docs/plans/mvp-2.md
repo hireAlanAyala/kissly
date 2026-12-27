@@ -17,7 +17,7 @@ Each line points to where the thing is worked out. A line that says
 - [x] Written tests, `tests/*.test` (`action-tests.md`): #135, merged
   2026-12-26.
 - [ ] Every call takes the same arguments, in every language
-  (`../internal/decision-one-call-shape.md`): written and reviewed, #142.
+  (`../internal/decision-one-call-shape.md`): written and reviewed, #143.
 - [x] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`): #137, merged 2026-12-26.
 - [x] Handlers and workers are not given `SECRET_KEY`, which signs the

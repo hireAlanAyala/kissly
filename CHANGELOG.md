@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#142](https://github.com/hireAlanAyala/tiger_web/pull/142)
+- [#143](https://github.com/hireAlanAyala/tiger_web/pull/143)
 
   Every call you make of the TypeScript SDK takes the same arguments each time. None is optional:
   what there is nothing to say about is given empty. So there is one way to write each call, and the
