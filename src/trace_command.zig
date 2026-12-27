@@ -19,15 +19,17 @@
 //!
 //! Memory is bounded, whatever the file's size: the file is read once,
 //! in pieces of `chunk_size`, and what is kept is a `Timing` for each
-//! kind of span (30 KB, at most `kinds_max` of them: 62 MB), a `Track`
-//! for each thread id, and the slowest spans. Beside a running server of
-//! an ordinary project that is a few hundred KB.
+//! kind of span met (30 KB, at most `kinds_max` of them), a `Track` for
+//! each thread id, and the slowest spans. Beside a running server of an
+//! ordinary project that is a few hundred KB; of a project of the most
+//! actions, each traced at five stages, 150 MB.
 
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const KiB = stdx.KiB;
 const MiB = stdx.MiB;
+const protocol = @import("framework/protocol.zig");
 const trace = @import("trace.zig");
 const trace_event = @import("trace_event.zig");
 
@@ -78,9 +80,14 @@ const name_size_max = 32;
 /// slots there are (32, `constants.pipeline_slots_max`).
 const tracks_max = 256;
 
-/// The kinds of span kept. An action has at most 5 (its stages), so this
-/// is room for 400 actions; the largest project so far has 40.
-const kinds_max = 2048;
+/// The kinds of span kept: an action's stages, for the most actions a
+/// project may have and `root`, and 64 for the spans of no action (the
+/// tick's, the log's, the calls'), of which there are some 20.
+const kinds_max = (protocol.operations_max + 1) * operation_stages_max + 64;
+
+/// The most stages an action has a span of: every one of the pipeline's,
+/// though an action's request passes through five of them.
+const operation_stages_max = @typeInfo(trace_event.Stage).@"enum".fields.len;
 
 comptime {
     assert(trace_event.EventTracing.stack_count <= tracks_max);
@@ -1174,7 +1181,10 @@ test "trace: more kinds of span than there is room for are refused" {
 
         try testing.expectEqual(kinds_max, summary.kinds.count());
     }
-    try refused_expect(text.items, "line 4098: more than 2048 kinds of span");
+    try refused_expect(text.items, std.fmt.comptimePrint(
+        "line {d}: more than {d} kinds of span",
+        .{ 2 * kinds_max + 2, kinds_max },
+    ));
 }
 
 test "trace: a file less than one event short of whole MiB likely reached its bound" {

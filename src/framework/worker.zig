@@ -20,6 +20,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const constants = @import("constants.zig");
+const project_shapes = @import("project.zig");
 const pd = @import("pending_dispatch.zig");
 
 const id_size = pd.dispatch_args_id_size;
@@ -159,6 +160,7 @@ fn DispatcherType(comptime name: []const u8) type {
 /// that is no worker's does not compile.
 pub fn WorkerType(comptime Operation: type) type {
     comptime {
+        @setEvalBranchQuota(project_shapes.branches_max);
         const Call = fn (u128, anytype) void;
         var fields: []const std.builtin.Type.StructField = &.{};
         for (@typeInfo(Operation).@"enum".fields) |field| {

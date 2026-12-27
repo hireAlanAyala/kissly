@@ -49,6 +49,18 @@ pub const file_size_max = 1024 * 1024;
 /// seconds. One more is refused.
 pub const steps_max = 1000;
 
+/// The most tests of a project. They are listed and read before the
+/// first is run; at a file of 2 KiB, 2 MiB. A larger project's are
+/// refused, none run: a part run in silence would read as all of them.
+pub const tests_max = 1_000;
+
+/// The most actions one step runs: crons run at each of their times in
+/// an `after`. A cron of every minute runs 43,200 times in the 30 days a
+/// session lives, the longest time a rule of the framework has, and
+/// that takes half a minute: a step may let so much pass. One past it
+/// fails (`check_run.zig`).
+pub const step_operations_max = 50_000;
+
 /// The most bytes of a test's name: a sentence, shown on one line.
 pub const test_name_size_max = 128;
 

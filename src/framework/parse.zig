@@ -268,6 +268,10 @@ pub fn count_params(comptime pattern: []const u8) comptime_int {
 ///
 /// The path must start with /. Leading slash is stripped before matching.
 pub fn match_route(path: []const u8, comptime pattern: []const u8) ?RouteParams {
+    // The compiler reads the pattern a byte at a time: once for its
+    // parameters, once for its parts and once to compare them, a few
+    // branches a byte.
+    @setEvalBranchQuota(1_000 + 32 * pattern.len);
     comptime {
         assert(pattern.len > 0 and pattern[0] == '/'); // pattern must start with /
         assert(count_params(pattern) <= max_route_params); // pattern fits RouteParams

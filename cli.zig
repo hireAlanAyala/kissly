@@ -31,6 +31,7 @@ const assert = std.debug.assert;
 
 const scanner = @import("src/annotation_scanner.zig");
 const annotation_migrations = @import("src/annotation_migrations.zig");
+const client_closure = @import("src/client_closure.zig");
 const http = @import("src/framework/http.zig");
 const failure_record = @import("src/framework/failure_record.zig");
 const protocol = @import("src/framework/protocol.zig");
@@ -56,6 +57,14 @@ const project_file_path = "tigerweb/project.generated.zig";
 /// every annotation, by phase. `dev` reads it for whether the project
 /// has a worker (`manifest_has_worker`).
 const manifest_path = "tigerweb/manifest.json";
+
+/// The most read of a file the scan just wrote: the manifest, and the
+/// project file. What they hold is copied from the project's source, of
+/// which the scan reads at most 64 MiB (`client_closure.bytes_max`), a
+/// name or a query as often as four times. A project at every limit of
+/// its size writes 10 MiB of each. (It was 16 MiB for either, which
+/// 1,000 actions of long queries pass.)
+const generated_size_max = 4 * client_closure.bytes_max;
 
 /// The client file the scanner writes (`table_path_default` in
 /// `src/annotation_client.zig`), and the most of it read: a handler file
@@ -847,8 +856,7 @@ const DevProcesses = struct {
 /// a project with none, as a supervised server starts none for it
 /// (`App.has_workers`, compiled from the same scan).
 fn manifest_has_worker(gpa: std.mem.Allocator) !bool {
-    const size_max = 16 * 1024 * 1024;
-    const content = try std.fs.cwd().readFileAlloc(gpa, manifest_path, size_max);
+    const content = try std.fs.cwd().readFileAlloc(gpa, manifest_path, generated_size_max);
     defer gpa.free(content);
 
     // Only the phases are read; the scanner wrote and checked the rest.
@@ -1167,8 +1175,7 @@ fn assertion_say(gpa: std.mem.Allocator, db_name: []const u8) void {
 ///
 /// What was restarted is said once it serves (`DevProcesses.ready_check`).
 fn dev_reload(gpa: std.mem.Allocator, path: []const u8, dev: *DevProcesses) !void {
-    const size_max = 16 * 1024 * 1024;
-    const before = try std.fs.cwd().readFileAlloc(gpa, project_file_path, size_max);
+    const before = try std.fs.cwd().readFileAlloc(gpa, project_file_path, generated_size_max);
     defer gpa.free(before);
 
     project_generate(gpa, path, .{
@@ -1180,7 +1187,7 @@ fn dev_reload(gpa: std.mem.Allocator, path: []const u8, dev: *DevProcesses) !voi
     // they are.
     const workers_run = try manifest_has_worker(gpa);
 
-    const after = try std.fs.cwd().readFileAlloc(gpa, project_file_path, size_max);
+    const after = try std.fs.cwd().readFileAlloc(gpa, project_file_path, generated_size_max);
     defer gpa.free(after);
 
     if (std.mem.eql(u8, before, after) and dev.server != null) {

@@ -51,6 +51,7 @@ comptime {
     _ = @import("annotation_body_checks.zig");
     _ = @import("annotation_handle_checks.zig");
     _ = @import("annotation_handle_checks_test.zig");
+    _ = @import("annotation_size_test.zig");
     _ = @import("annotation_render_checks.zig");
     _ = @import("annotation_render_checks_test.zig");
     _ = @import("annotation_handle_end.zig");
@@ -339,6 +340,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_dev_refusal.zig",
     "src/project_tests_first_app.zig",
     "src/project_tests_load_failure.zig",
+    "src/project_tests_size.zig",
     "src/project_tests_assert.zig",
     "src/project_tests_shop.zig",
     // project-tests binary too: a whole number JavaScript would round.

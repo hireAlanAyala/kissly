@@ -14,6 +14,7 @@ const constants = @import("constants.zig");
 const checksum = @import("checksum.zig").checksum;
 const FailureCause = @import("failure_record.zig").Cause;
 const marks = @import("marks.zig");
+const project_shapes = @import("project.zig");
 const log = marks.wrap_log(std.log.scoped(.sidecar_answer));
 
 /// The most of an unknown status an answer names that its record and log
@@ -937,10 +938,14 @@ pub fn SidecarAnswerType(comptime App: type) type {
         /// the same list and does not render (`dispatch.ts`); this is
         /// the check from the other side.
         fn status_read(slot: *Slot, name: []const u8) App.Status {
+            const protocol = @import("protocol.zig");
             assert(slot.refusal_cause == null);
             const statuses = App.operation_statuses[@intFromEnum(slot.operation)];
-            if (App.Status.from_string(name)) |status| {
-                if (std.mem.indexOfScalar(App.Status, statuses, status) != null) return status;
+            assert(statuses.len <= protocol.operation_statuses_max);
+            // Among the operation's own, not the project's: at most 64,
+            // however many statuses the project has.
+            for (statuses) |status| {
+                if (std.mem.eql(u8, @tagName(status), name)) return status;
             }
             // What a sidecar named may be any bytes: a line of the log
             // is one line.
@@ -1404,9 +1409,8 @@ pub fn SidecarAnswerType(comptime App: type) type {
 
             var pos: usize = 0;
             const operation_value = std.mem.readInt(protocol.OperationValue, data[0..2], .big);
-            const op = std.meta.intToEnum(App.Operation, operation_value) catch {
+            const op = project_shapes.operation_from_value(App.Operation, operation_value) orelse
                 return .violation;
-            };
             pos += 2;
             if (op == .root) return .violation;
             // A cron has no request: no route of the SDK's names one
