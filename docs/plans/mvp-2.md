@@ -2,6 +2,7 @@
 
 2026-12-26. The one list of what is left before someone else runs Kissly
 on their own computer, with tools that show their application is right.
+What it is all for: `../internal/mission.md`.
 Each line points to where the thing is worked out. A line that says
 "found" was seen and not acted on: it is here so that it is not lost.
 
@@ -201,6 +202,12 @@ developer writes (`assert`, constraints, `.expectRows`, `maybe`).
 Not covered by any of them. Proposed, none ruled; each is an ability of
 a command there is, not a new one:
 
+- **Reading an application's rules in one place.** Of the mission's three
+  parts, writing, testing and auditing, the last has no tool. A rule is a
+  constraint, an `assert` or a status, in three places, and nothing says
+  which test exercised it. `check`'s planned report of what was reached
+  could list every one of them with its file and line and the tests that
+  reached it, and name those nothing did. No new syntax.
 - **Slow as tables grow.** SQLite can count the rows a query walks
   through. That is the same on every machine, so `check` could compare
   it where a time could not be compared.
