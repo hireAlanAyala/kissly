@@ -61,6 +61,27 @@ folder first and the cloud last (the last two changed: 4, 6 and 7 below).
    - A folder for production can be added later and changes no
      application's code. `pack-measure.md` keeps what was learned.
 
+**What the trial on Cloudflare R2 changed** (2026-12-26, `pack-r2.md`; it
+carries the design, and where the design below says otherwise this
+holds):
+
+- `put` answers "saved", "a file has this name" or "cannot tell", and
+  `stat` answers "there, with its size", "not there yet" or "cannot
+  tell". A failed or cut upload may still have saved the file, and may
+  appear seconds later.
+- The page says "done" after any end of its upload, for a browser cannot
+  tell a refusal from a broken network. Only the server can say.
+- The pass's ten minutes are to begin an upload, not to finish it, so
+  expiry looks at an old hour more than once.
+- Every call to the store is retried once on a new connection, and is
+  ended by a thread that shuts its socket: Zig's client alone can wait
+  for ever. The name lookup cannot be ended, only given up on.
+- HEAD asks for `Accept-Encoding: identity`, or some files have no size.
+- The start checks the clock against the store's: 15 minutes fast and
+  every upload is refused.
+- The server switches its core dumps off: a crash writes the bucket's
+  secret, and `SECRET_KEY`, to disk.
+
 4 to 6 were put to the owner, who agreed by going on to set up the cloud
 account; 7 is the owner's own doubt, agreed the same evening. From the measurements (`pack-measure.md`): the checksum is
 Aegis-128L; in development the server's own loop takes in and serves the folder's

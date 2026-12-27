@@ -91,6 +91,10 @@ same application code whatever the store, one flow shaped by the cloud,
 and a real cloud account tried first. A real site keeps its files in a
 bucket; a folder is for `dev` and tests only (the owner, the same day).
 
+- [x] The trial on a real Cloudflare bucket, 2026-12-26 (`pack-r2.md`): it
+  carries the design. AWS, Safari and a real outage were not tried.
+- [ ] Next: the store's contract and the faulty memory store.
+
 ## Ruled, not built
 
 From `syntax-audit.md` unless said otherwise.
