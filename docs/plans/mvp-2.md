@@ -16,6 +16,9 @@ Each line points to where the thing is worked out. A line that says
   (`../internal/decision-one-call-shape.md`).
 - [ ] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`).
+- [ ] Handlers and workers are not given `SECRET_KEY`, which signs the
+  login cookies: found 2026-12-26 that they inherit it.
+- [ ] The two measurements before `pack` is built (`pack.md`).
 - [ ] Why every request pays for live pages when none is open. Reported
   as about 14,000 of some 110,000 instructions; being checked.
 
@@ -35,23 +38,21 @@ Each line points to where the thing is worked out. A line that says
    in isolation, when the owner says so; the owner builds a real one;
    someone else runs it.
 
+## Pages tested without a browser
+
+Approved by the owner on 2026-12-26, with its trial: `page-tests.md`.
+After the written tests of actions.
+
 ## Files: `pack` and `unpack`
 
 In MVP 2.0 (the owner, 2026-12-26). How a page sends something too large
 for a request, a photo: the bytes go to a store, the action carries a
 reference, a worker reads them. What the owner decided and what was never
-settled: `client-light-state.md`, "Large data". Being designed.
+settled before: `client-light-state.md`, "Large data".
 
-The owner's direction for the store (2026-12-26): the bytes go to cloud
-storage, sent by the browser, and perhaps which store is used should be
-a setting. The proposal being designed, not ruled: the application's code
-is the same for every store; a folder beside the database unless the
-server is started with another; cloud storage designed from the start,
-not added later.
-
-Both reviews of the first design refuse one thing in it: finding unused
-files by searching the database for their names. A wrong guess loses a
-person's file.
+Approved by the owner on 2026-12-26 and written out in `pack.md`: the
+store is a setting, a folder beside the database or cloud storage, with
+the same application code. Two measurements are being made first.
 
 ## Ruled, not built
 
@@ -75,6 +76,8 @@ From `syntax-audit.md` unless said otherwise.
 
 In the server and the build:
 
+- [ ] `<button id="insert">` in a render is refused by the build, which
+  takes the word for SQL (seen in the trial of `page-tests.md`).
 - [ ] SQL's `'localtime'` and `'utc'`, and `total_changes()`, are not
   refused, though their answers do not come from what the handler was
   given (`syntax-audit.md`, `decision-database.md`).
