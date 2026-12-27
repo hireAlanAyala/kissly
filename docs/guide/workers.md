@@ -676,4 +676,4 @@ GET  /orders/<id>                 ... payment: paid (ch_...)
 ```
 
 For a page that shows a loading bar until the worker is done, see the
-recipe [Loading states](../../site/docs/recipes/loading-states.md).
+recipe [Chaining actions](../../site/docs/recipes/chaining-actions.md).

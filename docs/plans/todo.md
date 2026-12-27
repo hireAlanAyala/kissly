@@ -683,7 +683,7 @@ awkward:
   rendered once and sent to all who have it open. What stays is the cost
   of each save times those who watch, so the promise is narrow: a small
   piece of a page, of saved data that changes now and then
-  (`site/docs/recipes/loading-states.md` uses it so).
+  (`site/docs/recipes/chaining-actions.md` uses it so).
 
 The owner has parked live ("ignore live for now"; live may be switched
 off). When it is picked up, settle these four on a real page before

@@ -28,13 +28,16 @@ sig id = ${value(ctx.id)};
 sig sending = false;
 async function make() {
   sending = true;
-  try { await action.make_report(id, {}); }
-  finally { sending = false; }
+  try {
+    await action.make_report(id, {});
+    await action.count_reports(null, {});
+  } finally { sending = false; }
 }
 action.report_status(id, {});
 </script>
 <button onclick="make()" disabled="{{sending}}">Make the report</button>
 <p id="note"></p>
+<p id="count"></p>
 <p id="report"></p>
 </body>
 </html>`, {});

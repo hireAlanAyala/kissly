@@ -1,22 +1,22 @@
-// The recipe "Loading states", in a real browser: headless
+// The recipe "Chaining actions", in a real browser: headless
 // Chromium (chromium.js) against `tiger-web dev` with its real sidecar.
 //
-//   node packages/client/test/recipe_loading_states.js ready <base url>
-//   node packages/client/test/recipe_loading_states.js failed <base url>
+//   node packages/client/test/recipe_chaining_actions.js ready <base url>
+//   node packages/client/test/recipe_chaining_actions.js failed <base url>
 //
-// `ready` is the app of site/docs/recipes/loading-states.md as
-// it is (examples/recipes/loading-states): the bar while the worker runs
+// `ready` is the app of site/docs/recipes/chaining-actions.md as
+// it is (examples/recipes/chaining-actions): the bar while the worker runs
 // and what it made, on two open pages and on one loaded again; and two
 // clicks at once. `failed` is the same app when its worker throws.
 //
 // Run by `zig build test-project`
-// (src/project_tests_recipe_loading_states.zig). No browser: the run
+// (src/project_tests_recipe_chaining_actions.zig). No browser: the run
 // fails, naming where it looked.
 import { launch } from './chromium.js'
 
 const [which, base] = process.argv.slice(2)
 if (process.argv.length !== 4 || !['ready', 'failed'].includes(which)) {
-  console.error('usage: node packages/client/test/recipe_loading_states.js ready|failed <base url>')
+  console.error('usage: node packages/client/test/recipe_chaining_actions.js ready|failed <base url>')
   process.exit(2)
 }
 const { browser, cdp, js, logs, newPage, close } = await launch()
@@ -48,6 +48,7 @@ const seen = `(() => {
 })()`
 const note = 'Started. You can leave this page.'
 const empty = ['', '', false]
+const count = `document.getElementById('count').innerText`
 const click = `document.querySelector('button').click()`
 // Each change of the button from on to off and back, as the page made it.
 const watch = `{
@@ -73,6 +74,7 @@ async function isReady() {
   check('and the button', await js(`document.querySelector('button').innerText`), 'Make the report')
   await js(`{ const button = document.querySelector('button'); button.click(); button.click() }`)
   await shows('two clicks at once: the bar', seen, [note, '', true])
+  await shows('the page called the next action: it reads the report just made', count, 'Reports: 1')
   await shows('and the report is ready', seen, [note, 'Your report is ready.', false])
 
   const path = '/reports/' + 'b'.repeat(32)
@@ -86,7 +88,8 @@ async function isReady() {
   await js(watch)
   await js(click)
   await shows('one click: the bar, and what it says', seen, [note, '', true])
-  check('the button was off until the answer, and is on again', await js('window.button_seen'), [true, false])
+  await shows('and the count after it', count, 'Reports: 2')
+  check('the button was off until both had answered, and is on again', await js('window.button_seen'), [true, false])
   await shows('the bar on the second page, which asked for nothing', seen, ['', '', true], other.js)
   // Its own button is on: the row is what lets one worker run.
   await other.js(click)

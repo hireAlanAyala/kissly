@@ -13,8 +13,8 @@ Pages: Don't fail, Testing, Workers, Crons, Limits, Dev tools, Credits.
 Later: a page on what goes back to the user (live pages, sessions), under a less web-centric name.
 
 ## Recipes
-One pattern a page: a shape a reader will build again and again, said first in plain words, then shown once in code. The example is only an example: say what changes when it is something else. Read in a minute, only the lines that matter. Files live in recipes/.
-Pages: Loading states.
+One pattern a page: a shape a reader will build again and again, said first in plain words, then shown once in code. The example is only an example: say what changes when it is something else. A small handful of recipes, not many: before a new one, see whether it belongs in one that is here. Read in a minute, only the lines that matter. Files live in recipes/.
+Pages: Chaining actions.
 The code is from a whole app, `examples/recipes/<name>`, that a test runs in a browser (`src/project_tests_recipe_<name>.zig`). A new recipe is the page, its app, its test, a line in `recipes` of `src/docs_check.zig` and a name in GROUPS.
 
 ## Essays

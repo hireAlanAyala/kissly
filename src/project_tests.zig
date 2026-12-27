@@ -810,7 +810,7 @@ comptime {
     _ = @import("project_tests_accounts.zig");
     _ = @import("project_tests_handle_answers.zig");
     _ = @import("project_tests_first_app.zig");
-    _ = @import("project_tests_recipe_loading_states.zig");
+    _ = @import("project_tests_recipe_chaining_actions.zig");
     _ = @import("project_tests_load_failure.zig");
     _ = @import("project_tests_assert.zig");
     _ = @import("project_tests_shop.zig");

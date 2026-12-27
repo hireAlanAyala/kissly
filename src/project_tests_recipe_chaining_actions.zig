@@ -1,10 +1,10 @@
-//! Project tests: the recipe "Loading states".
+//! Project tests: the recipe "Chaining actions".
 //!
-//! `examples/recipes/loading-states`, the app the code of
-//! `site/docs/recipes/loading-states.md` is from
+//! `examples/recipes/chaining-actions`, the app the code of
+//! `site/docs/recipes/chaining-actions.md` is from
 //! (`docs_check.zig` holds the two together), in a scaffolded project
 //! under `dev`, used in a real browser
-//! (`packages/client/test/recipe_loading_states.js`): as it is, then
+//! (`packages/client/test/recipe_chaining_actions.js`): as it is, then
 //! with a worker that throws.
 //!
 //! A recipe has a test of its own, written out: copy this file and that
@@ -16,7 +16,7 @@ const project_tests = @import("project_tests.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const Shell = @import("shell.zig");
 
-const example = "examples/recipes/loading-states";
+const example = "examples/recipes/chaining-actions";
 
 test "recipe: a page shows that a worker is running, in a browser" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
@@ -73,7 +73,7 @@ test "recipe: a page shows that a worker is running, in a browser" {
 }
 
 fn browse(shell: *Shell, port: u16, page: []const u8) !void {
-    try shell.exec("node packages/client/test/recipe_loading_states.js {page} {base}", .{
+    try shell.exec("node packages/client/test/recipe_chaining_actions.js {page} {base}", .{
         .page = page,
         .base = try shell.fmt("http://localhost:{d}", .{port}),
     });

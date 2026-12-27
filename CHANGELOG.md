@@ -8,8 +8,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 - [#161](https://github.com/hireAlanAyala/tiger_web/pull/161)
 
-  The first recipe is "Loading states", and teaches the pattern and not the example: a short wait
-  is a signal's, and one that a reload must still show is a row's.
+  The first recipe is "Chaining actions", and teaches the pattern and not the example: who starts
+  the next action, and how the page shows where the chain is.
 
 - [#158](https://github.com/hireAlanAyala/tiger_web/pull/158)
 
