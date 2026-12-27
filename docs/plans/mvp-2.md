@@ -41,9 +41,13 @@ Each line points to where the thing is worked out. A line that says
 - [ ] A request no longer pays for live pages when none is open: written
   and reviewed, waits for #130 and #131.
 - [ ] The server remembers prepared SQL for writes too, and two reads no
-  longer push each other out (approved by the owner, 2026-12-26). In a
-  trial an accepted order cost half the instructions; throughput is not
-  measured yet.
+  longer push each other out (approved by the owner, 2026-12-26). Written
+  and reviewed. Measured on a rented machine: refused orders 33% more a
+  second, stock transfers 21%, reads the same, accepted orders 1.6%
+  fewer. The last is not the cache: SQLite's memory for an order's
+  temporary table is given back to the system and fetched again each
+  time, on main too. With that memory kept, orders went from 5,058 to
+  11,144 a second. The cache merges with that fix, not before.
 
 ## The order after that (owner)
 
@@ -106,6 +110,16 @@ From `syntax-audit.md` unless said otherwise.
 
 In the server and the build:
 
+- [ ] The server reads a request's headers again from their start each
+  time more of the request arrives. Ordinary requests do not notice. A
+  client that sends a large body one byte at a time could cost some
+  seconds of the server's time a request (estimated, not measured), many
+  times what it costs the client. Remembering the headers once read ends
+  it. Old; found by a review on 2026-12-26.
+- [ ] Under a mix of reads and writes the TypeScript process runs at one
+  of two speeds, about 13,100 or 15,700 requests a second for the whole,
+  and keeps it for the run. On main as well; the server's work is the
+  same in both. Why is not known. Seen on the rented machine, 2026-12-26.
 - [ ] Three checks of the browser test fail in WebKit (two in section E,
   one in P), on main as well. WebKit is not in the gates.
 - [ ] `guide/scaling.md` says about 55,000 requests a second on one core,
