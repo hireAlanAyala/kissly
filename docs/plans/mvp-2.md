@@ -255,6 +255,24 @@ From `syntax-audit.md` unless said otherwise.
 - [ ] `// writes:` on a handle (`draft_handle-write-ownership.md`): after
   the MVP.
 
+## Errors, and the untried parts of running an application
+
+The owner, 2026-12-27. What an error owes its reader:
+`../internal/decision-error-messages.md`.
+
+- [ ] The 114 bad errors of the build and of everyday development: being
+  fixed.
+- [ ] **What nobody has tried of running an application**: a list of
+  every stage of its life, each marked tried or not, and the untried ones
+  done on a clean machine with the guide alone. Begun 2026-12-27.
+- [ ] Every text that can reach a developer from the running server, the
+  commands, the browser and `check` is caused by a test and committed, as
+  the build's are. After the 114, which change the same texts.
+- [ ] `tiger-web dev` says how long it has been compiling. A large
+  project takes half a minute, and "building..." alone looks stuck.
+- [ ] A query that the server runs ahead of a one-trip call does not
+  appear in a trace, so a slow one cannot be seen there.
+
 ## Found, not acted on
 
 In the server and the build:
@@ -295,10 +313,6 @@ In the server and the build:
   leaves it for the state it owns, not for room.
 - [ ] Several older `decision-*.md` files contradict later rulings
   (`../internal/lifecycles.md`, its end).
-- [ ] `CLAUDE.md`'s file tables miss files added since
-  (`server_mutations.zig`, `connection_refusal.zig`,
-  `connection_bounds.zig` and their tests, once merged). Left for the
-  owner, whose instructions they are.
 
 In the example shop:
 
