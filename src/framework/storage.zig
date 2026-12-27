@@ -30,7 +30,9 @@ const revocations = @import("revocations.zig");
 const marks = @import("marks.zig");
 const migrations = @import("migrations.zig");
 const authorizer = @import("authorizer.zig");
+const statement_cache = @import("statement_cache.zig");
 const sqlite = @import("sqlite.zig");
+const sqlite_memory = @import("sqlite_memory.zig");
 const log = marks.wrap_log(std.log.scoped(.storage));
 
 const c = sqlite.c;
@@ -39,7 +41,6 @@ const test_hooks = sqlite.test_hooks;
 /// Statement cache size — must be large enough to avoid FNV-1a
 /// collisions across all SQL strings. 256 slots for ~35 strings.
 const stmt_cache_size = 256;
-const raw_stmt_cache_size = 32;
 
 /// Comptime slot assignment for prepared statement caching.
 /// FNV-1a hash of the SQL string content, masked to cache size.
@@ -738,29 +739,13 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// on the hot path (was 22% of CPU before caching).
         stmt_cache: [stmt_cache_size]?*c.sqlite3_stmt,
 
-        /// Runtime prepared statement cache for query_raw, one
-        /// statement per slot of a hash of the SQL text. The key is the
-        /// text SQLite keeps with the statement it prepared
-        /// (`sqlite3_sql`): the caller's text is in a buffer the next
-        /// query reuses, so neither its address nor a slice of it can
-        /// be kept.
-        raw_cache_stmts: [raw_stmt_cache_size]?*c.sqlite3_stmt = .{null} ** raw_stmt_cache_size,
-
-        /// The length of that kept text, per slot, measured once when
-        /// the statement is cached: a lookup then compares bytes
-        /// without first walking the text for its end.
-        raw_cache_lens: [raw_stmt_cache_size]u32 = .{0} ** raw_stmt_cache_size,
-
-        /// Whose SQL it was prepared as, per slot: a worker's may name
-        /// functions a handler's is refused, and the authorizer is asked
-        /// when a statement is prepared, not when it is found here.
-        raw_cache_by: [raw_stmt_cache_size]authorizer.By = .{.handler} ** raw_stmt_cache_size,
-
-        /// The tables each cached statement reads and writes, captured
-        /// when it was prepared and whenever SQLite prepares it again
-        /// in a step (`Capture`), per slot of either cache.
+        /// The tables each reads and writes, captured when it was
+        /// prepared and whenever SQLite prepares it again in a step
+        /// (`Capture`), per slot.
         stmt_sets: [stmt_cache_size]TableSets = .{TableSets{}} ** stmt_cache_size,
-        raw_cache_sets: [raw_stmt_cache_size]TableSets = .{TableSets{}} ** raw_stmt_cache_size,
+        /// The prepared statements of SQL known at run time only
+        /// (`query_raw`, `execute_raw`), by their text.
+        statements: statement_cache.StatementCache = .{},
         /// The numbers of the tables the connection's statements name.
         table_names: TableNames = .{},
         /// The sets of every statement run, as it ends (`run_end`):
@@ -864,6 +849,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// Open the connection, and change nothing in the file: whether
         /// it is this server's to change is not known yet (`check`).
         pub fn open(path: [*:0]const u8) error{SqliteOpenFailed}!Storage {
+            sqlite_memory.keep_freed();
             var db: ?*c.sqlite3 = null;
             const rc = authorizer.open(path, &db);
             if (rc != c.SQLITE_OK) {
@@ -1495,13 +1481,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 }
                 sets.* = .{};
             }
-            for (&self.raw_cache_stmts, &self.raw_cache_sets) |*slot, *sets| {
-                if (slot.*) |cached| {
-                    _ = c.sqlite3_finalize(cached);
-                    slot.* = null;
-                }
-                sets.* = .{};
-            }
+            self.statements.finalize_all();
         }
 
         pub fn deinit(self: *Storage) void {
@@ -1695,30 +1675,19 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             assert(by != .script);
             self.raw_several_rows = false;
             self.raw_refused = null;
-            // Try cached prepared statement (keyed by the SQL's text).
-            const slot = sql_hash(sql);
-            const real_stmt = if (self.raw_cache_get(slot, sql, by)) |stmt| blk: {
-                _ = c.sqlite3_reset(stmt);
-                _ = c.sqlite3_clear_bindings(stmt);
-                break :blk stmt;
-            } else blk: {
-                var sets: TableSets = .{};
-                const stmt = self.prepare_raw(sql, &sets, by) orelse {
-                    self.raw_refused = authorizer.refused();
-                    return null;
-                };
-                self.raw_cache_put(slot, stmt, sets, by);
-                break :blk stmt;
+            const statement = self.raw_begin(sql, by) orelse {
+                self.raw_refused = authorizer.refused();
+                return null;
             };
-            // Don't finalize — cached for reuse. Reset as the call ends,
-            // whatever it returns: a statement stopped at a row (`.query`
+            // Whatever it returns: a statement stopped at a row (`.query`
             // takes one, a failure stops anywhere) holds its read
             // transaction open until reset, and with it the connection's
             // snapshot: `PRAGMA data_version` then never changes, so a
             // commit from outside is never seen (`changes_check`), and no
             // checkpoint passes it. The rows are copied out by then.
-            defer _ = c.sqlite3_reset(real_stmt);
+            defer self.statements.end(statement);
 
+            const real_stmt = statement.stmt;
             // Belt-and-suspenders: scanner validates SELECT at build time,
             // runtime validates here. Catches sidecar bugs.
             if (c.sqlite3_stmt_readonly(real_stmt) == 0) {
@@ -1727,9 +1696,19 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             }
 
             if (!bind_raw_params(real_stmt, params_buf, params_count)) return null;
-            self.run_begin(&self.raw_cache_sets[slot], by);
+            // Before a step: a statement that reads and has no column is
+            // no query (BEGIN, COMMIT), and is not to run.
+            if (c.sqlite3_column_count(real_stmt) == 0) {
+                log.mark.warn("query_raw: the statement returns no columns", .{});
+                return null;
+            }
+            self.run_begin(&statement.sets, by);
             defer self.run_end();
 
+            // Its columns after its first step: when the tables changed
+            // since it was prepared, SQLite prepares it again in that
+            // step, and `SELECT *` has the new ones.
+            const step_first = step_result(real_stmt);
             var columns: [proto.columns_max]proto.Column = undefined;
             const col_count = query_raw_columns(real_stmt, &columns) orelse return null;
 
@@ -1746,6 +1725,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
             const row_count = self.query_raw_rows(
                 real_stmt,
+                step_first,
                 columns[0..col_count],
                 mode,
                 out_buf,
@@ -1768,12 +1748,9 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             columns: *[proto.columns_max]proto.Column,
         ) ?u16 {
             const col_count_raw = c.sqlite3_column_count(stmt);
-            // A statement that reads has a column: `sqlite3_stmt_readonly`
-            // was asked first, and only a query answers rows.
-            if (col_count_raw <= 0) {
-                log.mark.warn("query_raw: the statement returns no columns", .{});
-                return null;
-            }
+            // Pair: `query_raw_by` stepped no statement without one, and
+            // the same text prepared again is a query again.
+            assert(col_count_raw > 0);
             if (col_count_raw > proto.columns_max) {
                 log.mark.warn("query_raw: {d} columns, the limit is {d}", .{
                     col_count_raw,
@@ -1806,7 +1783,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             return col_count;
         }
 
-        /// Step the statement and write each row's values at `pos`:
+        /// Write each row's values at `pos`, stepping the statement after
+        /// its first step, which was taken (`step_first`):
         /// the number of rows, or null, with a warning, when a step
         /// fails, a value is over `protocol.cell_value_max`, or a value
         /// does not fit `out_buf`. `query` is for one row: the statement
@@ -1821,6 +1799,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         fn query_raw_rows(
             self: *Storage,
             stmt: *c.sqlite3_stmt,
+            step_first: StepResult,
             columns: []const proto.Column,
             mode: proto.QueryMode,
             out_buf: []u8,
@@ -1829,8 +1808,9 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             assert(columns.len >= 1);
             assert(pos.* <= out_buf.len);
             var row_count: u32 = 0;
-            while (row_count < std.math.maxInt(u32)) {
-                switch (step_result(stmt)) {
+            var step = step_first;
+            while (row_count < std.math.maxInt(u32)) : (step = step_result(stmt)) {
+                switch (step) {
                     .row => if (mode == .query and row_count == 1) {
                         self.raw_several_rows = true;
                         log.mark.warn("query_raw: a query for one row found a second", .{});
@@ -1906,8 +1886,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         ) bool {
             assert(!self.raw_rolled_back);
             const in_transaction_before = self.in_transaction();
-            var sets: TableSets = .{};
-            const real_stmt = self.prepare_raw(sql, &sets, .handler) orelse {
+            const statement = self.raw_begin(sql, .handler) orelse {
                 if (authorizer.refused()) |effect| return self.raw_failed(effect.words());
                 // SQL SQLite refuses has its message; text that holds
                 // no statement has none (`prepare_raw`).
@@ -1917,8 +1896,11 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 else
                     "the SQL holds no statement");
             };
-            defer _ = c.sqlite3_finalize(real_stmt);
+            // However it ends: a write stopped by a constraint, or at a
+            // row, would hold the transaction open.
+            defer self.statements.end(statement);
 
+            const real_stmt = statement.stmt;
             // Belt-and-suspenders: scanner validates write-only at build time.
             if (c.sqlite3_stmt_readonly(real_stmt) != 0) {
                 log.mark.warn("execute_raw: statement is read-only", .{});
@@ -1928,7 +1910,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             if (!bind_raw_params(real_stmt, params_buf, params_count)) {
                 return self.raw_failed("its parameters do not fit its placeholders");
             }
-            self.run_begin(&sets, .handler);
+            self.run_begin(&statement.sets, .handler);
             defer self.run_end();
 
             const result = step_result(real_stmt);
@@ -2049,56 +2031,22 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             };
         }
 
-        /// Hash SQL content for cache slot selection.
-        /// FNV-1a: fast, good distribution, no allocation.
-        fn sql_hash(sql: []const u8) usize {
-            var h: u64 = 0xcbf29ce484222325;
-            for (sql) |b| {
-                h ^= b;
-                h *%= 0x100000001b3;
-            }
-            return @intCast(h % raw_stmt_cache_size);
-        }
-
-        /// The cached statement that was prepared from exactly this
-        /// text, by one held to the same refusals, or null.
-        fn raw_cache_get(
+        /// The statement of this SQL, found or prepared, its run begun:
+        /// the caller ends it, however it goes (`statements.end`). Null
+        /// when it cannot be prepared: `prepare_raw` just said why.
+        fn raw_begin(
             self: *Storage,
-            slot: usize,
             sql: []const u8,
             by: authorizer.By,
-        ) ?*c.sqlite3_stmt {
-            assert(slot < raw_stmt_cache_size);
-            const stmt = self.raw_cache_stmts[slot] orelse return null;
-            if (self.raw_cache_by[slot] != by) return null;
-            if (self.raw_cache_lens[slot] != sql.len) return null;
-            const prepared_from: [*:0]const u8 = c.sqlite3_sql(stmt) orelse return null;
-            if (!std.mem.eql(u8, prepared_from[0..sql.len], sql)) return null;
-            return stmt;
-        }
+        ) ?*statement_cache.Statement {
+            assert(sql.len > 0);
+            assert(sql.len <= proto.sql_max);
+            const text = statement_cache.text_trimmed(sql);
+            if (self.statements.begin(text, by)) |statement| return statement;
 
-        /// `stmt` was prepared from SQL of this slot (`sql_hash`), and
-        /// reads and writes `sets`. Whatever held the slot is
-        /// finalized. A text SQLite did not take whole (it prepares
-        /// the first statement of several) is never found again, and
-        /// is prepared each time: slower, not wrong.
-        fn raw_cache_put(
-            self: *Storage,
-            slot: usize,
-            stmt: *c.sqlite3_stmt,
-            sets: TableSets,
-            by: authorizer.By,
-        ) void {
-            assert(slot < raw_stmt_cache_size);
-            self.raw_cache_by[slot] = by;
-            if (self.raw_cache_stmts[slot]) |old| {
-                assert(old != stmt);
-                _ = c.sqlite3_finalize(old);
-            }
-            const prepared_from: [*:0]const u8 = c.sqlite3_sql(stmt) orelse "";
-            self.raw_cache_stmts[slot] = stmt;
-            self.raw_cache_lens[slot] = @intCast(std.mem.len(prepared_from));
-            self.raw_cache_sets[slot] = sets;
+            var sets: TableSets = .{};
+            const stmt = self.prepare_raw(text, &sets, by) orelse return null;
+            return self.statements.begin_prepared(text, by, stmt, sets);
         }
 
         /// The parameters the statement's SQL names, or null, with a
@@ -3231,8 +3179,8 @@ test "query_raw: a query is never answered by another query's statement" {
     // queries of one length in one buffer that fell in the same cache
     // slot were one query: the second ran the first's statement.
     //
-    // Ninety queries of one length in one buffer, thirty-two cache
-    // slots: some share a slot, whatever the hash.
+    // Ninety queries of one length in one buffer, sixteen groups of the
+    // cache: some share a group, whatever the hash.
     var s = try SqliteStorage.init(":memory:");
     defer s.deinit();
 
@@ -3855,10 +3803,9 @@ test "authorizer: a project's SQL cannot reach the framework's table, nor its fi
         const mark = marks.check("prepare_raw: refused");
         try std.testing.expect(s.query_raw(sql, &.{}, 0, .query_all, &out_buf) == null);
         try mark.expect_hit();
-        // A statement refused is not cached: the next asking is refused
+        // A statement refused is not kept: the next asking is refused
         // again, and never answered by a statement prepared before.
-        const slot = SqliteStorageType(null).sql_hash(sql);
-        try std.testing.expect(s.raw_cache_get(slot, sql, .handler) == null);
+        try std.testing.expect(s.statements.begin(sql, .handler) == null);
     }
     try std.testing.expectEqual(identity, try test_identity(&s));
 
@@ -4146,7 +4093,6 @@ test "tables: a statement SQLite prepares again after a schema change is capture
 
     const Row = struct { z: i64 };
     const sql = "SELECT z FROM v;";
-    const raw_slot = SqliteStorageType(null).sql_hash(sql);
     const typed_slot = comptime stmt_cache_slot(sql);
 
     try std.testing.expectEqual(@as(i64, 1), s.query(Row, sql, .{}).?.z);
@@ -4168,7 +4114,10 @@ test "tables: a statement SQLite prepares again after a schema change is capture
     try std.testing.expectEqual(@as(i64, 2), s.query(Row, sql, .{}).?.z);
     try std.testing.expectEqual(a | b | view, s.collected.reads);
     const reprepare = c.SQLITE_STMTSTATUS_REPREPARE;
-    const raw_stmt = s.raw_cache_stmts[raw_slot].?;
+    const raw_statement = s.statements.begin(sql, .handler).?;
+    defer s.statements.end(raw_statement);
+
+    const raw_stmt = raw_statement.stmt;
     const typed_stmt = s.stmt_cache[typed_slot].?;
     try std.testing.expectEqual(1, c.sqlite3_stmt_status(raw_stmt, reprepare, 0));
     try std.testing.expectEqual(1, c.sqlite3_stmt_status(typed_stmt, reprepare, 0));

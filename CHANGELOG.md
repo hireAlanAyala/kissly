@@ -6,6 +6,32 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#139](https://github.com/hireAlanAyala/tiger_web/pull/139)
+
+  Actions that write do less work: the server keeps the prepared statement of every write, as it
+  did of reads. Before, SQLite prepared each `INSERT`, `UPDATE` and `DELETE` again at every run.
+
+  - Two queries can no longer cost each other: reads were kept in 32 places, one text to a place,
+    so two texts of one place were each prepared at every run. An action with four queries had a
+    chance of 18% of holding such a pair, and nothing said so.
+  - 256 statements are kept. Text made at run time (a value put into the SQL, not bound) takes the
+    place of at most 16 of them, whatever number is made.
+  - A statement with two or more `IN (...)` lists, those of the table's CHECKs among them, took its
+    memory from the system again at every run. The server now keeps up to 4 MB of what SQLite
+    frees (Linux with glibc). A large DISTINCT and a value of 100 KB gain as well.
+  - Fixed: after a column was added to a table from outside the server, the first `SELECT *` of it
+    had the old columns.
+  - Requests a second of the example with 64 clients, before and now, on a rented 8-thread AMD
+    machine (medians). The product page's difference is within what the same server differs from
+    itself by:
+
+    |                | before |    now |
+    | -------------- | ------ | ------ |
+    | accepted order |  5,050 | 11,080 |
+    | refused order  | 19,290 | 25,960 |
+    | stock transfer | 13,700 | 16,540 |
+    | product page   | 40,850 | 41,900 |
+
 - [#137](https://github.com/hireAlanAyala/tiger_web/pull/137)
 
   A whole number that JavaScript cannot hold exactly is refused, never rounded. Before, a handler or
