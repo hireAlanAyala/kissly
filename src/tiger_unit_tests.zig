@@ -334,6 +334,8 @@ const excluded_files = [_][]const u8{
     "src/project_tests_load_failure.zig",
     "src/project_tests_assert.zig",
     "src/project_tests_shop.zig",
+    // project-tests binary too: a whole number JavaScript would round.
+    "src/project_tests_whole_numbers.zig",
     // Build-script entry points.
     "build.zig",
     // stdx — wired as a module via build.zig's addImport("stdx").

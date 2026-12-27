@@ -466,6 +466,9 @@ export class WorkerHost {
       const dv = new DataView(rowSet.buffer, rowSet.byteOffset, rowSet.byteLength);
       rows = readRowSet(dv, 0, `a row of \`${sqlShown(sql)}\``).result?.rows || [];
     } catch (e: any) {
+      // A whole number this language would round (serde.ts): the answer
+      // was read, and the refusal is the query's.
+      if (failureClassOf(e) === "limit") throw limitError(new Error(`db.${mode}: ${e.message}`));
       // The server's own answer: not read, as a CALL not read is.
       throw unreadableError(
         new Error(`db.${mode}: the server's answer could not be read: ${e?.message}`));

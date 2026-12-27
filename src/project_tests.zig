@@ -774,8 +774,9 @@ const item_name = "project-test-item";
 
 // The handlers' fingerprint in records and replay, a CALL as text, the
 // failure page in development, a write the schema refuses, the function
-// an annotation binds, a table of another build refused, and a query
-// parameter read for one trip: each in a
+// an annotation binds, a table of another build refused, a query
+// parameter read for one trip, and a whole number JavaScript would
+// round: each in a
 // file of its own, as this one is near the size past which a file is
 // split. Each shares this file's helpers, so each is in this binary,
 // not one of its own.
@@ -799,6 +800,7 @@ comptime {
     _ = @import("project_tests_load_failure.zig");
     _ = @import("project_tests_assert.zig");
     _ = @import("project_tests_shop.zig");
+    _ = @import("project_tests_whole_numbers.zig");
 }
 
 test "scaffolded project: its own operations are executed and recorded" {

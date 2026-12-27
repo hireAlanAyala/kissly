@@ -16,6 +16,7 @@ import { prefetchedRead } from "../src/answer.ts";
 import { pageMake, pageSeal } from "../src/items.ts";
 import { columns_max, TypeTag } from "../src/protocol_generated.ts";
 import { checkedIs, checkedPrototype } from "../src/rows.ts";
+import { failureClassOf } from "../src/failure.ts";
 import { readRowSet } from "../src/serde.ts";
 
 let failed = 0;
@@ -28,7 +29,7 @@ function check(name: string, ok: boolean, detail: unknown = ""): void {
   }
 }
 
-type Cell = null | number | string;
+type Cell = null | number | bigint | string;
 
 /** A row set as the server writes it (the top of serde.ts, readRowSet). */
 function rowSet(columns: string[], rows: Cell[][]): Buffer {
@@ -42,7 +43,7 @@ function rowSet(columns: string[], rows: Cell[][]): Buffer {
   for (const row of rows) for (const cell of row) {
     if (cell === null) {
       parts.push(Buffer.from([TypeTag.null]));
-    } else if (typeof cell === "number") {
+    } else if (typeof cell === "number" || typeof cell === "bigint") {
       const b = Buffer.alloc(9);
       b[0] = TypeTag.integer;
       b.writeBigInt64LE(BigInt(cell), 1);
@@ -93,6 +94,27 @@ const plain = { id: 7, maybe: null };
   const long = thrown(() => wide[0].nope)?.message ?? "";
   check("a long list of columns is cut, and fits the server's log line",
     long.endsWith("...") && long.length < 600 && long.includes("a_column_of_a_long_name_0, "), long);
+}
+
+// A whole number JavaScript does not hold exactly (`Number.isSafeInteger`):
+// the row is refused, naming the column and the number as the database
+// holds it. The last safe one on each side is read.
+{
+  const max = 2n ** 53n - 1n;
+  for (const value of [max + 1n, max + 2n, 2n ** 63n - 1n, -max - 1n, -max - 2n, -(2n ** 63n)]) {
+    const error = thrown(() => read(["id", "total"], [[1, 2], [3, value]], 'a row of "orders"'));
+    check(`the whole number ${value} is refused, exactly named`,
+      error?.message === `a row of "orders" has ${value} in column "total": a JavaScript number ` +
+        "holds a whole number exactly only up to 9007199254740991 (Number.MAX_SAFE_INTEGER), " +
+        'either side of zero. Read it as text, CAST(... AS TEXT) AS "total" in the SELECT; ' +
+        "BigInt(...) of that text is the number, and SQL takes it back", error?.message);
+    check(`${value}: class limit`, failureClassOf(error) === "limit");
+  }
+  for (const value of [max, max - 1n, -max, 1n - max, 2n ** 32n, -(2n ** 32n), -1n, 0n]) {
+    check(`the whole number ${value} is read`, read(["n"], [[value]])[0].n === Number(value));
+  }
+  check("as text it is read whole",
+    BigInt(read(["n"], [[String(max + 2n)]])[0].n) === 9007199254740993n);
 }
 
 // --- What is not ---
