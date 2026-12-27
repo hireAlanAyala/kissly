@@ -189,14 +189,14 @@ say why:
   folder's parent is root's, as `/var/lib` is, let root make it first:
   `sudo install -d -m 700 -o "$(id -un)" /var/lib/shop`.
 
-<!-- restore: name the command here -->
 A database that is in such a place already is not moved by hand: make a
-backup of it in the right folder ("Backups", below), and start on that.
+backup of it, and restore that into the right folder
+([Backups](#backups)).
 
 `create` run a second time refuses, and changes nothing. One that was
 stopped in the middle left no database: run it again.
 
-`create`, `start`, `schema` and `trace` are commands of your project's server.
+`create`, `start`, `backup`, `restore`, `schema` and `trace` are commands of your project's server.
 `tiger-web` passes them on to `tigerweb/bin/tiger-web`, so on a machine
 that has only the built project you run that file with the same
 arguments.
@@ -275,6 +275,9 @@ option changes them:
 | `tiger_web.db.wal.aside-...` | Entries the server took out of its log at a start: the database did not hold what they record (the server had died in the middle of a request, or the database was put back from an older backup), or the end of the log could not be read. Kept for you to read. The server never reads them |
 | The table `tiger_web_log`, in `tiger_web.db` | One row, the server's own: which log belongs to this database, and how far the work of workers is saved. Your handlers cannot read or change it: every name that begins with `tiger_web_` (in any case) is the framework's. SQL of a handler, a worker or a prefetch that names one fails as SQL that cannot be run (the request gets the failure page, a worker's query fails), and the build stops at SQL it can read that names one. The build refuses a `schema.sql` or a migration that does |
 | The tables `tiger_web_migrations` and `tiger_web_schema`, in `tiger_web.db` | The server's own as well: which migrations were applied, and the tables as the last one left them |
+| `tiger_web.db.rescued-<time>` | What a server saved, written out because its files were taken away. A start refuses until it is restored |
+| `tiger_web.db.replaced-<time>/` | What was in the folder before a restore, whole |
+| `tiger_web.db.restore-from`, `.restoring`, `.restored`, `.rescuing`, `.overwritten`, `.creating` | There while a command is at work, or because it was stopped. The next start, or `create`, says what to do |
 | `tiger_web.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures-inputs`, what the handler was given. Its whole size (130 MB at 256) is reserved on the disk at start, and only when 64 MB stay free after it: with less, the server says so and the site runs without a record. Under `dev` it takes disk only as records are written. `--failures=<N>` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures-calls`). Read it with `tiger-web failures /var/lib/shop`: [When something fails](failures.md) |
 | `/dev/shm/tiger-<port>`, `tiger-<port>-workers` | Memory shared with the sidecar, about 11 MB. One pair per port: the next server on the port replaces them |
 
@@ -291,17 +294,15 @@ site's data is in none of them:
 1. Copy the project to a new folder. There run `npm ci`, and after it
    `tiger-web build src/`: the build puts the framework's own package
    into `node_modules`, and `npm ci` takes it out again.
-2. If the version has a new migration, make a backup (below).
+2. If the version has a new migration, make a backup ([Backups](#backups)).
 3. Stop the old server and start the new one from the new folder, with
    the same `--data`.
-
-<!-- restore: name the command here -->
 
 To go back, start the old version from its own folder. The old program
 in the new folder does not do: it and the handlers beside it are from
 different builds, and every page fails. If the new version changed the
-tables, the old one does not start on them: start it on the backup, as
-below.
+tables, the old one does not start on them: in the old version's folder,
+restore the backup, and then start.
 
 Do not build in the folder a running server was started from. It goes on
 until one of its processes has to be replaced, and then every page fails
@@ -311,43 +312,111 @@ until you restart it.
 be in any of the database's files and in no other, and SQLite reads
 whatever file it finds beside a database, another database's too.
 
-**Backups.** SQLite makes one, in a folder of its own, while the server
-runs or not:
+### Backups
 
 ```
-mkdir -m 700 /var/lib/shop-2026-12-27
-sqlite3 /var/lib/shop/tiger_web.db ".backup /var/lib/shop-2026-12-27/tiger_web.db"
+tiger-web backup --data=/var/lib/shop /mnt/backups/shop-2026-12-27.db
 ```
 
-- It holds every row that was saved when it was made. Keep it on
-  another machine.
-<!-- restore: name the command here -->
-- **To go back to it,** stop the server, and start on the backup:
-  `--data=/var/lib/shop-2026-12-27`. Leave the files you had as they are:
-  they may hold rows the backup does not.
-- A server started on a backup begins a log of its own. It does nothing
-  for the workers that had not finished when the backup was made, and
-  says so. So a new build can be tried on a backup: work the workers had
-  begun is not done a second time. Its crons do run.
-- Make one before you start a build that has a new migration. The
-  build before it does not start on the changed database, so the backup
-  is the way back.
+One file, with every row that was saved when it was made. Make it while
+the site runs or not: saves go on beside it. It is written to
+`<file>.unfinished`, read through, and only then given its name, so a
+file with a backup's name is a whole one. It is never written over a
+file, and only you can read it. A backup that was killed leaves its
+`.unfinished` file, and the next one to the same name begins it again.
 
-**When it refuses to start.** It says why, and changes nothing. No answer
+- Keep it on another disk, and copy it to another machine. On the site's
+  own disk it is gone with it, and there it needs 64 MB more than its own
+  size.
+- Make one before you start a version that has a new migration.
+- Where a timer runs it, give each a name of its own, and look at the
+  exit code: 0 is a backup, 1 is none.
+
+**To put it back,** stop the server, and:
+
+```
+tiger-web restore --data=/var/lib/shop /mnt/backups/shop-2026-12-27.db
+tiger-web start --data=/var/lib/shop
+```
+
+It reads the file through first. One that is damaged, not a site's, or
+from a newer version of your project is refused, and nothing is changed.
+Then what is in the folder now is moved aside together, into
+`tiger_web.db.replaced-<time>` in it, and the backup is put in its place.
+Nothing is deleted. That folder is a site's data like any other: you can
+restore from its `tiger_web.db`, or read its failures. It is no part of the
+site any more: keep it, or delete it whole.
+
+Stopped half way, by a power cut or by you, a start refuses and says the
+command that ends it.
+
+Know this of the site that comes back:
+
+- **Everything saved since the backup is not in it.**
+- **Workers that had not finished are not run.** The backup knows only
+  that they had not finished then. One may have done its work a minute
+  later, and running it again would charge a card twice. The restore says
+  how many there were and of which kind, as `2 workers had not finished:
+  charge_card 2`; look at each. No failure action runs for them.
+- Somebody whose sessions you ended since the backup is signed in again.
+  Start with another `SECRET_KEY` to sign everybody out.
+- Crons run, as in any start.
+
+To try a new version on real data, restore a backup into a folder of its
+own (`--data=/var/lib/shop-try`), and start on that.
+
+SQLite's own copy (`sqlite3 ... ".backup ..."`) can be restored too. It
+does not say which workers had not finished.
+
+### When the database is taken away under a running server
+
+Somebody deletes the file, moves the folder, or puts another database in
+its place. The server sees it within a hundredth of a second. It answers
+nothing more, writes every row it saved into a new file in the folder,
+`tiger_web.db.rescued-<time>`, and stops. It says the one command to give,
+and so does every start until it is done:
+
+```
+tiger-web restore --data=/var/lib/shop /var/lib/shop/tiger_web.db.rescued-20261227-120503-041
+```
+
+With no room for that file it does not stop, since it has the only copy.
+It says why, and tries again until there is room. **Do not kill it then**
+(`kill -9`): the rows are gone with it. An init system that kills a
+service that does not stop (`TimeoutStopSec` of systemd) does the same.
+
+What it cannot save:
+
+- **A file copied over the database while the server runs** (`cp backup.db
+  /var/lib/shop/tiger_web.db`). The rows are written over where they are.
+  The server stops when it sees it, a start refuses, and your last backup
+  is what you have. A copy as large as the database, or larger, may not be
+  seen at all. Use `restore`, which refuses while a server runs.
+- A server killed in the same moment as its files went.
+- A backup copied by hand beside an old `tiger_web.db-wal`: SQLite takes
+  the rows of the one into the other, and no start can tell. `restore`
+  does not leave one there.
+
+### When it refuses to start
+
+It says why, and changes nothing. No answer
 to it is to delete a file.
-
-<!-- restore: name the command here -->
 
 | It says | What it is |
 |---|---|
 | the folder is not there, or there is no database in it | The disk is not mounted, or `--data` is wrong. For a new site: `tiger-web create` |
-| the database is gone, and files of it are still there | Something deleted or moved `tiger_web.db` alone. Start on your last backup |
-| the database is empty | Something cut the file. Start on your last backup |
+| the database is gone, and files of it are still there | Something deleted or moved `tiger_web.db` alone. [Restore](#backups) your last backup |
+| what was saved is in another file | The database was taken away under a running server, which wrote every save to that file. Restore it: the message has the command |
+| a server is still writing what was saved | The same, and it is not done. Wait, and do not kill it |
+| a server was killed while it wrote what was saved | Restore your last backup. If the database was only moved, restore that file |
+| the database was written over while a server ran on it | Restore your last backup |
+| a restore was stopped before it was done | Give it again: the message has the command |
+| the database is empty | Something cut the file. Restore your last backup |
 | the folder is inside the project, in memory, on a network file system, or in a container's own files; it cannot be written, or its files are another user's | A place where the data would be lost ([Run the built server](#run-the-built-server)) |
 | the disk is almost full, or is full | A start needs 64 MB free. Nothing is wrong with the database: make room (`df -h` shows what is free), and start again |
 | the database is locked by another program | The `sqlite3` tool with a transaction open, or a backup being made. It names the program when the system says which |
 | this user may not write it | The files are another user's, or the disk is read-only |
-| the database is damaged | The disk changed a part of the file, or a program wrote over it. Start on your last backup |
+| the database is damaged | The disk changed a part of the file, or a program wrote over it. Restore your last backup |
 | the file is not a database | Another file is in its place, or its beginning was written over |
 | the database is in use by another server | It names the server's process. Stop that one first |
 | the database has another name too | The file has a second hard link. A program that opens the other name does not see every saved row |
@@ -370,10 +439,11 @@ when:
   of them was put back from a copy and used, then the other was put
   back).
 
-To go on with every row of the database and a new log, make a backup of
-it as above and start on that. The message has the command. Workers that
-had not finished do not run again there, and no failure action runs for
-them.
+To go on with every row of the database and a new log, restore the
+database into its own place: `tiger-web restore --data=/var/lib/shop
+/var/lib/shop/tiger_web.db`. The files that are there are kept beside it.
+Workers that had not finished do not run again, and no failure action
+runs for them.
 
 It does start, and says so in its log output, when the log is only
 short: missing its end after a machine failure, or missing what it

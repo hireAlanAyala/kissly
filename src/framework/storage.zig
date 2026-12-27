@@ -30,6 +30,7 @@ const revocations = @import("revocations.zig");
 const marks = @import("marks.zig");
 const migrations = @import("migrations.zig");
 const authorizer = @import("authorizer.zig");
+const database_files = @import("database_files.zig");
 const statement_cache = @import("statement_cache.zig");
 const sqlite = @import("sqlite.zig");
 const sqlite_memory = @import("sqlite_memory.zig");
@@ -774,6 +775,17 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// `data_version`, saturating: its warning is logged when they
         /// start and when they end, not at every tick.
         data_version_unread: u32 = 0,
+        /// How often another program was seen to commit, wrapping, and what
+        /// it was at the last look at the files (`files_trouble`).
+        commits_others: u32 = 0,
+        commits_others_looked: u32 = 0,
+
+        /// The names of the database's files, and what they led to
+        /// (`files_watch`). Null for a database in memory, and until a
+        /// server watches it.
+        files: ?database_files.Watch = null,
+        /// Test only: what `files_trouble` finds, without a file.
+        test_files_trouble: ?database_files.Trouble = null,
 
         /// The statement that moves the marker (`log_marker_advance`),
         /// prepared when the row is first read or created.
@@ -990,8 +1002,49 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             }
             if (version != self.data_version) {
                 self.data_version = version;
+                self.commits_others +%= 1;
                 self.commits.commit(tables_all);
             }
+        }
+
+        /// Watch the database's files from here on (`files_trouble`), each
+        /// by its name. The names are kept.
+        pub fn files_watch(
+            self: *Storage,
+            path: [:0]const u8,
+            wal_path: [:0]const u8,
+            shm_path: [:0]const u8,
+        ) error{Unwatchable}!void {
+            assert(self.is_ready);
+            assert(self.files == null);
+            framework_statement_begin();
+            defer framework_statement_end();
+
+            self.files = try database_files.Watch.init(self.db, path, wal_path, shm_path);
+        }
+
+        /// Once a tick, outside any transaction: whether the names still
+        /// lead to the files this connection has open, whole; null when
+        /// they do (`database_files.zig`).
+        pub fn files_trouble(self: *Storage) ?database_files.Trouble {
+            assert(!self.in_transaction());
+            if (test_hooks) if (self.test_files_trouble) |trouble| return trouble;
+            const watch = if (self.files) |*files| files else return null;
+            const wrote = self.others_committed();
+            const found = watch.look(wrote) orelse return null;
+            if (found.what != .smaller) return found;
+            // SQLite reads it here, and it is not there to be read.
+            if (found.file == .shm) return found;
+            // Another program's checkpoint may have cut the file since the
+            // last tick, rightly: its commit is seen by now.
+            self.changes_check();
+            return watch.look(self.others_committed() or wrote);
+        }
+
+        fn others_committed(self: *Storage) bool {
+            defer self.commits_others_looked = self.commits_others;
+
+            return self.commits_others != self.commits_others_looked;
         }
 
         /// The database's `data_version`, or null when SQLite could not
@@ -1257,6 +1310,31 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             self.log_marker_op = 0;
         }
 
+        /// Give a database another lineage, and take its marker back to
+        /// the beginning: one that was put back from a copy goes on by
+        /// itself, and the log of the one it was copied from is not its
+        /// own. False when SQLite did not do it.
+        pub fn log_identity_renew(self: *Storage, lineage: u128) bool {
+            assert(lineage != 0);
+            assert(!self.is_ready);
+            assert(!self.in_transaction());
+            framework_statement_begin();
+            defer framework_statement_end();
+
+            const sql = "UPDATE tiger_web_log SET lineage = ?1, marker_op = 0, " ++
+                "marker_checksum = zeroblob(16) WHERE id = 1;";
+            var stmt: ?*c.sqlite3_stmt = null;
+            const code = c.sqlite3_prepare_v2(self.db, sql, -1, &stmt, null);
+            if (code != c.SQLITE_OK) return false;
+            defer _ = c.sqlite3_finalize(stmt);
+
+            const lineage_bytes = std.mem.toBytes(lineage);
+            bind_ok(c.sqlite3_bind_blob(stmt.?, 1, &lineage_bytes, 16, null));
+            if (c.sqlite3_step(stmt) != c.SQLITE_DONE) return false;
+            self.log_marker_op = 0;
+            return c.sqlite3_changes(self.db) == 1;
+        }
+
         /// Move the marker to the log entry at `op`, inside the
         /// transaction that entry records. False when SQLite refused
         /// the write (a full disk): the caller rolls back, as for any
@@ -1513,6 +1591,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         }
 
         pub fn deinit(self: *Storage) void {
+            if (self.files) |*files| files.deinit();
+            self.files = null;
             self.statements_finalize();
             if (self.is_ready) _ = c.sqlite3_finalize(self.data_version_stmt);
             if (self.log_marker_stmt) |stmt| {

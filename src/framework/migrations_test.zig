@@ -186,8 +186,8 @@ const Env = struct {
     }
 };
 
-const restore_words = "start on your last backup, in a folder of its own. Leave these files " ++
-    "as they are: they may hold rows the backup does not.";
+const restore_words = "put your last backup in its place: `tiger-web restore --data=. <your " ++
+    "backup>`. It keeps what is there now, in a folder beside it.";
 const reset_words = " If every row can be lost (a development database): " ++
     "`tiger-web schema --data=. reset`.";
 
@@ -555,10 +555,9 @@ test "settings: refused, a database that cannot have SQLite's write-ahead log" {
 
 const journal_words = "  = why: in any other mode a program that reads the database stops the " ++
     "server's writes, and a machine that loses power can leave the file damaged\n" ++
-    "  = help: SQLite's write-ahead log does not work on a network file system: have SQLite " ++
-    "copy the database to a folder on a disk of this machine, and start on that: `sqlite3 " ++
-    "<database> \".backup <new folder>/tiger_web.db\"`. Leave these files as they are. " ++
-    "Nothing was changed\n";
+    "  = help: SQLite's write-ahead log does not work on a network file system. Take the " ++
+    "database to a folder on a disk of this machine: `tiger-web backup --data=<folder> " ++
+    "shop.db`, then `tiger-web restore --data=<new folder> shop.db`. Nothing was changed\n";
 
 test "settings: refused, a database the server may not write" {
     // Root may write to any file.

@@ -320,6 +320,41 @@ test "marker: a completion whose transaction did not commit leaves its worker pe
     try testing.expectEqual(@as(u64, 4), wal.recovery.aside_op);
 }
 
+test "pending read: the workers unresolved at the marker, and the log as it was" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+
+    var wal = try f.start();
+    const first = f.dispatch(&wal);
+    _ = f.dispatch(&wal);
+    f.complete(&wal, first);
+    const copied = f.marker.identity();
+    // The server goes on behind the copy: neither is in it.
+    _ = f.dispatch(&wal);
+    f.dispatch_uncommitted(&wal);
+    const size = try f.size();
+
+    var pending: Wal.PendingIndex = .{};
+    try Wal.pending_read(f.path, &pending, copied);
+    try testing.expectEqual(@as(u8, 1), pending.len);
+    try testing.expectEqualStrings("charge_payment", pending.entries[0].name_slice());
+    try testing.expectEqual(size, try f.size());
+
+    // Not that database's log, one that lost its end, and none.
+    var other = copied;
+    other.lineage += 1;
+    pending = .{};
+    try testing.expectError(error.LogUnreadable, Wal.pending_read(f.path, &pending, other));
+    other = copied;
+    other.marker_op += 100;
+    pending = .{};
+    try testing.expectError(error.LogUnreadable, Wal.pending_read(f.path, &pending, other));
+    pending = .{};
+    try std.fs.cwd().deleteFile(f.path);
+    try testing.expectError(error.LogUnreadable, Wal.pending_read(f.path, &pending, copied));
+}
+
 test "marker: a plain mutation's entry past the marker is kept" {
     // Only an entry that dispatches or completes a worker is held to
     // the marker. A plain entry at the end may or may not have

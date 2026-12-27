@@ -964,6 +964,38 @@ pub fn WalType(comptime Operation: type) type {
             };
         }
 
+        /// Fill `pending` with the dispatches that were unresolved in the
+        /// database whose row about its log is `identity`: a copy of it,
+        /// made a moment ago, while its server may be writing on. Reads
+        /// only. An error when the log does not say: it is not there, is
+        /// not that database's, or lacks the marker's entry.
+        pub fn pending_read(
+            path: [:0]const u8,
+            pending: *PendingIndex,
+            identity: Identity,
+        ) error{LogUnreadable}!void {
+            assert(path.len > 0);
+            assert(identity.lineage != 0);
+            assert(pending.len == 0);
+            const read_fd = std.posix.open(
+                path,
+                .{ .ACCMODE = .RDONLY, .CLOEXEC = true },
+                0,
+            ) catch return error.LogUnreadable;
+            defer std.posix.close(read_fd);
+
+            const stat = std.posix.fstat(read_fd) catch return error.LogUnreadable;
+            const lineage = root_read(read_fd) orelse return error.LogUnreadable;
+            if (lineage != identity.lineage) return error.LogUnreadable;
+            const scan = scan_entries(read_fd, @intCast(stat.size), pending, .{
+                .op = identity.marker_op,
+                .checksum = identity.marker_checksum,
+            });
+            if (scan.kind_unknown != null) return error.LogUnreadable;
+            if (scan.marker_conflict) return error.LogUnreadable;
+            if (identity.marker_op > 0 and !scan.marker_found) return error.LogUnreadable;
+        }
+
         /// Create a new WAL file: write the root entry, and sync it
         /// and its name. A database whose marker is past the
         /// beginning has lost its whole log.

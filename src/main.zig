@@ -20,6 +20,7 @@ const auth = @import("framework/auth.zig");
 const constants = @import("framework/constants.zig");
 const failure_record = @import("framework/failure_record.zig");
 const failure_page = @import("framework/failure_page.zig");
+const backup_command = @import("backup_command.zig");
 const create_command = @import("create_command.zig");
 const data_folder = @import("data_folder.zig");
 const database_lock = @import("framework/database_lock.zig");
@@ -31,6 +32,8 @@ const protocol = @import("framework/protocol.zig");
 const secrets = @import("framework/secrets.zig");
 const call_text = @import("call_text.zig");
 const schema_command = @import("schema_command.zig");
+const rescue = @import("rescue.zig");
+const restore_command = @import("restore_command.zig");
 const start_refusal = @import("start_refusal.zig");
 /// The commands and their flags (`server_arguments.zig`, which the
 /// reference page of the command line is written from).
@@ -93,6 +96,8 @@ pub fn main() !void {
         .start => |cli| cmd_start(cli, &args),
         .trace => |cli| cmd_trace(cli),
         .schema => |cli| cmd_schema(cli),
+        .backup => |cli| cmd_copy(.backup, cli.data, cli.file),
+        .restore => |cli| cmd_copy(.restore, cli.data, cli.file),
         .failures => |cli| cmd_failures(cli),
         .replay => |cli| cmd_replay(cli),
         .benchmark => |cli| cmd_benchmark(cli),
@@ -122,6 +127,36 @@ fn cmd_create(cli: arguments.CreateArgs) void {
         switch (err) {
             error.Refused => {}, // Said by `create`.
             else => log.err("create: {}", .{err}),
+        }
+        std.process.exit(1);
+    };
+}
+
+/// `tiger-web backup` and `tiger-web restore`.
+fn cmd_copy(command: enum { backup, restore }, data: []const u8, file: []const u8) void {
+    const stdout = std.io.getStdOut().writer().any();
+    const stderr = std.io.getStdErr().writer().any();
+    // What a database copied has to have is what this build says.
+    if (migrations.digests_verify(&App.schema)) |name| {
+        build_differs(name);
+        std.process.exit(1);
+    }
+    if (data.len == 0) {
+        stderr.writeAll("error: --data is empty: name the folder the server was started on\n") catch
+            {};
+        std.process.exit(1);
+    }
+    var arena = std.heap.ArenaAllocator.init(gpa.allocator());
+    defer arena.deinit();
+
+    const done = switch (command) {
+        .backup => backup_command.backup(arena.allocator(), stdout, stderr, data, file),
+        .restore => restore_command.restore(arena.allocator(), stdout, stderr, data, file),
+    };
+    done catch |err| {
+        switch (err) {
+            error.Refused => {}, // Said by the command.
+            else => log.err("{s}: {}", .{ @tagName(command), err }),
         }
         std.process.exit(1);
     };
@@ -303,6 +338,17 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     });
     if (refusal_migrate) |refusal| return database_refused(&refusal, db);
     storage.ready();
+    // SQLite made its two beside the database: from here on, whether all
+    // three stay what they are is asked once a tick.
+    const files_watched = storage.files_watch(
+        db,
+        try std.mem.concatWithSentinel(arena, u8, &.{ db, "-wal" }, 0),
+        try std.mem.concatWithSentinel(arena, u8, &.{ db, "-shm" }, 0),
+    );
+    files_watched catch {
+        files_moved_write(stderr, db) catch {};
+        return error.StartRefused;
+    };
     assert(wal.migration == 0);
     wal.migration = @intCast(App.schema.migrations.len);
 
@@ -403,6 +449,8 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             .supervision = Supervision.init(&server, sup),
             .tracer = &tracer,
             .admin = admin.Socket.init(actual_port),
+            .data = opts.data,
+            .development = opts.development,
         };
         defer state.admin.deinit();
         defer state.trace_close();
@@ -424,11 +472,14 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             .supervision = null,
             .tracer = &tracer,
             .admin = admin.Socket.init(actual_port),
+            .data = opts.data,
+            .development = opts.development,
         };
         defer state.admin.deinit();
         defer state.trace_close();
 
         try trace_from_start(&state, trace_max_bytes);
+        stop_signals_install();
         log_startup_opts(opts, actual_port);
         if (sidecar_path == null and App.handler_dispatch.has_sidecar_handlers) {
             log.warn("no command was given to run the project's handlers, so every page of " ++
@@ -1300,6 +1351,13 @@ fn database_refused(refusal: *const migrations.Refusal, db: []const u8) error{St
     return error.StartRefused;
 }
 
+/// The names led to other files by the time the server had opened them.
+fn files_moved_write(w: anytype, db: []const u8) !void {
+    try w.print("error: {s}, or a file SQLite keeps beside it, was moved or replaced while the " ++
+        "server started on it\n" ++
+        "  = help: end what moves it, then start again\n", .{db});
+}
+
 fn build_differs(name: []const u8) void {
     log.err("{s}: the file compiled into this server is not the one the build read. " ++
         "Build the project again (`tiger-web build`); nothing under tigerweb/ is " ++
@@ -1309,15 +1367,16 @@ fn build_differs(name: []const u8) void {
 /// Why the server does not start on this database and this log. It
 /// starts on files it can show to be one history, and on a log that is
 /// missing its end (said in the log output); on anything else it does
-/// not, and changes nothing. The way out leaves every file where it is
-/// (`migrations.zig`, `restore_help`): a copy SQLite makes holds every
-/// row, and has no log.
+/// not, and changes nothing. The way out keeps every file
+/// (`restore_command.zig`): a database that is restored has every row,
+/// and no log.
 fn log_open_refused(
     w: anytype,
     err: App.Wal.OpenError,
     log_path: []const u8,
     db: []const u8,
 ) !void {
+    const folder = std.fs.path.dirname(db) orelse ".";
     try switch (err) {
         error.NotALog => w.print("error: {s} is not a log of this server\n" ++
             "  = why: the log of {s} is kept there, and another file is in its place\n", .{
@@ -1350,19 +1409,19 @@ fn log_open_refused(
             "that file could not be written: the warning above says why. The log still holds " ++
             "them\n" ++
             "  = help: if the disk is full, " ++ migrations.room_help ++ "\n", .{log_path}),
-        // restore: name the command here
-        error.LogIdentityUnreadable => return w.print("error: {s} does not say which log is " ++
-            "its own\n" ++
-            "  = why: its table tiger_web_log, which is the server's, does not hold the row the " ++
-            "server wrote\n" ++
-            "  = help: " ++ migrations.restore_help ++ " Nothing was changed\n", .{db}),
+        error.LogIdentityUnreadable => {
+            try w.print("error: {s} does not say which log is its own\n" ++
+                "  = why: its table tiger_web_log, which is the server's, does not hold the row " ++
+                "the server wrote\n" ++
+                "  = help: ", .{db});
+            try migrations.restore_write(w, folder);
+            return w.writeAll(" Nothing was changed\n");
+        },
     };
-    const name = std.fs.path.basename(db);
-    // restore: name the command here
-    try w.print("  = help: to go on with every row of the database and a new log, have SQLite " ++
-        "copy it to a folder of its own, and start on that: `sqlite3 {s} \".backup " ++
-        "<new folder>/{s}\"`. Workers that had not finished are not run there. These files " ++
-        "stay as they are. Nothing was changed\n", .{ db, name });
+    try w.print("  = help: to go on with every row of the database and a new log, restore the " ++
+        "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+        "files, in a folder beside it, and does not run the workers that had not finished. " ++
+        "Nothing was changed\n", .{ folder, db });
 }
 
 /// Where a sidecar connects when the server is given a sidecar command
@@ -1518,6 +1577,10 @@ const RunState = struct {
     supervision: ?Supervision,
     tracer: *Trace.Tracer,
     admin: admin.Socket,
+    /// What a server that lost its database's files needs to write them
+    /// out (`rescue.zig`): `ServerOptions`.
+    data: []const u8,
+    development: bool,
 
     // The trace being written, from the start (`--trace`) or from the
     // admin socket's `start_trace` (`trace_start`): one at a time, and
@@ -1571,7 +1634,7 @@ fn trace_start(state: *RunState, client: ?admin.Client, max_bytes: u64) !TracePa
 
 fn run_loop(state: *RunState) void {
     while (true) {
-        if (state.supervision != null) stop_signal_check(state);
+        stop_signal_check(state);
         const tick_start = state.time.monotonic();
         state.server.tick();
         server_stop_check(state);
@@ -1739,21 +1802,55 @@ fn sidecar_kills_carry_out(state: *RunState) void {
 /// every call into the server.
 fn server_stop_check(state: *RunState) void {
     const reason = state.server.stop orelse return;
+    // Whatever ends it, its files may have gone since the last tick.
+    state.server.files_check();
+    if (state.server.files_trouble != null) files_lost(state);
     log.err("the server stops: {s}", .{switch (reason) {
         .sidecar_not_child => "a sidecar process is not the process the server started " ++
             "(its start line, above)",
         .slots_quarantined => "every request slot is quarantined (above)",
         .assertion => "an assertion failed (its record, above): a development server " ++
             "(--failures-on-page) stops at one",
+        .database_files => unreachable, // `files_lost`, above.
     }});
     if (state.supervision) |*supervision| supervision.supervisor.shutdown();
     std.process.exit(switch (reason) {
         .sidecar_not_child, .slots_quarantined => 1,
         .assertion => failure_record.assertion_stop_exit_code,
+        .database_files => unreachable,
     });
 }
 
-/// The signal that asked a server that runs its sidecars to stop
+/// The database's files are not the ones the server has open: it answers
+/// nothing more, writes what was saved to a new file (`rescue.zig`), and
+/// ends. The connections are closed first, and the port, so that nobody
+/// waits for an answer and nothing is saved that the copy does not hold.
+fn files_lost(state: *RunState) noreturn {
+    const server = state.server;
+    if (state.supervision) |*supervision| supervision.supervisor.shutdown();
+    state.admin.deinit();
+    std.posix.close(server.listen_fd);
+    for (server.connections) |*connection| {
+        // The descriptor is still the ring's: its end is said, not closed.
+        if (connection.fd > 0) std.posix.shutdown(connection.fd, .both) catch {};
+    }
+    // The server's own memory is made at the start; this is its last work.
+    var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    const arena = arena_state.allocator();
+    const database_copy = @import("framework/database_copy.zig");
+    const workers = database_copy.Workers.of_pending(arena, &server.pending_index) catch
+        database_copy.Workers{ .kinds = &.{} };
+    rescue.run(arena, std.io.getStdErr().writer().any(), &.{
+        .connection = server.state_machine.storage.db,
+        .data = state.data,
+        .workers = if (state.development) null else workers,
+        .trouble = server.files_trouble.?,
+        .signal = &stop_signal,
+    });
+    std.process.exit(1);
+}
+
+/// The signal that asked the server to stop
 /// (SIGTERM, SIGINT), 0 for none: set by the handler, read by the loop
 /// (`stop_signal_check`). The handler only stores it: nothing else is
 /// safe in a signal handler.
@@ -1769,7 +1866,10 @@ fn stop_signal_store(signal: c_int) callconv(.C) void {
 /// handler's loop would see nothing and run on with no server, and
 /// under `tiger-web dev` every reload of the server would leave one.
 /// The server has no shutdown procedure of its own: after its sidecars
-/// it dies by the signal that came, as it did with none caught.
+/// it dies by the signal that came, as it did with none caught. But first
+/// it looks at the database's files, with sidecars or without: whoever
+/// deleted them may stop the site in the same tick, and what it has open
+/// goes with it.
 fn stop_signals_install() void {
     const action = std.posix.Sigaction{
         .handler = .{ .handler = stop_signal_store },
@@ -1781,12 +1881,15 @@ fn stop_signals_install() void {
 }
 
 fn stop_signal_check(state: *RunState) void {
-    assert(state.supervision != null);
     const signal: u6 = @intCast(stop_signal.load(.acquire));
     if (signal == 0) return;
     assert(signal == std.posix.SIG.TERM or signal == std.posix.SIG.INT);
-    log.info("signal {d}: the sidecar processes are killed, then the server", .{signal});
-    state.supervision.?.supervisor.shutdown();
+    state.server.files_check();
+    server_stop_check(state);
+    if (state.supervision) |*supervision| {
+        log.info("signal {d}: the sidecar processes are killed, then the server", .{signal});
+        supervision.supervisor.shutdown();
+    }
     state.admin.deinit();
     const default = std.posix.Sigaction{
         .handler = .{ .handler = std.posix.SIG.DFL },

@@ -170,7 +170,7 @@ and a handler still uses, is an error of the build at that place in the
 handler, with the columns the table has.
 
 The first start of the deployed server applies the migration to its
-database and says so. Make a backup first ([backups](build-dev-deploy.md)): a
+database and says so. Make a backup first ([backups](build-dev-deploy.md#backups)): a
 build without the migration does not start on it any more.
 
 **The rules of a migration.**
@@ -185,7 +185,7 @@ build without the migration does not start on it any more.
   It holds no `BEGIN`, `COMMIT`, `ATTACH` or `PRAGMA`.
 - When two are pending and the second fails, the first stays applied. If
   one may fail (a new constraint on rows you have not seen), ship it
-  alone, and try it on a backup first.
+  alone, and try it first on a backup restored into another folder.
 - A row it inserts is written in `schema.sql` too, with every value as a
   literal.
 - No column's `DEFAULT` is the current time or a random value
@@ -234,18 +234,16 @@ CREATE VIEW item_names AS SELECT name FROM items;
 It says which of these it found, and what to do. In all but the last two
 nothing was changed.
 
-<!-- restore: name the command here -->
-
 | The database | What to do |
 |---|---|
-| is newer than this server | Start the build that has the migration, or this one on the backup made before it |
+| is newer than this server | Start the build that has the migration, or restore the backup made before it and start this one |
 | had a migration that has changed since | Put the file back as it was, and write the change as a new one |
 | had another migration under the number (two branches) | Keep the one that was applied, and give the other the next number |
 | has tables and no record of migrations | It was not made by a server: check `--data` |
 | has tables something else changed | Undo it, and write it as a migration |
 | is in use, or locked | Stop the other server, or the program it names |
-| does not take a setting (`journal_mode`): it is on a network drive | Have SQLite copy it to a folder on a disk of the machine, and start on that: `sqlite3 <database> ".backup <new folder>/tiger_web.db"`. Leave the files as they are |
-| has a record that cannot be read, or is damaged | Start on your last backup |
+| does not take a setting (`journal_mode`): it is on a network drive | Take it to a folder on a disk of the machine: `tiger-web backup --data=<folder> shop.db`, then `tiger-web restore --data=<new folder> shop.db` |
+| has a record that cannot be read, or is damaged | [Restore](build-dev-deploy.md#backups) your last backup |
 | has rows whose foreign key names no row | Correct them with the `sqlite3` tool. After a migration that left some: that migration was undone |
 | has rows a migration cannot take, or no disk for it | Correct them, or make room. That migration was undone |
 
