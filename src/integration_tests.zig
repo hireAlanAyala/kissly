@@ -24,6 +24,10 @@ const Shell = @import("shell.zig");
 const stdx = @import("stdx");
 const failure_page = @import("framework/failure_page.zig");
 
+comptime {
+    _ = @import("integration_tests_saves.zig");
+}
+
 const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
 
 test "start smoke" {

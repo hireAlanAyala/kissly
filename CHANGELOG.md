@@ -13,6 +13,21 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 - [#155](https://github.com/hireAlanAyala/tiger_web/pull/155)
 
+  Every SQL statement a TypeScript action runs is now one the build has checked.
+
+  - Breaking: a prefetch and a handle may not give their `db` away. `load(db, ctx.id)`,
+    `const d = db`, `{ db }`, `db["execute"]` and the like are refused at their line, and so is a
+    second parameter that is not named `db`. The build reads the SQL where the function itself
+    calls `db`, so in a function given `db` it saw nothing: a visitor's text pasted into SQL there
+    ran, and so did a `REPLACE`. Have your function return values, and write the SQL in the
+    prefetch or the handle. A function written inside the handle that calls `db.execute("...")`
+    itself is read, as before.
+  - A prefetch whose queries were all in such a function ran none of them, and the handle was given
+    no rows, with nothing said. That is refused too, for the same reason.
+  - A call written so that the build cannot find its SQL (`db?.execute(`, or `.execute(` on the next
+    line) is refused. It ran unchecked.
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
   What the tools say when something is wrong now leads to the place and the cure.
 
   - Fixed: `tiger-web schema --db=<file> reset` deleted any file it was given. It refuses one that

@@ -6,6 +6,7 @@ const diagnostic = @import("build_diagnostic.zig");
 const Example = @import("build_diagnostic_examples.zig").Example;
 const Kind = diagnostic.Kind;
 const client = @import("build_diagnostic_examples_client.zig");
+const database_use = @import("annotation_database_use.zig");
 
 const path = "src/orders.ts";
 const route = "// [route] .get_order\n";
@@ -142,6 +143,29 @@ pub fn example_sdk(kind: Kind) ?Example {
             .at = "all",
             .in = "[prefetch] .get_order",
             .name = "all",
+        },
+        .db_not_called => .{
+            .path = path,
+            .source = handle ++ "  note_save(db, ctx);\n",
+            .at = "db",
+            .after = "note_save(",
+            .in = "[handle] .add_order",
+            .name = "given to a function",
+            .help_code = database_use.shape_handle,
+        },
+        .db_not_named => .{
+            .path = path,
+            .source = "// [handle] .add_order\nexport function handle(ctx, database) {\n",
+            .at = "database",
+            .in = "[handle] .add_order",
+        },
+        .db_call_not_read => .{
+            .path = path,
+            .source = handle ++ "  db?.execute(\"DELETE FROM orders WHERE id = ?1\", " ++
+                "[ctx.id]);\n",
+            .at = "db",
+            .after = "{\n  ",
+            .in = "[handle] .add_order",
         },
         .render_reads_database => .{
             .path = path,
