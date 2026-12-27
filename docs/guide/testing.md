@@ -105,6 +105,14 @@ The rest of this page uses a shop, whose tests are in
 `examples/ecommerce-ts/tests` in the framework's source. Its orders are
 placed, charged by a [worker](workers.md), and cancelled or confirmed.
 
+**Two actions that hold the same rule need a test each.** "At most
+three bookings" is checked where a booking is made and again where an
+offered one is accepted. A test of the first says nothing of the second,
+and that is where a mistake stays: when 88 mistakes were made on purpose
+in an application with 71 tests, sixteen had no test to notice them,
+most in a second place the rule was written. After writing a test, look
+for every other action that makes the same decision.
+
 ## Who does what
 
 A step begins at the start of its line. What you expect of it is
@@ -373,6 +381,10 @@ here; `tiger-web dev` shows it.
 - **What a worker does.** You say how it ends. That it asks the payment
   provider in the right words is for a test of your own against the
   provider's test account.
+- **What puts things right after a crash.** A test cannot stop the
+  server half way. An action that looks for work left unfinished (a
+  payment still `asking` after a restart) is tested only as far as a
+  worker that ends in `no answer` brings it.
 - **Pages that are open while something changes**
   ([live pages](live-partial-updates.md)). A step opens a page and reads
   it once.

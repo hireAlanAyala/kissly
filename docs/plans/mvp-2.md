@@ -121,6 +121,28 @@ What it asks of Kissly, most important first:
    `tsconfig.json` of `new` refuses an import that `testing.md` shows;
    the guide points to files that somebody with only the tool lacks.
 
+The guide says, since 2026-12-27: a rule in two actions needs two tests;
+an id the page chose is the id of one row in one table; all workers share
+the places, and what to do meanwhile; crash recovery is not tested. The
+last two are to be taken out again when 3 and `check`'s crashes are done.
+
+**The planted faults are the measure of `check`.** The 88 edits are kept,
+with the application, its tests and the 14 failing ones. After each new
+tool (`given`, the auditor's page, random requests, breaking each rule,
+crashes) they are planted again and what gets through is counted: 24 of
+88 today. The application's own 14 faults stay in it: random requests are
+to find what they can of them.
+
+**Errors after the build that leave a developer stuck**: 67 found on
+2026-12-27, each made to happen. To fix first: `schema reset` deletes
+whatever file it is given; a worker or a handler that throws is not placed
+in the developer's own file; a worker's failed `fetch` does not say why; a
+promise left to fail is called our fault, and `check` passes it; a loop
+without end has no place. Two repairs close many: use at run time the
+paths back to `src/` that a failed load has already, and print the place
+that a page's script carries. The build's own errors are still being
+looked through; both lists are then fixed in one branch.
+
 Being fixed: a project of 47 actions did not compile, and one action with
 about 18 statuses crashed the build; and the errors that leave a developer
 stuck, of which a list is being made.
