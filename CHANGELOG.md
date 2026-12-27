@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+- [#137](https://github.com/hireAlanAyala/tiger_web/pull/137)
 
   A whole number that JavaScript cannot hold exactly is refused, never rounded. Before, a handler or
   a worker that read 9007199254740993 from the database was given 9007199254740992, and nobody was
@@ -20,7 +20,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     no type lost its last digits. Give a bigint, which is stored exactly.
   - The Rust SDK reads and writes every 64-bit integer exactly, as before.
 
-- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+- [#135](https://github.com/hireAlanAyala/tiger_web/pull/135)
 
   `tiger-web check` plays your business rules as written tests: what each person does, and what they
   should see. Your own handlers run against a real database made from your migrations, in the
