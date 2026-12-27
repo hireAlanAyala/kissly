@@ -236,8 +236,10 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         &storage,
         lineage_new(),
     ) catch |err| {
-        log_open_refused(err, wal_path, opts.db);
-        return error.InvalidConfig;
+        // The database could not be read: its log is not at fault.
+        if (storage.disk_fault()) |refusal| return database_refused(&refusal, opts.db);
+        log_open_refused(stderr, err, wal_path, opts.db) catch {};
+        return error.StartRefused;
     };
     var wal = wal_opened;
     defer wal.deinit();
@@ -1181,52 +1183,60 @@ fn build_differs(name: []const u8) void {
 /// Why the server does not start on this database and this log. It
 /// starts on files it can show to be one history, and on a log that is
 /// missing its end (said in the log output); on anything else it does
-/// not, and changes nothing.
-fn log_open_refused(err: App.Wal.OpenError, wal_path: []const u8, db: []const u8) void {
-    const resolve = "Nothing was changed. Give the server the files that belong together, " ++
-        "or move the log away: the server then begins a new one, and says what the " ++
-        "database committed that it no longer has";
-    switch (err) {
-        error.NotALog => log.err("{s} is not a write-ahead log of this server. It is where " ++
-            "the log of --db={s} is kept. Nothing was changed: move the file away to " ++
-            "begin a new log, or give the database it belongs to", .{ wal_path, db }),
-        error.LogVersionUnsupported => log.err("{s} is a write-ahead log in a format this " ++
-            "server does not read (it reads versions {d} to {d}; the version found is in " ++
-            "the warning above). Another version of the server wrote it. Nothing was " ++
-            "changed: start that version on it, or move the file away to begin a new " ++
-            "log for --db={s}", .{
-            wal_path,
+/// not, and changes nothing. The way out leaves every file where it is
+/// (`migrations.zig`, `restore_help`): a copy SQLite makes holds every
+/// row, and has no log.
+fn log_open_refused(
+    w: anytype,
+    err: App.Wal.OpenError,
+    log_path: []const u8,
+    db: []const u8,
+) !void {
+    try switch (err) {
+        error.NotALog => w.print("error: {s} is not a log of this server\n" ++
+            "  = why: the log of {s} is kept there, and another file is in its place\n", .{
+            log_path, db,
+        }),
+        error.LogVersionUnsupported => w.print("error: {s} was written by another version of " ++
+            "the server\n" ++
+            "  = why: this one reads the format's versions {d} to {d}; the one found is in the " ++
+            "warning above. The version that wrote it can still start on it\n", .{
+            log_path,
             App.Wal.entry_format_version_oldest_read,
             App.Wal.entry_format_version,
-            db,
         }),
-        error.EntryKindUnknown => log.err("{s} holds an entry of a kind its format version " ++
-            "does not have (named in the warning above): a server of another build, or " ++
-            "one with a fault, wrote it. Nothing was changed: start the server that wrote " ++
-            "it, or move the file away to begin a new log for --db={s}", .{ wal_path, db }),
-        error.LineageMismatch => log.err("{s} is the log of another database than " ++
-            "--db={s}. {s}", .{ wal_path, db, resolve }),
-        error.DatabaseNotOfThisLog => log.err("{s} is a log, and --db={s} has never had " ++
-            "one: the database is new, or not the one this log was written for. {s}", .{
-            wal_path,
-            db,
-            resolve,
+        error.EntryKindUnknown => w.print("error: {s} holds an entry this server does not know\n" ++
+            "  = why: a server of another build wrote it (the entry is in the warning above). " ++
+            "That build can still start on it\n", .{log_path}),
+        error.LineageMismatch => w.print("error: {s} is the log of another database than {s}\n" ++
+            "  = why: one of the two files came from somewhere else\n", .{ log_path, db }),
+        error.DatabaseNotOfThisLog => w.print("error: {s} is a log, and {s} has never had one\n" ++
+            "  = why: the database is new, or not the one this log was written for\n", .{
+            log_path, db,
         }),
-        error.HistoryMismatch => log.err("{s} and --db={s} began together and went " ++
-            "separate ways: the log holds another entry than the one the database " ++
-            "committed last for a worker. One of the two was restored from a copy. {s}", .{
-            wal_path,
-            db,
-            resolve,
+        error.HistoryMismatch => w.print("error: {s} and {s} are not of one moment\n" ++
+            "  = why: they began together, and the log holds another entry than the last one " ++
+            "the database saved for a worker: one of the two was put back from a copy\n", .{
+            log_path, db,
         }),
-        error.SetAsideFailed => log.err("{s} holds entries that must be moved to a file " ++
-            "beside it before the server can start, and the copy could not be written " ++
-            "or synced (is the disk full?). Nothing was removed from the log", .{wal_path}),
-        error.LogIdentityUnreadable => log.err("--db={s}: its table tiger_web_log, which " ++
-            "is the server's own, does not hold the row the server wrote. The server " ++
-            "cannot tell which log belongs to this database. Restore the row or the " ++
-            "database", .{db}),
-    }
+        error.SetAsideFailed => return w.print("error: {s} could not be put in order\n" ++
+            "  = why: its last entries go to a file beside it before the server can start, and " ++
+            "that file could not be written: the warning above says why. The log still holds " ++
+            "them\n" ++
+            "  = help: if the disk is full, " ++ migrations.room_help ++ "\n", .{log_path}),
+        // restore: name the command here
+        error.LogIdentityUnreadable => return w.print("error: {s} does not say which log is " ++
+            "its own\n" ++
+            "  = why: its table tiger_web_log, which is the server's, does not hold the row the " ++
+            "server wrote\n" ++
+            "  = help: " ++ migrations.restore_help ++ " Nothing was changed\n", .{db}),
+    };
+    const name = std.fs.path.basename(db);
+    // restore: name the command here
+    try w.print("  = help: to go on with every row of the database and a new log, have SQLite " ++
+        "copy it to a folder of its own, and start on that: `sqlite3 {s} \".backup " ++
+        "<new folder>/{s}\"`. Workers that had not finished are not run there. These files " ++
+        "stay as they are. Nothing was changed\n", .{ db, name });
 }
 
 /// Where a sidecar connects when the server is given a sidecar command

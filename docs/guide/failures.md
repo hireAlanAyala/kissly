@@ -288,10 +288,10 @@ A worker's run that named an action the worker does not name is
 | `--failures-on-page` | Show each failure's record on its failure page, with what your handler threw and the commands to read and replay it. For development only: `dev` passes it, no other flag turns it on, and never start a server your users reach with it |
 
 The server reserves the file's whole size on the disk when it starts
-(132 MiB for 256 records), so a disk too full for it shows then, not
-when a failure needs recording. If the room is not there, the server
-says so in one warning and runs on; records may then be lost when the
-disk fills. With `--failures-calls` (`dev`) the file is not reserved:
+(130 MB for 256 records), so a disk too full for it shows then, not
+when a failure needs recording. The record is kept only when 64 MB stay
+free after it: with less, the server says so and the site runs without
+one. With `--failures-calls` (`dev`) the file is not reserved:
 it takes disk only as records are written, a failure without inputs 4
 KiB, one with inputs at most 516 KiB. When the file is full, the
 oldest record is written over.

@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const assert = std.debug.assert;
 
 pub const c = @cImport({
     @cInclude("sqlite3.h");
@@ -31,4 +32,100 @@ pub const test_hooks = builtin.is_test or
 /// call on it.
 pub fn error_message(db: *c.sqlite3) []const u8 {
     return std.mem.span(c.sqlite3_errmsg(db));
+}
+
+/// What is wrong with the database's file or its disk, by what SQLite
+/// says of a call that failed: causes that need cures of their own, and
+/// none of them a mistake in the SQL.
+pub const Fault = enum {
+    /// No room, or a quota spent.
+    disk_full,
+    /// Another program holds the database.
+    locked,
+    /// This user may not write it, or the disk is mounted read-only.
+    not_writable,
+    /// What the file holds is not what SQLite wrote.
+    damaged,
+    /// The file does not begin as an SQLite database does.
+    not_a_database,
+    /// Any other fault of the disk or the system.
+    disk_error,
+};
+
+/// The fault of the connection's last call, or null when it failed for
+/// something else (the SQL, a constraint, memory) or did not fail.
+/// Called before anything else is asked of the connection.
+pub fn fault_of(db: *c.sqlite3) ?Fault {
+    const errno = system_errno(db);
+    return fault_of_code(c.sqlite3_extended_errcode(db), errno);
+}
+
+/// The system's error under the last call: SQLite keeps it only for a
+/// file that cannot be opened, read or written.
+pub fn system_errno(db: *c.sqlite3) std.posix.E {
+    return switch (c.sqlite3_extended_errcode(db) & 0xff) {
+        c.SQLITE_CANTOPEN, c.SQLITE_IOERR => std.meta.intToEnum(
+            std.posix.E,
+            c.sqlite3_system_errno(db),
+        ) catch .SUCCESS,
+        else => .SUCCESS,
+    };
+}
+
+fn fault_of_code(code: c_int, errno: std.posix.E) ?Fault {
+    switch (code) {
+        // Less was there to read than SQLite wrote: the file was cut.
+        c.SQLITE_IOERR_SHORT_READ, c.SQLITE_IOERR_DATA, c.SQLITE_IOERR_CORRUPTFS => return .damaged,
+        // The file was renamed or deleted under the connection.
+        c.SQLITE_READONLY_DBMOVED => return .disk_error,
+        else => {},
+    }
+    return switch (code & 0xff) {
+        c.SQLITE_FULL => .disk_full,
+        c.SQLITE_BUSY, c.SQLITE_LOCKED, c.SQLITE_PROTOCOL => .locked,
+        c.SQLITE_READONLY, c.SQLITE_PERM => .not_writable,
+        c.SQLITE_CORRUPT => .damaged,
+        c.SQLITE_NOTADB => .not_a_database,
+        c.SQLITE_CANTOPEN, c.SQLITE_IOERR => switch (errno) {
+            .NOSPC, .DQUOT => .disk_full,
+            .ACCES, .PERM, .ROFS => .not_writable,
+            else => .disk_error,
+        },
+        else => null,
+    };
+}
+
+test "sqlite: each fault of the disk is told apart, and none is made of the SQL's" {
+    const Case = struct { c_int, std.posix.E, ?Fault };
+    const cases = [_]Case{
+        .{ c.SQLITE_FULL, .SUCCESS, .disk_full },
+        .{ c.SQLITE_IOERR_SHMSIZE, .NOSPC, .disk_full },
+        .{ c.SQLITE_IOERR_WRITE, .DQUOT, .disk_full },
+        .{ c.SQLITE_BUSY, .SUCCESS, .locked },
+        .{ c.SQLITE_BUSY_SNAPSHOT, .SUCCESS, .locked },
+        .{ c.SQLITE_LOCKED, .SUCCESS, .locked },
+        .{ c.SQLITE_READONLY, .SUCCESS, .not_writable },
+        .{ c.SQLITE_READONLY_DIRECTORY, .SUCCESS, .not_writable },
+        .{ c.SQLITE_CANTOPEN, .ACCES, .not_writable },
+        .{ c.SQLITE_IOERR_WRITE, .ROFS, .not_writable },
+        .{ c.SQLITE_CORRUPT, .SUCCESS, .damaged },
+        .{ c.SQLITE_CORRUPT_INDEX, .SUCCESS, .damaged },
+        .{ c.SQLITE_IOERR_SHORT_READ, .SUCCESS, .damaged },
+        .{ c.SQLITE_NOTADB, .SUCCESS, .not_a_database },
+        .{ c.SQLITE_IOERR_READ, .IO, .disk_error },
+        .{ c.SQLITE_IOERR_FSYNC, .IO, .disk_error },
+        .{ c.SQLITE_CANTOPEN, .MFILE, .disk_error },
+        .{ c.SQLITE_READONLY_DBMOVED, .SUCCESS, .disk_error },
+        .{ c.SQLITE_OK, .NOSPC, null },
+        .{ c.SQLITE_ERROR, .NOSPC, null },
+        .{ c.SQLITE_CONSTRAINT_CHECK, .SUCCESS, null },
+        .{ c.SQLITE_NOMEM, .SUCCESS, null },
+        .{ c.SQLITE_AUTH, .SUCCESS, null },
+    };
+    var seen = std.EnumSet(Fault).initEmpty();
+    for (cases) |case| {
+        try std.testing.expectEqual(case[2], fault_of_code(case[0], case[1]));
+        if (case[2]) |fault| seen.insert(fault);
+    }
+    assert(seen.count() == std.meta.fields(Fault).len);
 }

@@ -120,6 +120,9 @@ whole reasoning is written beside it.
 - **The queries a prefetch declares when it runs (two trips), encoded: SQL and
   parameter values:** 131,072 bytes (128 KiB). Sixteen queries of the longest
   SQL, each with a 4,000-character search bound, fit. `declarations_max`
+- **Free room on the database's disk:** 67,108,864 bytes (64 MiB). With less a
+  start is refused, and the failure record is kept only when this much stays
+  free after it. `free_min`
 
 ## Workers
 

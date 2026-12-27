@@ -885,6 +885,14 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             return migrations.check(self.db, if (project_schema) |*schema| schema else return null);
         }
 
+        /// What the last call on the connection met, when it was a fault
+        /// of the file or its disk: for a start that could not read what
+        /// is the framework's own (`log_identity_read`).
+        pub fn disk_fault(self: *Storage) ?migrations.Refusal {
+            assert(!self.is_ready);
+            return .{ .reason = migrations.disk_reason(self.db) orelse return null };
+        }
+
         /// The database is the server's to change: the settings its
         /// safety rests on (`migrations.settings`), before the first
         /// write. Null when SQLite took them all; else which it did not,

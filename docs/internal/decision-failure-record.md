@@ -109,7 +109,7 @@ Each slot holds the largest record whole, so nothing is cut and a
 developer has nothing to declare. The file is made at its full logical
 size with `ftruncate`.
 
-- 256 slots are 132 MiB of logical size.
+- 256 slots are 129 MiB (135 MB) of logical size.
 - A record without inputs is one 4 KiB write: 1 MiB when all 256 are
   written.
 - With inputs a record is 4 KiB plus its frames, at most 516 KiB: 129
@@ -132,18 +132,25 @@ that a full disk shows at start (`fs_allocate` in
   is not reserved: a development database may sit on a scarce disk, and
   whether a record is lost to a full disk there is the developer's
   trade on their own machine, not a production server's.
-- **A reservation that cannot be made does not stop the start**, as a
-  full disk never has: no room, a spent quota, or a file system without
-  `fallocate` (or not Linux) is said in one warning, that records may
-  be lost when the disk fills, and the server runs with the file as it
-  is. Any other error (an I/O error, a file the server may not change)
+- **The record never takes the database's room (2026-12-27).** It is
+  kept only when 64 MB stay free after it (`disk.free_min`). With less,
+  or when the reservation fails half way (another program took the
+  room, a spent quota), what it took is given back, slot by slot, with
+  every record that is there kept, and the server says so and runs
+  without a record. Before, `fallocate` kept what it could get: a disk
+  with too little room was filled by the record at every start, and the
+  database could not be written (find 2 of the trial in
+  `docs/plans/keep-the-data.md`).
+- **A file system without `fallocate`** (or not Linux) is said in one
+  warning, that records may be lost when the disk fills, and the server
+  runs with the file as it is. Any other error (an I/O error, a file the server may not change)
   stops the start as a file that cannot be opened does.
 - **Not TigerBeetle's fallback.** On a file system without `fallocate`
   TigerBeetle writes the file's last sector, which sets its size and
   reserves nothing more; the size is set here already. Writing the
   whole length to force the room would cost a write of up to 8.1 GiB at
   every start on such a file system, for room the warning names.
-- **The cost.** 132 MiB of disk at the default, 8.1 GiB at the most
+- **The cost.** 129 MiB of disk at the default, 8.1 GiB at the most
   slots, held while the server never fails. Storage is cheap; a record
   lost at the moment it is wanted is not.
 
@@ -182,10 +189,13 @@ with one line per tick that dropped any.
   the first failure needs one.
 - A full disk or a spent quota while the file's header is written does
   not stop the start. The server runs without a record, as it does when
-  a later write fails, and says so. The next start moves the unfinished
-  file aside.
-- Without `--failures-calls` the file's whole size is reserved (above):
-  a reservation that cannot be made is said and the server runs on.
+  a later write fails, and says so.
+- A file whose header is all zeros is a new one, begun where it is: it
+  was made just before the machine lost power, its size reached the
+  disk and its header did not. It was moved aside, with 129 MiB that
+  held nothing.
+- Without `--failures-calls` the file's whole size is reserved (above),
+  or the server runs without a record.
 
 ## Kinds and causes
 

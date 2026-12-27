@@ -8,6 +8,9 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const disk = @import("framework/disk.zig");
+const migrations = @import("framework/migrations.zig");
+
 /// Why the server cannot listen on `port`. False when the error is not
 /// one that is known here, and nothing was written.
 pub fn port_write(writer: anytype, err: anyerror, port: u16) !bool {
@@ -77,7 +80,40 @@ pub fn database_refused(writer: anytype, path: []const u8) !bool {
         },
         else => {},
     };
-    return false;
+    return room_refused(writer, path, disk.free_bytes_at(folder));
+}
+
+/// Under `disk.free_min` a start is refused before SQLite is opened: it
+/// would fail on the full disk in the middle of its work, and says of a
+/// file it cannot make that the database cannot be read. Doing what that
+/// text said lost saves. `free` is null when the system does not say.
+fn room_refused(writer: anytype, path: []const u8, free: ?u64) !bool {
+    if ((free orelse return false) >= disk.free_min) return false;
+    try writer.print("error: the disk of {s} is almost full: {d} MB are free\n" ++
+        "  = why: a server starts with {d} MB free or more, so that it does not fail in the " ++
+        "middle of a save. Nothing is wrong with the database\n" ++
+        "  = help: " ++ migrations.room_help ++ " Nothing was changed\n", .{
+        path, free.? / disk.mb, disk.free_min / disk.mb,
+    });
+    return true;
+}
+
+test "start refusal: a disk with less than the room a server needs" {
+    var text = std.ArrayList(u8).init(std.testing.allocator);
+    defer text.deinit();
+
+    try std.testing.expect(!try room_refused(text.writer(), "app.db", null));
+    try std.testing.expect(!try room_refused(text.writer(), "app.db", disk.free_min));
+    try std.testing.expectEqualStrings("", text.items);
+    try std.testing.expect(try room_refused(text.writer(), "app.db", disk.free_min - 1));
+    try std.testing.expectEqualStrings(
+        "error: the disk of app.db is almost full: 63 MB are free\n" ++
+            "  = why: a server starts with 64 MB free or more, so that it does not fail in the " ++
+            "middle of a save. Nothing is wrong with the database\n" ++
+            "  = help: make room on that disk, then start again. Delete no file whose name " ++
+            "begins with the database's: saved rows are in them. Nothing was changed\n",
+        text.items,
+    );
 }
 
 test "start refusal: a port that is taken names itself, what holds it, and another" {

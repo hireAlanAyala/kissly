@@ -26,6 +26,11 @@ const failure_page = @import("framework/failure_page.zig");
 
 const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
 
+// A start and the files of its database, in a file of its own.
+comptime {
+    _ = @import("integration_tests_data.zig");
+}
+
 test "start smoke" {
     if (builtin.os.tag != .linux) {
         return error.SkipZigTest;
@@ -1011,9 +1016,6 @@ test "start: a log that is not this database's is refused, and both files are ke
         try std.testing.expectEqualSlices(u8, log_a, kept);
     }
 
-    // Moving the wrong log away is the way out: B begins a new one.
-    try cwd.deleteFile(db_b ++ ".wal");
-    try database_begin(shell, db_b);
 }
 
 test "start --trace: a trace from the start, whole events, within its bound" {

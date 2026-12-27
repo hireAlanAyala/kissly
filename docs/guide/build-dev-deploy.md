@@ -233,11 +233,11 @@ What the server keeps, and where:
 | | |
 |---|---|
 | `app.db` | The database (with SQLite's own `app.db-wal`, `app.db-shm`) |
-| `app.db.wal` | The server's write-ahead log, beside its database. Move them together, back them up together, restore them together |
-| `app.db.wal.aside-...` | Entries the server took out of its log at a start: the database did not hold what they record (the server had died in the middle of a request, or the database was restored from an older copy), or the end of the log could not be read. Kept for you to read. The server never reads them. Delete them when you have no use for them |
+| `app.db.wal` | The server's write-ahead log, beside its database. Saved work of your workers is in it that is nowhere else |
+| `app.db.wal.aside-...` | Entries the server took out of its log at a start: the database did not hold what they record (the server had died in the middle of a request, or the database was put back from an older backup), or the end of the log could not be read. Kept for you to read. The server never reads them |
 | The table `tiger_web_log`, in `app.db` | One row, the server's own: which log belongs to this database, and how far the work of workers is saved. Your handlers cannot read or change it: every name that begins with `tiger_web_` (in any case) is the framework's. SQL of a handler, a worker or a prefetch that names one fails as SQL that cannot be run (the request gets the failure page, a worker's query fails), and the build stops at SQL it can read that names one. The build refuses a `schema.sql` or a migration that does |
 | The tables `tiger_web_migrations` and `tiger_web_schema`, in `app.db` | The server's own as well: which migrations were applied, and the tables as the last one left them |
-| `app.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures-inputs`, what the handler was given. Its whole size (132 MiB at 256) is reserved on the disk at start; under `dev` it takes disk only as records are written. `--failures=<N>` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures-calls`). Read it with `tiger-web failures app.db`: [When something fails](failures.md) |
+| `app.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures-inputs`, what the handler was given. Its whole size (130 MB at 256) is reserved on the disk at start, and only when 64 MB stay free after it: with less, the server says so and the site runs without a record. Under `dev` it takes disk only as records are written. `--failures=<N>` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures-calls`). Read it with `tiger-web failures app.db`: [When something fails](failures.md) |
 | `/dev/shm/tiger-<port>`, `tiger-<port>-workers` | Memory shared with the sidecar, about 11 MB. One pair per port: the next server on the port replaces them |
 
 **Stopping it.** The server has no shutdown procedure. Kill it. What it
@@ -247,59 +247,67 @@ it started, each with everything its command started. Killed with
 SIGKILL it cannot: they notice their socket close and exit, all but
 one stuck in a handler that never returns.
 
-**Backups.** The database and the log are one thing in two files.
+**No file of these is yours to delete, move or copy.** A saved row may
+be in any of the database's files and in no other, and SQLite reads
+whatever file it finds beside a database, another database's too.
 
-- Copy both, and put both back. Never put back one of them beside
-  the other as it is now: the server may refuse to start, or may run
-  a worker for an order the database no longer holds.
-- The simple way: stop the server, copy `app.db`, `app.db-wal` (if it
-  is there) and `app.db.wal`, start it again. A snapshot of the file
-  system that takes them at one instant is as good.
-- While it runs: copy the database first, with SQLite
-  (`sqlite3 app.db ".backup copy.db"`, not `cp`: a running database
-  is two files that change together), then copy `app.db.wal`. In that
-  order the log holds everything the database copy does. If the
-  machine went down between the two, make the pair again.
-- **To put a copy back:** stop the server, delete `app.db-wal` and
-  `app.db-shm`, then put back everything that was copied together:
-  `app.db`, `app.db.wal` and, when they were copied, their own `-wal`
-  and `-shm`. SQLite reads whatever `-wal` it finds beside a database: one
-  left from the database that was there would be read into the copy.
-- Make a copy before you start a build that has a new migration. The
-  build before it does not start on the changed database, so the copy
+**Backups.** SQLite makes one, in a folder of its own, while the server
+runs or not:
+
+```
+mkdir -p backups/2026-12-27
+sqlite3 app.db ".backup backups/2026-12-27/app.db"
+```
+
+- It holds every row that was saved when it was made. Keep it on
+  another machine.
+<!-- restore: name the command here -->
+- **To go back to it,** stop the server, and start on the backup:
+  `--db=backups/2026-12-27/app.db`. Leave the files you had as they are:
+  they may hold rows the backup does not.
+- A server started on a backup begins a log of its own. It does nothing
+  for the workers that had not finished when the backup was made, and
+  says so. So a new build can be tried on a backup: work the workers had
+  begun is not done a second time. Its crons do run.
+- Make one before you start a build that has a new migration. The
+  build before it does not start on the changed database, so the backup
   is the way back.
-- After putting a pair back, the first start may move entries to
-  `app.db.wal.aside-...`: work the log recorded after the database
-  was copied.
-- A copy you run somewhere else (to test against real data) must not
-  give a file back to the original. Start it without the log file: it
-  begins a log of its own, and does nothing for the workers the
-  original had not finished. With the log it would end each of them
-  `"no_answer"` and run its failure action, in the copy's database,
-  and whatever that action dispatches.
 
-**When it refuses to start.** The server starts only on a database that
-has the tables it was built for ([Changing the
+**When it refuses to start.** It says why, and changes nothing. No answer
+to it is to delete a file.
+
+<!-- restore: name the command here -->
+
+| It says | What it is |
+|---|---|
+| the disk is almost full, or is full | A start needs 64 MB free. Nothing is wrong with the database: make room, and start again |
+| the database is locked by another program | The `sqlite3` tool with a transaction open, or a backup being made. It names the program when the system says which |
+| this user may not write it | The files are another user's, or the disk is read-only |
+| the database is damaged | The disk changed a part of the file, or a program wrote over it. Start on your last backup |
+| the file is not a database | Another file is in its place, or its beginning was written over |
+| the disk failed | The system could not read or write the file, which says nothing of the rows in it |
+
+It starts only on a database that has the tables it was built for
+([Changing the
 tables](where-a-rule-goes.md#when-the-server-refuses-a-database)), and
-on a database and a log it can show to belong together. It refuses, and
-changes nothing, when:
+on a database and a log it can show to belong together. It refuses
+when:
 
 - the file at the log's path is not a log;
 - it is a log that another version of the server wrote, in a format
-  this one does not read (the message gives both version numbers):
-  start the version that wrote it, or move the log away;
+  this one does not read (the message gives both version numbers): the
+  version that wrote it can still start on it;
 - the log is another database's, or the database has never had a log
-  and one is there (you copied a database, or a log, from another
+  and one is there (one of the two files came from another
   deployment);
 - the database and the log began together and went separate ways (one
   of them was put back from a copy and used, then the other was put
   back).
 
-The message names which. The way out is the same each time: put back
-the file that belongs, or move the log away. Without a log the server
-begins a new one, and says what the database had saved for workers
-that is no longer recorded. Those workers do not run again, and no
-failure action runs for them.
+To go on with every row of the database and a new log, make a backup of
+it as above and start on that. The message has the command. Workers that
+had not finished do not run again there, and no failure action runs for
+them.
 
 It does start, and says so in its log output, when the log is only
 short: missing its end after a machine failure, or missing what it

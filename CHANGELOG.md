@@ -8,6 +8,20 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 - [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
 
+  A running application never loses what it said was saved.
+
+  - Fixed: messages and the guide told you to delete, move or copy files of the database, and doing
+    so could lose saved rows. None does any more. A backup is made with SQLite, in a folder of its
+    own, and a server is started on it there.
+  - A start tells apart a disk that is full, a database another program has locked (and names the
+    program), one it may not write, one that is damaged, a file that is no database, and a disk
+    that failed. A full disk was said to be a damaged database.
+  - Fixed: on a disk with too little room the failure record filled what was left. It is kept only
+    when 64 MB stay free after it, and gives back what it took. A start needs 64 MB free.
+  - Fixed: a failure record that a power cut left empty was moved aside, with its 130 MB.
+
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
   What the tools say when something is wrong now leads to the place and the cure.
 
   - Fixed: `tiger-web schema --db=<file> reset` deleted any file it was given. It refuses one that

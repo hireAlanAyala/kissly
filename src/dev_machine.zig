@@ -18,6 +18,10 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 
+const disk = @import("framework/disk.zig");
+const device_major = disk.device_major;
+const device_minor = disk.device_minor;
+
 pub const Refusal = union(enum) {
     /// The project is on this file system, by its name in mountinfo.
     shared_folder: []const u8,
@@ -197,15 +201,6 @@ fn mountinfo_type(mountinfo: []const u8, major: u32, minor: u32) ?[]const u8 {
         return if (name.len == 0) null else name;
     }
     return null;
-}
-
-/// As glibc's `gnu_dev_major` and `gnu_dev_minor` take a number apart.
-fn device_major(device: u64) u32 {
-    return @truncate(((device >> 8) & 0xfff) | ((device >> 32) & 0xffff_f000));
-}
-
-fn device_minor(device: u64) u32 {
-    return @truncate((device & 0xff) | ((device >> 12) & 0xffff_ff00));
 }
 
 test "dev machine: the file system of a device, from mountinfo" {

@@ -33,6 +33,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 
+const disk = @import("disk.zig");
 const protocol = @import("protocol.zig");
 const sqlite = @import("sqlite.zig");
 const c = sqlite.c;
@@ -281,6 +282,16 @@ pub const ObjectChange = struct {
     change: enum { added, changed, gone },
 };
 
+/// What SQLite and the system say of a fault of the file or its disk.
+pub const DiskFault = struct {
+    fault: sqlite.Fault,
+    message: Message,
+    /// The system's error under it, `SUCCESS` when SQLite had none.
+    errno: std.posix.E = .SUCCESS,
+    /// The program that holds a locked database, when it was found.
+    holder: ?disk.Holder = null,
+};
+
 /// Why the server does not start on a database.
 pub const Refusal = struct {
     reason: Reason,
@@ -295,7 +306,6 @@ pub const Refusal = struct {
         failed: ScriptFailure,
         foreign_keys: Violations,
         unrecorded: struct { first: ObjectName, count: u64 },
-        locked,
         record_unreadable: Message,
         schema_differs: struct {
             applied: u16,
@@ -303,8 +313,8 @@ pub const Refusal = struct {
             objects_count: u32,
             unlisted: u64,
         },
-        /// The file is not an SQLite database, or is a damaged one.
-        unreadable: Message,
+        /// The file or its disk, and not what the file holds.
+        disk: DiskFault,
         /// SQLite did not take a setting the server's safety rests on.
         setting: struct {
             setting: *const Setting,
@@ -341,8 +351,9 @@ pub fn refusal_write(
             try w.writeAll(", and runs only on the schema it was built with\n");
             try w.print(help ++ "start the build that has migration {d}, or a newer one. " ++
                 "To run this one, ", .{row.number});
-            try restore_write(w, db);
-            try w.print(" The copies must have been made before migration {d}.", .{row.number});
+            // restore: name the command here
+            try w.writeAll(restore_help);
+            try w.print(" The backup must be from before migration {d}.", .{row.number});
             try reset_write(w, db);
         },
         .changed => |*row| {
@@ -391,7 +402,8 @@ pub fn refusal_write(
             try w.print(arrow ++ "tiger_web_migrations: {s}\n", .{message.slice()});
             try w.writeAll(why ++ "the table is the server's own, and it did not write it so: " ++
                 "it cannot tell what was applied\n" ++ help);
-            try restore_write(w, db);
+            // restore: name the command here
+            try w.writeAll(restore_help);
         },
         .schema_differs => |*differs| {
             try w.print("error: the tables of {s} are not as migration {d} left them\n", .{
@@ -414,19 +426,7 @@ pub fn refusal_write(
                 help ++ "undo it with the sqlite3 tool (the table tiger_web_schema has each as " ++
                 "it was), and write the change as a migration.");
         },
-        .locked => {
-            try w.print("error: {s} is locked by another program\n", .{db});
-            try w.writeAll(why ++ "something other than a server holds it: the sqlite3 tool " ++
-                "with a transaction open, or a copy being made\n" ++
-                help ++ "end it, then start again.");
-        },
-        .unreadable => |*message| {
-            try w.print("error: {s} cannot be read as a database\n", .{db});
-            try w.print(arrow ++ "{s}\n", .{message.slice()});
-            try w.writeAll(why ++ "the file is not an SQLite database, or is a damaged one\n" ++
-                help ++ "if this is the wrong file, correct --db. If it is the right one, ");
-            try restore_write(w, db);
-        },
+        .disk => |*said| try disk_write(w, said, db),
         .setting => |*refused| {
             const setting = refused.setting;
             try w.print("error: {s} does not take the setting {s} = {s}\n", .{
@@ -436,7 +436,7 @@ pub fn refusal_write(
             if (refused.message.slice().len > 0) {
                 try w.print(": {s}", .{refused.message.slice()});
             }
-            try w.print("\n" ++ why ++ "{s}\n" ++ help ++ "{s}, then start again.", .{
+            try w.print("\n" ++ why ++ "{s}\n" ++ help ++ "{s}.", .{
                 setting.why, setting.help,
             });
         },
@@ -450,14 +450,72 @@ const arrow = "  --> ";
 const why = "  = why: ";
 const help = "  = help: ";
 
-/// The files of a database are one set. SQLite's own two, left from the
-/// database that was there, would be read into the copy put back.
-fn restore_write(w: anytype, db: []const u8) !void {
-    try w.print("stop the server, delete {s}-wal and {s}-shm, then put back the whole set " ++
-        "copied together: {s}, {s}.wal and, if they were copied, their own -wal and -shm.", .{
-        db, db, db, db,
-    });
+/// A fault of the file or its disk. Six causes and six texts: each has
+/// a cure of its own, and none is a mistake in the project's SQL.
+fn disk_write(w: anytype, said: *const DiskFault, db: []const u8) !void {
+    switch (said.fault) {
+        .disk_full => try w.print("error: the disk of {s} is full\n", .{db}),
+        .locked => {
+            try w.print("error: {s} is locked by another program", .{db});
+            if (said.holder) |*holder| {
+                try w.print(": {s} (process {d})", .{
+                    if (holder.name().len > 0) holder.name() else "unnamed",
+                    holder.pid,
+                });
+            }
+            try w.writeAll("\n");
+        },
+        .not_writable => try w.print("error: this user may not write {s}\n", .{db}),
+        .damaged => try w.print("error: {s} is damaged\n", .{db}),
+        .not_a_database => try w.print("error: {s} is not a database\n", .{db}),
+        .disk_error => try w.print("error: the disk of {s} failed\n", .{db}),
+    }
+    if (said.message.slice().len > 0) {
+        try w.print(arrow ++ "{s}", .{said.message.slice()});
+        if (said.errno != .SUCCESS) try w.print(" (E{s})", .{@tagName(said.errno)});
+        try w.writeAll("\n");
+    }
+    switch (said.fault) {
+        .disk_full => try w.writeAll(why ++ "nothing is wrong with the database: every row " ++
+            "that was saved is there\n" ++ help ++ room_help),
+        .locked => try w.writeAll(why ++ "something other than a server holds it: the sqlite3 " ++
+            "tool with a transaction open, or a backup being made\n" ++
+            help ++ "end it, then start again."),
+        .not_writable => try w.print(why ++ "the server saves to it, and to files it makes " ++
+            "beside it\n" ++ help ++ "`ls -la {s}` says whose they are: run the server as that " ++
+            "user. If the disk is read-only, `findmnt -T {s}` says so.", .{
+            std.fs.path.dirname(db) orelse ".", db,
+        }),
+        .damaged => {
+            try w.writeAll(why ++ "part of the file is not what SQLite wrote: the disk changed " ++
+                "it, or a program wrote over it\n" ++ help);
+            // restore: name the command here
+            try w.writeAll(restore_help);
+        },
+        .not_a_database => {
+            try w.writeAll(why ++ "the file does not begin as an SQLite database does: another " ++
+                "file is in its place, or its beginning was written over\n" ++
+                help ++ "if this is the wrong file, correct --db. If it is the right one, ");
+            // restore: name the command here
+            try w.writeAll(restore_help);
+        },
+        .disk_error => try w.writeAll(why ++ "the system could not read or write the file, " ++
+            "which says nothing of the rows in it\n" ++ help ++ "`dmesg` says what the disk " ++
+            "answered. When it works again, start again."),
+    }
 }
+
+/// What to do about a full disk. The files beside a database are part of
+/// it: rows are in them that are nowhere else, and whoever makes room is
+/// told so.
+pub const room_help = "make room on that disk, then start again. Delete no file whose name " ++
+    "begins with the database's: saved rows are in them.";
+
+/// No text says to delete, move or copy a file of a database: rows were
+/// lost by doing what one of ours said (`docs/plans/keep-the-data.md`).
+/// A backup in a folder of its own meets no file of another moment.
+pub const restore_help = "start on your last backup, in a folder of its own. Leave these files " ++
+    "as they are: they may hold rows the backup does not.";
 
 fn reset_write(w: anytype, db: []const u8) !void {
     try w.print(" If every row can be lost (a development database): " ++
@@ -502,7 +560,8 @@ fn failure_write(
             "migration above that line, then start again."),
         .disk_full => try w.writeAll(why ++ "the disk is full: a table made again is there " ++
             "twice until the migration ends\n" ++ help ++ "make room for about twice the size " ++
-            "of the table, then start again."),
+            "of the table, then start again. Delete no file whose name begins with the " ++
+            "database's: saved rows are in them."),
         .statement => try w.writeAll(why ++ "SQLite could not run the statement on this " ++
             "database\n" ++ help ++ "correct the migration, or the rows it meets, then build " ++
             "and start again."),
@@ -770,7 +829,7 @@ pub fn state_read(db: *c.sqlite3, schema: *const Schema) State {
     var exists = Statement.init(db, record_exists_sql);
     defer exists.deinit();
 
-    if (!exists.step()) return .{ .refused = unreadable_reason(db, exists.code) };
+    if (!exists.step()) return .{ .refused = unreadable_reason(db) };
     if (exists.integer(0) == 0) return state_unrecorded(db);
     const state = record_read(db, schema);
     if (state != .applied) return state;
@@ -783,7 +842,7 @@ fn state_unrecorded(db: *c.sqlite3) State {
 
     if (!objects.step()) {
         if (objects.code == c.SQLITE_OK) return .new;
-        return .{ .refused = unreadable_reason(db, objects.code) };
+        return .{ .refused = unreadable_reason(db) };
     }
     const count = objects.integer(1);
     assert(count > 0);
@@ -795,12 +854,41 @@ fn state_unrecorded(db: *c.sqlite3) State {
 
 /// Why a statement that only reads failed, when it is not for what the
 /// record holds.
-fn unreadable_reason(db: *c.sqlite3, code: c_int) Refusal.Reason {
-    assert(code != c.SQLITE_OK);
-    return switch (code & 0xff) {
-        c.SQLITE_BUSY, c.SQLITE_LOCKED => .locked,
-        else => .{ .unreadable = Message.init(sqlite.error_message(db)) },
-    };
+fn unreadable_reason(db: *c.sqlite3) Refusal.Reason {
+    return disk_reason(db) orelse .{ .disk = .{
+        .fault = .disk_error,
+        .message = Message.init(sqlite.error_message(db)),
+    } };
+}
+
+/// The connection's last error, when it is of the file or its disk.
+/// Called before anything else is asked of the connection.
+pub fn disk_reason(db: *c.sqlite3) ?Refusal.Reason {
+    const fault = sqlite.fault_of(db) orelse return null;
+    return .{ .disk = .{
+        .fault = fault,
+        // Of a lock SQLite says "locking protocol" as well: no help to
+        // anyone, beside the program that holds it.
+        .message = Message.init(if (fault == .locked) "" else sqlite.error_message(db)),
+        .errno = sqlite.system_errno(db),
+        .holder = if (fault == .locked) holder_find(db) else null,
+    } };
+}
+
+/// The program that holds the database: SQLite's locks are on the
+/// database's file and, in WAL mode, on its -shm.
+fn holder_find(db: *c.sqlite3) ?disk.Holder {
+    const path = std.mem.span(c.sqlite3_db_filename(db, "main") orelse return null);
+    if (path.len == 0) return null;
+    var files: [2]std.posix.Stat = undefined;
+    var files_count: u32 = 0;
+    for ([_][]const u8{ "", "-shm" }) |suffix| {
+        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        const name = std.fmt.bufPrint(&buffer, "{s}{s}", .{ path, suffix }) catch continue;
+        files[files_count] = std.posix.fstatat(std.posix.AT.FDCWD, name, 0) catch continue;
+        files_count += 1;
+    }
+    return disk.holder_find(files[0..files_count]);
 }
 
 fn record_unreadable(comptime format: []const u8, arguments: anytype) State {
@@ -837,8 +925,7 @@ fn record_read(db: *c.sqlite3, schema: *const Schema) State {
         applied = row.number;
     }
     if (rows.code != c.SQLITE_OK) {
-        const reason = unreadable_reason(db, rows.code);
-        if (reason == .locked) return .{ .refused = reason };
+        if (disk_reason(db)) |reason| return .{ .refused = reason };
         return record_unreadable("{s}", .{sqlite.error_message(db)});
     }
     if (applied == 0) return record_unreadable("the table is there and has no row", .{});
@@ -916,8 +1003,7 @@ fn objects_changed(db: *c.sqlite3, applied: u16) ?Refusal.Reason {
         differs.objects_count += 1;
     }
     if (rows.code != c.SQLITE_OK) {
-        const reading = unreadable_reason(db, rows.code);
-        if (reading == .locked) return reading;
+        if (disk_reason(db)) |fault| return fault;
         return .{ .record_unreadable = Message.init(sqlite.error_message(db)) };
     }
     return if (differs.objects_count == 0) null else reason;
@@ -958,8 +1044,7 @@ fn foreign_keys_check(db: *c.sqlite3) ?Refusal.Reason {
     if (rows.code != c.SQLITE_OK) {
         // A REFERENCES to columns that are not unique, which the build
         // refuses: SQLite cannot check it, here or at a write.
-        const reading = unreadable_reason(db, rows.code);
-        if (reading == .locked) return reading;
+        if (disk_reason(db)) |reason| return reason;
         return .{ .failed = .{
             .reason = .statement,
             .line = 0,
@@ -1105,7 +1190,7 @@ fn transact(db: *c.sqlite3, schema: *const Schema, unit: Unit, now_ms: i64) ?Ref
 
     const begun = run(db, "BEGIN IMMEDIATE;");
     if (begun != c.SQLITE_OK) return .{
-        .reason = unreadable_reason(db, begun),
+        .reason = unreadable_reason(db),
         .applying = unit.number(),
     };
     stop(.begun);
@@ -1116,7 +1201,7 @@ fn transact(db: *c.sqlite3, schema: *const Schema, unit: Unit, now_ms: i64) ?Ref
     }
     stop(.recorded);
     if (run(db, "COMMIT;") != c.SQLITE_OK) {
-        const reason: Refusal.Reason = .{ .failed = failure_of(db, 0, 0) };
+        const reason = failed_reason(db);
         rollback(db);
         return .{ .reason = reason, .applying = unit.number() };
     }
@@ -1148,13 +1233,13 @@ fn transact_body(
     // Read again now that no one else can write.
     switch (state_read(db, schema)) {
         .refused => |reason| return reason,
-        .new => if (unit != .create) return .locked,
+        .new => if (unit != .create) return changed_meanwhile(),
         .applied => |applied| {
-            if (unit == .create or applied + 1 != unit.number()) return .locked;
+            if (unit == .create or applied + 1 != unit.number()) return changed_meanwhile();
         },
     }
     if (unit == .create) {
-        if (run(db, record_create_sql) != c.SQLITE_OK) return .{ .failed = failure_of(db, 0, 0) };
+        if (run(db, record_create_sql) != c.SQLITE_OK) return failed_reason(db);
     }
     const sql = switch (unit) {
         .create => schema.sql,
@@ -1168,10 +1253,31 @@ fn transact_body(
         .apply => |migration| schema.migrations[migration.number - 1 ..][0..1],
     };
     for (recorded) |*migration| {
-        if (!record_insert(db, migration, now_ms)) return .{ .failed = failure_of(db, 0, 0) };
+        if (!record_insert(db, migration, now_ms)) return failed_reason(db);
     }
-    if (run(db, schema_copy_sql) != c.SQLITE_OK) return .{ .failed = failure_of(db, 0, 0) };
+    if (run(db, schema_copy_sql) != c.SQLITE_OK) return failed_reason(db);
     return null;
+}
+
+/// Another program applied a migration between the check and the
+/// transaction: it was at work on the database, and is no server, which
+/// would hold the lock.
+fn changed_meanwhile() Refusal.Reason {
+    return .{ .disk = .{
+        .fault = .locked,
+        .message = Message.init("its migrations changed while this server started"),
+    } };
+}
+
+/// Why a statement of a migration, or its COMMIT, failed: the file's or
+/// the disk's fault, or the statement's. A full disk is said with the
+/// room a migration needs (`failure_write`).
+fn failed_reason(db: *c.sqlite3) Refusal.Reason {
+    const failure = failure_of(db, 0, 0);
+    if (failure.reason == .statement) {
+        if (disk_reason(db)) |reason| return reason;
+    }
+    return .{ .failed = failure };
 }
 
 fn record_insert(db: *c.sqlite3, migration: *const Migration, now_ms: i64) bool {
@@ -1253,15 +1359,14 @@ pub const settings = [_]Setting{
         .answer = "wal",
         .why = "in any other mode a program that reads the database stops the server's " ++
             "writes, and a machine that loses power can leave the file damaged",
-        .help = "the database and its directory must be the server's to write, on a disk of " ++
-            "this machine: SQLite's write-ahead log does not work on a network file system. " ++
-            "Move it there with every file beside it",
+        .help = "SQLite's write-ahead log does not work on a network file system: start on a " ++
+            "folder of a disk of this machine",
     },
 };
 
 /// Of the settings of a connection, which do not depend on the file.
 const connection_help = "this server was built with an SQLite that cannot do it: build it with " ++
-    "the one the framework carries";
+    "the one the framework carries, then start again";
 
 /// Set every one of `settings` and read it back: null, or the first
 /// SQLite did not take, with nothing in the file changed.
@@ -1271,7 +1376,9 @@ pub fn settings_set(db: *c.sqlite3) ?Refusal {
     inline for (&settings) |*setting| {
         const code = run(db, "PRAGMA " ++ setting.name ++ "=" ++ setting.value ++ ";");
         const message = Message.init(if (code == c.SQLITE_OK) "" else sqlite.error_message(db));
-        if (code & 0xff == c.SQLITE_BUSY) return .{ .reason = .locked };
+        if (code != c.SQLITE_OK) {
+            if (disk_reason(db)) |reason| return .{ .reason = reason };
+        }
 
         const kept = setting_read(db, setting);
         if (code != c.SQLITE_OK or !setting_holds(db, setting, kept.slice())) return .{
@@ -1368,7 +1475,12 @@ pub fn script_apply(db: *c.sqlite3, sql: []const u8, purpose: Purpose) ?Refusal.
     }
 
     const reserved_before = reserved_count(db);
-    if (script_run(db, sql, purpose)) |failure| return .{ .failed = failure };
+    if (script_run(db, sql, purpose)) |failure| {
+        if (failure.reason == .statement) {
+            if (disk_reason(db)) |reason| return reason;
+        }
+        return .{ .failed = failure };
+    }
     assert(c.sqlite3_get_autocommit(db) == 0);
     if (reserved_count(db) != reserved_before) return .{ .failed = .{
         .reason = .reserved_name,
@@ -1537,9 +1649,8 @@ fn failure_of(db: *c.sqlite3, line: u32, offset: usize) ScriptFailure {
     return .{
         .reason = switch (code & 0xff) {
             c.SQLITE_CONSTRAINT => .constraint,
-            c.SQLITE_FULL => .disk_full,
             c.SQLITE_AUTH => .denied,
-            else => .statement,
+            else => if (sqlite.fault_of(db) == .disk_full) .disk_full else .statement,
         },
         .line = line,
         .offset = @intCast(offset),
