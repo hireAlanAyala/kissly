@@ -268,8 +268,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 
 A failed assertion throws. The request fails as any handler that throws
 does: nothing saved, the failure page, and a record whose text names the
-line, `[handle] .create_order: assertion failed (at handle
-(/app/src/create_order.ts:84:3))`. Replay throws it again, with the
+line, `[handle] .create_order: assertion failed
+(at src/create_order.ts:84:3)`. Replay throws it again, with the
 stack. Under `tiger-web dev` the server stops at it, so that it is not
 missed, and starts again at the next save ([failures](failures.md)).
 
@@ -498,6 +498,9 @@ async function add() {
   it. Only `"ok"` empties the form.
 - **An empty field is not 0.** `Number("")` is, so the page sends `null`,
   and the function refuses it.
+- **A field that was not sent is `undefined` in `handle`**, and one that
+  was not a number (`NaN`) is `null`: neither fails the request, so the
+  function that judges the field answers for both.
 - **`prefetch` runs before `handle`**, with whatever was typed. Where a
   query takes a typed value, as the shop's sign-in takes an email, make
   it a string in `route` (`String(parsed.email || "")`): any text is a

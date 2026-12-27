@@ -218,7 +218,8 @@ pub fn BeforeType(comptime Project: type) type {
             try before.refuse(.path_unknown, request.path, "no action has {s} {s}", .{
                 check_steps.method_text(request.method),
                 request.path.text,
-            }, "the project's paths: {s}; an `:id` is a `$name`, or 32 hex digits", .{list.items});
+            }, "the project's paths: {s}; an `:id` is a `$name`, in lowercase letters, digits " ++
+                "and `_`, or 32 hex digits", .{list.items});
         }
 
         /// `/orders` of `/orders/:id/cancel`.
@@ -769,6 +770,12 @@ test "check: what the project does not have is refused, at its place" {
         .{ .path_unknown, "/lamp", "GET /lamps/:id, GET /lamps,", "ann GET /lamp\n  -> a ok" },
         .{ .path_unknown, "/lamps", "POST /lamps", "ann PUT /lamps\n  -> make_lamp ok" },
         .{ .path_unknown, "/lamps/7", "32 hex digits", "ann GET /lamps/7\n  -> get_lamp ok" },
+        .{
+            .path_unknown,
+            "/lamps/$oldLamp",
+            "`$name`, in lowercase letters",
+            "ann GET /lamps/$oldLamp\n  -> get_lamp ok",
+        },
         .{
             .action_unreached,
             "get_lamp",

@@ -49,7 +49,9 @@ fn expect_scan(content: []const u8, expected: []const Expected) !void {
             },
             .prefetch => {
                 const header = ann.binding.function.header.text(content);
-                const declared = try body_checks.prefetch_declared(header, body, "//");
+                var refused: body_checks.PrefetchRefused = .{};
+                const declared =
+                    try body_checks.prefetch_declared(header, body, "//", &refused);
                 const keys = declared.keys[0..declared.count];
                 annotation_size.prefetch_names_check(&diagnostics, ann, content, keys);
             },

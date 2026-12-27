@@ -47,19 +47,21 @@
 // the server killed.
 
 import {
-  ResultFlag, worker_queries_max, worker_result_max, ProcessRole,
+  ResultFlag, failure_text_max, worker_queries_max, worker_result_max, ProcessRole,
 } from "./protocol_generated.js";
 import { readRowSet, writeParams } from "./serde.js";
 import { sqlShown, statementRefusal, statementRefused, thrownAt } from "./answer.js";
 import { idle_after_ms } from "./shm_client.js";
 import { workerSlotsOpen, type WorkerCall, type WorkerSlots } from "./worker_slot.js";
+import { actionRuns } from "./left.js";
+import { thrownPlace, thrownWords } from "./place.js";
 import { runWorker, RunScope } from "./action.js";
 import { controlConnect, readyPayload } from "./sidecar.js";
 import type { SidecarRegistry } from "./dispatch.js";
 import { invariant as assert, type ReadDb } from "./types.js";
 import { parametersRefusal } from "./arguments.js";
 import {
-  failureClassOf, failureDataWrite, limitError, unreadableError, type FailureClassName,
+  failureClassOf, failureDataWrite, limitError, textCut, unreadableError, type FailureClassName,
 } from "./failure.js";
 
 /** What a run did, as its RESULT says it. */
@@ -233,6 +235,7 @@ export class WorkerHost {
       standing: null, returned: false,
     };
     this.run = run;
+    actionRuns(worker);
     const scope = new RunScope(worker, new Set(entry.operations), this.operationValues);
     const host = this;
     const read = (mode: "query" | "queryAll") => {
@@ -261,8 +264,11 @@ export class WorkerHost {
         : { kind: "named", operation: call.operation, id: call.id, data: call.data };
     } catch (e: any) {
       const failureClass = failureClassOf(e);
-      const text = String(e?.message || e || "the worker threw") +
-        (failureClass === "assertion" ? assertionPlace(e) : "");
+      // The place is what says which of a worker's lines it was, and is
+      // never cut: the record holds `failure_text_max` of the text.
+      const place = thrownPlace(e);
+      const words = textCut(encoder.encode(thrownWords(e)), failure_text_max - Buffer.byteLength(place));
+      const text = `${decoder.decode(words)}${place}`;
       this.report(`[worker] .${run.worker} failed (${failureClass}): ${text}`);
       // For the server's log and the failure record, with its class.
       result = { kind: "failed", failureClass, text: encoder.encode(text) };
@@ -319,7 +325,15 @@ export class WorkerHost {
     const text = String(sql);
     const refusal = refusedCall === null ? statementRefusal(text, params) : null;
     const refused = refusal === null ? refusedCall : statementRefused(`db.${mode}`, refusal, call);
-    const answer = run.queue.then(() => this.queryNow(run, text, params, mode, refused));
+    // The answer comes on a turn of its own, with none of the worker's
+    // lines on its stack: the line that asked is kept here.
+    const asked: { stack?: string } = {};
+    Error.captureStackTrace(asked, call);
+    const answer = run.queue.then(() => this.queryNow(run, text, params, mode, refused))
+      .catch((error: Error) => {
+        if (error !== refused) error.stack = asked.stack;
+        throw error;
+      });
     run.queue = answer.then(() => {}, () => {});
     return answer;
   }
@@ -482,15 +496,6 @@ export class WorkerHost {
     }
     return mode === "queryAll" ? rows : (rows.length > 0 ? rows[0] : null);
   }
-}
-
-/** Where a failed assertion (class `assertion`) was made,
- *  " (at charge (/app/src/x.ts:9:3))": an assertion has no message, so its
- *  line is what the log and the failure record say of it. As a request's
- *  failure says it (dispatch.ts, `answerCall`). */
-function assertionPlace(thrown: any): string {
-  const at = /^\s+(at .+)$/m.exec(String(thrown.stack ?? ""));
-  return at === null ? "" : ` (${at[1]})`;
 }
 
 /** The context of a run, from its CALL's args: [id:16 LE][data JSON].

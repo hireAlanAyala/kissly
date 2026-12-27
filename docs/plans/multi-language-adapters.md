@@ -4,6 +4,24 @@
 **Goal:** implement the spec in `docs/internal/decision-multi-language-sidecar.md` across the existing TS adapter and prepare for Rust as the next.
 **Sequencing principle:** wire-format unification first (smallest, language-agnostic), then TS adapter cleanup, then a second-language adapter to prove the spec under real strict-typing pressure. Don't add languages 3-6 until Rust has shipped — first contact will surface spec gaps that need to be fixed once.
 
+## First: the database's side (owner, 2026-12-27)
+
+Before work on another language starts again, these are done:
+
+1. **SQL is read by one reader, the database's** ("Who reads SQL",
+   `../internal/decision-database-adapter.md`). Today one file reads
+   TypeScript's strings and SQL's words together. A second language would
+   bring a second copy of both.
+2. **What a language's adapter answers is written down**: each SQL a
+   handler sends, its exact bytes, its line, its values. No more than
+   that, and nothing of what the SQL does.
+3. **The guarantees that both sides hold have their tests** (numbers 18 to
+   20: a value read back as it was written, never rounded, never pasted
+   into SQL), so that a new language is tried against them.
+
+This is the separation, not a second database: no interface for one, and
+none is waited for.
+
 ---
 
 ## Phase 1 — Wire-format unification (BE everywhere + UUID type tag)

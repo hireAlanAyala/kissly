@@ -1302,6 +1302,11 @@ fn bindings_find(pass: *Pass, index: u32, tokens: *const html.Tokens) Pass.Error
             at = found + 2;
             continue;
         }
+        if (half_closed(text[found..])) |length| return pass.refuse(
+            .client_binding_half_closed,
+            span_of(literal, found, found + length),
+            "",
+        );
         const close = std.mem.indexOfPos(u8, text, found + 2, "}}");
         const until: u32 = @intCast(close orelse text.len);
         if (hole_in(literal, @intCast(found), until)) |hole| {
@@ -1317,6 +1322,26 @@ fn bindings_find(pass: *Pass, index: u32, tokens: *const html.Tokens) Pass.Error
         try pass.pieces.bindings.append(pass.arena, binding);
         at = end;
     }
+}
+
+/// Whether a `{{` and a name are followed by one `}` or by a closing
+/// tag, where `}}` was meant: how long it is, up to there.
+fn half_closed(text: []const u8) ?usize {
+    assert(std.mem.startsWith(u8, text, "{{"));
+    var at: usize = 2;
+    while (at < text.len and text[at] == ' ') at += 1;
+    const name_start = at;
+    while (at < text.len) : (at += 1) switch (text[at]) {
+        'a'...'z', 'A'...'Z', '0'...'9', '_', '$', '.' => {},
+        else => break,
+    };
+    if (at == name_start) return null;
+    while (at < text.len and text[at] == ' ') at += 1;
+    const rest = text[at..];
+    if (std.mem.startsWith(u8, rest, "</")) return at;
+    if (!std.mem.startsWith(u8, rest, "}")) return null;
+    if (std.mem.startsWith(u8, rest, "}}")) return null;
+    return at + 1;
 }
 
 fn in_handler(pass: *const Pass, index: u32, tokens: *const html.Tokens, at: usize) bool {

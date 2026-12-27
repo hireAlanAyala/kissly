@@ -55,10 +55,12 @@ const Arguments = struct {
     handlers: []const u8,
     /// Where the runs' files are kept: emptied first.
     runs: []const u8,
+    /// The tests to play follow; none, and all of the project's are.
+    @"--": void,
 
     pub const help =
         \\Usage:
-        \\  tiger-web-check --handlers=<command> --runs=<directory>
+        \\  tiger-web-check --handlers=<command> --runs=<directory> [-- <test> ...]
         \\
         \\  Started by `tiger-web check`.
         \\
@@ -99,7 +101,13 @@ pub fn main() !u8 {
         return @intFromEnum(Exit.passed);
     }
     const arguments = stdx.flags(&args, Arguments);
-    const exit = run(gpa.allocator(), &arguments) catch |err| exit: {
+    const exit = run(gpa.allocator(), &arguments, &args) catch |err| exit: {
+        switch (err) {
+            error.HandlersNeverReady => if (handlers_load_say(gpa.allocator(), &arguments)) {
+                break :exit Exit.refused;
+            },
+            else => {},
+        }
         std.io.getStdErr().writer().print("error: {s}\n", .{error_text(err)}) catch {};
         break :exit Exit.refused;
     };
@@ -116,6 +124,27 @@ fn record_command() bool {
     return std.mem.eql(u8, command, "replay") or std.mem.eql(u8, command, "failures");
 }
 
+/// Load the handlers once more, with what their process prints shown:
+/// the error, at its line in the developer's file, as `dev` shows it.
+/// False when this one loaded, or printed nothing we know of: then the
+/// general words are said.
+fn handlers_load_say(allocator: std.mem.Allocator, arguments: *const Arguments) bool {
+    const command = std.mem.concat(allocator, u8, &.{
+        handlers_environment, arguments.handlers,
+    }) catch return false;
+    defer allocator.free(command);
+
+    var deadline = replay.Deadline.start(replay.all_call_timeout_ms) catch return false;
+    var process = replay.HandlersProcess.start(allocator, command, .shown) catch return false;
+    const ended = if (process.frame_receive(&deadline)) |received| switch (received) {
+        .ended => true,
+        .frame, .late => false,
+    } else |_| false;
+    const term = process.end() catch return false;
+    // Its own exit code for what could not be loaded.
+    return ended and term == .Exited and term.Exited == 2;
+}
+
 /// What stopped the program, in a developer's words where one can act.
 fn error_text(err: anyerror) []const u8 {
     return switch (err) {
@@ -130,20 +159,32 @@ fn error_text(err: anyerror) []const u8 {
     };
 }
 
-fn run(allocator: std.mem.Allocator, arguments: *const Arguments) !Exit {
+/// Plays the tests `names` gives, or all of the project's when it gives
+/// none. A test that is refused is said, and does not hold up the others.
+fn run(
+    allocator: std.mem.Allocator,
+    arguments: *const Arguments,
+    names: *std.process.ArgIterator,
+) !Exit {
     var arena_instance = std.heap.ArenaAllocator.init(allocator);
     defer arena_instance.deinit();
 
     const arena = arena_instance.allocator();
-    const paths = try tests_list(arena);
+    const paths = try tests_named(arena, names) orelse return .refused;
     if (paths.len == 0) {
         try std.io.getStdErr().writer().writeAll("nothing checked: the project has no tests. " ++
             "Write tests/home.test, three lines: `test: the home page opens`, `ann GET /`, " ++
             "`    -> <the action's name> ok`\n");
         return .refused;
     }
-    const files = try tests_read(arena, paths) orelse return .refused;
-    assert(files.len == paths.len);
+    const files = try tests_read(arena, paths);
+    const refused: u32 = @intCast(paths.len - files.len);
+    if (files.len == 0) {
+        try std.io.getStdOut().writer().print("{d} of {d} {s} refused, nothing run\n", .{
+            refused, paths.len, tests_word(paths.len),
+        });
+        return .refused;
+    }
 
     try std.fs.cwd().deleteTree(arguments.runs);
     try std.fs.cwd().makePath(arguments.runs);
@@ -163,7 +204,14 @@ fn run(allocator: std.mem.Allocator, arguments: *const Arguments) !Exit {
     for (files) |*file| try suite.play(file);
     assert(suite.passed + suite.failed == files.len);
     var stdout = std.io.bufferedWriter(std.io.getStdOut().writer());
-    if (suite.failed > 0) {
+    if (refused > 0) {
+        // The refusals are above, on standard error.
+        try stdout.writer().print("{d} of {d} {s} refused, ", .{
+            refused, paths.len, tests_word(paths.len),
+        });
+        if (suite.failed > 0) try stdout.writer().print("{d} failed, ", .{suite.failed});
+        try stdout.writer().print("{d} passed\n", .{suite.passed});
+    } else if (suite.failed > 0) {
         try stdout.writer().print("{d} of {d} {s} failed\n", .{
             suite.failed, files.len, tests_word(files.len),
         });
@@ -175,6 +223,7 @@ fn run(allocator: std.mem.Allocator, arguments: *const Arguments) !Exit {
         });
     }
     try stdout.flush();
+    if (refused > 0) return .refused;
     return if (suite.failed == 0) .passed else .failed;
 }
 
@@ -296,6 +345,94 @@ const Ahead = struct {
     }
 };
 
+/// The tests to play: the ones `names` gives, in that order, each once;
+/// or all of the project's. Null when one that is named cannot be played,
+/// which is said: a part played in silence would read as all of it.
+fn tests_named(arena: std.mem.Allocator, names: *std.process.ArgIterator) !?[]const []const u8 {
+    var paths: std.ArrayListUnmanaged([]const u8) = .empty;
+    const stderr = std.io.getStdErr().writer();
+    next: while (names.next()) |name| {
+        // `./tests/a.test` is `tests/a.test`: what a failure says.
+        const path = try std.fs.path.resolve(arena, &.{name});
+        for (paths.items) |other| {
+            if (std.mem.eql(u8, other, path)) continue :next;
+            // The files of a run are named by its test.
+            if (!std.mem.eql(u8, std.fs.path.stem(other), std.fs.path.stem(path))) continue;
+            try stderr.print("error: {s} and {s} have one name: play them one after the " ++
+                "other\n", .{ other, path });
+            return null;
+        }
+        const stat = std.fs.cwd().statFile(path) catch |err| {
+            try stderr.print("error: {s}: {s}\n", .{ path, switch (err) {
+                error.FileNotFound => "there is no such test here",
+                else => @errorName(err),
+            } });
+            return null;
+        };
+        if (stat.kind == .directory) {
+            try stderr.print("error: {s} is a folder, not a test\n", .{path});
+            return null;
+        }
+        if (paths.items.len == check_steps.tests_max) return error.TestsTooMany;
+        try paths.append(arena, path);
+    }
+    if (paths.items.len > 0) return paths.items;
+    try tests_left_out_say(arena, stderr);
+    return try tests_list(arena);
+}
+
+/// The most files that are named as left out, and the most entries of
+/// `tests/` that are looked at for them.
+const left_out_said_max = 5;
+const left_out_entries_max = 10_000;
+
+/// What is under tests/ and looks like a test, and is not played: said on
+/// standard error, as a person who wrote one thinks that it is.
+fn tests_left_out_say(arena: std.mem.Allocator, stderr: anytype) !void {
+    var dir = std.fs.cwd().openDir(tests_path, .{ .iterate = true }) catch return;
+    defer dir.close();
+
+    var walker = try dir.walk(arena);
+    defer walker.deinit();
+
+    var functions: std.ArrayListUnmanaged([]const u8) = .empty;
+    var elsewhere: std.ArrayListUnmanaged([]const u8) = .empty;
+    for (0..left_out_entries_max) |_| {
+        const entry = walker.next() catch return orelse break;
+        if (entry.kind == .directory) continue;
+        const path = try std.fs.path.join(arena, &.{ tests_path, entry.path });
+        const name = std.fs.path.basename(entry.path);
+        const written = std.mem.endsWith(u8, name, ".test");
+        if (std.mem.indexOf(u8, name, ".test.") != null) {
+            try functions.append(arena, path);
+        } else if (written and std.mem.indexOfScalar(u8, entry.path, '/') != null) {
+            try elsewhere.append(arena, path);
+        }
+    }
+    try left_out_write(stderr, functions.items, "`check` plays files that end in .test; a test " ++
+        "of the project's functions is node's to run: `node --import tsx --test " ++
+        "\"tests/*.test.ts\"`");
+    try left_out_write(stderr, elsewhere.items, "`check` plays the files of tests/ itself, not " ++
+        "of a folder in it; name one to play it");
+}
+
+fn left_out_write(stderr: anytype, paths: [][]const u8, why: []const u8) !void {
+    if (paths.len == 0) return;
+    std.mem.sort([]const u8, paths, {}, path_before);
+    try stderr.writeAll("note: not played: ");
+    for (paths[0..@min(paths.len, left_out_said_max)], 0..) |path, index| {
+        try stderr.print("{s}{s}", .{ if (index == 0) "" else ", ", path });
+    }
+    if (paths.len > left_out_said_max) {
+        try stderr.print(" and {d} more", .{paths.len - left_out_said_max});
+    }
+    try stderr.print("\n  = {s}\n", .{why});
+}
+
+fn path_before(_: void, a: []const u8, b: []const u8) bool {
+    return std.mem.lessThan(u8, a, b);
+}
+
 /// The project's written tests, by path, in the order of their names:
 /// the directory's own order is another on another machine.
 fn tests_list(arena: std.mem.Allocator) ![]const []const u8 {
@@ -314,43 +451,38 @@ fn tests_list(arena: std.mem.Allocator) ![]const []const u8 {
         if (paths.items.len == check_steps.tests_max) return error.TestsTooMany;
         try paths.append(arena, try std.fs.path.join(arena, &.{ tests_path, entry.name }));
     }
-    std.mem.sort([]const u8, paths.items, {}, struct {
-        fn less(_: void, a: []const u8, b: []const u8) bool {
-            return std.mem.lessThan(u8, a, b);
-        }
-    }.less);
+    std.mem.sort([]const u8, paths.items, {}, path_before);
     return paths.items;
 }
 
-/// Read every test and check it against the project. Null when one was
-/// refused: each is said on standard error.
-fn tests_read(arena: std.mem.Allocator, paths: []const []const u8) !?[]const check_notes.File {
+/// Read every test and check it against the project. Those that are not
+/// refused, in their order; each that is, is said on standard error.
+fn tests_read(arena: std.mem.Allocator, paths: []const []const u8) ![]const check_notes.File {
     assert(paths.len > 0);
     assert(paths.len <= check_steps.tests_max);
     // The project's tables, and no row.
     var storage = try App.Storage.init(":memory:");
     defer storage.deinit();
 
-    const files = try arena.alloc(check_notes.File, paths.len);
+    var files: std.ArrayListUnmanaged(check_notes.File) = .empty;
     var stderr = std.io.bufferedWriter(std.io.getStdErr().writer());
-    var refused: u32 = 0;
-    for (paths, files) |path, *file| {
+    for (paths) |path| {
         const content = try file_read(arena, path);
         var refusals: check_refusal.Refusals = .{};
         if (try check_steps.parse(arena, content, &refusals)) |written| {
             try check_before.BeforeType(App).check(arena, storage.db, &written, &refusals);
-            file.* = .{ .path = path, .content = content, .written = written };
+            if (refusals.total == 0) {
+                const file: check_notes.File =
+                    .{ .path = path, .content = content, .written = written };
+                try files.append(arena, file);
+                continue;
+            }
         }
-        if (refusals.total == 0) continue;
-        refused += 1;
+        assert(refusals.total > 0);
         try refusals.write(stderr.writer(), .{ .path = path, .content = content });
     }
-    if (refused > 0) try stderr.writer().print("{d} of {d} tests refused, nothing run\n", .{
-        refused,
-        paths.len,
-    });
     try stderr.flush();
-    return if (refused == 0) files else null;
+    return files.items;
 }
 
 /// A test's file, or as much of a longer one as shows that it is: the

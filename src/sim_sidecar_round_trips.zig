@@ -399,10 +399,9 @@ test "ids: an id with dashes names the id of its digits" {
 }
 
 test "ids: a request with no id in its path carries the zero id" {
-    // The present behaviour, which the owner decides on
-    // (docs/plans/developer-primitives.md, "Strict ids"): an absent id
-    // is the zero id, here as the CALL carries it to the sidecar, whose
-    // `route` gives the handler its own id or none.
+    // An absent id is the zero id, here as the CALL carries it to the
+    // sidecar, whose `route` gives the handler its own id or none. An id
+    // `route` writes as undefined is refused there (route_request.ts).
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();

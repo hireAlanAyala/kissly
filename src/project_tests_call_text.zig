@@ -195,8 +195,7 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
         const replay = try shell.exec_raw("{cli} replay grade_throw.json", .{ .cli = cli_exe });
         try replay_expect(replay, 1, &.{
             "answer flag       failure",
-            "grade_item: told to throw\n    at handle (",
-            "src/grade_item.ts:",
+            "grade_item: told to throw (at src/grade_item.ts:",
         }, &.{});
     }
     // A row edited: another page.

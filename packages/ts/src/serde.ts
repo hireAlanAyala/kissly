@@ -268,6 +268,9 @@ export function valueRefusal(val: unknown): string | null {
       return "is undefined, as a misspelt name is; write null if empty is meant";
   }
   if (val === null || val instanceof Uint8Array) return null;
+  if (val instanceof Date) {
+    return "is a Date; keep a time as a number, as `ctx.now` is (`date.getTime()` gives one)";
+  }
   const what = typeof val === "object" ? (Array.isArray(val) ? "an array" : "an object")
     : `a ${typeof val}`;
   return `is ${what}, and SQL takes null, a number, a string, a boolean, a bigint or a ` +

@@ -6,6 +6,46 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  What the tools say when something is wrong now leads to the place and the cure.
+
+  - Fixed: `tiger-web schema --db=<file> reset` deleted any file it was given. It refuses one that
+    is not an SQLite database, and one that is not there, and changes nothing. What it refuses goes
+    to stderr.
+  - What a handler or a worker throws is shown at the line of your own file, on the failure page, in
+    the log, and by `failures`, `replay` and `check`. It was the line of a copy, or of the SDK. A
+    `fetch` that fails says why, and an error in a page's script says the line of its handler file.
+  - `tiger-web failures` shows the rows a handler was given.
+  - A promise that fails and that nobody waits for is said to be your code's, with its line and the
+    action it was started in, and `check` fails the test. `replay` stops a handler that does not
+    answer in 10 seconds, unless a debugger holds it. The failure page says what to look for when a
+    handler never answered and when its process ended.
+  - `tiger-web <command> --help` prints the command's usage. A command, flag or folder that is
+    mistyped is answered with the ones there are.
+  - `tiger-web check tests/one.test` runs that test. A test that is refused no longer keeps the
+    others from running; the exit code is 2 as before. `check` says which `.test.ts` files it leaves
+    out. When a handler file cannot be loaded, `check` shows the error at its line.
+  - `tiger-web start` and `dev` say what to do when the port is taken, the database's folder is not
+    there, or the disk is full. `start` refuses a server that is older than the files beside it, as
+    `dev` leaves it, instead of serving only failure pages.
+  - `tiger-web build` says one mistake once, where it is, and what to write. A misspelt annotation
+    or action name is shown the near one, a file that does not parse has one error, and what
+    followed only from the first error is no longer said.
+  - A status or an action may be named `error`, `test`, `return` or any other word Zig keeps. Text
+    on a page that begins like SQL ("Delete it"), and fields and variables named `action` or
+    `worker`, are no longer refused.
+  - Fixed: inputs that made the build crash or never end: whole numbers past 64 bits, a table with
+    an empty name, a folder that cannot be read, a migration that loops, a file nested very deep.
+  - Breaking: a route that returns an `id` that is `undefined` (a parameter's name misspelt, a field
+    the body did not have), `""`, `0`, `false` or `NaN` fails the request, and says so at its line.
+    The action ran on id `000…0`, the same row for every such request, with nothing said. An action
+    of no one record leaves `id` out, or returns null, as before; one that returned `id: ""` for it
+    leaves it out. In a page's script, an action whose path has no `:id` refuses `undefined` as its
+    id: write `null`.
+  - Breaking: the build refuses a second SQL statement in one call. SQLite ran the first and passed
+    over the rest in silence.
+  - After "Build complete" the build says that it does not check types, and which command does.
 - [#147](https://github.com/hireAlanAyala/tiger_web/pull/147)
 
   Fixed: the address that `tiger-web dev` prints when it is ready could come out in two pieces, with

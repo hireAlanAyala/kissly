@@ -277,7 +277,8 @@ impl<'a> Writes<'a> {
         if self.0.len() == WRITES_MAX {
             return Err(Refusal::limit(format!(
                 "a handle makes at most {WRITES_MAX} writes (writes_max); this would be write {}. \
-                 Do the rest in a worker",
+                 Write many rows with one statement (UPDATE ... WHERE, INSERT ... SELECT), or in \
+                 parts, each by an action that a worker names",
                 WRITES_MAX + 1
             )));
         }

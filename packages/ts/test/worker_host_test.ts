@@ -26,7 +26,8 @@ import { assert } from "../src/assert.ts";
 import { crcFrame } from "../src/shm_layout.ts";
 import { shmAddon } from "../src/shm_client.ts";
 import {
-  buildCallFrame, FailureClass, HandoffRegion, ResultFlag, worker_queries_max, worker_result_max,
+  buildCallFrame, FailureClass, failure_text_max, HandoffRegion, ResultFlag, worker_queries_max,
+  worker_result_max,
 } from "../src/protocol_generated.ts";
 
 let failed = 0;
@@ -385,31 +386,34 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   check("and it does", named !== null && named[0] === ResultFlag.success &&
     named.readUInt16BE(1) === 3 && !host.spent);
 
+  // The words, then the line of the worker's that threw.
+  const placed = (text: string, words: string) => text.startsWith(`${words} (at `) &&
+    /^\(at packages\/ts\/test\/worker_host_test\.ts:\d+:\d+\)$/.test(text.slice(words.length + 1));
   type Class = keyof typeof FailureClass;
   const failures: Array<[string, bigint, string, string, Class, (text: string) => boolean]> = [
     ["threw: failure, class threw, then what it threw", 43n, "boom", "{}", "threw",
-      (text) => text === "the provider is down"],
+      (text) => placed(text, "the provider is down")],
     ["returned a value: a failure", 44n, "returns", "{}", "threw",
       (text) => text.includes("a worker returns nothing")],
     ["data that is not an object: a CALL not read", 45n, "quiet", "[1]", "call_unreadable",
-      (text) => text === "the CALL of .quiet has data that is not an object"],
+      (text) => placed(text, "the CALL of .quiet has data that is not an object")],
     ["a query given undefined: a failure, naming the value and the SQL", 49n, "misspelt",
-      "{\"id\":5}", "threw", (text) => text === "db.query: ?1 is undefined, as a misspelt name " +
-        "is; write null if empty is meant. The SQL: SELECT n FROM t WHERE id = ?1"],
+      "{\"id\":5}", "threw", (text) => placed(text, "db.query: ?1 is undefined, as a misspelt " +
+        "name is; write null if empty is meant. The SQL: SELECT n FROM t WHERE id = ?1")],
     ["a query given a whole number that may be rounded: a limit", 54n, "misspelt",
-      "{\"idd\":9007199254740994}", "limit", (text) => text === "db.query: ?1 is " +
+      "{\"idd\":9007199254740994}", "limit", (text) => placed(text, "db.query: ?1 is " +
         "9007199254740994, a whole number past 9007199254740991 (Number.MAX_SAFE_INTEGER), " +
         "where JavaScript rounds: it may not be the one meant; give a bigint, made from text " +
-        "or from other bigints. The SQL: SELECT n FROM t WHERE id = ?1"],
+        "or from other bigints. The SQL: SELECT n FROM t WHERE id = ?1")],
     ["an action named with undefined in its data: a failure", 50n, "names_undefined",
-      "{\"at\":5}", "threw", (text) => text === "action.note_sent: the data's at is undefined, " +
-        "which JSON cannot carry; write null if empty is meant"],
+      "{\"at\":5}", "threw", (text) => placed(text, "action.note_sent: the data's at is undefined, " +
+        "which JSON cannot carry; write null if empty is meant")],
     ["a call that lost the run's scope, swallowed: a failure, not none", 48n, "lost", "{}",
       "threw", (text) => text.startsWith("action.note_sent: the worker .lost is running, but " +
         "this call lost its run")],
     ["a failed assertion it caught: class assertion, naming the line, and no action", 52n,
       "asserts", "{\"amount\":0}", "assertion",
-      (text) => /^assertion failed \(at .*worker_host_test\.ts:\d+:\d+\)?\)$/.test(text)],
+      (text) => placed(text, "assertion failed")],
     ["an action's data past its limit: class limit, the limit named", 53n, "too_much", "{}",
       "limit", (text) => text.includes("(worker_result_max)")],
   ];
@@ -431,7 +435,8 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
       String(seen.line).includes("worker_host_test.ts"), String(seen.line));
   }
   check("and it is reported, with its class",
-    reported.includes("[worker] .boom failed (threw): the provider is down"),
+    reported.some((line) =>
+      line.startsWith("[worker] .boom failed (threw): the provider is down (at ")),
     String(reported.at(-1)));
 }
 
@@ -480,8 +485,10 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   dispatch(region, 0, mine, 46n, "long", "{}");
   await pump(host, () => !host.running && resultOf(region, 0, 46n) !== null);
   const cut = resultOf(region, 0, 46n);
-  check("a long failure is cut to worker_result_max bytes, after its class",
-    cut !== null && cut.length === 2 + worker_result_max, String(cut?.length));
+  check("a long failure is cut to what the record holds, after its class, and not its place",
+    cut !== null && cut.length === 2 + failure_text_max &&
+      /x \(at packages\/ts\/test\/worker_host_test\.ts:\d+:\d+\)$/.test(decoder.decode(cut)),
+    String(cut?.length));
 }
 
 // --- A run's queries go over its slot, in turns: a QUERY under
@@ -537,7 +544,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   const text = result === null ? "" : decoder.decode(result.subarray(2));
   check("a column the query did not return fails the run, naming the query",
     result !== null && result[0] === ResultFlag.failure && result[1] === FailureClass.threw &&
-      text === 'a row of `SELECT n FROM t` has no column "nn"; it has n', text);
+      text.startsWith('a row of `SELECT n FROM t` has no column "nn"; it has n (at packages/'), text);
 }
 
 // --- Queries asked at once (`Promise.all`) are handed over one at a

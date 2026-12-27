@@ -2085,6 +2085,7 @@ fn build_adapter_tests(
         "packages/ts/test/replay_test.ts",
         "packages/ts/test/fingerprint_test.ts",
         "packages/ts/test/load_failure_test.ts",
+        "packages/ts/test/failure_place_test.ts",
         "packages/ts/test/import_resolution_test.ts",
         "packages/ts/test/binding_test.ts",
     }) |test_file| {

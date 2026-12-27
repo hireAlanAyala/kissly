@@ -172,6 +172,10 @@ are compiled into the server.
 that has only the built project you run that file with the same
 arguments.
 
+Build again after `tiger-web dev` and before `tiger-web start`: `dev`
+writes the same generated files for its own server, and `start` refuses
+a server that is not of the files beside it.
+
 - Options come before the other arguments, in every command:
   `failures --calls app.db`, not the other way round.
 - One server runs on a database. A second is refused while the first
@@ -473,7 +477,7 @@ docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 | | |
 |---|---|
 | `tiger-web failures app.db [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
-| `tiger-web schema --db=app.db reset` | Delete the database, every row of it, and empty its log. The next start makes a new one. Refused while a server runs on it |
+| `tiger-web schema --db=app.db reset` | Delete the database, every row of it, and empty its log. The next start makes a new one. Refused while a server runs on it, and for a file that is not a database or is not there |
 | `tiger-web trace --max=50mb :3000` | Trace the running server on port 3000 until Ctrl-C, then say where the time went ([When a page is slow](#when-a-page-is-slow)) |
 | `tiger-web trace <file>.json` | Say it again of a trace made before |
 | `tiger-web start --log-debug ...` | Debug log output |

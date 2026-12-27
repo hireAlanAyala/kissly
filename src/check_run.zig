@@ -215,7 +215,8 @@ const Runner = struct {
             .after => |after| runner.after_play(after, index),
         };
         const failure = played catch |err| {
-            const words = simulation_error(err) orelse return err;
+            const words = try simulation_error(runner.arena, err, runner.sim.call_operation) orelse
+                return err;
             // Nothing more is asked of this server.
             try runner.step_done(null);
             const label = try runner.fail(index, step_at(step), "{s}", .{words.label});
@@ -963,16 +964,26 @@ const http_path_max = 4_096;
 
 /// What of the simulation's own errors is the project's doing, in a
 /// developer's words; null for the others.
-fn simulation_error(err: anyerror) ?struct { label: []const u8, note: []const u8 } {
-    const printed = "what the handlers print is not shown here: `tiger-web dev` shows it";
+fn simulation_error(
+    arena: std.mem.Allocator,
+    err: anyerror,
+    operation: ?App.Operation,
+) !?struct { label: []const u8, note: []const u8 } {
+    const ran = if (operation) |value|
+        try std.fmt.allocPrint(arena, "`{s}` ran: ", .{@tagName(value)})
+    else
+        "";
+    const printed = "what the handlers print is not shown here, and `tiger-web dev` shows it";
     return switch (err) {
         error.HandlersNeverAnswered => .{
             .label = "a handler gave no answer in 30 seconds",
-            .note = printed,
+            .note = try std.fmt.allocPrint(arena, "{s}most often this is a loop that does not " ++
+                "end; {s}", .{ ran, printed }),
         },
         error.HandlersEnded, error.EndOfStream, error.BrokenPipe => .{
             .label = "a handler ended the process it runs in",
-            .note = printed,
+            .note = try std.fmt.allocPrint(arena, "{s}`process.exit`, or a callback of its " ++
+                "own that threw; {s}", .{ ran, printed }),
         },
         error.StepTooLong => .{
             .label = std.fmt.comptimePrint("more than {d} actions ran in this step", .{

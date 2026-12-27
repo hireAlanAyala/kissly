@@ -205,8 +205,8 @@ const refused_name_source =
     \\
 ;
 const refused_name_said: Said = .{
-    .kind = "declaration_not_a_function",
-    .place = "src/refused_name.ts:2:1",
+    .kind = "function_default_export",
+    .place = "src/refused_name.ts:2:8",
 };
 
 const refused_export_source =

@@ -130,8 +130,9 @@ proposed here and to be settled with the adapter contract:
   must pass. An adapter is accepted when it refuses every mistake and
   passes all the correct code: guidelines alone would drift from what
   adapters do.
-- An adapter that cannot meet one is refused, not listed with an
-  exception.
+- A language's adapter that cannot meet one is refused, not listed with
+  an exception. A database's may skip some, by name
+  (`decision-database-adapter.md`).
 - An adapter may refuse more than is expected, when its language or
   database has a hazard of its own.
 
@@ -147,9 +148,11 @@ outside the adapter (the table above).
 directly, and what it proves rests on things SQLite has: a database in
 memory at build time, table changes inside a transaction, an
 authorizer. The adapter will be a contract of guarantees, not of
-functions: an adapter gives every one or is refused, with no weaker
-mode, so that what an application may rely on does not depend on its
-database. One server per database stays a rule, and that server is the
+functions. A few no adapter may skip; of the rest each says which it
+holds, proved by its test, and which it skips, and what that means; it
+may add its own (owner, 2026-12-27, in place of "every one or refused").
+SQLite is the default and is held to them all; another database is the
+application's risk. One server per database stays a rule, and that server is the
 only one that writes to it, whichever database it is (owner,
 2026-12-27): the mutation turn, live pages and the time of a save rest on
 it. Other programs may read. An adapter keeps the rule by the means its

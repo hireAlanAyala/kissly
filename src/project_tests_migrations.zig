@@ -198,7 +198,7 @@ test "scaffolded project: one server per database, and one killed leaves it free
         const reset = try shell.exec_raw("{cli} schema --db=built.db reset", .{ .cli = cli_exe });
         try std.testing.expectEqual(exited_1, reset.term);
         const in_use = "error: built.db is in use by another server";
-        try std.testing.expect(std.mem.indexOf(u8, reset.stdout, in_use) != null);
+        try std.testing.expect(std.mem.indexOf(u8, reset.stderr, in_use) != null);
     }
     try server.wait_until_body(.GET, "/", "No items yet");
 

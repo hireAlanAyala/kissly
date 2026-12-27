@@ -30,11 +30,11 @@ pub const chart: diagnostic.File = .{
 /// The operations the examples' pages may call.
 pub const operations = [_][]const u8{"save_note"};
 
-fn page(comptime markup: []const u8) []const u8 {
+pub fn page(comptime markup: []const u8) []const u8 {
     return "export function render(ctx, page) {\n  page.html(`" ++ markup ++ "`, {});\n}\n";
 }
 
-fn script(comptime code: []const u8) []const u8 {
+pub fn script(comptime code: []const u8) []const u8 {
     return page("<script type=\"kissly\">" ++ code ++ "</script>");
 }
 
@@ -300,7 +300,7 @@ pub fn example_piece(kind: Kind) ?Example {
         },
         .client_binding_not_closed => .{
             .path = ts,
-            .source = page("<p>{{count</p>"),
+            .source = page("<p>{{count + 1</p>"),
             .at = "{{",
         },
         .client_binding_in_tag => .{

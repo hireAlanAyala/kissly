@@ -20,6 +20,7 @@ const Span = diagnostic.Span;
 const client = @import("build_diagnostic_examples_client.zig");
 const assets = @import("build_diagnostic_examples_assets.zig");
 const schema = @import("build_diagnostic_examples_schema.zig");
+const mistakes = @import("build_diagnostic_examples_mistakes.zig");
 const size = @import("build_diagnostic_examples_size.zig");
 
 /// A file the example is in. Each place is named by its text: the first
@@ -68,6 +69,11 @@ pub fn example_of(kind: Kind) Example {
 }
 
 const example_groups = .{
+    mistakes.example_annotation,
+    mistakes.example_route,
+    mistakes.example_sdk,
+    mistakes.example_sql,
+    mistakes.example_client,
     example_annotation_a,
     example_annotation_b,
     example_route_a,
@@ -120,8 +126,8 @@ fn example_annotation_a(kind: Kind) ?Example {
         },
         .declaration_not_a_function => .{
             .path = ts,
-            .source = "// [handle] .place_order\nexport default function (ctx) {\n",
-            .at = "export default function (ctx) {",
+            .source = "// [handle] .place_order\nexport let handle = (ctx) => {\n",
+            .at = "export let handle = (ctx) => {",
             .in = "[handle] .place_order",
         },
         .function_not_exported => .{
@@ -636,6 +642,7 @@ fn example_names_a(kind: Kind) ?Example {
                 ".expectRows(1);\n" ++
                 "  if (!ctx.data.paid) return \"unpaid\";\n",
             .at = "\"unpaid\"",
+            .name = "unpaid",
             .in = "[handle] .place_order",
             .related = .{ .at = "db.execute" },
         },
@@ -1237,6 +1244,14 @@ const guide_head =
     \\in the browser one handler or `{{ }}` at a time, and the console shows
     \\them; a handler is an async function, so its error is an unhandled
     \\rejection.
+    \\
+    \\## TypeScript: the build does not check types
+    \\
+    \\The build reads the handlers for the framework's own rules. It does not
+    \\check types, so a name that is defined nowhere, a method that does not
+    \\exist or a field spelt wrong builds, and throws when the action runs:
+    \\`tiger-web check` and the page then show it at its line. The TypeScript
+    \\compiler, which a new project has, finds those before: `npx tsc --noEmit`.
     \\
     \\Each section below is one kind, with an example as the build prints it.
     \\

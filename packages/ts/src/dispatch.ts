@@ -40,8 +40,10 @@ import { DispatchScope, runHandle } from "./worker.js";
 import { ambientInstall, phaseRun } from "./ambient.js";
 import { parametersRefusal } from "./arguments.js";
 import { loadFailureText } from "./load_failure.js";
+import { actionRuns } from "./left.js";
+import { thrownPlace } from "./place.js";
 import {
-  failureClassCarry, failureClassOf, failureDataWrite, unreadableError,
+  failureClassOf, failureDataWrite, phaseError, textCut, unreadableError,
 } from "./failure.js";
 import { existsSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -576,9 +578,12 @@ function answerCall(funcIndex: number, requestId: bigint, args: Uint8Array): Uin
     }
   } catch (e: any) {
     // Where it was thrown, for whoever reads the server's log: the
-    // first line of the stack that is the project's.
-    const at = String(e?.stack || "").split("\n")[1]?.trim() || "";
-    return failureResult(requestId, `${e?.message ?? e}${at ? ` (${at})` : ""}`, e);
+    // first line of the stack that is the project's. A long message is
+    // cut before it, and never the place.
+    const place = thrownPlace(e);
+    const words = textCut(
+      _encoder.encode(String(e?.message ?? e)), failure_text_max - Buffer.byteLength(place));
+    return failureResult(requestId, `${_decoder.decode(words)}${place}`, e);
   }
 }
 
@@ -704,6 +709,7 @@ function prefetchResult(
   // breaks its contract throws, and the request fails with the reason
   // in this process's log.
   // A request, whose route accepted: it has a prefetch (`registryCheck`).
+  actionRuns(matchedOp);
   const prefetch = phases[matchedOp].prefetch;
   assert(typeof prefetch === "function", `${matchedOp} has a prefetch`);
   const idHex = routedId(routeResult);
@@ -987,6 +993,7 @@ function dispatchSubmittedPrefetch(
     return failureResult(requestId, `submitted_prefetch of ${opName}: the body is not an object`);
   }
   // A submitted operation, or a request a worker names: both have one.
+  actionRuns(opName);
   const prefetch = phases[opName].prefetch;
   assert(typeof prefetch === "function", `${opName} has a prefetch`);
   const prefetchCtx = {
@@ -1034,11 +1041,14 @@ function returnedRefusal(returned: unknown): string {
   return `render returned ${returned === null ? "null" : typeof returned}; ${page}`;
 }
 
-function phaseError(phase: string, operation: string, e: any): Error {
-  const error = new Error(`[${phase}] .${operation}: ${e?.message ?? e}`);
-  if (e?.stack) error.stack = `${error.message}\n${String(e.stack).split("\n").slice(1).join("\n")}`;
-  // What it was: an assertion, a limit refused at the call, or a throw.
-  return failureClassCarry(error, e);
+/// A handler reads a field of a row that is not there: the engine names
+/// the field, and this the queries that found no row, one of which it
+/// was read from. Empty for anything else thrown, and when each found one.
+function rowMissingNote(e: any, prefetched: Record<string, unknown>): string {
+  if (!(e instanceof TypeError) || !/^Cannot read properties of null /.test(e.message)) return "";
+  const missing = Object.keys(prefetched).filter((key) => prefetched[key] === null);
+  if (missing.length === 0) return "";
+  return `. Found no row: ${missing.map((key) => `\`${key}\``).join(", ")}`;
 }
 
 /// Run `handle` (and `render`, for a request) and build the RESULT. A
@@ -1057,6 +1067,7 @@ function handleRender(
   // Handle phase — reuse write array. What the handle dispatches
   // (`worker.<name>(...)`, from the SDK) lands in a scope that is this
   // run's alone: see worker.ts.
+  actionRuns(opName);
   _writes.length = 0;
   // With no page to render, a cron's run or an operation a worker's run
   // submitted (`browserRefusal`): the latter's dispatches take that
@@ -1079,13 +1090,13 @@ function handleRender(
       // (ambient.ts), as every phase is.
       r = phaseRun("handle", runHandle, scope, handle, ctx, _writeDb);
     } catch (e: any) {
-      throw phaseError("handle", opName, e);
+      throw phaseError("handle", opName, e, rowMissingNote(e, prefetched));
     }
     // Not "ok": the request fails as if handle had thrown, and nothing
     // it wrote is sent.
     if (thenable(r)) {
       settleIgnored(r);
-      throw phaseError("handle", opName, `handle returned a promise; ${notAsync}`);
+      throw phaseError("handle", opName, new Error(`handle returned a promise; ${notAsync}`));
     }
     try {
       status = statusRead(r);
@@ -1130,18 +1141,18 @@ function handleRender(
       returned = phaseRun("render", renderFn, rc, page);
     } catch (e: any) {
       pageSealQuiet(page);
-      throw phaseError("render", opName, e);
+      throw phaseError("render", opName, e, rowMissingNote(e, prefetched));
     }
     if (thenable(returned)) {
       settleIgnored(returned);
       pageSealQuiet(page);
-      throw phaseError("render", opName, `render returned a promise; ${notAsync}`);
+      throw phaseError("render", opName, new Error(`render returned a promise; ${notAsync}`));
     }
     // A render returns nothing: what it returned would be lost, and the
     // old shape (a string, a list of html, js and signals) is said so.
     if (returned !== undefined) {
       pageSealQuiet(page);
-      throw phaseError("render", opName, returnedRefusal(returned));
+      throw phaseError("render", opName, new Error(returnedRefusal(returned)));
     }
     try {
       items = pageSeal(page);

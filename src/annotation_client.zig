@@ -198,7 +198,20 @@ fn operations_of(
     // arena: it outlives any copy of the annotation.
     for (annotations) |ann| {
         if (ann.phase != .translate) continue;
-        const match = ann.route_match orelse continue;
+        // A route whose `// match` was refused is an action all the same,
+        // and a page that calls it is not refused too: the build stops on
+        // the one error, and these are written nowhere.
+        const match = ann.route_match orelse {
+            try operations.append(.{
+                .name = ann.operation,
+                .method = "GET",
+                .path = "/",
+                .params = &.{},
+                .live = false,
+                .read = false,
+            });
+            continue;
+        };
         const method = try std.ascii.allocUpperString(arena, @tagName(match.method));
         try operations.append(.{
             .name = ann.operation,

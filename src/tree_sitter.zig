@@ -152,11 +152,32 @@ pub fn typescript() *const Language {
     return tree_sitter_typescript();
 }
 
+/// The longest one text is read for. The largest file the build takes
+/// (1 MiB) is read in a small part of it when it is whole; one of
+/// thousands of syntax errors takes a time that grows with their square,
+/// and would be read for minutes.
+const parse_time_max_us = 5 * std.time.us_per_s;
+
 /// `text` parsed as `language`. A text that does not parse still gives
 /// a tree: its errors are `ERROR` and missing nodes (`Node.has_error`).
-/// Null only when tree-sitter could not allocate.
+/// Of a text so broken that reading it does not end in time, the tree is
+/// of its beginning, up to where an error is in it: whoever asks finds
+/// the error, and reads no more. Null only when tree-sitter could not
+/// allocate.
 pub fn parse(language: *const Language, text: []const u8) ?Tree {
+    if (parse_for(language, text, parse_time_max_us)) |tree| return tree;
+    var length: usize = 4096;
+    while (length < text.len) : (length *= 8) {
+        const tree = parse_for(language, text[0..length], parse_time_max_us) orelse return null;
+        if (tree.root().has_error()) return tree;
+        tree.deinit();
+    }
+    return null;
+}
+
+fn parse_for(language: *const Language, text: []const u8, time_max_us: u64) ?Tree {
     assert(text.len <= std.math.maxInt(u32));
+    assert(time_max_us > 0);
     const parser = ts_parser_new() orelse return null;
     defer ts_parser_delete(parser);
 
@@ -164,6 +185,7 @@ pub fn parse(language: *const Language, text: []const u8) ?Tree {
     // A pinned grammar's ABI is one the pinned runtime reads: a
     // mismatch is the build's own bug, never the developer's.
     assert(set);
+    ts_parser_set_timeout_micros(parser, time_max_us);
     const tree = ts_parser_parse_string(parser, null, text.ptr, @intCast(text.len)) orelse
         return null;
     return .{ .tree = tree };
@@ -179,6 +201,7 @@ extern fn ts_node_named_child_count(node: Node) u32;
 extern fn ts_node_named_child(node: Node, index: u32) Node;
 extern fn ts_parser_new() ?*Parser;
 extern fn ts_parser_delete(parser: *Parser) void;
+extern fn ts_parser_set_timeout_micros(parser: *Parser, time_max_us: u64) void;
 extern fn ts_parser_set_language(parser: *Parser, language: *const Language) bool;
 extern fn ts_parser_parse_string(
     parser: *Parser,
@@ -231,6 +254,19 @@ test "tree_sitter: a text that does not parse has an error in its tree" {
     defer tree.deinit();
 
     try std.testing.expect(tree.root().has_error());
+}
+
+test "tree_sitter: a text not read in its time is one with an error, near its beginning" {
+    const text = "const words = [\n" ++ "  { id: 1 n: 2 }\n" ** 2000;
+    try std.testing.expect(parse_for(typescript(), text, 1) == null);
+    const whole = parse_for(typescript(), "const a = 1;\n", parse_time_max_us).?;
+    defer whole.deinit();
+
+    try std.testing.expect(!whole.root().has_error());
+    const beginning = parse_for(typescript(), text[0..4096], parse_time_max_us).?;
+    defer beginning.deinit();
+
+    try std.testing.expect(beginning.root().has_error());
 }
 
 test "tree_sitter: TypeScript parses, a node's parent and children" {

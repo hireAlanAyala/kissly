@@ -197,6 +197,7 @@ check("parameters follow one another",
       "?2 is NaN, which SQLite would store as NULL; write null if empty is meant. "],
     ["an object", { a: 1 }, "?2 is an object, and SQL takes null, a number, a string, a " +
       "boolean, a bigint or a Uint8Array. "],
+    ["a Date", new Date(0), "?2 is a Date; keep a time as a number, as `ctx.now` is "],
     ["an array", [1], "?2 is an array, and SQL takes "],
     ["a function", () => 1, "?2 is a function, and SQL takes "],
     ["a symbol", Symbol("s"), "?2 is a symbol, and SQL takes "],

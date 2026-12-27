@@ -106,7 +106,11 @@ fn parse_commands(args: *std.process.ArgIterator, comptime Commands: type) Comma
             return @unionInit(Commands, field.name, parse_flags(args, field.type));
         }
     }
-    fatal("unknown subcommand: '{s}'", .{first_arg});
+    // Ours: what there is, as when none is given.
+    fatal("unknown subcommand: '{s}', expected {s}", .{
+        first_arg,
+        comptime fields_to_comma_list(Commands),
+    });
 }
 
 fn parse_flags(args: *std.process.ArgIterator, comptime Flags: type) Flags {
@@ -207,6 +211,15 @@ fn parse_flags(args: *std.process.ArgIterator, comptime Flags: type) Flags {
     var result: Flags = undefined;
     var parsed_positional = false;
     next_arg: while (args.next()) |arg| {
+        // Ours: a command says how it is used too, when it has the text
+        // (docs/internal/decision-plain-text.md).
+        if (@hasDecl(Flags, "help")) {
+            if (std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "--help")) {
+                std.io.getStdOut().writeAll(Flags.help) catch std.process.exit(1);
+                std.process.exit(0);
+            }
+        }
+
         comptime var field_len_prev = std.math.maxInt(usize);
         inline for (fields_named) |field| {
             const flag = comptime flag_name(field);
@@ -215,7 +228,9 @@ fn parse_flags(args: *std.process.ArgIterator, comptime Flags: type) Flags {
             field_len_prev = field.name.len;
             if (std.mem.startsWith(u8, arg, flag)) {
                 if (parsed_positional) {
-                    fatal("unexpected trailing option: '{s}'", .{arg});
+                    // Ours: the order, which "trailing" alone does not say.
+                    fatal("unexpected trailing option: '{s}'; options come before the other " ++
+                        "arguments", .{arg});
                 }
 
                 @field(counts, field.name) += 1;
@@ -329,7 +344,8 @@ fn parse_flag_split_value(flag: []const u8, arg: [:0]const u8) [:0]const u8 {
 
     const value = arg[flag.len..];
     if (value.len == 0) {
-        fatal("{s}: expected value separator '='", .{flag});
+        // Ours: the form, for one who wrote `--port 3000`.
+        fatal("{s}: expected value separator '=', as in {s}=<value>", .{ flag, flag });
     }
     if (value[0] != '=') {
         fatal(
@@ -627,6 +643,11 @@ pub const main =
             required: struct {
                 foo: u8,
                 bar: u8,
+
+                pub const help =
+                    \\required help
+                    \\
+                ;
             },
             values: struct {
                 int: u32 = 0,
@@ -857,26 +878,25 @@ test "flags" {
         \\
     ));
 
+    const expected_subcommands = " expected 'empty', 'prefix', 'positional', 'extended', " ++
+        "'required', 'values', or 'subcommand'\n";
     try t.check(&.{""}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unknown subcommand: ''
-        \\
-    ));
+        \\error: unknown subcommand: '',
+    ++ expected_subcommands));
 
     try t.check(&.{"bogus"}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unknown subcommand: 'bogus'
-        \\
-    ));
+        \\error: unknown subcommand: 'bogus',
+    ++ expected_subcommands));
 
     try t.check(&.{"--int=92"}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unknown subcommand: '--int=92'
-        \\
-    ));
+        \\error: unknown subcommand: '--int=92',
+    ++ expected_subcommands));
 
     try t.check(&.{ "empty", "--help" }, snap(@src(),
         \\status: 1
@@ -1003,14 +1023,14 @@ test "flags" {
     try t.check(&.{ "positional", "x", "--flag" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected trailing option: '--flag'
+        \\error: unexpected trailing option: '--flag'; options come before the other arguments
         \\
     ));
 
     try t.check(&.{ "positional", "x", "--flag", "y" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected trailing option: '--flag'
+        \\error: unexpected trailing option: '--flag'; options come before the other arguments
         \\
     ));
 
@@ -1049,6 +1069,16 @@ test "flags" {
         \\status: 1
         \\stderr:
         \\error: unexpected argument: '--surprise'
+        \\
+    ));
+
+    // Ours: a command's own help, wherever it is asked for.
+    for ([_][]const []const u8{
+        &.{ "required", "--help" },
+        &.{ "required", "--foo=1", "-h" },
+    }) |cli| try t.check(cli, snap(@src(),
+        \\stdout:
+        \\required help
         \\
     ));
 
@@ -1128,7 +1158,7 @@ test "flags" {
     try t.check(&.{ "values", "--int" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --int: expected value separator '='
+        \\error: --int: expected value separator '=', as in --int=<value>
         \\
     ));
 

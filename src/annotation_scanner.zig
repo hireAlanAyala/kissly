@@ -76,6 +76,7 @@ const prefetch_keys_agree = body_checks.prefetch_keys_agree;
 const skip_string_literal = body_checks.skip_string_literal;
 const synchronous_kind = body_checks.synchronous_kind;
 const PrimitiveCallIterator = body_checks.PrimitiveCallIterator;
+const mistakes = @import("annotation_mistakes.zig");
 const primitive_worker = body_checks.primitive_worker;
 const operation_uses_check = body_checks.operation_uses_check;
 const worker_reads_check = body_checks.worker_reads_check;
@@ -148,11 +149,9 @@ const RouteMatch = struct {
         self.query_params = names;
     }
 
-    /// HTTP methods recognized in match directives. Superset of
-    /// framework's http.Method — the scanner accepts PATCH even though
-    /// the framework parser doesn't (yet). Comptime assertion below
-    /// verifies the framework's methods are a subset.
-    const Method = enum { get, post, put, delete, patch };
+    /// HTTP methods recognized in match directives: the framework's
+    /// http.Method, which the comptime assertion below checks.
+    const Method = enum { get, post, put, delete };
 
     /// Free the duped pattern. Single free site for the single dupe site.
     pub fn deinit(self: RouteMatch, allocator: std.mem.Allocator) void {
@@ -439,7 +438,6 @@ pub fn parse_match_directive(
             .{ .name = "POST", .method = .post },
             .{ .name = "PUT", .method = .put },
             .{ .name = "DELETE", .method = .delete },
-            .{ .name = "PATCH", .method = .patch },
         };
         for (pairs) |p| {
             if (std.ascii.eqlIgnoreCase(method_str, p.name)) break :parse_method p.method;
@@ -1377,6 +1375,13 @@ pub fn file_scan(
         if (code.len == 0) continue;
         if (parse_annotation(line, adapter.comment_prefix)) |found| {
             try walk.annotation_take(found.phase, line, found.operation, line_number, offset);
+            walk.name_ends_check(line, found.operation);
+        } else if (offset >= walk.bound_end and
+            mistakes.annotation_meant(content, line) != null)
+        {
+            const meant = mistakes.annotation_meant(content, line).?;
+            try walk.annotation_take(meant.phase, line, meant.operation, line_number, offset);
+            walk.annotation_meant_refuse(meant);
         } else if (is_comment(line, adapter.comment_prefix)) {
             try walk.comment_take(line, offset);
         } else {
@@ -1447,6 +1452,39 @@ const Walk = struct {
     /// The comment `line`, without the space around it.
     fn comment_span(walk: *const Walk, line: []const u8) Span {
         return Span.of(walk.content, std.mem.trim(u8, line, " \t\r"));
+    }
+
+    /// The name of an annotation ends at the first character that is not
+    /// one of a name's: `.get-order` would be an action called `get`.
+    fn name_ends_check(walk: *Walk, line: []const u8, operation: []const u8) void {
+        const pending = if (walk.pending) |*pending| pending else return;
+        const rest = line[Span.of(line, operation).end..];
+        const end = std.mem.indexOfAny(u8, rest, " \t\r") orelse rest.len;
+        if (end == 0) return;
+        const place = Span.of(walk.content, rest[0..end]);
+        var buffer: [diagnostic.name_size_max]u8 = undefined;
+        const whole = line[Span.of(line, operation).start..][0 .. operation.len + end];
+        const name = buffer[0..@min(buffer.len, whole.len)];
+        for (name, whole[0..name.len]) |*to, from| {
+            to.* = if (std.ascii.isAlphanumeric(from)) std.ascii.toLower(from) else '_';
+        }
+        walk.refuse(.action_name_spelling, place, name);
+        pending.directive_refused = true;
+    }
+
+    /// A comment that is an annotation but for a slip: read as the one
+    /// that was meant, so that the slip is the one error.
+    fn annotation_meant_refuse(walk: *Walk, meant: mistakes.AnnotationMeant) void {
+        const pending = if (walk.pending) |*pending| pending else return;
+        var buffer: [diagnostic.name_size_max]u8 = undefined;
+        const name = std.fmt.bufPrint(&buffer, "{s} [{s}] .{s}", .{
+            walk.adapter.comment_prefix, user_phase_name(meant.phase), meant.operation,
+        }) catch buffer[0..];
+        walk.diagnostics.add(diagnostic.make(.annotation_not_read, walk.file, meant.span, .{
+            .annotation = null,
+            .name = name,
+        }));
+        pending.directive_refused = true;
     }
 
     fn annotation_take(
@@ -1570,11 +1608,19 @@ const Walk = struct {
     /// `// match METHOD /pattern`, once.
     fn match_take(walk: *Walk, pending: *Pending, line: []const u8) !void {
         const found = parse_match_directive(line, walk.adapter.comment_prefix) orelse {
+            if (mistakes.match_method(line, walk.adapter.comment_prefix)) |method| {
+                walk.refuse(.route_method_unknown, Span.of(walk.content, method), method);
+                return;
+            }
             walk.refuse(.match_malformed, walk.comment_span(line), "");
             return;
         };
         if (pending.match != null) {
             walk.refuse(.match_repeated, walk.comment_span(line), "");
+            return;
+        }
+        if (mistakes.pattern_refused(found.pattern)) |refused| {
+            walk.refuse(refused.kind, Span.of(walk.content, refused.place), refused.name);
             return;
         }
         if (validate_route_pattern(found.pattern)) |kind| {
@@ -1820,6 +1866,19 @@ pub fn duplicate_check(diagnostics: *Diagnostics, annotations: []const Annotatio
                     b_declaration.end <= a_declaration.start);
             }
             if (a.phase == b.phase and std.mem.eql(u8, a.operation, b.operation)) {
+                // Names refused as they are written, and read up to there.
+                if (a.directive_refused and b.directive_refused) continue;
+                if (mistakes.action_copied(annotations, a, b)) {
+                    // Said once, at its first phase.
+                    if (a.phase != .translate) continue;
+                    const kind: Kind = .action_in_two_files;
+                    diagnostics.add(diagnostic.make(kind, b.file_index, b.span, .{
+                        .annotation = b.span,
+                        .name = b.operation,
+                        .related = .{ .file = a.file_index, .span = a.span },
+                    }));
+                    continue;
+                }
                 diagnostics.add(diagnostic.make(.phase_repeated, b.file_index, b.span, .{
                     .annotation = b.span,
                     .name = user_phase_name(b.phase),
@@ -1885,7 +1944,9 @@ pub fn operations_check(
         for (annotations[i + 1 ..]) |b| {
             const b_match = b.route_match orelse continue;
             const same_method = a_match.method == b_match.method;
-            const same_pattern = std.mem.eql(u8, a_match.pattern, b_match.pattern);
+            const same_pattern = mistakes.patterns_same(a_match.pattern, b_match.pattern);
+            // One action written twice is said as that (`duplicate_check`).
+            if (std.mem.eql(u8, a.operation, b.operation)) continue;
             if (same_method and same_pattern) {
                 diagnostics.add(diagnostic.make(.route_shared, b.file_index, b_match.span, .{
                     .annotation = b.span,
@@ -2029,7 +2090,15 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     // Scan all files recursively.
     {
         var dir = std.fs.cwd().openDir(scan_dir, .{ .iterate = true }) catch |err| {
-            try stderr.print("error: cannot open directory '{s}': {}\n", .{ scan_dir, err });
+            switch (err) {
+                error.NotDir => try stderr.print(
+                    "error: {s} is a file: give the folder it is in\n",
+                    .{scan_dir},
+                ),
+                else => try stderr.print("error: cannot open the folder {s}: {s}\n", .{
+                    scan_dir, mistakes.error_words(err),
+                }),
+            }
             return error.BuildRefused;
         };
         defer dir.close();
@@ -2051,9 +2120,38 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         var entries = std.ArrayList([]const u8).init(allocator);
         defer entries.deinit();
 
-        while (try walker.next()) |entry| {
+        while (walker.next() catch |err| {
+            const at = walker.name_buffer.items;
+            try stderr.print("error: cannot read the folder {s}/{s}: {s}\n", .{
+                dir_name, at, mistakes.error_words(err),
+            });
+            return error.BuildRefused;
+        }) |entry| {
             if (entry.kind != .file) continue;
-            if (comment_prefix(entry.basename) == null) continue;
+            if (comment_prefix(entry.basename) == null) {
+                if (!mistakes.file_kind_near(entry.basename)) continue;
+                const text = dir.readFileAlloc(
+                    allocator,
+                    entry.path,
+                    diagnostic.file_size_max,
+                ) catch continue;
+                const line = mistakes.annotation_first_line(text) orelse continue;
+                try stderr.print("error: {s}/{s}:{d}: an annotation in a file the build does " ++
+                    "not read\n  = help: name the file `{s}.ts`; a page is text in " ++
+                    "backticks, not JSX\n", .{
+                    dir_name, entry.path, line, std.fs.path.stem(entry.basename),
+                });
+                errors += 1;
+                continue;
+            }
+            if (mistakes.path_character(entry.path)) |char| {
+                try stderr.print("error: {s}/{}: a file's name has the character `{}` in it\n" ++
+                    "  = help: letters, digits, `.`, `_` and `-`\n", .{
+                    dir_name,                     std.zig.fmtEscapes(entry.path),
+                    std.zig.fmtEscapes(&.{char}),
+                });
+                return error.BuildRefused;
+            }
             // The walker reuses its buffer: the path is copied.
             try entries.append(try allocator.dupe(u8, entry.path));
         }
@@ -2071,11 +2169,15 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             ) catch |err| {
                 switch (err) {
                     error.FileTooBig => try stderr.print(
-                        "error: '{s}' is larger than {d} KiB, the most a file of handlers " ++
-                            "may be: move some of its actions to a file of their own\n",
-                        .{ path, diagnostic.file_size_max / 1024 },
+                        "error: {s} is larger than {d} KiB, the most a file under {s} may " ++
+                            "be\n" ++
+                            "  = help: move some of its actions to a file of their own, and " ++
+                            "data to the database, or read it in a [worker]\n",
+                        .{ path, diagnostic.file_size_max / 1024, dir_name },
                     ),
-                    else => try stderr.print("error: cannot read '{s}': {}\n", .{ path, err }),
+                    else => try stderr.print("error: cannot read '{s}': {s}\n", .{
+                        path, mistakes.error_words(err),
+                    }),
                 }
                 errors += 1;
                 continue;
@@ -2088,11 +2190,18 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 return error.BuildRefused;
             }
             try files.append(.{ .path = path, .content = content });
+            const file_index: u16 = @intCast(files.items.len - 1);
+            if (mistakes.utf8_ends(content)) |at| {
+                diagnostics.add(diagnostic.make(.file_not_utf8, file_index, at, .{
+                    .annotation = null,
+                }));
+                continue;
+            }
 
             _ = try scan_file_content(
                 allocator,
                 &diagnostics,
-                @intCast(files.items.len - 1),
+                file_index,
                 content,
                 prefix,
                 path,
@@ -2275,7 +2384,15 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             diagnostics.add(diagnostic.make(.worker_not_declared, ann.file_index, Span.of(
                 content,
                 name,
-            ), .{ .annotation = ann.span, .name = name }));
+            ), .{
+                .annotation = ann.span,
+                .name = name,
+                .related = annotation_place(mistakes.annotation_near(
+                    annotations.items,
+                    name,
+                    .worker,
+                )),
+            }));
         }
     }
 
@@ -2385,10 +2502,12 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                         }, .{ .annotation = ann.span }));
                         declared_ok = false;
                     }
+                    var refused: body_checks.PrefetchRefused = .{};
                     const declared_read = prefetch_declared(
                         reading.header,
                         reading.body,
                         adapter.comment_prefix,
+                        &refused,
                     );
                     if (declared_read) |declared| {
                         declared_keys = try allocator.dupe(
@@ -2404,16 +2523,20 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                     } else |err| {
                         // An async prefetch points at its `async`, as an
                         // async route, handle or render does; the rest
-                        // of the contract is the whole function's.
-                        const kind = prefetch_contract_kind(err);
+                        // of the contract at the text that breaks it.
+                        const body_start = Span.of(content, reading.body).start;
                         const span = switch (err) {
                             error.Async => body_checks.declaration_async_span(
                                 content,
                                 function.header,
                                 adapter.comment_prefix,
                             ),
-                            else => ann.span,
+                            else => if (refused.place) |place|
+                                place_span(body_start, place)
+                            else
+                                ann.span,
                         };
+                        const kind = prefetch_contract_kind(err);
                         diagnostics.add(diagnostic.make(kind, ann.file_index, span, .{
                             .annotation = ann.span,
                         }));
@@ -2501,6 +2624,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             .translate, .worker, .cron => {}, // Route/worker/cron have no SQL.
         }
     }
+    mistakes.check(&diagnostics, annotations.items, files.items);
     // What the server can run of a cron's prefetch: known only once
     // the queries are extracted, above.
     cron_prefetch_check(&diagnostics, annotations.items);
@@ -2559,7 +2683,13 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     const stdout = std.io.getStdOut().writer();
     try diagnostics_report(stderr, files.items, &diagnostics, errors);
 
-    try stdout.print("OK: {d} annotations in {s}/\n", .{ annotations.items.len, scan_dir });
+    try stdout.print("OK: {d} annotations in {s}/\n", .{
+        annotations.items.len,
+        std.mem.trimRight(u8, scan_dir, "/"),
+    });
+    if (annotations.items.len == 0) {
+        try stdout.writeAll("note: no action is written there yet: docs/guide/first-app.md\n");
+    }
     try two_trips_report(allocator, stdout, annotations.items);
 
     // The project's operations: the saved registry plus anything new in
@@ -2699,6 +2829,14 @@ fn schema_read(
     return input;
 }
 
+fn place_span(body_start: u32, place: body_checks.PrefetchPlace) Span {
+    assert(place.start < place.end);
+    return .{
+        .start = body_start + @as(u32, @intCast(place.start)),
+        .end = body_start + @as(u32, @intCast(place.end)),
+    };
+}
+
 /// Writes the build's diagnostics, once, and stops the build when there
 /// is an error among them or among the `plain` ones already printed (a
 /// file that could not be read). Warnings alone do not stop it.
@@ -2708,6 +2846,7 @@ fn diagnostics_report(
     diagnostics: *Diagnostics,
     plain: u32,
 ) !void {
+    diagnostics.unread_alone();
     const errors = diagnostics.errors_total;
     const said = errors + plain;
     if (said > 0) try diagnostic.write(writer, files, diagnostics, plain);
@@ -2734,6 +2873,12 @@ pub fn status_returned(
     return .{ .file = handle.file_index, .span = Span.of(content, status) };
 }
 
+/// Where an annotation is, as an error's second place.
+pub fn annotation_place(annotation: ?Annotation) ?diagnostic.Related {
+    const ann = annotation orelse return null;
+    return .{ .file = ann.file_index, .span = ann.span };
+}
+
 /// One SQL literal of a phase (`SqlStringIterator`, a slice of
 /// `content`), against what the phase may run: a prefetch and a render
 /// read, a handle writes, and none names the framework's own tables.
@@ -2746,7 +2891,10 @@ fn sql_check(
     const span = Span.of(content, sql);
     const refused: ?Kind = switch (ann.phase) {
         .prefetch => if (sql_starts_with_select(sql)) null else .prefetch_sql_not_select,
-        .render => if (sql_starts_with_select(sql)) null else .render_sql_not_select,
+        .render => if (sql_starts_with_select(sql) or !mistakes.sql_write_shaped(sql))
+            null
+        else
+            .render_sql_not_select,
         .execute => if (sql_starts_with_write(sql)) null else .handle_sql_not_write,
         .translate, .worker, .cron => unreachable,
     };
@@ -2760,9 +2908,10 @@ fn sql_check(
     }
 }
 
-/// Says how the sidecar's operations run: a count of those of one
-/// round trip, and a line for each of two, with why (`TwoTrips`), by
-/// name. Nothing when no operation runs in a sidecar.
+/// Says which operations are a little slower than they could be: those
+/// of two round trips (`TwoTrips`), by name, with why. Nothing is wrong
+/// with them, and the words say so. An operation a worker names is left
+/// out: it has no `route` to change. Nothing when there is none.
 pub fn two_trips_report(
     allocator: std.mem.Allocator,
     writer: anytype,
@@ -2771,21 +2920,22 @@ pub fn two_trips_report(
     var two = std.ArrayList(Annotation).init(allocator);
     defer two.deinit();
 
-    var one_count: u32 = 0;
     var name_width: usize = 0;
     for (annotations) |ann| {
         if (ann.phase != .prefetch) continue;
         // find_adapter null is unreachable, as in the SQL validation.
         const adapter = find_adapter(ann.file) orelse unreachable;
         if (adapter.runtime != .sidecar) continue;
-        if (ann.two_trips == null) {
-            one_count += 1;
-            continue;
-        }
+        if (ann.two_trips == null) continue;
+        const routed = for (annotations) |other| {
+            if (other.phase != .translate) continue;
+            if (std.mem.eql(u8, other.operation, ann.operation)) break true;
+        } else false;
+        if (!routed) continue;
         try two.append(ann);
         name_width = @max(name_width, ann.operation.len);
     }
-    if (one_count == 0 and two.items.len == 0) return;
+    if (two.items.len == 0) return;
 
     const by_name = struct {
         fn less(_: void, a: Annotation, b: Annotation) bool {
@@ -2794,10 +2944,8 @@ pub fn two_trips_report(
     }.less;
     std.mem.sort(Annotation, two.items, {}, by_name);
 
-    try writer.print("One round trip: {d} action(s).\n", .{one_count});
-    if (two.items.len == 0) return;
-    try writer.print("Two round trips: {d} action(s), whose queries the server " ++
-        "cannot run ahead of the sidecar:\n", .{two.items.len});
+    try writer.writeAll("note: nothing to correct: the rows of these are read a little " ++
+        "slower, after the handlers are asked which\n");
     for (two.items) |ann| {
         assert(ann.operation.len <= name_width);
         try writer.print("  .{s}", .{ann.operation});
@@ -3509,12 +3657,13 @@ fn js_property(entry: []const u8) ?struct { key: []const u8, value: []const u8 }
     return .{ .key = key, .value = entry[colon + 1 ..] };
 }
 
-/// A sidecar route that returns `body`, the key's name before `data`,
-/// or `params`, which was spread into a two-trip prefetch and is gone:
-/// refused at the key, in each object literal a `return` of the
-/// function gives (the SDK refuses it, and any key it does not read,
-/// when the route runs). A key in a spread or a built object is the
-/// SDK's to see.
+/// A sidecar route that returns a key nothing reads: `body`, the key's
+/// name before `data`; `params`, which was spread into a two-trip
+/// prefetch and is gone; or any other but `id` and `data`. Refused at
+/// the key, in each object literal a `return` of the function gives (the
+/// SDK refuses it too, when the route runs). A key in a spread or a
+/// built object is the SDK's to see, and so is one of a `return` in a
+/// function written inside the route, which may be the route's own.
 pub fn route_body_returned_check(
     diagnostics: *Diagnostics,
     annotations: []const Annotation,
@@ -3544,13 +3693,20 @@ pub fn route_body_returned_check(
                     .route_returns_body
                 else if (std.mem.eql(u8, property.key, "params"))
                     .route_params_returned
+                else if (std.mem.eql(u8, property.key, "id") or
+                    std.mem.eql(u8, property.key, "data") or
+                    !body_checks.at_top_level(body, token.start))
+                    continue
                 else
-                    continue;
+                    .route_return_key_unknown;
                 diagnostics.add(diagnostic.make(
                     kind,
                     ann.file_index,
                     Span.of(content, property.key),
-                    .{ .annotation = ann.span },
+                    .{
+                        .annotation = ann.span,
+                        .name = if (kind == .route_return_key_unknown) property.key else "",
+                    },
                 ));
             }
         }
@@ -3935,7 +4091,10 @@ fn parse_int_literal(s: []const u8) ?i64 {
     if (i >= s.len) return null;
     while (i < s.len) : (i += 1) {
         if (s[i] < '0' or s[i] > '9') return null;
-        val = val * 10 + @as(i64, s[i] - '0');
+        // One too large for the database's integers is read by the
+        // handlers' own process, which rounds it as JavaScript does.
+        val = std.math.mul(i64, val, 10) catch return null;
+        val = std.math.add(i64, val, s[i] - '0') catch return null;
     }
     return if (neg) -val else val;
 }
@@ -3982,7 +4141,9 @@ fn extract_return_keys(
             body[pos] != '\n' and body[pos] != '\r') pos += 1;
         if (pos == key_start) return null;
 
-        keys[count] = body[key_start..pos];
+        // `"item": ...` is the name `item`, as `prefetch_declared` reads it.
+        keys[count] = std.mem.trim(u8, body[key_start..pos], "\"'");
+        if (keys[count].len == 0) return null;
         count += 1;
 
         // Skip whitespace after key.
@@ -4096,6 +4257,26 @@ fn registry_load(
     return registry;
 }
 
+/// Why the operations file is not JSON: most often a merge.
+fn registry_unread_write(
+    stderr: anytype,
+    path: []const u8,
+    content: []const u8,
+    err: anyerror,
+) !void {
+    if (mistakes.merge_conflict_line(content)) |line| return stderr.print(
+        "error: {s}:{d}: a git merge left both sides of a conflict here\n" ++
+            "  = why: each action has its number for good: the logs of a running server " ++
+            "are read by it\n" ++
+            "  = help: keep the lines of both sides, and give one of two actions with one " ++
+            "number the next free one. Do not delete the file\n",
+        .{ path, line },
+    );
+    try stderr.print("error: {s}: not JSON as the build writes it ({s})\n" ++
+        "  = help: take the file back from git. It gives each action its number for " ++
+        "good, so do not delete it\n", .{ path, @errorName(err) });
+}
+
 pub fn registry_parse(
     allocator: std.mem.Allocator,
     path: []const u8,
@@ -4107,10 +4288,7 @@ pub fn registry_parse(
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, allocator, content, .{
         .duplicate_field_behavior = .@"error",
     }) catch |err| {
-        try stderr.print(
-            "error: {s}: the operations file is not valid JSON: {}\n",
-            .{ path, err },
-        );
+        try registry_unread_write(stderr, path, content, err);
         return error.RegistryInvalid;
     };
     if (parsed != .object) {
@@ -4142,7 +4320,8 @@ pub fn registry_parse(
             return error.RegistryInvalid;
         };
         if (names_by_value[value]) |name_other| {
-            try stderr.print("error: {s}: '{s}' and '{s}' both have value {d}\n", .{
+            try stderr.print("error: {s}: '{s}' and '{s}' both have value {d}\n" ++
+                "  = help: give the newer of the two the next number no action has\n", .{
                 path, name_other, name, value,
             });
             return error.RegistryInvalid;
@@ -4195,13 +4374,20 @@ fn snake_case_valid(name: []const u8) bool {
 /// (`packages/ts/src/codegen.ts`, `operationNameRefuse`), and in an
 /// object literal `__proto__` sets the prototype. The rest are what the
 /// generated enum declares beside its names (`emit_operations_section`):
-/// an enum with a value of the same name does not compile.
+/// an enum with a value of the same name does not compile. `_` is Zig's for
+/// no name.
 fn operation_name_reserved(name: []const u8) bool {
-    const reserved = [_][]const u8{ "__proto__", "from_string", "is_worker", "is_mutation" };
+    const reserved = [_][]const u8{ "_", "__proto__", "from_string", "is_worker", "is_mutation" };
     for (reserved) |word| {
         if (std.mem.eql(u8, name, word)) return true;
     }
     return false;
+}
+
+/// The same of a status, for the generated list of them
+/// (`emit_status_enum`).
+fn status_name_reserved(name: []const u8) bool {
+    return std.mem.eql(u8, name, "_") or std.mem.eql(u8, name, "from_string");
 }
 
 /// Why an annotation's operation name cannot be an operation's, by
@@ -4414,9 +4600,9 @@ pub fn operation_may_write(
     const function = switch (handle.binding) {
         .function => |function| function,
         .skipped => return false,
-        // Said already, and the build stops on it before the project's
-        // tables are written.
-        .refused => return false,
+        // Its body is not read: said already, and the build stops on it
+        // before the project's tables are written.
+        .refused => return true,
         // Only a [cron] binds none.
         .none => unreachable,
     };
@@ -4462,7 +4648,7 @@ pub fn statuses_collect(
     const statuses_max = protocol.statuses_max;
     for (op_statuses) |operation| {
         for (operation.statuses) |name| {
-            if (!snake_case_valid(name)) {
+            if (!snake_case_valid(name) or status_name_reserved(name)) {
                 diagnostics.add(status_diagnostic(
                     .status_name_invalid,
                     annotations,

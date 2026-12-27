@@ -38,6 +38,9 @@ pub const prefix_min = 8;
 pub const Names = struct {
     registry_checksum: u32,
     name_of: *const fn (operation: u16) ?[]const u8,
+    /// The names of an operation's queries, in the order of their rows
+    /// in a CALL. None: they are numbered.
+    keys_of: ?*const fn (operation: u16) []const []const u8 = null,
 
     fn of(names: Names, header: *const SlotHeader) ?[]const u8 {
         if (header.registry_checksum != names.registry_checksum) return null;
@@ -339,6 +342,11 @@ pub fn show(
     frames: ?[]const u8,
 ) !void {
     try out.print("reference         {x:0>32}\n", .{header.reference});
+    // What went wrong comes first: the rest is about it.
+    const answered = header.answered() and header.cause == 0;
+    if (!answered) {
+        try out.print("failure text      {}\n", .{std.zig.fmtEscapes(header.text())});
+    }
     try out.print("sequence          {d}\n", .{header.sequence});
     try out.writeAll("time              ");
     try time_write(out, header.time_ms);
@@ -355,7 +363,7 @@ pub fn show(
     try out.writeAll("handlers          ");
     try fingerprint_write(out, header.handlers_fingerprint);
     try out.writeAll("\n");
-    if (header.answered() and header.cause == 0) {
+    if (answered) {
         try out.writeAll("kind              none: a call answered, not a failure\n");
         try out.writeAll("cause             none\n");
     } else {
@@ -378,11 +386,7 @@ pub fn show(
     try out.print("answer            {d} bytes\n", .{header.answer_len});
     try out.print("checksum          {x:0>32}\n", .{header.checksum});
     try out.print("checksum frames   {x:0>32}\n", .{header.checksum_frames});
-    try out.print("failure text      {}\n", .{std.zig.fmtEscapes(header.text())});
-    if (header.call_len + header.answer_len == 0) {
-        try out.writeAll("frames            not kept (--failures-inputs)\n");
-        return;
-    }
+    if (header.call_len + header.answer_len == 0) return frames_absent_write(out, header);
     const bytes = frames orelse {
         try out.writeAll("frames            do not check: written over, or damaged\n");
         return;
@@ -396,6 +400,17 @@ pub fn show(
         bytes[header.call_len..],
         header.protocol_version,
     );
+}
+
+/// A record with no frames: why. A worker's run keeps none, whatever the
+/// server was started with.
+fn frames_absent_write(out: anytype, header: *const SlotHeader) !void {
+    assert(header.call_len == 0);
+    assert(header.answer_len == 0);
+    if (header.slot_kind == @intFromEnum(failure_record.SlotKind.worker_run)) {
+        return out.writeAll("frames            not kept: a worker's run keeps none\n");
+    }
+    try out.writeAll("frames            not kept (--failures-inputs)\n");
 }
 
 /// A failure the sidecar answered: its class (`protocol.FailureClass`),
@@ -889,10 +904,12 @@ pub fn call_write(out: anytype, call: []const u8, names: Names, registry: u32) !
         return out.writeAll("call context      cut short\n");
     try out.writeAll("call time         ");
     try time_write(out, @divFloor(context.now_us, std.time.us_per_ms));
-    try out.print("\ncall visitor      {x:0>32}\ncall user         {x:0>32}\n", .{
-        context.visitor,
-        context.user,
-    });
+    try out.print("\ncall visitor      {x:0>32}\n", .{context.visitor});
+    if (context.user == 0) {
+        try out.writeAll("call user         none: nobody is signed in\n");
+    } else {
+        try out.print("call user         {x:0>32}\n", .{context.user});
+    }
     if (context.dispatch.page == 0) {
         try out.writeAll("call dispatch     none\n");
     } else {
@@ -934,19 +951,25 @@ const Reader = struct {
     }
 };
 
-fn operation_value_write(out: anytype, reader: *Reader, names: Names, registry: u32) !void {
+fn operation_value_write(
+    out: anytype,
+    reader: *Reader,
+    names: Names,
+    registry: u32,
+) !protocol.OperationValue {
     const operation = try reader.int(protocol.OperationValue, .big);
     try out.print("call action       {d}", .{operation});
     if (registry == names.registry_checksum) {
         if (names.name_of(operation)) |name| try out.print(" .{s}", .{name});
     }
     try out.print("\ncall id           {x:0>32}\n", .{try reader.int(u128, .little)});
+    return operation;
 }
 
 /// `[operation][id][route_len][method][path][params_len][params]
 /// [body_len][body][row_set_count][row sets]` (`sidecar_dispatch.zig`).
 fn handle_render_write(out: anytype, reader: *Reader, names: Names, registry: u32) !void {
-    try operation_value_write(out, reader, names, registry);
+    const operation = try operation_value_write(out, reader, names, registry);
     const route_len = try reader.int(u16, .big);
     if (route_len > 0) {
         const route = try reader.take(route_len);
@@ -956,24 +979,76 @@ fn handle_render_write(out: anytype, reader: *Reader, names: Names, registry: u3
     try body_write(out, try reader.take(try reader.int(u16, .big)));
     const row_set_count = (try reader.take(1))[0];
     try out.print("call row sets     {d}\n", .{row_set_count});
+    const keys: []const []const u8 = keys: {
+        if (registry != names.registry_checksum) break :keys &.{};
+        const keys_of = names.keys_of orelse break :keys &.{};
+        break :keys keys_of(operation);
+    };
     for (0..row_set_count) |index| {
-        const header = protocol.read_row_set_header(reader.bytes, reader.pos) orelse
-            return error.CutShort;
-        const rows = protocol.read_row_count(reader.bytes, header.pos) orelse
-            return error.CutShort;
-        reader.pos = rows.pos;
-        for (0..rows.count) |_| {
-            for (0..header.count) |_| {
-                const value = protocol.read_value(reader.bytes, reader.pos) orelse
-                    return error.CutShort;
-                reader.pos = value.pos;
+        // Not this build's list: the numbers alone.
+        const key = if (keys.len == row_set_count) keys[index] else "";
+        try row_set_write(out, reader, @intCast(index), key);
+    }
+}
+
+/// The rows of a query that are written, and the bytes of a text of
+/// them: to see at a glance what the handler was given. `--export` to a
+/// `.json` writes them whole.
+const rows_shown_max = 3;
+const cell_shown_max = 40;
+
+/// One query's rows: how many and, for the first of them, each column
+/// and its value.
+fn row_set_write(out: anytype, reader: *Reader, index: u8, key: []const u8) !void {
+    const header = protocol.read_row_set_header(reader.bytes, reader.pos) orelse
+        return error.CutShort;
+    const rows = protocol.read_row_count(reader.bytes, header.pos) orelse
+        return error.CutShort;
+    reader.pos = rows.pos;
+    try out.print("call row set {d}    ", .{index + 1});
+    if (key.len > 0) try out.print("{s}: ", .{key});
+    if (rows.count == 0) {
+        try out.writeAll("no row\n");
+    } else {
+        try out.print("{d} row{s}, {d} column{s}\n", .{
+            rows.count,
+            if (rows.count == 1) "" else "s",
+            header.count,
+            if (header.count == 1) "" else "s",
+        });
+    }
+    for (0..rows.count) |row| {
+        const shown = row < rows_shown_max;
+        if (shown) try out.writeAll("  row            ");
+        for (header.columns[0..header.count]) |column| {
+            const read = protocol.read_value(reader.bytes, reader.pos) orelse
+                return error.CutShort;
+            reader.pos = read.pos;
+            if (shown) {
+                try out.print(" {}=", .{std.zig.fmtEscapes(column.name)});
+                try cell_write(out, read.value);
             }
         }
-        try out.print("call row set {d}    {d} rows, {d} columns\n", .{
-            index + 1,
-            rows.count,
-            header.count,
+        if (shown) try out.writeAll("\n");
+    }
+    if (rows.count > rows_shown_max) {
+        try out.print("  and {d} more: --export=call.json writes them all\n", .{
+            rows.count - rows_shown_max,
         });
+    }
+}
+
+fn cell_write(out: anytype, value: protocol.Value) !void {
+    switch (value) {
+        .integer => |integer| try out.print("{d}", .{integer}),
+        .float => |float| try out.print("{d}", .{float}),
+        .text => |text| {
+            const cut = text[0..@min(text.len, cell_shown_max)];
+            try out.print("\"{}\"", .{std.zig.fmtEscapes(cut)});
+            if (cut.len < text.len) try out.print(" ({d} bytes)", .{text.len});
+        },
+        .blob => |blob| try out.print("({d} bytes)", .{blob.len}),
+        .null => try out.writeAll("NULL"),
     }
 }
 
@@ -990,7 +1065,7 @@ fn route_prefetch_write(out: anytype, reader: *Reader) !void {
 /// it. A file of a server before protocol 16 may hold a
 /// `worker_completion`, which is not read (an unknown function).
 fn submitted_prefetch_write(out: anytype, reader: *Reader, names: Names, registry: u32) !void {
-    try operation_value_write(out, reader, names, registry);
+    _ = try operation_value_write(out, reader, names, registry);
     try body_write(out, try reader.take(try reader.int(u16, .big)));
 }
 
@@ -1215,10 +1290,68 @@ test "failures command: a CALL is decoded, and one cut short is said" {
     try expect_has(output.items, "call dispatch     page " ++ "0" ** 29 ++ "d15 order 3\n");
     try expect_has(output.items, "call body         " ++ body);
     try expect_has(output.items, "call row sets     0");
+    try expect_has(output.items, "call user         none: nobody is signed in\n");
 
     output.clearRetainingCapacity();
     try call_write(output.writer(), frame[0 .. len - 3], test_names, test_registry);
     try expect_has(output.items, "cut short");
+}
+
+fn test_keys_of(operation: u16) []const []const u8 {
+    assert(operation == 7);
+    return &.{ "item", "votes" };
+}
+
+test "failures command: the rows a handler was given are shown, under their query's name" {
+    const sd = @import("framework/sidecar_dispatch.zig").HandleRenderType(1024);
+    var rows: [512]u8 = undefined;
+    var pos: usize = 0;
+    // `item` found nothing; `votes` found four rows.
+    pos = protocol.write_row_set_header(rows[pos..], &.{.{ .name = "name" }}).?;
+    pos = protocol.write_row_count(&rows, pos, 0).?;
+    var header: [64]u8 = undefined;
+    const header_len = protocol.write_row_set_header(
+        &header,
+        &.{ .{ .name = "who" }, .{ .name = "at" } },
+    ).?;
+    stdx.copy_disjoint(.exact, u8, rows[pos..][0..header_len], header[0..header_len]);
+    pos = protocol.write_row_count(&rows, pos + header_len, 4).?;
+    for (0..4) |row| {
+        pos = protocol.write_value(&rows, pos, .{ .text = "a" ** 41 }).?;
+        pos = protocol.write_value(&rows, pos, .{ .integer = @intCast(row) }).?;
+    }
+    var frame: [protocol.frame_max]u8 = undefined;
+    const len = sd.build_frame(&frame, 9, &.{
+        .context = .{
+            .now_us = 1_765_524_587_123_456,
+            .visitor = 0xabc,
+            .user = 0xdef,
+            .seed = @splat(0x5e),
+            .dispatch = .{ .page = 0, .order = 0 },
+        },
+        .operation = 7,
+        .id = 0xfeed,
+        .route = null,
+        .body = "",
+        .rows_data = rows[0..pos],
+        .row_set_count = 2,
+    });
+    var output = std.ArrayList(u8).init(testing.allocator);
+    defer output.deinit();
+
+    var names = test_names;
+    names.keys_of = &test_keys_of;
+    try call_write(output.writer(), frame[0..len], names, test_registry);
+    try expect_has(output.items, "call row set 1    item: no row\n");
+    try expect_has(output.items, "call row set 2    votes: 4 rows, 2 columns\n" ++
+        "  row             who=\"" ++ "a" ** 40 ++ "\" (41 bytes) at=0\n");
+    try expect_has(output.items, " at=2\n  and 1 more: --export=call.json writes them all\n");
+    try expect_has(output.items, "call user         " ++ "0" ** 29 ++ "def\n");
+
+    // Another build's record: this one's names would be a guess.
+    output.clearRetainingCapacity();
+    try call_write(output.writer(), frame[0..len], names, test_registry + 1);
+    try expect_has(output.items, "call row set 1    no row\n");
 }
 
 test "failures command: call records are listed with --calls, and shown by their reference" {

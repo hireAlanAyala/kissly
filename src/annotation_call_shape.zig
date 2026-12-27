@@ -245,6 +245,27 @@ fn db_declared(content: []const u8, node: ts.Node) bool {
     } else unreachable;
 }
 
+/// The most values shown by name for a statement whose list is left out.
+const values_shown_max = 9;
+
+/// `value_1, value_2` for a statement that takes `?1` and `?2`: the
+/// greatest number written, or none.
+fn values_named(arena: std.mem.Allocator, sql: []const u8) ![]const u8 {
+    var count: u32 = 0;
+    for (sql, 0..) |byte, at| {
+        if (byte != '?' or at + 1 == sql.len) continue;
+        if (!std.ascii.isDigit(sql[at + 1])) continue;
+        count = @max(count, sql[at + 1] - '0');
+    }
+    assert(count <= values_shown_max);
+    var names = std.ArrayList(u8).init(arena);
+    for (1..count + 1) |number| {
+        if (number > 1) try names.appendSlice(", ");
+        try names.writer().print("value_{d}", .{number});
+    }
+    return names.items;
+}
+
 /// A statement's parameters: one list, written in place.
 fn list_check(checker: *const Checker, call: Call, given: []const ts.Node) !void {
     assert(call.shape.list);
@@ -261,10 +282,14 @@ fn list_check(checker: *const Checker, call: Call, given: []const ts.Node) !void
             .start = call.arguments.end() - 1,
             .end = call.arguments.end(),
         };
-        const label = "the list is left out";
-        return refuse(checker, .sql_parameters_not_list, at, label, "{s}({s}, [])", .{
-            call.name, sql,
-        });
+        return refuse(
+            checker,
+            .sql_parameters_not_list,
+            at,
+            "the list is left out",
+            "{s}({s}, [{s}])",
+            .{ call.name, sql, try values_named(checker.arena, sql) },
+        );
     }
     // What stands between the SQL and the closing parenthesis, as it is
     // written: each value of it is a value of the list, a spread too.

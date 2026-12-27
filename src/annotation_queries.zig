@@ -280,9 +280,15 @@ fn literal_check(
         .offsets = offsets[0..part.len],
         .stop = @intCast(part.stop),
     };
+    // SQLite prepares the first of two and says nothing of the second.
+    if (try second_say(checker, &statement)) return;
     switch (try prepare(checker, checker.tables.made, text)) {
         .failed => |failure| try failure_say(checker, &statement, failure),
         .parameters => |parameters| {
+            if (ann.phase == .execute) {
+                try returning_say(checker, &statement);
+                try column_required_say(checker, &statement);
+            }
             const given = values orelse return;
             if (given.count == parameters) return;
             const name = try std.fmt.allocPrint(
@@ -297,6 +303,95 @@ fn literal_check(
                 .{ .annotation = ann.span, .name = name },
             ));
         },
+    }
+}
+
+/// A statement after the first of a text, which SQLite never runs. True
+/// when there is one.
+fn second_say(checker: *Checker, statement: *const Statement) !bool {
+    const tokens = try annotation_migrations.tokens_of(checker.arena, statement.text);
+    for (tokens, 0..) |token, index| {
+        if (!std.mem.eql(u8, token.slice(statement.text), ";")) continue;
+        if (index + 1 == tokens.len) return false;
+        const rest: Span = .{
+            .start = tokens[index + 1].span.start,
+            .end = tokens[tokens.len - 1].span.end,
+        };
+        if (std.mem.trim(u8, rest.text(statement.text), "; \t\r\n").len == 0) return false;
+        checker.diagnostics.add(diagnostic.make(
+            .sql_two_statements,
+            statement.ann.file_index,
+            statement.span(rest),
+            .{ .annotation = statement.ann.span },
+        ));
+        return true;
+    }
+    return false;
+}
+
+/// A handle's write with `RETURNING`: the server refuses a write that
+/// gives rows, each time it runs.
+fn returning_say(checker: *Checker, statement: *const Statement) !void {
+    assert(statement.ann.phase == .execute);
+    const text = statement.text;
+    const tokens = try annotation_migrations.tokens_of(checker.arena, text);
+    for (tokens) |token| {
+        // A word of SQL's own, never a name without quotes.
+        if (token.kind != .word or !token.is(text, "RETURNING")) continue;
+        const rest: Span = .{
+            .start = token.span.start,
+            .end = tokens[tokens.len - 1].span.end,
+        };
+        checker.diagnostics.add(diagnostic.make(
+            .handle_sql_returns_rows,
+            statement.ann.file_index,
+            statement.span(rest),
+            .{ .annotation = statement.ann.span },
+        ));
+        return;
+    }
+}
+
+/// `INSERT INTO table (columns)` whose list lacks a column that is NOT
+/// NULL and has no default: the database refuses each row of it. A list
+/// left out names every column (SQLite counts the values), and an
+/// INTEGER PRIMARY KEY is not NOT NULL: SQLite gives it a value.
+fn column_required_say(checker: *Checker, statement: *const Statement) !void {
+    assert(statement.ann.phase == .execute);
+    const arena = checker.arena;
+    const text = statement.text;
+    const tokens = try annotation_migrations.tokens_of(arena, text);
+    const into = for (tokens, 0..) |token, index| {
+        if (token.kind == .word and token.is(text, "INTO")) break index;
+    } else return;
+    if (into + 2 >= tokens.len) return;
+    const table = tokens[into + 1];
+    if (!std.mem.eql(u8, tokens[into + 2].slice(text), "(")) return;
+    const listed = for (tokens[into + 3 ..], 0..) |token, count| {
+        if (std.mem.eql(u8, token.slice(text), ")")) break tokens[into + 3 ..][0..count];
+    } else return;
+
+    // The checker's own, and a PRAGMA: a handler's is refused.
+    authorizer_set(checker.tables.made, false);
+    defer authorizer_set(checker.tables.made, true);
+
+    const required = try annotation_migrations.query(
+        arena,
+        checker.tables.made,
+        "SELECT name FROM pragma_table_info(?1) " ++
+            "WHERE \"notnull\" = 1 AND dflt_value IS NULL ORDER BY cid;",
+        &.{table.named(text)},
+    );
+    for (required) |row| {
+        if (names(listed, text, row[0])) continue;
+        const name = try std.fmt.allocPrint(arena, "`{s}.{s}`", .{ table.named(text), row[0] });
+        checker.diagnostics.add(diagnostic.make(
+            .sql_column_required,
+            statement.ann.file_index,
+            statement.span(table.span),
+            .{ .annotation = statement.ann.span, .name = name },
+        ));
+        return;
     }
 }
 

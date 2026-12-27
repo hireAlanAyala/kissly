@@ -187,7 +187,8 @@ export function writeRecord(
   if (writes.length >= writes_max) {
     throw limitError(thrownAt(new Error(
       `${name}: a handle makes at most ${writes_max} writes (writes_max); this would be write ` +
-      `${writes.length + 1}. Do the rest in a worker.`), call));
+      `${writes.length + 1}. Write many rows with one statement (UPDATE ... WHERE, ` +
+      "INSERT ... SELECT), or in parts, each by an action that a worker names."), call));
   }
   const text = String(sql);
   const refusal = statementRefusal(text, params);

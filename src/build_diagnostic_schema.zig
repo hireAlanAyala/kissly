@@ -122,7 +122,7 @@ pub const texts = .{
     ),
     .migration_refused_sql = error_text(
         "a statement a migration may not hold",
-        "SQLite's words: {name}",
+        "{name}",
         "each migration is one transaction with its record in the database, so it may not " ++
             "begin, commit or roll back one, nor ATTACH a file; it may not run a PRAGMA, " ++
             "which would outlive it, make a temporary table, or touch a name that begins " ++
@@ -141,7 +141,7 @@ pub const texts = .{
     ),
     .migration_failed = error_text(
         "SQLite cannot run a statement of the project's tables",
-        "SQLite's words: {name}",
+        "{name}",
         "the build runs `schema.sql`, and the migrations one after the other, on empty " ++
             "databases in memory, as a server does when it starts; this one stopped there",
         "correct the statement. A table that is made again is made under a new name, filled, " ++
