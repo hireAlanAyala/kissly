@@ -97,20 +97,22 @@ cancel_order                      src/cancel_order.ts
   not_found         NOT TESTED
   assert line 34    NEVER RUN
 
-orders.payment_status             changed by 5 handlers
-  payment_charged   charging -> paid, unknown -> paid
-  payment_declined  charging -> declined
-  retry_payment     declined -> charging, unknown -> charging
+orders.payment_status             steps seen; 5 handlers write it
+  create_order      (new) -> charging      order_paid.test
+  payment_charged   charging -> paid       order_paid.test
+  payment_charged   unknown -> paid        late_answer.test
+  payment_declined  charging -> declined   card_declined.test
   mark_paid         NO TEST REACHED IT
 ```
 
 1. **The rules, and what tested each**: every status an action can
    answer, every `assert`, every constraint of the schema, with its place
    and the tests that reached it. Those none reached are named.
-2. **The steps**: for a column whose `CHECK` lists its values, each change
-   from one value to another that was seen at a commit, and the action
-   that made it. It is the application's state machine, drawn from what
-   the code did.
+2. **The steps seen**: for a column whose `CHECK` lists its values, each
+   change from one value to another that was seen at a commit, the action
+   that made it, and the test that proves it. A row made or deleted is a
+   step too. It is the application's state machine, drawn from what the
+   code did.
 3. **Who changes what**: the handlers that write a column, from the SQL
    the build reads, so also those no test ran.
 
@@ -118,6 +120,35 @@ Three is known from the code and is whole; one and two say what was seen,
 and are as good as the tests and the random requests. Neither knows that
 a step is wrong: a person does. A rule nobody wrote is not in it, and
 "tested" means that a test got there, not that the rule is right.
+
+**Five rules for it** (the advisers', approved by the owner, 2026-12-27):
+
+1. **"Steps seen", never "allowed steps".** The list says what the code
+   did. Read as what it may do, a wrong step becomes accepted history.
+   A handler that writes the column and was never seen to, and a value
+   never entered or left, are named, so that a missing step does not read
+   as an impossible one. What migrations and database tools do is not
+   seen, and the page says so.
+2. **A new step fails `check` until a person accepts it**, as a changed
+   snapshot does. This is stricter than ruling 4, under which what is new
+   never fails: that stays so for statuses and for `maybe`.
+3. **Only written tests write the list.** They repeat exactly. A random
+   run that finds a step not in it fails, with its seed and the step; the
+   developer fixes the handler, or saves the run as a test, which adds
+   the line.
+4. **Each step names the test that proves it.** `unknown -> paid` alone
+   hides who, how much and on what evidence.
+5. **The rules and the writers are built first**, the steps after them:
+   the list of who writes a column comes from the code and is complete,
+   and what was seen never is.
+
+Its known weakness: if accepting becomes a habit, the list is decoration.
+And numbers (stock, balances, refunds) matter more than states, and it
+does not show them. The first thing to look at after the booking
+application is therefore `rules.sql` (above): a query that must return no
+rows, such as "paid orders equal charges". An idea for later: compare the
+steps in production's log with the list. One that no test took is the best
+find of all; whether the log holds enough is not checked.
 
 **No state machine to declare.** Refused before
 (`developer-primitives.md`) and again: it would be a second place for a
