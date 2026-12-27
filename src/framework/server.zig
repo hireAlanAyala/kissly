@@ -597,8 +597,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         failure_development: ?*failure_page.Development = null,
         /// Cross-site writes refused: their warnings (`cross_site.zig`).
         cross_site_refusals: cross_site.Refusals = .{},
-        /// Requests over a limit, being refused (`connection_refusal.zig`).
-        refusals: @import("connection_refusal.zig").Refusals = .{},
+        /// The connections' bounds in time, and refusals in progress.
+        bounds: @import("connection_bounds.zig").Bounds = .{},
         /// Assembly scratch — used by wal.append_writes to build the entry
         /// (header + writes) before writing to disk.
         wal_scratch: [@import("wal.zig").entry_max]u8 = undefined,
@@ -1005,7 +1005,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     on_connection_close,
                     on_connection_stream_sent,
                     &server.response_pool,
-                    &server.refusals,
+                    &server.bounds,
                 );
             }
         }
@@ -2404,7 +2404,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 server.connections_limit_logged = true;
                 log.warn(
                     "maybe_accept: connection limit reached: {d} open. " ++
-                        "Further clients wait until one closes (logged once)",
+                        "A new client gets the place idle longest, or waits (logged once)",
                     .{server.connections_used},
                 );
             }
@@ -4807,6 +4807,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// engine's call (`server_answers.zig`); to anything else the
         /// plain answer.
         fn unmapped_respond(server: *Server, conn: *Connection) void {
+            if (Answers.declined_respond(server, conn)) return;
             switch (conn.client()) {
                 .engine_call, .engine_stream => {
                     return Answers.notice_respond(server, conn, .not_done);

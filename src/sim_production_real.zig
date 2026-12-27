@@ -11,10 +11,12 @@ const App = @import("app.zig");
 const auth = @import("framework/auth.zig");
 const constants = @import("framework/constants.zig");
 const c = @import("framework/sqlite.zig").c;
+const protocol = @import("framework/protocol.zig");
 const paths = @import("framework/testing/paths.zig");
 const shm_layout = @import("framework/shm_layout.zig");
 const test_options = @import("test_options");
 const sim_production = @import("sim_production.zig");
+const sim_records = @import("sim_records.zig");
 const Shell = @import("shell.zig");
 const Input = sim_production.Input;
 const Line = sim_production.Line;
@@ -34,6 +36,13 @@ const server_life_ms: u64 = life: {
     for (App.cron_intervals_ticks) |ticks| life = @min(life, ticks * constants.tick_ms / 2);
     break :life life;
 };
+/// How long a process is held (`Line.hold`): past the end of the second
+/// it began in, and far within a CALL's time.
+const hold_ms = 1_100;
+comptime {
+    assert(hold_ms > std.time.ms_per_s);
+    assert(hold_ms < protocol.sidecar_response_timeout_ms / 2);
+}
 const file_size_max = 64 * 1024 * 1024;
 
 /// Where the workers' shared memory (`WorkerDispatchType.Region`) keeps
@@ -61,7 +70,7 @@ pub const Production = struct {
     connection: ?std.net.Stream = null,
     /// The cookie each `who` was given last.
     jars: std.StringHashMapUnmanaged([]const u8) = .{},
-    record_next: u64 = 0,
+    records: sim_records.Reader,
     log_read: usize = 0,
 
     /// Build the example in its place, as `npm run build` does. What it
@@ -94,20 +103,24 @@ pub const Production = struct {
             .arena = arena,
             .db = db,
             .life = try std.time.Timer.start(),
+            .records = try sim_production.records_of(arena, db),
         };
         defer production.stop();
 
         var steps = std.ArrayList(Step).init(arena);
-        try steps.append(try production.step(.{ .start = .{ .sql = "" } }, false));
+        try steps.append(try production.step(.{ .start = .{ .sql = "" } }, &.{}));
         for (lines, 0..) |*line, index| {
+            errdefer std.debug.print("production: line {d}: {s} {s}\n", .{
+                index, line.method, line.path,
+            });
             if (production.life.read() >= server_life_ms * std.time.ns_per_ms) {
-                try steps.append(try production.step(.{ .start = .{ .sql = "" } }, false));
+                try steps.append(try production.step(.{ .start = .{ .sql = "" } }, &.{}));
             }
             const input: Input = if (line.restart) |sql|
                 .{ .start = .{ .sql = sql } }
             else
                 .{ .request = try production.request_text(line) };
-            var done = try production.step(input, line.kill_worker);
+            var done = try production.step(input, line);
             done.line = index;
             if (line.who) |who| {
                 if (sim_production.cookie_value(done.response.bytes, "Set-Cookie")) |cookie| {
@@ -133,7 +146,7 @@ pub const Production = struct {
         };
     }
 
-    fn step(production: *Production, input: Input, kill_worker: bool) !Step {
+    fn step(production: *Production, input: Input, line: *const Line) !Step {
         const arena = production.arena;
         var response: Response = .{};
         switch (input) {
@@ -146,15 +159,18 @@ pub const Production = struct {
                 try production.records_wait();
             },
             .request => |bytes| {
-                if (kill_worker) {
-                    const pid = try production.worker_pid();
-                    try std.posix.kill(pid, std.posix.SIG.STOP);
-                    try production.worker_stopped_wait(pid);
+                if (line.kill_worker or line.hold == .worker) {
+                    const pid = try production.process_stop(.worker);
                     const runs = try production.worker_runs();
-                    response = try production.exchange(bytes);
+                    response = try production.exchange(bytes, null);
                     try production.worker_run_wait(runs);
-                    try std.posix.kill(pid, std.posix.SIG.KILL);
-                } else response = try production.exchange(bytes);
+                    if (line.kill_worker) {
+                        try std.posix.kill(pid, std.posix.SIG.KILL);
+                    } else try process_release(pid);
+                } else if (line.hold == .requests) {
+                    const pid = try production.process_stop(.requests);
+                    response = try production.exchange(bytes, pid);
+                } else response = try production.exchange(bytes, null);
             },
         }
         try production.settle();
@@ -165,11 +181,7 @@ pub const Production = struct {
         return .{
             .input = input,
             .response = response,
-            .records = try sim_production.records_read(
-                arena,
-                try production.path(".failures"),
-                &production.record_next,
-            ),
+            .records = try production.records.read(arena),
             .log = log[production.log_read..],
         };
     }
@@ -271,6 +283,10 @@ pub const Production = struct {
             }
             std.time.sleep(poll_ms * std.time.ns_per_ms);
         }
+        const log_path = try production.path(".server.log");
+        const log = std.fs.cwd().readFileAlloc(arena, log_path, 16 << 20) catch "";
+        const last = log[log.len -| 4096..];
+        std.debug.print("\nthe server never listened, and last said:\n{s}\n", .{last});
         return error.ServerNeverListened;
     }
 
@@ -293,14 +309,20 @@ pub const Production = struct {
     }
 
     /// Send one request, and read its response whole: on the connection
-    /// of the last, or on a new one when the server closed that.
-    fn exchange(production: *Production, request: []const u8) !Response {
+    /// of the last, or on a new one when the server closed that. `held`
+    /// is a process that is stopped, let go on once the request is sent.
+    fn exchange(
+        production: *Production,
+        request: []const u8,
+        held: ?std.posix.pid_t,
+    ) !Response {
         if (production.connection == null) {
             const address = try std.net.Address.parseIp4("127.0.0.1", production.port);
             production.connection = try std.net.tcpConnectToAddress(address);
         }
         const connection = production.connection.?;
         try connection.writeAll(request);
+        if (held) |pid| try process_release(pid);
         var bytes = std.ArrayList(u8).init(production.arena);
         var buffer: [64 * 1024]u8 = undefined;
         while (true) {
@@ -361,19 +383,32 @@ pub const Production = struct {
     }
 
     fn records_wait(production: *Production) !void {
-        const failures_path = try production.path(".failures");
         for (0..polls_max) |_| {
-            var next = production.record_next;
-            _ = try sim_production.records_read(production.arena, failures_path, &next);
-            if (next > production.record_next) return;
+            // A copy: the step reads them again, as its own.
+            var records = production.records;
+            _ = try records.read(production.arena);
+            if (records.next > production.records.next) return;
             std.time.sleep(poll_ms * std.time.ns_per_ms);
         }
         return error.CronNeverRan;
     }
 
+    fn process_stop(production: *Production, role: protocol.ProcessRole) !std.posix.pid_t {
+        const pid = try production.process_pid(role);
+        try std.posix.kill(pid, std.posix.SIG.STOP);
+        try production.process_stopped_wait(pid);
+        return pid;
+    }
+
+    /// Let a stopped process go on, `hold_ms` from now.
+    fn process_release(pid: std.posix.pid_t) !void {
+        std.time.sleep(hold_ms * std.time.ns_per_ms);
+        try std.posix.kill(pid, std.posix.SIG.CONT);
+    }
+
     /// Wait until every thread of the process has stopped: a signal is
     /// sent before it is acted on.
-    fn worker_stopped_wait(production: *Production, pid: std.posix.pid_t) !void {
+    fn process_stopped_wait(production: *Production, pid: std.posix.pid_t) !void {
         const stat_path = try std.fmt.allocPrint(production.arena, "/proc/{d}/stat", .{pid});
         for (0..polls_max) |_| {
             const stat = try std.fs.cwd().readFileAlloc(production.arena, stat_path, 4096);
@@ -381,7 +416,7 @@ pub const Production = struct {
             if (stat[name_end + 2] == 'T') return;
             std.time.sleep(poll_ms * std.time.ns_per_ms);
         }
-        return error.WorkerNeverStopped;
+        return error.ProcessNeverStopped;
     }
 
     /// The assignment of each slot of the workers' shared memory: a run
@@ -410,8 +445,8 @@ pub const Production = struct {
         return error.WorkerNeverGivenARun;
     }
 
-    /// The server's one worker process, by the role it was started with.
-    fn worker_pid(production: *Production) !std.posix.pid_t {
+    /// The server's one process of a role, by what it was started with.
+    fn process_pid(production: *Production, role: protocol.ProcessRole) !std.posix.pid_t {
         const arena = production.arena;
         const server = production.child.?.id;
         const children_path = "/proc/{d}/task/{d}/children";
@@ -421,10 +456,15 @@ pub const Production = struct {
         while (pids.next()) |pid| {
             const environ_path = try std.fmt.allocPrint(arena, "/proc/{s}/environ", .{pid});
             const environ = try std.fs.cwd().readFileAlloc(arena, environ_path, file_size_max);
-            if (std.mem.indexOf(u8, environ, "\x00TIGERWEB_ROLE=worker\x00") == null and
-                !std.mem.startsWith(u8, environ, "TIGERWEB_ROLE=worker\x00")) continue;
+            var variables = std.mem.splitScalar(u8, environ, 0);
+            const found = while (variables.next()) |variable| {
+                const name = "TIGERWEB_ROLE=";
+                if (!std.mem.startsWith(u8, variable, name)) continue;
+                if (std.mem.eql(u8, variable[name.len..], @tagName(role))) break true;
+            } else false;
+            if (!found) continue;
             return std.fmt.parseInt(std.posix.pid_t, pid, 10);
         }
-        return error.NoWorkerProcess;
+        return error.NoSuchProcess;
     }
 };

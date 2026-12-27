@@ -166,8 +166,8 @@ Taken from the advisers, the owner's to change:
 - [x] **Does the simulated server do what the production server does?**
       Yes, 2026-12-26, for one request at a time. See "What the
       comparison with production found".
-- [ ] A harness that knows no project (`sim_sidecar_harness.zig` knows
-      the shop), carried by the CLI.
+- [x] A harness that knows no project (`src/sim_project.zig`), carried
+      by the CLI.
 - [ ] Written tests (`action-tests.md`).
 - [ ] The first version: the driver, the framework's own findings, the
       report of what was reached, shortening, kept runs.
@@ -231,11 +231,13 @@ recorded, in 50 runs of 200.
 
 What `check` can take from it:
 
-- `src/sim_production_simulated.zig` is a harness that names no shop:
-  the simulated server with a project's own handlers on the pipes. Its
-  cost is one trip through a pipe for each CALL.
+- `src/sim_project.zig` is a harness that names no shop: the simulated
+  server with a project's own handlers on the pipes. Its cost is one
+  trip through a pipe for each CALL.
 - Two things are the driver's to give, or a run does not repeat: the
-  clock, and the state of the server's random source.
+  clock, and the state of the server's random source. The clock twice for
+  an operation that signs in or revokes: at its start, and again when it
+  commits, which stamps the cookie and the cutoff.
 
 What it does not show, because each step waits for the one before it to
 be done:
@@ -260,8 +262,9 @@ be done:
   What a person typed is judged in the handle, by a function of the
   application's that returns a message for each field; the handle answers
   a status, and the render calls the function again and shows the
-  messages. The example shop checked in the route, and is to be changed.
-  In development, the answer to a request that every route turned away
-  names the action and says so.
+  messages. The example shop does so (`limits.ts`, `answer.ts`), and
+  `docs/guide/where-a-rule-goes.md` shows it whole. In development, the
+  answer to a request that every route turned away names the action and
+  says so.
 - **Forms that work without JavaScript** are not in MVP 2.0 (the owner,
   2026-12-26).

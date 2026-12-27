@@ -670,6 +670,7 @@ fn tidy_process_exit(file: SourceFile, errors: *Errors) void {
         "src/replay.zig",
         "src/zig_sidecar.zig",
         "src/fuzz_tests.zig",
+        "src/test_runner.zig",
         "src/source_archive.zig",
         "src/docs_check.zig",
         "src/write_ledger.zig",
@@ -2000,7 +2001,9 @@ const DeadFilesDetector = struct {
             "cli.zig",
             "tiger_web.zig",
             "tiger_unit_tests.zig",
+            "test_runner.zig",
             "main.zig",
+            "check_main.zig",
             "sim.zig",
             "sim_sidecar.zig",
             "sim_sidecar_slots.zig",
@@ -2190,6 +2193,7 @@ test "tidy extensions" {
         .{".bin"}, // packages/vectors/*.bin (cross-language test vectors)
         .{".litmus"}, // docs/internal/models/handoff/*.litmus (herd7's tests of rule H)
         .{".lock"}, // packages/rust/kissly/Cargo.lock (the Rust SDK's committed lockfile)
+        .{".test"}, // examples/*/tests/*.test (written tests that `tiger-web check` plays)
         // .dockerignore is a dotfile, not an extension — handled in exceptions below.
     });
 

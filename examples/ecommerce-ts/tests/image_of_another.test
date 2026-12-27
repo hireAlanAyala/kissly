@@ -1,0 +1,11 @@
+test: a thumbnail of another image is not the product's
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+ann PUT /products/$lamp {"name": "Lamp", "price_cents": 1999, "inventory": 5, "version": 1, "image_url": "https://example.com/new.jpg"}
+    -> update_product ok
+process_image $lamp ends image_processed {"thumbnail_url": "https://cdn.example.com/old.jpg", "full_url": "https://example.com/old.jpg"}
+    -> ignored
+ann GET /products/$lamp
+    -> get_product ok
+    shows "image: processing"
