@@ -815,10 +815,10 @@ test "large page: a send error frees the buffer" {
     defer for (answers) |*answer| answer.deinit();
 
     try pool_hold_all(&h, answers);
-    // The sends waiting on the clients fail: a connection the kernel
-    // gave up on (its TCP_USER_TIMEOUT, 90 s without the client taking
-    // any of the response, `io.zig` `set_tcp_options`) ends the same
-    // way, in a send that fails (`docs/internal/finding-stalled-reader.md`).
+    // The sends waiting on the clients fail: a client that does not read
+    // ends the same way, in a send that fails, whether the server cut it
+    // (`connection_bounds.zig`) or the kernel gave it up
+    // (`docs/internal/send-stall-findings.md`).
     const mark = marks.check("send: error");
     h.io.send_fault_probability = PRNG.ratio(1, 1);
     tick_until(&h, pool_count, response_sending);

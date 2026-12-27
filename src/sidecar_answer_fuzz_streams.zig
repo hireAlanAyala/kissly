@@ -729,6 +729,22 @@ pub fn park_of_fd(env: *const Env, fd: SimIO.fd_t) ?usize {
     return null;
 }
 
+/// A tick passed. The server cuts a parked request, whose client reads
+/// nothing, after the window it has to take its answer in, and its large
+/// buffer is back (`framework/connection_bounds.zig`): never sooner, nor
+/// a window later.
+pub fn parks_tick(env: *Env) void {
+    for (&env.parks, park_client_first..) |*park, client| {
+        if (!park.active) continue;
+        park.ticks += 1;
+        assert(park.ticks < 2 * constants.send_progress_window_ticks);
+        if (!env.io.clients[client].server_closed) continue;
+        assert(park.ticks >= constants.send_progress_window_ticks);
+        park.* = .{};
+        env.stats.parks_cut += 1;
+    }
+}
+
 pub fn parks_large(env: *const Env) u8 {
     var count: u8 = 0;
     for (&env.parks) |*park| count += @intFromBool(park.active and park.large);

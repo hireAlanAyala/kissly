@@ -25,6 +25,7 @@
 
 const std = @import("std");
 const paths = @import("framework/testing/paths.zig");
+const PortHeld = @import("framework/testing/port_held.zig").PortHeld;
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
@@ -32,6 +33,7 @@ const stdx = @import("stdx");
 const Shell = @import("shell.zig");
 const EntryHeader = @import("framework/wal.zig").EntryHeader;
 const project_tests_items = @import("project_tests_items.zig");
+const project_tests_secrets = @import("project_tests_secrets.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const failure_page = @import("framework/failure_page.zig");
 const failure_record = @import("framework/failure_record.zig");
@@ -772,14 +774,16 @@ const item_name = "project-test-item";
 
 // The handlers' fingerprint in records and replay, a CALL as text, the
 // failure page in development, a write the schema refuses, the function
-// an annotation binds, a table of another build refused, and a query
-// parameter read for one trip: each in a
+// an annotation binds, a table of another build refused, a query
+// parameter read for one trip, and a whole number JavaScript would
+// round: each in a
 // file of its own, as this one is near the size past which a file is
 // split. Each shares this file's helpers, so each is in this binary,
 // not one of its own.
 comptime {
     _ = @import("project_tests_fingerprint.zig");
     _ = @import("project_tests_call_text.zig");
+    _ = @import("project_tests_check.zig");
     _ = @import("project_tests_failure_page.zig");
     _ = @import("project_tests_constraints.zig");
     _ = @import("project_tests_migrations.zig");
@@ -796,6 +800,7 @@ comptime {
     _ = @import("project_tests_load_failure.zig");
     _ = @import("project_tests_assert.zig");
     _ = @import("project_tests_shop.zig");
+    _ = @import("project_tests_whole_numbers.zig");
 }
 
 test "scaffolded project: its own operations are executed and recorded" {
@@ -1265,10 +1270,13 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
 
     try dir.writeFile(.{ .sub_path = "src/count_seen.ts", .data = count_seen_source });
 
+    try project_tests_secrets.prepare(shell, project);
+
     var dev = try ProjectServer.start(shell, project);
     defer dev.stop();
 
     try dev.wait_until_serving();
+    try project_tests_secrets.check_cookie(&dev);
 
     // One trip, a write; two trips; a dispatch whose worker runs; a
     // handle that throws; a worker that throws; the counter, twice.
@@ -1473,6 +1481,9 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
         });
         try replay_expect(replay, 2, &.{"recorded with another registry of actions"}, &.{});
     }
+    // `dev`, its server and the replays were given the server's key, and
+    // the project's code was not.
+    try project_tests_secrets.check(shell, project, &.{ .requests, .worker, .replay, .build });
 }
 
 test "scaffolded project: replay --all gives every recorded call again, each alone" {
@@ -3769,6 +3780,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     const project = try project_scaffold(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
 
+    try project_tests_secrets.prepare(shell, project);
     try shell.env.put("TIGERWEB_ZIG", zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
     {
@@ -3783,15 +3795,21 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     const socket_path = paths.temporary(&socket_path_buf, "web_test", ".sock");
     defer std.fs.cwd().deleteFile(socket_path) catch {};
 
-    var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    // Two servers, one after the other, on one port: held, so that no
+    // other process takes it between them.
+    var held = try PortHeld.take();
+    defer held.release();
+
+    const port = held.port;
+    var server = try ProjectServer.start_built(shell, project, socket_path, port);
     defer server.stop();
     // What a server leaves when it is killed, as this one is: its two
     // regions of shared memory. The next server on the port replaces
     // them (below); the last one's are removed here.
-    const port = server.port;
     defer paths.shared_memory_remove(port);
 
     try server.wait_until_body(.GET, "/", "No items yet");
+    try project_tests_secrets.check_cookie(&server);
 
     // The project has a worker: beside its sidecar, the server runs its
     // worker processes, four unless told otherwise.
@@ -3883,6 +3901,10 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
             } else return error.SidecarOutlivedServer;
         }
     }
+
+    // The server was given its key, and nothing it started was, the
+    // processes it started again included.
+    try project_tests_secrets.check(shell, project, &.{ .requests, .worker, .build });
 }
 
 test "scaffolded project: a server held up pairs every process that connected meanwhile" {
@@ -4453,12 +4475,13 @@ pub const ProjectServer = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" exec \"$0\" dev --port=0 src/ >dev.log 2>&1",
+            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" exec \"$0\" dev --port=0 >dev.log 2>&1",
             cli_exe,
             zig_exe,
             try toolchain_cache(shell),
         }, shell.arena.allocator());
         child.cwd = project;
+        child.env_map = &shell.env;
         child.stdin_behavior = .Ignore;
         child.stdout_behavior = .Ignore;
         child.stderr_behavior = .Ignore;
@@ -4477,7 +4500,7 @@ pub const ProjectServer = struct {
     /// sidecar's command after `--` for the server to run and to
     /// restart. The server tells the sidecar which shared memory and
     /// socket are its own through `SHM` and `SOCK`. `port` 0 lets the
-    /// server pick.
+    /// server pick; another is one the caller holds (`PortHeld`).
     pub fn start_built(
         shell: *Shell,
         project: []const u8,
@@ -4501,6 +4524,7 @@ pub const ProjectServer = struct {
             try shell.fmt("{d}", .{port}),
         }, arena);
         child.cwd = project;
+        child.env_map = &shell.env;
         child.stdin_behavior = .Ignore;
         child.stdout_behavior = .Ignore;
         child.stderr_behavior = .Ignore;

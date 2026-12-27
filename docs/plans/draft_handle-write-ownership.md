@@ -3,6 +3,11 @@
 Small primitive for preventing dissolution of write authority. Annotations
 on `[handle]` only — no other handler types, no extension to reads.
 
+**Before it, a part of it with no syntax** (owner, 2026-12-26):
+`check`'s report lists the handlers that write each column, and the steps
+each was seen to take (`check.md`, "The page an auditor reads"). It shows;
+this refuses.
+
 ## Use case
 
 Dissolution: scattered SQL writes to the same column across many handlers,

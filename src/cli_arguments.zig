@@ -12,20 +12,30 @@ pub const CLIArgs = union(enum) {
     new: NewArgs,
     build: BuildArgs,
     dev: DevArgs,
+    check: CheckArgs,
 
     pub const help =
         \\Usage:
         \\  tiger-web new --ts <name>                      Scaffold a TypeScript project
-        \\  tiger-web build [--check] [--cpu=native] <path>
+        \\  tiger-web build [--check] [--cpu=native] [<path>]
         \\                                                 Scan, generate, compile the server
-        \\  tiger-web dev [--port=N] [--timeout=N] <path>  Build + server + sidecar + watch + reload
+        \\  tiger-web dev [--port=N] [--timeout=N] [<path>]
+        \\                                                 Build + server + sidecar + watch + reload
+        \\  tiger-web check [<path>]                       Play the project's tests, tests/*.test,
+        \\                                                 against its handlers and a database,
+        \\                                                 in the simulated server. Exit 0: all
+        \\                                                 passed; 1: one failed; 2: one was
+        \\                                                 refused, or there is none
+        \\  <path> is the folder of the project's actions: when not given, src/ or
+        \\  handlers/, whichever the project has.
         \\
         \\  In a project that has been built, the commands of its server
         \\  (tigerweb/bin/tiger-web), which this program passes on to it:
         \\  tiger-web start | trace | schema | failures | replay | benchmark
         \\                                                 [their own arguments]
         \\  `failures` and `replay` only read: with no build, they go to the server
-        \\  `dev` runs. `replay` runs the handlers with the TypeScript SDK's command
+        \\  `dev` runs, and those of a failed test's record (tigerweb/check/runs/) to
+        \\  the program that ran it. `replay` runs the handlers with the TypeScript SDK's command
         \\  unless given --handlers=<command>.
         \\
     ;
@@ -50,9 +60,9 @@ pub const BuildArgs = struct {
     /// this architecture runs it. `native`: this machine's CPU, for a
     /// server built where it runs.
     cpu: toolchain.Cpu = .baseline,
-    /// Positional: handler source path
+    /// Positional: handler source path, optional (`CheckArgs`).
     @"--": void,
-    path: []const u8,
+    path: ?[]const u8 = null,
 };
 
 pub const DevArgs = struct {
@@ -60,9 +70,16 @@ pub const DevArgs = struct {
     port: u16 = 0,
     /// Exit after this many seconds (for CI/testing). 0 = run forever.
     timeout: u32 = 0,
-    /// Positional: handler source path
+    /// Positional: handler source path, optional (`CheckArgs`).
     @"--": void,
-    path: []const u8,
+    path: ?[]const u8 = null,
+};
+
+pub const CheckArgs = struct {
+    /// Positional: handler source path; when not given, `src/` or
+    /// `handlers/`, whichever the project has (`build` and `dev` too).
+    @"--": void,
+    path: ?[]const u8 = null,
 };
 
 /// The commands of a project's server (`src/main.zig`, `CLIArgs`).

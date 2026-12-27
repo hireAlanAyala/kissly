@@ -1,0 +1,25 @@
+test: an order that is charged, or may be, cannot be cancelled
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}]}
+    -> create_order ok
+ann POST /orders/$order/cancel
+    -> cancel_order payment_charging
+    shows "The payment is being taken"
+charge_payment $order ends no answer
+    -> payment_failed ok
+ann POST /orders/$order/cancel
+    -> cancel_order payment_unknown
+    shows "It is not known whether the payment went through"
+ann POST /orders/$order/retry_payment
+    -> retry_payment ok
+charge_payment $order ends payment_charged {"charge_id": "ch_1"}
+    -> ok
+ann POST /orders/$order/cancel
+    -> cancel_order order_paid
+    shows "The order is paid, and cannot be cancelled"
+expect SELECT status, payment_status FROM orders WHERE id = $order
+    -> pending, paid
+expect SELECT inventory FROM products WHERE id = $lamp
+    -> 3

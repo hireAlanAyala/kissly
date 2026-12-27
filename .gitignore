@@ -16,6 +16,8 @@ zig/
 # freshness in CI.
 examples/*/tigerweb/bin/
 examples/*/tigerweb/dev/
+# What `tiger-web check` builds and the files of its runs.
+examples/*/tigerweb/check/
 # The copy of a project's handlers and of what they import, with its
 # pages rewritten: what runs (src/annotation_client.zig).
 examples/*/tigerweb/run/

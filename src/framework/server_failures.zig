@@ -1,9 +1,9 @@
 //! The server's side of the failure record (`failure_record.zig`): the
 //! reference each operation takes with its slot, the one log line every
 //! failure gets, and the record a failed request leaves, written where
-//! the slot is given up on (`cancel_slot`). Its own file because
-//! `server.zig` is near the blob limit. Functions that take the server
-//! (`Server.Failures`).
+//! the slot is given up on (`cancel_slot`). It owns the reference, the
+//! line and the record; when a slot is given up on is the pipeline's
+//! (`server.zig`). Functions that take the server (`Server.Failures`).
 //!
 //! Where a failure is answered without a slot (no sidecar ready, every
 //! slot stuck: `dispatch_sidecar`; a cross-site write refused:
@@ -835,13 +835,35 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         pub fn tick(server: *Server) void {
             assertion_stop_check(server);
             server.cross_site_refusals.tick();
-            const too_large = server.refusals.tick(server.connections);
+            const too_large = server.bounds.refusals.tick(server.connections);
             if (too_large > 0) {
                 server.tracer.count(.{ .requests_by_failure = .{ .outcome = .failed } }, too_large);
             }
+            connections_bound(server);
             const writer = server.failures orelse return;
             const dropped = writer.tick();
             assert(dropped <= writer.dropped);
+        }
+
+        /// The connections' bounds in time (`connection_bounds.zig`), and
+        /// room for the clients that wait: asked of the kernel only while
+        /// every place is taken.
+        fn connections_bound(server: *Server) void {
+            const bounds = &server.bounds;
+            bounds.advance(server.connections);
+            if (server.connections_used == server.connections.len) {
+                const waiting = server.io.accept_waiting(server.listen_fd);
+                bounds.room_make(server.connections, waiting);
+            }
+            const ended = bounds.ended;
+            bounds.ended = .{};
+            const tracer = server.tracer;
+            if (ended.idle > 0) tracer.count(.connections_ended_idle, ended.idle);
+            if (ended.room > 0) tracer.count(.connections_ended_room, ended.room);
+            if (ended.request_late > 0) {
+                tracer.count(.connections_ended_request_late, ended.request_late);
+            }
+            if (ended.send_slow > 0) tracer.count(.connections_ended_send_slow, ended.send_slow);
         }
     };
 }

@@ -19,7 +19,7 @@ const App = @import("app.zig");
 const SimIO = @import("sim_io.zig").SimIO;
 const page_event = @import("sim_io.zig").page_event;
 const ConnectionType = @import("framework/connection.zig").ConnectionType;
-const Refusals = @import("framework/connection_refusal.zig").Refusals;
+const Bounds = @import("framework/connection_bounds.zig").Bounds;
 const ResponsePool = @import("framework/response_pool.zig").ResponsePool;
 const http_response = @import("framework/http_response.zig");
 const kissly = @import("framework/kissly.zig");
@@ -42,7 +42,7 @@ const stream_headers = sse.stream_status_and_headers ++ "\r\n";
 const Harness = struct {
     io: SimIO,
     pool: ResponsePool,
-    refusals: Refusals,
+    bounds: Bounds,
     conn: Connection,
     /// The fd of the connection under test, for the accounting after it.
     fd: SimIO.fd_t,
@@ -63,9 +63,9 @@ const Harness = struct {
             on_close,
             on_stream_sent,
             &h.pool,
-            &h.refusals,
+            &h.bounds,
         );
-        h.refusals = .{};
+        h.bounds = .{};
         h.fd = 0;
         h.ready = 0;
         h.sent = 0;

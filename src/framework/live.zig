@@ -87,6 +87,11 @@ pub fn StreamsType(comptime operations_count: u16) type {
         const Streams = @This();
 
         entries: [streams_max]Entry,
+        /// The places not free, a bit each: `next` visits these and no
+        /// other, because the server asks it on every pass of its poll,
+        /// thousands of times a tick, and nearly always finds nothing.
+        /// Set by `place_take` and cleared by `place_free`, alone.
+        taken: Places,
         /// The stream whose re-render is in flight. One for the server.
         rerender: ?u8,
         /// While `rerender` is not null: the monotonic time, in
@@ -107,6 +112,8 @@ pub fn StreamsType(comptime operations_count: u16) type {
         tick_last: u32,
 
         pub const State = enum { free, open, ending };
+
+        const Places = std.meta.Int(.unsigned, streams_max);
 
         pub const Entry = struct {
             state: State,
@@ -288,6 +295,7 @@ pub fn StreamsType(comptime operations_count: u16) type {
         pub fn init(streams: *Streams, tick: u32) void {
             streams.* = .{
                 .entries = .{entry_free} ** streams_max,
+                .taken = 0,
                 .rerender = null,
                 .rerender_dispatched_ns = 0,
                 .rerender_after_ns = 0,
@@ -457,8 +465,7 @@ pub fn StreamsType(comptime operations_count: u16) type {
                 .admit => {
                     assert(ending == null);
                     const stream = streams.room(visitor, replacing, null).free.?;
-                    streams.entries[stream] = entry_free;
-                    streams.entries[stream].state = .open;
+                    streams.place_take(stream);
                     streams.entries[stream].visitor = visitor;
                     streams.entries[stream].user = user;
                     streams.entries[stream].operation = operation;
@@ -509,6 +516,31 @@ pub fn StreamsType(comptime operations_count: u16) type {
                 .free = free,
                 .visitor_free = taken_visitor < constants.live_streams_per_visitor_max,
             };
+        }
+
+        fn place_take(streams: *Streams, stream: u8) void {
+            assert(streams.entries[stream].state == .free);
+            assert(streams.taken & place_bit(stream) == 0);
+            streams.entries[stream] = entry_free;
+            streams.entries[stream].state = .open;
+            streams.taken |= place_bit(stream);
+        }
+
+        fn place_free(streams: *Streams, stream: u8) void {
+            assert(streams.entries[stream].state != .free);
+            assert(streams.taken & place_bit(stream) != 0);
+            streams.entries[stream] = entry_free;
+            streams.taken &= ~place_bit(stream);
+        }
+
+        fn place_bit(stream: u8) Places {
+            assert(stream < streams_max);
+            return @as(Places, 1) << @intCast(stream);
+        }
+
+        /// Whether no place is taken: `next` has nothing to name.
+        pub fn empty(streams: *const Streams) bool {
+            return streams.taken == 0;
         }
 
         /// Counted toward its visitor's limit: open, and not on its way
@@ -597,7 +629,7 @@ pub fn StreamsType(comptime operations_count: u16) type {
                 // flight if it is one, are held until it ends.
                 entry.state = .ending;
             } else {
-                entry.* = entry_free;
+                streams.place_free(stream);
             }
             if (constants.verify) streams.invariants();
         }
@@ -712,14 +744,14 @@ pub fn StreamsType(comptime operations_count: u16) type {
                 streams.pauses[entry.operation] = .{ .time_limits = 0, .ticks = 0 };
             }
             if (entry.state == .ending) {
-                entry.* = entry_free;
+                streams.place_free(stream);
                 return .closed;
             }
             switch (rendered) {
                 .failed, .cut => {
                     if (!rerender) {
                         streams.pair_release(stream);
-                        entry.* = entry_free;
+                        streams.place_free(stream);
                         return .closed;
                     }
                     // Nothing moves: the stream is as due as it was, from
@@ -729,7 +761,7 @@ pub fn StreamsType(comptime operations_count: u16) type {
                     entry.failures +|= 1;
                     if (entry.failures >= constants.live_rerender_failures_max) {
                         streams.pair_release(stream);
-                        entry.* = entry_free;
+                        streams.place_free(stream);
                         return .ended;
                     }
                     entry.wait_ticks = doubled_ticks(
@@ -786,7 +818,10 @@ pub fn StreamsType(comptime operations_count: u16) type {
             connection_waiting: bool,
         ) ?u8 {
             streams.advance(tick);
-            for (&streams.entries) |*entry| {
+            var unseen = streams.taken;
+            while (unseen != 0) : (unseen &= unseen - 1) {
+                const entry = &streams.entries[@ctz(unseen)];
+                assert(entry.state != .free);
                 if (entry.state != .open) continue;
                 if (!entry.rendered) continue;
                 assert(commits.counter >= entry.counter);
@@ -801,8 +836,11 @@ pub fn StreamsType(comptime operations_count: u16) type {
             }
             if (streams.rerender != null) return null;
             if (now_ns < streams.rerender_after_ns) return null;
-            for (0..streams_max) |offset| {
-                const stream: u8 = @intCast((streams.cursor + offset) % streams_max);
+            // Bit `offset`: the place `offset` after the cursor.
+            var offsets = std.math.rotr(Places, streams.taken, streams.cursor);
+            while (offsets != 0) : (offsets &= offsets - 1) {
+                const place = @as(u32, streams.cursor) + @ctz(offsets);
+                const stream: u8 = @intCast(place % streams_max);
                 if (streams.eligible(&streams.entries[stream], connection_waiting)) return stream;
             }
             return null;
@@ -897,6 +935,8 @@ pub fn StreamsType(comptime operations_count: u16) type {
             }
             var rerender_count: u32 = 0;
             for (&streams.entries, 0..) |*entry, stream| {
+                const taken = streams.taken & place_bit(@intCast(stream)) != 0;
+                assert(taken == (entry.state != .free));
                 if (entry.state == .free) {
                     assert(std.meta.eql(entry.*, entry_free));
                     continue;
@@ -1414,6 +1454,38 @@ test "live: round robin, and the overdue rule while a connection waits" {
     commits.commit(table);
     tick += constants.live_render_gap_ticks;
     try testing.expectEqual(@as(?u8, 0), test_next(&streams, tick, &commits, false));
+}
+
+test "live: the places taken are visited from the cursor, across the last" {
+    var streams: TestStreams = undefined;
+    streams.init(0);
+    try testing.expect(streams.empty());
+    var commits: Commits = .{};
+    for (0..streams_max) |index| {
+        _ = test_open_rendered(&streams, 0, &commits, visitor_a + index);
+    }
+    // Only the first place and the last stay taken.
+    for (1..streams_max - 1) |index| streams.close(@intCast(index), 0);
+    try testing.expect(!streams.empty());
+
+    // Both are due each time: the turn is the other's, not the first's.
+    const last: u8 = streams_max - 1;
+    var tick: u32 = 0;
+    for ([_]u8{ 0, last, 0, last }) |expected| {
+        commits.commit(table);
+        tick += constants.live_render_gap_ticks;
+        try testing.expectEqual(@as(?u8, expected), test_next(&streams, tick, &commits, false));
+        const page: TestStreams.Rendered = .{ .page = .{ .reads = table, .checksum = 1 } };
+        const ended = test_rerender(&streams, expected, tick, &commits, page);
+        try testing.expectEqual(TestStreams.RenderEnd.unchanged, ended);
+    }
+
+    streams.close(0, tick);
+    try testing.expect(!streams.empty());
+    streams.close(last, tick);
+    try testing.expect(streams.empty());
+    try testing.expectEqual(@as(?u8, null), test_next(&streams, tick, &commits, false));
+    streams.invariants();
 }
 
 test "live: after a re-render that took T, none for three times T, overdue or not" {

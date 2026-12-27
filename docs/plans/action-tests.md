@@ -76,13 +76,100 @@ Later, and only as explicit acts: a test written from a recorded session,
 and expectations rewritten to what the code does now. Never by default:
 it would approve whatever the code did.
 
+## Read narrowly
+
+Where the format above leaves a choice, the narrower reading is built;
+each can be widened later without breaking a test.
+
+- A step begins its line and what is expected is indented under it, one
+  line each. There are no comments. Names are lowercase, as an action's.
+- Every request, worker's end and `expect` has a `->`. A failed end names
+  the worker's failure action too: `-> payment_failed ok`.
+- A row's values have commas between: numbers, `null`, words, or text in
+  double quotes. `5` and `"5"` and `5.0` differ, as in SQLite. No row is
+  `SELECT count(*)` and `-> 0`.
+- `$lamp` is a whole value in data and in SQL, never part of a text. In a
+  path it may stand anywhere.
+- Only a request, or a worker's data, makes a new id. A `$name` first
+  seen in SQL or as a worker's id is refused: it is a slip.
+- `let` takes one column. `after` is one number and `s`, `m` or `h`.
+  `at` is UTC and whole minutes, and sets the start only as the first
+  step; a test begins at 2026-01-01 00:00 otherwise.
+- A test begins as if every cron had just run: each is first due one
+  whole interval after the test begins, and only when a step lets time
+  pass. Were they due at once, as at a server's start, every cron would
+  run inside every test's first step. From there they are as in
+  production: the interval counted from the end of a run, a longer wait
+  after one that failed, one at a time.
+- Time passes in `after`, in a later `at`, and in `ends timed out`, which
+  takes the rest of the worker's timeout. It goes from one thing due to
+  the next, and each runs at its own time. One step causes at most 50,000
+  runs, more than a cron of every minute has in 30 days; past that the
+  step fails and says so.
+- A worker's end gives the action it names the id the worker was asked
+  for with. The step fails when that worker does not run for that id,
+  or runs twice for it, and says which do run.
+- A worker still running after the last step fails its test at the step
+  that asked for it, with the lines that would end it.
+- `shows` and `hides` take their text as it is: one with a known `$name`
+  in it is refused, since its `hides` could never fail.
+- What they look at is the text a person reads: of the page, or of every
+  part an answer places, with its tags gone, its `&amp;` read and its
+  spaces made one, and the texts its signals and its `js` calls carry.
+  Text in a tag's `alt`, `title`, `placeholder`, `aria-label` and shown
+  `value` counts; a script, a style, a comment and any other attribute do
+  not. What CSS hides counts as shown, so that a `hides` errs to failing.
+- A request is sent as the page's own script sends one, with its page's
+  number, so that every answer an action gives can be given; a project
+  whose pages use no client code is sent plain requests.
+- The first step that does not hold ends its test, and no other test. A
+  step fails too when anything in it threw or was refused by the
+  database, whatever it expects.
+- What passes and may prove nothing is said in one line each, after a
+  run that passed, and fails nothing: a `hides` whose text no page of any
+  test said; a field that an action only ever refused; an action never
+  answered `ok`; a `$name` written once that is a letter from another.
+- Each test has a new database and a handlers' process of its own, in UTC
+  and `en_US`. What a failed test left stays in `tigerweb/check/runs/`,
+  where `replay` and `failures` read it.
+
 ## Order
 
-- [ ] The simulated server for any project, carried by the CLI
-      (`check.md`).
-- [ ] Steps, the parser and printer, and the checks before a run.
-- [ ] The runner: requests, `->`, `shows`, `hides`, `expect`, `let`.
-- [ ] Workers' ends, the clock, crons.
-- [ ] The example shop's rules as tests; its Zig end-to-end tests of the
-      same rules go when these hold them.
-- [ ] The guide: a page of its own, and where helpers are tested.
+- [x] The simulated server for any project, carried by the CLI
+      (`src/sim_project.zig`, `src/check_main.zig`): a program of its
+      own beside the project's server, which does not change. Debug,
+      17 MB. The whole command, on a project already checked once: 1 s
+      after a change to what a handler does, 4 s after one the server is
+      compiled with (an action, a query, a page's client code); the
+      first on a machine, 15 s, as `build`'s.
+- [x] Steps, the parser and printer (`src/check_steps.zig`), and the
+      checks before a run (`src/check_before.zig`). `check` reads
+      `tests/*.test` and refuses the wrong ones.
+- [x] The runner (`src/check_run.zig`): requests, `->`, `shows`, `hides`,
+      `expect`, `let`; what a failure says (`src/check_failure.zig`), and
+      what a passing run may not prove (`src/check_notes.zig`).
+- [x] Workers' ends, the clock, crons (`src/check_run.zig`, on
+      `src/sim_project.zig`'s `time_pass`).
+      The whole command on the shop: 0.8 s for one test, 7 s for 100 of
+      6 to 12 steps. A step takes about 1 ms; the rest is a handlers'
+      process for each test, 0.25 s of processor time, which cores share.
+- [x] The example shop's rules as tests (`examples/ecommerce-ts/tests/`),
+      one for each rule. Each rule bug that #124 fixed, put back, is
+      found by the build or by the test that states the rule. Its Zig
+      end-to-end tests of the same rules (`src/project_tests_shop.zig`)
+      stay for now, though these hold them.
+- [x] The guide: `docs/guide/testing.md`, whose tests are run
+      (`docs_check.zig`, `code_files`).
+
+Met in writing the shop's tests:
+
+- The shop takes only the thumbnail of a product's latest image. The way
+  to break that is a worker that is still busy with the older one: two
+  runs of one worker for one id, which a step cannot tell apart.
+  `image_of_another.test` has a run name an older image instead.
+- A code that a cron has deleted is `invalid_code`, and nothing in the
+  failure names the cron. The "wrote" note has when each table was last
+  written, but not which tables the failed action read: the server
+  drops that with the request. It can be had from the queries the build
+  has read, some 40 lines of `check_run.zig`, for an action of one round
+  trip; more for one of two.

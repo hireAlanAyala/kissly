@@ -80,6 +80,65 @@ one action should do is that handler written twice, and its place is an
 primitives can hold (a total across rows, a step from one state to
 another). Rulings 2 and 3 say what they are when that day comes.
 
+## The page an auditor reads
+
+The owner, 2026-12-26: yes to all three parts below. Of the mission's
+writing, testing and auditing (`../internal/mission.md`), auditing had no
+tool. An auditor asks what the rules are, whether they are tested, and
+what changed since the last time. `check` answers from what the developer
+already wrote. **No new syntax, and nothing to declare.**
+
+It is the committed list of ruling 4, grown, so a rule that goes away or a
+new step is a changed line in review. Shapes, not final wording:
+
+```
+cancel_order                      src/cancel_order.ts
+  order_paid        tested        cancel_charged.test
+  not_found         NOT TESTED
+  assert line 34    NEVER RUN
+
+orders.payment_status             changed by 5 handlers
+  payment_charged   charging -> paid, unknown -> paid
+  payment_declined  charging -> declined
+  retry_payment     declined -> charging, unknown -> charging
+  mark_paid         NO TEST REACHED IT
+```
+
+1. **The rules, and what tested each**: every status an action can
+   answer, every `assert`, every constraint of the schema, with its place
+   and the tests that reached it. Those none reached are named.
+2. **The steps**: for a column whose `CHECK` lists its values, each change
+   from one value to another that was seen at a commit, and the action
+   that made it. It is the application's state machine, drawn from what
+   the code did.
+3. **Who changes what**: the handlers that write a column, from the SQL
+   the build reads, so also those no test ran.
+
+Three is known from the code and is whole; one and two say what was seen,
+and are as good as the tests and the random requests. Neither knows that
+a step is wrong: a person does. A rule nobody wrote is not in it, and
+"tested" means that a test got there, not that the rule is right.
+
+**No state machine to declare.** Refused before
+(`developer-primitives.md`) and again: it would be a second place for a
+rule the handler holds, able to disagree with it; many rules are not about
+states; and it is one more choice for the developer. Who wants the steps
+in one place writes a function and calls it.
+
+**Beside `// writes:`** (`draft_handle-write-ownership.md`, after the MVP
+as the owner ruled): that says who may change a column and the build
+refuses another; this shows who does, and how. An allowed handler that
+makes a wrong step passes the first and is seen in the second. The
+booking application is to show whether seeing is enough.
+
+To settle when it is built: SQL whose column the build cannot tell; how an
+`assert` is named, since its line moves (as `maybe`: by its file and
+condition); a column changed twice in one commit; what is left out so that
+the page stays short.
+
+Later, not ruled: switch off each `assert` and constraint in turn and see
+whether a test notices.
+
 ## `maybe`: what must be tried
 
 The owner, 2026-12-26: planned, built with `check` and not before it.
@@ -166,8 +225,8 @@ Taken from the advisers, the owner's to change:
 - [x] **Does the simulated server do what the production server does?**
       Yes, 2026-12-26, for one request at a time. See "What the
       comparison with production found".
-- [ ] A harness that knows no project (`sim_sidecar_harness.zig` knows
-      the shop), carried by the CLI.
+- [x] A harness that knows no project (`src/sim_project.zig`), carried
+      by the CLI.
 - [ ] Written tests (`action-tests.md`).
 - [ ] The first version: the driver, the framework's own findings, the
       report of what was reached, shortening, kept runs.
@@ -231,9 +290,9 @@ recorded, in 50 runs of 200.
 
 What `check` can take from it:
 
-- `src/sim_production_simulated.zig` is a harness that names no shop:
-  the simulated server with a project's own handlers on the pipes. Its
-  cost is one trip through a pipe for each CALL.
+- `src/sim_project.zig` is a harness that names no shop: the simulated
+  server with a project's own handlers on the pipes. Its cost is one
+  trip through a pipe for each CALL.
 - Two things are the driver's to give, or a run does not repeat: the
   clock, and the state of the server's random source. The clock twice for
   an operation that signs in or revokes: at its start, and again when it

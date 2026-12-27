@@ -118,6 +118,10 @@ const workerFunctions: Record<string, any> = Object.assign(Object.create(null), 
     },
     timeout_ms: 30_000, failed: "note_failed", operations: [],
   },
+  huge_row: {
+    fn: async (_ctx: any, db: any) => { seen.huge = await db.query("SELECT n FROM huge"); },
+    timeout_ms: 30_000, failed: "note_failed", operations: [],
+  },
   misspelt_column: {
     fn: async (_ctx: any, db: any) => {
       for (const row of await db.queryAll("SELECT n FROM t")) seen.column = row.nn;
@@ -271,7 +275,7 @@ function answerOf(region: Region, slot: number): Buffer | null {
 }
 
 /** A row set of one column `n`, an integer, one row per value. */
-function rowSet(values: number[]): Buffer {
+function rowSet(values: (number | bigint)[]): Buffer {
   const set = Buffer.alloc(2 + 2 + 1 + 4 + values.length * 9);
   let pos = set.writeUInt16BE(1, 0);
   pos = set.writeUInt16BE(1, pos);
@@ -286,7 +290,8 @@ function rowSet(values: number[]): Buffer {
 
 /** Play the server for a slot, on its turn (`turn = g + k`, the next k):
  *  answer the QUERY with a row set of the query's one integer parameter
- *  (or none), or with no row set for SQL with a `WHERE x`; add its SQL
+ *  (or none), with no row set for SQL with a `WHERE x`, or with 2^53 + 1
+ *  for SQL that names `huge`; add its SQL
  *  to `queries`; then `reply = g + k`. */
 function serverAnswer(region: Region, slot: number, queries: string[]): void {
   const g = region.assignments[slot];
@@ -309,7 +314,8 @@ function serverAnswer(region: Region, slot: number, queries: string[]): void {
   resultHeader[0] = 0x13;
   resultHeader.writeBigUInt64BE(requestId, 1);
   resultHeader.writeUInt16BE(queryId, 9);
-  const rows = sql.includes("WHERE x") ? Buffer.alloc(0) : rowSet([param, param + 1]);
+  const rows = sql.includes("WHERE x") ? Buffer.alloc(0)
+    : sql.includes("huge") ? rowSet([2n ** 53n + 1n]) : rowSet([param, param + 1]);
   requestWrite(region, slot, Buffer.concat([resultHeader, rows]));
   region.answered[slot] += 1;
   wordSet(region, slot, HandoffRegion.reply, g + k);
@@ -390,6 +396,11 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
     ["a query given undefined: a failure, naming the value and the SQL", 49n, "misspelt",
       "{\"id\":5}", "threw", (text) => text === "db.query: ?1 is undefined, as a misspelt name " +
         "is; write null if empty is meant. The SQL: SELECT n FROM t WHERE id = ?1"],
+    ["a query given a whole number that may be rounded: a limit", 54n, "misspelt",
+      "{\"idd\":9007199254740994}", "limit", (text) => text === "db.query: ?1 is " +
+        "9007199254740994, a whole number past 9007199254740991 (Number.MAX_SAFE_INTEGER), " +
+        "where JavaScript rounds: it may not be the one meant; give a bigint, made from text " +
+        "or from other bigints. The SQL: SELECT n FROM t WHERE id = ?1"],
     ["an action named with undefined in its data: a failure", 50n, "names_undefined",
       "{\"at\":5}", "threw", (text) => text === "action.note_sent: the data's at is undefined, " +
         "which JSON cannot carry; write null if empty is meant"],
@@ -497,6 +508,23 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
     JSON.stringify(seen.rows));
   check("a query the server could not run rejects", String(seen.refused).startsWith(
     "db.query failed (the server's log says why)"), String(seen.refused));
+}
+
+// --- A row's whole number a JS number does not hold exactly: the query
+// is refused, class limit, and the worker is given nothing.
+{
+  const { region, host } = regionWithHost();
+  dispatch(region, 1, mine, 55n, "huge_row", "{}");
+  await pump(host, () => !host.running && resultOf(region, 1, 55n) !== null,
+    { region, slot: 1, queries: [] });
+  const result = resultOf(region, 1, 55n);
+  const text = result === null ? "" : decoder.decode(result.subarray(2));
+  check("a whole number it would round fails the run, naming the query, column and value",
+    result !== null && result[0] === ResultFlag.failure && result[1] === FailureClass.limit &&
+      text.startsWith("db.query: a row of `SELECT n FROM huge` has 9007199254740993 in column " +
+        '"n": a JavaScript number holds a whole number exactly only up to 9007199254740991 '),
+    text);
+  check("and nothing was read", seen.huge === undefined, String(seen.huge));
 }
 
 // --- A column the query did not return: the run fails, as it threw.

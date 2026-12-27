@@ -73,8 +73,9 @@ of the owner's conditions hold today, because nothing else exists.
   guide was rewritten for live updates on 2026-12-11.
 - `framework-design.md` and `docs/plans/roadmap_v0.md` speak of a push
   to the browser as if it existed.
-- Design 001 relies on an idle timeout for connections. There is
-  none.
+- Design 001 relies on an idle timeout for connections. There was
+  none until 2026-12-26 (`src/framework/connection_bounds.zig`), and it
+  does not apply to a stream.
 
 (`CLAUDE.md` named a `FollowupState` and a mark, "SSE mutation:
 deferring to follow-up", that left the code with the deferred-render

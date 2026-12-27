@@ -1,0 +1,27 @@
+test: five wrong guesses end a login code, and a new one starts again
+
+ann POST /login/request {"email": "ann@example.com"}
+    -> request_login_code ok
+let code = SELECT code FROM login_codes
+let wrong = SELECT printf('%06d', (code + 1) % 1000000) FROM login_codes
+eve POST /login/verify {"email": "ann@example.com", "code": "$wrong"}
+    -> verify_login_code invalid_code
+eve POST /login/verify {"email": "ann@example.com", "code": "$wrong"}
+    -> verify_login_code invalid_code
+eve POST /login/verify {"email": "ann@example.com", "code": "$wrong"}
+    -> verify_login_code invalid_code
+eve POST /login/verify {"email": "ann@example.com", "code": "$wrong"}
+    -> verify_login_code invalid_code
+eve POST /login/verify {"email": "ann@example.com", "code": "$wrong"}
+    -> verify_login_code invalid_code
+    shows "Invalid code"
+eve POST /login/verify {"email": "ann@example.com", "code": "$code"}
+    -> verify_login_code too_many_guesses
+    shows "Too many wrong codes"
+
+ann POST /login/request {"email": "ann@example.com"}
+    -> request_login_code ok
+let code_two = SELECT code FROM login_codes
+ann POST /login/verify {"email": "ann@example.com", "code": "$code_two"}
+    -> verify_login_code ok
+    shows "Verified"

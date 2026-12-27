@@ -1,3 +1,20 @@
+//! The server's pipeline. What belongs in this file: the tick; a
+//! request's way from its connection to a slot; the stages and the edges
+//! between them; the CALLs that leave a stage and the answers that come
+//! back to one; the transaction that commits; how a slot ends; and the
+//! state these share.
+//!
+//! They stay in one file because they are one state machine: a stage is
+//! right only by what the ones before it did, in that order, and its
+//! checks can be read only beside its edges. So the file is exempt, by
+//! name, from tidy's limit on a file's size (`src/tidy.zig`, "tidy no
+//! large blobs"), as TigerBeetle's `replica.zig` is.
+//!
+//! What leaves it leaves for what it owns, never to make room: a part
+//! with state of its own that this file drives (`live.zig`, `cron.zig`,
+//! `pending_dispatch.zig`), or a subject the stages ask
+//! (`server_failures.zig`, `server_prefetch.zig`).
+
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
@@ -96,29 +113,6 @@ pub const SidecarChannel = struct {
     reaped: bool = false,
 };
 
-/// The server orchestrator, parameterized on the App, IO, and Storage types.
-/// In production, IO is the real epoll-based implementation and Storage is SqliteStorage.
-/// In simulation, IO is SimIO and Storage is SqliteStorage(:memory:).
-///
-/// App provides the domain types and functions:
-///   Types: Message, Operation, Status
-///   Functions: translate, encode_response, HandlersType
-///   Type constructors: StateMachineType(Storage), Wal
-///
-/// This is the equivalent of TigerBeetle's Replica — it owns all connections,
-/// drives the tick loop, and mediates between network IO and the state machine.
-// Batching investigation 2026-05-05: counters that fire only when the
-// TIGER_BATCH_PROFILE env var is set. Used to characterize pipeline
-// saturation under load (X1 experiment) before specing the auto-batcher
-// geometry. These can be removed once the batching plan lands.
-var _batch_profile_enabled: bool = false;
-var _batch_profile_total: u64 = 0;
-var _batch_profile_suspended: u64 = 0;
-
-pub fn batch_profile_init() void {
-    _batch_profile_enabled = std.posix.getenv("TIGER_BATCH_PROFILE") != null;
-}
-
 /// Pipeline stage for each slot. Single source of truth for both the
 /// dispatch state machine (server.zig commit_dispatch loop) and the
 /// tracer (trace_event.zig imports `.Tag` directly). At file scope so
@@ -196,6 +190,17 @@ pub const CancelOutcome = enum {
     saved_not_shown,
 };
 
+/// The server orchestrator, parameterized on the App, IO, and Storage types.
+/// In production, IO is the real epoll-based implementation and Storage is SqliteStorage.
+/// In simulation, IO is SimIO and Storage is SqliteStorage(:memory:).
+///
+/// App provides the domain types and functions:
+///   Types: Message, Operation, Status
+///   Functions: translate, encode_response, HandlersType
+///   Type constructors: StateMachineType(Storage), Wal
+///
+/// This is the equivalent of TigerBeetle's Replica — it owns all connections,
+/// drives the tick loop, and mediates between network IO and the state machine.
 pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type) type {
     comptime {
         // Validate App declarations — good errors at the boundary, not inside the guts.
@@ -597,8 +602,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         failure_development: ?*failure_page.Development = null,
         /// Cross-site writes refused: their warnings (`cross_site.zig`).
         cross_site_refusals: cross_site.Refusals = .{},
-        /// Requests over a limit, being refused (`connection_refusal.zig`).
-        refusals: @import("connection_refusal.zig").Refusals = .{},
+        /// The connections' bounds in time, and refusals in progress.
+        bounds: @import("connection_bounds.zig").Bounds = .{},
         /// Assembly scratch — used by wal.append_writes to build the entry
         /// (header + writes) before writing to disk.
         wal_scratch: [@import("wal.zig").entry_max]u8 = undefined,
@@ -1005,7 +1010,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     on_connection_close,
                     on_connection_stream_sent,
                     &server.response_pool,
-                    &server.refusals,
+                    &server.bounds,
                 );
             }
         }
@@ -1200,24 +1205,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (server.commit_dispatch_entered) return server.suspend_connection(conn);
             defer if (constants.verify) server.invariants();
 
-            // Experiment: pipeline-saturation counters. Gated by env var
-            // TIGER_BATCH_PROFILE=1. Logs every 10K requests to stderr.
-            // Used 2026-05-05 to inform batching auto-batcher geometry.
-            if (_batch_profile_enabled) {
-                _batch_profile_total +%= 1;
-                if (_batch_profile_total % 10000 == 0) {
-                    std.debug.print(
-                        "[batch-profile] reqs={d} suspended_no_slot={d} ratio={d:.3}\n",
-                        .{
-                            _batch_profile_total,
-                            _batch_profile_suspended,
-                            @as(f64, @floatFromInt(_batch_profile_suspended)) /
-                                @as(f64, @floatFromInt(_batch_profile_total)),
-                        },
-                    );
-                }
-            }
-
             // Admitted, waiting for nothing, and on no slot: a second
             // dispatch of a request would run it twice.
             assert(conn.identity != null);
@@ -1279,7 +1266,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// acquisition — native ops don't touch SHM transport.
         fn dispatch_native(server: *Server, conn: *Connection, waited: bool) void {
             const slot = server.acquire_idle_slot() orelse {
-                if (_batch_profile_enabled) _batch_profile_suspended +%= 1;
                 server.suspend_connection(conn);
                 return;
             };
@@ -1381,7 +1367,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     );
                     return;
                 }
-                if (_batch_profile_enabled) _batch_profile_suspended +%= 1;
                 server.suspend_connection(conn);
                 return;
             };
@@ -2404,7 +2389,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 server.connections_limit_logged = true;
                 log.warn(
                     "maybe_accept: connection limit reached: {d} open. " ++
-                        "Further clients wait until one closes (logged once)",
+                        "A new client gets the place idle longest, or waits (logged once)",
                     .{server.connections_used},
                 );
             }

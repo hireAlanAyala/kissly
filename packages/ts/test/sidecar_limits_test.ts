@@ -622,7 +622,7 @@ function handleRenderArgs(operation: string, rowSetCount: number, rowSets: Uint8
 }
 
 /** A row set of one row: one column `n`, an integer. */
-function rowSetInteger(name: string, value: number): Buffer {
+function rowSetInteger(name: string, value: number | bigint): Buffer {
   const set = Buffer.alloc(2 + 2 + name.length + 4 + 1 + 8);
   let pos = set.writeUInt16BE(1, 0);
   pos = set.writeUInt16BE(name.length, pos);
@@ -860,6 +860,36 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
   check("row sets missing fail the request",
     missing.includes(".rows: the server sent 1 row sets for the 2 queries of its prefetch"), missing);
   check("and the handler does not run", handleRan === false);
+}
+
+// --- A row's whole number a JS number does not hold exactly (rows_test.ts):
+// refused in every CALL that brings rows, in the action's name and the
+// query's, a limit and not a CALL unread; no handler runs, and the
+// process answers the next CALL.
+{
+  const huge = 2n ** 53n + 1n;
+  handleRan = false;
+  const answers: Array<[string, { flag: number; data: Uint8Array }, string]> = [
+    ["a request's second trip", await call("handle_render",
+      handleRenderArgs("rows", 2, [rowSetInteger("n", 7), rowSetInteger("n", huge)])), "rows"],
+    ["one trip", await callRaw("handle_render", timed(micros(callNowMs),
+      handleRenderRoutedWith("time_phases", "/time",
+        Buffer.concat([Uint8Array.of(1, 1), integerParam(callNowMs)]),
+        [rowSetInteger("n", huge)]))), "time_phases"],
+    ["a cron's run", await callRaw("handle_render", timed(micros(callNowMs),
+      handleRenderArgs("cron_sweep", 1, [rowSetInteger("n", huge)]), noBrowser)), "cron_sweep"],
+  ];
+  for (const [what, answer, operation] of answers) {
+    const said = failure(answer);
+    check(`${what}: a whole number it would round is refused, class limit`,
+      failureClass(answer) === "limit" && said.startsWith(`[prefetch] .${operation}: `) &&
+        said.includes(` has ${huge} in column "n": `) && said.endsWith("SQL takes it back"),
+      `${failureClass(answer)} ${said}`);
+  }
+  check("and no handler runs", handleRan === false);
+  const next = await call("handle_render",
+    handleRenderArgs("rows", 2, [rowSetInteger("n", 7), rowSetInteger("n", 8)]));
+  check("the next CALL is answered", next.flag === ResultFlag.success, failure(next));
 }
 
 // --- A name a row or `ctx.prefetched` does not have (rows_test.ts):

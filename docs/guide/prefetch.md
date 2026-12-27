@@ -225,6 +225,40 @@ value in `route` (`note: parsed.note ?? null`), or where you use it
 (`ctx.data.note ?? null`). `NaN` is refused too: SQLite has none, and
 would store NULL. `Infinity` is a number SQLite keeps.
 
+### Whole numbers past 9007199254740991
+
+SQLite's integers go to 9223372036854775807. A JavaScript number holds a
+whole number exactly only up to 9007199254740991
+(`Number.MAX_SAFE_INTEGER`), either side of zero, and rounds past it. The
+SDK never gives you a rounded one: a row that holds such an integer
+fails the action, or the worker's query, before your code sees it:
+
+```
+[prefetch] .get_account: the row of "account" has 9007199254740993 in column "balance": a JavaScript number holds a whole number exactly only up to 9007199254740991 (Number.MAX_SAFE_INTEGER), either side of zero. Read it as text, CAST(... AS TEXT) AS "balance" in the SELECT; BigInt(...) of that text is the number, and SQL takes it back
+```
+
+Read it as text, count with a bigint, and give the bigint back:
+
+```ts
+// In the prefetch.
+db.query("SELECT CAST(balance AS TEXT) AS balance FROM accounts WHERE id = ?1", ctx.id)
+
+// In the handle.
+const balance = BigInt(ctx.prefetched.account.balance) + 1n;
+db.execute("UPDATE accounts SET balance = ?2 WHERE id = ?1", ctx.id, balance).expectRows(1);
+```
+
+A bigint is stored as the integer it is. So is the text in a column
+declared `INTEGER`; in a column of no type it stays text, so there give
+the bigint.
+
+A number past that limit is refused as a parameter too, from
+9007199254740992 to 2^63: it may have been rounded before SQL was given
+it, as `9007199254740993` is as soon as it is written. This holds for a
+`REAL` column as well: give `BigInt(value)`, and SQLite stores the same
+number. Past 2^63 SQLite has no integer, and a number is stored as a
+`REAL`.
+
 ## One round trip or two
 
 A query's SQL is written out where it is run: the first argument of

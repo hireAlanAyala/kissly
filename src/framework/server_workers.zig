@@ -2,10 +2,10 @@
 //! either runtime, from the checks that the server can take and record
 //! it, through its run in a worker process of its own and the end of
 //! that run, to the operation submitted for it and the entry that
-//! resolves it; and the crons' runs. Its own file because `server.zig`
-//! is near the blob limit. Functions that take the server
-//! (`Server.Workers`), called by its tick, its poll and its commit
-//! paths.
+//! resolves it; and the crons' runs. It owns what becomes of a dispatch
+//! and of a cron's run; the slot either is given is the pipeline's
+//! (`server.zig`). Functions that take the server (`Server.Workers`),
+//! called by its tick, its poll and its commit paths.
 
 const std = @import("std");
 const assert = std.debug.assert;

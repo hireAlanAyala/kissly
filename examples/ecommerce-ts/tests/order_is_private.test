@@ -1,0 +1,27 @@
+test: an order is there only for whoever placed it
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}]}
+    -> create_order ok
+charge_payment $order ends payment_declined {"reason": "card refused"}
+    -> ok
+bob GET /orders/$order
+    -> get_order not_found
+    shows "Order not found"
+    hides "39.98"
+bob POST /orders/$order/cancel
+    -> cancel_order not_found
+bob POST /orders/$order/complete {"result": "failed"}
+    -> complete_order not_found
+bob POST /orders/$order/retry_payment
+    -> retry_payment not_found
+bob GET /
+    -> page_load_dashboard ok
+    hides "39.98"
+ann GET /
+    -> page_load_dashboard ok
+    shows "39.98"
+ann GET /orders/$order
+    -> get_order ok
+    shows "39.98"

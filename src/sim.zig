@@ -33,6 +33,7 @@ comptime {
     // The connection's side of a stream, with SimIO and no server.
     _ = @import("sim_connection_streams.zig");
     _ = @import("sim_connection_refusal.zig");
+    _ = @import("sim_connection_bounds.zig");
 }
 
 // Silence framework log noise and cap address space.
@@ -777,12 +778,12 @@ test "request body: the shop's limit is the default, 4,096 bytes" {
             try std.testing.expect(limit_said != null);
             // It ends with its client, the connection is used again, and
             // nothing was saved.
-            try std.testing.expectEqual(@as(u32, 1), server.refusals.open);
+            try std.testing.expectEqual(@as(u32, 1), server.bounds.refusals.open);
             io.end_client(0);
             run_ticks(&server, &io, 10);
             try std.testing.expect(io.clients[0].server_closed);
             try std.testing.expect(!io.clients[0].reset);
-            try std.testing.expectEqual(@as(u32, 0), server.refusals.open);
+            try std.testing.expectEqual(@as(u32, 0), server.bounds.refusals.open);
             try std.testing.expectEqual(@as(u32, 0), server.connections_used);
             io.disconnect_client(0);
             io.connect_client(0, server.listen_fd);
