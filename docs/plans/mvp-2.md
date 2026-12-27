@@ -18,6 +18,9 @@ Each line points to where the thing is worked out. A line that says
   (`../internal/decision-adapter-core.md`).
 - [ ] Handlers and workers are not given `SECRET_KEY`, which signs the
   login cookies: found 2026-12-26 that they inherit it.
+- [ ] A simulation that never ends names its seed and fails within
+  minutes (the owner, 2026-12-26): #131 hung once on GitHub's ARM
+  machine and left nothing to run again. #131 waits for the cause.
 - [ ] The two measurements before `pack` is built (`pack.md`).
 - [ ] A request no longer pays for live pages when none is open: written
   and reviewed, waits for #130 and #131.
@@ -80,6 +83,12 @@ From `syntax-audit.md` unless said otherwise.
 
 In the server and the build:
 
+- [ ] Section T of the browser test failed once in Firefox: a broken
+  image's own handler never showed its result. Not seen again in 660
+  loads, so not known whether the browser or the engine lost the event.
+- An aborted live stream may keep its place for up to 5 seconds: Chromium
+  sometimes keeps the connection to use it again. A page that opens the
+  stream again replaces it sooner.
 - [ ] `integration_tests.zig` picks a free port, closes it and starts a
   server on it, so another test can take it first: the likely cause of
   one failed run on 2026-12-26, whose log did not show the server's error.
