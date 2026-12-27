@@ -39,6 +39,9 @@ pub const Plant = union(enum) {
     outcome,
     /// The last step's clock is a millisecond ahead.
     clock,
+    /// Each commit's clock that production left (`Draw.commit_us`) is a
+    /// millisecond behind.
+    commit_clock,
     /// The last step's reference has another low bit.
     reference,
     /// The database is changed once the server is stopped.
@@ -56,6 +59,9 @@ pub const Simulated = struct {
     /// The random source as it was set for the next draw: changed, the
     /// draw was made.
     prng_set: ?[4]u64,
+    /// The clock for the server's next tick, when that takes an answer
+    /// whose commit production's clock stamped (`Draw.commit_us`).
+    commit_us: ?i64,
     outcomes_given: usize,
     step_last: bool,
 
@@ -77,6 +83,7 @@ pub const Simulated = struct {
             .script = undefined,
             .draws_given = 0,
             .prng_set = null,
+            .commit_us = null,
             .outcomes_given = 0,
             .step_last = false,
             .records = try sim_production.records_of(arena, db),
@@ -113,6 +120,7 @@ pub const Simulated = struct {
         driver.script = try Script.init(driver.arena, recorded);
         driver.draws_given = 0;
         driver.prng_set = null;
+        driver.commit_us = null;
         driver.outcomes_given = 0;
         var response: Response = .{};
         switch (recorded.input) {
@@ -186,9 +194,25 @@ pub const Simulated = struct {
             entry.state = if (due) .due else .waiting;
             entry.wait_ticks = if (due) 0 else entry.interval_ticks;
         }
+        if (driver.commit_us) |commit_us| sim.clock.now_us = commit_us;
+        driver.commit_us = null;
+    }
+
+    /// An answer is given: the server takes it in its next tick, by the
+    /// clock production took it by. Of two trips, both are taken by the
+    /// clock of the second, which commits: the first is stamped nowhere.
+    fn commit_give(driver: *Simulated) void {
+        // A request `route` declined: it leaves no record, so no draw.
+        if (driver.draws_given == 0) return;
+        // The operation's reference was the last draw made: a run it
+        // dispatches draws its own once this has committed.
+        const draw = &driver.script.draws[driver.draws_given - 1];
+        driver.commit_us = draw.commit_us orelse return;
+        if (driver.plant == .commit_clock) driver.commit_us.? -= std.time.us_per_ms;
     }
 
     pub fn answer_given(driver: *Simulated, answer: []u8) void {
+        driver.commit_give();
         if (driver.plant != .answer) return;
         const from = driver.plant.answer.from;
         const to = driver.plant.answer.to;

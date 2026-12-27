@@ -235,7 +235,9 @@ What `check` can take from it:
   server with a project's own handlers on the pipes. Its cost is one
   trip through a pipe for each CALL.
 - Two things are the driver's to give, or a run does not repeat: the
-  clock, and the state of the server's random source.
+  clock, and the state of the server's random source. The clock twice for
+  an operation that signs in or revokes: at its start, and again when it
+  commits, which stamps the cookie and the cutoff.
 
 What it does not show, because each step waits for the one before it to
 be done:

@@ -12,6 +12,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const failure_record = @import("framework/failure_record.zig");
 const protocol = @import("framework/protocol.zig");
+const revocations = @import("framework/revocations.zig");
 const shm_process = @import("framework/shm_process.zig");
 const wal_format = @import("framework/wal.zig");
 
@@ -102,7 +103,16 @@ pub const Entries = struct {
     bytes: []const u8,
     at: usize = 0,
 
-    pub const Entry = struct { header: wal_format.EntryHeader, body: []const u8 };
+    pub const Entry = struct {
+        header: wal_format.EntryHeader,
+        body: []const u8,
+        /// The whole entry, header and body.
+        bytes: []const u8,
+
+        pub fn revocation(entry: *const Entry) ?revocations.Cutoff {
+            return entry.header.revocation(entry.bytes);
+        }
+    };
 
     pub fn next(entries: *Entries) ?Entry {
         if (entries.at == entries.bytes.len) return null;
@@ -111,7 +121,11 @@ pub const Entries = struct {
         const header = std.mem.bytesToValue(wal_format.EntryHeader, bytes[0..header_size]);
         assert(header.entry_len >= header_size);
         entries.at += header.entry_len;
-        return .{ .header = header, .body = bytes[header_size..header.entry_len] };
+        return .{
+            .header = header,
+            .body = bytes[header_size..header.entry_len],
+            .bytes = bytes[0..header.entry_len],
+        };
     }
 };
 

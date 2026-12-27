@@ -9,15 +9,37 @@ Each line points to where the thing is worked out. A line that says
 
 - [x] Writes commit in the order of their times, and `ctx.now_us`: #108,
   merged 2026-12-26.
-- [ ] The example shop says what is wrong beside the field: #130.
+- [x] The example shop says what is wrong beside the field: #130,
+  merged 2026-12-26.
 - [ ] Nobody holds a connection without making progress: #131.
 - [ ] Written tests, `tests/*.test` (`action-tests.md`).
 - [ ] Every call takes the same arguments, in every language
   (`../internal/decision-one-call-shape.md`).
 - [ ] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`).
-- [ ] Why every request pays for live pages when none is open. Reported
-  as about 14,000 of some 110,000 instructions; being checked.
+- [ ] Handlers and workers are not given `SECRET_KEY`, which signs the
+  login cookies: found 2026-12-26 that they inherit it: #132.
+- [ ] A test program that never ends names its seed and fails within
+  minutes (the owner, 2026-12-26). #131 hung once on GitHub's ARM
+  machine: a flaky test of its own failed, and on ARM a failing test
+  program can loop for ever while it prints its trace. Not the server.
+- [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
+  steps, after #131.
+- [ ] What one request costs, by an audit of the code on 2026-12-26 (the
+  owner: measure first, fix only what is confirmed, one at a time). To
+  measure: the frame checksum, one byte at a time and so growing with
+  the page; signing, which prepares its key again each time; and the
+  TypeScript side, never measured. After those: `BEGIN` and `COMMIT`
+  prepared on every write (with the statement cache), the walk of the
+  workers' places on every pass, the route table searched 2 to 4 times a
+  request, SQLite's locks for threads it does not have.
+- [ ] The two measurements before `pack` is built (`pack.md`).
+- [ ] A request no longer pays for live pages when none is open: written
+  and reviewed, waits for #130 and #131.
+- [ ] The server remembers prepared SQL for writes too, and two reads no
+  longer push each other out (approved by the owner, 2026-12-26). In a
+  trial an accepted order cost half the instructions; throughput is not
+  measured yet.
 
 ## The order after that (owner)
 
@@ -32,8 +54,29 @@ Each line points to where the thing is worked out. A line that says
    up the rest. The Rust work was stopped by the owner on 2026-12-26;
    when it starts again it follows the two decisions named there.
 5. Proof: an agent builds a small application from the documents alone,
-   in isolation, when the owner says so; the owner builds a real one;
-   someone else runs it.
+   in isolation. The owner, 2026-12-26: a booking application, begun
+   when the written tests, their guide page and the one call shape are
+   merged. Rules first: before any code it lists each business rule,
+   where the rule lives and the test that proves it. Then a second agent
+   plants faults and tries to break the rules, and what gets through is
+   counted against a list neither was shown. After that the owner builds
+   a real one, and someone else runs it.
+
+## Pages tested without a browser
+
+Approved by the owner on 2026-12-26, with its trial: `page-tests.md`.
+After the written tests of actions.
+
+## Files: `pack` and `unpack`
+
+In MVP 2.0 (the owner, 2026-12-26). How a page sends something too large
+for a request, a photo: the bytes go to a store, the action carries a
+reference, a worker reads them. What the owner decided and what was never
+settled before: `client-light-state.md`, "Large data".
+
+Approved by the owner on 2026-12-26 and written out in `pack.md`: the
+store is a setting, a folder beside the database or cloud storage, with
+the same application code. Two measurements are being made first.
 
 ## Ruled, not built
 
@@ -57,6 +100,17 @@ From `syntax-audit.md` unless said otherwise.
 
 In the server and the build:
 
+- [ ] Section T of the browser test failed once in Firefox: a broken
+  image's own handler never showed its result. Not seen again in 660
+  loads, so not known whether the browser or the engine lost the event.
+- An aborted live stream may keep its place for up to 5 seconds: Chromium
+  sometimes keeps the connection to use it again. A page that opens the
+  stream again replaces it sooner.
+- [ ] `integration_tests.zig` picks a free port, closes it and starts a
+  server on it, so another test can take it first: the likely cause of
+  one failed run on 2026-12-26, whose log did not show the server's error.
+- [ ] `<button id="insert">` in a render is refused by the build, which
+  takes the word for SQL (seen in the trial of `page-tests.md`).
 - [ ] SQL's `'localtime'` and `'utc'`, and `total_changes()`, are not
   refused, though their answers do not come from what the handler was
   given (`syntax-audit.md`, `decision-database.md`).
@@ -99,6 +153,56 @@ In the tests and measurements:
 - [ ] The nightly run of seeds has not been seen to start by itself yet.
   First one due: 2026-12-27, 08:17 UTC.
 
+## The whole toolbox, and what it does not cover
+
+2026-12-26, counted for the owner and put to the architecture chat.
+Eighteen tools in the finished state, behind six commands (`build`,
+`check`, `failures`, `replay`, `trace`, `benchmark`) and four things a
+developer writes (`assert`, constraints, `.expectRows`, `maybe`).
+
+- Built: the build's refusals, `assert`, constraints, `.expectRows`,
+  `failures`, `replay`, `replay --all`, a CALL as text, `trace`.
+- Being built: written tests.
+- Planned: `maybe`, random requests, simulated trouble, shortening, the
+  report of what was reached, runs until stopped (`check.md`).
+- Not usable: `tiger-web benchmark` refuses every project but the Zig
+  shop (`ProjectHasNoBenchmarkLoad`), though the reference lists it.
+- Not planned: a guard against an application getting slower.
+
+Not covered by any of them. Proposed, none ruled; each is an ability of
+a command there is, not a new one:
+
+- **Slow as tables grow.** SQLite can count the rows a query walks
+  through. That is the same on every machine, so `check` could compare
+  it where a time could not be compared.
+- **Load from the project's own tests and recorded requests**, for
+  `benchmark`. Times are reported, never a failure.
+- **A migration against real rows.** The build proves the tables, on
+  empty ones. Run on a copy of the real database, then the tests.
+- **Links and forms that lead nowhere.** `check` follows those of each
+  page it is answered (the owner's note of March 2026: crawl first, a
+  browser second).
+- **The page in a real browser**: a button that clears the wrong thing.
+- **The code of a worker itself.** `check` decides how a worker ends and
+  never runs it, so one that charges the wrong amount passes.
+- **An upgrade with work in flight**: a page opened before it, a worker
+  dispatched before it.
+
+## Everyday features an application lacks
+
+Counted 2026-12-26 for the owner; not ruled unless said.
+
+- A person sent to another page: JavaScript, `page.run("location.assign(url)",
+  { url })`, no primitive (the owner, 2026-12-22, and again 2026-12-26).
+  The guide does not show it, nor the page a signed-out person opens.
+- An address no action has is answered with the bare text "invalid
+  request".
+- An answer is HTML and nothing else: no CSV, no PDF. Asked in the
+  design of `pack`.
+- A route is not given the request's headers, so an application cannot
+  check who signed a call from another service (a payment's webhook).
+- Text search is `LIKE`: SQLite's search index is not built in.
+
 ## Decided against, or as it is
 
 - A half-sent request keeps its place for its 20 seconds even when every
@@ -133,7 +237,6 @@ SQL.
 - A machine kept for measuring, so that a benchmark does not share one
   with builds.
 - Design sessions of their own: what a database's adapter must state for
-  the build to hold SQL to it, a primitive for packing records into bytes
-  (`pack` and `unpack`), and live pages.
+  the build to hold SQL to it, and live pages.
 - Try it on a Windows computer with WSL 2 and on a Mac with Apple
   Silicon (`HANDOFF.md`). Nobody has yet.
