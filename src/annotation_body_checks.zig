@@ -525,6 +525,135 @@ fn word_at(content: []const u8, pos: usize, word: []const u8) bool {
     return end == content.len or !is_identifier_char(content[end]);
 }
 
+/// Whether the file imports `word` from any module, in a pair of braces.
+pub fn name_imported(content: []const u8, word: []const u8, line_comment: []const u8) bool {
+    assert(word.len > 0);
+    var tokens = CodeTokenIterator{ .body = content, .line_comment = line_comment };
+    while (tokens.next()) |token| {
+        if (token.member) continue;
+        if (!std.mem.eql(u8, content[token.start..token.end], "import")) continue;
+        const named = named_import(content, token.end, line_comment) orelse continue;
+        const names = content[named.names_start..named.names_end];
+        if (body_uses_identifier(names, word, line_comment)) return true;
+    }
+    return false;
+}
+
+/// Whether the file imports `word` from the SDK, by that name.
+pub fn sdk_name_imported(content: []const u8, adapter: LanguageAdapter, word: []const u8) bool {
+    assert(adapter.sdk_specifier.len > 0);
+    assert(word.len > 0);
+    var tokens = CodeTokenIterator{ .body = content, .line_comment = adapter.comment_prefix };
+    while (tokens.next()) |token| {
+        if (token.member) continue;
+        if (!std.mem.eql(u8, content[token.start..token.end], "import")) continue;
+        const named = named_import(content, token.end, adapter.comment_prefix) orelse continue;
+        if (!std.mem.eql(u8, named.source, adapter.sdk_specifier)) continue;
+        const names = content[named.names_start..named.names_end];
+        if (body_uses_identifier(names, word, adapter.comment_prefix)) return true;
+    }
+    return false;
+}
+
+/// Whether `token` is a property's name and no variable: `{ action: 1 }`,
+/// `{ action: chosen } = ...`, `{ id: string; worker?: string }`. The
+/// `:` of `c ? action : other` is told by what stands before the word.
+fn property_name(
+    content: []const u8,
+    token: CodeTokenIterator.Token,
+    line_comment: []const u8,
+) bool {
+    assert(token.start < token.end);
+    var after = skip_space_and_comments(content, token.end, line_comment);
+    if (after < content.len and content[after] == '?') after += 1;
+    if (after >= content.len or content[after] != ':') return false;
+    const before = std.mem.trimRight(u8, content[0..token.start], &std.ascii.whitespace);
+    if (before.len == 0) return false;
+    return switch (before[before.len - 1]) {
+        '{', ';' => true,
+        // The next of an object's names, or the next parameter.
+        ',' => in_braces(before),
+        else => false,
+    };
+}
+
+/// Whether the bracket still open at the end of `before` is a `{`.
+fn in_braces(before: []const u8) bool {
+    // Past it a list's beginning is not looked for: one so long is an
+    // object of data, never a function's parameters.
+    const list_max = 4096;
+    var depth: u32 = 0;
+    var at = before.len;
+    const stop = before.len -| list_max;
+    while (at > stop) {
+        at -= 1;
+        switch (before[at]) {
+            ')', ']', '}' => depth += 1,
+            '(', '[', '{' => {
+                if (depth == 0) return before[at] == '{';
+                depth -= 1;
+            },
+            else => {},
+        }
+    }
+    return true;
+}
+
+/// Whether an annotated function of the file has a parameter `word`: the
+/// framework gives none of that name, so it is the SDK's word misplaced.
+fn phase_takes(
+    annotations: []const Annotation,
+    file_index: u16,
+    content: []const u8,
+    word: []const u8,
+) bool {
+    for (annotations) |ann| {
+        if (ann.file_index != file_index or ann.binding != .function) continue;
+        const span = ann.binding.function.header;
+        const header = content[span.start..span.end];
+        var tokens = CodeTokenIterator{ .body = header, .line_comment = "//" };
+        while (tokens.next()) |token| {
+            if (token.member or property_name(header, token, "//")) continue;
+            if (std.mem.eql(u8, header[token.start..token.end], word)) return true;
+        }
+    }
+    return false;
+}
+
+/// Whether a file that does not import `word` has a variable of that
+/// name: declared by a keyword, assigned, or a name in a list (a
+/// parameter's, a destructuring's). Then the word is the developer's own
+/// all through the file, and none of it is read as the SDK's.
+fn word_declared(content: []const u8, adapter: LanguageAdapter, word: []const u8) bool {
+    assert(word.len > 0);
+    var tokens = CodeTokenIterator{ .body = content, .line_comment = adapter.comment_prefix };
+    var before: []const u8 = "";
+    // An import's names end here: a name imported from another module is
+    // refused by itself, and is not the file's own.
+    var imported_end: usize = 0;
+    while (tokens.next()) |token| {
+        const text = content[token.start..token.end];
+        defer before = text;
+
+        if (token.member) continue;
+        if (std.mem.eql(u8, text, "import")) {
+            if (named_import(content, token.end, adapter.comment_prefix)) |named| {
+                imported_end = named.names_end;
+            }
+        }
+        if (token.start < imported_end or !std.mem.eql(u8, text, word)) continue;
+        for ([_][]const u8{ "const", "let", "var", "function", "class" }) |keyword| {
+            if (std.mem.eql(u8, before, keyword)) return true;
+        }
+        if (property_name(content, token, adapter.comment_prefix)) continue;
+        const after = skip_space_and_comments(content, token.end, adapter.comment_prefix);
+        if (after < content.len and std.mem.indexOfScalar(u8, ",})]:", content[after]) != null) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// What one appearance of a primitive's word in a handler file is.
 const PrimitiveUse = enum {
     /// `import { worker } from` the SDK: its primitive, by its name.
@@ -533,6 +662,8 @@ const PrimitiveUse = enum {
     import_other,
     /// `<word>.<name>(` in the body of the phase that calls it.
     call,
+    /// The same, in a file that neither imports the word nor declares it.
+    not_imported,
     /// Anywhere else: a helper, another phase, the top of the file.
     outside_phase,
     /// In the phase, but not as a call: given another name, passed
@@ -573,6 +704,10 @@ pub fn worker_uses_check(
 ) void {
     const adapter = find_adapter(file.path) orelse return;
     const content = file.content;
+    const sidecar = adapter.sdk_specifier.len > 0;
+    const imported = !sidecar or sdk_name_imported(content, adapter, primitive_worker);
+    if (!imported and !phase_takes(annotations, file_index, content, primitive_worker) and
+        word_declared(content, adapter, primitive_worker)) return;
 
     var tokens = CodeTokenIterator{
         .body = content,
@@ -589,9 +724,10 @@ pub fn worker_uses_check(
             break :use .in_template;
         } else use: {
             if (!std.mem.eql(u8, text, primitive_worker)) continue;
-            const imports = adapter.sdk_specifier.len > 0;
-            if (imports and token.member) continue;
-            break :use worker_use(file, annotations, adapter, token, seen);
+            if (sidecar and token.member) continue;
+            if (sidecar and property_name(content, token, adapter.comment_prefix)) continue;
+            const use = worker_use(file, annotations, adapter, token, seen);
+            break :use if (use == .call and !imported) .not_imported else use;
         };
         const kind: diagnostic.Kind = switch (use) {
             .import, .call => continue,
@@ -599,10 +735,14 @@ pub fn worker_uses_check(
             .outside_phase => .worker_used_outside_handle,
             .not_a_call, .indexed => .worker_not_called,
             .in_template => .worker_call_in_template,
+            .not_imported => .sdk_name_not_imported,
         };
         diagnostics.add(diagnostic.make(kind, file_index, token_span(token), .{
             .annotation = annotation_around(file, annotations, token.start),
-            .name = if (use == .import_other) primitive_worker else "",
+            .name = switch (use) {
+                .import_other, .not_imported => primitive_worker,
+                else => "",
+            },
         }));
     }
 }
@@ -690,6 +830,9 @@ pub fn operation_uses_check(
     const adapter = find_adapter(file.path) orelse return;
     if (adapter.runtime != .sidecar) return;
     const content = file.content;
+    const imported = sdk_name_imported(content, adapter, primitive_operation);
+    if (!imported and !phase_takes(annotations, file_index, content, primitive_operation) and
+        word_declared(content, adapter, primitive_operation)) return;
 
     var tokens = CodeTokenIterator{
         .body = content,
@@ -718,17 +861,18 @@ pub fn operation_uses_check(
                 // (docs/internal/decision-action-at-the-edge.md): an
                 // import of it from the SDK is a worker written against
                 // the old name, which the SDK no longer exports.
-                const imported = import_names_use(content, adapter, token, seen) orelse continue;
-                if (imported == .import_other) continue;
+                const before = import_names_use(content, adapter, token, seen) orelse continue;
+                if (before == .import_other) continue;
                 const span = token_span(token);
                 diagnostics.add(diagnostic.make(.operation_renamed, file_index, span, .{
                     .annotation = annotation_around(file, annotations, token.start),
                 }));
                 continue;
             }
-            if (!std.mem.eql(u8, text, primitive_operation)) continue;
-            if (token.member) continue;
-            break :use operation_use(file, annotations, adapter, token, seen);
+            if (!std.mem.eql(u8, text, primitive_operation) or token.member) continue;
+            if (property_name(content, token, adapter.comment_prefix)) continue;
+            const use = operation_use(file, annotations, adapter, token, seen);
+            break :use if (use == .call and !imported) .not_imported else use;
         };
         const kind: diagnostic.Kind = switch (use) {
             .import, .call => continue,
@@ -737,10 +881,14 @@ pub fn operation_uses_check(
             .not_a_call => .action_not_called,
             .indexed => .action_indexed,
             .in_template => .action_call_in_template,
+            .not_imported => .sdk_name_not_imported,
         };
         diagnostics.add(diagnostic.make(kind, file_index, token_span(token), .{
             .annotation = annotation_around(file, annotations, token.start),
-            .name = if (use == .import_other) primitive_operation else "",
+            .name = switch (use) {
+                .import_other, .not_imported => primitive_operation,
+                else => "",
+            },
         }));
     }
 }
@@ -941,6 +1089,53 @@ pub fn skip_balanced(content: []const u8, start: usize, open: u8, close: u8) ?us
         }
     }
     return null;
+}
+
+/// Whether `at` is in the function's own code, and in no function
+/// written inside it: no brace open there begins one (`=> {`,
+/// `function name(...) {`).
+pub fn at_top_level(body: []const u8, at: usize) bool {
+    assert(at <= body.len);
+    // Braces open at once, past which the text is not read: a route is a
+    // few lines. One deeper is taken for a function's, and passed over.
+    const depth_max = 64;
+    var functions: [depth_max]bool = undefined;
+    var depth: usize = 0;
+    var statement: usize = 0;
+    var pos: usize = 0;
+    while (pos < at) {
+        const rest = body[pos..];
+        switch (body[pos]) {
+            '"', '\'', '`' => {
+                pos = skip_string_literal(body, pos);
+                continue;
+            },
+            '/' => {
+                const after = skip_space_and_comments(body, pos, "//");
+                if (after > pos) {
+                    pos = after;
+                    continue;
+                }
+            },
+            '{' => {
+                if (depth == depth_max) return false;
+                const before = std.mem.trimRight(u8, body[0..pos], &std.ascii.whitespace);
+                functions[depth] = std.mem.endsWith(u8, before, "=>") or
+                    std.mem.indexOf(u8, body[statement..pos], "function") != null;
+                depth += 1;
+                statement = pos + 1;
+            },
+            '}' => {
+                depth -|= 1;
+                statement = pos + 1;
+            },
+            ';' => statement = pos + 1,
+            else => assert(rest.len > 0),
+        }
+        pos += 1;
+    }
+    for (functions[0..depth]) |function| if (function) return false;
+    return true;
 }
 
 /// True unless a `[handle]` body provably cannot write.
@@ -1339,6 +1534,20 @@ pub fn nondeterminism_check(
             };
             const start = body_offset + use.pos;
             const end = body_offset + nondeterministic_end(body, use.pos);
+            if (kind == .handler_waits and use.form == .@"await") {
+                if (await_mistaken(body, use.pos)) |mistaken| {
+                    var buffer: [diagnostic.name_size_max]u8 = undefined;
+                    const name = if (mistaken.name.len == 0)
+                        ""
+                    else
+                        std.fmt.bufPrint(&buffer, "{s}(...)", .{mistaken.name}) catch mistaken.name;
+                    diagnostics.add(diagnostic.make(mistaken.kind, file_index, .{
+                        .start = @intCast(start),
+                        .end = @intCast(end),
+                    }, .{ .annotation = ann.span, .name = name }));
+                    continue;
+                }
+            }
             diagnostics.add(diagnostic.make(kind, file_index, .{
                 .start = @intCast(start),
                 .end = @intCast(end),
@@ -1348,6 +1557,28 @@ pub fn nondeterminism_check(
             }));
         }
     }
+}
+
+/// What an `await` at `pos` waits for that is there already: a write or
+/// a dispatch, which return at once, or the request's body. Null when it
+/// is something else, which is a worker's to wait for.
+fn await_mistaken(body: []const u8, pos: usize) ?struct {
+    kind: diagnostic.Kind,
+    name: []const u8,
+} {
+    assert(std.mem.startsWith(u8, body[pos..], "await"));
+    const start = skip_space_and_comments(body, pos + "await".len, "//");
+    var end = start;
+    while (end < body.len and (is_identifier_char(body[end]) or body[end] == '.')) end += 1;
+    const called = body[start..end];
+    for ([_][]const u8{ "db.", "worker." }) |object| {
+        if (!std.mem.startsWith(u8, called, object) or called.len == object.len) continue;
+        return .{ .kind = .await_not_needed, .name = called };
+    }
+    for ([_][]const u8{ "req.json", "req.text", "req.body", "req.formData" }) |read| {
+        if (std.mem.eql(u8, called, read)) return .{ .kind = .request_body_is_text, .name = "" };
+    }
+    return null;
 }
 
 /// Past a form found at `pos` in `body`: its words and the dots between
@@ -1401,7 +1632,7 @@ pub const PrefetchMode = @TypeOf(@as(PrefetchQuery, undefined).mode);
 /// The name a prefetch returns a query under, and how the query reads.
 pub const PrefetchKey = struct { key: []const u8, mode: PrefetchMode };
 
-const PrefetchDeclared = struct {
+pub const PrefetchDeclared = struct {
     keys: [prefetch_declared_max]PrefetchKey = undefined,
     count: u8 = 0,
 };
@@ -1414,9 +1645,30 @@ pub const PrefetchContractError = error{
     ReturnsNoLiteral,
     ReturnsMore,
     ValueNotAQuery,
+    KeyNotAName,
+    KeyRepeated,
+    KeyTooLong,
     QueryNotReturned,
     OrderDiffers,
     TooManyQueries,
+};
+
+/// Where in its body a prefetch departs from what it may be. Null where
+/// the whole function does.
+pub const PrefetchPlace = struct { start: usize = 0, end: usize = 0 };
+
+/// What `prefetch_declared` says of a prefetch it refuses, beside the
+/// error: the place, the name it is about, and a repeated name's first
+/// place.
+pub const PrefetchRefused = struct {
+    place: ?PrefetchPlace = null,
+    name: []const u8 = "",
+    first: ?PrefetchPlace = null,
+
+    fn at(refused: *PrefetchRefused, start: usize, end: usize) void {
+        assert(start < end);
+        refused.place = .{ .start = start, .end = end };
+    }
 };
 
 pub fn prefetch_contract_kind(err: PrefetchContractError) diagnostic.Kind {
@@ -1427,6 +1679,9 @@ pub fn prefetch_contract_kind(err: PrefetchContractError) diagnostic.Kind {
         error.ReturnsNoLiteral => .prefetch_returns_no_object,
         error.ReturnsMore => .prefetch_returns_twice,
         error.ValueNotAQuery => .prefetch_value_not_query,
+        error.KeyNotAName => .prefetch_key_not_name,
+        error.KeyRepeated => .prefetch_key_repeated,
+        error.KeyTooLong => .prefetch_key_too_long,
         error.QueryNotReturned => .prefetch_query_not_returned,
         error.OrderDiffers => .prefetch_order_differs,
         error.TooManyQueries => .prefetch_too_many_queries,
@@ -1434,24 +1689,31 @@ pub fn prefetch_contract_kind(err: PrefetchContractError) diagnostic.Kind {
 }
 
 /// The names a prefetch returns its queries under, or how it departs
-/// from what a prefetch may be. `header` and `body` are as
-/// `prefetch_reading` reads the bound function.
+/// from what a prefetch may be, and where (`refused`). `header` and
+/// `body` are as `prefetch_reading` reads the bound function.
 pub fn prefetch_declared(
     header: []const u8,
     body: []const u8,
     line_comment: []const u8,
+    refused: *PrefetchRefused,
 ) PrefetchContractError!PrefetchDeclared {
+    refused.* = .{};
     if (declaration_async(header, line_comment)) return error.Async;
-    for ([_][]const u8{ "await", "async", "Promise", "then" }) |waits| {
-        if (body_uses_identifier(body, waits, line_comment)) return error.Waits;
-    }
 
     var sites: [prefetch_declared_max]PrefetchCallSite = undefined;
     var sites_count: u8 = 0;
     var tokens = CodeTokenIterator{ .body = body, .line_comment = line_comment };
     while (tokens.next()) |token| {
+        for ([_][]const u8{ "await", "async", "Promise", "then" }) |waits| {
+            if (!std.mem.eql(u8, body[token.start..token.end], waits)) continue;
+            refused.at(token.start, token.end);
+            return error.Waits;
+        }
         const site = prefetch_call_site(body, token.start) orelse continue;
-        if (sites_count == prefetch_declared_max) return error.TooManyQueries;
+        if (sites_count == prefetch_declared_max) {
+            refused.at(token.start, site_end(body, site.pos));
+            return error.TooManyQueries;
+        }
         sites[sites_count] = site;
         sites_count += 1;
     }
@@ -1460,27 +1722,69 @@ pub fn prefetch_declared(
 
     // An arrow that is the object it returns has no `return`: its
     // body is the literal's inside, up to and with its closing brace.
-    var declared: PrefetchDeclared = .{};
     var pos = if (arrow_returns_literal(header))
         0
     else
-        try prefetch_return_open(body, line_comment) + 1;
-    while (true) {
+        try prefetch_return_open(body, line_comment, refused) + 1;
+    // One entry more than the sites is an entry that names one twice.
+    var entries: [prefetch_declared_max + 1]PrefetchReturnEntry = undefined;
+    var entries_count: u8 = 0;
+    while (entries_count <= sites_count) {
         pos = skip_space_and_comments(body, pos, line_comment);
         if (pos >= body.len) return error.ReturnsNoLiteral;
         if (body[pos] == '}') break;
-
-        const entry = try prefetch_return_entry(body, pos, line_comment);
+        const entry = try prefetch_return_entry(body, pos, line_comment, refused);
+        for (entries[0..entries_count]) |earlier| {
+            if (!std.mem.eql(u8, earlier.key, entry.key)) continue;
+            refused.at(entry.start, entry.start + entry.key.len);
+            refused.name = entry.key;
+            refused.first = .{
+                .start = earlier.start,
+                .end = earlier.start + earlier.key.len,
+            };
+            return error.KeyRepeated;
+        }
+        entries[entries_count] = entry;
+        entries_count += 1;
         pos = entry.end;
-        if (declared.count == sites_count) return error.OrderDiffers;
-        const site = sites[declared.count];
-        if (site.pos != entry.site_pos) return error.OrderDiffers;
-        declared.keys[declared.count] = .{ .key = entry.key, .mode = site.mode };
+    }
+    return prefetch_match(body, sites[0..sites_count], entries[0..entries_count], refused);
+}
+
+/// Each query made is returned, once, in the order they are made.
+fn prefetch_match(
+    body: []const u8,
+    sites: []const PrefetchCallSite,
+    entries: []const PrefetchReturnEntry,
+    refused: *PrefetchRefused,
+) PrefetchContractError!PrefetchDeclared {
+    assert(sites.len > 0);
+    for (sites) |site| {
+        const returned = for (entries) |entry| {
+            if (entry.site_pos == site.pos) break true;
+        } else false;
+        if (returned) continue;
+        refused.at(site.pos, site_end(body, site.pos));
+        return error.QueryNotReturned;
+    }
+    assert(entries.len >= sites.len);
+    var declared: PrefetchDeclared = .{};
+    for (entries, 0..) |entry, index| {
+        if (index == sites.len or sites[index].pos != entry.site_pos) {
+            refused.at(entry.start, entry.start + entry.key.len);
+            return error.OrderDiffers;
+        }
+        declared.keys[declared.count] = .{ .key = entry.key, .mode = sites[index].mode };
         declared.count += 1;
     }
-    if (declared.count < sites_count) return error.QueryNotReturned;
-    assert(declared.count == sites_count);
+    assert(declared.count == sites.len);
     return declared;
+}
+
+/// Past the call that begins at `pos`, its parentheses with it.
+fn site_end(body: []const u8, pos: usize) usize {
+    const paren = std.mem.indexOfScalarPos(u8, body, pos, '(').?;
+    return skip_balanced(body, paren, '(', ')') orelse paren + 1;
 }
 
 /// The names a sidecar's `prefetch` gives its parameters, in order: the
@@ -1590,12 +1894,16 @@ fn prefetch_call_site(body: []const u8, pos: usize) ?PrefetchCallSite {
 fn prefetch_return_open(
     body: []const u8,
     line_comment: []const u8,
+    refused: *PrefetchRefused,
 ) error{ ReturnsNoLiteral, ReturnsMore }!usize {
     var return_end: ?usize = null;
     var tokens = CodeTokenIterator{ .body = body, .line_comment = line_comment };
     while (tokens.next()) |token| {
         if (!std.mem.eql(u8, body[token.start..token.end], "return")) continue;
-        if (return_end != null) return error.ReturnsMore;
+        if (return_end != null) {
+            refused.at(token.start, token.end);
+            return error.ReturnsMore;
+        }
         return_end = token.end;
     }
     var pos = return_end orelse return error.ReturnsNoLiteral;
@@ -1603,12 +1911,18 @@ fn prefetch_return_open(
         pos = skip_space_and_comments(body, pos, line_comment);
         if (pos < body.len and body[pos] == '(') pos += 1 else break;
     }
-    if (pos >= body.len or body[pos] != '{') return error.ReturnsNoLiteral;
+    if (pos >= body.len or body[pos] != '{') {
+        refused.at(return_end.? - "return".len, return_end.?);
+        return error.ReturnsNoLiteral;
+    }
     return pos;
 }
 
 const PrefetchReturnEntry = struct {
+    /// The name, without the quotes it may be written in.
     key: []const u8,
+    /// Where the name is.
+    start: usize,
     /// Where the query it names is made.
     site_pos: usize,
     /// Past the entry and its comma.
@@ -1616,17 +1930,34 @@ const PrefetchReturnEntry = struct {
 };
 
 /// One `key: db.query(...)`, `key: name` or `key` of a returned literal,
-/// at `start`.
+/// at `start`. A name in quotes, as JSON writes it, is the name.
 fn prefetch_return_entry(
     body: []const u8,
     start: usize,
     line_comment: []const u8,
-) error{ ReturnsNoLiteral, ValueNotAQuery }!PrefetchReturnEntry {
+    refused: *PrefetchRefused,
+) error{ ReturnsNoLiteral, ValueNotAQuery, KeyNotAName, KeyTooLong }!PrefetchReturnEntry {
     assert(start < body.len);
+    // What the entry is, for a refusal: to its comma or its line's end.
+    refused.at(start, @max(start + 1, std.mem.indexOfAnyPos(u8, body, start, ",\n}") orelse
+        body.len));
     var pos = start;
-    while (pos < body.len and is_identifier_char(body[pos])) pos += 1;
-    if (pos == start) return error.ValueNotAQuery;
-    const key = body[start..pos];
+    const quoted = body[start] == '"' or body[start] == '\'';
+    if (quoted) {
+        pos = skip_string_literal(body, start);
+        refused.at(start, pos);
+        if (pos - start < 3) return error.KeyNotAName;
+        for (body[start + 1 .. pos - 1]) |char| {
+            if (!is_identifier_char(char)) return error.KeyNotAName;
+        }
+    } else {
+        while (pos < body.len and is_identifier_char(body[pos])) pos += 1;
+        if (pos == start) return error.ValueNotAQuery;
+    }
+    const key = if (quoted) body[start + 1 .. pos - 1] else body[start..pos];
+    const key_start = if (quoted) start + 1 else start;
+    assert(key.len > 0);
+    if (key.len > diagnostic.prefetch_key_max) return error.KeyTooLong;
 
     var site_pos: usize = undefined;
     pos = skip_space_and_comments(body, pos, line_comment);
@@ -1635,8 +1966,7 @@ fn prefetch_return_entry(
         if (pos >= body.len) return error.ReturnsNoLiteral;
         if (prefetch_call_site(body, pos)) |site| {
             site_pos = site.pos;
-            const paren = std.mem.indexOfScalarPos(u8, body, pos, '(').?;
-            pos = skip_balanced(body, paren, '(', ')') orelse return error.ReturnsNoLiteral;
+            pos = site_end(body, pos);
         } else {
             const name_start = pos;
             while (pos < body.len and is_identifier_char(body[pos])) pos += 1;
@@ -1645,15 +1975,19 @@ fn prefetch_return_entry(
                 return error.ValueNotAQuery;
         }
     } else {
+        if (quoted) return error.ValueNotAQuery;
         site_pos = prefetch_assigned_site(body, key, line_comment) orelse
             return error.ValueNotAQuery;
     }
 
     pos = skip_space_and_comments(body, pos, line_comment);
     if (pos >= body.len) return error.ReturnsNoLiteral;
-    if (body[pos] == ',') return .{ .key = key, .site_pos = site_pos, .end = pos + 1 };
-    if (body[pos] == '}') return .{ .key = key, .site_pos = site_pos, .end = pos };
-    return error.ValueNotAQuery;
+    const end = switch (body[pos]) {
+        ',' => pos + 1,
+        '}' => pos,
+        else => return error.ValueNotAQuery,
+    };
+    return .{ .key = key, .start = key_start, .site_pos = site_pos, .end = end };
 }
 
 /// Where `name = db.query(...)` makes the query a prefetch returns as

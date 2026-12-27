@@ -330,7 +330,7 @@ const all_differences_shown_max = 16;
 /// The single replay gives its READY this long, and each answer. With a
 /// debugger it has no bound: the debugger holds it, and its user is
 /// watching (`debugger_asked`).
-const all_call_timeout_ms = protocol.sidecar_response_timeout_ms + 5_000;
+pub const all_call_timeout_ms = protocol.sidecar_response_timeout_ms + 5_000;
 
 comptime {
     assert(all_call_timeout_ms > protocol.sidecar_response_timeout_ms);

@@ -107,6 +107,12 @@ pub fn main() !u8 {
     }
     const arguments = stdx.flags(&args, Arguments);
     const exit = run(gpa.allocator(), &arguments, &args) catch |err| exit: {
+        switch (err) {
+            error.HandlersNeverReady => if (handlers_load_say(gpa.allocator(), &arguments)) {
+                break :exit Exit.refused;
+            },
+            else => {},
+        }
         std.io.getStdErr().writer().print("error: {s}\n", .{error_text(err)}) catch {};
         break :exit Exit.refused;
     };
@@ -121,6 +127,27 @@ fn record_command() bool {
     _ = args.next();
     const command = args.next() orelse return false;
     return std.mem.eql(u8, command, "replay") or std.mem.eql(u8, command, "failures");
+}
+
+/// Load the handlers once more, with what their process prints shown:
+/// the error, at its line in the developer's file, as `dev` shows it.
+/// False when this one loaded, or printed nothing we know of: then the
+/// general words are said.
+fn handlers_load_say(allocator: std.mem.Allocator, arguments: *const Arguments) bool {
+    const command = std.mem.concat(allocator, u8, &.{
+        handlers_environment, arguments.handlers,
+    }) catch return false;
+    defer allocator.free(command);
+
+    var deadline = replay.Deadline.start(replay.all_call_timeout_ms) catch return false;
+    var process = replay.HandlersProcess.start(allocator, command, .shown) catch return false;
+    const ended = if (process.frame_receive(&deadline)) |received| switch (received) {
+        .ended => true,
+        .frame, .late => false,
+    } else |_| false;
+    const term = process.end() catch return false;
+    // Its own exit code for what could not be loaded.
+    return ended and term == .Exited and term.Exited == 2;
 }
 
 /// What stopped the program, in a developer's words where one can act.

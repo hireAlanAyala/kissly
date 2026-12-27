@@ -165,6 +165,10 @@ are compiled into the server.
 that has only the built project you run that file with the same
 arguments.
 
+Build again after `tiger-web dev` and before `tiger-web start`: `dev`
+writes the same generated files for its own server, and `start` refuses
+a server that is not of the files beside it.
+
 - Options come before the other arguments, in every command:
   `failures --calls app.db`, not the other way round.
 - One server runs on a database. A second is refused while the first

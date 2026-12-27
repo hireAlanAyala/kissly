@@ -420,8 +420,8 @@ test "queries: SQL the server runs is not refused" {
         prefetch("db.queryAll(\"SELECT id FROM orders WHERE id = :id AND total = @t\", [1, 2])"),
         prefetch("db.queryAll(\"SELECT id FROM orders WHERE id IN (?, ?)\", [...ctx.data.ids])"),
         prefetch("db.queryAll(\"SELECT id FROM orders LIMIT ?1\", [ctx.data.n / 2])"),
-        // SQLite runs the first statement and reads no further.
-        prefetch("db.query(\"SELECT id FROM orders; SELECT gone FROM orders\", [])"),
+        // A `;` at the end, and a comment after it, is one statement.
+        prefetch("db.query(\"SELECT id FROM orders; -- newest\", [])"),
         handle("db.execute(\"INSERT INTO orders (id, total) VALUES (?1, 1) ON CONFLICT (id) " ++
             "DO UPDATE SET total = excluded.total\", [ctx.id]).expectRows(1)"),
         handle("db.execute(\"UPDATE lines SET n = n + 1 FROM orders " ++

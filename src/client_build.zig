@@ -39,6 +39,7 @@ const diagnostic = @import("build_diagnostic.zig");
 const html = @import("client_html.zig");
 const js = @import("client_js.zig");
 const literals_reader = @import("client_literals.zig");
+const mistakes = @import("annotation_mistakes.zig");
 const client_selector = @import("client_selector.zig");
 const closure_reader = @import("client_closure.zig");
 const markup = @import("client_markup.zig");
@@ -259,11 +260,8 @@ pub fn build_closed(
         // Read for its imports alone, and it has to have been read.
         const failure = member.read.failure orelse continue;
         const content = files.items[member.file].content;
-        const end = @min(failure.offset + 1, @as(u32, @intCast(content.len)));
-        list.add(diagnostic.make(failure_kind(failure), member.file, .{
-            .start = @min(failure.offset, end),
-            .end = end,
-        }, .{ .annotation = null, .name = "" }));
+        const said = failure_said(content, failure);
+        list.add(diagnostic.make(said.kind, member.file, said.span, .{ .annotation = null }));
     }
     const output = try build(arena, list, .{
         .files = files.items,
@@ -283,6 +281,27 @@ fn failure_kind(failure: literals_reader.Failure) Kind {
         .syntax => .client_file_not_parsed,
         .unreadable => .client_literals_unreadable,
     };
+}
+
+/// The error of a file that was not read, and its place: markup outside
+/// a string and a file that ends too early have words of their own.
+fn failure_said(content: []const u8, failure: literals_reader.Failure) struct {
+    kind: Kind,
+    span: Span,
+} {
+    const end = @min(failure.offset + 1, @as(u32, @intCast(content.len)));
+    const start = @min(failure.offset, end);
+    if (failure.reason == .syntax) {
+        if (mistakes.markup_outside_string(content, start)) |at| {
+            return .{ .kind = .file_holds_jsx, .span = .{ .start = at, .end = at + 1 } };
+        }
+        const code = std.mem.trimRight(u8, content, &std.ascii.whitespace);
+        if (code.len > 0 and start >= code.len) {
+            const last: u32 = @intCast(code.len);
+            return .{ .kind = .file_not_closed, .span = .{ .start = last - 1, .end = last } };
+        }
+    }
+    return .{ .kind = failure_kind(failure), .span = .{ .start = start, .end = end } };
 }
 
 /// The first 16 bytes of SHA-256, as 32 lower-case hex digits.
@@ -366,6 +385,21 @@ const Project = struct {
             if (std.mem.eql(u8, operation.name, name)) return true;
         }
         return false;
+    }
+
+    /// The action `name` may be a slip of, as a line under the help.
+    fn operation_near(project: *const Project, name: []const u8) !?[]const u8 {
+        if (name.len == 0) return null;
+        var nearest: usize = std.math.maxInt(usize);
+        var found: ?[]const u8 = null;
+        for (project.input.operations) |operation| {
+            const away = mistakes.name_distance(name, operation.name) orelse continue;
+            if (away >= nearest) continue;
+            nearest = away;
+            found = operation.name;
+        }
+        const near = found orelse return null;
+        return try std.fmt.allocPrint(project.arena, "did you mean `action.{s}`?", .{near});
     }
 
     /// A render returns no value: it writes its answer on `page`, and
@@ -526,6 +560,9 @@ const FileBuild = struct {
     functions: std.StringHashMapUnmanaged(void) = .{},
     others: std.StringHashMapUnmanaged(void) = .{},
     scripts: std.ArrayListUnmanaged(ScriptRead) = .{},
+    /// A script or a handler of the file does not parse: what its page
+    /// reads is not known, and no `{{ }}` is said to read nothing.
+    script_unread: bool = false,
     edits: std.ArrayListUnmanaged(Edit) = .{},
 
     fn refuse(file: *FileBuild, kind: Kind, span: Span, name: []const u8) Errors {
@@ -534,10 +571,8 @@ const FileBuild = struct {
 
     fn failure_report(file: *FileBuild) void {
         const failure = file.failure orelse return;
-        const kind = failure_kind(failure);
-        const end = @min(failure.offset + 1, @as(u32, @intCast(file.content.len)));
-        const start = @min(failure.offset, end);
-        file.refuse(kind, .{ .start = start, .end = end }, "") catch {};
+        const said = failure_said(file.content, failure);
+        file.refuse(said.kind, said.span, "") catch {};
     }
 
     fn pass_one_report(file: *FileBuild) !void {
@@ -756,13 +791,51 @@ const FileBuild = struct {
     ) Errors!js.Tree {
         return switch (try js.parse(file.project.arena, text)) {
             .tree => |tree| tree,
-            .syntax_error => |at| file.refuse(kind, span_of(literal, base + at, base + at + 1), ""),
+            .syntax_error => |at| {
+                file.script_unread = true;
+                if (line_break_written(file.content, literal, base, at)) |cut| {
+                    return file.refuse(.client_string_cut, cut, "");
+                }
+                return file.refuse(kind, span_of(literal, base + at, base + at + 1), "");
+            },
             .too_deep => |at| file.refuse(
                 .client_code_too_deep,
                 span_of(literal, base + at, base + at + 1),
                 "",
             ),
         };
+    }
+
+    /// The `\n` that a page's text turned into a line break inside a
+    /// string of a script, when the script stops being read there: the
+    /// line before the break has a quote that nothing closes. Null when
+    /// the break is one the developer wrote, or there is none.
+    fn line_break_written(
+        content: []const u8,
+        literal: *const Literal,
+        base: usize,
+        at: usize,
+    ) ?Span {
+        const text = literal.text;
+        // The parser stops at the string's end or a few tokens past it.
+        const near = 64;
+        const until = @min(base + at + near, text.len);
+        const from = @max(base, (base + at) -| near);
+        for (text[from..until], from..) |byte, place| {
+            if (byte != '\n') continue;
+            const span = span_of(literal, place, place + 1);
+            if (!std.mem.startsWith(u8, content[span.start..], "\\n")) continue;
+            const line_start = if (std.mem.lastIndexOfScalar(u8, text[base..place], '\n')) |before|
+                base + before + 1
+            else
+                base;
+            const line = text[line_start..place];
+            for ("\"'") |quote| {
+                if (std.mem.count(u8, line, &.{quote}) % 2 == 0) continue;
+                return .{ .start = span.start, .end = span.start + 2 };
+            }
+        }
+        return null;
     }
 
     fn sigs_read(
@@ -1467,6 +1540,7 @@ const FileBuild = struct {
         }
         const name = tree.text(function);
         const arguments = tree.field_child(at, .arguments) orelse return;
+        const called = tree.node(function);
         var count: u32 = 0;
         var first: []const u8 = "id";
         for (tree.children_of(arguments)) |child| {
@@ -1475,7 +1549,15 @@ const FileBuild = struct {
             if (std.mem.startsWith(u8, text, "//") or std.mem.startsWith(u8, text, "/*")) continue;
             // `action.x(...given)`: how many is known when it runs.
             if (std.mem.startsWith(u8, text, "...")) return;
-            if (count == 0) first = call_shape.shown_text(text, "id");
+            if (count == 0) {
+                // The data, where the id goes: `action.add({ name })`.
+                if (std.mem.startsWith(u8, text, "{")) return file.refuse(
+                    .client_action_without_id,
+                    position.span_of(called.start, called.end),
+                    name,
+                );
+                first = call_shape.shown_text(text, "id");
+            }
             count += 1;
             if (count > 2) return file.project.refuse(
                 .call_argument_extra,
@@ -1488,7 +1570,6 @@ const FileBuild = struct {
             );
         }
         if (count == 2) return;
-        const called = tree.node(function);
         return file.project.refuse(
             .call_argument_left_out,
             file.file,
@@ -1512,10 +1593,11 @@ const FileBuild = struct {
         if (object_named(tree, at, "action")) {
             if (!file.project.operation_known(name)) {
                 const p = tree.node(property);
-                return file.refuse(
+                return file.project.refuse(
                     .client_action_unknown,
+                    file.file,
                     position.span_of(p.start, p.end),
-                    name,
+                    .{ .name = name, .help_code = try file.project.operation_near(name) },
                 );
             }
         }
@@ -1607,6 +1689,7 @@ const FileBuild = struct {
             }
         } else false;
         if (!reads) {
+            if (file.script_unread) return error.Refused;
             return file.refuse(
                 .client_binding_reads_no_signal,
                 span_of(literal, binding.start, binding.end),

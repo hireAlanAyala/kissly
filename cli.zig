@@ -256,6 +256,8 @@ fn server_forward(gpa: std.mem.Allocator) !void {
             std.process.exit(1);
         };
 
+    start_stale_refuse(gpa, argv);
+
     // `replay` runs the project's handlers: the SDK this program
     // installs, written again so that its replay entry is the one this
     // program carries, unless the command was given.
@@ -282,6 +284,57 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     const err = std.process.execv(gpa, server_argv);
     stderr.print("error: could not run {s}: {}\n", .{ server_path, err }) catch {};
     std.process.exit(1);
+}
+
+/// End here when `start` would run a server whose handlers it refuses:
+/// said now, and not by every page.
+fn start_stale_refuse(gpa: std.mem.Allocator, argv: []const [:0]const u8) void {
+    if (!std.mem.eql(u8, argv[1], "start")) return;
+    if (!handlers_command_given(argv)) return;
+    if (!server_stale(gpa)) return;
+
+    stderr.print("error: {s} is not the build of the files beside it\n" ++
+        "  = why: `tiger-web dev` ran here since, or a handler was changed and checked: " ++
+        "the server would refuse the handlers, and every page would fail\n" ++
+        "  = help: run `tiger-web build` again\n", .{server_release_path}) catch {};
+    std.process.exit(1);
+}
+
+/// Whether a command line gives the command that runs the handlers
+/// (`start ... -- <command>`): a server without one has none to refuse.
+fn handlers_command_given(argv: []const [:0]const u8) bool {
+    assert(argv.len >= 2);
+    for (argv[2..]) |argument| {
+        if (std.mem.eql(u8, argument, "--")) return true;
+    }
+    return false;
+}
+
+/// Whether the server that ships was built from another scan than the
+/// one whose tables are in `tigerweb/` now. `build` leaves its scan's
+/// digest beside the server; a server without it (built by an older
+/// program, or copied alone) is not said to be stale, as nothing is
+/// known: at READY the server refuses other tables itself.
+fn server_stale(gpa: std.mem.Allocator) bool {
+    const cwd = std.fs.cwd();
+    const built = cwd.readFileAlloc(gpa, server_digest_path, build_digest_len) catch return false;
+    defer gpa.free(built);
+
+    if (built.len != build_digest_len) return false;
+
+    const now = manifest_digest() orelse return false;
+    return !std.mem.eql(u8, built, &now);
+}
+
+/// The build digest in the manifest the last scan wrote, or null when no
+/// manifest is there that begins as the scanner writes one.
+fn manifest_digest() ?[build_digest_len]u8 {
+    const before = "{\n  \"build_digest\": \"";
+    var buffer: [before.len + build_digest_len]u8 = undefined;
+    const text = std.fs.cwd().readFile(manifest_path, &buffer) catch return null;
+    if (text.len != buffer.len) return null;
+    if (!std.mem.startsWith(u8, text, before)) return null;
+    return buffer[before.len..].*;
 }
 
 /// Which of the project's servers a command is passed to: the one that
@@ -314,18 +367,8 @@ fn path_exists(path: []const u8) bool {
 // tiger-web new
 // =============================================================
 
-fn cmd_new(args: NewArgs) !void {
-    const name = args.name;
-    if (!args.ts) {
-        stderr.print("error: a new project says its language: tiger-web new --ts {s}\n", .{
-            name,
-        }) catch {};
-        std.process.exit(1);
-    }
-
-    const stdout = std.io.getStdOut().writer();
-
-    // Create project directory, in one that is there or is made.
+/// The new project's folder, in one that is there or is made.
+fn project_folder_make(name: []const u8) !void {
     if (std.fs.path.dirname(name)) |parent| std.fs.cwd().makePath(parent) catch |err| {
         stderr.print("error: the folder {s} could not be made: {s}\n", .{
             parent, folder_error(err),
@@ -344,6 +387,20 @@ fn cmd_new(args: NewArgs) !void {
             return error.CommandFailed;
         },
     };
+}
+
+fn cmd_new(args: NewArgs) !void {
+    const name = args.name;
+    if (!args.ts) {
+        stderr.print("error: a new project says its language: tiger-web new --ts {s}\n", .{
+            name,
+        }) catch {};
+        std.process.exit(1);
+    }
+
+    const stdout = std.io.getStdOut().writer();
+
+    try project_folder_make(name);
 
     // Write template files. No framework code — that lives in the "tigerweb-node" npm package.
     const templates = .{
@@ -414,6 +471,10 @@ fn folder_error(err: anyerror) []const u8 {
 
 /// The server a user ships: optimized, cheap assertions on.
 const server_release_path = "tigerweb/bin/tiger-web";
+/// The digest of the scan it was compiled from (`server_stale`).
+const server_digest_path = "tigerweb/bin/build_digest";
+/// 128 bits as the manifest writes them: 32 hex digits.
+const build_digest_len = 32;
 /// The server `dev` runs: Debug, so the expensive checks are on too and
 /// a rebuild takes seconds. Kept apart so that `dev` never replaces
 /// the one that ships.
@@ -427,7 +488,10 @@ fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
         .development = false,
     });
     try server_compile(gpa, .server, .ReleaseSafe, args.cpu);
+    const digest = manifest_digest() orelse return error.ManifestInvalid;
+    try std.fs.cwd().writeFile(.{ .sub_path = server_digest_path, .data = &digest });
     try stdout.print("Build complete: {s}\n", .{server_release_path});
+    stderr.writeAll("note: the build does not check types: `npx tsc --noEmit` does\n") catch {};
 }
 
 /// Scan the handlers and write the project's generated files: the
@@ -467,7 +531,7 @@ fn project_generate(
     };
 
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
-    try scanner.scan(allocator, .{
+    scanner.scan(allocator, .{
         .scan_dir = path,
         .manifest_path = manifest_path,
         .registry_path = "tigerweb/operations.json",
@@ -476,7 +540,16 @@ fn project_generate(
         .body_max = body_max.value,
         .client = .{ .development = options.development },
         .schema_dir = ".",
-    });
+    }) catch |err| switch (err) {
+        // The scan says itself what it cannot read: this is a write.
+        error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
+            stderr.print("error: cannot write in tigerweb/: {s}\n" ++
+                "  = help: it may belong to another user, from a build as root or in a " ++
+                "container\n", .{folder_error(err)}) catch {};
+            return error.ProjectRefused;
+        },
+        else => return err,
+    };
 
     // Step 2: Run the user's build hook (from .tigerweb file).
     try hook_run(allocator, build_hook);
@@ -1367,9 +1440,9 @@ const DotTigerweb = struct {
 fn read_dot_tigerweb(allocator: std.mem.Allocator) ?DotTigerweb {
     const content = std.fs.cwd().readFileAlloc(allocator, ".tigerweb", 4096) catch {
         stderr.print(
-            "error: no .tigerweb file — run 'tiger-web new' or create one with:\n" ++
-                "  build = <your build command>\n" ++
-                "  start = exec <your sidecar command, the process itself: no npx>\n",
+            "error: there is no .tigerweb file here, so this is not a project's folder\n" ++
+                "  = help: go to the project's folder, or make a project: " ++
+                "`tiger-web new --ts my-app`\n",
             .{},
         ) catch {};
         return null;
@@ -1722,6 +1795,12 @@ fn hook_run(allocator: std.mem.Allocator, hook: []const u8) !void {
     };
     if (code != 0) {
         stderr.print("command failed (exit {d})\n", .{code}) catch {};
+        // The shell's word for a command that is not there.
+        const command_absent = 127;
+        if (code == command_absent) stderr.print("  = help: it is a line of .tigerweb, run as " ++
+            "`sh -c` runs it: `{s}`; quotes around the whole of it make it one name\n", .{
+            hook,
+        }) catch {};
         return error.CommandFailed;
     }
 }

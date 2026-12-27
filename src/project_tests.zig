@@ -785,6 +785,7 @@ comptime {
     _ = @import("project_tests_call_text.zig");
     _ = @import("project_tests_check.zig");
     _ = @import("project_tests_failure_page.zig");
+    _ = @import("project_tests_mistakes.zig");
     _ = @import("project_tests_constraints.zig");
     _ = @import("project_tests_migrations.zig");
     _ = @import("project_tests_binding.zig");
@@ -926,7 +927,7 @@ test "scaffolded project: its own operations are executed and recorded" {
         return error.TestUnexpectedResult;
     }
     try dev.wait_until_log_count("worker failed: .stamp_late (dispatch op=", 1);
-    try dev.wait_until_log_count("it ran past its timeout, and is stopped. Its failure " ++
+    try dev.wait_until_log_count("it ran past its `// timeout`, and is stopped. Its failure " ++
         "action .late_failed is submitted", 1);
 
     // A handle that throws after it dispatched: the request fails and

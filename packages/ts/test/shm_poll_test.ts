@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { crcFrame } from "../src/shm_layout.ts";
 import { buildCallFrame, HandoffRegion } from "../src/protocol_generated.ts";
-import { answerChecked } from "../src/shm_client.ts";
+import { answerChecked, ShmClient } from "../src/shm_client.ts";
 import {
   processWordsDiffer, serverApply, transportCases, transportRegion, transportRegionEnd,
 } from "./transport_vectors.ts";
@@ -354,6 +354,25 @@ function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf)
     transportRegionEnd(region);
   });
   check("every request case of the vectors", cases.length >= 9, String(cases.length));
+}
+
+// --- Shared memory that is not there: what was asked for, and why.
+{
+  const refused = (name: string): string => {
+    try {
+      ShmClient.open(name, 1n);
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return "opened";
+  };
+  const quoted = refused("$SHM");
+  check("a variable no shell filled in is said to be that",
+    quoted.startsWith("the server's shared memory `$SHM` cannot be opened (shm_open ") &&
+      quoted.includes(`write "$SHM" "$SOCK" in double quotes`), quoted);
+  const missing = refused(`tiger-none-${process.pid}`);
+  check("a region no server made: who makes it",
+    missing.includes("the server makes it when it starts") && !missing.includes("quotes"), missing);
 }
 
 if (failed > 0) {

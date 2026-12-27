@@ -25,9 +25,21 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     mistyped is answered with the ones there are.
   - `tiger-web check tests/one.test` runs that test. A test that is refused no longer keeps the
     others from running; the exit code is 2 as before. `check` says which `.test.ts` files it leaves
-    out.
+    out. When a handler file cannot be loaded, `check` shows the error at its line.
   - `tiger-web start` and `dev` say what to do when the port is taken, the database's folder is not
-    there, or the disk is full.
+    there, or the disk is full. `start` refuses a server that is older than the files beside it, as
+    `dev` leaves it, instead of serving only failure pages.
+  - `tiger-web build` says one mistake once, where it is, and what to write. A misspelt annotation
+    or action name is shown the near one, a file that does not parse has one error, and what
+    followed only from the first error is no longer said.
+  - A status or an action may be named `error`, `test`, `return` or any other word Zig keeps. Text
+    on a page that begins like SQL ("Delete it"), and fields and variables named `action` or
+    `worker`, are no longer refused.
+  - Fixed: inputs that made the build crash or never end: whole numbers past 64 bits, a table with
+    an empty name, a folder that cannot be read, a migration that loops, a file nested very deep.
+  - Breaking: the build refuses a second SQL statement in one call. SQLite ran the first and passed
+    over the rest in silence.
+  - After "Build complete" the build says that it does not check types, and which command does.
 
 - [#143](https://github.com/hireAlanAyala/tiger_web/pull/143)
 

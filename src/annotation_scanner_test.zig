@@ -54,7 +54,14 @@ const nondeterminism_check = body_checks.nondeterminism_check;
 const prefetch_declared_max = body_checks.prefetch_declared_max;
 const PrefetchMode = body_checks.PrefetchMode;
 const PrefetchContractError = body_checks.PrefetchContractError;
-const prefetch_declared = body_checks.prefetch_declared;
+fn prefetch_declared(
+    header: []const u8,
+    body: []const u8,
+    line_comment: []const u8,
+) body_checks.PrefetchContractError!body_checks.PrefetchDeclared {
+    var refused: body_checks.PrefetchRefused = .{};
+    return body_checks.prefetch_declared(header, body, line_comment, &refused);
+}
 const has_name = scanner.has_name;
 const OperationEntry = scanner.OperationEntry;
 const OperationValue = scanner.OperationValue;
@@ -392,14 +399,13 @@ test "pattern: accepts underscore in param" {
     try std.testing.expect(validate_route_pattern("/products/:product_id") == null);
 }
 
-test "match: PUT and PATCH" {
+test "match: PUT, and PATCH, which the server does not serve" {
     const put = parse_match_directive("// match PUT /products/:id", "//");
     try std.testing.expect(put != null);
     try std.testing.expectEqual(put.?.method, .put);
 
     const patch = parse_match_directive("// match PATCH /products/:id", "//");
-    try std.testing.expect(patch != null);
-    try std.testing.expectEqual(patch.?.method, .patch);
+    try std.testing.expect(patch == null);
 }
 
 // --- scan_file_content tests (match integration) ---
@@ -1283,7 +1289,7 @@ test "scan: a mistyped directive is one error, its annotation still the action's
     try test_scan_one_error(
         "// [route] .create_item\n// match FETCH /items\n// live\n" ++
             "export function route() { return null; }\n" ++ test_item_phases,
-        .{ .kind = .match_malformed, .line = 2, .column = 1 },
+        .{ .kind = .route_method_unknown, .line = 2, .column = 10 },
         "create_item",
     );
     // A mistyped `// timeout`: the worker is not also said to have none.
@@ -1340,7 +1346,7 @@ test "scan: a refused declaration is one error, its annotation still the action'
             "// [prefetch] .create_item\nexport function prefetch() { return {}; }\n" ++
             "// [handle] .create_item\nexport function handle() { return \"ok\"; }\n" ++
             "// [render] .create_item\nexport default function () { return \"\"; }\n",
-        .{ .kind = .declaration_not_a_function, .line = 9, .column = 1 },
+        .{ .kind = .function_default_export, .line = 9, .column = 8 },
         "create_item",
     );
     // A [worker] refused: what it names is still checked by its
@@ -2870,7 +2876,7 @@ test "prefetch_plan: a comment does not change how a request runs" {
     try std.testing.expectEqual(scanner.TwoTrips.loop, plan_looped.two_trips);
 }
 
-test "two_trips_report: a count of one trip, a line for each of two, by name" {
+test "two_trips_report: a line for each routed action of two trips, by name" {
     var report = std.ArrayList(u8).init(std.testing.allocator);
     defer report.deinit();
 
@@ -2878,30 +2884,32 @@ test "two_trips_report: a count of one trip, a line for each of two, by name" {
     search.two_trips = .parameter;
     var create = test_phase(.prefetch, "create_order", "h/create_order.ts", 47);
     create.two_trips = .sql_built;
+    // Submitted by a worker: nobody waits for its rows.
+    var submitted = test_phase(.prefetch, "order_charged", "h/charge.ts", 9);
+    submitted.two_trips = .loop;
     const annotations = [_]Annotation{
         test_phase(.prefetch, "get_order", "h/get_order.ts", 3),
         search,
-        test_phase(.execute, "search", "h/search.ts", 20),
+        test_phase(.translate, "search", "h/search.ts", 5),
         create,
-        test_phase(.prefetch, "list_orders", "h/list_orders.ts", 9),
-        // A native prefetch is not the sidecar's: not counted.
+        test_phase(.translate, "create_order", "h/create_order.ts", 40),
+        submitted,
         test_phase(.prefetch, "native", "h/native.zig", 1),
     };
     try scanner.two_trips_report(std.testing.allocator, report.writer(), &annotations);
     try std.testing.expectEqualStrings(
-        "One round trip: 2 action(s).\n" ++
-            "Two round trips: 2 action(s), whose queries the server cannot run ahead of " ++
-            "the sidecar:\n" ++
+        "note: nothing to correct: the rows of these are read a little slower, after " ++
+            "the handlers are asked which\n" ++
             "  .create_order  " ++ comptime scanner.TwoTrips.sql_built.reason() ++
             " (h/create_order.ts:47)\n" ++
             "  .search        " ++ scanner.TwoTrips.parameter.reason() ++ " (h/search.ts:14)\n",
         report.items,
     );
 
-    // All one trip: the count alone.
+    // All one trip: nothing.
     report.clearRetainingCapacity();
     try scanner.two_trips_report(std.testing.allocator, report.writer(), annotations[0..1]);
-    try std.testing.expectEqualStrings("One round trip: 1 action(s).\n", report.items);
+    try std.testing.expectEqualStrings("", report.items);
 
     // No sidecar: nothing.
     report.clearRetainingCapacity();

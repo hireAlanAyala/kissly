@@ -78,7 +78,8 @@ pub fn reset(
         };
         try out.print("deleted {s}\n", .{path});
     }
-    try out.print("{s} is empty. The next start makes a new database. " ++
+    try out.print("{s} is empty. The next start makes a new database, and so does " ++
+        "a `tiger-web dev` that waits, when a file of the project is saved. " ++
         "The failure record ({s}.failures) and logs set aside are kept\n", .{ wal_path, db });
 }
 

@@ -21,6 +21,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const scanner = @import("annotation_scanner.zig");
+const mistakes = @import("annotation_mistakes.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const Kind = diagnostic.Kind;
@@ -83,6 +84,10 @@ pub const Binding = union(enum) {
 pub const Refusal = enum {
     not_function,
     not_exported,
+    /// `export default function handle(`.
+    default_export,
+    /// A constant that is no function, with the function under it.
+    constant_between,
     type_parameters,
     body_absent,
     value_not_function,
@@ -118,10 +123,14 @@ pub fn declaration_parse(
     const line_end = std.mem.indexOfScalarPos(u8, content, start, '\n') orelse content.len;
     const line_text = content[start..line_end];
     const declared = function_declared(line_text, adapter) catch {
+        if (default_exported(line_text)) return .{ .refused = .default_export };
         if (constant_name(line_text, adapter) != null) return .{ .refused = .value_not_function };
         return .{ .refused = .not_function };
     };
-    if (!declared.exported) return .{ .refused = .not_exported };
+    if (!declared.exported) {
+        if (constant_value(line_text, declared.name)) return .{ .refused = .constant_between };
+        return .{ .refused = .not_exported };
+    }
 
     // `function_declared` read a `(` or `<` after a function's name, a
     // `=` or `:` after a constant's, on the line.
@@ -148,6 +157,26 @@ pub fn declaration_parse(
     };
     function_assert(content, function);
     return .{ .function = function };
+}
+
+/// `export default function ...` or `export default async function ...`.
+fn default_exported(line: []const u8) bool {
+    var words = std.mem.tokenizeAny(u8, line, " \t(");
+    if (!std.mem.eql(u8, words.next() orelse return false, "export")) return false;
+    if (!std.mem.eql(u8, words.next() orelse return false, "default")) return false;
+    const word = words.next() orelse return false;
+    return std.mem.eql(u8, word, "function") or std.mem.eql(u8, word, "async");
+}
+
+/// Whether the constant `name`, declared on `line`, is a value on that
+/// line and no function: `const LIMIT = 5;`.
+fn constant_value(line: []const u8, name: []const u8) bool {
+    if (!std.mem.startsWith(u8, line, "const ")) return false;
+    const after = line[@intFromPtr(name.ptr) - @intFromPtr(line.ptr) + name.len ..];
+    const value = std.mem.trimRight(u8, after, " \t\r");
+    if (!std.mem.endsWith(u8, value, ";")) return false;
+    return std.mem.indexOf(u8, value, "=>") == null and
+        std.mem.indexOf(u8, value, "function") == null;
 }
 
 fn function_assert(content: []const u8, function: Function) void {
@@ -670,6 +699,8 @@ pub fn refusal_kind(refusal: Refusal) Kind {
     return switch (refusal) {
         .not_function => .declaration_not_a_function,
         .not_exported => .function_not_exported,
+        .default_export => .function_default_export,
+        .constant_between => .code_under_annotation,
         .type_parameters => .function_type_parameters,
         .body_absent => .function_without_body,
         .value_not_function => .constant_not_a_function,
@@ -691,6 +722,10 @@ pub fn refusal_place(
 ) struct { span: Span, name: []const u8 } {
     assert(line.len > 0);
     const name = refused_name(line, adapter);
+    if (refusal == .default_export) {
+        const at = std.mem.indexOf(u8, line, "default").?;
+        return .{ .span = Span.of(content, line[at..][0.."default".len]), .name = "" };
+    }
     if (refusal == .not_function) {
         const code = std.mem.trimRight(u8, line, " \t\r");
         return .{ .span = Span.of(content, code), .name = "" };
@@ -825,7 +860,13 @@ fn operation_phases_check(
     operation: []const u8,
 ) void {
     const kind = operation_kind(annotations, targets, operation);
-    if (kind == .request and failure_unknown_may_name(annotations, operation)) return;
+    if (kind == .request and failure_unknown_may_name(annotations, targets, operation)) return;
+    if (kind == .request) {
+        if (request_said(annotations, operation)) |said| {
+            if (said.found) |error_| diagnostics.add(error_);
+            return;
+        }
+    }
     // What it may not have, in the order it is written.
     for (annotations) |ann| {
         if (!std.mem.eql(u8, ann.operation, operation)) continue;
@@ -848,16 +889,73 @@ fn operation_phases_check(
     }
 }
 
-/// Whether `operation`, read as a request, may instead be the failure
-/// operation of a worker whose `// failed` was refused (a directive
-/// refused under it, and no failure operation read): it has neither a
+/// What is said of a request that lacks phases in place of one error for
+/// each: that its name is nearly another action's, which has the phases
+/// this one lacks and lacks its own; or that nothing calls it. The error
+/// is null for the other action of the two. Null when neither is so.
+fn request_said(
+    annotations: []const Annotation,
+    operation: []const u8,
+) ?struct { found: ?diagnostic.Diagnostic } {
+    const own = phases_of(annotations, operation);
+    const required = [_]Phase{ .translate, .prefetch, .render };
+    const first = for (annotations) |ann| {
+        if (std.mem.eql(u8, ann.operation, operation)) break ann;
+    } else unreachable;
+    for (annotations) |ann| {
+        if (mistakes.name_distance(operation, ann.operation) == null) continue;
+        const other = phases_of(annotations, ann.operation);
+        if (other.contains(.worker) or other.contains(.cron)) continue;
+        if (own.intersectWith(other).count() > 0) continue;
+        // Together they are one whole action, but for a [handle].
+        const together = own.unionWith(other);
+        const whole = for (required) |phase| {
+            if (!together.contains(phase)) break false;
+        } else true;
+        if (!whole) continue;
+        // Said once, of the one with the fewer phases.
+        const fewer = own.count() < other.count() or
+            (own.count() == other.count() and std.mem.lessThan(u8, operation, ann.operation));
+        if (!fewer) return .{ .found = null };
+        return .{ .found = diagnostic.make(.action_name_near, first.file_index, first.span, .{
+            .annotation = first.span,
+            .name = ann.operation,
+            .related = scanner.annotation_place(ann),
+        }) };
+    }
+    if (own.contains(.translate) or own.contains(.render)) return null;
+    return .{ .found = scanner.annotation_diagnostic(.action_without_route, first, operation) };
+}
+
+fn phases_of(annotations: []const Annotation, operation: []const u8) std.EnumSet(Phase) {
+    assert(operation.len > 0);
+    var phases = std.EnumSet(Phase).initEmpty();
+    for (annotations) |ann| {
+        if (std.mem.eql(u8, ann.operation, operation)) phases.insert(ann.phase);
+    }
+    return phases;
+}
+
+/// Whether `operation`, read as a request, may instead be the one a
+/// worker meant: a worker's `// failed` was refused or left out, or a
+/// worker names an operation that is not there. It has neither a
 /// [route] nor a [render], as a submitted operation has none. Its
 /// phases are not checked then; what they lack would follow from the
 /// refusal, which is the one error, and the build stops on it.
-fn failure_unknown_may_name(annotations: []const Annotation, operation: []const u8) bool {
+fn failure_unknown_may_name(
+    annotations: []const Annotation,
+    targets: []const WorkerTarget,
+    operation: []const u8,
+) bool {
     assert(operation.len > 0);
     const failure_unknown = for (annotations) |ann| {
-        if (ann.phase == .worker and ann.failed == null and ann.directive_refused) break true;
+        // Either is an error of its own, said when the worker was read.
+        if (ann.phase == .worker and ann.failed == null) break true;
+    } else for (targets) |target| {
+        const there = for (annotations) |ann| {
+            if (std.mem.eql(u8, ann.operation, target.operation)) break true;
+        } else false;
+        if (!there) break true;
     } else false;
     if (!failure_unknown) return false;
     for (annotations) |ann| {
@@ -996,6 +1094,9 @@ pub fn worker_targets_check(
             .name = target.operation,
             .related = switch (refusal) {
                 .failure_of => |failing| failed_place(annotations, failing),
+                .absent => scanner.annotation_place(
+                    mistakes.annotation_near(annotations, target.operation, null),
+                ),
                 else => null,
             },
         }));

@@ -16,7 +16,8 @@ pub const Missing = union(enum) {
     /// `node --version`, older than `node_major_min`.
     node_old: []const u8,
     /// `npm install` was not run: tsx, which loads TypeScript, is not in
-    /// this folder's node_modules or in one above it.
+    /// this folder's node_modules or in one above it; or it was cut
+    /// short: esbuild, which tsx runs on, is not.
     packages,
 };
 
@@ -38,7 +39,9 @@ pub fn check(arena: std.mem.Allocator) !?Missing {
     if (node_old(version)) return .{ .node_old = version };
 
     const directory = std.fs.cwd().realpathAlloc(arena, ".") catch return null;
-    if (try packages_missing(arena, directory)) return .packages;
+    for ([_][]const u8{ "tsx", "esbuild" }) |name| {
+        if (try package_missing(arena, directory, name)) return .packages;
+    }
     return null;
 }
 
@@ -51,12 +54,12 @@ fn node_old(version: []const u8) bool {
 }
 
 /// Looked for as node does: here, then in each folder above.
-fn packages_missing(arena: std.mem.Allocator, directory: []const u8) !bool {
+fn package_missing(arena: std.mem.Allocator, directory: []const u8, name: []const u8) !bool {
     assert(std.fs.path.isAbsolute(directory));
     var current: ?[]const u8 = directory;
     while (current) |path| : (current = std.fs.path.dirname(path)) {
-        const tsx = try std.fs.path.join(arena, &.{ path, "node_modules", "tsx", "package.json" });
-        std.fs.cwd().access(tsx, .{}) catch continue;
+        const file = try std.fs.path.join(arena, &.{ path, "node_modules", name, "package.json" });
+        std.fs.cwd().access(file, .{}) catch continue;
         return false;
     }
     return true;
@@ -107,10 +110,13 @@ test "project tools: packages are looked for here and in the folders above" {
     try tmp.dir.makePath("all/one");
     const one = try tmp.dir.realpathAlloc(arena, "all/one");
     // No folder is above this one.
-    try std.testing.expect(try packages_missing(arena, "/"));
+    try std.testing.expect(try package_missing(arena, "/", "tsx"));
     try tmp.dir.makePath("all/node_modules/tsx");
     try tmp.dir.writeFile(.{ .sub_path = "all/node_modules/tsx/package.json", .data = "{}" });
-    try std.testing.expect(!try packages_missing(arena, one));
+    try std.testing.expect(!try package_missing(arena, one, "tsx"));
+    // One of the two is not enough. The repository, whose folder this
+    // is in, has an esbuild of its own: a name nobody has.
+    try std.testing.expect(try package_missing(arena, one, "tsx-is-not-all"));
 }
 
 test "project tools: each says what is missing, why, and what to do" {

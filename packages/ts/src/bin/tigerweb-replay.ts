@@ -49,9 +49,11 @@ try {
 } catch (e: any) {
   console.error(e?.message ?? e);
   // Replay is run to read a handler's failure: the whole stack of what
-  // could not be loaded.
+  // could not be loaded. `check` is not, and its place is said above.
   const stack = e?.cause?.stack;
-  if (typeof stack === "string") console.error(stack);
+  if (typeof stack === "string" && process.env[left_fails_variable] !== "1") {
+    console.error(stack);
+  }
   process.exit(2);
 }
 

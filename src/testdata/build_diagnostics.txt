@@ -38,8 +38,8 @@ error[declaration_not_a_function]: the code under an annotation is not a functio
  --> src/orders.ts:2:1
   |
 1 | // [handle] .place_order
-2 | export default function (ctx) {
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a named function
+2 | export let handle = (ctx) => {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a named function
   |
   = in: [handle] .place_order
   = why: the build imports the function by the name on its first line
@@ -276,7 +276,7 @@ error[route_parameter_name_invalid]: a route parameter's name has a character th
   |
   = in: [route] .get_order
   = why: a parameter is read by its name (`req.params.order_id`), which is an identifier
-  = help: use letters, digits and `_`: `// match GET /orders/:order_id`
+  = help: a parameter is a whole part of the path, from `/` to `/`, in letters, digits and `_`: `// match GET /orders/:order_id`
 
 error[route_shared]: two actions match the same method and path
  --> src/search.ts:2:1
@@ -801,12 +801,12 @@ error[get_writes]: a GET's [handle] writes
   = why: a GET only reads: a browser sends one by itself (a link, a restored tab, a preview), another site can make it send one as the signed-in user, and a live page's runs again on every change; writing, dispatching a worker and changing the session are all writes
   = help: match POST: `// match POST /...`, sent by a form or a button; when the GET is a page, give the write an action of its own
 
-error[write_before_refusal]: a [handle] refuses after it has written
+error[write_before_refusal]: a [handle] writes, then answers with a status that is not `ok`
  --> src/orders.ts:4:30
   |
 3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
 4 |   if (!ctx.data.paid) return "unpaid";
-  |                              ^^^^^^^^ a refusal after a write
+  |                              ^^^^^^^^ `unpaid` is a refusal, so the write is not saved
  --> src/orders.ts:3:3
   |
 2 | export function handle(ctx, db) {
@@ -814,8 +814,8 @@ error[write_before_refusal]: a [handle] refuses after it has written
   |   ^^^^^^^^^^ the write it follows
   |
   = in: [handle] .place_order
-  = why: a status that is not `ok` is a refusal, and a refusal changes nothing: the server commits none of the writes and dispatches of an answer that refuses
-  = help: decide before writing: move the check above the write; if the writes are meant to stay, say so: `return { status: "invalid_password", keep: true };`
+  = why: `ok` is the one status that says an action was done: every other refuses, and a refusal changes nothing, neither a write nor a dispatch
+  = help: if this is the success, `return "ok";` and say the rest on the page; if it is a refusal, decide it above the write; if it is one whose writes are to stay, `return { status: "unpaid", keep: true };`
 
 error[keep_without_write]: a [handle] returns `keep: true` that keeps nothing
  --> src/orders.ts:3:50
@@ -1962,7 +1962,7 @@ error[client_binding_not_closed]: `{{` is not closed in its literal
  --> src/notes.ts:2:17
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<p>{{count</p>`, {});
+2 |   page.html(`<p>{{count + 1</p>`, {});
   |                 ^^ no `}}` after it
   |
   = why: the build compiles a `{{ }}` from one literal, and this one has no `}}` after it
@@ -2263,8 +2263,8 @@ error[client_script_syntax]: a signals script does not parse
 3 | function f( {}</script>`, {});
   | ^^^^^^^^^^^ not JavaScript here
   |
-  = why: the build reads a signals script as JavaScript
-  = help: fix the syntax
+  = why: a browser runs the script as it is written, and the build reads it as JavaScript
+  = help: fix the syntax; a script in a page has no types: `(button)`, not `(button: HTMLElement)`
 
 error[client_handler_syntax]: a handler does not parse
  --> src/notes.ts:2:31
@@ -2312,8 +2312,8 @@ error[client_file_not_parsed]: the build cannot read this file
 2 | const b = "unclosed;
   | ^^^^^^^ not read as TypeScript from here
   |
-  = why: the build finds a file's strings and templates in its syntax tree, never by guessing where one ends, and this file has no whole tree: a syntax error here, or syntax newer than the build's parser (tree-sitter-typescript)
-  = help: fix what the TypeScript compiler reports here; if it reports nothing, write this statement in older syntax
+  = why: a syntax error stops the build at the first place that makes no sense, which may be a little after the mistake
+  = help: look here and just above for a `)`, `]`, `}` or quote that is missing or too many, or a backtick inside a text in backticks; `npx tsc --noEmit` says more; if it finds nothing, write this in older syntax
 
 error[client_literals_unreadable]: the build cannot read this literal
  --> src/notes.ts:2:11
@@ -2342,8 +2342,8 @@ error[client_action_unknown]: the server has no action of this name
 2 |   page.html(`<button onclick="action.save_nte(null, {})">x</button>`, {});
   |                                      ^^^^^^^^ `save_nte` is not an action
   |
-  = why: a page calls the actions the handlers route; their `[route]` annotations name them
-  = help: check `save_nte` against the handlers' `[route]` annotations
+  = why: a page calls the actions that have a [route]; one that only a worker names, and a [cron], which runs by itself, have none
+  = help: write the name as in the action's annotations
 
 error[client_action_in_binding]: an action called inside `{{ }}`
  --> src/notes.ts:2:19
@@ -2677,6 +2677,384 @@ error[assets_too_many_entries]: too many entries in assets/
   = why: the build is given every entry of each directory it lists, hidden ones too, which it skips; it stops at a bound so that a directory of things no page loads cannot hold it up
   = help: take out of `assets/` what no page loads: a hidden directory is never listed, but each hidden file is an entry
 
+error[annotation_not_read]: a comment looks like an annotation and is not one
+ --> src/orders.ts:1:1
+  |
+1 | // [prefecth] .get_order
+  | ^^^^^^^^^^^^^^^^^^^^^^^^ not read as `// [prefetch] .get_order`
+  |
+  = why: the build reads an annotation written exactly so, `// [phase] .name`, and takes any other comment for the developer's own: the action would be without this phase
+  = help: write `// [prefetch] .get_order`
+
+error[action_name_spelling]: an action's name has a character that is not a letter, a digit or `_`
+ --> src/orders.ts:1:16
+  |
+1 | // [route] .get-order
+  |                ^^^^^^ the name ends before this
+  |
+  = in: [route] .get
+  = why: an action is called by its name, `action.place_order(...)`, so the name is a word
+  = help: write `.get_order`, in each of its annotations
+
+error[action_in_two_files]: an action is written in two files
+ --> src/orders.ts:1:4
+  |
+1 | // [route] .get_order
+  |    ^^^^^^^^^^^^^^^^^^ `.get_order` here, whole
+ --> src/orders.old.ts:1:4
+  |
+1 | // [route] .get_order
+  |    ^^^^^^^^^^^^^^^^^^ and here
+  |
+  = in: [route] .get_order
+  = why: the build reads every handler file under the folder it is given, whatever the file's name, and of two actions of one name it could not say which runs
+  = help: move the copy out of the folder, or give it the name of another action
+
+error[action_name_near]: an action has only a part of what it needs, under a name like another's
+ --> src/orders.ts:5:4
+  |
+4 | }
+5 | // [prefetch] .get_oredr
+  |    ^^^^^^^^^^^^^^^^^^^^^ `.get_order` is written nearly so
+ --> src/orders.ts:1:4
+  |
+1 | // [route] .get_order
+  |    ^^^^^^^^^^^^^^^^^^ the action with that name
+  |
+  = in: [prefetch] .get_oredr
+  = why: an action's parts are found by its name, which is the same in each annotation
+  = help: if they are one action, write `.get_order` here too
+
+error[action_without_route]: an action that nothing calls
+ --> src/orders.ts:1:4
+  |
+1 | // [prefetch] .mail_sent
+  |    ^^^^^^^^^^^^^^^^^^^^^ `.mail_sent` has no [route] and no [render], and no worker names it
+  |
+  = in: [prefetch] .mail_sent
+  = why: an action is called by a page, a form or a link, which its [route] says, or by a worker, which names it
+  = help: for a page, write its `// [route]` and `// [render]`; for a worker, name it in the worker: `action.mail_sent(ctx.id, {});`
+
+error[code_under_annotation]: a constant stands between an annotation and its function
+ --> src/orders.ts:2:7
+  |
+1 | // [handle] .get_order
+2 | const LIMIT = 5;
+  |       ^^^^^ `LIMIT` is not the annotation's function
+  |
+  = in: [handle] .get_order
+  = why: an annotation is for the declaration on the first line of code under it
+  = help: move `LIMIT` above the annotation
+
+error[function_default_export]: the function under an annotation is a default export
+ --> src/orders.ts:2:8
+  |
+1 | // [handle] .get_order
+2 | export default function handle(ctx: HandleContext): string {
+  |        ^^^^^^^ exported as the file's default
+  |
+  = in: [handle] .get_order
+  = why: the build imports the function by its name, and a default export has none outside its file
+  = help: take out `default`: `export function name(`
+
+error[function_name_repeated]: two functions of one file have the same name
+ --> src/orders.ts:7:17
+  |
+6 | // [route] .add_order
+7 | export function route(req) {
+  |                 ^^^^^^^^^^ `route` again
+ --> src/orders.ts:2:17
+  |
+1 | // [route] .get_order
+2 | export function route(req) {
+  |                 ^^^^^^^^^^ the first
+  |
+  = in: [route] .add_order
+  = why: a file exports a name once: with two, the file does not load and none of its actions run
+  = help: put each action in a file of its own, or tell the functions apart by name: the annotation binds the function, whatever it is called
+
+error[route_without_match]: a [route] does not say which requests it is for
+ --> src/orders.ts:1:4
+  |
+1 | // [route] .get_order
+  |    ^^^^^^^^^^^^^^^^^^ no `// match` under it
+  |
+  = in: [route] .get_order
+  = why: without one no request reaches the action
+  = help: write the method and the path on the next line: `// match GET /orders/:id`
+
+error[route_method_unknown]: a route is for a method the server does not take
+ --> src/orders.ts:2:10
+  |
+1 | // [route] .get_order
+2 | // match PATCH /orders/:id
+  |          ^^^^^ `PATCH` is not GET, POST, PUT or DELETE
+  |
+  = in: [route] .get_order
+  = why: the server reads those four methods, and refuses any other before it looks for an action
+  = help: for a change, `// match PUT /orders/:id`, or a path of its own: `// match POST /orders/:id/edit`
+
+error[match_words_after]: a `// match` has something after its path
+ --> src/orders.ts:2:26
+  |
+1 | // [route] .get_order
+2 | // match GET /orders/:id shows one order
+  |                          ^^^^^^^^^^^^^^^ not a part of the path
+  |
+  = in: [route] .get_order
+  = why: a path has no space in it, so the line ends with the path
+  = help: end the line after the path, and write the note above the annotation
+
+error[route_path_character]: a route's path has a character that would be matched as it is written
+ --> src/orders.ts:2:22
+  |
+1 | // [route] .get_order
+2 | // match GET /orders/{id}
+  |                      ^^^^ `{id}` stands for nothing but itself
+  |
+  = in: [route] .get_order
+  = why: the one part of a path that varies is a parameter, a colon and a name. There are no patterns: braces, brackets and `*` are those very characters
+  = help: a part that varies is `:id`: `// match GET /orders/:id`. What follows a `?` is a `// query tab` on a line of its own, and the path is without it
+
+error[route_path_too_long]: a route's path is too long
+ --> src/orders.ts:2:14
+  |
+1 | // [route] .get_order
+2 | // match GET /ordersordersordersordersordersordersordersordersordersordersordersordersordersordersordersordersordersordersordersordersordersordersordersordersor...
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ over 512 characters
+  |
+  = in: [route] .get_order
+  = why: every request is compared with each route's path, so a path is held to 512 characters
+  = help: shorten the path
+
+error[route_parameters_too_many]: a route has more parameters than a route may
+ --> src/orders.ts:2:1
+  |
+1 | // [route] .get_order
+2 | // match GET /shops/:shop/orders/:id
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ it has 5, and may have 4
+  |
+  = in: [route] .get_order
+  = why: a request's parameters, those of the path and the `// query` ones together, are held in a fixed table
+  = help: take one out: put two filters in one parameter (`?filter=open,today`), or read the rest from the request's body
+
+error[route_return_key_unknown]: a [route] returns something nothing reads
+ --> src/orders.ts:4:31
+  |
+3 | export function route(req) {
+4 |   return { id: req.params.id, name: "x" };
+  |                               ^^^^ `name` is not `id` or `data`
+  |
+  = in: [route] .get_order
+  = why: the action's later phases are given what the route returns as `ctx.id` and `ctx.data`, and nothing else of it: the server refuses the request
+  = help: put it in `data`: `return { id: req.params.id, data: { name } };`
+
+error[sdk_name_not_imported]: a name of the SDK's is used and not imported
+ --> src/orders.ts:3:3
+  |
+2 | export function handle(ctx: HandleContext, db: WriteDb): string {
+3 |   worker.send_mail(ctx.id, {});
+  |   ^^^^^^ `worker` is not defined in this file
+  |
+  = in: [handle] .add_order
+  = why: the action would throw the first time it reached this line
+  = help: import it at the top of the file: `import { worker } from "tigerweb-node";`
+
+error[db_method_unknown]: `db` has no call of this name here
+ --> src/orders.ts:3:23
+  |
+2 | export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+3 |   return { orders: db.all("SELECT id FROM orders", []) };
+  |                       ^^^ no `db.all` in this phase
+  |
+  = in: [prefetch] .get_order
+  = why: the action would throw the first time it reached this line
+  = help: a [prefetch] and a [worker] read, `db.query(sql, values)` for one row and `db.queryAll(sql, values)` for a list; a [handle] writes, `db.execute(sql, values)`
+
+error[render_reads_database]: a [render] uses `db`, which it is not given
+ --> src/orders.ts:3:13
+  |
+2 | export function render(ctx, page) {
+3 |   const n = db.query("SELECT 1", []);
+  |             ^^ `db` is not defined here
+  |
+  = in: [render] .get_order
+  = why: a render only shows the page: its rows were read by the action's [prefetch], and are in `ctx.prefetched`
+  = help: read what the page needs in the [prefetch]
+
+error[await_not_needed]: a handler waits for a call that returns at once
+ --> src/orders.ts:3:3
+  |
+2 | export function handle(ctx: HandleContext, db: WriteDb): string {
+3 |   await worker.send_mail(ctx.id, {});
+  |   ^^^^^ `worker.send_mail(...)` is not a promise
+  |
+  = in: [handle] .add_order
+  = why: a write and a dispatch are only noted when they are called; the server carries them out after the handler has returned
+  = help: take out `await`
+
+error[request_body_is_text]: a [route] waits for the request's body, which is there already
+ --> src/orders.ts:4:20
+  |
+3 | export function route(req) {
+4 |   const { name } = await req.json();
+  |                    ^^^^^ the body is text, in `req.body`
+  |
+  = in: [route] .get_order
+  = why: a route is called once the whole request has come
+  = help: write `JSON.parse(req.body)`
+
+error[worker_not_async]: a [worker]'s function is not `async`
+ --> src/orders.ts:4:17
+  |
+3 | // failed .mail_failed
+4 | export function send_mail(ctx: WorkerContext, db: ReadDb) {
+  |                 ^^^^^^^^^ `send_mail` is not `async`
+  |
+  = in: [worker] .send_mail
+  = why: a worker's run is over when its promise is settled, and its reads are waited for
+  = help: write `export async function send_mail(`
+
+error[worker_read_not_awaited]: a [worker]'s read is not waited for
+ --> src/orders.ts:5:9
+  |
+4 | export async function send_mail(ctx: WorkerContext, db: ReadDb) {
+5 |   const mail = db.query("SELECT id FROM mails WHERE id = ?1", [ctx.id]);
+  |         ^^^^ `mail` is a promise, not what was read
+  |
+  = in: [worker] .send_mail
+  = why: a promise is never null and has none of the row's fields, so what is asked of it is always wrong and never fails
+  = help: write `const mail = await db.query(...)`
+
+error[prefetch_key_not_name]: a [prefetch] gives a query a name that is not a plain word
+ --> src/orders.ts:3:12
+  |
+2 | export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+3 |   return { "the-order": db.query("SELECT id FROM orders", []) };
+  |            ^^^^^^^^^^^ not a plain word
+  |
+  = in: [prefetch] .get_order
+  = why: the rows are read by the name, `ctx.prefetched.order`, and the build reads the names as they are written
+  = help: letters, digits and `_`, with no quotes: `return { the_item: db.query(...) };`
+
+error[prefetch_key_repeated]: a [prefetch] gives two queries one name
+ --> src/orders.ts:5:5
+  |
+4 |     order: db.query("SELECT id FROM orders", []),
+5 |     order: db.query("SELECT id FROM items", []),
+  |     ^^^^^^ `order` again
+ --> src/orders.ts:4:5
+  |
+3 |   return {
+4 |     order: db.query("SELECT id FROM orders", []),
+  |     ^^^^^^ the first
+  |
+  = in: [prefetch] .get_order
+  = why: the rows of the second would hide those of the first
+  = help: give each query a name of its own
+
+error[prefetch_key_too_long]: a [prefetch] gives a query a name that is too long
+ --> src/orders.ts:3:12
+  |
+2 | export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+3 |   return { ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo...
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ over 255 characters
+  |
+  = in: [prefetch] .get_order
+  = why: the name goes with the rows to the handlers, its length in one byte
+  = help: shorten it
+
+error[sql_two_statements]: one call holds two SQL statements
+ --> src/orders.ts:3:52
+  |
+2 | export function handle(ctx: HandleContext, db: WriteDb): string {
+3 |   db.execute("INSERT INTO orders (id) VALUES (?1); DELETE FROM drafts", [ctx.id]);
+  |                                                    ^^^^^^^^^^^^^^^^^^ this one would never run
+  |
+  = in: [handle] .add_order
+  = why: a call runs the first statement of its text and nothing after it
+  = help: write a call for each: they are saved together, or not at all
+
+error[handle_sql_returns_rows]: a [handle]'s write returns rows
+ --> src/orders.ts:3:51
+  |
+2 | export function handle(ctx: HandleContext, db: WriteDb): string {
+3 |   db.execute("INSERT INTO orders (id) VALUES (?1) RETURNING id", [ctx.id]);
+  |                                                   ^^^^^^^^^^^^ there is nobody to give the rows to
+  |
+  = in: [handle] .add_order
+  = why: a handle's writes run after it has returned, so a write gives nothing back, and the server refuses one that would
+  = help: take out `RETURNING`. An action's id is known before the write: it is `ctx.id`
+
+error[sql_column_required]: an INSERT leaves out a column that must have a value
+ --> src/orders.ts:3:27
+  |
+2 | export function handle(ctx: HandleContext, db: WriteDb): string {
+3 |   db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id]);
+  |                           ^^^^^^ no value for `orders.created_at`
+  |
+  = in: [handle] .add_order
+  = why: the column is NOT NULL and has no default, so the database refuses the row each time (and `INSERT OR IGNORE` leaves it out in silence)
+  = help: name the column and give it a value, or give it a DEFAULT in the tables
+
+error[client_action_without_id]: a page calls an action without its id
+ --> src/orders.ts:3:20
+  |
+2 |   page.html(`<script type="kissly">
+3 |   function add() { action.add_order({ name: 1 }); }
+  |                    ^^^^^^^^^^^^^^^^ `id` is left out: the first argument is data
+  |
+  = why: an action is about one thing, and its id comes first: with data in its place the request names nothing
+  = help: for a new thing, `action.add_order(genId(), { ... })`; for one that is there, its id: `action.add_order(this.dataset.id, { ... })`
+
+error[client_binding_half_closed]: a `{{` is not closed
+ --> src/orders.ts:2:44
+  |
+1 | export function render(ctx, page) {
+2 |   page.html(`<p id="message" role="status">{{message}</p>`, {});
+  |                                            ^^^^^^^^^^ no `}}` before the end of the line
+  |
+  = why: the page's text up to the next `}}` would be read as code
+  = help: close it with two braces: `{{message}}`
+
+error[client_string_cut]: a string in a page's script is cut in two by a new line
+ --> src/orders.ts:3:29
+  |
+2 |   page.html(`<script type="kissly">
+3 |   function show() { alert("a\nb"); }
+  |                             ^^ `\n` makes a new line here, before a browser reads the script
+  |
+  = why: the page is a text in backticks, in which `\n` is a new line, and a string in quotes may not have one in it
+  = help: write two backslashes, `\\n`
+
+error[file_holds_jsx]: a file has JSX in it
+ --> src/orders.ts:1:15
+  |
+1 |     page.html(<p>No such order.</p>, {});
+  |               ^^^ markup outside a string
+  |
+  = why: the build does not take JSX: a page is text, which the server sends as it is
+  = help: write the page in backticks: `page.html(`<p>No such item.</p>`, {});`
+
+error[file_not_closed]: a file ends inside something that was never closed
+ --> src/orders.ts:5:1
+  |
+4 |   return "ok";
+5 | }
+  | ^ the file ends here, and a brace, a bracket or a backtick is still open
+  |
+  = why: nothing after the one that is open is read as it was meant
+  = help: look at the last function that was changed; `npx tsc --noEmit` says which it is
+
+error[file_not_utf8]: a file is not UTF-8 text
+ --> src/orders.ts:1:26
+  |
+1 | export const place = "caf?";
+  |                          ^ from here
+  |
+  = why: the build, the server and the browser read UTF-8
+  = help: save the file again as UTF-8
+
 error[schema_not_migrated]: schema.sql has what no migration makes
  --> schema.sql:4:3
   |
@@ -2802,7 +3180,7 @@ error[migration_refused_sql]: a statement a migration may not hold
  --> migrations/0002_add_weight.sql:1:1
   |
 1 | BEGIN;
-  | ^^^^^ SQLite's words: not authorized
+  | ^^^^^ SQLite: not authorized
   |
   = why: each migration is one transaction with its record in the database, so it may not begin, commit or roll back one, nor ATTACH a file; it may not run a PRAGMA, which would outlive it, make a temporary table, or touch a name that begins with `tiger_web_`, which are the framework's
   = help: take the statement out. The framework begins and commits the transaction, and turns the check of foreign keys off for a migration and on after it
@@ -2820,7 +3198,7 @@ error[migration_failed]: SQLite cannot run a statement of the project's tables
  --> migrations/0002_add_weight.sql:1:1
   |
 1 | ALTER TABLE itens ADD COLUMN weight INTEGER;
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ SQLite's words: no such table: itens
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ SQLite: no such table: itens
   |
   = why: the build runs `schema.sql`, and the migrations one after the other, on empty databases in memory, as a server does when it starts; this one stopped there
   = help: correct the statement. A table that is made again is made under a new name, filled, and renamed last, and a view that reads it is dropped first and made again after: `docs/guide/where-a-rule-goes.md`, "Changing the tables"

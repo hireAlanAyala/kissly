@@ -172,11 +172,16 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     ) });
     try check_expect(shell, project, 1, .{ .stderr = "error[function_not_exported]" });
 
-    // A file that throws as it is loaded: nothing was tried.
-    try dir.writeFile(.{ .sub_path = path, .data = try shell.fmt("{s}\nthrow new Error();\n", .{
-        source,
+    // A file that throws as it is loaded: nothing was tried, and the
+    // throw is shown at its line.
+    try dir.writeFile(.{ .sub_path = path, .data = try std.mem.concat(arena, u8, &.{
+        source, "throw new Error(\"no key\");\n",
     }) });
-    try check_expect(shell, project, 2, .{ .stderr = "a handler file throws as it is loaded" });
+    const line = std.mem.count(u8, source, "\n") + 1;
+    for ([_][]const u8{
+        "error: a handler file threw as it loaded: Error: no key\n",
+        try shell.fmt(" --> {s}:{d}:7\n", .{ path, line }),
+    }) |text| try check_expect(shell, project, 2, .{ .stderr = text });
 }
 
 test "example shop: its rules, as its own tests state them" {
@@ -285,7 +290,7 @@ const drop_item =
     \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
     \\
     \\// [route] .drop_item
-    \\// match POST /kept/:item
+    \\// match POST /:shelf/:item
     \\export function route(req: RouteRequest) {
     \\  return JSON.parse(req.body).drop === true ? { id: req.params.item } : null;
     \\}

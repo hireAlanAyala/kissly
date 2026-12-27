@@ -40,6 +40,7 @@ const protocol = @import("framework/protocol.zig");
 const client = @import("build_diagnostic_client.zig");
 const assets = @import("build_diagnostic_assets.zig");
 const schema = @import("build_diagnostic_schema.zig");
+const mistakes = @import("build_diagnostic_mistakes.zig");
 
 /// The most errors a list keeps. Past it the build counts the rest and
 /// says how many it did not show: a developer fixes the first ones and
@@ -160,6 +161,45 @@ pub const List = struct {
     /// The files that have an error, kept or not. `stdx.BitSetType`
     /// holds at most 256; a scan holds up to `files_max` files.
     files_with_errors: FilesBitSet = FilesBitSet.initEmpty(),
+
+    /// A file that does not parse has that one error: what else was
+    /// said of it was read from text that is not what was meant. A file
+    /// that is no text was not read at all, and what it holds is missing
+    /// everywhere: its error is then the only one. Nothing is left out
+    /// once the list is full, or the count would be wrong.
+    pub fn unread_alone(list: *List) void {
+        assert(list.errors_count <= errors_max);
+        if (list.errors_total > list.errors_count) return;
+        var unread = FilesBitSet.initEmpty();
+        for (list.errors_slice()) |error_| {
+            if (kind_unread(error_.kind)) unread.set(error_.file);
+        }
+        var kept: u32 = 0;
+        const undecoded = for (list.errors_slice()) |error_| {
+            if (error_.kind == .file_not_utf8) break true;
+        } else false;
+        for (list.errors_slice()) |error_| {
+            if (undecoded) {
+                if (error_.kind != .file_not_utf8) continue;
+            } else if (unread.isSet(error_.file)) {
+                if (!kind_unread(error_.kind)) continue;
+            }
+            list.errors[kept] = error_;
+            kept += 1;
+        }
+        list.files_with_errors = FilesBitSet.initEmpty();
+        for (list.errors[0..kept]) |error_| list.files_with_errors.set(error_.file);
+        assert(kept <= list.errors_count);
+        list.errors_count = kept;
+        list.errors_total = kept;
+    }
+
+    fn kind_unread(kind: Kind) bool {
+        return switch (kind) {
+            .client_file_not_parsed, .file_holds_jsx, .file_not_closed => true,
+            else => false,
+        };
+    }
 
     pub fn add(list: *List, diagnostic: Diagnostic) void {
         assert(diagnostic.span.start <= diagnostic.span.end);
@@ -898,6 +938,41 @@ pub const Kind = enum(u16) {
     asset_directory_too_deep,
     assets_too_many_directories,
     assets_too_many_entries,
+    // Written almost as the build reads it (`annotation_mistakes.zig`).
+    annotation_not_read,
+    action_name_spelling,
+    action_in_two_files,
+    action_name_near,
+    action_without_route,
+    code_under_annotation,
+    function_default_export,
+    function_name_repeated,
+    route_without_match,
+    route_method_unknown,
+    match_words_after,
+    route_path_character,
+    route_path_too_long,
+    route_parameters_too_many,
+    route_return_key_unknown,
+    sdk_name_not_imported,
+    db_method_unknown,
+    render_reads_database,
+    await_not_needed,
+    request_body_is_text,
+    worker_not_async,
+    worker_read_not_awaited,
+    prefetch_key_not_name,
+    prefetch_key_repeated,
+    prefetch_key_too_long,
+    sql_two_statements,
+    handle_sql_returns_rows,
+    sql_column_required,
+    client_action_without_id,
+    client_binding_half_closed,
+    client_string_cut,
+    file_holds_jsx,
+    file_not_closed,
+    file_not_utf8,
     // The project's tables (`annotation_migrations.zig`).
     schema_not_migrated,
     migration_not_in_schema,
@@ -936,11 +1011,12 @@ pub fn text_of(kind: Kind) Text {
 const texts: [kinds_count]Text = texts: {
     @setEvalBranchQuota(10_000_000);
     const groups = .{
-        texts_annotation,   texts_route,         texts_live,           texts_phases,
-        texts_worker,       texts_cron,          texts_status,         texts_names,
-        texts_sdk,          texts_worker_reads,  texts_phase_code,     texts_sql,
-        client.texts_place, client.texts_pieces, client.texts_scripts, client.texts_code,
-        assets.texts,       schema.texts,        texts_queries,
+        texts_annotation,     texts_route,         texts_live,           texts_phases,
+        texts_worker,         texts_cron,          texts_status,         texts_names,
+        texts_sdk,            texts_worker_reads,  texts_phase_code,     texts_sql,
+        client.texts_place,   client.texts_pieces, client.texts_scripts, client.texts_code,
+        assets.texts,         schema.texts,        texts_queries,        mistakes.texts_annotation,
+        mistakes.texts_route, mistakes.texts_sdk,  mistakes.texts_sql,   mistakes.texts_client,
     };
     var found: [kinds_count]?Text = .{null} ** kinds_count;
     for (groups) |group| {
@@ -1205,7 +1281,8 @@ const texts_route = .{
         "a route parameter's name has a character that is not a letter, a digit or `_`",
         "not a parameter name",
         "a parameter is read by its name (`req.params.order_id`), which is an identifier",
-        "use letters, digits and `_`: `// match GET /orders/:order_id`",
+        "a parameter is a whole part of the path, from `/` to `/`, in letters, digits and " ++
+            "`_`: `// match GET /orders/:order_id`",
     ),
     .route_shared = related_text(
         "two actions match the same method and path",
@@ -1259,6 +1336,19 @@ const operation_name_size_text = std.fmt.comptimePrint("{d}", .{operation_name_s
 /// again (`routes_check`). A route that needs more reads the rest from
 /// its body. The scanner holds a route to it (`RouteMatch`).
 pub const query_params_max = 4;
+
+/// The longest path of a `// match`, in bytes. What it bounds: the
+/// comparison of a request's path with each route's, and the walk over
+/// the pattern that the server's build makes as it compiles
+/// (`parse.count_params`), which the compiler stops at 1,000 steps. Why
+/// 512: a path of ten long segments is a third of it. Who checks: the
+/// scan (`route_path_too_long`).
+pub const route_pattern_max = 512;
+
+/// The longest name a `[prefetch]` returns a query under, in bytes: its
+/// length crosses to the handlers in one byte, and the server's build
+/// checks it again (`project.zig`, `prefetch_keys_check`).
+pub const prefetch_key_max = std.math.maxInt(u8);
 
 const live_help_read = "remove `// live`, or make the page a read of its own: a " ++
     "[route] with `// match GET /path` and a [render]";
@@ -1579,13 +1669,14 @@ const texts_status = .{
             "page, give the write an action of its own",
     ),
     .write_before_refusal = related_text(
-        "a [handle] refuses after it has written",
-        "a refusal after a write",
+        "a [handle] writes, then answers with a status that is not `ok`",
+        "`{name}` is a refusal, so the write is not saved",
         "the write it follows",
-        "a status that is not `ok` is a refusal, and a refusal changes nothing: the " ++
-            "server commits none of the writes and dispatches of an answer that refuses",
-        "decide before writing: move the check above the write; if the writes are " ++
-            "meant to stay, say so: `return { status: \"invalid_password\", keep: true };`",
+        "`ok` is the one status that says an action was done: every other refuses, and a " ++
+            "refusal changes nothing, neither a write nor a dispatch",
+        "if this is the success, `return \"ok\";` and say the rest on the page; if it is a " ++
+            "refusal, decide it above the write; if it is one whose writes are to stay, " ++
+            "`return { status: \"{name}\", keep: true };`",
     ),
     .keep_without_write = error_text(
         "a [handle] returns `keep: true` that keeps nothing",
@@ -1625,17 +1716,19 @@ const texts_status = .{
 };
 
 const texts_names = .{
-    .worker_not_declared = error_text(
+    .worker_not_declared = related_text(
         "a [handle] dispatches a worker that does not exist",
         "no `[worker] .{name}`",
+        "the nearest name there is",
         "a dispatch is committed with the handle's writes, so its worker must be one the " ++
             "build knows",
         "declare the worker: `// [worker] .{name}` above its function, with its " ++
             "`// timeout` and `// failed`",
     ),
-    .worker_names_missing_action = error_text(
+    .worker_names_missing_action = related_text(
         "a worker names an action that does not exist",
         "no action `.{name}`",
+        "the nearest name there is",
         "the framework records a worker's run by submitting the action it names",
         "write the action `.{name}` with a `// [prefetch]` and a `// [handle]`, or " ++
             "fix the name",
@@ -2392,6 +2485,25 @@ test "list: the 65th error is counted, not kept, and the summary says so" {
         "error: 1 more error not shown: fix these and build again\n" ++
             "error: the build stopped: 65 errors in 1 file\n",
     ));
+}
+
+test "list: a file that does not parse has that one error, and one that is no text is alone" {
+    const place: Span = .{ .start = 0, .end = 1 };
+    var list: List = .{};
+    list.add(make(.function_without_body, 0, place, .{ .annotation = null, .name = "handle" }));
+    list.add(make(.file_not_closed, 0, place, .{ .annotation = null }));
+    list.add(make(.function_default_export, 1, place, .{ .annotation = null }));
+    list.unread_alone();
+    try std.testing.expectEqual(@as(u32, 2), list.errors_total);
+    try std.testing.expectEqual(Kind.file_not_closed, list.errors_slice()[0].kind);
+    try std.testing.expectEqual(Kind.function_default_export, list.errors_slice()[1].kind);
+    try std.testing.expectEqual(@as(usize, 2), list.files_with_errors.count());
+
+    list.add(make(.file_not_utf8, 2, place, .{ .annotation = null }));
+    list.unread_alone();
+    try std.testing.expectEqual(@as(u32, 1), list.errors_total);
+    try std.testing.expectEqual(Kind.file_not_utf8, list.errors_slice()[0].kind);
+    try std.testing.expectEqual(@as(usize, 1), list.files_with_errors.count());
 }
 
 test "list: sorted by path, then by place" {

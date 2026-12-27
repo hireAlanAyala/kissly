@@ -275,6 +275,21 @@ const cases = [_]Case{
         },
         .says = " --> schema.sql:1:42\n",
     },
+    // A statement with no end is stopped, and not waited for.
+    .{
+        .kinds = &.{.migration_failed},
+        .files = &.{ .{ "schema.sql", items }, .{ first, items ++ endless } },
+        .says = "it has no end",
+    },
+    // SQLite makes a table with no name, and so may a reference have none.
+    .{
+        .kinds = &.{.foreign_key_no_parent},
+        .files = &.{
+            .{ "schema.sql", "CREATE TABLE lines (item TEXT REFERENCES \"\" (id));" },
+            .{ first, "CREATE TABLE lines (item TEXT REFERENCES \"\" (id));" },
+        },
+        .says = "makes no table `\"\"`",
+    },
     // A column of the parent's that is not unique.
     .{
         .kinds = &.{ .migration_failed, .migration_failed },
@@ -290,6 +305,8 @@ const cases = [_]Case{
     },
 };
 
+const endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) " ++
+    "INSERT INTO items SELECT i, i FROM n WHERE i < 0;";
 const large = "--" ++ "x" ** (900 * 1024);
 const deferred = "CREATE TABLE lines (item TEXT REFERENCES items (id) " ++
     "DEFERRABLE INITIALLY DEFERRED);";

@@ -87,7 +87,13 @@ export class ShmClient {
   /// in its header at init, and the native addon reads and checks them
   /// (slot_count 1 to 32, frame_max a multiple of the block).
   static open(shmName: string, processId: bigint): ShmClient {
-    return new ShmClient(shmName, processId);
+    try {
+      return new ShmClient(shmName, processId);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      if (!reason.startsWith("shm_open ")) throw error;
+      throw new Error(sharedMemoryMissing(shmName, reason));
+    }
   }
 
   setDispatchHandler(handler: (slotIndex: number, funcIndex: number, requestId: bigint, args: Buffer) => Uint8Array) {
@@ -141,4 +147,17 @@ export class ShmClient {
     setImmediate(activeTick);
   }
 
+}
+
+/** What is said when the shared memory a process was told of cannot be
+ *  opened. The server makes it, and gives its name in SHM: a name with a
+ *  dollar sign is the variable itself, which no shell put a value for. */
+export function sharedMemoryMissing(shmName: string, reason: string): string {
+  const help = shmName.includes("$")
+    ? "the start command names the variable in single quotes, or no shell runs it: write " +
+      `"$SHM" "$SOCK" in double quotes, in sh -c '...'`
+    : "the server makes it when it starts, and runs this command itself: give the command " +
+      "after `--`, as in `tiger-web start -- sh -c '...'`";
+  return `the server's shared memory \`${shmName}\` cannot be opened (${reason})\n` +
+    `  = help: ${help}`;
 }

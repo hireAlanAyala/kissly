@@ -406,6 +406,34 @@ const help_steps =
     "`<worker> $id ends <action> {...}`, `expect SELECT ...`, `let name = SELECT ...`, " ++
     "`at 2026-12-26 10:00`, `after 10m`";
 
+/// What to write in place of a line that is no step: what is missing,
+/// when it is seen, and else what the steps are.
+fn step_help(line: Word) []const u8 {
+    var words: Words = .{ .line = line };
+    const first = words.next().?;
+    const second: []const u8 = if (words.next()) |word| word.text else "";
+    if (std.mem.startsWith(u8, first.text, "//") or first.text[0] == '#') {
+        return "a test has no comments: its name, `test: ...`, says what it is about";
+    }
+    if (method_parse(first.text) != null) {
+        return "who asks? Any name before the method: `ann GET /orders`";
+    }
+    if (first.text.len <= 8 and second.len > 0 and second.len <= 8) {
+        var upper: [8]u8 = undefined;
+        if (method_parse(std.ascii.upperString(&upper, second)) != null) {
+            return "a method is in capitals: `ann POST /orders {...}`";
+        }
+    }
+    if (std.mem.eql(u8, second, "ends")) {
+        return "which run of the worker? The id it was asked with: `charge_payment $order " ++
+            "ends payment_charged {...}`";
+    }
+    if (std.mem.eql(u8, first.text, "wait") or std.mem.eql(u8, first.text, "sleep")) {
+        return "time goes on with `after 5m`, or to a time of day with `at 2026-12-26 10:00`";
+    }
+    return help_steps;
+}
+
 const Parser = struct {
     arena: std.mem.Allocator,
     refusals: *Refusals,
@@ -544,7 +572,7 @@ const Parser = struct {
         if (std.mem.eql(u8, first.text, "after")) return parser.after_read(line, words.rest());
 
         const second = words.next() orelse {
-            return parser.refuse(.step_unknown, line, "not a step", help_steps);
+            return parser.refuse(.step_unknown, line, "not a step", step_help(line));
         };
         if (std.mem.startsWith(u8, second.text, "$")) {
             return parser.worker_end_read(first, second, &words);
@@ -555,7 +583,7 @@ const Parser = struct {
     /// The SQL of an `expect` or a `let`.
     fn sql_read(parser: *Parser, line: Word, sql_maybe: ?Word) Error!Word {
         const help = "write a query of your database: `SELECT inventory FROM products WHERE " ++
-            "id = $lamp`";
+            "id = $lamp`; a value alone is `SELECT 1999`";
         const sql = sql_maybe orelse return parser.refuse(.sql_form, line, "no SELECT", help);
         const select = "SELECT";
         const starts = std.ascii.startsWithIgnoreCase(sql.text, select);
@@ -579,7 +607,10 @@ const Parser = struct {
             "is used";
         const name = words.next() orelse return parser.refuse(.let_form, line, "no name", help);
         if (!name_valid(name.text)) {
-            return parser.refuse(.name_form, name, "not a name", help_name_form);
+            return parser.refuse(.name_form, name, "not a name", if (name.text[0] == '$')
+                "here the name has no `$`: `let code = SELECT ...`, and `$code` where it is used"
+            else
+                help_name_form);
         }
         const equals = words.next();
         if (equals == null or !std.mem.eql(u8, equals.?.text, "=")) {
@@ -658,7 +689,10 @@ const Parser = struct {
     fn request_read(parser: *Parser, who: Word, method_word: Word, words: *Words) Error!Begun {
         const method = method_parse(method_word.text) orelse {
             const upper = std.ascii.isUpper(method_word.text[0]);
-            if (!upper) return parser.refuse(.step_unknown, words.line, "not a step", help_steps);
+            if (!upper) {
+                const line = words.line;
+                return parser.refuse(.step_unknown, line, "not a step", step_help(line));
+            }
             return parser.refuse(.method_unknown, method_word, "not a method", "a request is " ++
                 "GET, POST, PUT or DELETE");
         };
@@ -695,7 +729,8 @@ const Parser = struct {
         return parser.refuse(.body_form, word, "not a JSON object", try std.fmt.allocPrint(
             parser.arena,
             "{s} is one JSON object on the step's own line, its names in double quotes: " ++
-                "{{\"id\": \"$order\", \"quantity\": 2}}",
+                "{{\"id\": \"$order\", \"quantity\": 2}}. A `\"$name\"` that a `let` " ++
+                "read as a number arrives as a number",
             .{what},
         ));
     }
@@ -711,8 +746,9 @@ const Parser = struct {
             std.mem.eql(u8, first.text, "hides");
         if (!is_answer and !is_page) {
             return parser.refuse(.expectation_place, first, "neither a step nor an " ++
-                "expectation", "a step begins its line; under it, indented, are `-> ...`, " ++
-                "`shows \"...\"` and `hides \"...\"`");
+                "expectation", "a step begins its line, and all of it is on that line, its data " ++
+                "and its SQL too; under it, indented, are `-> ...`, `shows \"...\"` and " ++
+                "`hides \"...\"`");
         }
         const step = switch (parser.open) {
             .none => return parser.refuse(.expectation_place, first, "of no step", help_steps),
@@ -763,8 +799,9 @@ const Parser = struct {
     fn page_read(parser: *Parser, step: anytype, kind: Word, source_maybe: ?Word) Error!void {
         const help = "write the text the page holds in double quotes: `shows \"Order not found\"`";
         if (step.begun != .request) {
-            return parser.refuse(.expectation_place, kind, "of a step with no page", "only a " ++
-                "request is answered with a page: open it with one, `ann GET /orders`");
+            return parser.refuse(.expectation_place, kind, "of a step with no page", "what a " ++
+                "page shows goes under the request that opened it, `ann GET /orders`, with no " ++
+                "other step between");
         }
         if (step.page.items.len == page_lines_max) {
             return parser.refuse(.limit, kind, "one line too many", std.fmt.comptimePrint(
@@ -924,7 +961,9 @@ const Parser = struct {
             .request => "write the action the path reaches and the status it answers: " ++
                 "`-> create_order ok`",
             .worker_end => |end| switch (end.how) {
-                .named => "write the status of the action it ended with: `-> ok`",
+                .named => "write the status of the action it ended with: `-> ok`. The word " ++
+                    "after `ends` is that action, or how the worker failed: `threw`, " ++
+                    "`timed out` or `no answer`",
                 .threw, .timed_out, .no_answer => "write the worker's failure action and the " ++
                     "status it answers: `-> payment_failed ok`",
             },
@@ -1432,6 +1471,24 @@ fn refused_expect(kind: check_refusal.Kind, under: []const u8, text: []const u8)
     const refusal = refusals.items.get(0);
     try testing.expectEqual(kind, refusal.kind);
     try testing.expectEqualStrings(under, refusal.span.text(text));
+}
+
+test "parse: a line that is no step is told what is missing" {
+    for ([_][2][]const u8{
+        .{ "// a note", "a test has no comments" },
+        .{ "# a note", "a test has no comments" },
+        .{ "POST /items {}", "who asks?" },
+        .{ "GET /", "who asks?" },
+        .{ "ann post /items {}", "a method is in capitals" },
+        .{ "send_mail ends mail_sent", "which run of the worker?" },
+        .{ "wait 5m", "`after 5m`" },
+        .{ "retry", help_steps },
+        .{ "tidy runs", help_steps },
+    }) |case| {
+        const help = step_help(.{ .text = case[0] });
+        try testing.expect(std.mem.startsWith(u8, help, case[1]) or
+            std.mem.indexOf(u8, help, case[1]) != null);
+    }
 }
 
 test "parse: what is not the format is refused, at its place" {
