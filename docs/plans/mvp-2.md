@@ -17,23 +17,27 @@ Each line points to where the thing is worked out. A line that says
   (`../internal/decision-one-call-shape.md`).
 - [ ] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`).
-- [ ] Handlers and workers are not given `SECRET_KEY`, which signs the
-  login cookies: found 2026-12-26 that they inherit it: #132.
+- [x] Handlers and workers are not given `SECRET_KEY`, which signs the
+  login cookies: #132, merged 2026-12-26.
 - [ ] A test program that never ends names its seed and fails within
   minutes (the owner, 2026-12-26). #131 hung once on GitHub's ARM
   machine: a flaky test of its own failed, and on ARM a failing test
   program can loop for ever while it prints its trace. Not the server.
 - [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
   steps, after #131.
-- [ ] What one request costs, by an audit of the code on 2026-12-26 (the
-  owner: measure first, fix only what is confirmed, one at a time). To
-  measure: the frame checksum, one byte at a time and so growing with
-  the page; signing, which prepares its key again each time; and the
-  TypeScript side, never measured. After those: `BEGIN` and `COMMIT`
-  prepared on every write (with the statement cache), the walk of the
-  workers' places on every pass, the route table searched 2 to 4 times a
-  request, SQLite's locks for threads it does not have.
-- [ ] The two measurements before `pack` is built (`pack.md`).
+- [ ] What one request costs, measured 2026-12-26
+  (`../internal/request-cost-findings.md`). Being fixed, one at a time,
+  each checked against how it behaves now: the frame checksum, reading a
+  browser's headers, the check of a page for control characters, the
+  signing key prepared again each time. Speeds are still to be measured.
+  After those, in the TypeScript process: column names decoded again on
+  every CALL. Real but too small to do alone: the route table searched
+  again, SQLite's locks for threads it does not have.
+- [ ] A text that begins with a byte order mark (U+FEFF) reaches a
+  TypeScript handler without it, so writing it back changes the data:
+  found 2026-12-26, being fixed first.
+- [x] The two measurements before `pack` is built, made 2026-12-26
+  (`pack-measure.md`). Who moves the bytes is to be ruled on them.
 - [ ] A request no longer pays for live pages when none is open: written
   and reviewed, waits for #130 and #131.
 - [ ] The server remembers prepared SQL for writes too, and two reads no
@@ -82,6 +86,8 @@ the same application code. Two measurements are being made first.
 
 From `syntax-audit.md` unless said otherwise.
 
+- [ ] Webhooks, `// signed`, and an HTTP code chosen now and then,
+  `// http` (`webhooks.md`), after the syntax items here.
 - [ ] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
   build refuses it.
 - [ ] Two routes that match one address: fixed text wins over a
@@ -100,6 +106,11 @@ From `syntax-audit.md` unless said otherwise.
 
 In the server and the build:
 
+- [ ] Three checks of the browser test fail in WebKit (two in section E,
+  one in P), on main as well. WebKit is not in the gates.
+- [ ] `guide/scaling.md` says about 55,000 requests a second on one core,
+  which is older than every number in `internal/`. Measure again once the
+  open pull requests are merged.
 - [ ] Section T of the browser test failed once in Firefox: a broken
   image's own handler never showed its result. Not seen again in 660
   loads, so not known whether the browser or the engine lost the event.
@@ -199,8 +210,9 @@ Counted 2026-12-26 for the owner; not ruled unless said.
   request".
 - An answer is HTML and nothing else: no CSV, no PDF. Asked in the
   design of `pack`.
-- A route is not given the request's headers, so an application cannot
-  check who signed a call from another service (a payment's webhook).
+- A call from another service (a payment's webhook) cannot be checked, and
+  one the server failed to carry out is answered 200, so it is not sent
+  again. Designed and approved (`webhooks.md`).
 - Text search is `LIKE`: SQLite's search index is not built in.
 
 ## Decided against, or as it is

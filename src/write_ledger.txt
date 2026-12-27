@@ -5,15 +5,15 @@
 # failure, crash, worker or request. src/write_ledger.zig says more.
 
 13631904 memset x2 framework.server.ServerType.wire_sidecar  # startup: the messages of the control socket, allocated once
-10600448 memset x1 framework.server.ServerType.init  # startup: the connections, allocated once
+10604544 memset x1 framework.server.ServerType.init  # startup: the connections, allocated once
 9502720 memset x1 framework.server.ServerType.wire_sidecar  # startup: the workers' shared memory, zeroed once
 2424832 memset x1 framework.server.ServerType.wire_sidecar  # startup: the requests' shared memory, zeroed once
 2097152 memset x5 replay_command.run_all  # command: `replay --all`, its processes' frames
 1607488 memset x1 framework.server.ServerType.init  # startup: the slots' large memory, allocated once
 1048576 memset x1 framework.server.ServerType.init  # startup: the large response buffers, allocated once
 1048576 memset x1 framework.server.ServerType.wire_sidecar  # startup: the server's copies of the answers, allocated once
-904928 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
-904928 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
+904960 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
+904960 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
 524288 memset x2 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 269328 memset x1 main.server_run  # startup: the index the log is read into
@@ -24,8 +24,8 @@
 262144 memset x1 replay_command.HandlersProcess.start  # command: `replay`, the frame the handlers answer into
 244170 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 244170 memset x1 framework.server.ServerType.init  # startup: the rows of the CALL being built, allocated once
-82816 memset x4 framework.server.ServerType.init  # startup: a connection, for each
-81920 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffers, for each
+82848 memset x8 framework.server.ServerType.init  # startup: a connection, for each
+81921 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffers, for each
 76304 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 67504 memcpy x1 framework.server.ServerType.init  # startup: the crons' schedule
 65552 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
@@ -49,11 +49,12 @@
 8192 memset x1 framework.supervisor.SupervisorType.exit_log  # failure: why a sidecar process did not start, read from the file it left; for each that ended before it paired
 8192 memset x2 sort.block.block  # command: `failures` and `replay` sort the records they found
 8192 memset x2 state_machine.StateMachineType.init  # startup: the revoked sessions, read from the database and kept
-6096 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
+6288 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
 5396 memset x1 framework.server.ServerType.request_take  # failure: a cross-site write refused, with --failures-on-page only
 5168 memcpy x1 main.server_run  # startup: the storage, returned by `open`
 5152 memset x1 main.server_run  # startup: the storage, before it is opened
-4800 memset x1 trace.init  # startup: the tracer
+4992 memset x1 framework.server.ServerType.tick  # request: of none; the metrics' counts, begun again when they are logged, every 100 s
+4992 memset x1 trace.init  # startup: the tracer
 4208 memset x1 framework.server.ServerType.poll_shm  # worker: its place let go, once for a run that ended
 4208 memset x1 framework.worker_dispatch.WorkerDispatchType.free  # worker: its place let go, once for a run that ended
 4134 memset x1 framework.server_workers.ServerWorkersType.run_ended_append  # worker: how it ended, for the log, once for a run that ended
