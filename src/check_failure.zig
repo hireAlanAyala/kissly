@@ -26,6 +26,7 @@ const failure_record = @import("framework/failure_record.zig");
 const protocol = @import("framework/protocol.zig");
 const sim_records = @import("sim_records.zig");
 
+const DispatchId = @import("framework/pending_dispatch.zig").DispatchId;
 const Word = check_steps.Word;
 
 /// The most characters of a label or a line of a note.
@@ -37,8 +38,10 @@ const words_size_max = 2_000;
 const lines_shown_max = 12;
 const line_size_max = 400;
 
-/// The most writes shown of one step: a handle makes at most 21.
-const writes_shown_max = 24;
+/// The most writes shown of one step, the last ones: they are what the
+/// database holds. A handle makes at most 21, and a cron of every minute
+/// 60 in an hour.
+const writes_shown_max = 8;
 
 /// The most characters of a write shown, and of a text in it.
 const write_size_max = 400;
@@ -66,6 +69,8 @@ pub const Operation = struct {
     reference: u128,
     /// Its CALL is on record: `replay` can run it.
     replayable: bool = false,
+    /// The worker's run it was submitted for; an op of 0 for any other.
+    dispatch: DispatchId = .{ .op = 0, .index = 0 },
     answer: Answer = .none,
 
     pub const Answer = union(enum) {
@@ -121,8 +126,18 @@ pub const Failure = struct {
     /// read; null when none did. For any other step, itself.
     wrote: ?u32 = null,
     wrote_sought: bool = false,
+    /// The step is right, and is where what is wrong began: what it
+    /// wrote and ran is not shown.
+    begun_here: bool = false,
     /// The test's `$names` and their values, as they were.
     names: []const Name,
+
+    pub fn noted(failure: Failure, note: []const u8) Failure {
+        assert(failure.note == null);
+        var with = failure;
+        with.note = note;
+        return with;
+    }
 };
 
 /// What a step came to.
@@ -133,6 +148,9 @@ pub const StepRun = struct {
     page: ?[]const u8 = null,
     /// How long the log was after it.
     log_end: u64,
+    /// The number of the log's next entry after it: a worker is known
+    /// by the entry that dispatched it.
+    log_op_next: u64,
     /// How many transactions had committed after it.
     commits_end: u64,
 };
@@ -169,21 +187,24 @@ pub fn write(writer: anytype, context: *const Context, failure: *const Failure) 
     try build_diagnostic.gutter_write(writer, gutter);
     try writer.writeAll("\n");
     if (failure.note) |note| {
-        try build_diagnostic.gutter_note(writer, gutter, "note");
-        try build_diagnostic.printable_write(writer, note, words_size_max);
-        try writer.writeAll("\n");
+        try lines_write(writer, gutter, "note", note);
     }
     const operations = context.steps[failure.step].operations;
+    var shown: []const u8 = "";
     for (operations) |*operation| {
         if (operation.answer != .failed) continue;
         const text = operation.answer.failed.text;
+        // A cron that throws the same at each of its times: once.
+        if (std.mem.eql(u8, text, shown)) continue;
+        shown = text;
         if (text.len > 0) try lines_write(writer, gutter, operation.action, text);
     }
     if (failure.page) |page| {
         try lines_write(writer, gutter, "page", if (page.len == 0) "empty" else page);
     }
+    if (failure.begun_here) return writer.writeAll("\n");
     try wrote_write(writer, gutter, context, failure);
-    try others_write(writer, gutter, operations);
+    try ran_write(writer, gutter, context.steps[failure.wrote orelse failure.step].operations);
     try again_write(writer, gutter, context, failure);
     try writer.writeAll("\n");
 }
@@ -249,15 +270,17 @@ fn wrote_write(
         try writer.writeByteNTimes(' ', gutter + 1);
         try writer.writeAll("= this step wrote:\n");
     }
-    var shown: u32 = 0;
+    const passed_over = count -| writes_shown_max;
+    if (passed_over > 0) {
+        try line_begin(writer, gutter);
+        try writer.print("({d} before these)\n", .{passed_over});
+    }
+    var number: u32 = 0;
     entries = log_of(context, index);
     while (entries.next()) |entry| {
         var writes = sim_records.Writes.of(&entry);
-        while (writes.next()) |found| : (shown += 1) {
-            if (shown == writes_shown_max) {
-                try line_begin(writer, gutter);
-                return writer.print("({d} more)\n", .{count - shown});
-            }
+        while (writes.next()) |found| : (number += 1) {
+            if (number < passed_over) continue;
             var buffer: [write_size_max * 2]u8 = undefined;
             var stream = std.io.fixedBufferStream(&buffer);
             // Cut where the buffer ends: longer than is shown.
@@ -274,18 +297,30 @@ fn log_of(context: *const Context, step: u32) sim_records.Entries {
     return .{ .bytes = context.log[start..context.steps[step].log_end] };
 }
 
-/// What ran in the step beside its first operation: crons, actions that
-/// workers named, and what failed.
-fn others_write(writer: anytype, gutter: u32, operations: []const Operation) !void {
+/// Every operation of the step, when there is more than one: crons,
+/// actions that workers named, and what failed. In the order they ran,
+/// those alike that follow each other once, with their number.
+fn ran_write(writer: anytype, gutter: u32, operations: []const Operation) !void {
     if (operations.len < 2) return;
     try build_diagnostic.gutter_note(writer, gutter, "ran");
-    for (operations, 0..) |*operation, index| {
-        if (index == lines_shown_max) {
+    var index: usize = 0;
+    var shown: u32 = 0;
+    while (index < operations.len) : (shown += 1) {
+        const operation = &operations[index];
+        var alike: u32 = 1;
+        while (index + alike < operations.len) : (alike += 1) {
+            const next = &operations[index + alike];
+            if (!std.mem.eql(u8, next.action, operation.action)) break;
+            if (!std.mem.eql(u8, next.answer_words(), operation.answer_words())) break;
+        }
+        if (shown == lines_shown_max) {
             try writer.print(", and {d} more", .{operations.len - index});
             break;
         }
         if (index > 0) try writer.writeAll(", then ");
         try writer.print("{s} ({s})", .{ operation.action, operation.answer_words() });
+        if (alike > 1) try writer.print(" {d} times", .{alike});
+        index += alike;
     }
     try writer.writeAll("\n");
 }

@@ -87,7 +87,8 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     try dir.writeFile(.{ .sub_path = "src/drop_item.ts", .data = drop_item });
     try dir.writeFile(.{ .sub_path = "src/list_kept.ts", .data = list_kept });
     try tests_passing(shell, project, dir);
-    try tests_failing(shell, project, dir);
+    try tests_failing(shell, project, dir, &failing);
+    try tests_workers(shell, project, dir);
     try tests_refused(shell, project, dir);
 
     // The handler that runs is the project's, as it is now: one that
@@ -305,22 +306,27 @@ fn tests_passing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
 
 /// Every way a step fails, each on its line and with what was found; and
 /// one that fails stops no other.
-fn tests_failing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+fn tests_failing(
+    shell: *Shell,
+    project: []const u8,
+    dir: std.fs.Dir,
+    comptime cases: []const Failing,
+) !void {
     const arena = shell.arena.allocator();
     var expected: std.ArrayListUnmanaged(u8) = .empty;
-    for (failing, 0..) |case, index| {
+    for (cases, 0..) |case, index| {
         const name = try shell.fmt("tests/f{d:0>2}.test", .{index});
         try dir.writeFile(.{ .sub_path = name, .data = case.written });
         const shown = try std.mem.replaceOwned(u8, arena, case.shown, "{file}", name);
         try expected.appendSlice(arena, shown);
         try expected.appendSlice(arena, "\n");
     }
-    defer for (0..failing.len) |index| {
+    defer for (0..cases.len) |index| {
         dir.deleteFile(shell.fmt("tests/f{d:0>2}.test", .{index}) catch unreachable) catch {};
     };
 
     try expected.writer(arena).print("{d} of {d} tests failed\n", .{
-        failing.len, failing.len + 1,
+        cases.len, cases.len + 1,
     });
     try check_expect(shell, project, 1, .{ .stdout = expected.items });
     // Another process, another time: the same to the byte.
@@ -859,6 +865,421 @@ const failing = [_]Failing{
     ++
         "      INSERT INTO items (id, name, created_at) VALUES ($item, '61da6f3" ++
         "dc380d50753175d61490b23df', 1767225600000)\n" ++
+        \\
+        ,
+    },
+};
+
+/// Workers' ends, the clock and crons: what a test says of them, twice
+/// the same, and each way such a step fails.
+fn tests_workers(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const handlers = [_][2][]const u8{
+        .{ "src/ask.ts", ask_handlers },
+        .{ "src/answer.ts", answer_handlers },
+        .{ "src/count.ts", count_handlers },
+    };
+    for (handlers) |file| try dir.writeFile(.{ .sub_path = file[0], .data = file[1] });
+    defer for (handlers) |file| dir.deleteFile(file[0]) catch {};
+
+    try dir.writeFile(.{ .sub_path = "tests/time.test", .data = time_test });
+    try check_expect(shell, project, 0, .{ .stdout = "2 tests passed, 27 steps\n" });
+    try check_expect(shell, project, 0, .{ .stdout = "2 tests passed, 27 steps\n" });
+    try dir.deleteFile("tests/time.test");
+    try tests_failing(shell, project, dir, &failing_workers);
+}
+
+/// A worker, the action that asks for it and those it runs, and a cron.
+const ask_handlers =
+    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+    \\import { worker } from "tigerweb-node";
+    \\
+    \\// [route] .ask
+    \\// match POST /asks/:id
+    \\export function route(req: RouteRequest) {
+    \\  return { id: req.params.id };
+    \\}
+    \\
+    \\// [prefetch] .ask
+    \\export function prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .ask
+    \\export function handle(ctx: HandleContext, db: WriteDb): string {
+    \\  db.execute(
+    \\
+++
+    "    \"INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, 'a" ++
+    "sked', ?2)\", ctx.id, ctx.now,\n" ++
+    \\  ).expectRows("any");
+    \\  worker.answer(ctx.id, {});
+    \\  return "ok";
+    \\}
+    \\
+    \\// [render] .ask
+    \\export function render(_ctx: RenderContext, page: Page): void {
+    \\  page.html("<p>Asked</p>");
+    \\}
+    \\
+;
+const answer_handlers =
+    \\import type { WorkerContext, HandleContext, WriteDb, WorkerFailure } from "tigerweb-node";
+    \\import { action } from "tigerweb-node";
+    \\
+    \\// [worker] .answer
+    \\// timeout 30s
+    \\// failed .answer_failed
+    \\export async function answer(ctx: WorkerContext<{}>) {
+    \\  action.answered(ctx.id, { text: "never run by a test" });
+    \\}
+    \\
+    \\// [prefetch] .answered
+    \\export function answered_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .answered
+    \\export function answered(ctx: HandleContext, db: WriteDb): string {
+    \\  if (ctx.data.text === "boom") throw new Error("boom");
+    \\  if (ctx.data.text === "") return "empty";
+    \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", ctx.id, ctx.data.text).expectRows(1);
+    \\  return "ok";
+    \\}
+    \\
+    \\// [prefetch] .answer_failed
+    \\export function answer_failed_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .answer_failed
+    \\export function answer_failed(ctx: HandleContext, db: WriteDb): string {
+    \\  const failure = ctx.data as WorkerFailure<{}, {}>;
+    \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", ctx.id, failure.ended).expectRows(1);
+    \\  return "ok";
+    \\}
+    \\
+;
+const count_handlers =
+    \\import type { HandleContext, WriteDb } from "tigerweb-node";
+    \\
+    \\// [cron] .count
+    \\// every 1m
+    \\
+    \\// [prefetch] .count
+    \\export function count_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .count
+    \\export function count(ctx: HandleContext, db: WriteDb): string {
+    \\  if (new Date(ctx.now).getUTCHours() === 13) throw new Error("not at one");
+    \\  db.execute(
+    \\    "INSERT INTO items (id, name, created_at) VALUES (?1, 'counted', ?2)",
+    \\    ctx.random.id("item"), ctx.now,
+    \\  ).expectRows(1);
+    \\  return "ok";
+    \\}
+    \\
+;
+const time_test =
+    \\test: time passes only when it is let, and what falls due runs then
+    \\
+    \\at 2026-12-26 10:00
+    \\ann POST /asks/$slow {}
+    \\    -> ask ok
+    \\expect SELECT created_at / 1000 = unixepoch('2026-12-26 10:00') FROM items WHERE id = $slow
+    \\    -> 1
+    \\after 29s
+    \\ann POST /asks/$next {}
+    \\    -> ask ok
+    \\expect SELECT count(*) FROM items WHERE name = 'counted'
+    \\    -> 0
+    \\answer $slow ends timed out
+    \\    -> answer_failed ok
+    \\expect SELECT name FROM items WHERE id = $slow
+    \\    -> no_answer
+    \\answer $next ends timed out
+    \\    -> answer_failed ok
+    \\after 1s
+    \\expect SELECT created_at / 1000 - unixepoch('2026-12-26 10:00') FROM items WHERE name = 'counted'
+    \\    -> 60
+    \\at 2026-12-26 10:10
+    \\
+++
+    "expect SELECT count(*), max(created_at) / 1000 - unixepoch('2026-12-26" ++
+    " 10:00') FROM items WHERE name = 'counted'\n" ++
+    \\    -> 10, 600
+    \\ann POST /asks/$left {}
+    \\    -> ask ok
+    \\ann POST /asks/$gone {}
+    \\    -> ask ok
+    \\answer $gone ends no answer
+    \\    -> answer_failed ok
+    \\answer $left ends threw
+    \\    -> answer_failed ok
+    \\expect SELECT name FROM items WHERE id IN ($left, $gone, $next) ORDER BY name
+    \\    -> no_answer
+    \\    -> no_answer
+    \\    -> threw
+    \\ann POST /asks/$left {}
+    \\    -> ask ok
+    \\answer $left ends answered {"text": "$gone"}
+    \\    -> ok
+    \\expect SELECT name = $gone FROM items WHERE id = $left
+    \\    -> 1
+    \\ann POST /asks/$left {}
+    \\    -> ask ok
+    \\after 1h
+    \\expect SELECT name FROM items WHERE id = $left
+    \\    -> no_answer
+    \\
+;
+
+const failing_workers = [_]Failing{
+    .{
+        .written =
+        \\test: a worker is left running
+        \\
+        \\ann GET /
+        \\    -> list_items ok
+        \\ann POST /asks/$one {}
+        \\    -> ask ok
+        \\ann POST /asks/$two {}
+        \\    -> ask ok
+        \\ann GET /
+        \\    -> list_items ok
+        \\
+        ,
+        .shown =
+        \\failed: a worker is left running
+        \\ --> {file}:5:1
+        \\  |
+        \\5 | ann POST /asks/$one {}
+        \\  | ^^^^^^^^^^^^^^^^^^^^^^ `answer $one` still runs at the end of the test
+        \\  |
+        \\  = note:
+        \\      say how it ends, one of:
+        \\      answer $one ends answered {...}
+        \\      answer $one ends threw   (or: timed out, no answer), which runs answer_failed
+        \\      running here: answer $one, answer $two
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: no worker runs
+        \\
+        \\ann POST /items/$one {"name": "Lamp"}
+        \\    -> create_item ok
+        \\answer $one ends threw
+        \\    -> answer_failed ok
+        \\
+        ,
+        .shown = 
+        \\failed: no worker runs
+        \\ --> {file}:5:1
+        \\  |
+        \\5 | answer $one ends threw
+        \\  | ^^^^^^ it does not run for this id
+        \\  |
+        \\
+    ++
+        "  = note: no worker runs here: its action asks for one with `worker.<n" ++
+        "ame>(id, data)`, and one that has ended does not end again\n" ++
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a worker for another id runs
+        \\
+        \\ann POST /asks/$one {}
+        \\    -> ask ok
+        \\ann POST /items/$two {"name": "Lamp"}
+        \\    -> create_item ok
+        \\answer $two ends threw
+        \\    -> answer_failed ok
+        \\
+        ,
+        .shown =
+        \\failed: a worker for another id runs
+        \\ --> {file}:7:1
+        \\  |
+        \\7 | answer $two ends threw
+        \\  | ^^^^^^ it does not run for this id
+        \\  |
+        \\  = note: running here: answer $one
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: two run for one id
+        \\
+        \\ann POST /asks/$one {}
+        \\    -> ask ok
+        \\ann POST /asks/$one {}
+        \\    -> ask ok
+        \\answer $one ends threw
+        \\    -> answer_failed ok
+        \\
+        ,
+        .shown =
+        \\failed: two run for one id
+        \\ --> {file}:7:1
+        \\  |
+        \\7 | answer $one ends threw
+        \\  | ^^^^^^ it runs more than once for this id
+        \\  |
+        \\  = note: which of them would end is not said: end the first before the second is asked for
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: another status than the one expected
+        \\
+        \\ann POST /asks/$one {}
+        \\    -> ask ok
+        \\answer $one ends answered {"text": "yes"}
+        \\    -> empty
+        \\
+        ,
+        .shown =
+        \\failed: another status than the one expected
+        \\ --> {file}:6:8
+        \\  |
+        \\5 | answer $one ends answered {"text": "yes"}
+        \\6 |     -> empty
+        \\  |        ^^^^^ it answered `ok`
+        \\  |
+        \\  = this step wrote:
+        \\      UPDATE items SET name = 'yes' WHERE id = $one
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: an action of a worker throws
+        \\
+        \\ann POST /asks/$one {}
+        \\    -> ask ok
+        \\answer $one ends answered {"text": "boom"}
+        \\    -> ok
+        \\
+        ,
+        .shown =
+        \\failed: an action of a worker throws
+        \\ --> {file}:6:8
+        \\  |
+        \\5 | answer $one ends answered {"text": "boom"}
+        \\6 |     -> ok
+        \\  |        ^^ `answered` gave no status: it threw
+        \\  |
+        \\  = answered: [handle] .answered: boom (at answered (tigerweb/run/src/answer.ts:18:39))
+        \\  = this step wrote:
+        \\      UPDATE items SET name = 'operation_failed' WHERE id = $one
+        \\  = ran: answered (it threw), then answer_failed (ok)
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a worker's id is not one
+        \\
+        \\ann POST /items/$one {"name": "Lamp"}
+        \\    -> create_item ok
+        \\let name = SELECT name FROM items
+        \\answer $name ends threw
+        \\    -> answer_failed ok
+        \\
+        ,
+        .shown =
+        \\failed: a worker's id is not one
+        \\ --> {file}:6:9
+        \\  |
+        \\6 | answer $name ends threw
+        \\  |         ^^^^ its value is not an id, which is 32 lowercase hex digits
+        \\  |
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a cron throws
+        \\
+        \\at 2026-12-26 12:58
+        \\after 10m
+        \\
+        ,
+        .shown = 
+        \\failed: a cron throws
+        \\ --> {file}:4:1
+        \\  |
+        \\4 | after 10m
+        \\  | ^^^^^^^^^ `count` gave no status: it threw
+        \\  |
+        \\  = count: [handle] .count: not at one (at count (tigerweb/run/src/count.ts:13:53))
+        \\  = this step wrote:
+        \\
+    ++
+        "      INSERT INTO items (id, name, created_at) VALUES ('f8ca95ad466225" ++
+        "68958ea6b4d8ba5b18', 'counted', 1798289940000)\n" ++
+        \\  = ran: count (ok), then count (it threw) 4 times
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a time that is past
+        \\
+        \\ann POST /asks/$one {}
+        \\    -> ask ok
+        \\after 40s
+        \\ann POST /asks/$two {}
+        \\    -> ask ok
+        \\answer $two ends timed out
+        \\    -> answer_failed ok
+        \\at 2026-01-01 00:01
+        \\
+        ,
+        .shown =
+        \\failed: a time that is past
+        \\  --> {file}:10:1
+        \\   |
+        \\10 | at 2026-01-01 00:01
+        \\   | ^^^^^^^^^^^^^^^^^^^ before the time it is here: a worker timed out above
+        \\   |
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: what ran is said
+        \\
+        \\after 3m
+        \\expect SELECT count(*) FROM items
+        \\    -> 4
+        \\
+        ,
+        .shown = 
+        \\failed: what ran is said
+        \\ --> {file}:5:8
+        \\  |
+        \\4 | expect SELECT count(*) FROM items
+        \\5 |     -> 4
+        \\  |        ^ the row holds 3
+        \\  |
+        \\  = wrote: line 3 was the last to write what this reads:
+        \\
+    ++
+        "      INSERT INTO items (id, name, created_at) VALUES ('f8ca95ad466225" ++
+        "68958ea6b4d8ba5b18', 'counted', 1767225660000)\n" ++
+        "      INSERT INTO items (id, name, created_at) VALUES ('4b23f5f4584419" ++
+        "2dc3e66bc0d1a1a71a', 'counted', 1767225720000)\n" ++
+        "      INSERT INTO items (id, name, created_at) VALUES ('9f45a7faa49971" ++
+        "5a4148eaa3aba1f127', 'counted', 1767225780000)\n" ++
+        \\  = ran: count (ok) 3 times
         \\
         ,
     },

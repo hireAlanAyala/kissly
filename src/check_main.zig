@@ -244,7 +244,13 @@ fn failure_write(
 ) !void {
     const log_path = try std.mem.concat(arena, u8, &.{ db, ".wal" });
     const log_size = result.steps[result.steps.len - 1].log_end;
-    const log = try std.fs.cwd().readFileAlloc(arena, log_path, log_size);
+    // To where the last step left it: a server that stops writes what
+    // its workers came to.
+    const log = try arena.alloc(u8, log_size);
+    const log_file = try std.fs.cwd().openFile(log_path, .{});
+    defer log_file.close();
+
+    if (try log_file.readAll(log) != log_size) return error.LogCutShort;
     // Written at once: seen as its test ends, whatever comes after.
     var stdout = std.io.bufferedWriter(std.io.getStdOut().writer());
     try check_failure.write(stdout.writer(), &.{

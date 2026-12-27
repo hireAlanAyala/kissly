@@ -291,7 +291,7 @@ test "notes: what may prove nothing, and what does not" {
     for (&files) |*file| {
         const steps = try arena.alloc(check_failure.StepRun, file.written.steps.len);
         for (steps) |*step| {
-            step.* = .{ .page = pages[page], .log_end = 0, .commits_end = 0 };
+            step.* = .{ .page = pages[page], .log_end = 0, .log_op_next = 1, .commits_end = 0 };
             page += 1;
         }
         try notes.test_passed(arena, file, steps);

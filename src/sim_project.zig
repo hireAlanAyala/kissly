@@ -58,6 +58,10 @@ const place_requests = 0;
 const place_worker_first = App.sidecar_count;
 
 const tick_ns = constants.tick_ms * std.time.ns_per_ms;
+/// The most time that passes at once with nothing due: a day, far below
+/// the 2^31 ticks past which the server's own differences between two
+/// ticks would wrap (`cron.Schedule.advance`).
+pub const ticks_due_max: u32 = std.time.s_per_day * std.time.ms_per_s / constants.tick_ms;
 /// More than any request takes when nothing is wrong: a page of the
 /// largest size, sent in random parts, takes a few hundred.
 const ticks_max = 2_000;
@@ -272,6 +276,9 @@ pub fn SimulationType(comptime Driver: type) type {
             sim.server.wire_connections();
             sim.server.failures = &sim.failures;
             try sim.server.wire_sidecar_test(sim.allocator);
+            // Not 0, where a tick that stands would be the server's first
+            // for each of its turns, and log its metrics in each.
+            if (sim.options.ticks_stand) sim.server.tick_count = 1;
             sim.server.sidecar_bus.listen_fd = sidecar_listen_fd;
             try sim.handlers_start();
             sim.processes_start();
@@ -430,12 +437,54 @@ pub fn SimulationType(comptime Driver: type) type {
             return error.NeverSettled;
         }
 
+        /// Let time pass: `ticks` of it, at once, as if nothing had come
+        /// to the server meanwhile. No more than to where something is
+        /// due (`ticks_until_due`): it runs as the server turns next.
+        pub fn time_pass(sim: *Simulation, ticks: u32) void {
+            assert(sim.options.ticks_stand);
+            assert(sim.at_rest());
+            assert(ticks <= sim.ticks_until_due());
+            sim.server.tick_count +%= ticks;
+            sim.clock.ticks += ticks;
+            sim.clock.now_us += @as(i64, ticks) * constants.tick_ms * std.time.us_per_ms;
+        }
+
+        /// How long until a cron is due or a worker is past its timeout:
+        /// `ticks_due_max` when neither is before it.
+        pub fn ticks_until_due(sim: *Simulation) u32 {
+            var least: u32 = ticks_due_max;
+            for (sim.crons()) |*entry| {
+                if (entry.state == .waiting) least = @min(least, entry.wait_ticks);
+            }
+            for (0..sim.server.worker_dispatch.entries.len) |index| {
+                if (sim.worker_ticks_left(index)) |left| least = @min(least, left);
+            }
+            assert(least > 0);
+            return least;
+        }
+
+        /// How long the run in this entry has until its timeout; null
+        /// when none is.
+        pub fn worker_ticks_left(sim: *const Simulation, index: usize) ?u32 {
+            const entry = &sim.server.worker_dispatch.entries[index];
+            if (entry.state != .in_flight) return null;
+            const passed = sim.server.tick_count -% entry.dispatched_tick;
+            // Past it, the server would have ended it.
+            assert(passed < entry.timeout_ticks);
+            return entry.timeout_ticks - passed;
+        }
+
         fn at_rest(sim: *Simulation) bool {
             for (sim.server.pipeline_slots) |*slot| {
                 if (slot.stage != .idle) return false;
             }
             for (sim.crons()) |*entry| {
                 if (entry.state != .waiting) return false;
+            }
+            // A process told to stop has finished, and another is in its
+            // place.
+            for (&sim.server.worker_dispatch.entries) |*entry| {
+                if (entry.state != .free and entry.state != .in_flight) return false;
             }
             const index = &sim.server.pending_index;
             for (index.entries[0..index.len]) |*dispatch| {
@@ -519,10 +568,18 @@ pub fn SimulationType(comptime Driver: type) type {
         fn runs_play(sim: *Simulation) !void {
             const dispatch = &sim.server.worker_dispatch;
             for (&dispatch.entries, 0..) |*entry, index| {
+                if (entry.state == .stopping) {
+                    // Ended by the server, past its time: its process
+                    // heeds that, and finishes with nothing.
+                    const run = sim.worker_runs[index] orelse continue;
+                    sim.worker_runs[index] = null;
+                    const stopped = &dispatch.region.?.slots[index];
+                    assert(shm_process.call_cancelled(stopped, run.assignment));
+                    shm_process.call_finish_nothing(stopped, run.assignment, entry.owner);
+                    continue;
+                }
                 const owner = if (entry.state == .in_flight) sim.worker_of(entry.owner) else null;
                 const place = owner orelse {
-                    // Ended by the server, past its time: the process
-                    // was told, and holds it no longer.
                     sim.worker_runs[index] = null;
                     continue;
                 };

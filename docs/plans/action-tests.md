@@ -95,6 +95,22 @@ each can be widened later without breaking a test.
 - `let` takes one column. `after` is one number and `s`, `m` or `h`.
   `at` is UTC and whole minutes, and sets the start only as the first
   step; a test begins at 2026-01-01 00:00 otherwise.
+- A test begins as if every cron had just run: each is first due one
+  whole interval after the test begins, and only when a step lets time
+  pass. Were they due at once, as at a server's start, every cron would
+  run inside every test's first step. From there they are as in
+  production: the interval counted from the end of a run, a longer wait
+  after one that failed, one at a time.
+- Time passes in `after`, in a later `at`, and in `ends timed out`, which
+  takes the rest of the worker's timeout. It goes from one thing due to
+  the next, and each runs at its own time. One step causes at most 50,000
+  runs, more than a cron of every minute has in 30 days; past that the
+  step fails and says so.
+- A worker's end gives the action it names the id the worker was asked
+  for with. The step fails when that worker does not run for that id,
+  or runs twice for it, and says which do run.
+- A worker still running after the last step fails its test at the step
+  that asked for it, with the lines that would end it.
 - `shows` and `hides` take their text as it is: one with a known `$name`
   in it is refused, since its `hides` could never fail.
 - What they look at is the text a person reads: of the page, or of every
@@ -132,7 +148,11 @@ each can be widened later without breaking a test.
 - [x] The runner (`src/check_run.zig`): requests, `->`, `shows`, `hides`,
       `expect`, `let`; what a failure says (`src/check_failure.zig`), and
       what a passing run may not prove (`src/check_notes.zig`).
-- [ ] Workers' ends, the clock, crons.
+- [x] Workers' ends, the clock, crons (`src/check_run.zig`, on
+      `src/sim_project.zig`'s `time_pass`).
+      The whole command on the shop: 0.8 s for one test, 7 s for 100 of
+      6 to 12 steps. A step takes about 1 ms; the rest is a handlers'
+      process for each test, 0.25 s of processor time, which cores share.
 - [ ] The example shop's rules as tests; its Zig end-to-end tests of the
       same rules go when these hold them.
 - [ ] The guide: a page of its own, and where helpers are tested.

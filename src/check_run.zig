@@ -41,7 +41,9 @@ const sqlite = @import("framework/sqlite.zig");
 const storage_tables = @import("framework/storage.zig");
 const c = sqlite.c;
 
+const DispatchId = @import("framework/pending_dispatch.zig").DispatchId;
 const Failure = check_failure.Failure;
+const Operation = check_failure.Operation;
 const Step = check_steps.Step;
 const StepRun = check_failure.StepRun;
 const Test = check_steps.Test;
@@ -50,8 +52,8 @@ const Word = check_steps.Word;
 
 pub const Simulation = sim_project.SimulationType(Driver);
 
-/// When a test begins, unless its first step says another time.
-const start_us: i64 = @as(i64, check_steps.start_minutes) * std.time.us_per_min;
+/// The earliest a test begins (`at`).
+const start_min_us: i64 = @as(i64, check_steps.minutes_min) * std.time.us_per_min;
 
 /// The slots of a run's failure record, which keeps every CALL for
 /// `replay`: more than one step can make between two reads. The file is
@@ -70,23 +72,38 @@ const rows_counted_max = 10_000;
 const sql_instructions_max = 200_000_000;
 const sql_instructions_between = 1_000_000;
 
-/// What `check` gives the simulation.
+/// The most operations of one step: crons run at each of their times in
+/// an `after`. A cron of every minute runs 43,200 times in the 30 days a
+/// session lives, the longest time a rule of the framework has, and
+/// that takes half a minute: a step may let so much pass. One past it
+/// fails.
+const step_operations_max = 50_000;
+
+/// What `check` gives the simulation: how a worker's run ends, when a
+/// step says so. Until one does, every run goes on.
 pub const Driver = struct {
-    /// The clock stands: nothing to give it.
+    ending: ?struct { id: DispatchId, end: sim_project.RunEnd } = null,
+
+    /// The clock stands but between two turns of the server
+    /// (`Runner.time_pass`): nothing to give it here.
     pub fn tick_give(_: *Driver, sim: *Simulation) void {
-        assert(sim.clock.now_us >= start_us);
+        assert(sim.clock.now_us >= start_min_us);
     }
 
+    /// The crons run as the server's own schedule has them.
     pub fn crons_give(_: *Driver, sim: *Simulation) void {
-        for (sim.crons()) |*entry| assert(entry.wait_ticks <= entry.interval_ticks);
+        assert(sim.options.ticks_stand);
     }
 
     pub fn answer_given(_: *Driver, answer: []u8) void {
         assert(answer.len > 0);
     }
 
-    pub fn run_end(_: *Driver, _: *const Simulation, _: usize) !?sim_project.RunEnd {
-        return null;
+    pub fn run_end(driver: *Driver, sim: *const Simulation, index: usize) !?sim_project.RunEnd {
+        const ending = driver.ending orelse return null;
+        if (!sim.server.worker_dispatch.entries[index].dispatch_id().eql(ending.id)) return null;
+        driver.ending = null;
+        return ending.end;
     }
 };
 
@@ -118,6 +135,11 @@ pub fn run(arena: std.mem.Allocator, setup: *const Setup, written: *const Test) 
     assert(written.steps.len > 0);
     const sim = setup.sim;
     var driver: Driver = .{};
+    const start_minutes = switch (written.steps[0].action) {
+        .at => |at| at.minutes,
+        else => check_steps.start_minutes,
+    };
+    const start_us = @as(i64, start_minutes) * std.time.us_per_min;
     sim.init(setup.allocator, arena, &driver, setup.db, start_us, .{
         .lineage = 1,
         .secret_key = sim_io.test_key,
@@ -138,10 +160,13 @@ pub fn run(arena: std.mem.Allocator, setup: *const Setup, written: *const Test) 
         entry.state = .waiting;
         entry.wait_ticks = entry.interval_ticks;
     }
+    // From this tick, not from the server's first.
+    sim.server.cron_schedule.tick_last = sim.server.tick_count;
     try sim.settle();
 
     var runner: Runner = .{
         .arena = arena,
+        .scratch = std.heap.ArenaAllocator.init(setup.allocator),
         .sim = sim,
         .written = written,
         .records = .{
@@ -152,17 +177,21 @@ pub fn run(arena: std.mem.Allocator, setup: *const Setup, written: *const Test) 
         .values = .{ .arena = arena },
         .commits_start = sim.storage.commits.counter,
     };
+    defer runner.scratch.deinit();
+
     const log_start = try runner.log_size();
     const failure: ?Failure = for (written.steps, 0..) |*step, index| {
         const failure = try runner.play(step, @intCast(index));
         assert(runner.steps.items.len == index + 1);
         if (failure) |found| break found;
-    } else null;
+    } else try runner.workers_left();
     return .{ .steps = runner.steps.items, .log_start = log_start, .failure = failure };
 }
 
 const Runner = struct {
     arena: std.mem.Allocator,
+    /// What reading the records takes, let go after each read.
+    scratch: std.heap.ArenaAllocator,
     sim: *Simulation,
     written: *const Test,
     records: sim_records.Reader,
@@ -172,6 +201,8 @@ const Runner = struct {
     commits_start: u64,
     people: stdx.BoundedArrayType(Person, check_steps.people_max) = .{},
     steps: std.ArrayListUnmanaged(StepRun) = .empty,
+    /// Those the step being played ran.
+    operations: std.ArrayListUnmanaged(Operation) = .empty,
 
     /// A browser: its cookies, and the calls its page made.
     const Person = struct {
@@ -181,28 +212,48 @@ const Runner = struct {
     };
 
     fn play(runner: *Runner, step: *const Step, index: u32) !?Failure {
-        return switch (step.action) {
+        runner.operations = .empty;
+        const played = switch (step.action) {
             .request => |*request| runner.request_play(request, index),
+            .worker_end => |*end| runner.worker_end_play(end, index),
             .expect => |*expect| runner.expect_play(expect, index),
             .let => |*let| runner.let_play(let, index),
-            .worker_end, .at, .after => fail: {
-                try runner.step_done(&.{}, null);
-                break :fail try runner.fail(index, step.line, "`check` does not play this " ++
-                    "step yet", .{});
-            },
+            .at => |at| runner.at_play(at, index),
+            .after => |after| runner.after_play(after, index),
+        };
+        const failure = played catch |err| {
+            const words = simulation_error(err) orelse return err;
+            // Nothing more is asked of this server.
+            try runner.step_done(null);
+            const label = try runner.fail(index, step_at(step), "{s}", .{words.label});
+            return label.noted(words.note);
+        };
+        if (failure != null) return failure;
+        // Whatever the step expects, an operation of it that gave no
+        // status is a mistake in the application.
+        for (runner.steps.items[index].operations) |*operation| {
+            if (operation.failed()) return try runner.operation_fail(operation, index);
+        }
+        return null;
+    }
+
+    /// Where a step fails as a whole: at the action it expects.
+    fn step_at(step: *const Step) Word {
+        return switch (step.action) {
+            .request => |*request| request.expected.action,
+            .worker_end => |*end| end.status,
+            else => step.line,
         };
     }
 
     /// The step's end: what it did is read, and kept.
-    fn step_done(
-        runner: *Runner,
-        operations: []const check_failure.Operation,
-        page: ?[]const u8,
-    ) !void {
+    fn step_done(runner: *Runner, page: ?[]const u8) !void {
+        try runner.operations_take();
         try runner.steps.append(runner.arena, .{
-            .operations = operations,
+            .operations = runner.operations.items,
             .page = page,
             .log_end = try runner.log_size(),
+            .log_op_next = runner.sim.wal.op,
             .commits_end = runner.sim.storage.commits.counter,
         });
     }
@@ -239,19 +290,13 @@ const Runner = struct {
         const bytes = switch (try runner.request_bytes(request)) {
             .bytes => |bytes| bytes,
             .too_long => |at| {
-                try runner.step_done(&.{}, null);
+                try runner.step_done(null);
                 return try runner.fail(index, at, "longer than the server reads, with the " ++
                     "values of its `$names`", .{});
             },
         };
-        const response = runner.exchange(bytes) catch |err| {
-            const words = simulation_error(err) orelse return err;
-            // Nothing more is asked of this server.
-            try runner.step_done(&.{}, null);
-            var failure = try runner.fail(index, request.expected.action, "{s}", .{words});
-            failure.note = "what the handlers print is not shown here: `tiger-web dev` shows it";
-            return failure;
-        };
+        const response = try runner.sim.request_run(bytes);
+        try runner.sim.settle();
         const person = runner.person_of(request.who.text);
         const set = sim_project.header_value(response.bytes, "Set-Cookie");
         if (set) |cookie| {
@@ -259,9 +304,8 @@ const Runner = struct {
             person.cookie = cookie[0 .. std.mem.indexOfScalar(u8, cookie, ';') orelse cookie.len];
         }
         const page = try check_page.text_of(runner.arena, response.bytes);
-        const operations = try runner.operations_read();
-        try runner.step_done(operations, page);
-        const answer: ?*const check_failure.Operation = for (operations) |*operation| {
+        try runner.step_done(page);
+        const answer: ?*const Operation = for (runner.operations.items) |*operation| {
             if (operation.kind == .request) break operation;
         } else null;
         if (try runner.answer_check(request, answer, index)) |found| {
@@ -271,14 +315,7 @@ const Runner = struct {
             if (answer != null and !answer.?.failed()) failure.page = page;
             return failure;
         }
-        if (operation_failed(operations)) |failed| return try runner.operation_fail(failed, index);
         return runner.page_check(request, page, index);
-    }
-
-    fn exchange(runner: *Runner, bytes: []const u8) !sim_project.Response {
-        const response = try runner.sim.request_run(bytes);
-        try runner.sim.settle();
-        return response;
     }
 
     fn person_of(runner: *Runner, name: []const u8) *Person {
@@ -334,7 +371,7 @@ const Runner = struct {
     fn answer_check(
         runner: *Runner,
         request: *const check_steps.Request,
-        answer: ?*const check_failure.Operation,
+        answer: ?*const Operation,
         index: u32,
     ) !?Failure {
         const expected = &request.expected;
@@ -368,13 +405,7 @@ const Runner = struct {
         }
     }
 
-    /// An operation of the step gave no answer at all: whatever the step
-    /// expects, it is a mistake in the application.
-    fn operation_fail(
-        runner: *Runner,
-        operation: *const check_failure.Operation,
-        index: u32,
-    ) !Failure {
+    fn operation_fail(runner: *Runner, operation: *const Operation, index: u32) !Failure {
         assert(operation.failed());
         const at = switch (runner.written.steps[index].action) {
             .request => |*request| request.expected.status,
@@ -409,36 +440,262 @@ const Runner = struct {
     }
 
     /// The operations that ran since the last read, each with its last
-    /// CALL's answer.
-    fn operations_read(runner: *Runner) ![]const check_failure.Operation {
-        var operations: std.ArrayListUnmanaged(check_failure.Operation) = .empty;
-        for (try runner.records.read(runner.arena)) |*record| {
+    /// CALL's answer, are the step's.
+    fn operations_take(runner: *Runner) !void {
+        defer _ = runner.scratch.reset(.retain_capacity);
+
+        const arena = runner.arena;
+        // The server was at rest at the last read: every operation of
+        // then has ended.
+        const read_before = runner.operations.items.len;
+        for (try runner.records.read(runner.scratch.allocator())) |*record| {
             // A run's own record says why it failed: its failure action,
             // submitted after it, is what the application did about it.
             if (record.kind() == .worker_run) continue;
             const reference = record.header.reference;
-            const known = for (operations.items) |*operation| {
+            const known = for (runner.operations.items[read_before..]) |*operation| {
                 if (operation.reference == reference) break operation;
             } else known: {
-                const added = try operations.addOne(runner.arena);
+                const added = try runner.operations.addOne(arena);
                 added.* = .{ .kind = record.kind(), .action = "", .reference = reference };
                 break :known added;
             };
             // A `route` may choose another action between two CALLs.
             const action: App.Operation = @enumFromInt(record.header.operation);
             known.action = @tagName(action);
+            known.dispatch = .{
+                .op = record.header.dispatch_op,
+                .index = @intCast(record.header.dispatch_index),
+            };
             if (record.call.len > 0) known.replayable = true;
             // The first of two CALLs has none: the next is the same
             // operation's, and has its answer.
-            if (try answer_of(runner.arena, record)) |answer| known.answer = answer;
+            if (try answer_of(arena, record)) |answer| known.answer = answer;
         }
-        return operations.items;
+    }
+
+    // --- Workers ---
+
+    fn worker_end_play(runner: *Runner, end: *const check_steps.WorkerEnd, index: u32) !?Failure {
+        const id = switch (runner.values.get(end.id.text).?) {
+            .text => |text| stdx.parse_uuid(text),
+            else => null,
+        } orelse {
+            try runner.step_done(null);
+            return try runner.fail(index, end.id, "its value is not an id, which is 32 " ++
+                "lowercase hex digits", .{});
+        };
+        const place = switch (runner.run_of(end.worker.text, id)) {
+            .one => |place| place,
+            .none, .several => |count| {
+                try runner.step_done(null);
+                const failure = try runner.fail(index, end.worker, "{s} for this id", .{
+                    if (count == 0) "it does not run" else "it runs more than once",
+                });
+                return failure.noted(if (count == 0)
+                    try runner.running_words()
+                else
+                    "which of them would end is not said: end the first before the second is " ++
+                        "asked for");
+            },
+        };
+        const run_id = runner.sim.server.worker_dispatch.entries[place].dispatch_id();
+        const id_copy: DispatchId = .{ .op = run_id.op, .index = run_id.index };
+        try runner.worker_end_give(end, id, place, id_copy);
+        assert(runner.sim.driver.ending == null);
+        try runner.step_done(null);
+
+        const action: App.Operation = switch (end.ending) {
+            .named => |named| std.meta.stringToEnum(App.Operation, named.action.text).?,
+            else => App.worker_failures[
+                @intFromEnum(std.meta.stringToEnum(App.Operation, end.worker.text).?)
+            ].?,
+        };
+        const answer = for (runner.operations.items) |*operation| {
+            if (!operation.dispatch.eql(id_copy)) continue;
+            if (std.mem.eql(u8, operation.action, @tagName(action))) break operation;
+        } else return try runner.fail(index, end.status, "`{s}` did not run", .{@tagName(action)});
+        const status = switch (answer.answer) {
+            .status => |status| status,
+            .none, .failed => return try runner.operation_fail(answer, index),
+        };
+        if (std.mem.eql(u8, status, end.status.text)) return null;
+        return try runner.fail(index, end.status, "it answered `{s}`", .{status});
+    }
+
+    /// End the run as the step says, and let the server come to rest.
+    fn worker_end_give(
+        runner: *Runner,
+        end: *const check_steps.WorkerEnd,
+        id: u128,
+        place: usize,
+        dispatch: DispatchId,
+    ) !void {
+        const sim = runner.sim;
+        const given: sim_project.RunEnd = switch (end.ending) {
+            .named => |named| .{
+                .result = .{
+                    .named = .{
+                        .operation = @intFromEnum(std.meta.stringToEnum(
+                            App.Operation,
+                            named.action.text,
+                        ).?),
+                        // The test says no other: the action's id is the run's.
+                        .id = id,
+                        .data = if (named.data) |data|
+                            try runner.values.data_filled(data.text)
+                        else
+                            "{}",
+                    },
+                },
+            },
+            .threw => .{ .result = .{ .failed = .{
+                .class = .threw,
+                .text = "the test ended it so",
+            } } },
+            .no_answer => .{ .process_lost = .{ .now_us = sim.clock.now_us } },
+            // The server ends it, when the time comes: what is due
+            // before it runs first.
+            .timed_out => return runner.time_pass(sim.worker_ticks_left(place).?),
+        };
+        sim.driver.ending = .{ .id = dispatch, .end = given };
+        try sim.settle();
+    }
+
+    /// Where the run of this worker for this id is, or how many there
+    /// are when not one.
+    fn run_of(runner: *const Runner, worker: []const u8, id: u128) union(enum) {
+        one: usize,
+        none: u32,
+        several: u32,
+    } {
+        const server = &runner.sim.server;
+        var count: u32 = 0;
+        var place: usize = 0;
+        for (&server.worker_dispatch.entries, 0..) |*entry, index| {
+            if (entry.state != .in_flight) continue;
+            const dispatch = server.pending_index.find(entry.dispatch_id()).?;
+            if (dispatch.entity_id() != id) continue;
+            if (!std.mem.eql(u8, dispatch.name_slice(), worker)) continue;
+            count += 1;
+            place = index;
+        }
+        return switch (count) {
+            0 => .{ .none = 0 },
+            1 => .{ .one = place },
+            else => .{ .several = count },
+        };
+    }
+
+    /// The workers that run, each with its id.
+    fn running_words(runner: *Runner) ![]const u8 {
+        const index = &runner.sim.server.pending_index;
+        if (index.len == 0) return "no worker runs here: its action asks for one with " ++
+            "`worker.<name>(id, data)`, and one that has ended does not end again";
+        var text: std.ArrayListUnmanaged(u8) = .empty;
+        const writer = text.writer(runner.arena);
+        try writer.writeAll("running here: ");
+        for (index.entries[0..index.len], 0..) |*dispatch, number| {
+            if (number > 0) try writer.writeAll(", ");
+            try writer.print("{s} {s}", .{
+                dispatch.name_slice(),
+                try runner.id_words(dispatch.entity_id()),
+            });
+        }
+        return text.items;
+    }
+
+    /// An id as the test writes it: its `$name`, or its digits.
+    fn id_words(runner: *Runner, id: u128) ![]const u8 {
+        const digits = try std.fmt.allocPrint(runner.arena, "{x:0>32}", .{id});
+        const name = check_failure.name_of(runner.values.names.const_slice(), digits) orelse
+            return digits;
+        return std.fmt.allocPrint(runner.arena, "${s}", .{name});
+    }
+
+    /// A worker that has not ended by the end of the test: it is work
+    /// the application asked for, whose outcome the test must say.
+    fn workers_left(runner: *Runner) !?Failure {
+        const index = &runner.sim.server.pending_index;
+        if (index.len == 0) return null;
+        var first = &index.entries[0];
+        for (index.entries[1..index.len]) |*dispatch| {
+            if (dispatch.id.older(first.id)) first = dispatch;
+        }
+        const step: u32 = for (runner.steps.items, 0..) |*done, number| {
+            if (done.log_op_next > first.id.op) break @intCast(number);
+        } else unreachable;
+        const worker: App.Operation = @enumFromInt(first.operation);
+        const failure_action = App.worker_failures[first.operation].?;
+        const id = try runner.id_words(first.entity_id());
+        const line = runner.written.steps[step].line;
+        // Every one that ended is recorded: an action it names that gave
+        // no status fails its step.
+        assert(first.state == .running);
+        const words = "`{s} {s}` still runs at the end of the test";
+        var failure = try runner.fail(step, line, words, .{ @tagName(worker), id });
+        var note: std.ArrayListUnmanaged(u8) = .empty;
+        const writer = note.writer(runner.arena);
+        try writer.writeAll("say how it ends, one of:\n");
+        for (App.worker_operations[first.operation]) |action| {
+            try writer.print("{s} {s} ends {s} {{...}}\n", .{
+                @tagName(worker), id, @tagName(action),
+            });
+        }
+        try writer.print("{s} {s} ends threw   (or: timed out, no answer), which runs {s}", .{
+            @tagName(worker), id, @tagName(failure_action),
+        });
+        if (index.len > 1) try writer.print("\n{s}", .{try runner.running_words()});
+        failure.begun_here = true;
+        return failure.noted(note.items);
+    }
+
+    // --- The clock ---
+
+    fn at_play(runner: *Runner, at: check_steps.At, index: u32) !?Failure {
+        const now_us = runner.sim.clock.now_us;
+        const at_us = @as(i64, at.minutes) * std.time.us_per_min;
+        if (at_us < now_us) {
+            try runner.step_done(null);
+            const line = runner.written.steps[index].line;
+            return try runner.fail(index, line, "before the time it is here: a worker timed " ++
+                "out above", .{});
+        }
+        const tick_us = constants.tick_ms * std.time.us_per_ms;
+        try runner.time_pass(@intCast(@divExact(at_us - now_us, tick_us)));
+        try runner.step_done(null);
+        return null;
+    }
+
+    fn after_play(runner: *Runner, after: check_steps.After, index: u32) !?Failure {
+        assert(index < runner.written.steps.len);
+        try runner.time_pass(@as(u64, after.seconds()) * std.time.ms_per_s / constants.tick_ms);
+        try runner.step_done(null);
+        return null;
+    }
+
+    /// Let time pass, and run what falls due in it, each at its time and
+    /// before anything later: crons, and workers past their timeout. The
+    /// server's own schedule says which.
+    fn time_pass(runner: *Runner, ticks: u64) !void {
+        const sim = runner.sim;
+        var left = ticks;
+        // Bounded: each turn passes at least a tick, and either a day or
+        // to something due, of which a step has so many at most.
+        while (left > 0) {
+            const passed: u32 = @intCast(@min(left, sim.ticks_until_due()));
+            sim.time_pass(passed);
+            left -= passed;
+            try sim.settle();
+            try runner.operations_take();
+            if (runner.operations.items.len > step_operations_max) return error.StepTooLong;
+        }
     }
 
     // --- The database ---
 
     fn expect_play(runner: *Runner, expect: *const check_steps.Expect, index: u32) !?Failure {
-        try runner.step_done(&.{}, null);
+        try runner.step_done(null);
         const rows = switch (try runner.select(expect.sql)) {
             .rows => |rows| rows,
             .refused => |failure| {
@@ -490,7 +747,7 @@ const Runner = struct {
     }
 
     fn let_play(runner: *Runner, let: *const check_steps.Let, index: u32) !?Failure {
-        try runner.step_done(&.{}, null);
+        try runner.step_done(null);
         const rows = switch (try runner.select(let.sql)) {
             .rows => |rows| rows,
             .refused => |failure| {
@@ -686,21 +943,26 @@ const http_path_max = 4_096;
 
 /// What of the simulation's own errors is the project's doing, in a
 /// developer's words; null for the others.
-fn simulation_error(err: anyerror) ?[]const u8 {
+fn simulation_error(err: anyerror) ?struct { label: []const u8, note: []const u8 } {
+    const printed = "what the handlers print is not shown here: `tiger-web dev` shows it";
     return switch (err) {
-        error.HandlersNeverAnswered => "a handler gave no answer in 30 seconds",
-        error.HandlersEnded, error.EndOfStream, error.BrokenPipe => "a handler ended the " ++
-            "process it runs in",
+        error.HandlersNeverAnswered => .{
+            .label = "a handler gave no answer in 30 seconds",
+            .note = printed,
+        },
+        error.HandlersEnded, error.EndOfStream, error.BrokenPipe => .{
+            .label = "a handler ended the process it runs in",
+            .note = printed,
+        },
+        error.StepTooLong => .{
+            .label = std.fmt.comptimePrint("more than {d} actions ran in this step", .{
+                step_operations_max,
+            }),
+            .note = "a cron runs at each of its times: let less time pass, or begin the test " ++
+                "later, with `at ...` as its first step",
+        },
         else => null,
     };
-}
-
-/// The first operation of a step that gave no answer.
-fn operation_failed(
-    operations: []const check_failure.Operation,
-) ?*const check_failure.Operation {
-    for (operations) |*operation| if (operation.failed()) return operation;
-    return null;
 }
 
 /// What a CALL's record says its operation answered; null when that is
@@ -708,7 +970,7 @@ fn operation_failed(
 fn answer_of(
     arena: std.mem.Allocator,
     record: *const sim_records.Record,
-) !?check_failure.Operation.Answer {
+) !?Operation.Answer {
     if (record.header.cause != 0) {
         // A stack names the project's files whole: from its directory,
         // where this runs, they are the same on every machine.
@@ -720,7 +982,7 @@ fn answer_of(
         } };
     }
     const answer = record.handle_answer() orelse return null;
-    return .{ .status = answer.status };
+    return .{ .status = try arena.dupe(u8, answer.status) };
 }
 
 /// The values of a test's `$names`.
