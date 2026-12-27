@@ -139,7 +139,9 @@ export interface RouteRequest {
 
 /** Route result — what the route function returns. null = no match.
  *  Action is inferred from the annotation — don't repeat it here.
- *  id is optional — reads without an entity ID omit it (defaults to zero). */
+ *  id is optional: an action of no one record leaves it out, and its
+ *  ctx.id is all zeros. One written as undefined fails the request: it
+ *  is a parameter's name misspelt, or a field the body did not have. */
 export interface RouteResult {
   id?: string;
   /** What the later phases are given as `ctx.data`: a plain object.

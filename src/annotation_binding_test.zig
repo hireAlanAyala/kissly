@@ -256,7 +256,15 @@ test "declaration_parse: what it refuses, one case at least for each refusal" {
         },
         .{ .content = "export function handle<T>(ctx: T) {\n}\n", .refusal = .type_parameters },
         .{ .content = "export const handle = <T>(ctx: T) => {\n};\n", .refusal = .type_parameters },
-        .{ .content = "export default function (ctx) {\n}\n", .refusal = .not_function },
+        .{ .content = "export default function (ctx) {\n}\n", .refusal = .default_export },
+        .{ .content = "export default async function a() {\n}\n", .refusal = .default_export },
+        .{ .content = "export default (ctx) => {\n};\n", .refusal = .not_function },
+        .{ .content = "const LIMIT = 5;\n", .refusal = .constant_between },
+        .{
+            .content = "const LIMIT = 5;\nexport function handle() {}\n",
+            .refusal = .constant_between,
+        },
+        .{ .content = "const handle = () => 5;\n", .refusal = .not_exported },
         .{ .content = "export let handle = () => {\n};\n", .refusal = .not_function },
         .{ .content = "/* Saves it. */\n", .refusal = .not_function },
         .{ .content = "function handle() {\n}\n", .refusal = .not_exported },
@@ -353,6 +361,8 @@ fn test_walk_refused(
     const refused_declaration = switch (expected.kind) {
         .annotation_without_function,
         .declaration_not_a_function,
+        .function_default_export,
+        .code_under_annotation,
         .function_not_exported,
         .function_type_parameters,
         .function_without_body,
@@ -398,7 +408,7 @@ test "walk: the function under the annotation, past its directives and blank lin
         \\// query q
         \\
         \\export function accept(req: RouteRequest): RouteResult | null {
-        \\  return { id: "", data: {} };
+        \\  return { data: {} };
         \\}
         \\
         \\// [prefetch] .save_note
@@ -524,8 +534,8 @@ test "walk: each refusal of a declaration, at the name it declares, under its an
     }{
         .{
             .content = "// [handle] .save\nexport default function (ctx) {\n}\n",
-            .kind = .declaration_not_a_function,
-            .column = 1,
+            .kind = .function_default_export,
+            .column = 8,
             .name = "",
         },
         .{
@@ -1184,8 +1194,7 @@ test "phases_check: an action a worker submits has a prefetch and a handle" {
         .{
             .annotations = &.{ prefetch, handle },
             .said = &.{
-                sent.at(.request_phase_missing, 4, "route"),
-                sent.at(.request_phase_missing, 4, "render"),
+                sent.at(.action_without_route, 4, "email_sent"),
             },
         },
     });

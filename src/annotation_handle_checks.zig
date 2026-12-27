@@ -1315,6 +1315,7 @@ pub fn refusal_after_write_check(
                 .end = status.name.end + 1,
             }, .{
                 .annotation = handle.span,
+                .name = status.name.text(content),
                 .related = .{ .file = handle.file_index, .span = write.call },
             }));
         }

@@ -28,11 +28,13 @@
 //! (`build_diagnostic_schema.zig`), each at its place in the file.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const assert = std.debug.assert;
 
 const authorizer = @import("framework/authorizer.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const migrations = @import("framework/migrations.zig");
+const protocol = @import("framework/protocol.zig");
 const sqlite = @import("framework/sqlite.zig");
 const c = sqlite.c;
 
@@ -203,9 +205,12 @@ const Checker = struct {
         span: Span,
         name: []const u8,
     ) void {
+        // SQLite makes a table with no name: `CREATE TABLE ""`.
+        const nameless = name.len == 0 and
+            diagnostic.text_uses_name(diagnostic.text_of(kind));
         checker.diagnostics.add(diagnostic.make(kind, file, span, .{
             .annotation = null,
-            .name = name,
+            .name = if (nameless) "\"\"" else name,
         }));
     }
 
@@ -414,11 +419,20 @@ fn migrations_check(checker: *Checker, made: Database, made_whole: bool) !void {
 /// What SQLite, or the framework, refused of a script.
 fn failure_say(checker: *Checker, file: u16, reason: *const migrations.Refusal.Reason) void {
     switch (reason.*) {
-        .failed => |*failure| checker.say_statement(switch (failure.reason) {
-            .denied, .reserved_name => .migration_refused_sql,
-            .needs_empty_table => .migration_needs_empty_table,
-            .constraint, .disk_full, .statement => .migration_failed,
-        }, file, failure.offset, failure.message.slice()),
+        .failed => |*failure| {
+            const kind: Kind = switch (failure.reason) {
+                .denied, .reserved_name => .migration_refused_sql,
+                .needs_empty_table => .migration_needs_empty_table,
+                .constraint, .disk_full, .statement => .migration_failed,
+            };
+            var buffer: [diagnostic.name_size_max * 2]u8 = undefined;
+            const said = failure_words(
+                &buffer,
+                checker.files.items[file].content[failure.offset..],
+                failure.message.slice(),
+            );
+            checker.say_statement(kind, file, failure.offset, said);
+        },
         .foreign_keys => |*violations| {
             var buffer: [diagnostic.name_size_max]u8 = undefined;
             const group = &violations.groups[0];
@@ -433,6 +447,7 @@ fn failure_say(checker: *Checker, file: u16, reason: *const migrations.Refusal.R
         .replaced,
         .unrecorded,
         .locked,
+        .disk_full,
         .record_unreadable,
         .schema_differs,
         .unreadable,
@@ -441,9 +456,60 @@ fn failure_say(checker: *Checker, file: u16, reason: *const migrations.Refusal.R
     }
 }
 
+/// SQLite's words for the statement that begins `rest`, and what they do
+/// not say: that a name is one of SQL's own words, or the framework's, or
+/// that the build stopped a statement with no end.
+fn failure_words(buffer: []u8, rest: []const u8, message: []const u8) []const u8 {
+    if (std.mem.eql(u8, message, "interrupted")) {
+        return "it has no end: the build stopped it after 300 million of SQLite's steps";
+    }
+    const statement = rest[0 .. std.mem.indexOfScalar(u8, rest, ';') orelse rest.len];
+    const prefix = protocol.table_name_reserved_prefix;
+    if (std.mem.eql(u8, message, "not authorized") and
+        std.ascii.indexOfIgnoreCase(statement, prefix) != null)
+    {
+        return "a name that begins `" ++ prefix ++ "` is the framework's";
+    }
+    const plain = std.fmt.bufPrint(buffer, "SQLite: {s}", .{message}) catch message;
+    // `near "order": syntax error`, where a name was to be.
+    const near = "near \"";
+    if (!std.mem.startsWith(u8, message, near)) return plain;
+    const word_stop = std.mem.indexOfScalarPos(u8, message, near.len, '"') orelse return plain;
+    const word = message[near.len..word_stop];
+    if (word.len == 0 or !word_has_meaning(word)) return plain;
+    const at = std.ascii.indexOfIgnoreCase(statement, word) orelse return plain;
+    const before = std.mem.trimRight(u8, statement[0..at], &std.ascii.whitespace);
+    const openers = [_][]const u8{ "TABLE", "EXISTS", "INDEX", "VIEW", "(", "," };
+    const names_begin = for (openers) |opener| {
+        if (std.ascii.endsWithIgnoreCase(before, opener)) break true;
+    } else false;
+    if (!names_begin) return plain;
+    return std.fmt.bufPrint(buffer, "SQLite: {s}; `{s}` is a word of SQL's own, so it needs " ++
+        "another name (`{s}s`)", .{ message, word, word }) catch plain;
+}
+
 // =====================================================================
 // A database in memory
 // =====================================================================
+
+/// The most steps of SQLite's machine one script may take. What it
+/// bounds: a build held for ever by a statement with no end (a recursive
+/// query with no LIMIT). Why 300 million: a migration in the build runs on
+/// empty tables and takes thousands, one that makes three million rows
+/// and deletes them 130 million (measured), and so many of an endless
+/// one take about 20 seconds.
+/// Counted, not timed, so that a slow machine refuses nothing a fast one
+/// takes. What an excess gets: `migration_failed`, saying so.
+/// A test's scripts are small, and reach it sooner.
+const steps_max: u64 = if (builtin.is_test) 10_000_000 else 300_000_000;
+const steps_between = 1_000_000;
+
+fn steps_count(left: ?*anyopaque) callconv(.c) c_int {
+    const passes_left: *u32 = @ptrCast(@alignCast(left.?));
+    if (passes_left.* == 0) return 1;
+    passes_left.* -= 1;
+    return 0;
+}
 
 /// Which of the two clocks a database is given.
 pub const Clock = enum { early, late };
@@ -522,6 +588,10 @@ pub const Database = struct {
     /// it was committed.
     pub fn script_run(database: Database, sql: []const u8) ?migrations.Refusal.Reason {
         database.exec("BEGIN;");
+        var passes_left: u32 = @divExact(steps_max, steps_between);
+        c.sqlite3_progress_handler(database.db, steps_between, steps_count, &passes_left);
+        defer c.sqlite3_progress_handler(database.db, 0, null, null);
+
         const reason = migrations.script_apply(database.db, sql, .build) orelse {
             database.exec("COMMIT;");
             return null;

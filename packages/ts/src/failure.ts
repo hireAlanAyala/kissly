@@ -18,6 +18,7 @@
 // contract, 2.7).
 
 import { FailureClass, failure_text_max } from "./protocol_generated.js";
+import { thrownWords } from "./place.js";
 
 export type FailureClassName = keyof typeof FailureClass;
 
@@ -56,6 +57,21 @@ export function failureClassCarry<E extends Error>(to: E, from: unknown): E {
   const mark = failureClassOf(from);
   if (mark !== "threw") marks.set(to, mark);
   return to;
+}
+
+/** What a phase of `operation` threw, both named before its words
+ *  (`[handle] .create_order: ...`), with its stack and its class. `note`
+ *  is what the SDK knows of it beside. */
+export function phaseError(phase: string, operation: string, e: unknown, note = ""): Error {
+  const error = new Error(`[${phase}] .${operation}: ${thrownWords(e)}${note}`);
+  // The place said is that of what was thrown: a value that is no Error
+  // has none, and this line is not it.
+  const stack = (e as any)?.stack;
+  const frames = typeof stack === "string"
+    ? stack.split("\n").filter((line) => /^\s+at /.test(line)) : [];
+  error.stack = [error.message, ...frames].join("\n");
+  // What it was: an assertion, a limit refused at the call, or a throw.
+  return failureClassCarry(error, e);
 }
 
 /** `text` in at most `max` bytes, cut on a character: no UTF-8 sequence

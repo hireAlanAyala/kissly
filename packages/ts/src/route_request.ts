@@ -13,6 +13,9 @@ import { params_max } from "./answer.js";
 import { cell_value_max } from "./protocol_generated.js";
 import { notAsync, settleIgnored, thenable } from "./synchronous.js";
 import { phaseRun } from "./ambient.js";
+import { phaseError } from "./failure.js";
+import { routeIdPlace } from "./place.js";
+import { actionRuns } from "./left.js";
 import { invariant as assert, type DispatchOrder, type Random } from "./types.js";
 
 export interface RouteEntry {
@@ -102,10 +105,11 @@ export function runRoute(
   const values = queryValues(path, entry.query_params);
   for (const name in values) params[name] = values[name];
   // A `route` that throws fails the request as any phase does, its
-  // message naming the operation (`[phase] .operation: why`, as
-  // sidecar.ts's phaseError): on two round trips it is the only place
-  // the server learns which operation failed.
+  // message naming the operation (`[phase] .operation: why`): on two
+  // round trips it is the only place the server learns which operation
+  // failed.
   let outcome: RouteOutcome | null | undefined;
+  actionRuns(entry.operation);
   try {
     outcome = phaseRun("route", routeFn, {
       method, path, body, params, now: context.now, now_us: context.now_us,
@@ -113,9 +117,7 @@ export function runRoute(
       random: context.random, dispatch: context.dispatch,
     });
   } catch (e: any) {
-    const error = new Error(`[route] .${entry.operation}: ${e?.message ?? e}`);
-    if (e?.stack) error.stack = `${error.message}\n${String(e.stack).split("\n").slice(1).join("\n")}`;
-    throw error;
+    throw phaseError("route", entry.operation, e);
   }
   if (thenable(outcome)) {
     settleIgnored(outcome);
@@ -123,12 +125,33 @@ export function runRoute(
   }
   if (!outcome) return null;
   outcomeKeysCheck(entry.operation, outcome);
+  // Written, and undefined, "", 0, false or NaN: a parameter's name
+  // misspelt, or a field the body did not hold. Read as no id, the action
+  // would run on id zero, the same row for every such request, and say
+  // nothing. None is an id left out, or null.
+  if (Object.hasOwn(outcome, "id") && outcome.id !== null && !outcome.id) {
+    throw new Error(idEmptyWords(entry, params, outcome.id));
+  }
   // An id that is not one names nothing: the client's, most likely (a
   // path or body it wrote). The route does not match, as if `route`
   // had declined, and the request is answered as one no route matches.
   // Never read as another id, and not the sidecar's failure.
   if (idPresent(outcome) && idParse(outcome.id) === null) return null;
   return outcome;
+}
+
+/** What a route is told whose id is written and is nothing: the names
+ *  there were to take it from, and the line. */
+function idEmptyWords(entry: RouteEntry, params: Record<string, string>, id: unknown): string {
+  const names = [...new Set([...Object.keys(params), ...entry.query_params])]
+    .map((name) => `\`${name}\``).join(", ");
+  const given = names === "" ? "this path has no parameters"
+    : `this path's parameters are ${names}`;
+  const cause = id === undefined ? "a field the body does not have is undefined"
+    : "an id is 32 lowercase hex digits";
+  return `[route] .${entry.operation}: id is ${id === "" ? '""' : String(id)}: ${given}, and ` +
+    `${cause}; the action did not run. Leave id out if the action has ` +
+    `none${routeIdPlace(entry.operation)}`;
 }
 
 /** A route's `data` is a plain object (`{ ... }`), or left out: what
@@ -177,12 +200,11 @@ function outcomeKeysCheck(operation: string, outcome: object): void {
 const idZero = "0".repeat(32);
 const idPattern = /^[0-9a-f]{32}$/;
 
-/** Whether `route` returned an id. One that is falsy (undefined, null,
- *  the empty string) is none, which is the zero id: as it always was,
- *  and the owner's to change (docs/plans/developer-primitives.md,
- *  "Strict ids"). */
+/** Whether `route` returned an id. Left out or null, it returned none,
+ *  which is the zero id. `runRoute` refused the other values that are
+ *  nothing. */
 function idPresent(outcome: RouteOutcome): boolean {
-  return Boolean(outcome.id);
+  return outcome.id !== undefined && outcome.id !== null;
 }
 
 /**

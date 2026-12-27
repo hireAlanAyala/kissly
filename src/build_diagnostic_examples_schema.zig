@@ -80,7 +80,7 @@ pub fn example(kind: diagnostic.Kind) ?Example {
             .path = second,
             .source = "BEGIN;\nALTER TABLE items ADD COLUMN weight INTEGER;\nCOMMIT;\n",
             .at = "BEGIN",
-            .name = "not authorized",
+            .name = "SQLite: not authorized",
         },
         .migration_needs_empty_table => .{
             .path = second,
@@ -92,7 +92,7 @@ pub fn example(kind: diagnostic.Kind) ?Example {
             .path = second,
             .source = "ALTER TABLE itens ADD COLUMN weight INTEGER;\n",
             .at = "ALTER TABLE itens ADD COLUMN weight INTEGER",
-            .name = "no such table: itens",
+            .name = "SQLite: no such table: itens",
         },
         .foreign_key_no_parent => .{
             .path = schema,

@@ -67,7 +67,7 @@ that line, and the request fails as if your function had thrown:
 
 ```
 [handle] .create_order: uses `Date.now()`, which reads the machine's
-clock: use `ctx.now`, the action's time (at stampedAt (src/util.ts:4:10))
+clock: use `ctx.now`, the action's time (at src/util.ts:4:10)
 ```
 
 `node:crypto`'s `randomBytes`, `randomInt`, `randomUUID`,
@@ -288,12 +288,11 @@ cannot (a parameter built in the function), your `prefetch` is run to
 learn them: two exchanges. The build reads the SQL in any quotes, as
 JavaScript reads it: double or single quotes, or a template over
 several lines, its escapes decoded; the server runs the text your code
-would have sent. The build counts the actions of one trip and lists
-each of two, with why:
+would have sent. The build names the actions of two trips, with why.
+It is no mistake, and there is nothing to correct:
 
 ```
-One round trip: 12 action(s).
-Two round trips: 1 action(s), whose queries the server cannot run ahead of the sidecar:
+note: nothing to correct: the rows of these are read a little slower, after the handlers are asked which
   .find_item  a parameter that is not ctx.id, ctx.data.<field>, ctx.now, ctx.visitor, ctx.user or a number, as it is (src/find_item.ts:14)
 ```
 

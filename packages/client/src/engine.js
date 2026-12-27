@@ -174,6 +174,28 @@ function failed(what, error) {
   console.error('kissly:', what, error)
 }
 
+// What the page's own code threw, at its place in the developer's file: the
+// browser's own stack names the script the build wrote. In development the
+// page says it too, once for the same words: a `{{ }}` that throws does at
+// every redraw.
+const threwSaid = new WeakMap() // a table's entry -> what it threw last
+function codeThrew(what, entry, error) {
+  const line = `${what} threw${whereOf(entry).replace(' (', ' (at ')}`
+  failed(line, error)
+  if (threwSaid.get(entry) === String(error)) return
+  threwSaid.set(entry, String(error))
+  report(line, String(error))
+}
+
+// A promise of the page's code that failed with nobody waiting for it: an
+// async function a handler calls and does not await. The browser says it
+// on its console; in development the page says it too. A call with no
+// answer has its notice already (section 4).
+function promiseLeft(event) {
+  if (event.reason instanceof NoReply) return
+  report('a promise that nobody waits for failed (`await` it, or catch it)', String(event.reason))
+}
+
 // --- signals ---------------------------------------------------------------
 
 const store = new Map() // name -> { value }
@@ -448,9 +470,9 @@ function handlerRun(holder, self, event) {
   let result
   try {
     result = entry.f.call(self, signalsByName, functionsByName, action, event)
-  } catch (error) { failed('a handler threw', error); return }
+  } catch (error) { codeThrew('a handler', entry, error); return }
   if (result === false) event.preventDefault()
-  else if (result instanceof Promise) result.catch((error) => failed('a handler threw', error))
+  else if (result instanceof Promise) result.catch((error) => codeThrew('a handler', entry, error))
 }
 
 function keptRun() {
@@ -525,7 +547,7 @@ function textPart(id, kind) {
     report('a {{ }}\'s marker where the build did not write it (left as the server wrote it)',
       `${id}${whereOf(texts[id])}`); return null
   }
-  return { id, fn: texts[id].f }
+  return { id, fn: texts[id].f, entry: texts[id] }
 }
 
 // `_content` is the build's name for a textarea's text, which is its value,
@@ -631,7 +653,7 @@ function shown(value) {
 
 function evaluate(part, element) {
   try { return part.fn.call(element, signalsByName, functionsByName) } catch (error) {
-    failed(`{{ }} ${part.id} threw`, error); return undefined
+    codeThrew('a {{ }}', part.entry, error); return undefined
   }
 }
 
@@ -794,12 +816,21 @@ function fragmentOf(element) {
   return fragment
 }
 
+// Why a piece of markup was not drawn and, when that is the render's to
+// change, what to write.
+const skipWhy = {
+  'skip-nested': ': another live action drew there first and keeps it; this one draws nothing',
+  'skip-missing': ': no element of the page has this id; give it to the element the markup is ' +
+    'for, or say where new markup goes: page.html(markup, { append: "#list" })',
+  'skip-no-id': ': the element has no id, so nothing says which one of the page it is; give ' +
+    'both the same id, or say where new markup goes: page.html(markup, { append: "#list" })',
+}
+
 function markupApply(parsed, step) {
   const markup = parsed[step.item]
   const top = markup.tops[step.target]
   if (step.action !== 'apply') {
-    const why = step.action !== 'skip-nested' ? '' :
-      ': another live action drew there first and keeps it; this one draws nothing'
+    const why = skipWhy[step.action] ?? ''
     report(`markup not applied (${step.action}${why})`,
       dom.getAttribute(top, 'id') ?? dom.nodeName(top).toLowerCase()); return
   }
@@ -1134,7 +1165,7 @@ function genId() {
 function pathOf(name, id) {
   const segments = routes[name].path.split('/')
   const takes = segments.includes(':id')
-  if (!takes && id !== null && id !== undefined)
+  if (!takes && id !== null)
     throw new TypeError(`action.${name}: this action takes no id; call it with null`)
   if (takes && (id === null || id === undefined))
     throw new TypeError(`action.${name}: this action takes an id`)
@@ -1801,6 +1832,7 @@ if (!second) {
   new MutationObserver((mutations) => {
     for (const mutation of mutations) for (const node of mutation.addedNodes) wireTree(node)
   }).observe(document, { childList: true, subtree: true })
+  if (development) addEventListener('unhandledrejection', promiseLeft)
   addEventListener('pagehide', pageHide)
   addEventListener('pageshow', pageShow)
   if (dom.readyState(document) === 'loading')

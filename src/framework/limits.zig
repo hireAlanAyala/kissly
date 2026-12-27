@@ -395,7 +395,7 @@ pub const met = [_]Limit{
         .why = "One loss can be an accident of a process many actions share; a second for " ++
             "the same dispatch is not.",
     }),
-    of(.workers, constants, "worker_processes_default", .count, .{
+    of(.workers, protocol, "worker_processes_default", .count, .{
         .what = "Worker processes, when `--workers` is not given",
         .why = "A project's workers mostly wait on an outside service, so a few cover ordinary " ++
             "traffic.",

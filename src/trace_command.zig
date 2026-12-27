@@ -746,7 +746,10 @@ pub fn run(
             error.Refused => diagnostic.message,
             else => @errorName(err),
         };
-        try stderr.print("error: {s}: {s}\n", .{ path, said });
+        try stderr.print("error: {s}: {s}\n" ++
+            "  = help: give a file `tiger-web trace --max=<size> :<port>` made, as it made it\n", .{
+            path, said,
+        });
         return .refused;
     };
     var stdout = std.io.bufferedWriter(std.io.getStdOut().writer());

@@ -310,6 +310,8 @@ fn event(arena: std.mem.Allocator, prng: *PRNG, stats: *Stats) !?Accepted {
     for (list.errors_slice()) |found| {
         switch (found.kind) {
             .client_file_not_parsed,
+            .file_holds_jsx,
+            .file_not_closed,
             .client_literals_unreadable,
             .client_literals_too_deep,
             .client_import_not_found,

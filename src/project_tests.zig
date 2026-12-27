@@ -672,7 +672,7 @@ const ping_source =
     \\// [route] .ping
     \\// match GET /ping
     \\export function route(req: RouteRequest): RouteResult | null {
-    \\  return { id: "", data: {} };
+    \\  return { data: {} };
     \\}
     \\
     \\// [prefetch] .ping
@@ -799,6 +799,7 @@ comptime {
     _ = @import("project_tests_fingerprint.zig");
     _ = @import("project_tests_call_text.zig");
     _ = @import("project_tests_failure_page.zig");
+    _ = @import("project_tests_mistakes.zig");
     _ = @import("project_tests_constraints.zig");
     _ = @import("project_tests_binding.zig");
     _ = @import("project_tests_build_digest.zig");
@@ -914,8 +915,8 @@ test "scaffolded project: its own operations are executed and recorded" {
     try refused.expect_ok();
     try dev.wait_until_body(.GET, "/", "failed:threw:fail");
     try dev.wait_until_log_count("worker failed: .stamp_item (dispatch op=", 1);
-    try dev.wait_until_log_count("it threw: stamp refused. Its failure action " ++
-        ".stamp_failed is submitted", 1);
+    try dev.wait_until_log_count("it threw: stamp refused (at src/stamp_item.ts:12:39). " ++
+        "Its failure action .stamp_failed is submitted", 1);
 
     // A worker past its own timeout (2 s; its function takes 6): its
     // failure operation is told no answer came when the 2 seconds are
@@ -938,7 +939,7 @@ test "scaffolded project: its own operations are executed and recorded" {
         return error.TestUnexpectedResult;
     }
     try dev.wait_until_log_count("worker failed: .stamp_late (dispatch op=", 1);
-    try dev.wait_until_log_count("it ran past its timeout, and is stopped. Its failure " ++
+    try dev.wait_until_log_count("it ran past its `// timeout`, and is stopped. Its failure " ++
         "action .late_failed is submitted", 1);
 
     // A handle that throws after it dispatched: the request fails and
@@ -1403,7 +1404,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
             "failed at handle_pending: sidecar_failed (application)",
             "failure text      [handle] .request_stamp: handle failed after its dispatch",
             "same: it fails as it did when recorded, with the same text.",
-            "handle failed after its dispatch\n    at handle (",
+            "\n    at handle (src/request_stamp.ts:",
             // The `throw` of the fixture's handle.
             "src/request_stamp.ts:24:",
         }, &.{});
@@ -3747,7 +3748,7 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     // does not hold. Before a build there is no server to pass it to,
     // and the CLI says so instead of calling it an unknown command.
     const schema_command = "{cli} schema --db=forwarded.db reset";
-    try shell.cwd.writeFile(.{ .sub_path = "forwarded.db", .data = "a database" });
+    try shell.cwd.writeFile(.{ .sub_path = "forwarded.db", .data = "" });
     const unbuilt = try shell.exec_raw(schema_command, .{ .cli = cli_exe });
     try std.testing.expect(unbuilt.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), unbuilt.term.Exited);
@@ -3772,10 +3773,17 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     try std.testing.expect(std.mem.indexOf(u8, built.stdout, "deleted forwarded.db") != null);
     try std.testing.expectError(error.FileNotFound, shell.cwd.access("forwarded.db", .{}));
 
+    // Not a database: the file is kept, and nothing is left beside it.
+    const wrong = try shell.exec_raw("{cli} schema --db=package.json reset", .{ .cli = cli_exe });
+    try std.testing.expectEqual(@as(u8, 1), wrong.term.Exited);
+    try std.testing.expect(std.mem.indexOf(u8, wrong.stderr, "is not a database") != null);
+    try shell.cwd.access("package.json", .{});
+    try std.testing.expectError(error.FileNotFound, shell.cwd.access("package.json.wal", .{}));
+
     // The one that applied a file is gone: a start makes the tables.
     const apply = try shell.exec_raw("{cli} schema --db=forwarded.db apply", .{ .cli = cli_exe });
     try std.testing.expectEqual(@as(u8, 1), apply.term.Exited);
-    try std.testing.expect(std.mem.indexOf(u8, apply.stdout, "A start makes the tables") != null);
+    try std.testing.expect(std.mem.indexOf(u8, apply.stderr, "A start makes the tables") != null);
 
     // A command that is neither's is still refused.
     const unknown = try shell.exec_raw("{cli} serve", .{ .cli = cli_exe });

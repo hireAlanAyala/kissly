@@ -621,8 +621,9 @@ pub const texts_scripts = .{
     .client_script_syntax = error_text(
         "a signals script does not parse",
         "not JavaScript here",
-        "the build reads a signals script as JavaScript",
-        "fix the syntax",
+        "a browser runs the script as it is written, and the build reads it as JavaScript",
+        "fix the syntax; a script in a page has no types: `(button)`, not " ++
+            "`(button: HTMLElement)`",
     ),
     .client_handler_syntax = error_text(
         "a handler does not parse",
@@ -652,11 +653,11 @@ pub const texts_scripts = .{
     .client_file_not_parsed = error_text(
         "the build cannot read this file",
         "not read as TypeScript from here",
-        "the build finds a file's strings and templates in its syntax tree, never by " ++
-            "guessing where one ends, and this file has no whole tree: a syntax error " ++
-            "here, or syntax newer than the build's parser (tree-sitter-typescript)",
-        "fix what the TypeScript compiler reports here; if it reports nothing, write " ++
-            "this statement in older syntax",
+        "a syntax error stops the build at the first place that makes no sense, which may " ++
+            "be a little after the mistake",
+        "look here and just above for a `)`, `]`, `}` or quote that is missing or too many, " ++
+            "or a backtick inside a text in backticks; `npx tsc --noEmit` says more; if it " ++
+            "finds nothing, write this in older syntax",
     ),
     .client_literals_unreadable = error_text(
         "the build cannot read this literal",
@@ -678,9 +679,9 @@ pub const texts_code = .{
     .client_action_unknown = error_text(
         "the server has no action of this name",
         "`{name}` is not an action",
-        "a page calls the actions the handlers route; their `[route]` annotations " ++
-            "name them",
-        "check `{name}` against the handlers' `[route]` annotations",
+        "a page calls the actions that have a [route]; one that only a worker names, and a " ++
+            "[cron], which runs by itself, have none",
+        "write the name as in the action's annotations",
     ),
     .client_action_in_binding = error_text(
         "an action called inside `{{ }}`",

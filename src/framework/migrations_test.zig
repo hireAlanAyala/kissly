@@ -622,6 +622,16 @@ test "settings: one SQLite answers otherwise for is refused by its name" {
             "the one the framework carries, then start again. Nothing was changed\n",
         try env.text(&refusal, &schema),
     );
+    // A full disk is not a setting's fault.
+    const full: migrations.Refusal = .{ .reason = .disk_full };
+    try testing.expectEqualStrings(
+        "error: the disk has no room for app.db\n" ++
+            "  = why: the server writes to its database before it answers anyone\n" ++
+            "  = help: make room (`df -h` shows what is free), then start again. A full disk " ++
+            "does no harm to the database: delete no file beside it. " ++
+            "Nothing was changed\n",
+        try env.text(&full, &schema),
+    );
 }
 
 test "migrations: refused, a record that is not what the server writes" {

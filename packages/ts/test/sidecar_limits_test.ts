@@ -744,7 +744,7 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
   const overDb = failure(await handle("db_writes_over"));
   check("db.execute: the 22nd write fails the request",
     overDb.includes(`db.execute: a handle makes at most ${writes_max} writes (writes_max); ` +
-      "this would be write 22"), overDb);
+      "this would be write 22. Write many rows with one statement (UPDATE ... WHERE, "), overDb);
   check("db.execute: from the handler's own line", overDb.includes(thisFile), overDb);
   const atLimit = await handle("db_writes_at_limit");
   check("21 writes are answered, and counted 21", writeCount(atLimit) === writes_max,
@@ -1184,7 +1184,7 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
   check("a helper of a handle that reads the clock fails the request",
     handled.startsWith(`[handle] .ambient_handle: uses \`Date.now()\`, ${clock} \`ctx.now\``),
     handled);
-  check("from the helper's line", handled.includes("stampedAt") && handled.includes(thisFile),
+  check("from the helper's line", handled.includes(` (at packages/ts/test/${thisFile}:`),
     handled);
   const caught = failure(await handle("ambient_caught"));
   check("a refusal the handle caught still fails the request, its write not sent",

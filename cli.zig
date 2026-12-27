@@ -39,6 +39,7 @@ const admin = @import("src/framework/admin.zig");
 const secrets = @import("src/framework/secrets.zig");
 const toolchain = @import("src/toolchain.zig");
 const dev_machine = @import("src/dev_machine.zig");
+const project_tools = @import("src/project_tools.zig");
 
 /// The source a project's server is built from, packed by
 /// `src/source_archive.zig` when this binary was built, and the id
@@ -75,11 +76,11 @@ const client_file_size_max = 64 * 1024 * 1024;
 /// The commands and their flags (`src/cli_arguments.zig`, which the
 /// reference page of the command line is written from).
 const arguments = @import("src/cli_arguments.zig");
+const server_arguments = @import("src/server_arguments.zig");
 const CLIArgs = arguments.CLIArgs;
 const NewArgs = arguments.NewArgs;
 const BuildArgs = arguments.BuildArgs;
 const DevArgs = arguments.DevArgs;
-const CheckArgs = arguments.CheckArgs;
 
 const stderr = std.io.getStdErr().writer();
 
@@ -93,22 +94,10 @@ fn stdout_say(comptime format: []const u8, args: anytype) !void {
     try buffered.flush();
 }
 
-/// Whether to emit ANSI color codes (false when piped).
-var use_color: bool = true;
-
-fn init_color() void {
-    use_color = std.posix.isatty(std.io.getStdOut().handle);
-}
-
-fn color(code: []const u8) []const u8 {
-    return if (use_color) code else "";
-}
-
 pub const panic = stdx.panic_bounded.panic;
 
 pub fn main() !u8 {
     stdx.panic_bounded.faults_install();
-    init_color();
 
     var gpa_allocator = std.heap.GeneralPurposeAllocator(.{}){};
     defer switch (gpa_allocator.deinit()) {
@@ -121,7 +110,13 @@ pub fn main() !u8 {
     var args = try std.process.argsWithAllocator(gpa);
     defer args.deinit();
 
+    try command_check(gpa);
     try server_forward(gpa);
+    if (try check_arguments(gpa)) |check| {
+        defer gpa.free(check.tests);
+
+        return main_result(cmd_check(gpa, check.path, check.tests));
+    }
 
     const cli = stdx.flags(&args, CLIArgs);
 
@@ -132,8 +127,13 @@ pub fn main() !u8 {
         .new => |new_args| cmd_new(new_args),
         .build => |build_args| cmd_build(gpa, build_args),
         .dev => |dev_args| cmd_dev(gpa, dev_args),
-        .check => |check_args| cmd_check(gpa, check_args),
+        // `check_arguments` read it, or `flags` printed its help.
+        .check => unreachable,
     };
+    return main_result(result);
+}
+
+fn main_result(result: anyerror!void) !u8 {
     result catch |err| switch (err) {
         error.BuildRefused,
         error.ProjectRefused,
@@ -143,6 +143,49 @@ pub fn main() !u8 {
         else => return err,
     };
     return 0;
+}
+
+/// What is asked before a command is read: `help`, a command that does
+/// not exist, and one of the server's asked how it is used, which this
+/// program knows with no server built.
+fn command_check(gpa: std.mem.Allocator) !void {
+    const argv = try std.process.argsAlloc(gpa);
+    defer std.process.argsFree(gpa, argv);
+
+    const stdout = std.io.getStdOut();
+    const commands_own = comptime std.meta.fieldNames(CLIArgs);
+    if (argv.len < 2) {
+        try stderr.writeAll(CLIArgs.help);
+        std.process.exit(1);
+    }
+    const name = argv[1];
+    if (std.mem.eql(u8, name, "help")) {
+        try stdout.writeAll(CLIArgs.help);
+        std.process.exit(0);
+    }
+    if (std.mem.startsWith(u8, name, "-")) return;
+    for (commands_own) |command| if (std.mem.eql(u8, name, command)) return;
+    inline for (@typeInfo(server_arguments.Command).@"union".fields) |command| {
+        if (std.mem.eql(u8, name, command.name)) {
+            for (argv[2..]) |argument| {
+                // A sidecar's command: its own arguments.
+                if (std.mem.eql(u8, argument, "--")) return;
+                const asked = std.mem.eql(u8, argument, "--help") or
+                    std.mem.eql(u8, argument, "-h");
+                if (!asked) continue;
+                try stdout.writeAll(command.type.help);
+                std.process.exit(0);
+            }
+            return;
+        }
+    }
+    try stderr.print("error: `{s}` is not a command\n  = help: the commands are ", .{name});
+    for (commands_own) |command| try stderr.print("{s}, ", .{command});
+    for (server_commands, 0..) |command, index| {
+        try stderr.print("{s}{s}", .{ if (index == 0) "" else ", ", command });
+    }
+    try stderr.writeAll("; `tiger-web --help` says what each does\n");
+    std.process.exit(1);
 }
 
 // =============================================================
@@ -157,8 +200,24 @@ const server_commands_either = arguments.server_commands_either;
 /// `node` itself, not `npx`, so that NODE_OPTIONS (`--inspect-brk`)
 /// reaches the one process that runs them. The server's `replay` takes
 /// any command (`--handlers`); this is the SDK this program installs.
+/// `exec`, so that it is the process `replay` started, and ends with it.
 const replay_handlers_typescript =
-    "node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-replay.ts";
+    "exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-replay.ts";
+
+/// The same under `check`, and for `replay` of a record it left: a promise
+/// a handler left that fails is a failure of its action, and so of the
+/// test (`left_fails_variable`, packages/ts/src/replay.ts). A live server
+/// has answered by then, and only says it.
+const check_handlers_typescript =
+    "export TIGERWEB_LEFT_PROMISE_FAILS=1; " ++ replay_handlers_typescript;
+
+comptime {
+    @setEvalBranchQuota(100_000);
+    // The node the SDK says it needs is the one that is asked for.
+    const package = @embedFile("packages/ts/package.json");
+    const engines = std.fmt.comptimePrint("\"node\": \">={d}\"", .{project_tools.node_major_min});
+    assert(std.mem.indexOf(u8, package, engines) != null);
+}
 
 comptime {
     for (server_commands_either) |either| {
@@ -216,6 +275,8 @@ fn server_forward(gpa: std.mem.Allocator) !void {
             std.process.exit(1);
         };
 
+    start_stale_refuse(gpa, argv);
+
     // `replay` runs the project's handlers: the SDK this program
     // installs, written again so that its replay entry is the one this
     // program carries, unless the command was given.
@@ -232,13 +293,67 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     server_argv[0] = server_path;
     server_argv[1] = argv[1];
     // A flag before the positional arguments, where the server reads it.
-    if (handlers_add) server_argv[2] = "--handlers=" ++ replay_handlers_typescript;
+    if (handlers_add) server_argv[2] = if (check_record(argv))
+        "--handlers=" ++ check_handlers_typescript
+    else
+        "--handlers=" ++ replay_handlers_typescript;
     const rest_at = 2 + @as(usize, @intFromBool(handlers_add));
     for (argv[2..], server_argv[rest_at..]) |argument, *target| target.* = argument;
 
     const err = std.process.execv(gpa, server_argv);
     stderr.print("error: could not run {s}: {}\n", .{ server_path, err }) catch {};
     std.process.exit(1);
+}
+
+/// End here when `start` would run a server whose handlers it refuses:
+/// said now, and not by every page.
+fn start_stale_refuse(gpa: std.mem.Allocator, argv: []const [:0]const u8) void {
+    if (!std.mem.eql(u8, argv[1], "start")) return;
+    if (!handlers_command_given(argv)) return;
+    if (!server_stale(gpa)) return;
+
+    stderr.print("error: {s} is not the build of the files beside it\n" ++
+        "  = why: `tiger-web dev` ran here since, or a handler was changed and checked: " ++
+        "the server would refuse the handlers, and every page would fail\n" ++
+        "  = help: run `tiger-web build` again\n", .{server_release_path}) catch {};
+    std.process.exit(1);
+}
+
+/// Whether a command line gives the command that runs the handlers
+/// (`start ... -- <command>`): a server without one has none to refuse.
+fn handlers_command_given(argv: []const [:0]const u8) bool {
+    assert(argv.len >= 2);
+    for (argv[2..]) |argument| {
+        if (std.mem.eql(u8, argument, "--")) return true;
+    }
+    return false;
+}
+
+/// Whether the server that ships was built from another scan than the
+/// one whose tables are in `tigerweb/` now. `build` leaves its scan's
+/// digest beside the server; a server without it (built by an older
+/// program, or copied alone) is not said to be stale, as nothing is
+/// known: at READY the server refuses other tables itself.
+fn server_stale(gpa: std.mem.Allocator) bool {
+    const cwd = std.fs.cwd();
+    const built = cwd.readFileAlloc(gpa, server_digest_path, build_digest_len) catch return false;
+    defer gpa.free(built);
+
+    if (built.len != build_digest_len) return false;
+
+    const now = manifest_digest() orelse return false;
+    return !std.mem.eql(u8, built, &now);
+}
+
+/// The build digest in the manifest the last scan wrote, or null when no
+/// manifest is there that begins as the scanner writes one.
+fn manifest_digest() ?[build_digest_len]u8 {
+    const before = "{\n  \"build_digest\": \"";
+    var buffer: [before.len + build_digest_len]u8 = undefined;
+    const text = std.fs.cwd().readFile(manifest_path, &buffer) catch return null;
+    if (text.len != buffer.len) return null;
+    if (!std.mem.startsWith(u8, text, before)) return null;
+    return buffer[before.len..].*;
 }
 
 /// Which of the project's servers a command is passed to: the one that
@@ -271,23 +386,40 @@ fn path_exists(path: []const u8) bool {
 // tiger-web new
 // =============================================================
 
-fn cmd_new(args: NewArgs) !void {
-    if (!args.ts) {
-        stderr.print("error: specify a language: --ts\n", .{}) catch {};
-        std.process.exit(1);
-    }
-
-    const name = args.name;
-    const stdout = std.io.getStdOut().writer();
-
-    // Create project directory.
+/// The new project's folder, in one that is there or is made.
+fn project_folder_make(name: []const u8) !void {
+    if (std.fs.path.dirname(name)) |parent| std.fs.cwd().makePath(parent) catch |err| {
+        stderr.print("error: the folder {s} could not be made: {s}\n", .{
+            parent, folder_error(err),
+        }) catch {};
+        return error.CommandFailed;
+    };
     std.fs.cwd().makeDir(name) catch |err| switch (err) {
         error.PathAlreadyExists => {
             stderr.print("error: '{s}' already exists.\n", .{name}) catch {};
             std.process.exit(1);
         },
-        else => return err,
+        else => {
+            stderr.print("error: the folder {s} could not be made: {s}\n", .{
+                name, folder_error(err),
+            }) catch {};
+            return error.CommandFailed;
+        },
     };
+}
+
+fn cmd_new(args: NewArgs) !void {
+    const name = args.name;
+    if (!args.ts) {
+        stderr.print("error: a new project says its language: tiger-web new --ts {s}\n", .{
+            name,
+        }) catch {};
+        std.process.exit(1);
+    }
+
+    const stdout = std.io.getStdOut().writer();
+
+    try project_folder_make(name);
 
     // Write template files. No framework code — that lives in the "tigerweb-node" npm package.
     const templates = .{
@@ -341,12 +473,27 @@ fn cmd_new(args: NewArgs) !void {
     , .{ name, name });
 }
 
+/// Why a folder could not be made, in words where they are known.
+fn folder_error(err: anyerror) []const u8 {
+    return switch (err) {
+        error.AccessDenied, error.PermissionDenied => "you may not write there",
+        error.NotDir => "a part of its path is a file",
+        error.NoSpaceLeft => "the disk is full",
+        error.ReadOnlyFileSystem => "it is on a file system that is read only",
+        else => @errorName(err),
+    };
+}
+
 // =============================================================
 // tiger-web build
 // =============================================================
 
 /// The server a user ships: optimized, cheap assertions on.
 const server_release_path = "tigerweb/bin/tiger-web";
+/// The digest of the scan it was compiled from (`server_stale`).
+const server_digest_path = "tigerweb/bin/build_digest";
+/// 128 bits as the manifest writes them: 32 hex digits.
+const build_digest_len = 32;
 /// The server `dev` runs: Debug, so the expensive checks are on too and
 /// a rebuild takes seconds. Kept apart so that `dev` never replaces
 /// the one that ships.
@@ -360,7 +507,10 @@ fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
         .development = false,
     });
     try server_compile(gpa, .server, .ReleaseSafe, args.cpu);
+    const digest = manifest_digest() orelse return error.ManifestInvalid;
+    try std.fs.cwd().writeFile(.{ .sub_path = server_digest_path, .data = &digest });
     try stdout.print("Build complete: {s}\n", .{server_release_path});
+    stderr.writeAll("note: the build does not check types: `npx tsc --noEmit` does\n") catch {};
 }
 
 /// Scan the handlers and write the project's generated files: the
@@ -373,6 +523,8 @@ fn project_generate(
     path: []const u8,
     options: struct { registry_check: bool, development: bool },
 ) !void {
+    try tools_check(gpa);
+
     // Ensure the tigerweb-node package is extracted to node_modules/tigerweb-node/.
     // The binary bundles the package — no npm install needed.
     ensure_package();
@@ -398,7 +550,7 @@ fn project_generate(
     };
 
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
-    try scanner.scan(allocator, .{
+    scanner.scan(allocator, .{
         .scan_dir = path,
         .manifest_path = manifest_path,
         .registry_path = "tigerweb/operations.json",
@@ -407,7 +559,16 @@ fn project_generate(
         .body_max = body_max.value,
         .client = .{ .development = options.development },
         .schema_dir = ".",
-    });
+    }) catch |err| switch (err) {
+        // The scan says itself what it cannot read: this is a write.
+        error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
+            stderr.print("error: cannot write in tigerweb/: {s}\n" ++
+                "  = help: it may belong to another user, from a build as root or in a " ++
+                "container\n", .{folder_error(err)}) catch {};
+            return error.ProjectRefused;
+        },
+        else => return err,
+    };
 
     // Step 2: Run the user's build hook (from .tigerweb file).
     try hook_run(allocator, build_hook);
@@ -415,6 +576,17 @@ fn project_generate(
     // Step 3: the copy of the handlers the scan made, put in place of
     // the one that ran, now that the module importing it is written.
     try scanner.client_swap(allocator, .{ .development = options.development });
+}
+
+/// Refuse a project whose handlers cannot run here, before anything is
+/// written (`project_tools.zig`).
+fn tools_check(gpa: std.mem.Allocator) !void {
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+
+    const missing = try project_tools.check(arena_state.allocator()) orelse return;
+    project_tools.write(stderr, missing) catch {};
+    return error.ProjectRefused;
 }
 
 /// Compile the project's server from the generated project file. The
@@ -474,10 +646,52 @@ const check_dir = "tigerweb/check";
 const check_program_path = check_dir ++ "/bin/tiger-web-check";
 const check_runs_path = check_dir ++ "/runs";
 
+const CheckCommand = struct {
+    path: ?[]const u8,
+    /// The tests to play; none given, all of the project's.
+    tests: []const [:0]const u8,
+};
+
+/// `check`'s arguments, when that is the command: the folder of the
+/// project's actions, and tests, in any order. A name that ends in
+/// `.test` is a test. By hand: `stdx.flags` reads no list. Null for
+/// another command, and when its help is asked, which `flags` prints.
+fn check_arguments(gpa: std.mem.Allocator) !?CheckCommand {
+    const argv = std.os.argv;
+    if (argv.len < 2 or !std.mem.eql(u8, std.mem.span(argv[1]), "check")) return null;
+    var tests: std.ArrayListUnmanaged([:0]const u8) = .empty;
+    errdefer tests.deinit(gpa);
+
+    var path: ?[]const u8 = null;
+    for (argv[2..]) |argument_z| {
+        const argument = std.mem.span(argument_z);
+        if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) {
+            tests.deinit(gpa);
+            return null;
+        }
+        if (std.mem.endsWith(u8, argument, ".test")) {
+            try tests.append(gpa, argument);
+            continue;
+        }
+        if (argument.len == 0 or argument[0] == '-' or path != null) {
+            stderr.print("error: `check` does not take '{s}'\n  = help: it takes the folder of " ++
+                "the project's actions, and tests: `tiger-web check`, `tiger-web check " ++
+                "tests/home.test`\n", .{argument}) catch {};
+            std.process.exit(1);
+        }
+        path = argument;
+    }
+    return .{ .path = path, .tests = try tests.toOwnedSlice(gpa) };
+}
+
 /// Build the project's simulated server and become it (`exec`), so that
 /// its exit code is this command's.
-fn cmd_check(gpa: std.mem.Allocator, args: CheckArgs) !void {
-    const path = args.path orelse handlers_dir_find("check") orelse return error.ProjectRefused;
+fn cmd_check(
+    gpa: std.mem.Allocator,
+    path_given: ?[]const u8,
+    tests: []const [:0]const u8,
+) !void {
+    const path = path_given orelse handlers_dir_find("check") orelse return error.ProjectRefused;
     {
         // What a build says of a project it accepts is not said: `check`
         // is run again and again, and its output is its tests'. What it
@@ -497,12 +711,17 @@ fn cmd_check(gpa: std.mem.Allocator, args: CheckArgs) !void {
         });
     }
     try server_compile(gpa, .check, .Debug, .baseline);
-    const argv = [_][]const u8{
+    var argv: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer argv.deinit(gpa);
+
+    try argv.appendSlice(gpa, &.{
         check_program_path,
-        "--handlers=" ++ replay_handlers_typescript,
+        "--handlers=" ++ check_handlers_typescript,
         "--runs=" ++ check_runs_path,
-    };
-    const err = std.process.execv(gpa, &argv);
+        "--",
+    });
+    for (tests) |name| try argv.append(gpa, name);
+    const err = std.process.execv(gpa, argv.items);
     stderr.print("error: could not run {s}: {}\n", .{ check_program_path, err }) catch {};
     return error.CommandFailed;
 }
@@ -565,7 +784,7 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
     // Watched from before the first compile, which takes the longest: a
     // file saved during it is a change the loop below then finds.
     var watcher = try FileWatcher.init(gpa, path);
-    try stdout.print("{s}[server]{s}  building...\n", .{ color("\x1b[36m"), color("\x1b[0m") });
+    try stdout.print("[server]  building...\n", .{});
     try server_compile(gpa, .server, .Debug, .baseline);
 
     // Handlers reach the signal's flag, not the server: installed
@@ -724,10 +943,8 @@ const DevProcesses = struct {
         dev.starting = null;
         dev.start() catch |err| switch (err) {
             error.ServerExitedBeforeReady => {
-                stderr.print("{s}[server]{s}  did not start, for what is said above. " ++
-                    "Waiting for the next save\n", .{
-                    color("\x1b[31m"), color("\x1b[0m"),
-                }) catch {};
+                stderr.print("[server]  did not start, for what is said above. " ++
+                    "Waiting for the next save of a file of the project\n", .{}) catch {};
                 assert(dev.server == null);
                 return;
             },
@@ -749,12 +966,12 @@ const DevProcesses = struct {
         dev.starting = null;
         if (exit_code == failure_record.assertion_stop_exit_code) {
             assertion_say(dev.gpa, dev.db_name);
-            stderr.print("{s}[server]{s}  stopped at an assertion. Waiting for the next " ++
-                "save\n", .{ color("\x1b[31m"), color("\x1b[0m") }) catch {};
+            stderr.print("[server]  stopped at an assertion. Waiting for the next " ++
+                "save\n", .{}) catch {};
             return;
         }
-        stderr.print("{s}[server]{s}  exited (code {d})\n", .{
-            color("\x1b[31m"), color("\x1b[0m"), exit_code,
+        stderr.print("[server]  exited (code {d})\n", .{
+            exit_code,
         }) catch {};
         return error.ServerExited;
     }
@@ -804,21 +1021,21 @@ const DevProcesses = struct {
                 dev.running_said = true;
                 try stdout_say(
                     \\
-                    \\  {s}Tiger Web running on http://localhost:{d}{s}
+                    \\  Tiger Web running on http://localhost:{d}
                     \\  Watching {s} for changes...
                     \\
                     \\
-                , .{ color("\x1b[1m"), dev.port, color("\x1b[0m"), path });
+                , .{ dev.port, path });
             },
             .failed => {
                 if (starting.failed_said) return;
                 starting.failed_said = true;
                 try stdout_say(
-                    \\{s}[sidecar]{s} your handlers did not start: the process that runs them ended,
+                    \\[sidecar] your handlers did not start: the process that runs them ended,
                     \\          and what it said is above. Until they start, every page of
                     \\          http://localhost:{d} is "Something went wrong". Save a fix in {s}.
                     \\
-                , .{ color("\x1b[31m"), color("\x1b[0m"), dev.port, path });
+                , .{ dev.port, path });
             },
             .starting => {
                 const waited_ns = std.time.nanoTimestamp() - starting.since_ns;
@@ -826,19 +1043,17 @@ const DevProcesses = struct {
                 if (starting.slow_said) return;
                 starting.slow_said = true;
                 try stdout_say(
-                    \\{s}[sidecar]{s} your handlers are not ready after {d} s. Until they are, every page
+                    \\[sidecar] your handlers are not ready after {d} s. Until they are, every page
                     \\          of http://localhost:{d} is "Something went wrong". Code that runs as
                     \\          a handler file loads (outside its functions) can hold them up.
                     \\
-                , .{ color("\x1b[33m"), color("\x1b[0m"), handlers_slow_s, dev.port });
+                , .{ handlers_slow_s, dev.port });
             },
         }
     }
 
     fn reloaded_print(dev: *const DevProcesses, reloaded: Reloaded) !void {
-        try stdout_say("{s}[watch]{s}   {s}\n", .{
-            color("\x1b[33m"),
-            color("\x1b[0m"),
+        try stdout_say("[watch]   {s}\n", .{
             switch (reloaded) {
                 .sidecar => if (dev.workers_run)
                     "sidecar and worker processes restarted"
@@ -1076,8 +1291,8 @@ fn dev_watch_loop(
     while (true) {
         if (shutdown_requested.load(.acquire)) {
             try stdout.print(
-                "\n{s}[dev]{s}     shutting down...\n",
-                .{ color("\x1b[36m"), color("\x1b[0m") },
+                "\n[dev]     shutting down...\n",
+                .{},
             );
             return;
         }
@@ -1093,8 +1308,8 @@ fn dev_watch_loop(
             const remaining_ns = dl - std.time.nanoTimestamp();
             if (remaining_ns <= 0) {
                 try stdout.print(
-                    "{s}[dev]{s}     timeout reached, shutting down\n",
-                    .{ color("\x1b[36m"), color("\x1b[0m") },
+                    "[dev]     timeout reached, shutting down\n",
+                    .{},
                 );
                 return;
             }
@@ -1111,14 +1326,12 @@ fn dev_watch_loop(
         try dev.server_check();
 
         try stdout.print(
-            "{s}[watch]{s}   change detected, rebuilding...\n",
-            .{ color("\x1b[33m"), color("\x1b[0m") },
+            "[watch]   change detected, rebuilding...\n",
+            .{},
         );
         dev_reload(gpa, path, dev) catch |err| switch (err) {
             error.ServerBuildFailed, error.ScanFailed => {
-                try stdout.print("{s}[watch]{s}   build failed — {s}\n", .{
-                    color("\x1b[33m"),
-                    color("\x1b[0m"),
+                try stdout.print("[watch]   build failed — {s}\n", .{
                     if (dev.server == null)
                         "no server is running"
                     else
@@ -1152,10 +1365,8 @@ fn assertion_say(gpa: std.mem.Allocator, db_name: []const u8) void {
         .sidecar_assertion,
         &header,
     ) orelse return;
-    stderr.print("{s}[server]{s}  assertion failed: {}\n" ++
+    stderr.print("[server]  assertion failed: {}\n" ++
         "           tiger-web failures {s} {x:0>32}\n", .{
-        color("\x1b[31m"),
-        color("\x1b[0m"),
         std.zig.fmtEscapes(header.text()),
         db_name,
         header.reference,
@@ -1245,9 +1456,9 @@ const DotTigerweb = struct {
 fn read_dot_tigerweb(allocator: std.mem.Allocator) ?DotTigerweb {
     const content = std.fs.cwd().readFileAlloc(allocator, ".tigerweb", 4096) catch {
         stderr.print(
-            "error: no .tigerweb file — run 'tiger-web new' or create one with:\n" ++
-                "  build = <your build command>\n" ++
-                "  start = exec <your sidecar command, the process itself: no npx>\n",
+            "error: there is no .tigerweb file here, so this is not a project's folder\n" ++
+                "  = help: go to the project's folder, or make a project: " ++
+                "`tiger-web new --ts my-app`\n",
             .{},
         ) catch {};
         return null;
@@ -1456,6 +1667,8 @@ const package_files = .{
     },
     .{ "node_modules/tigerweb-node/src/answer.ts", @embedFile("packages/ts/src/answer.ts") },
     .{ "node_modules/tigerweb-node/src/failure.ts", @embedFile("packages/ts/src/failure.ts") },
+    .{ "node_modules/tigerweb-node/src/left.ts", @embedFile("packages/ts/src/left.ts") },
+    .{ "node_modules/tigerweb-node/src/place.ts", @embedFile("packages/ts/src/place.ts") },
     .{ "node_modules/tigerweb-node/src/items.ts", @embedFile("packages/ts/src/items.ts") },
     .{ "node_modules/tigerweb-node/src/random.ts", @embedFile("packages/ts/src/random.ts") },
     .{ "node_modules/tigerweb-node/src/ambient.ts", @embedFile("packages/ts/src/ambient.ts") },
@@ -1598,6 +1811,12 @@ fn hook_run(allocator: std.mem.Allocator, hook: []const u8) !void {
     };
     if (code != 0) {
         stderr.print("command failed (exit {d})\n", .{code}) catch {};
+        // The shell's word for a command that is not there.
+        const command_absent = 127;
+        if (code == command_absent) stderr.print("  = help: it is a line of .tigerweb, run as " ++
+            "`sh -c` runs it: `{s}`; quotes around the whole of it make it one name\n", .{
+            hook,
+        }) catch {};
         return error.CommandFailed;
     }
 }

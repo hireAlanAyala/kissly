@@ -889,7 +889,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 .sidecar_assertion => "an assertion failed",
                 .sidecar_limit => "its SDK refused a limit at the call",
                 .sidecar_call_unreadable => "its SDK could not read its CALL",
-                .worker_deadline => "it ran past its timeout, and is stopped",
+                .worker_deadline => "it ran past its `// timeout`, and is stopped",
                 .worker_process_ended => "its process ended while it ran",
                 .worker_queries_too_many => "it asked more queries than a worker may",
                 .answer_violation => "its answer is not one a worker may give",

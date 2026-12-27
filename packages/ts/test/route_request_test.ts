@@ -158,16 +158,39 @@ assertEq(methodNames, ["get", "put", "post", "delete"], "method wire values");
   for (const path of ["/things/ff", `/things/${uuid_a.toUpperCase()}`, `/things/${uuid_a}0`]) {
     assert(runRoute(entry, pathId, "get", path, "", context) === null, `${path} does not match`);
   }
-  // An absent id is the zero id, as it was (the owner's to decide:
-  // docs/plans/developer-primitives.md, "Strict ids").
+  // An id left out, or null, is none: the zero id.
   const absent: RouteFunction = () => ({ data: {} });
   const none = runRoute(entry, absent, "get", "/things/x", "", context);
   assert(none !== null, "no id: the route matches");
   assertEq(routedId(none!), "0".repeat(32), "no id → zero");
-  assertEq(routedId({ id: null as unknown as string }), "0".repeat(32), "null id → zero");
-  const empty = runRoute(entry, () => ({ id: "" }), "get", "/things/x", "", context);
-  assert(empty !== null, "an empty id is no id: the route matches");
-  assertEq(routedId(empty!), "0".repeat(32), "empty id → zero");
+  const nothing = runRoute(entry, () => ({ id: null as any }), "get", "/things/x", "", context);
+  assert(nothing !== null, "a null id: the route matches");
+  assertEq(routedId(nothing!), "0".repeat(32), "null id → zero");
+  // Written, and undefined: refused, with the names there are. It ran
+  // the action on the zero id, and said nothing.
+  const said = (at: RouteEntry, path: string, returned: RouteFunction): string => {
+    try { runRoute(at, returned, "get", path, "", context); } catch (e: any) { return e.message; }
+    return "";
+  };
+  const cause = "and a field the body does not have is undefined; the action did not run. " +
+    "Leave id out if the action has none";
+  assertEq(said(entry, "/things/x", (request) => ({ id: request.params.thing_id })),
+    `[route] .get_thing: id is undefined: this path's parameters are \`id\`, ${cause}`,
+    "an undefined id, with the path's parameter");
+  // A declared query parameter is a name to take it from, sent or not.
+  assertEq(said({ ...entry, query_params: ["tab"] }, "/things/x", () => ({ id: undefined })),
+    `[route] .get_thing: id is undefined: this path's parameters are \`id\`, \`tab\`, ${cause}`,
+    "an undefined id, with the query's parameter");
+  assertEq(said({ ...entry, pattern: "/things" }, "/things", () => ({ id: undefined, data: {} })),
+    `[route] .get_thing: id is undefined: this path has no parameters, ${cause}`,
+    "an undefined id, on a path with none");
+  // What else is nothing, and was read as zero: the same.
+  for (const [id, shown] of [["", '""'], [0, "0"], [false, "false"], [NaN, "NaN"]]) {
+    assertEq(said(entry, "/things/x", () => ({ id: id as any })),
+      `[route] .get_thing: id is ${shown}: this path's parameters are \`id\`, and an id is 32 ` +
+      "lowercase hex digits; the action did not run. Leave id out if the action has none",
+      `an id that is ${shown}`);
+  }
   assertEq(routedId({ id: uuid_a }), uuid_a, "32 hex kept");
   assertEq(idParse("0".repeat(32)), "0".repeat(32), "the zero id written out is an id");
   const dashed = runRoute(entry, pathId, "get", "/things/aabbccdd-1122-3344-aabb-ccdd11223344", "", context);
