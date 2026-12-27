@@ -32,6 +32,7 @@ const stdx = @import("stdx");
 const Shell = @import("shell.zig");
 const EntryHeader = @import("framework/wal.zig").EntryHeader;
 const project_tests_items = @import("project_tests_items.zig");
+const project_tests_secrets = @import("project_tests_secrets.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const failure_page = @import("framework/failure_page.zig");
 const failure_record = @import("framework/failure_record.zig");
@@ -1265,10 +1266,13 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
 
     try dir.writeFile(.{ .sub_path = "src/count_seen.ts", .data = count_seen_source });
 
+    try project_tests_secrets.prepare(shell, project);
+
     var dev = try ProjectServer.start(shell, project);
     defer dev.stop();
 
     try dev.wait_until_serving();
+    try project_tests_secrets.check_cookie(&dev);
 
     // One trip, a write; two trips; a dispatch whose worker runs; a
     // handle that throws; a worker that throws; the counter, twice.
@@ -1473,6 +1477,9 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
         });
         try replay_expect(replay, 2, &.{"recorded with another registry of actions"}, &.{});
     }
+    // `dev`, its server and the replays were given the server's key, and
+    // the project's code was not.
+    try project_tests_secrets.check(shell, project, &.{ .requests, .worker, .replay, .build });
 }
 
 test "scaffolded project: replay --all gives every recorded call again, each alone" {
@@ -3780,6 +3787,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     const project = try project_scaffold(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
 
+    try project_tests_secrets.prepare(shell, project);
     try shell.env.put("TIGERWEB_ZIG", zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
     {
@@ -3803,6 +3811,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     defer paths.shared_memory_remove(port);
 
     try server.wait_until_body(.GET, "/", "No items yet");
+    try project_tests_secrets.check_cookie(&server);
 
     // The project has a worker: beside its sidecar, the server runs its
     // worker processes, four unless told otherwise.
@@ -3894,6 +3903,10 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
             } else return error.SidecarOutlivedServer;
         }
     }
+
+    // The server was given its key, and nothing it started was, the
+    // processes it started again included.
+    try project_tests_secrets.check(shell, project, &.{ .requests, .worker, .build });
 }
 
 test "scaffolded project: a server held up pairs every process that connected meanwhile" {
@@ -4470,6 +4483,7 @@ pub const ProjectServer = struct {
             try toolchain_cache(shell),
         }, shell.arena.allocator());
         child.cwd = project;
+        child.env_map = &shell.env;
         child.stdin_behavior = .Ignore;
         child.stdout_behavior = .Ignore;
         child.stderr_behavior = .Ignore;
@@ -4512,6 +4526,7 @@ pub const ProjectServer = struct {
             try shell.fmt("{d}", .{port}),
         }, arena);
         child.cwd = project;
+        child.env_map = &shell.env;
         child.stdin_behavior = .Ignore;
         child.stdout_behavior = .Ignore;
         child.stderr_behavior = .Ignore;

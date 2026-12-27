@@ -6,6 +6,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  Handlers, workers and the build hook are no longer given `SECRET_KEY`. Before, any package an
+  application used could read the key the server signs logins with, and sign in as anyone.
+
+  - Breaking: `process.env.SECRET_KEY` is `undefined` in your code, under `start`, `dev` and
+    `replay`. If your application used it as a key of its own, give that key another name. Every
+    other variable still arrives.
+  - If you ran a package you do not trust, set a new `SECRET_KEY`. That signs everyone out.
+
 - [#108](https://github.com/hireAlanAyala/tiger_web/pull/108)
 
   Actions that write commit in the order of their times, even when the machine's clock is set back
