@@ -19,7 +19,7 @@ Each line points to where the thing is worked out. A line that says
 - [ ] Every call takes the same arguments, in every language
   (`../internal/decision-one-call-shape.md`).
 - [ ] TypeScript refuses a whole number it cannot hold
-  (`../internal/decision-adapter-core.md`).
+  (`../internal/decision-adapter-core.md`): #137.
 - [x] Handlers and workers are not given `SECRET_KEY`, which signs the
   login cookies: #132, merged 2026-12-26.
 - [x] A test program that never ends names its seed and fails within
@@ -28,7 +28,7 @@ Each line points to where the thing is worked out. A line that says
   program can loop for ever while it prints its trace. Not the server.
   Merged: #134.
 - [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
-  steps. Steps 1 and 5 are written; 2 to 4 follow when they are merged.
+  steps. Steps 1 and 5 are #138; 2 to 4 follow when it is merged.
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Being fixed, one at a time,
   each checked against how it behaves now: the frame checksum, reading a
@@ -43,8 +43,8 @@ Each line points to where the thing is worked out. A line that says
 - [x] The two measurements before `pack` is built, made 2026-12-26
   (`pack-measure.md`), and the limited loop after them. They led to the
   owner's choice: a bucket for a real site, a folder for development only.
-- [ ] A request no longer pays for live pages when none is open: written
-  and reviewed: #136.
+- [x] The server looks only at the places for live pages that are in
+  use: #136, merged 2026-12-26.
 - [ ] The server remembers prepared SQL for writes too, and two reads no
   longer push each other out (approved by the owner, 2026-12-26). Written
   and reviewed. Measured on a rented machine: refused orders 33% more a
