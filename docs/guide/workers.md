@@ -18,8 +18,8 @@ import { worker } from "tigerweb-node";
 
 // [handle] .create_order
 export function handle(ctx: HandleContext, db: WriteDb): string {
-  db.execute("INSERT INTO orders (id, total_cents, payment_status, charge_key) " +
-    "VALUES (?1, ?2, 'charging', ?1)", [ctx.id, total]);
+  db.execute(`INSERT INTO orders (id, total_cents, payment_status, charge_key)
+    VALUES (?1, ?2, 'charging', ?1)`, [ctx.id, total]);
   worker.charge_payment(ctx.id, { amount: total, key: ctx.id });
   return "ok";
 }
@@ -674,3 +674,6 @@ POST /orders                      {"id": "...", "items": [...]}
 GET  /orders/<id>                 ... payment: charging
 GET  /orders/<id>                 ... payment: paid (ch_...)
 ```
+
+For a page that shows a loading bar until the worker is done, see the
+recipe [Show that a worker is running](../../site/docs/recipes/show-a-worker-is-running.md).

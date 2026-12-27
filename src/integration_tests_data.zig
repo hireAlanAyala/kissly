@@ -822,6 +822,7 @@ test "start: another user's file is refused, and a folder only when it cannot be
     // User 2, in group 5 and not in it, and a folder of user 1 that group
     // 5 may write. A server that serves is stopped after a while: 124.
     const script =
+        \\setpriv --reuid 2 --regid 2 --clear-groups true 2>/dev/null || { echo denied; exit; }
         \\cd / && mkdir "$1/shop" && chown 1:5 "$1/shop" && chmod 2770 "$1/shop"
         \\as() { timeout 3 setpriv --reuid 2 --regid 2 "$@"; echo "exit $?"; }
         \\as --groups 5 "$0" create "$1/shop" | grep exit
@@ -833,6 +834,9 @@ test "start: another user's file is refused, and a folder only when it cannot be
         \\chown -R 0:0 "$1/shop"
     ;
     const result = try run_namespaced(&site, &.{ "--map-auto", "-r" }, script);
+    // The machine makes the namespace and gives its root no power over
+    // the other users (AppArmor, on Ubuntu 24.04).
+    if (std.mem.eql(u8, result.stdout, "denied\n")) return error.SkipZigTest;
     errdefer std.debug.print("{s}{s}\n", .{ result.stdout, result.stderr });
     try testing.expectEqualStrings("exit 0\nexit 124\nexit 1\nexit 1\nexit 1\n", result.stdout);
     site.folder = try std.fs.path.join(site.arena(), &.{ site.folder, "shop" });

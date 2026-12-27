@@ -60,6 +60,7 @@ comptime {
     _ = @import("annotation_sql.zig");
     _ = @import("annotation_binding.zig");
     _ = @import("annotation_call_shape_test.zig");
+    _ = @import("annotation_database_use_test.zig");
     _ = @import("annotation_binding_test.zig");
     _ = @import("tree_sitter.zig");
     _ = @import("client_html.zig");
@@ -86,6 +87,8 @@ comptime {
     _ = @import("write_ledger.zig");
     _ = @import("css_tokenizer.zig");
     _ = @import("build_diagnostic.zig");
+    _ = @import("database_guarantees.zig");
+    _ = @import("database_guarantees_test.zig");
     _ = @import("annotation_migrations.zig");
     _ = @import("annotation_migrations_test.zig");
     _ = @import("annotation_queries.zig");
@@ -204,6 +207,7 @@ comptime {
     _ = @import("scripts/cfo.zig");
     _ = @import("scripts/changelog.zig");
     _ = @import("scripts/compare.zig");
+    _ = @import("scripts/guarantees.zig");
 
     // What the CLI builds a user's server with.
     _ = @import("source_archive.zig");
@@ -300,6 +304,7 @@ const excluded_files = [_][]const u8{
     "src/sim_sidecar_engine.zig",
     "src/sim_sidecar_failures.zig",
     "src/sim_sidecar_files.zig",
+    "src/sim_sidecar_guarantees.zig",
     "src/sim_sidecar_lifecycle.zig",
     "src/sim_sidecar_native.zig",
     "src/sim_sidecar_random.zig",
@@ -333,8 +338,10 @@ const excluded_files = [_][]const u8{
     // Test binaries of their own, each built with options this one
     // does not have (the path of the built server; the scaffold).
     "src/integration_tests.zig",
+    // Imported by integration_tests.zig, in its binary.
     "src/integration_tests_data.zig",
     "src/integration_tests_keep.zig",
+    "src/integration_tests_saves.zig",
     "src/project_tests.zig",
     // Imported by project_tests.zig, in its binary.
     "src/project_tests_fingerprint.zig",
@@ -354,6 +361,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_migrations.zig",
     "src/project_tests_dev_refusal.zig",
     "src/project_tests_first_app.zig",
+    "src/project_tests_recipe_worker_progress.zig",
     "src/project_tests_load_failure.zig",
     "src/project_tests_size.zig",
     "src/project_tests_assert.zig",

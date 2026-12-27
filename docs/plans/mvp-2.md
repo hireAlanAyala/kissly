@@ -27,8 +27,17 @@ Each line points to where the thing is worked out. A line that says
   machine: a flaky test of its own failed, and on ARM a failing test
   program can loop for ever while it prints its trace. Not the server.
   Merged: #134.
-- [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
-  steps. Steps 1 and 5 are merged (#138); 2 to 4 are next.
+- [x] What belongs in `server.zig` (`server-split.md`): all five steps,
+  #138 and #147, merged 2026-12-27. No speed lost in TypeScript, 0.8% in
+  Zig, which SQLite without its locks for threads is to give back.
+- [x] A written test says what a worker was told, `given {...}`: #150,
+  merged 2026-12-27.
+- [x] `tiger-web trace` says in the terminal where the time went: #149,
+  merged 2026-12-27.
+- [x] The errors that leave a developer stuck: #155.
+- [x] Recipes in the docs, and the first: #157.
+- [ ] Every SQL statement checked, and the database's promises listed: #158.
+- [ ] A site's data in a folder, one server on it by any name: #159.
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Merged 2026-12-27 in #141: the
   frame checksum, reading a browser's headers, the check of a page for
@@ -99,7 +108,7 @@ What it asks of Kissly, most important first:
    charged for one hour instead of four passed all 71 tests; so did a
    worker that used a new key for each try of a refund, which pays twice.
    Ruled by the owner, 2026-12-27: `given {...}` under the worker's end
-   (`action-tests.md`). Being built.
+   (`action-tests.md`). Merged: #150.
    The worker's own code needs an answer too.
 2. [ ] **Nothing says which rules have no test that would notice.** This
    is what pays for repeating checks (`decision-repeat-checks.md`). The
@@ -274,6 +283,9 @@ From `syntax-audit.md` unless said otherwise.
 The owner, 2026-12-27. What an error owes its reader:
 `../internal/decision-error-messages.md`.
 
+- [ ] **The system that keeps errors clear** (`errors.md`): decided
+  2026-12-27. One shape everywhere, a name for each, a test that causes
+  each. Begun when #155 and the first half of `keep-the-data.md` are in.
 - [ ] The 114 bad errors of the build and of everyday development: being
   fixed.
 - [ ] **What running an application does to its data.** Tried on a clean

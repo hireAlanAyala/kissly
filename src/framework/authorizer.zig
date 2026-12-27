@@ -233,11 +233,16 @@ pub const OpenFile = enum { create, existing };
 
 /// Open a connection whose clock is watched: `sqlite3_open`, on SQLite's
 /// own file system with `clock_read` for its clock.
+///
+/// Without the connection's mutex (`SQLITE_OPEN_NOMUTEX`): one thread
+/// uses a connection, the one that opened it, and the lock it would take
+/// at every call into SQLite, a column read included, was 6% of the
+/// instructions of a small write. A second thread must open its own.
 pub fn open(path: [*:0]const u8, db: *?*c.sqlite3, file: OpenFile) c_int {
     vfs_once.call();
-    const flags: c_int = switch (file) {
-        .create => c.SQLITE_OPEN_READWRITE | c.SQLITE_OPEN_CREATE,
-        .existing => c.SQLITE_OPEN_READWRITE,
+    const flags: c_int = c.SQLITE_OPEN_NOMUTEX | c.SQLITE_OPEN_READWRITE | switch (file) {
+        .create => c.SQLITE_OPEN_CREATE,
+        .existing => 0,
     };
     return c.sqlite3_open_v2(path, db, flags, vfs_name);
 }

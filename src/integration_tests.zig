@@ -26,10 +26,12 @@ const failure_page = @import("framework/failure_page.zig");
 
 const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
 
-// A start and the files of its database, in a file of its own.
+// A start and the files of its database, and what a server keeps of its
+// saves, each in a file of its own.
 comptime {
     _ = @import("integration_tests_data.zig");
     _ = @import("integration_tests_keep.zig");
+    _ = @import("integration_tests_saves.zig");
 }
 
 test "start smoke" {
