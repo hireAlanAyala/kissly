@@ -856,9 +856,22 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// Open the connection, and change nothing in the file: whether
         /// it is this server's to change is not known yet (`check`).
         pub fn open(path: [*:0]const u8) error{SqliteOpenFailed}!Storage {
+            return open_file(path, .create);
+        }
+
+        /// `open`, of a file that is there: a server's start never makes
+        /// a database.
+        pub fn open_existing(path: [*:0]const u8) error{SqliteOpenFailed}!Storage {
+            return open_file(path, .existing);
+        }
+
+        fn open_file(
+            path: [*:0]const u8,
+            file: authorizer.OpenFile,
+        ) error{SqliteOpenFailed}!Storage {
             sqlite_memory.keep_freed();
             var db: ?*c.sqlite3 = null;
-            const rc = authorizer.open(path, &db);
+            const rc = authorizer.open(path, &db, file);
             if (rc != c.SQLITE_OK) {
                 if (db) |d| _ = c.sqlite3_close(d);
                 return error.SqliteOpenFailed;
@@ -890,6 +903,14 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         pub fn check(self: *Storage) ?migrations.Refusal {
             assert(!self.is_ready);
             return migrations.check(self.db, if (project_schema) |*schema| schema else return null);
+        }
+
+        /// What the last call on the connection met, when it was a fault
+        /// of the file or its disk: for a start that could not read what
+        /// is the framework's own (`log_identity_read`).
+        pub fn disk_fault(self: *Storage) ?migrations.Refusal {
+            assert(!self.is_ready);
+            return .{ .reason = migrations.disk_reason(self.db) orelse return null };
         }
 
         /// The database is the server's to change: the settings its
@@ -1428,7 +1449,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             return .{ .count = count, .floor_ms = floor_ms };
         }
 
-        fn log_table_exists(self: *Storage) bool {
+        pub fn log_table_exists(self: *Storage) bool {
             framework_statement_begin();
             defer framework_statement_end();
 

@@ -109,7 +109,7 @@ Each slot holds the largest record whole, so nothing is cut and a
 developer has nothing to declare. The file is made at its full logical
 size with `ftruncate`.
 
-- 256 slots are 132 MiB of logical size.
+- 256 slots are 129 MiB (135 MB) of logical size.
 - A record without inputs is one 4 KiB write: 1 MiB when all 256 are
   written.
 - With inputs a record is 4 KiB plus its frames, at most 516 KiB: 129
@@ -132,18 +132,25 @@ that a full disk shows at start (`fs_allocate` in
   is not reserved: a development database may sit on a scarce disk, and
   whether a record is lost to a full disk there is the developer's
   trade on their own machine, not a production server's.
-- **A reservation that cannot be made does not stop the start**, as a
-  full disk never has: no room, a spent quota, or a file system without
-  `fallocate` (or not Linux) is said in one warning, that records may
-  be lost when the disk fills, and the server runs with the file as it
-  is. Any other error (an I/O error, a file the server may not change)
+- **The record never takes the database's room (2026-12-27).** It is
+  kept only when 64 MB stay free after it (`disk.free_min`). With less,
+  or when the reservation fails half way (another program took the
+  room, a spent quota), what it took is given back, slot by slot, with
+  every record that is there kept, and the server says so and runs
+  without a record. Before, `fallocate` kept what it could get: a disk
+  with too little room was filled by the record at every start, and the
+  database could not be written (find 2 of the trial in
+  `docs/plans/keep-the-data.md`).
+- **A file system without `fallocate`** (or not Linux) is said in one
+  warning, that records may be lost when the disk fills, and the server
+  runs with the file as it is. Any other error (an I/O error, a file the server may not change)
   stops the start as a file that cannot be opened does.
 - **Not TigerBeetle's fallback.** On a file system without `fallocate`
   TigerBeetle writes the file's last sector, which sets its size and
   reserves nothing more; the size is set here already. Writing the
   whole length to force the room would cost a write of up to 8.1 GiB at
   every start on such a file system, for room the warning names.
-- **The cost.** 132 MiB of disk at the default, 8.1 GiB at the most
+- **The cost.** 129 MiB of disk at the default, 8.1 GiB at the most
   slots, held while the server never fails. Storage is cheap; a record
   lost at the moment it is wanted is not.
 
@@ -182,10 +189,13 @@ with one line per tick that dropped any.
   the first failure needs one.
 - A full disk or a spent quota while the file's header is written does
   not stop the start. The server runs without a record, as it does when
-  a later write fails, and says so. The next start moves the unfinished
-  file aside.
-- Without `--failures-calls` the file's whole size is reserved (above):
-  a reservation that cannot be made is said and the server runs on.
+  a later write fails, and says so.
+- A file whose header is all zeros is a new one, begun where it is: it
+  was made just before the machine lost power, its size reached the
+  disk and its header did not. It was moved aside, with 129 MiB that
+  held nothing.
+- Without `--failures-calls` the file's whole size is reserved (above),
+  or the server runs without a record.
 
 ## Kinds and causes
 
@@ -327,7 +337,7 @@ successes recorded too, not only failures.
   800 a second; a load test against `dev` drops some, and its
   failures may be among them, which is said in the tick's line. Not
   changed: nothing measured asks for it.
-- **Reading.** `tiger-web failures <db>` lists failures only, as
+- **Reading.** `tiger-web failures <folder>` lists failures only, as
   before; `--calls` lists the call records too, marked `call <n>` with
   their stage. A reference shows every record of it, oldest first.
   `--raw` writes one record's frames: the reference's one, or, when it
@@ -335,7 +345,7 @@ successes recorded too, not only failures.
 
 ## Replay (built 2026-12-12)
 
-`tiger-web replay [--call=<n>] <db or record file> [<reference>]` gives
+`tiger-web replay [--call=<n>] <folder or record file> [<reference>]` gives
 a record's CALLs to the project's handlers as they are now, shows what
 they print, and compares each answer with the recorded one, byte for
 byte. A debugging tool first (the owner's notes: find the input, add a
@@ -404,7 +414,7 @@ not as a user reads it.
 - **Exit code.** 0 when every CALL gave its recorded answer, 1 when one
   did not or had none to compare with, 2 when refused or the handlers'
   process could not answer. Tests and scripts rely on it.
-- **Export.** `tiger-web failures --export=<file> <db> <reference>`
+- **Export.** `tiger-web failures --export=<file> <folder> <reference>`
   copies the reference's records (or `--call`'s one) to a new file in
   the record's own format: a file header and a slot per record, each
   copied verbatim with its checksums but for its sequence, which is
@@ -435,7 +445,7 @@ not as a user reads it.
 
 ## Replay of every record (built 2026-12-12)
 
-`tiger-web replay --all <db or record file>` replays every record that
+`tiger-web replay --all <folder or record file>` replays every record that
 can be replayed, oldest first, and fails if any answer differs from the
 recorded one. The determinism of handlers is otherwise enforced only
 where a source can be blocked: the build's check and the sidecar's
@@ -657,7 +667,7 @@ that answered its CALL.
 
 ## A CALL as text (built 2026-12-12)
 
-`tiger-web failures --export=<file>.json <db> <reference> [--call=<n>]`
+`tiger-web failures --export=<file>.json <folder> <reference> [--call=<n>]`
 writes one recorded CALL as JSON; `tiger-web replay <file>.json` reads
 it, encodes it and gives it to the handlers. The owner's goal: a CALL a
 developer can read, edit and run (`src/call_text.zig`; the user's view
@@ -780,8 +790,8 @@ to the user for them to debug easily". With `--failures-on-page`, which
 under its plain message (`failure_page.write_development`): the
 operation, the stage, the cause and its kind, what was applied, how
 long the CALL took, the sidecar's error text, and the two commands to
-run next, `tiger-web failures <db> <reference>` and `tiger-web replay
-<db> <reference>`, with the database as the server was given it and
+run next, `tiger-web failures <folder> <reference>` and `tiger-web replay
+<folder> <reference>`, with the database as the server was given it and
 the reference filled in. Both forms: before `</body>` in a navigation's
 document, inside the notice of a Datastar event.
 
@@ -822,7 +832,7 @@ document, inside the notice of a Datastar event.
   (`protocol.failure_text_max`, 1,024 bytes, at most 6,144 escaped), a
   duration, a log entry's number, and two commands whose path is at
   most `db_path_max` (1,024 bytes; `--failures-on-page` with a longer
-  `--db` is refused) at 16 bytes a byte (`'` is `'\''` and each `'`
+  `--data` is refused) at 16 bytes a byte (`'` is `'\''` and each `'`
   `&#39;`). With the longest production page and cookie, under 46 KiB.
   A unit test writes the worst case. A stream's request never gets the
   page (it is told to ask again), so the stream page limit does not
@@ -842,7 +852,7 @@ document, inside the notice of a Datastar event.
 
 ## Reading it: `tiger-web failures`
 
-`tiger-web failures <db> [<reference>] [--raw]` lists the records newest
+`tiger-web failures <folder> [<reference>] [--raw]` lists the records newest
 first, or shows one in full by its reference or a prefix of at least 8
 of its digits, with the CALL and its answer decoded. `--raw` writes the
 frames' bytes; `--export` copies the records to a file of their own

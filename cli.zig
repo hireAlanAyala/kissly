@@ -38,6 +38,7 @@ const protocol = @import("src/framework/protocol.zig");
 const admin = @import("src/framework/admin.zig");
 const secrets = @import("src/framework/secrets.zig");
 const toolchain = @import("src/toolchain.zig");
+const data_folder = @import("src/data_folder.zig");
 const dev_machine = @import("src/dev_machine.zig");
 const project_tools = @import("src/project_tools.zig");
 
@@ -795,7 +796,7 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
 
     var dev = DevProcesses{
         .gpa = gpa,
-        .db_name = hooks.db_name,
+        .data = hooks.data,
         .start_hook = hooks.start_hook,
         .port = args.port,
         .workers_run = try manifest_has_worker(gpa),
@@ -827,7 +828,7 @@ fn dev_refused(gpa: std.mem.Allocator) bool {
 const DevHooks = struct {
     dot_tigerweb: DotTigerweb, // owned by caller; holds the backing storage
     start_hook: []const u8,
-    db_name: []const u8,
+    data: []const u8,
 };
 
 fn read_dev_hooks(gpa: std.mem.Allocator) !DevHooks {
@@ -839,8 +840,8 @@ fn read_dev_hooks(gpa: std.mem.Allocator) !DevHooks {
         stderr.print("error: .tigerweb file missing 'start' hook\n", .{}) catch {};
         std.process.exit(1);
     };
-    const db_name = dot_tigerweb.values.get(.db) orelse "tiger_web.db";
-    return .{ .dot_tigerweb = dot_tigerweb, .start_hook = start_hook, .db_name = db_name };
+    const data = dot_tigerweb.values.get(.data) orelse ".";
+    return .{ .dot_tigerweb = dot_tigerweb, .start_hook = start_hook, .data = data };
 }
 
 /// The worker processes `dev` has the server start for a project with a
@@ -894,7 +895,7 @@ fn sidecars_status(port: u16) admin.SidecarsStatus {
 /// (`sidecars_restart`).
 const DevProcesses = struct {
     gpa: std.mem.Allocator,
-    db_name: []const u8,
+    data: []const u8,
     start_hook: []const u8,
     /// 0 until the first server has started and said which port it
     /// got. Later servers are started on that same port, so the address
@@ -928,7 +929,7 @@ const DevProcesses = struct {
         assert(dev.server == null);
         dev.server = try ServerChild.spawn(dev.gpa, .{
             .port = dev.port,
-            .db_name = dev.db_name,
+            .data = dev.data,
             .start_hook = dev.start_hook,
         });
         dev.port = dev.server.?.port;
@@ -965,7 +966,7 @@ const DevProcesses = struct {
         dev.server = null;
         dev.starting = null;
         if (exit_code == failure_record.assertion_stop_exit_code) {
-            assertion_say(dev.gpa, dev.db_name);
+            assertion_say(dev.gpa, dev.data);
             stderr.print("[server]  stopped at an assertion. Waiting for the next " ++
                 "save\n", .{}) catch {};
             return;
@@ -1114,7 +1115,7 @@ const ServerChild = struct {
     const Options = struct {
         /// 0 lets the server pick one.
         port: u16,
-        db_name: []const u8,
+        data: []const u8,
         /// The `.tigerweb` `start` line: a shell command, which the
         /// server runs with `sh -c` for each process it starts, given
         /// `SHM`, `SOCK` and `TIGERWEB_ROLE` in its environment.
@@ -1145,14 +1146,16 @@ const ServerChild = struct {
         server.sock_path_len = @intCast(sock.len);
 
         var port_buf: [16]u8 = undefined;
-        var db_buf: [256]u8 = undefined;
+        var data_buf: [256]u8 = undefined;
         var sidecar_buf: [96]u8 = undefined;
         const argv = [_][]const u8{
             server_dev_path,
             "start",
             std.fmt.bufPrint(&port_buf, "--port={d}", .{port}) catch unreachable,
-            std.fmt.bufPrint(&db_buf, "--db={s}", .{options.db_name}) catch
-                return error.DbNameTooLong,
+            std.fmt.bufPrint(&data_buf, "--data={s}", .{options.data}) catch
+                return error.DataPathTooLong,
+            // Made when it is not there, and made again when it is gone.
+            "--development",
             std.fmt.bufPrint(&sidecar_buf, "--sidecar={s}", .{sock}) catch unreachable,
             // A project with no worker gets none, whatever this says.
             std.fmt.comptimePrint("--workers={d}", .{dev_worker_processes}),
@@ -1346,14 +1349,17 @@ fn dev_watch_loop(
 
 const Reloaded = enum { sidecar, server_and_sidecar };
 
-/// The newest assertion's record in `<db>.failures`, said: its action,
+/// The newest assertion's record in `tiger_web.db.failures`, said: its action,
 /// its reference and its text, which says where the assertion is. A file
 /// that cannot be read says nothing more than the server's log above.
-fn assertion_say(gpa: std.mem.Allocator, db_name: []const u8) void {
-    const path = std.fmt.allocPrintZ(gpa, "{s}.failures", .{db_name}) catch return;
-    defer gpa.free(path);
+fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
 
-    const file = std.fs.cwd().openFileZ(path, .{}) catch return;
+    const arena = arena_state.allocator();
+    const db = data_folder.database_path(arena, data) catch return;
+    const path = std.mem.concat(arena, u8, &.{ db, failure_record.file_suffix }) catch return;
+    const file = std.fs.cwd().openFile(path, .{}) catch return;
     defer file.close();
 
     const source: failure_record.Target = .{ .file = file.handle };
@@ -1368,7 +1374,7 @@ fn assertion_say(gpa: std.mem.Allocator, db_name: []const u8) void {
     stderr.print("[server]  assertion failed: {}\n" ++
         "           tiger-web failures {s} {x:0>32}\n", .{
         std.zig.fmtEscapes(header.text()),
-        db_name,
+        data,
         header.reference,
     }) catch {};
 }
@@ -1434,9 +1440,9 @@ fn dev_reload(gpa: std.mem.Allocator, path: []const u8, dev: *DevProcesses) !voi
 /// named by this enum and cannot be missing from it, and a key the
 /// file has that is not here stops the command that reads it: a
 /// misspelt key would otherwise do nothing and tell nobody.
-const DotTigerwebKey = enum { build, start, db, body_max };
+const DotTigerwebKey = enum { build, start, data, body_max };
 
-/// "build, start, db, body_max", for the message about an unknown key.
+/// "build, start, data, body_max", for the message about an unknown key.
 const dot_tigerweb_keys_text = keys: {
     var text: []const u8 = "";
     for (std.meta.fieldNames(DotTigerwebKey), 0..) |name, index| {

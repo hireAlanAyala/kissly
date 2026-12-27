@@ -5,7 +5,7 @@
 # Prerequisites:
 #   - hey: go install github.com/rakyll/hey@latest
 #   - source dev.env (sets SECRET_KEY)
-#   - Server running: ./zig/zig build run
+#   - Server running: ./zig/zig build run -- start --development --data=.
 #
 # Usage:
 #   ./loadtest.sh                  # run all (seed + HTTP benchmarks)
@@ -32,7 +32,7 @@ SEED_COUNT="${SEED_COUNT:-50}"
 # Verify server is reachable before running anything.
 if ! curl -sf "$HOST/products" > /dev/null 2>&1; then
     echo "error: server not reachable at $HOST"
-    echo "Start it with: source dev.env && ./zig/zig build run"
+    echo "Start it with: source dev.env && ./zig/zig build run -- start --development --data=."
     exit 1
 fi
 

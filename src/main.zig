@@ -20,6 +20,8 @@ const auth = @import("framework/auth.zig");
 const constants = @import("framework/constants.zig");
 const failure_record = @import("framework/failure_record.zig");
 const failure_page = @import("framework/failure_page.zig");
+const create_command = @import("create_command.zig");
+const data_folder = @import("data_folder.zig");
 const database_lock = @import("framework/database_lock.zig");
 const panic_bounded = stdx.panic_bounded;
 const framework_files = @import("framework/files.zig");
@@ -87,6 +89,7 @@ pub fn main() !void {
     var args = std.process.args();
     const cmd = stdx.flags(&args, Command);
     switch (cmd) {
+        .create => |cli| cmd_create(cli),
         .start => |cli| cmd_start(cli, &args),
         .trace => |cli| cmd_trace(cli),
         .schema => |cli| cmd_schema(cli),
@@ -104,11 +107,36 @@ fn cmd_benchmark(cli: BenchmarkArgs) void {
     };
 }
 
+/// `tiger-web create <folder>`.
+fn cmd_create(cli: arguments.CreateArgs) void {
+    const stdout = std.io.getStdOut().writer();
+    const stderr = std.io.getStdErr().writer();
+    if (migrations.digests_verify(&App.schema)) |name| {
+        build_differs(name);
+        std.process.exit(1);
+    }
+    var arena = std.heap.ArenaAllocator.init(gpa.allocator());
+    defer arena.deinit();
+
+    create_command.create(arena.allocator(), stdout.any(), stderr.any(), cli.data) catch |err| {
+        switch (err) {
+            error.Refused => {}, // Said by `create`.
+            else => log.err("create: {}", .{err}),
+        }
+        std.process.exit(1);
+    };
+}
+
 pub fn cmd_start(cli: StartArgs, args: *std.process.ArgIterator) void {
     const sidecar_argv = collect_sidecar_argv(args);
+    const data = cli.data orelse {
+        std.io.getStdErr().writeAll(data_missing) catch {};
+        std.process.exit(1);
+    };
     server_run(gpa.allocator(), .{
         .port = cli.port,
-        .db = cli.db,
+        .data = data,
+        .development = cli.development,
         .sidecar = cli.sidecar,
         .sidecar_argv = sidecar_argv,
         .log_debug = cli.log_debug,
@@ -131,11 +159,21 @@ pub fn cmd_start(cli: StartArgs, args: *std.process.ArgIterator) void {
     };
 }
 
+/// There is no folder a start takes when none is given: one would be
+/// silently wrong in a container, where it goes with the container.
+const data_missing = "error: start needs --data=<folder>, the folder the site's data is in\n" ++
+    "  = why: which disk it is on, and what is backed up, is yours to say\n" ++
+    "  = help: a new site, once: `tiger-web create /var/lib/shop`. Then " ++
+    "`tiger-web start --data=/var/lib/shop`\n";
+
 /// Server configuration.
 /// No process args, no global state, no exit calls.
 pub const ServerOptions = struct {
     port: u16 = 3000,
-    db: [:0]const u8 = "tiger_web.db",
+    /// The folder of the site's data (`data_folder.zig`).
+    data: []const u8,
+    /// `StartArgs.development`.
+    development: bool = false,
     sidecar: ?[]const u8 = null,
     sidecar_argv: ?[]const []const u8 = null,
     log_debug: bool = false,
@@ -172,16 +210,15 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     var io = try IO.init();
     defer io.deinit();
 
-    // The write-ahead log belongs to one database and is kept beside
-    // it, under its name: two servers in one directory each have their
-    // own, and a database moved or mounted elsewhere takes its log
-    // along. (It was one fixed name in the working directory, which
-    // every server started there appended to.)
-    var wal_path_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const wal_path = std.fmt.bufPrintZ(&wal_path_buf, "{s}" ++ wal_suffix, .{opts.db}) catch {
-        log.err("--db: the path is too long", .{});
-        return error.InvalidConfig;
-    };
+    // The files of a site's data are in one folder, their names the
+    // framework's (`data_folder.zig`): two servers each have their own,
+    // and a disk mounted elsewhere takes all of it along.
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const db = try data_folder.database_path(arena, opts.data);
+    const wal_path = try std.mem.concatWithSentinel(arena, u8, &.{ db, wal_suffix }, 0);
 
     // The files compiled into the server are the ones the build read:
     // a browser keeps each served file for a year by its address
@@ -203,22 +240,31 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     // against the database; the tables; then the statements and the
     // workers, which are the new schema's.
     const stderr = std.io.getStdErr().writer();
-    if (start_refusal.database_refused(stderr, opts.db) catch false) return error.StartRefused;
-    const lock = database_lock.acquire(wal_path) catch |err| {
-        switch (err) {
-            error.DatabaseInUse => {
-                schema_command.in_use_write(stderr, opts.db) catch {};
-            },
-            error.LogUnopenable => {}, // Said by `acquire`.
-        }
+    if (opts.development) try create_command.create_development(arena, stderr.any(), opts.data);
+    const refused = if (opts.development)
+        data_folder.start_refused_development(arena, stderr, opts.data)
+    else
+        data_folder.start_refused(arena, stderr, opts.data);
+    if (refused catch true) return error.StartRefused;
+    // Before SQLite opens the file, and until after it has closed it:
+    // closing any descriptor of it drops SQLite's own locks.
+    const lock = database_lock.acquire(db, .existing) catch |err| {
+        database_lock.refusal_write(stderr, err, db) catch {};
         return error.StartRefused;
     };
     defer std.posix.close(lock);
 
-    var storage = try App.Storage.open(opts.db);
+    var storage = App.Storage.open_existing(db) catch |err| {
+        stderr.print("error: {s} could not be opened: {}\n", .{ db, err }) catch {};
+        return error.StartRefused;
+    };
     defer storage.deinit();
 
-    if (storage.check()) |refusal| return database_refused(&refusal, opts.db);
+    if (storage.check()) |refusal| return database_refused(&refusal, db);
+    if (!storage.log_table_exists()) {
+        not_created_write(stderr, db) catch {};
+        return error.StartRefused;
+    }
 
     const listen_addr = std.net.Address.parseIp4("0.0.0.0", opts.port) catch unreachable;
     const listen_fd = io.open_listener(listen_addr) catch |err| {
@@ -229,16 +275,21 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     };
     const actual_port = resolve_port(listen_fd, opts.port);
 
-    if (storage.settings_begin()) |refusal| return database_refused(&refusal, opts.db);
+    if (storage.settings_begin()) |refusal| return database_refused(&refusal, db);
+    // Here, with SQLite's own files made and before the first request.
+    try data_folder.files_private(arena, db);
     var pending_index = App.Wal.PendingIndex{};
     const wal_opened = App.Wal.open(
         wal_path,
         &pending_index,
         &storage,
-        lineage_new(),
+        // Its own, which `create` gave it.
+        null,
     ) catch |err| {
-        log_open_refused(err, wal_path, opts.db);
-        return error.InvalidConfig;
+        // The database could not be read: its log is not at fault.
+        if (storage.disk_fault()) |refusal| return database_refused(&refusal, db);
+        log_open_refused(stderr, err, wal_path, db) catch {};
+        return error.StartRefused;
     };
     var wal = wal_opened;
     defer wal.deinit();
@@ -247,10 +298,10 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     // migration changes the database once, and is said once.
     const refusal_migrate = storage.migrate(&.{
         .writer = std.io.getStdErr().writer().any(),
-        .db_path = opts.db,
+        .db_path = db,
         .now_ms = std.time.milliTimestamp(),
     });
-    if (refusal_migrate) |refusal| return database_refused(&refusal, opts.db);
+    if (refusal_migrate) |refusal| return database_refused(&refusal, db);
     storage.ready();
     assert(wal.migration == 0);
     wal.migration = @intCast(App.schema.migrations.len);
@@ -262,15 +313,8 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     );
 
     // The failure record, beside the log (`failure_record.zig`).
-    var failures_path_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const failures_path = std.fmt.bufPrintZ(
-        &failures_path_buf,
-        "{s}" ++ failures_suffix,
-        .{opts.db},
-    ) catch {
-        log.err("--db: the path is too long", .{});
-        return error.InvalidConfig;
-    };
+    const failures_path =
+        try std.mem.concatWithSentinel(arena, u8, &.{ db, failures_suffix }, 0);
     var failures: ?failure_record.Writer = if (opts.failures == 0) null else blk: {
         break :blk failure_record.Writer.open(failures_path, .{
             .slot_count = opts.failures,
@@ -290,7 +334,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     // the browser. Only when asked for by name; no other flag implies it
     // (`docs/internal/decision-failure-record.md`).
     var failure_development: failure_page.Development =
-        if (opts.failures_on_page) failure_page.Development.init(opts.db) else undefined;
+        if (opts.failures_on_page) failure_page.Development.init(opts.data) else undefined;
     if (opts.failures_on_page) {
         log.info("failure pages show their record (--failures-on-page): for development; " ++
             "a server that users reach must not be started with it", .{});
@@ -389,7 +433,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         if (sidecar_path == null and App.handler_dispatch.has_sidecar_handlers) {
             log.warn("no command was given to run the project's handlers, so every page of " ++
                 "theirs fails: give the `start` line of .tigerweb after --, as in " ++
-                "tiger-web start --port=3000 -- sh -c '...'", .{});
+                "tiger-web start --port=3000 --data={s} -- sh -c '...'", .{opts.data});
         }
         emit_readiness_signal(actual_port);
         run_loop(&state);
@@ -662,48 +706,56 @@ fn operation_keys(operation: u16) []const []const u8 {
     return App.prefetch_keys[operation];
 }
 
-/// The failure record a command reads: the path as given when it names
-/// a record itself (`.failures` in its name, as one moved aside has, or
-/// a file whose first page is a record's: an export), else the record
-/// beside the database it names, `<db>.failures`.
-fn record_path(allocator: std.mem.Allocator, given: []const u8) ![]const u8 {
-    if (std.mem.indexOf(u8, given, failures_suffix) != null) return given;
-    if (std.fs.cwd().openFile(given, .{})) |file| {
-        defer file.close();
-
-        const record = failure_record.file_header_read(.{ .file = file.handle }) != null;
-        if (record) return given;
-    } else |_| {}
-    return std.fmt.allocPrint(allocator, "{s}" ++ failures_suffix, .{given});
+/// The failure record a command reads: the one of a server's data, when
+/// `given` is a folder; else the file itself, one moved aside or exported.
+fn record_path(arena: std.mem.Allocator, given: []const u8) ![]const u8 {
+    if (given.len == 0) return given;
+    const stat = std.fs.cwd().statFile(given) catch return given;
+    if (stat.kind != .directory) return given;
+    const db = try data_folder.database_path(arena, given);
+    return std.mem.concat(arena, u8, &.{ db, failures_suffix });
 }
 
-/// No failure record at `path`, the one of `db`: a wrong name, or a
-/// server that kept none.
-fn record_missing_write(stderr: anytype, db: []const u8, path: []const u8) !void {
-    if (std.mem.eql(u8, db, path)) return stderr.print("error: {s} is not there\n", .{path});
-    std.fs.cwd().access(db, .{}) catch {
-        return stderr.print("error: {s} is not there, nor a failure record beside it\n" ++
-            "  = help: name the database the server runs with: tiger_web.db, when it was " ++
-            "given no other\n", .{db});
+/// The record's file, open to be read. Null when it is not one, and why is
+/// said on `stderr`.
+fn record_open(stderr: anytype, given: []const u8, path: []const u8) !?std.fs.File {
+    const named_help = "  = help: name the folder the server was started on (--data; `.` for " ++
+        "dev's), or a record's own file\n";
+    const file = std.fs.cwd().openFile(path, .{}) catch |err| {
+        const missing = switch (err) {
+            error.FileNotFound => true,
+            else => false,
+        };
+        if (!missing) {
+            try stderr.print("error: {s}: {}\n", .{ path, err });
+        } else if (std.mem.eql(u8, given, path)) {
+            try stderr.print("error: {s} is not there\n" ++ named_help, .{path});
+        } else {
+            try stderr.print("error: {s} has no failure record in it ({s})\n" ++
+                "  = why: a server makes one as it starts, unless it is given --failures=0\n" ++
+                named_help, .{ given, path });
+        }
+        return null;
     };
-    try stderr.print("error: {s} has no failure record beside it ({s})\n" ++
-        "  = why: a server makes one as it starts, unless it is given --failures=0\n", .{
-        db, path,
+    errdefer file.close();
+
+    var beginning: [schema_command.sqlite_header.len]u8 = undefined;
+    const len = try file.preadAll(&beginning, 0);
+    if (!std.mem.eql(u8, beginning[0..len], schema_command.sqlite_header)) return file;
+    try stderr.print("error: {s} is a database, not its failure record\n" ++
+        "  = help: name the folder it is in: {s}\n", .{
+        path, std.fs.path.dirname(path) orelse ".",
     });
+    file.close();
+    return null;
 }
 
 fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
     const command = @import("failures_command.zig");
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
-    const path = try record_path(allocator, cli.db);
-    const file = std.fs.cwd().openFile(path, .{}) catch |err| {
-        switch (err) {
-            error.FileNotFound => try record_missing_write(stderr, cli.db, path),
-            else => try stderr.print("error: {s}: {}\n", .{ path, err }),
-        }
-        std.process.exit(1);
-    };
+    const path = try record_path(allocator, cli.data);
+    const file = try record_open(stderr, cli.data, path) orelse std.process.exit(1);
     defer file.close();
 
     const source: failure_record.Target = .{ .file = file.handle };
@@ -970,10 +1022,7 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
         return replay_text_run(allocator, cli.path, handlers);
     }
     const path = try record_path(allocator, cli.path);
-    const file = std.fs.cwd().openFile(path, .{}) catch |err| {
-        try stderr.print("error: {s}: {}\n", .{ path, err });
-        return .refused;
-    };
+    const file = try record_open(stderr, cli.path, path) orelse return .refused;
     defer file.close();
 
     const source: failure_record.Target = .{ .file = file.handle };
@@ -1045,7 +1094,7 @@ fn replay_text_run(
     return replay.run_text(allocator, stdout, frame[0..len], handlers, replay_project().names);
 }
 
-/// `tiger-web schema --db=<path> reset`.
+/// `tiger-web schema --data=<folder> reset`.
 pub fn cmd_schema(cli: SchemaArgs) void {
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
@@ -1057,7 +1106,7 @@ pub fn cmd_schema(cli: SchemaArgs) void {
     var arena = std.heap.ArenaAllocator.init(gpa.allocator());
     defer arena.deinit();
 
-    schema_command.reset(arena.allocator(), stdout.any(), stderr.any(), cli.db) catch |err| {
+    schema_command.reset(arena.allocator(), stdout.any(), stderr.any(), cli.data) catch |err| {
         switch (err) {
             error.Refused => {}, // Said by `reset`.
             else => log.err("schema reset: {}", .{err}),
@@ -1179,7 +1228,7 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16) void {
     log.info("release={}", .{constants.config.process.release});
     log.info("release_client_min={}", .{constants.config.process.release_client_min});
     log.info("git_commit={?s}", .{constants.config.process.git_commit});
-    log.info("storage=sqlite db={s} wal={s}" ++ wal_suffix, .{ opts.db, opts.db });
+    log.info("data: {s}", .{opts.data});
     if (opts.failures == 0) log.info("failure record: none (--failures=0)", .{});
     log.info("tick_interval={d}ms connections={d}", .{
         tick_ns / std.time.ns_per_ms,
@@ -1229,15 +1278,15 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16) void {
 const wal_suffix = @import("framework/wal.zig").file_suffix;
 
 /// The failure record's file, as the log's (`failure_record.zig`).
-const failures_suffix = ".failures";
+const failures_suffix = failure_record.file_suffix;
 
-/// The lineage for a database that has never had a log: random, so
-/// that no two deployments share one.
-fn lineage_new() u128 {
-    while (true) {
-        const lineage = std.crypto.random.int(u128);
-        if (lineage != 0) return lineage;
-    }
+/// The database has no table of the server's: `create` did not make it.
+/// Its log would be begun by the start, and its tables made: a new site.
+fn not_created_write(w: anytype, db: []const u8) !void {
+    try w.print("error: {s} was not made by `tiger-web create`\n" ++
+        "  = why: it has no tables, and a start on it would be a new, empty site\n" ++
+        "  = help: if this is the wrong folder, correct --data. A new site is made in a folder " ++
+        "of its own: `tiger-web create <folder>`. Nothing was changed\n", .{db});
 }
 
 /// Why the server does not start on this database, as the last thing
@@ -1260,52 +1309,60 @@ fn build_differs(name: []const u8) void {
 /// Why the server does not start on this database and this log. It
 /// starts on files it can show to be one history, and on a log that is
 /// missing its end (said in the log output); on anything else it does
-/// not, and changes nothing.
-fn log_open_refused(err: App.Wal.OpenError, wal_path: []const u8, db: []const u8) void {
-    const resolve = "Nothing was changed. Give the server the files that belong together, " ++
-        "or move the log away: the server then begins a new one, and says what the " ++
-        "database committed that it no longer has";
-    switch (err) {
-        error.NotALog => log.err("{s} is not a write-ahead log of this server. It is where " ++
-            "the log of --db={s} is kept. Nothing was changed: move the file away to " ++
-            "begin a new log, or give the database it belongs to", .{ wal_path, db }),
-        error.LogVersionUnsupported => log.err("{s} is a write-ahead log in a format this " ++
-            "server does not read (it reads versions {d} to {d}; the version found is in " ++
-            "the warning above). Another version of the server wrote it. Nothing was " ++
-            "changed: start that version on it, or move the file away to begin a new " ++
-            "log for --db={s}", .{
-            wal_path,
+/// not, and changes nothing. The way out leaves every file where it is
+/// (`migrations.zig`, `restore_help`): a copy SQLite makes holds every
+/// row, and has no log.
+fn log_open_refused(
+    w: anytype,
+    err: App.Wal.OpenError,
+    log_path: []const u8,
+    db: []const u8,
+) !void {
+    try switch (err) {
+        error.NotALog => w.print("error: {s} is not a log of this server\n" ++
+            "  = why: the log of {s} is kept there, and another file is in its place\n", .{
+            log_path, db,
+        }),
+        error.LogVersionUnsupported => w.print("error: {s} was written by another version of " ++
+            "the server\n" ++
+            "  = why: this one reads the format's versions {d} to {d}; the one found is in the " ++
+            "warning above. The version that wrote it can still start on it\n", .{
+            log_path,
             App.Wal.entry_format_version_oldest_read,
             App.Wal.entry_format_version,
-            db,
         }),
-        error.EntryKindUnknown => log.err("{s} holds an entry of a kind its format version " ++
-            "does not have (named in the warning above): a server of another build, or " ++
-            "one with a fault, wrote it. Nothing was changed: start the server that wrote " ++
-            "it, or move the file away to begin a new log for --db={s}", .{ wal_path, db }),
-        error.LineageMismatch => log.err("{s} is the log of another database than " ++
-            "--db={s}. {s}", .{ wal_path, db, resolve }),
-        error.DatabaseNotOfThisLog => log.err("{s} is a log, and --db={s} has never had " ++
-            "one: the database is new, or not the one this log was written for. {s}", .{
-            wal_path,
-            db,
-            resolve,
+        error.EntryKindUnknown => w.print("error: {s} holds an entry this server does not know\n" ++
+            "  = why: a server of another build wrote it (the entry is in the warning above). " ++
+            "That build can still start on it\n", .{log_path}),
+        error.LineageMismatch => w.print("error: {s} is the log of another database than {s}\n" ++
+            "  = why: one of the two files came from somewhere else\n", .{ log_path, db }),
+        error.DatabaseNotOfThisLog => w.print("error: {s} is a log, and {s} has never had one\n" ++
+            "  = why: the database is new, or not the one this log was written for\n", .{
+            log_path, db,
         }),
-        error.HistoryMismatch => log.err("{s} and --db={s} began together and went " ++
-            "separate ways: the log holds another entry than the one the database " ++
-            "committed last for a worker. One of the two was restored from a copy. {s}", .{
-            wal_path,
-            db,
-            resolve,
+        error.HistoryMismatch => w.print("error: {s} and {s} are not of one moment\n" ++
+            "  = why: they began together, and the log holds another entry than the last one " ++
+            "the database saved for a worker: one of the two was put back from a copy\n", .{
+            log_path, db,
         }),
-        error.SetAsideFailed => log.err("{s} holds entries that must be moved to a file " ++
-            "beside it before the server can start, and the copy could not be written " ++
-            "or synced (is the disk full?). Nothing was removed from the log", .{wal_path}),
-        error.LogIdentityUnreadable => log.err("--db={s}: its table tiger_web_log, which " ++
-            "is the server's own, does not hold the row the server wrote. The server " ++
-            "cannot tell which log belongs to this database. Restore the row or the " ++
-            "database", .{db}),
-    }
+        error.SetAsideFailed => return w.print("error: {s} could not be put in order\n" ++
+            "  = why: its last entries go to a file beside it before the server can start, and " ++
+            "that file could not be written: the warning above says why. The log still holds " ++
+            "them\n" ++
+            "  = help: if the disk is full, " ++ migrations.room_help ++ "\n", .{log_path}),
+        // restore: name the command here
+        error.LogIdentityUnreadable => return w.print("error: {s} does not say which log is " ++
+            "its own\n" ++
+            "  = why: its table tiger_web_log, which is the server's, does not hold the row the " ++
+            "server wrote\n" ++
+            "  = help: " ++ migrations.restore_help ++ " Nothing was changed\n", .{db}),
+    };
+    const name = std.fs.path.basename(db);
+    // restore: name the command here
+    try w.print("  = help: to go on with every row of the database and a new log, have SQLite " ++
+        "copy it to a folder of its own, and start on that: `sqlite3 {s} \".backup " ++
+        "<new folder>/{s}\"`. Workers that had not finished are not run there. These files " ++
+        "stay as they are. Nothing was changed\n", .{ db, name });
 }
 
 /// Where a sidecar connects when the server is given a sidecar command
@@ -1334,15 +1391,8 @@ fn sidecar_path_default(buffer: *SidecarPathBuffer, port: u16) []const u8 {
 }
 
 fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.key_length]u8 {
-    // SQLite takes an empty name and `:memory:` for databases that
-    // are gone when the process is. The log would outlive them and be
-    // replayed against the next, empty one.
-    if (opts.db.len == 0 or opts.db[0] == ':') {
-        log.err(
-            "--db: '{s}' is not a file. The server keeps its write-ahead log beside " ++
-                "its database, so the database has to be one.",
-            .{opts.db},
-        );
+    if (opts.data.len == 0) {
+        std.io.getStdErr().writeAll(data_missing) catch {};
         return error.InvalidConfig;
     }
     if (opts.sidecar) |path| {
@@ -1373,9 +1423,9 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
             "keeps none", .{});
         return error.InvalidConfig;
     }
-    if (opts.failures_on_page and opts.db.len > failure_page.db_path_max) {
-        log.err("--failures-on-page: the page's commands name the database, of at most " ++
-            "{d} bytes; --db has {d}", .{ failure_page.db_path_max, opts.db.len });
+    if (opts.failures_on_page and opts.data.len > failure_page.data_path_max) {
+        log.err("--failures-on-page: the page's commands name the data's folder, of at most " ++
+            "{d} bytes; --data has {d}", .{ failure_page.data_path_max, opts.data.len });
         return error.InvalidConfig;
     }
     if (opts.failures_calls and opts.failures == 0) {

@@ -220,8 +220,8 @@ under `dev`):
   that grows.
 - **The sidecar exits when its control socket closes.** A killed server
   leaves no process behind.
-- **The write-ahead log is `<db>.wal`**, beside its database. A database
-  that is not a file (`:memory:`, empty) is refused.
+- **The write-ahead log is `<db>.wal`**, beside its database, both in
+  the folder `--data` names (`decision-database.md`, "A site's data").
 - **The socket is bound before shared memory is mapped,** a socket path
   that does not fit is refused, and a failed bind is fatal. A second
   server on the same port stops before it touches the first one's

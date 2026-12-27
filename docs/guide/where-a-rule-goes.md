@@ -84,7 +84,7 @@ call took  under 10 ms
 error      CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1
 ```
 
-`tiger-web failures tiger_web.db <reference>` shows the same text, as
+`tiger-web failures . <reference>` shows the same text, as
 `failure text`. The values the write was given are not in it: they are
 your users' data, and are in the record only with `--failures-inputs`
 (`dev` keeps them). `tiger-web replay` runs your handler again and says
@@ -170,7 +170,7 @@ and a handler still uses, is an error of the build at that place in the
 handler, with the columns the table has.
 
 The first start of the deployed server applies the migration to its
-database and says so. Copy the database first ([backups](build-dev-deploy.md)): a
+database and says so. Make a backup first ([backups](build-dev-deploy.md)): a
 build without the migration does not start on it any more.
 
 **The rules of a migration.**
@@ -179,13 +179,13 @@ build without the migration does not start on it any more.
   with none missing. `0001_initial.sql` makes the first tables.
 - It runs once per database. Never edit one that was applied anywhere
   that matters: write the next one. On your own machine, `tiger-web
-  schema --db=tiger_web.db reset` deletes the database, and the next
-  start makes a new one.
+  schema --data=. reset` deletes the database, and `dev` makes a new
+  one.
 - It is one transaction with its record: applied whole, or not at all.
   It holds no `BEGIN`, `COMMIT`, `ATTACH` or `PRAGMA`.
 - When two are pending and the second fails, the first stays applied. If
   one may fail (a new constraint on rows you have not seen), ship it
-  alone, and try it on a copy of the database first.
+  alone, and try it on a backup first.
 - A row it inserts is written in `schema.sql` too, with every value as a
   literal.
 - No column's `DEFAULT` is the current time or a random value
@@ -234,16 +234,18 @@ CREATE VIEW item_names AS SELECT name FROM items;
 It says which of these it found, and what to do. In all but the last two
 nothing was changed.
 
+<!-- restore: name the command here -->
+
 | The database | What to do |
 |---|---|
-| is newer than this server | Start the build that has the migration, or put back the copy made before it |
+| is newer than this server | Start the build that has the migration, or this one on the backup made before it |
 | had a migration that has changed since | Put the file back as it was, and write the change as a new one |
 | had another migration under the number (two branches) | Keep the one that was applied, and give the other the next number |
-| has tables and no record of migrations | It was not made by a server: check `--db` |
+| has tables and no record of migrations | It was not made by a server: check `--data` |
 | has tables something else changed | Undo it, and write it as a migration |
-| is in use, or locked | Stop the other server, or the program that holds it |
-| does not take a setting (`journal_mode`): it is on a network drive, or the server may not write to it | Move it, with every file beside it, to a disk of the machine that the server may write to |
-| has a record that cannot be read | Put back a copy |
+| is in use, or locked | Stop the other server, or the program it names |
+| does not take a setting (`journal_mode`): it is on a network drive | Have SQLite copy it to a folder on a disk of the machine, and start on that: `sqlite3 <database> ".backup <new folder>/tiger_web.db"`. Leave the files as they are |
+| has a record that cannot be read, or is damaged | Start on your last backup |
 | has rows whose foreign key names no row | Correct them with the `sqlite3` tool. After a migration that left some: that migration was undone |
 | has rows a migration cannot take, or no disk for it | Correct them, or make room. That migration was undone |
 

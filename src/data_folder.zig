@@ -1,0 +1,670 @@
+//! The folder a site's data is in, as `--data` names it: the names of the
+//! files in it, and why a start, or a `create`, refuses it. All of it is
+//! asked before SQLite is opened, and opens none of the files.
+//!
+//! The person names the place, and the framework names the files. Which
+//! disk the data is on, and what is backed up, is a question a business
+//! has; which files a database is made of is not one
+//! (`docs/plans/keep-the-data.md`).
+//!
+//! Each refusal is a way saved rows were lost, or could be: a folder that
+//! a deployment replaces, a disk that was not mounted, a file system that
+//! is gone with the machine's memory or does not hold a lock. `tiger-web
+//! dev` skips those of the place: its database is there to be thrown
+//! away.
+
+const std = @import("std");
+const builtin = @import("builtin");
+const assert = std.debug.assert;
+
+const disk = @import("framework/disk.zig");
+const migrations = @import("framework/migrations.zig");
+const failures_suffix = @import("framework/failure_record.zig").file_suffix;
+const log_suffix = @import("framework/wal.zig").file_suffix;
+
+/// The database's file in the folder. Everything else in it that is the
+/// server's has a name that begins with this one.
+pub const database_name = "tiger_web.db";
+
+/// What a server and SQLite keep beside the database.
+const suffixes = [_][]const u8{ "-wal", "-shm", log_suffix, failures_suffix };
+
+/// The database of the folder `data`: a path as short as the one given,
+/// since every message names it.
+pub fn database_path(arena: std.mem.Allocator, data: []const u8) ![:0]const u8 {
+    assert(data.len > 0);
+    const folder = folder_name(data);
+    if (std.mem.eql(u8, folder, ".")) return arena.dupeZ(u8, database_name);
+    return std.fs.path.joinZ(arena, &.{ folder, database_name });
+}
+
+/// `data` without a slash at its end.
+pub fn folder_name(data: []const u8) []const u8 {
+    assert(data.len > 0);
+    const trimmed = std.mem.trimRight(u8, data, "/");
+    return if (trimmed.len == 0) "/" else trimmed;
+}
+
+/// Why `start` does not open the database of `data`, said on `w`. False:
+/// it is there, and may be opened.
+pub fn start_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
+    const folder = folder_name(data);
+    if (try folder_refused(w, folder)) return true;
+    if (try place_refused(arena, w, folder)) return true;
+    const db = try database_path(arena, data);
+    if (try database_missing(arena, w, folder, db)) return true;
+    return start_refused_development(arena, w, data);
+}
+
+/// The same for `dev`, in any place.
+pub fn start_refused_development(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
+    const folder = folder_name(data);
+    const db = try database_path(arena, data);
+    if (try files_refused(arena, w, db)) return true;
+    if (try unwritable_refused(w, folder, db)) return true;
+    return room_refused(w, db, disk.free_bytes_at(folder));
+}
+
+/// Why `create` makes no database in `data`. False: it may, in a folder
+/// that is there, or that `create` makes in one that is.
+pub fn create_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
+    const folder = folder_name(data);
+    const parent = std.fs.path.dirname(folder) orelse ".";
+    const made = if (kind_of(folder)) |_| true else |err| switch (err) {
+        error.FileNotFound => false,
+        else => true,
+    };
+    if (made) {
+        if (try folder_refused(w, folder)) return true;
+    } else if (kind_of(parent)) |_| {} else |_| {
+        try w.print("error: the folder {s} is not there\n" ++
+            "  = why: create makes one folder, the last of the path: a disk that is not " ++
+            "mounted, or a name typed wrong, would be a new place that nobody looks in\n" ++
+            "  = help: mount the disk, or correct the path. If it is right, `mkdir -p {s}` " ++
+            "makes what leads to it. Nothing was made\n", .{ parent, parent });
+        return true;
+    }
+    // What the folder will be on is what its parent is on.
+    if (try place_refused(arena, w, folder)) return true;
+    const db = try database_path(arena, data);
+    if (kind_of(db)) |_| {
+        try database_there_write(w, folder);
+        return true;
+    } else |_| {}
+    if (try leftover_find(arena, db)) |left| {
+        try leftover_write(w, folder, left);
+        return true;
+    }
+    const there = if (made) folder else parent;
+    if (try unwritable_refused(w, there, db)) return true;
+    return room_refused(w, db, disk.free_bytes_at(there));
+}
+
+/// `create` was given a folder that has a database, or that another
+/// `create` made one in meanwhile.
+pub fn database_there_write(w: anytype, folder: []const u8) !void {
+    try w.print("error: {s} holds a database already\n" ++
+        "  = why: create makes a new one, once, and never in the place of another\n" ++
+        "  = help: to run the site on it: `tiger-web start --data={s}`. For another " ++
+        "site, take another folder. Nothing was changed\n", .{ folder, folder });
+}
+
+fn kind_of(path: []const u8) !std.fs.File.Kind {
+    return (try std.fs.cwd().statFile(path)).kind;
+}
+
+fn folder_refused(w: anytype, folder: []const u8) !bool {
+    const kind = kind_of(folder) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir => {
+            try w.print("error: the folder {s} is not there\n" ++ missing_why ++
+                "  = help: mount the disk, or correct --data. For a new site, once: " ++
+                "`tiger-web create {s}`. Nothing was changed\n", .{ folder, folder });
+            return true;
+        },
+        else => {
+            try w.print("error: the folder {s} cannot be looked into by this user: {s}\n" ++
+                "  = help: `ls -ld {s}` says whose it is: run the server as that user. " ++
+                "Nothing was changed\n", .{ folder, @errorName(err), folder });
+            return true;
+        },
+    };
+    if (kind == .directory) return false;
+    try w.print("error: {s} is a file, and --data names a folder\n" ++
+        "  = why: a site's data is more than one file, and the server names them\n" ++
+        "  = help: --data={s}, when its database is there as " ++ database_name ++
+        ". Nothing was changed\n", .{ folder, std.fs.path.dirname(folder) orelse "." });
+    return true;
+}
+
+const missing_why = "  = why: a start never makes a database: a disk that is not mounted, or a " ++
+    "name typed wrong, would be a new, empty site\n";
+
+fn database_missing(
+    arena: std.mem.Allocator,
+    w: anytype,
+    folder: []const u8,
+    db: []const u8,
+) !bool {
+    if (kind_of(db)) |_| return false else |err| switch (err) {
+        error.FileNotFound => {},
+        // Of a file that is there, `files_refused` says it.
+        else => return false,
+    }
+    if (try leftover_find(arena, db)) |left| {
+        try leftover_write(w, folder, left);
+        return true;
+    }
+    try w.print("error: there is no database in {s}\n" ++ missing_why ++
+        "  = help: if the site ran before, its database is in another place: mount its disk, " ++
+        "or correct --data. For a new site, once: `tiger-web create {s}`. Nothing was " ++
+        "changed\n", .{ folder, folder });
+    return true;
+}
+
+/// A file of a database that is not there itself: it was deleted, or
+/// moved. SQLite's -wal and the server's log may hold rows, and a new
+/// database beside them would lose both.
+fn leftover_find(arena: std.mem.Allocator, db: []const u8) !?[]const u8 {
+    for ([_][]const u8{ "-wal", log_suffix }) |suffix| {
+        const path = try std.mem.concat(arena, u8, &.{ db, suffix });
+        const stat = std.fs.cwd().statFile(path) catch continue;
+        if (stat.size > 0) return path;
+    }
+    return null;
+}
+
+fn leftover_write(w: anytype, folder: []const u8, left: []const u8) !void {
+    // restore: name the command here
+    try w.print("error: the database of {s} is gone, and files of it are still there\n" ++
+        "  --> {s}\n" ++
+        "  = why: something deleted or moved " ++ database_name ++ " alone. Saved rows may be " ++
+        "in what is left\n" ++
+        "  = help: " ++ migrations.restore_help ++ " For a new site, take another folder. " ++
+        "Nothing was changed\n", .{ folder, left });
+}
+
+// ---------------------------------------------------------------------
+// The place
+// ---------------------------------------------------------------------
+
+fn place_refused(arena: std.mem.Allocator, w: anytype, folder: []const u8) !bool {
+    // The folder, or the one it will be made in.
+    const there = if (kind_of(folder)) |_| folder else |_| std.fs.path.dirname(folder) orelse ".";
+    const real = std.fs.cwd().realpathAlloc(arena, there) catch there;
+    if (try project_find(arena, real)) |project| {
+        try w.print("error: {s} is inside the project, {s}\n" ++
+            "  = why: a deployment puts a new project in the place of the old one, and the " ++
+            "data would go with it\n" ++
+            "  = help: take a folder of its own, as /var/lib/shop.", .{
+            folder, project,
+        });
+        try elsewhere_write(w, folder);
+        return true;
+    }
+    if (file_system_of(there)) |system| {
+        try file_system_write(w, folder, system);
+        return true;
+    }
+    return folder_owner_refused(w, folder);
+}
+
+fn file_system_write(w: anytype, folder: []const u8, system: FileSystem) !void {
+    switch (system.kind) {
+        .memory => try w.print("error: {s} is in memory ({s}), not on a disk\n" ++
+            "  = why: everything in it is gone when the machine or the container stops\n" ++
+            "  = help: take a folder on a disk.", .{
+            folder, system.name,
+        }),
+        .network => try w.print("error: {s} is on a network or shared file system ({s})\n" ++
+            "  = why: SQLite's locks and shared memory do not hold there: a second server, " ++
+            "or a break in the network, can damage the database\n" ++
+            "  = help: take a folder on a disk of this machine.", .{
+            folder, system.name,
+        }),
+        .container => try w.print("error: {s} is in the container's own files ({s}), not on a " ++
+            "volume\n" ++
+            "  = why: they are deleted with the container, and the next one starts without " ++
+            "them\n" ++
+            "  = help: mount a volume, and name it with --data: " ++
+            "`docker run -v shop-data:/data`, then --data=/data.", .{
+            folder, system.name,
+        }),
+    }
+    try elsewhere_write(w, folder);
+}
+
+/// The end of a place refused. With a database in it, whoever reads it
+/// would move the files, and leave one of them: SQLite's copy is whole.
+fn elsewhere_write(w: anytype, folder: []const u8) !void {
+    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const db = std.fmt.bufPrint(&path_buf, "{s}/" ++ database_name, .{folder}) catch "";
+    // restore: name the command here
+    if (kind_of(db)) |_| try w.print(" The database that is here gets there by SQLite's own " ++
+        "copy: `sqlite3 {s} \".backup <new folder>/" ++ database_name ++ "\"`. Workers that had " ++
+        "not finished are not run there. Leave these files as they are.", .{db}) else |_| {}
+    try w.writeAll(" Nothing was changed\n");
+}
+
+/// A folder of another user that this one may not write in. One it may is
+/// taken: a container platform gives a volume so, shared by its group.
+/// The files in it have to be this user's (`owner_refused`).
+fn folder_owner_refused(w: anytype, folder: []const u8) !bool {
+    if (builtin.os.tag != .linux) return false;
+    const stat = std.posix.fstatat(std.posix.AT.FDCWD, folder, 0) catch return false;
+    const user = std.os.linux.geteuid();
+    if (stat.uid == user) return false;
+    std.fs.cwd().access(folder, .{ .mode = .read_write }) catch |err| switch (err) {
+        error.PermissionDenied => {
+            try w.print("error: the folder {s} belongs to user {d}, and this one, {d}, may not " ++
+                "write in it\n" ++
+                "  = why: the server makes files beside the database\n" ++
+                "  = help: run the command as user {d}, or let this one write in the folder, by " ++
+                "its group or as its owner: `chown {d} {s}`. Nothing was changed\n", .{
+                folder, stat.uid, user, stat.uid, user, folder,
+            });
+            return true;
+        },
+        // Read-only, or not to be reached: the check of the files says it.
+        else => return false,
+    };
+    return false;
+}
+
+/// The project a folder is inside of: the one this server was built in,
+/// which it runs from, or the one the command was given in.
+fn project_find(arena: std.mem.Allocator, folder: []const u8) !?[]const u8 {
+    const built = "/tigerweb/bin/tiger-web";
+    if (std.fs.selfExePathAlloc(arena)) |program| {
+        if (std.mem.endsWith(u8, program, built)) {
+            const project = program[0 .. program.len - built.len];
+            if (path_inside(folder, project)) return project;
+        }
+    } else |_| {}
+    if (kind_of("tigerweb")) |kind| {
+        if (kind != .directory) return null;
+        const project = try std.fs.cwd().realpathAlloc(arena, ".");
+        if (path_inside(folder, project)) return project;
+    } else |_| {}
+    return null;
+}
+
+fn path_inside(path: []const u8, folder: []const u8) bool {
+    if (!std.mem.startsWith(u8, path, folder)) return false;
+    return path.len == folder.len or path[folder.len] == '/';
+}
+
+const FileSystem = struct {
+    magic: u32,
+    name: []const u8,
+    kind: enum { memory, network, container } = .network,
+};
+
+/// The file systems that are refused, by the number statfs(2) gives
+/// (linux/magic.h, and each module's own). A list of what is known not to
+/// hold a database, and not of what is: a disk's file system that is not
+/// known here is taken.
+const file_systems_refused = [_]FileSystem{
+    .{ .magic = 0x01021994, .name = "tmpfs", .kind = .memory },
+    .{ .magic = 0x858458f6, .name = "ramfs", .kind = .memory },
+    // What a container writes and is on no volume of it. The root of a
+    // system started from a stick is one too, and as short-lived.
+    .{ .magic = 0x794c7630, .name = "overlayfs", .kind = .container },
+    .{ .magic = 0x6969, .name = "NFS" },
+    .{ .magic = 0x517b, .name = "SMB" },
+    .{ .magic = 0xff534d42, .name = "SMB" },
+    .{ .magic = 0xfe534d42, .name = "SMB" },
+    // A folder of the machine a virtual machine runs on, as well.
+    .{ .magic = 0x01021997, .name = "9p" },
+    .{ .magic = 0x65735546, .name = "FUSE" },
+    .{ .magic = 0x786f4256, .name = "a VirtualBox shared folder" },
+    .{ .magic = 0x00c36400, .name = "Ceph" },
+    .{ .magic = 0x5346414f, .name = "AFS" },
+    .{ .magic = 0x6b414653, .name = "AFS" },
+    .{ .magic = 0x73757245, .name = "Coda" },
+    .{ .magic = 0x0bd00bd0, .name = "Lustre" },
+    .{ .magic = 0x47504653, .name = "GPFS" },
+    .{ .magic = 0x19830326, .name = "BeeGFS" },
+    .{ .magic = 0x01161970, .name = "GFS2" },
+    .{ .magic = 0x7461636f, .name = "OCFS2" },
+};
+
+/// The refused file system a folder is on, or null.
+fn file_system_of(folder: []const u8) ?FileSystem {
+    return file_system_refused(disk.file_system_at(folder) orelse return null);
+}
+
+fn file_system_refused(magic: u32) ?FileSystem {
+    for (file_systems_refused) |system| {
+        if (system.magic == magic) return system;
+    }
+    return null;
+}
+
+/// `path`, a file of the database in `folder`, is another user's.
+fn owner_refused(w: anytype, path: []const u8, folder: []const u8) !bool {
+    if (builtin.os.tag != .linux) return false;
+    const stat = std.posix.fstatat(std.posix.AT.FDCWD, path, 0) catch return false;
+    const user = std.os.linux.geteuid();
+    if (stat.uid == user) return false;
+    try w.print("error: {s} belongs to another user: {d}, and this one is {d}\n" ++
+        "  = why: that user can change or take away what the server saves, and files this one " ++
+        "makes there are not that user's to read\n" ++
+        "  = help: run the command as user {d}, or give this one the database's files: " ++
+        "`chown {d} {s}/" ++ database_name ++ "*`. Nothing was changed\n", .{
+        path, stat.uid, user, stat.uid, user, folder,
+    });
+    return true;
+}
+
+// ---------------------------------------------------------------------
+// The files
+// ---------------------------------------------------------------------
+
+fn files_refused(arena: std.mem.Allocator, w: anytype, db: []const u8) !bool {
+    const folder = std.fs.path.dirname(db) orelse ".";
+    // Not there: `database_missing` said it, or `dev` makes it.
+    const stat = std.posix.fstatat(
+        std.posix.AT.FDCWD,
+        db,
+        std.posix.AT.SYMLINK_NOFOLLOW,
+    ) catch return false;
+    if (std.posix.S.ISLNK(stat.mode)) {
+        try w.print("error: {s} is a link to another file\n" ++
+            "  = why: SQLite keeps rows beside the file it leads to, and the server keeps its " ++
+            "own beside the link: whoever moves one of them loses rows\n" ++
+            "  = help: name the folder the database is in: --data=<folder>. A link to that " ++
+            "folder is taken. Nothing was changed\n", .{db});
+        return true;
+    }
+    if (!std.posix.S.ISREG(stat.mode)) {
+        try w.print("error: {s} is not a file\n" ++
+            "  = help: correct --data. Nothing was changed\n", .{db});
+        return true;
+    }
+    if (try owner_refused(w, db, folder)) return true;
+    for (suffixes) |suffix| {
+        const path = try std.mem.concat(arena, u8, &.{ db, suffix });
+        if (try owner_refused(w, path, folder)) return true;
+    }
+    // SQLite takes an empty file for a new database, and deletes the -wal
+    // beside it, with the rows that are in it.
+    if (stat.size == 0) {
+        // restore: name the command here
+        try w.print("error: {s} is empty\n" ++
+            "  = why: a database never is: something cut the file\n" ++
+            "  = help: " ++ migrations.restore_help ++ " Nothing was changed\n", .{db});
+        return true;
+    }
+    return false;
+}
+
+fn unwritable_refused(w: anytype, folder: []const u8, db: []const u8) !bool {
+    for ([_][]const u8{ db, folder }) |path| {
+        std.fs.cwd().access(path, .{ .mode = .read_write }) catch |err| switch (err) {
+            error.PermissionDenied, error.ReadOnlyFileSystem => {
+                try w.print("error: this user may not write {s}\n" ++
+                    "  = why: the server saves to the database, and to files it makes beside " ++
+                    "it\n" ++
+                    "  = help: `ls -la {s}` says whose they are, and what may be done with " ++
+                    "them. If the disk is read-only, `findmnt -T {s}` says so. Nothing was " ++
+                    "changed\n", .{ path, folder, folder });
+                return true;
+            },
+            else => {},
+        };
+    }
+    return false;
+}
+
+/// Under `disk.free_min` a start is refused before SQLite is opened: it
+/// would fail on the full disk in the middle of its work, and says of a
+/// file it cannot make that the database cannot be read. Doing what that
+/// text said lost saves. `free` is null when the system does not say.
+fn room_refused(w: anytype, db: []const u8, free: ?u64) !bool {
+    if ((free orelse return false) >= disk.free_min) return false;
+    try w.print("error: the disk of {s} is almost full: {d} MB are free\n" ++
+        "  = why: a server starts with {d} MB free or more, so that it does not fail in the " ++
+        "middle of a save. Nothing is wrong with the database\n" ++
+        "  = help: " ++ migrations.room_help ++ " Nothing was changed\n", .{
+        db, free.? / disk.mb, disk.free_min / disk.mb,
+    });
+    return true;
+}
+
+/// Make each file of the database its owner's alone: one put there by a
+/// tool has the mode the tool gave it. Asked of the path, with no
+/// descriptor: closing one would drop SQLite's locks.
+pub fn files_private(arena: std.mem.Allocator, db: []const u8) !void {
+    for ([_][]const u8{""} ++ suffixes) |suffix| {
+        const path = try std.mem.concat(arena, u8, &.{ db, suffix });
+        const stat = std.posix.fstatat(std.posix.AT.FDCWD, path, 0) catch continue;
+        if (stat.mode & 0o077 == 0) continue;
+        std.posix.fchmodat(std.posix.AT.FDCWD, path, stat.mode & 0o700, 0) catch |err| {
+            std.log.warn("{s}: other users may read it, and that could not be changed: {}", .{
+                path, err,
+            });
+        };
+    }
+}
+
+// =====================================================================
+// Tests
+// =====================================================================
+
+const testing = std.testing;
+
+const Env = struct {
+    arena_state: std.heap.ArenaAllocator,
+    tmp: testing.TmpDir,
+    root: []const u8 = "",
+    said: std.ArrayListUnmanaged(u8) = .empty,
+
+    fn init(env: *Env) !void {
+        env.* = .{
+            .arena_state = std.heap.ArenaAllocator.init(testing.allocator),
+            .tmp = testing.tmpDir(.{}),
+        };
+        env.root = try env.tmp.dir.realpathAlloc(env.arena(), ".");
+    }
+
+    fn deinit(env: *Env) void {
+        env.tmp.cleanup();
+        env.arena_state.deinit();
+    }
+
+    fn arena(env: *Env) std.mem.Allocator {
+        return env.arena_state.allocator();
+    }
+
+    fn path(env: *Env, name: []const u8) ![]const u8 {
+        return std.fs.path.join(env.arena(), &.{ env.root, name });
+    }
+
+    /// `$` in `words` is the folder of the test.
+    fn refuses(env: *Env, comptime asked: anytype, name: []const u8, words: []const u8) !void {
+        env.said = .empty;
+        const refused = try asked(env.arena(), env.said.writer(env.arena()), try env.path(name));
+        const expected = try std.mem.replaceOwned(u8, env.arena(), words, "$", env.root);
+        try testing.expectEqualStrings(expected, env.said.items);
+        try testing.expect(refused);
+    }
+
+    fn accepts(env: *Env, comptime asked: anytype, name: []const u8) !void {
+        env.said = .empty;
+        const refused = try asked(env.arena(), env.said.writer(env.arena()), try env.path(name));
+        try testing.expectEqualStrings("", env.said.items);
+        try testing.expect(!refused);
+    }
+};
+
+const never_words = "  = why: a start never makes a database: a disk that is not mounted, or a " ++
+    "name typed wrong, would be a new, empty site\n";
+
+test "data folder: a start on what is not there names it, and how a new site is made" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    try env.refuses(start_refused, "none/", "error: the folder $/none is not there\n" ++
+        never_words ++ "  = help: mount the disk, or correct --data. For a new site, once: " ++
+        "`tiger-web create $/none`. Nothing was changed\n");
+    try env.tmp.dir.makeDir("shop");
+    try env.refuses(start_refused, "shop", "error: there is no database in $/shop\n" ++
+        never_words ++ "  = help: if the site ran before, its database is in another place: " ++
+        "mount its disk, or correct --data. For a new site, once: `tiger-web create $/shop`. " ++
+        "Nothing was changed\n");
+    try env.tmp.dir.writeFile(.{ .sub_path = "shop/app.db", .data = "x" });
+    try env.refuses(start_refused, "shop/app.db", "error: $/shop/app.db is a file, and --data " ++
+        "names a folder\n" ++
+        "  = why: a site's data is more than one file, and the server names them\n" ++
+        "  = help: --data=$/shop, when its database is there as tiger_web.db. Nothing was " ++
+        "changed\n");
+}
+
+test "data folder: files of a database that is gone are no place for a new one" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    try env.tmp.dir.makeDir("shop");
+    const left = [_][]const u8{ "-wal", ".wal" };
+    inline for (left) |suffix| {
+        // Empty is no loss: `schema reset` leaves such a log.
+        try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db" ++ suffix, .data = "" });
+        try env.accepts(create_refused, "shop");
+        try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db" ++ suffix, .data = "row" });
+        const words = "error: the database of $/shop is gone, and files of it are still there\n" ++
+            "  --> $/shop/tiger_web.db" ++ suffix ++ "\n" ++
+            "  = why: something deleted or moved tiger_web.db alone. Saved rows may be in what " ++
+            "is left\n" ++
+            "  = help: start on your last backup, in a folder of its own. Leave these files as " ++
+            "they are: they may hold rows the backup does not. For a new site, take another " ++
+            "folder. Nothing was changed\n";
+        try env.refuses(start_refused, "shop", words);
+        try env.refuses(create_refused, "shop", words);
+        try env.tmp.dir.deleteFile("shop/tiger_web.db" ++ suffix);
+    }
+}
+
+test "data folder: an empty database, a link to one, and one that may not be written" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    try env.tmp.dir.makeDir("shop");
+    try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "" });
+    try env.refuses(start_refused, "shop", "error: $/shop/tiger_web.db is empty\n" ++
+        "  = why: a database never is: something cut the file\n" ++
+        "  = help: start on your last backup, in a folder of its own. Leave these files as " ++
+        "they are: they may hold rows the backup does not. Nothing was changed\n");
+
+    try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "pages" });
+    try env.accepts(start_refused, "shop");
+    // A link to the folder is the folder.
+    try env.tmp.dir.symLink("shop", "current", .{ .is_directory = true });
+    try env.accepts(start_refused, "current/");
+
+    try env.tmp.dir.makeDir("linked");
+    try env.tmp.dir.symLink("../shop/tiger_web.db", "linked/tiger_web.db", .{});
+    try env.refuses(start_refused, "linked", "error: $/linked/tiger_web.db is a link to " ++
+        "another file\n" ++
+        "  = why: SQLite keeps rows beside the file it leads to, and the server keeps its own " ++
+        "beside the link: whoever moves one of them loses rows\n" ++
+        "  = help: name the folder the database is in: --data=<folder>. A link to that folder " ++
+        "is taken. Nothing was changed\n");
+
+    // Root writes whatever the mode says.
+    if (std.os.linux.geteuid() == 0) return;
+    try std.posix.fchmodat(env.tmp.dir.fd, "shop/tiger_web.db", 0o400, 0);
+    try env.refuses(start_refused, "shop", "error: this user may not write " ++
+        "$/shop/tiger_web.db\n" ++
+        "  = why: the server saves to the database, and to files it makes beside it\n" ++
+        "  = help: `ls -la $/shop` says whose they are, and what may be done with them. If the " ++
+        "disk is read-only, `findmnt -T $/shop` says so. Nothing was changed\n");
+}
+
+test "data folder: create makes the last folder of a path, and never a second database" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    try env.accepts(create_refused, "shop");
+    try env.refuses(create_refused, "none/shop", "error: the folder $/none is not there\n" ++
+        "  = why: create makes one folder, the last of the path: a disk that is not mounted, " ++
+        "or a name typed wrong, would be a new place that nobody looks in\n" ++
+        "  = help: mount the disk, or correct the path. If it is right, `mkdir -p $/none` " ++
+        "makes what leads to it. Nothing was made\n");
+    try env.tmp.dir.makeDir("shop");
+    try env.accepts(create_refused, "shop");
+    try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "pages" });
+    try env.refuses(create_refused, "shop/", "error: $/shop holds a database already\n" ++
+        "  = why: create makes a new one, once, and never in the place of another\n" ++
+        "  = help: to run the site on it: `tiger-web start --data=$/shop`. For another site, " ++
+        "take another folder. Nothing was changed\n");
+}
+
+test "data folder: a path inside a project, and one beside it" {
+    try testing.expect(path_inside("/srv/shop", "/srv/shop"));
+    try testing.expect(path_inside("/srv/shop/data", "/srv/shop"));
+    try testing.expect(!path_inside("/srv/shop-data", "/srv/shop"));
+    try testing.expect(!path_inside("/srv", "/srv/shop"));
+}
+
+test "data folder: the file systems of memory and of the network, by their numbers" {
+    try testing.expect(file_system_refused(0x01021994).?.kind == .memory);
+    try testing.expectEqualStrings("NFS", file_system_refused(0x6969).?.name);
+    try testing.expect(file_system_refused(0x794c7630).?.kind == .container);
+    // ext4, xfs, btrfs, zfs, f2fs.
+    for ([_]u32{ 0xef53, 0x58465342, 0x9123683e, 0x2fc12fc1, 0xf2f52010 }) |magic| {
+        try testing.expectEqual(null, file_system_refused(magic));
+    }
+    if (builtin.os.tag != .linux) return;
+    // Every Linux machine has one of these.
+    try testing.expectEqual(@as(?u32, 0x9fa0), disk.file_system_at("/proc"));
+}
+
+test "data folder: a disk with less than the room a server needs" {
+    var text = std.ArrayList(u8).init(testing.allocator);
+    defer text.deinit();
+
+    try testing.expect(!try room_refused(text.writer(), "app.db", null));
+    try testing.expect(!try room_refused(text.writer(), "app.db", disk.free_min));
+    try testing.expectEqualStrings("", text.items);
+    try testing.expect(try room_refused(text.writer(), "app.db", disk.free_min - 1));
+    try testing.expectEqualStrings(
+        "error: the disk of app.db is almost full: 63 MB are free\n" ++
+            "  = why: a server starts with 64 MB free or more, so that it does not fail in the " ++
+            "middle of a save. Nothing is wrong with the database\n" ++
+            "  = help: make room on that disk (`df -h` shows what is free), then start again. " ++
+            "Delete no file whose name begins with the database's: saved rows are in them. " ++
+            "Nothing was changed\n",
+        text.items,
+    );
+}
+
+test "data folder: the paths of the files, and their mode" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    try testing.expectEqualStrings("tiger_web.db", try database_path(env.arena(), "."));
+    try testing.expectEqualStrings("tiger_web.db", try database_path(env.arena(), "./"));
+    const path = "/var/lib/shop/tiger_web.db";
+    try testing.expectEqualStrings(path, try database_path(env.arena(), "/var/lib/shop/"));
+    try testing.expectEqualStrings("/tiger_web.db", try database_path(env.arena(), "/"));
+
+    const modes = [_]std.fs.File.Mode{ 0o644, 0o666, 0o600 };
+    for (modes, [_][]const u8{ "", "-wal", ".wal" }) |mode, suffix| {
+        const name = try std.mem.concat(env.arena(), u8, &.{ database_name, suffix });
+        const file = try env.tmp.dir.createFile(name, .{});
+        defer file.close();
+
+        try file.chmod(mode);
+    }
+    try files_private(env.arena(), try env.path(database_name));
+    for ([_][]const u8{ "", "-wal", ".wal" }) |suffix| {
+        const name = try std.mem.concat(env.arena(), u8, &.{ database_name, suffix });
+        const mode = (try env.tmp.dir.statFile(name)).mode & 0o777;
+        try testing.expectEqual(@as(std.fs.File.Mode, 0o600), mode);
+    }
+}

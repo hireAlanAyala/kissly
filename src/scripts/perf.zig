@@ -26,7 +26,7 @@ pub const CLIArgs = struct {
     requests: u32 = 100_000,
 };
 
-const perf_db_path = "tiger_web_perf.db";
+const perf_data = "tiger_web_perf";
 
 pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
     _ = gpa;
@@ -45,8 +45,8 @@ pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
     var port_buf: [6]u8 = undefined;
     const spawn_result = try shell.spawn_server_read_port(
         &port_buf,
-        "zig-out/bin/tiger-web start --port=0 --db={db}",
-        .{ .db = perf_db_path },
+        "zig-out/bin/tiger-web start --development --port=0 --data={data}",
+        .{ .data = perf_data },
     );
     var server = spawn_result.child;
     const port = spawn_result.port;
@@ -115,14 +115,6 @@ pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
 }
 
 fn cleanup(shell: *Shell) void {
-    const files = [_][]const u8{
-        "perf.data",
-        perf_db_path,
-        perf_db_path ++ "-wal",
-        perf_db_path ++ "-shm",
-        perf_db_path ++ ".wal",
-    };
-    for (files) |file| {
-        shell.cwd.deleteFile(file) catch {};
-    }
+    shell.cwd.deleteFile("perf.data") catch {};
+    shell.cwd.deleteTree(perf_data) catch {};
 }

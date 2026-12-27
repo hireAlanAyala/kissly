@@ -144,7 +144,7 @@ test "example shop: a handler that oversells is stopped by the schema's CHECK" {
     const hex = try shell.fmt("{x:0>32}", .{reference});
     // `failures` names the cause, its kind and the constraint.
     {
-        const shown = try shell.exec_raw("{cli} failures tiger_web.db {reference}", .{
+        const shown = try shell.exec_raw("{cli} failures . {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
@@ -158,7 +158,7 @@ test "example shop: a handler that oversells is stopped by the schema's CHECK" {
     // Replay gives the handler the same request, and it answers as it
     // did, the write included: the refusal came after, in the database.
     {
-        const replayed = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const replayed = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });

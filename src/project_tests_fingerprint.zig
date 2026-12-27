@@ -71,7 +71,7 @@ test "scaffolded project: replay says whether the handlers are the ones that wer
     const second_hex = try shell.fmt("{x:0>32}", .{second.reference});
     // `failures` shows it in a record's full view.
     {
-        const shown = try shell.exec_stdout("{cli} failures tiger_web.db {reference}", .{
+        const shown = try shell.exec_stdout("{cli} failures . {reference}", .{
             .cli = cli_exe,
             .reference = second_hex,
         });
@@ -84,7 +84,7 @@ test "scaffolded project: replay says whether the handlers are the ones that wer
     // The same code, a different answer: the handler depends on what it
     // was not given. Beside the running server.
     {
-        const replay = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = second_hex,
         });
@@ -116,7 +116,7 @@ test "scaffolded project: replay says whether the handlers are the ones that wer
     // Another code, a different answer: the handlers changed. Replay
     // runs them as they are now, and does not refuse.
     {
-        const replay = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = second_hex,
         });
@@ -132,7 +132,7 @@ test "scaffolded project: replay says whether the handlers are the ones that wer
     }
     // The record of the new code replays the same.
     {
-        const replay = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{edited.reference}),
         });
@@ -144,7 +144,7 @@ test "scaffolded project: replay says whether the handlers are the ones that wer
     // Every record: the counter's two of the old code differ, with code
     // changed since; none differs with the code recorded.
     {
-        const replay = try shell.exec_raw("{cli} replay --all tiger_web.db", .{ .cli = cli_exe });
+        const replay = try shell.exec_raw("{cli} replay --all .", .{ .cli = cli_exe });
         try project_tests.replay_expect(replay, 1, &.{
             " different (0 with the handlers recorded, 2 with handlers changed since); ",
             "  the handlers have changed since this was recorded\n",

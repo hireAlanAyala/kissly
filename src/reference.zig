@@ -67,6 +67,9 @@ fn command_flags(comptime Args: type) []const []const u8 {
 /// The flags of every command of a program, each once.
 fn program_flags(comptime Program: type) []const []const u8 {
     comptime {
+        // Each flag is compared with every one before it, a letter at a
+        // time: some fifty flags of some ten letters.
+        @setEvalBranchQuota(20_000);
         var names: []const []const u8 = &.{};
         for (@typeInfo(Program).@"union".fields) |command| {
             for (command_flags(command.type)) |name| {

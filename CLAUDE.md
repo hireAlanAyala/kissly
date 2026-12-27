@@ -93,10 +93,13 @@ npm run dev                 # tiger-web dev: server + sidecar + watch + reload
 
 # --- Runtime commands (tiger-web binary) ---
 #
-# start — run the server
-./zig/zig build run -- start                                # default port 3000
-./zig/zig build run -- start --log-debug                    # enable debug log output
-./zig/zig build run -- start --trace --trace-max=50mb       # startup tracing (bounded)
+# start — run the server (--development: here, making the database when
+# there is none, as `dev` does; without it, on a folder that `create` made)
+./zig/zig build run -- start --development --data=.         # default port 3000
+./zig/zig build run -- start --development --data=. --log-debug
+./zig/zig build run -- start --development --data=. --trace --trace-max=50mb
+./zig/zig build run -- create /var/lib/shop                 # a site's data, once
+./zig/zig build run -- start --data=/var/lib/shop
 #
 # trace — attach to a running server, capture a Chrome Tracing file
 ./zig/zig build run -- trace --max=50mb :3000               # toggle tracing via admin socket
@@ -104,11 +107,11 @@ npm run dev                 # tiger-web dev: server + sidecar + watch + reload
 # failures — read the failure record beside a database (only reads);
 # --calls lists the call records too (dev keeps them), --call=<n> picks
 # one CALL of a reference for --raw
-./zig/zig build run -- failures tiger_web.db                # every failure, newest first
-./zig/zig build run -- failures tiger_web.db 3f9a0c51       # its records in full, by its reference
-./zig/zig build run -- failures --calls tiger_web.db
-./zig/zig build run -- failures --export=bug.failures tiger_web.db 3f9a0c51  # a reference's records, a file of their own
-./zig/zig build run -- failures --export=bug.json tiger_web.db 3f9a0c51  # one CALL as text (--call=<n> when several)
+./zig/zig build run -- failures .                           # every failure, newest first
+./zig/zig build run -- failures . 3f9a0c51                  # its records in full, by its reference
+./zig/zig build run -- failures --calls .
+./zig/zig build run -- failures --export=bug.failures . 3f9a0c51  # a reference's records, a file of their own
+./zig/zig build run -- failures --export=bug.json . 3f9a0c51  # one CALL as text (--call=<n> when several)
 #
 # replay — a record's CALLs given to the project's handlers as they are
 # now, from the project's directory, through the CLI (which gives the
@@ -118,10 +121,10 @@ npm run dev                 # tiger-web dev: server + sidecar + watch + reload
 # --all: every record that can be replayed, each CALL in a fresh
 # process, handlers' output held back: the determinism check at the end
 # of a test run or a dev session (exit 2 when nothing was replayed)
-tiger-web replay tiger_web.db 3f9a0c51
-tiger-web replay --call=2 tiger_web.db 3f9a0c51
+tiger-web replay . 3f9a0c51
+tiger-web replay --call=2 . 3f9a0c51
 tiger-web replay bug.failures
-tiger-web replay --all tiger_web.db
+tiger-web replay --all .
 tiger-web replay bug.json          # a CALL as text, edited or not: its answer decoded; 0 answered, 1 threw, 2 refused
 
 # --- Development commands (zig build targets) ---
@@ -403,8 +406,14 @@ SHM operations short-circuit on `!sidecar_bus_wired`, so pure
 (`docs/internal/decision-project-compile.md`; for users,
 `docs/guide/build-dev-deploy.md`). What a running server keeps:
 
-- The write-ahead log is `<db>.wal`, beside its database. A database
-  that is not a file is refused.
+- Its data is one folder, `--data=<folder>`, and the names in it are the
+  framework's (`src/data_folder.zig`): the database `tiger_web.db`
+  (`<db>` below), its write-ahead log `<db>.wal`, SQLite's two files and
+  the failure record. `tiger-web create <folder>` makes the database,
+  once; a start only opens one, and refuses a folder where the data
+  would be lost. `dev` passes `--development`: any place, and a new
+  database when there is none
+  (`docs/internal/decision-database.md`, "A site's data").
 - One row of the server's own in the database (table `tiger_web_log`):
   the lineage the database shares with its log, and the marker, the
   last log entry that dispatched a worker, or committed the operation
@@ -436,7 +445,7 @@ SHM operations short-circuit on `!sidecar_bus_wired`, so pure
   `migrations/NNNN_name.sql` bring an older one to the same; the build
   proves the two agree, both are compiled in, and `start` applies what
   is missing, each in one transaction with its record, or refuses. It
-  holds a lock on the log: one server per database. Foreign keys are
+  holds a lock on the database's file: one server per database. Foreign keys are
   checked on every write, and all rows at every start
   (`docs/internal/decision-database.md`).
 - The failure record, `<db>.failures` (`failure_record.zig`,
@@ -456,9 +465,9 @@ SHM operations short-circuit on `!sidecar_bus_wired`, so pure
   makes the failure page show the record: the cause, what the handler
   threw, and the `failures` and `replay` commands. A file of another
   shape is moved aside, never deleted; a path that cannot be opened
-  stops the start, a full disk does not. `tiger-web failures <db>
+  stops the start, a full disk does not. `tiger-web failures <folder>
   [<reference>] [--calls] [--call=<n>] [--raw | --export=<file>]`
-  reads it; `tiger-web replay [--call=<n>] <db or file> [<reference>]`
+  reads it; `tiger-web replay [--call=<n>] <folder or file> [<reference>]`
   gives its CALLs to the handlers again and compares the answers, and
   `--all` does so for every record, each CALL in a process of its own
   (`decision-failure-record.md`, "Replay" and "Replay of every record").
@@ -749,10 +758,11 @@ No framework file imports from the app root except via comptime generics (e.g. `
 | `src/framework/project.zig` | The types of a project's generated tables: `RouteType(Operation)`, `PrefetchSpec`/`QuerySpec`/`ParamSpec`, `routes_check`, `worker_timeouts_check` (each worker's timeout, `worker_timeouts_ms`, in range and whole ticks), `worker_failures_check` and `worker_operations_check` (each worker's failure operation and the operations its body names: operations of the project, mutations, not a worker, not a cron) and `cron_intervals_check` (each cron's interval, `cron_intervals_ms`: in range, whole ticks, at most `crons_max`, no route, a prefetch the server runs), and `operation_statuses_check` (each operation's statuses, `operation_statuses`: `ok` once, none twice, none for a worker). The project file imports nothing from the framework; its tables are functions that take these types |
 | `src/framework/bench.zig` | Micro benchmarking harness — smoke/benchmark dual mode, matches TB's testing/bench.zig |
 | `src/framework/migrations.zig` | The project's tables against the database's record: the limits, `Schema` (what the project file gives), what a database is to this server (`state_read`, `check`), every refusal in words (`refusal_write`), a migration as one transaction with its record (`transact`), its authorizer, and `script_apply`, which the build runs too (`Purpose.build` also refuses what SQLite does only on an empty table). Given a connection: does not know the storage |
-| `src/framework/database_lock.zig` | One server per database: `flock` on `<db>.wal`, close-on-exec, tried for a second |
+| `src/framework/database_lock.zig` | One server per database: `flock` on the database's own file, opened before SQLite opens it and closed after, close-on-exec, tried for a second; a second hard link refused; `refusal_write` names the server that has it |
 | `src/framework/stdx/panic.zig` | A panic or a fault stops the program within 5 s (`write_max_s`): a trace of the frame pointers, bounded, and alarm(2) behind it. In place of Zig 0.14.1's handler, whose trace on aarch64 Linux may never end. A root file takes it with `pub const panic` and `faults_install`: the server, the CLI, the fuzzers, `tiger-replay`; test binaries have Zig's. `docs/internal/decision-panic-stops.md` |
 | `src/framework/panic_test.zig` | It, in child processes: a panic, a fault, a panic in a panic, a broken stack, a full pipe, a lock held; on aarch64 the first fails with Zig's own handler |
-| `src/framework/sqlite.zig` | The one import of SQLite's header, and its error message |
+| `src/framework/sqlite.zig` | The one import of SQLite's header, its error message, and `fault_of`: which of six causes a fault of the file or its disk is (full, locked, not writable, damaged, not a database, the disk), told from the extended result code and the system's error |
+| `src/framework/disk.zig` | The disk under the database: the room that has to stay free (`free_min`, 64 MB, with its reasoning), the room there is, and who holds a file's lock (`holder_find`, from /proc/locks) |
 | `src/framework/authorizer.zig` | What a handler's SQL may not do: `denied`, one function for the server's authorizer (`authorize` in `storage.zig`) and the build's (`annotation_queries.zig`), and what shows only when it runs, that it asked for the time or for randomness (`open`: the connection's watched clock; `functions_replace`; `refused`). A worker's SQL may ask |
 | `src/framework/authorizer_test.zig` | Its tests on the server's storage: every form of `'now'`, each function by name, defaults and triggers, and SQLite's own list of functions that are not deterministic |
 | `src/framework/storage.zig` | `SqliteStorageType(schema)` — SQLite backend with ReadView (prefetch) and WriteView (handle), prepared statements, WAL mode. Holds no tables of a project: a project's schema is a parameter (`examples/ecommerce-zig/project.zig` gives the shop's; null, for tests, makes no table and refuses nothing). A start opens it in steps (`open`, `check`, `settings_begin`, `migrate`, `ready`; `init` does all), with the log opened between them. Its tables of its own are the log's row (`LogIdentity`: lineage and marker) and `tiger_web_revoked` (`revoke_write`, `revoked_read`, `revoked_load`). For live updates: the tables each statement reads and writes, from SQLite's authorizer (`TableSet`, `TableNames`, 63 names and a shared bit), the commit that last wrote each table (`Commits`, moved after COMMIT returns), and `changes_check` once a tick (writes outside a transaction, and `PRAGMA data_version` for writes from another program) |
@@ -786,7 +796,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 
 | File | Role |
 |---|---|
-| `src/main.zig` | Entry point, GPA for init, CLI subcommands (start/trace/benchmark/schema/failures/replay), RunState event loop, the admin socket's commands (`framework/admin.zig`: the trace toggle, `sidecars-restart`), the supervisor's wiring (`framework/supervision.zig`: starts and reaps told to the server, kills by id, pairings; SIGTERM and SIGINT), runtime log level filtering |
+| `src/main.zig` | Entry point, GPA for init, CLI subcommands (create/start/trace/benchmark/schema/failures/replay), RunState event loop, the admin socket's commands (`framework/admin.zig`: the trace toggle, `sidecars-restart`), the supervisor's wiring (`framework/supervision.zig`: starts and reaps told to the server, kills by id, pairings; SIGTERM and SIGINT), runtime log level filtering |
 | `src/server_arguments.zig` | The server's commands and flags: the structs `stdx.flags` parses, and the hand-written `--help`. Apart from `main.zig` so the reference page is written from them |
 | `src/cli_arguments.zig` | The same for the CLI (`cli.zig`): `new`, `build`, `dev`, their help, and the names of the server's commands it passes on |
 | `src/tiger_web.zig` | tiger-web public module root — re-export hub, vsr-style |
@@ -808,7 +818,9 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | File | Role |
 |---|---|
 | `src/zig_sidecar.zig` | Zig sidecar benchmark — measures pure IPC overhead (separate build target) |
-| `src/schema_command.zig` | `tiger-web schema --db=<path> reset`: under the lock, the log cut to nothing (the file kept), the database and SQLite's two files deleted |
+| `src/data_folder.zig` | A site's data folder: the names of the files in it, and why a start or a `create` refuses it, asked before SQLite is opened: not there, no database, what is left of a deleted one, inside the project, in memory or on a network, another user's, an empty file, not writable, under 64 MB free. `files_private`: 0600 |
+| `src/create_command.zig` | `tiger-web create <folder>`: the database made whole under another name, synced, then named, never in the place of a file. `create_development`, for `dev` |
+| `src/schema_command.zig` | `tiger-web schema --data=<folder> reset`: under the lock, the database cut to nothing, then the log, SQLite's two files and the database deleted |
 | `src/annotation_scanner.zig` | Annotation scanner — emits `project.generated.zig` (with `worker_timeouts_ms`, `worker_failures`, `worker_operations`, `cron_intervals_ms`, `live_operations`, `prefetch_keys`: each operation's prefetch keys in order, the names of a CALL's row sets, `operation_statuses`: the statuses of each handle) + `manifest.json` (with a worker's `timeout_ms`, `failed` and `operations`, a cron's `every_ms`, a route's `live`) from handler annotations |
 | `src/annotation_binding.zig` | The function under an annotation, read once by the scanner's walk (`declaration_parse`): its name and its header and body as spans of the file (`Binding`), which every check of a phase's code reads; why a declaration is refused (`Refusal`: not a function, not exported, type parameters, no body, a value not a function, an arrow with no `;`, an arrow that returns one, a return type in braces), the one comment rule (`comment_refused`: under an annotation only its directives, `phase_directives`), and the phases each kind of operation has (`operation_kind`, `phase_need`, `phases_check`). Its own file because the scanner is near the blob limit |
 | `src/annotation_body_checks.zig` | The scanner's checks that read a handler's body as code (the body and header spans of its binding), and the token reader they share (`CodeTokenIterator`): every use of `worker` (`worker_uses_check`) and of `action` (`operation_uses_check`: only `action.<name>(` in a worker's body; the old name `operation` imported from the SDK is `operation_renamed`), a worker's SQL one literal and a SELECT (`worker_reads_check`), `handle_may_write`, what a sidecar handler may not be or call (`declaration_async`, `nondeterminism_check`), what a sidecar's `prefetch` may be (`prefetch_declared`). Its own file because the scanner was near the blob limit |
@@ -898,6 +910,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/project_tests_size.zig` | End to end, in `test-project`'s binary: a project at every limit of its size at once is built, started and asked, and its tests run. The longest compile of the suite |
 | `src/integration_tests.zig` | TB-shape binary smoke — spawns `./tiger-web`, asserts boots/listens/serves. Wired as `zig build test-integration` |
 | `src/integration_tests_saves.zig` | What a real server keeps of what it answered as saved (in `test-integration`): killed with SIGKILL right after its answers and on its way through others, and a COMMIT the disk refuses (a limit on the size of its files); each save is three writes, so half of one is seen |
+| `src/integration_tests_data.zig` | In its binary: a start and the files of its database, the harm done to a real server (its disk filled, on a tmpfs in a user's own mount namespace; its files damaged, locked). After each: every answered save is there, and a refused start changed no file |
 | `src/tiger_unit_tests.zig` | Aggregated unit-test binary — single executable with every test block, kcov-attachable. Run by `zig build unit-test`: it is where every file that reaches a project is tested |
 | `src/fuzz_tests.zig` | Fuzz test dispatcher, matches TB's fuzz_tests.zig. Built twice: `tiger-fuzz` with the shop, `tiger-fuzz-sidecar` with the sidecar simulation's project; `zig build fuzz -- <fuzzer>` runs the binary that holds it |
 | `src/fuzz_lib.zig` | Shared fuzz utilities — `FuzzArgs` struct, `random_enum_weights`, matches TB's testing/fuzz.zig |
@@ -921,9 +934,9 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/worker_dispatch_fuzz.zig` | Worker dispatch boundary fuzzer — malformed RESULTs, bad CRC, wrong request_ids |
 | `src/replay.zig` | WAL replay tool — verify, inspect, query, replay operations |
 | `src/trace_command.zig` | `tiger-web trace <file>.json`, and the end of `trace --max=<size> :<port>`: reads a trace the tracer wrote, once and in bounded memory, and prints as text where the time went (each kind of span: count, total, median, p99, longest; the slowest single ones). A file that is anything else is refused whole, at its line |
-| `src/failures_command.zig` | `tiger-web failures <db> [<reference>] [--calls] [--call=<n>] [--raw]` — the failures listed newest first (`--calls`: the call records too), or every record of a reference in full by it or a prefix of 8 or more digits, its CALL and answer decoded, the handlers' fingerprint short; `--raw` writes one record's frames (`--call` picks it when there are several); `--export=<file>` copies a reference's records to a new file of the same format (`export_records`); `--export=<file>.json` writes one record's CALL as text (`call_text.zig`). The answers' decoding and comparison replay uses (`answer_decode`, `answers_compare`). Only reads; needs no project (an operation's name when the registry is the binary's) |
+| `src/failures_command.zig` | `tiger-web failures <folder> [<reference>] [--calls] [--call=<n>] [--raw]` — the failures listed newest first (`--calls`: the call records too), or every record of a reference in full by it or a prefix of 8 or more digits, its CALL and answer decoded, the handlers' fingerprint short; `--raw` writes one record's frames (`--call` picks it when there are several); `--export=<file>` copies a reference's records to a new file of the same format (`export_records`); `--export=<file>.json` writes one record's CALL as text (`call_text.zig`). The answers' decoding and comparison replay uses (`answer_decode`, `answers_compare`). Only reads; needs no project (an operation's name when the registry is the binary's) |
 | `src/call_text.zig` | A CALL as text: one CALL frame as JSON a developer reads, edits and runs (`CallTextType(Project)`, `ProjectType(App)`). `call_decode` (frame to `Call`, every byte accounted for), `call_check` (the server's limits on its own CALLs, and the kinds each operation's role is given), `text_write` / `text_read` (strict: unknown, missing or repeated fields refused, naming the field), `call_encode` (the server's builders: `HandleRenderType.build_frame`, `build_submitted_prefetch_args`, `build_route_prefetch_args`). `export_text` asserts the text encodes back to the frame; `import_frame` reads outside input, at most `text_size_max`. Row sets named by `App.prefetch_keys` |
-| `src/replay_command.zig` | `tiger-web replay [--call=<n>] <db or file> [<reference>]` — checks each record (refusals: worker run, protocol, registry, native Zig, no frames, damaged), starts the handlers' command (`--handlers`, `sh -c`) with two pipes, checks its READY, sends each CALL, and compares the answer with the recorded one: same, or the difference decoded, said with whether the handlers are the ones recorded (`Code`: the record's fingerprint against the READY's). Exit 0 same, 1 different, 2 refused. Opens no database. `replay <file>.json` (`run_text`): a CALL as text, encoded by `call_text.zig`, given to the handlers and its answer decoded, nothing compared (0 answered, 1 refused by the handlers, 2 the file refused). `--all` (`run_all`): every record, oldest first, each CALL in a process of its own (`all_processes_max` started at once), output held back, given `all_call_timeout_ms` (10 s) to answer or its process group is killed and it is said as a difference; each process's group is killed at its end and waited for whole, replay the reaper of its orphans (`group_reap`, Linux); a record that cannot be replayed is skipped and counted by reason (`Unreplayable`); a line and the decoded difference for each of the first `all_differences_shown_max` that differ, then the counts, the differences split by the same code and changed code |
+| `src/replay_command.zig` | `tiger-web replay [--call=<n>] <folder or file> [<reference>]` — checks each record (refusals: worker run, protocol, registry, native Zig, no frames, damaged), starts the handlers' command (`--handlers`, `sh -c`) with two pipes, checks its READY, sends each CALL, and compares the answer with the recorded one: same, or the difference decoded, said with whether the handlers are the ones recorded (`Code`: the record's fingerprint against the READY's). Exit 0 same, 1 different, 2 refused. Opens no database. `replay <file>.json` (`run_text`): a CALL as text, encoded by `call_text.zig`, given to the handlers and its answer decoded, nothing compared (0 answered, 1 refused by the handlers, 2 the file refused). `--all` (`run_all`): every record, oldest first, each CALL in a process of its own (`all_processes_max` started at once), output held back, given `all_call_timeout_ms` (10 s) to answer or its process group is killed and it is said as a difference; each process's group is killed at its end and waited for whole, replay the reaper of its orphans (`group_reap`, Linux); a record that cannot be replayed is skipped and counted by reason (`Unreplayable`); a line and the decoded difference for each of the first `all_differences_shown_max` that differ, then the counts, the differences split by the same code and changed code |
 | `src/sidecar_answer_fuzz.zig` | A sidecar's answers, any bytes, through the whole server (in `tiger-fuzz-sidecar`): each is refused whole, changing nothing, or applied exactly, a render's items too (a page split into html items, their limits, kinds, bytes and JSON; a valid js or signals item fails, nothing applied; now and then a request's RESULT sent on the process's control socket instead, which ends its connection, nothing applied); each request sends a valid, forged or no cookie, and the CALLs' visitor and user and the response's cookie are checked |
 | `src/mutation_turn_fuzz.zig` | The mutation turn (in `tiger-fuzz-sidecar`): many read-modify-write mutations in flight on one trip, two trips and the native path, beside reads, answered in random order, with faults; the log's entries replayed in order into a serial model and compared with the database after each commit; exactly once for requests told they applied, never for those told nothing changed; the clock steps back and ahead, and each commit's time is after the last's; reads that share a mutation's path leave the queue; the steps with two first trips out at once are counted. Watchers keep streams open on one account each, with a visitor of their own: every event is that account's page in a state the model had, for that visitor, never older than the last nor equal to it, and when nothing more commits each watcher's last event is the last state's page |
 | `src/worker_lifecycle_fuzz.zig` | Workers' lives through the whole server (in `tiger-fuzz-sidecar`, on the sidecar simulation's harness, which calls it after every tick): requests that dispatch workers, worker processes that query, name an operation or none, throw, answer bytes no host writes, fall silent past their deadline or die, and answer a stop; submitted operations that commit or fail; request-process deaths, deploys (a request process with other code), restarts from the log, deaths at a COMMIT and right after an entry 5, and a log that stops taking writes. A model of every dispatch, checked after every tick: one terminal entry each, of the kind its end calls for (I1), one run (I2), its end as answered and as the log holds it (I3), one slot at a time and a cause behind every submission let go (I4), its failure recorded in the database exactly once, by entry 4 (I5), the failure operation's body byte for byte with what was named (I6), one run per process and none freed while its function may run (I7, I8) |

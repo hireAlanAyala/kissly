@@ -141,8 +141,8 @@ fn server_check(
     var child = std.process.Child.init(&.{
         "sh",
         "-c",
-        "exec tigerweb/dev/bin/tiger-web start --port=0 --db=server.db --sidecar=\"$0\" -- " ++
-            "sh -c 'exec node --import tsx " ++
+        "exec tigerweb/dev/bin/tiger-web start --port=0 --development --data=server " ++
+            "--sidecar=\"$0\" -- sh -c 'exec node --import tsx " ++
             "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts \"$SHM\" \"$SOCK\"' " ++
             ">server.out 2>server.log",
         "server.sock",

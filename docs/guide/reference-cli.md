@@ -34,7 +34,7 @@ Usage:
 
   In a project that has been built, the commands of its server
   (tigerweb/bin/tiger-web), which this program passes on to it:
-  tiger-web start | trace | schema | failures | replay | benchmark
+  tiger-web create | start | trace | schema | failures | replay | benchmark
                                                  [their own arguments]
   `failures` and `replay` only read: with no build, they go to the server
   `dev` runs, and those of a failed test's record (tigerweb/check/runs/) to
@@ -80,23 +80,32 @@ Arguments, in order: `<path>` (optional) `<tests>` (optional).
 
 ```text
 Usage:
-  tiger-web start     [options] [-- sidecar-command...]
+  tiger-web create    <folder>
+  tiger-web start     --data=<folder> [options] [-- sidecar-command...]
   tiger-web trace     --max=<size> :<port>
   tiger-web trace     <file>.json
-  tiger-web schema    --db=<path> reset
+  tiger-web schema    --data=<folder> reset
   tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
-                      <db> [<reference>]
+                      <data> [<reference>]
   tiger-web replay    --handlers=<command> [--call=<n>]
-                      <db or record file> [<reference>]
-  tiger-web replay    --handlers=<command> --all <db or record file>
+                      <data> [<reference>]
+  tiger-web replay    --handlers=<command> --all <data>
   tiger-web replay    --handlers=<command> <file>.json
   tiger-web benchmark [options]
 
+  create     Make a new site's database, once, in <folder>: a folder on a
+             disk of this machine, outside the project, as /var/lib/shop.
+             The folder is made when the one it is in is there. Never
+             in the place of a database
   start      Run the server. The command after -- is the sidecar's: the
              server starts it, supervises it and starts it again
     --port=<n>           The port to listen on (3000)
-    --db=<path>          The database file (tiger_web.db); its log and
-                         failure record are kept beside it
+    --data=<folder>      The folder the site's data is in, made once with
+                         create. Always given: a start makes no
+                         database
+    --development        The data is there to be thrown away: a database
+                         is made when there is none, in any folder.
+                         dev passes it: never on a server users reach
     --sidecar=<path>     The Unix socket sidecars connect to, for a
                          sidecar started by something else
     --workers=<n>        Worker processes started with the command
@@ -127,14 +136,14 @@ Usage:
              action) with its count, total, median, p99 and longest,
              the slowest single spans, and whether the trace reached
              its bound. Exit 0: read; 1: refused, or not a trace
-  schema     reset: delete the database --db names, every row of it, and
-             what its log holds. The next start makes a new one. Its
-             tables are made and changed by start, from the migrations
+  schema     reset: delete the database of --data, every row of it, and
+             what its log holds. create makes a new one, and dev its
+             own. Its tables are changed by start, from the migrations
              the server was built with
-  failures   The failure record beside <db> (<db>.failures; a path with
-             .failures in it, one moved aside too, is read as given):
-             every failure, newest first, and with --calls every call
-             recorded too (--failures-calls); with a reference (8 to 32
+  failures   The failure record of <data>, the folder a server was started
+             on (. for dev's), or a record's own file, one moved aside
+             or exported too: every failure, newest first, and with
+             --calls every call recorded too (--failures-calls); with a reference (8 to 32
              of its hex digits), its records in full, one per CALL
              (--call=<n>: CALL n's only); --raw writes one record's
              CALL then its answer to stdout (--call=<n> picks it when
@@ -147,7 +156,8 @@ Usage:
              CALLs again (every CALL of the reference, or --call=<n>):
              what they print, then whether they answer as recorded,
              and what differs. Opens no database, applies nothing,
-             runs no worker. --handlers is the shell command that runs
+             runs no worker. <data> is as for failures. --handlers is
+             the shell command that runs
              them (tiger-web replay gives the TypeScript SDK's). Exit
              0: every answer the recorded one; 1: one differs; 2:
              refused, or the handlers could not answer. --all: every
@@ -172,6 +182,12 @@ Usage:
                          (create_product:80,list_products:20)
 ```
 
+### `tiger-web create`
+
+No flags.
+
+Arguments, in order: `<data>`.
+
 ### `tiger-web start`
 
 | Flag | Takes | When not given |
@@ -183,7 +199,8 @@ Usage:
 | `--trace` | nothing | off |
 | `--trace-max` | text | not set |
 | `--sidecar` | text | not set |
-| `--db` | text | `tiger_web.db` |
+| `--data` | text | not set |
+| `--development` | nothing | off |
 | `--failures` | a number | 256 |
 | `--failures-inputs` | nothing | off |
 | `--failures-calls` | nothing | off |
@@ -204,7 +221,7 @@ Arguments, in order: `<target>`.
 
 | Flag | Takes | When not given |
 |---|---|---|
-| `--db` | text | required |
+| `--data` | text | required |
 
 Arguments, in order: `<action>`.
 
@@ -217,7 +234,7 @@ Arguments, in order: `<action>`.
 | `--call` | a number | not set |
 | `--export` | text | not set |
 
-Arguments, in order: `<db>` `<reference>` (optional).
+Arguments, in order: `<data>` `<reference>` (optional).
 
 ### `tiger-web replay`
 

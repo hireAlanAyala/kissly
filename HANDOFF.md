@@ -413,9 +413,9 @@ Running the example and the debugging tools, from
 
 ```
 npm run dev
-tiger-web failures tiger_web.db
-tiger-web replay tiger_web.db <reference>
-tiger-web replay --all tiger_web.db
+tiger-web failures .
+tiger-web replay . <reference>
+tiger-web replay --all .
 ```
 
 In this repository the CLI is `zig-out/dist/tiger-web` (built by

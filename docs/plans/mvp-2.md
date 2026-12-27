@@ -300,7 +300,9 @@ The owner, 2026-12-27. What an error owes its reader:
      damages it, sometimes in silence.
   4. A database under a second name (a link) gets a second server.
   5. One save while the clock is years ahead dates every later one so.
-  Decided: `keep-the-data.md`, six steps.
+  Decided: `keep-the-data.md`, six steps; the first three are built
+  (2026-12-27): 2 and 4 are gone, and of 1 the server refuses a folder
+  inside the project.
 - [ ] **The server's own log goes**: one durable thing, the database.
   Decided: `one-durable-thing.md`. After the first four steps above, with
   the workers' rows.

@@ -45,6 +45,7 @@ const generated = reference.pages ++ [_][]const u8{"docs/guide/build-errors.md"}
 /// Flags of other programs that the pages name.
 const flags_foreign = [_]struct { flag: []const u8, whose: []const u8 }{
     .{ .flag = "--security-opt", .whose = "docker run" },
+    .{ .flag = "--rm", .whose = "docker run" },
     .{ .flag = "--inspect-brk", .whose = "node" },
     .{ .flag = "--import", .whose = "node" },
     .{ .flag = "--test", .whose = "node" },
@@ -79,7 +80,7 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/assets.md", .text = "16 bytes", .why = field_size },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "49 MB", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "340 MB", .why = measurement },
-    .{ .path = "docs/guide/build-dev-deploy.md", .text = "132 MiB", .why = derived },
+    .{ .path = "docs/guide/build-dev-deploy.md", .text = "130 MB", .why = derived },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "11 MB", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "20.311 ms", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "0.026 ms", .why = measurement },
@@ -88,7 +89,7 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "52428800 bytes", .why = example },
     .{ .path = "docs/guide/failures.md", .text = "10 ms", .why = tick },
     .{ .path = "docs/guide/failures.md", .text = "30 ms", .why = example },
-    .{ .path = "docs/guide/failures.md", .text = "132 MiB", .why = derived },
+    .{ .path = "docs/guide/failures.md", .text = "130 MB", .why = derived },
     .{ .path = "docs/guide/failures.md", .text = "516 KiB", .why = derived },
     .{ .path = "docs/guide/failures.md", .text = "131 bytes", .why = example },
     .{ .path = "docs/guide/failures.md", .text = "0 bytes", .why = example },

@@ -176,6 +176,7 @@ const sim_streams = "src/sim_sidecar_streams.zig";
 const sim_workers = "src/sim_sidecar_workers.zig";
 const sim_guarantees = "src/sim_sidecar_guarantees.zig";
 const unit_guarantees = "src/database_guarantees_test.zig";
+const server_data = "src/integration_tests_data.zig";
 const server_saves = "src/integration_tests_saves.zig";
 const server_starts = "src/integration_tests.zig";
 const project_migrations = "src/project_tests_migrations.zig";
@@ -266,8 +267,8 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/database_lock.zig",
-                        .text = ".CREAT = true, .CLOEXEC = true",
-                        .wrong = ".CREAT = true, .CLOEXEC = false",
+                        .text = ".CREAT = file == .create, .CLOEXEC = true",
+                        .wrong = ".CREAT = file == .create, .CLOEXEC = false",
                         .fails = .{
                             .file = database_lock,
                             .name = "database lock: held until its descriptor is closed, and " ++
@@ -278,21 +279,34 @@ pub const guarantees = [_]Guarantee{
             },
             .{
                 .says = "A second server that reaches the database by another name, a link to " ++
-                    "its file, is refused too.",
-                .missing = .{
-                    .kind = .not_so,
-                    .happens = "What is locked is a file whose name is made from the " ++
-                        "database's name as it was given. Two servers given two names for one " ++
-                        "database can both run, and each can overwrite what the other saved.",
-                    .meanwhile = "Start the server with one path for its database, and make no " ++
-                        "link to that file.",
-                    .waits = "the lock on the database itself, which the work on starts and " ++
-                        "backups makes",
-                    .today = &.{
-                        .{
-                            .file = server_saves,
-                            .name = "saves: a database by a second name is given a second " ++
-                                "server",
+                    "its file or its folder or the folder mounted twice, is refused too.",
+                .mistakes = &.{
+                    .{
+                        .file = server_data,
+                        .name = "start: one server on a database, by whatever name it is reached",
+                    },
+                    .{
+                        .file = database_lock,
+                        .name = "database lock: another name of the file is refused, with a " ++
+                            "server on it or not",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = database_lock,
+                        .name = "database lock: a start waits for the lock of a server that is " ++
+                            "ending",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/database_lock.zig",
+                        .text = "if (held.nlink > 1) return error.DatabaseLinked;",
+                        .wrong = "if (held.nlink > 2) return error.DatabaseLinked;",
+                        .fails = .{
+                            .file = database_lock,
+                            .name = "database lock: another name of the file is refused, with " ++
+                                "a server on it or not",
                         },
                     },
                 },
@@ -908,6 +922,16 @@ pub const guarantees = [_]Guarantee{
                     "not allow.",
                 .mistakes = &.{
                     .{
+                        .file = "src/framework/sqlite.zig",
+                        .name = "sqlite: each fault of the disk is told apart, and none is " ++
+                            "made of the SQL's",
+                    },
+                    .{
+                        .file = server_data,
+                        .name = "data: damaged, not a database and not writable are told " ++
+                            "apart, and nothing is changed",
+                    },
+                    .{
                         .file = migrations,
                         .name = "migrations: refused, a full disk, which says how much room a " ++
                             "rebuild needs",
@@ -944,19 +968,19 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/migrations.zig",
+                        .file = "src/framework/sqlite.zig",
                         .text = "c.SQLITE_FULL => .disk_full,",
-                        .wrong = "c.SQLITE_FULL => .statement,",
+                        .wrong = "c.SQLITE_FULL => .damaged,",
                         .fails = .{
-                            .file = migrations,
-                            .name = "migrations: refused, a full disk, which says how much " ++
-                                "room a rebuild needs",
+                            .file = "src/framework/sqlite.zig",
+                            .name = "sqlite: each fault of the disk is told apart, and none " ++
+                                "is made of the SQL's",
                         },
                     },
                     .{
-                        .file = "src/framework/migrations.zig",
-                        .text = "c.SQLITE_BUSY, c.SQLITE_LOCKED => .locked,",
-                        .wrong = "c.SQLITE_LOCKED => .locked,",
+                        .file = "src/framework/sqlite.zig",
+                        .text = "c.SQLITE_BUSY, c.SQLITE_LOCKED, c.SQLITE_PROTOCOL => .locked,",
+                        .wrong = "c.SQLITE_LOCKED, c.SQLITE_PROTOCOL => .locked,",
                         .fails = .{
                             .file = migrations,
                             .name = "migrations: refused, a database another program has locked",
@@ -2641,10 +2665,9 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/migrations.zig",
-                        .text = "const reason: Refusal.Reason = .{ .failed = failure_of(db, 0, " ++
-                            "0) };\n        rollback(db);",
-                        .wrong = "const reason: Refusal.Reason = .{ .failed = failure_of(db, " ++
-                            "0, 0) };\n        _ = run(db, \"BEGIN;\");\n        _ = " ++
+                        .text = "const reason = failed_reason(db);\n        rollback(db);",
+                        .wrong = "const reason = failed_reason(db);\n        _ = run(db, " ++
+                            "\"BEGIN;\");\n        _ = " ++
                             "transact_body(db, schema, unit, now_ms);\n        _ = run(db, " ++
                             "\"COMMIT;\");",
                         .fails = .{
