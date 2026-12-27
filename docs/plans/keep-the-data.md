@@ -89,8 +89,9 @@ stands behind it.
 - **Hold the old time when the clock jumps ahead?** One reviewer: yes. No:
   a machine that was paused jumps ahead and is right, and is the common
   case. The jump is written to the log.
-- **The last save's time in the database?** It would be a write more for
-  every save. It stays in the log.
+- **The last save's time in the database?** Decided the same day: as a
+  bound that few saves move, when the server's log goes
+  (`one-durable-thing.md`). Until then it is read from the log.
 
 ## What stays possible
 

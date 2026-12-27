@@ -291,6 +291,11 @@ The owner, 2026-12-27. What an error owes its reader:
   4. A database under a second name (a link) gets a second server.
   5. One save while the clock is years ahead dates every later one so.
   Decided: `keep-the-data.md`, six steps.
+- [ ] **The server's own log goes**: one durable thing, the database.
+  Decided: `one-durable-thing.md`. After the first four steps above, with
+  the workers' rows.
+- [ ] An audit trail: who changed what, on the tables a developer names.
+  To be designed.
 - [ ] The rest of that trial: every failure is answered 200, so a monitor
   sees a working site, and there is no address that says ready; a build,
   or `npm ci`, in the folder of a running server; a service without a
