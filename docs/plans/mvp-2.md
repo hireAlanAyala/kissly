@@ -297,7 +297,13 @@ The owner, 2026-12-27. What an error owes its reader:
   working folder; the first start as root; Docker's option for io_uring;
   a build with 512 MB of memory; Node 18 let through; the log grows for
   ever; no page of the guide for a server on the internet (a unit file, a
-  proxy).
+  proxy, and that five node processes take about 380 MB). The database
+  file can be read by every user of the machine; the site listens on every
+  address, with no option; `scaling.md` has a command and a proxy
+  configuration that do not work; a proxy that rewrites `Host` has every
+  button refused, and the log does not name it; log lines carry no time,
+  and nothing says which request was slow; a network folder is accepted
+  though the guide says it is refused.
 - [ ] Not tried yet: WSL, ARM, companies that run containers, months of
   uptime, a database of many GB, a deployment in the middle of a cron.
 - [ ] Every text that can reach a developer from the running server, the
