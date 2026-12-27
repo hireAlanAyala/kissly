@@ -143,8 +143,10 @@ comptime {
     _ = @import("framework/rust_constants.zig");
     _ = @import("framework/files.zig");
     _ = @import("framework/testing/paths.zig");
+    _ = @import("framework/testing/port_held.zig");
     _ = @import("framework/time.zig");
     _ = @import("framework/auth.zig");
+    _ = @import("framework/secrets.zig");
     _ = @import("framework/checksum.zig");
     _ = @import("framework/cron.zig");
     _ = @import("framework/cross_site.zig");

@@ -211,6 +211,14 @@ arguments.
   wait that doubles each time, up to 5 seconds.
 - Set `SECRET_KEY` to 32 bytes. Without it the server signs session
   cookies with a development key and says so.
+- Your handlers and workers do not get `SECRET_KEY`: in them
+  `process.env.SECRET_KEY` is `undefined`, under `dev` and `replay`
+  too, and the build hook is not given it either. It is the server's
+  alone, because any code that has it, a package you install included,
+  can sign in as anyone. They get every other variable the server was
+  started with. When your application needs a key of its own, to sign a
+  link or call a payment service, give it another name (`LINK_KEY`,
+  say) and another value.
 
 What the server keeps, and where:
 

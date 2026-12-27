@@ -204,7 +204,7 @@ whole reasoning is written beside it.
   of the cookie is good for even when no one revokes it. `session_lifetime_ms`
 - **The key in `SECRET_KEY`, which signs cookies and seeds handlers'
   randomness:** 32 bytes. The server refuses to start with a key of any other
-  length. `auth_key_length`
+  length. Handlers and workers are not given it. `auth_key_length`
 
 ## The failure record
 

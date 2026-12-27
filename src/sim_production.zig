@@ -20,7 +20,9 @@
 //! what that run did not take from its requests, so that these are the
 //! same and are compared, not left out:
 //!
-//!   - the clock: each operation's time (`Draw.time_us`);
+//!   - the clock: each operation's time (`Draw.time_us`), and, where a
+//!     commit is stamped by the clock and not by that time, the clock's
+//!     at the commit (`Draw.commit_us`);
 //!   - the server's random draws: visitors, and references, from which
 //!     the handlers' seeds are derived (`Draw.value`);
 //!   - the log's lineage, drawn when a log is made;
@@ -48,6 +50,7 @@ const handler_random = @import("framework/handler_random.zig");
 const http = @import("framework/http.zig");
 const pd = @import("framework/pending_dispatch.zig");
 const protocol = @import("framework/protocol.zig");
+const revocations = @import("framework/revocations.zig");
 const shm_process = @import("framework/shm_process.zig");
 const wal_format = @import("framework/wal.zig");
 const c = @import("framework/sqlite.zig").c;
@@ -92,6 +95,13 @@ pub const Line = struct {
     /// Kill the worker process while it has the run this request
     /// dispatches.
     kill_worker: bool = false,
+    /// Hold the process of this role stopped, with the CALL this request
+    /// brings it, for longer than a second (`hold_ms` in
+    /// `sim_production_real.zig`): its answer is then taken in a later
+    /// second than the operation's time, as on a slow machine by chance.
+    /// Not a worker's soon after `kill_worker`: the next one still starts,
+    /// and stopped then is never given the run.
+    hold: ?protocol.ProcessRole = null,
     /// In place of a request: the server is stopped, this SQL is run
     /// on its database, and it is started again.
     restart: ?[]const u8 = null,
@@ -290,6 +300,14 @@ pub fn database_change(arena: std.mem.Allocator, path: [:0]const u8, sql: []cons
 pub const Draw = struct {
     value: u128,
     time_us: i64,
+    /// The server's clock when the operation this draw is the reference
+    /// of committed, where production left it: some ticks after
+    /// `time_us`. Two values are stamped by it (`Server.session_committed`,
+    /// `StateMachine.revoke_cutoff`): a revocation's cutoff, which the log
+    /// entry holds, and a sign-in's cookie. Null: the commit left nothing
+    /// that says the clock, so there is nothing to compare either. An
+    /// entry's own timestamp and what a revoke prunes are of `time_us`.
+    commit_us: ?i64 = null,
     /// An operation of the crons: the one draw nothing outside the
     /// server causes, so the simulation makes the cron due.
     cron: bool = false,
@@ -339,13 +357,25 @@ pub const Script = struct {
 
         var outcomes = std.ArrayList(Outcome).init(arena);
         var submitted: usize = 0;
+        // Whose transactions the entries are: the step's own operation,
+        // and after a run's end the one it submitted.
+        var committing: usize = 0;
+        if (session_signed_in(step)) |issued_ms| {
+            draws.items[committing].commit_us = issued_ms * std.time.us_per_ms;
+        }
         var entries = Entries{ .bytes = step.log };
         while (entries.next()) |entry| {
+            // Over the cookie's: a sign-in that revokes too is stamped
+            // after the cutoff, not by the clock (`Revocations.stamp`).
+            if (entry.revocation()) |cutoff| {
+                draws.items[committing].commit_us = cutoff.before_ms * std.time.us_per_ms;
+            }
             if (entry.header.entry_flags != .run_ended) continue;
             const run = wal_format.RunEnded.read(entry.body).?;
             const next = submitted_next(step.records, &submitted) orelse
                 return error.RunSubmittedNothing;
             try draws.append(.{ .value = run.reference, .time_us = record_time_us(next) });
+            committing = draws.items.len;
             try draws.append(.{ .value = next.header.reference, .time_us = record_time_us(next) });
             try outcomes.append(.{
                 .end = run.end,
@@ -389,6 +419,15 @@ fn step_time_us(step: *const Step) ?i64 {
     return auth.verify_cookie(cookie, secret_key).?.issued_ms * std.time.us_per_ms;
 }
 
+/// The stamp of the cookie by which the step signed its browser in, or
+/// null when it did not: a cookie that names a user is written by a
+/// sign-in's commit and by nothing else (`http_response.zig`).
+fn session_signed_in(step: *const Step) ?i64 {
+    const cookie = cookie_value(step.response.bytes, "Set-Cookie") orelse return null;
+    const session = auth.verify_cookie(cookie, secret_key).?;
+    return if (session.user == 0) null else session.issued_ms;
+}
+
 /// The operation's time, as its handlers were given it: to the
 /// microsecond in its CALL, where the record's header has milliseconds.
 /// An operation that sent no CALL gave its time to no handler.
@@ -430,7 +469,15 @@ pub const Entries = struct {
     bytes: []const u8,
     at: usize = 0,
 
-    pub const Entry = struct { header: EntryHeader, body: []const u8 };
+    pub const Entry = struct {
+        header: EntryHeader,
+        body: []const u8,
+        bytes: []const u8,
+
+        fn revocation(entry: *const Entry) ?revocations.Cutoff {
+            return entry.header.revocation(entry.bytes);
+        }
+    };
 
     pub fn next(entries: *Entries) ?Entry {
         if (entries.at == entries.bytes.len) return null;
@@ -438,7 +485,11 @@ pub const Entries = struct {
         const header = std.mem.bytesToValue(EntryHeader, bytes[0..@sizeOf(EntryHeader)]);
         assert(header.entry_len >= @sizeOf(EntryHeader));
         entries.at += header.entry_len;
-        return .{ .header = header, .body = bytes[@sizeOf(EntryHeader)..header.entry_len] };
+        return .{
+            .header = header,
+            .body = bytes[@sizeOf(EntryHeader)..header.entry_len],
+            .bytes = bytes[0..header.entry_len],
+        };
     }
 };
 
@@ -704,6 +755,13 @@ const Reached = struct {
     handler_failed: u32 = 0,
     visitor_new: u32 = 0,
     signed_in: u32 = 0,
+    /// Sign-ins and revocations stamped in a later second than their
+    /// operation's time (`Line.hold`).
+    stamped_later: u32 = 0,
+    revocations: u32 = 0,
+    /// Runs that ended in a later second than the operation that
+    /// dispatched them.
+    runs_ended_later: u32 = 0,
     closed: u32 = 0,
     /// Responses past a connection's own buffer, sent from a large one.
     large: u32 = 0,
@@ -725,12 +783,19 @@ const Reached = struct {
             reached.visitor_new += @intFromBool(step_visitor_new(step) != null);
             reached.closed += @intFromBool(step.response.closed);
             reached.large += @intFromBool(step.response.bytes.len > http.send_buf_max);
+            if (session_signed_in(step)) |issued_ms| {
+                const after_ms = issued_ms - step.records[0].header.time_ms;
+                reached.stamped_later += @intFromBool(after_ms > std.time.ms_per_s);
+            }
             for (step.records) |*record| reached.record_count(record);
             var entries = Entries{ .bytes = step.log };
             while (entries.next()) |entry| {
                 reached.writes += entry.header.write_count;
                 reached.dispatches += entry.header.dispatch_count;
+                reached.revocations += @intFromBool(entry.revocation() != null);
                 if (entry.header.entry_flags != .run_ended) continue;
+                const step_s = @divFloor(step.records[0].header.time_ms, std.time.ms_per_s);
+                reached.runs_ended_later += @intFromBool(entry.header.timestamp > step_s);
                 switch (wal_format.RunEnded.read(entry.body).?.end) {
                     .none => unreachable,
                     .named => reached.runs_named += 1,
@@ -849,6 +914,12 @@ const plants = [_]struct { name: []const u8, plant: Plant, parts: []const Part }
         .name = "a millisecond",
         .plant = .clock,
         .parts = &.{ .record, .database },
+    },
+    .{
+        // The sign-in's cookie; the revocation's log entry and row.
+        .name = "a commit's millisecond",
+        .plant = .commit_clock,
+        .parts = &.{ .response, .log, .database },
     },
     .{
         .name = "a random draw",

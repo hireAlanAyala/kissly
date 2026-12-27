@@ -114,8 +114,38 @@ at all in a release.
 Not added: `unreachable`, which is `assert(false)`; `ALWAYS` and `NEVER`
 (SQLite) and `always` (Antithesis), which are `assert`.
 
-To settle before it is built: `maybe` in a worker, which `check` does not
-run; and whether the name misleads people who know `Maybe` as a type.
+Settled by the owner, 2026-12-26 ("keep maybe as recommended"), after
+both advisers were asked:
+
+- **The name stays.** The other candidate, `sometimes`, reads better to
+  a stranger, but means "true at least once" where people may know it
+  from (Antithesis), which is half of this. Its page opens: "sometimes
+  true, sometimes false; `check` tries both".
+- **The build refuses it in a worker**, whose code `check` does not run,
+  and says where it goes: in the action the worker names, or its failure
+  action. A helper that a worker calls too is not refused; called from a
+  worker it does nothing and is not counted.
+- **It is built after `check` plays workers' ends.** Every order of the
+  example shop starts as `charging` and only a worker's end changes that,
+  so before then a `maybe` about it would be reported for a gap of
+  `check`'s own.
+
+Taken from the advisers, the owner's to change:
+
+- It means the same in a route, a prefetch, a handle, a render and a
+  cron's phases. Outside any function, and in the browser's code, it is
+  refused.
+- One `maybe` is one place in the source, whichever actions reach it: in
+  a helper it is a claim about the helper. The committed name is the
+  file, the function, the condition, and a number when that repeats.
+- Its condition runs in a live server too, and is never compiled away, so
+  that code is the same live as it was in `check`. (One adviser would
+  have removed it.)
+- Refused by the build: any use that is not a statement of its own
+  (`if (maybe(x))`), a literal, an `await` in the condition, two on one
+  line, more than a fixed number in a project. Allowed: in a loop.
+- Something seen for the first time as "never true" or "never false" is a
+  note; it is an error only when that side was seen before.
 
 ### Looked at elsewhere, and what we take
 
@@ -141,9 +171,10 @@ run; and whether the name misleads people who know `Maybe` as a type.
 - [ ] Written tests (`action-tests.md`).
 - [ ] The first version: the driver, the framework's own findings, the
       report of what was reached, shortening, kept runs.
+- [ ] Workers' ends.
 - [ ] `maybe`.
+- [ ] A crash and the request sent again, the quiet end.
 - [ ] Runs that keep going until stopped.
-- [ ] Workers' ends, a crash and the request sent again, the quiet end.
 
 ## What the test of the inputs found
 
@@ -204,7 +235,9 @@ What `check` can take from it:
   the simulated server with a project's own handlers on the pipes. Its
   cost is one trip through a pipe for each CALL.
 - Two things are the driver's to give, or a run does not repeat: the
-  clock, and the state of the server's random source.
+  clock, and the state of the server's random source. The clock twice for
+  an operation that signs in or revokes: at its start, and again when it
+  commits, which stamps the cookie and the cutoff.
 
 What it does not show, because each step waits for the one before it to
 be done:
