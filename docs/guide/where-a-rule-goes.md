@@ -2,14 +2,25 @@
 
 Your application has rules: stock is never below zero, an order is paid
 by one charge, a cancelled order stays cancelled, only whoever placed an
-order can see it. Each kind of rule has one place where it is stated
-once and held for every request. This page says which, with an example
-from the example shop (`examples/ecommerce-ts`) for each.
+order can see it. This page says where they go, with examples from the
+example shop (`examples/ecommerce-ts`).
+
+**The handler decides. The database only says what a row can be.** Put a
+rule in the handler unless it is one of three things the schema holds for
+every handler at once: nothing twice (`UNIQUE`), what a row points to
+exists (`REFERENCES`), and what one value may be (`CHECK (inventory >=
+0)`).
+
+You may be used to keeping rules in the database, because two requests
+could change the same row between your check and your write. Here they
+cannot: one change runs at a time, from reading its rows to saving its
+writes, so what your handler checked is still true when it saves.
 
 | The rule is about | It goes | When it is broken |
 |---|---|---|
-| One row, something that must be unique, or a row that must exist | The schema: `CHECK`, `UNIQUE`, `REFERENCES` | The database refuses the write; nothing of the request is saved |
+| What a person may do, and when | The handler: a status of its own | The person is told why |
 | What a handler expects of the rows it was given | An `assert` in the handler | The handler throws; nothing is saved |
+| What one value may be, something that must be unique, or a row that must exist | The schema: `CHECK`, `UNIQUE`, `REFERENCES` | The database refuses the write; nothing of the request is saved |
 | A value that depends on the current one | A relative write: `SET inventory = inventory - ?2` | |
 | Two calls from one page that may cross | The design of the action: a relative write, the version the page saw, or one call at a time | |
 | Time: what may follow what | The handler that decides the change, or rows that keep the history | |
@@ -19,7 +30,7 @@ In every case, a handler still answers what a user can cause with a
 status of its own ("Insufficient inventory"). The schema and the
 assertions are for what only a bug can cause.
 
-## A rule about one row, or about uniqueness: the schema
+## What a row can be: the schema
 
 State it in `schema.sql`, and name it, so that the message names it:
 
@@ -37,11 +48,10 @@ CREATE UNIQUE INDEX order_charge_once ON orders (charge_id) WHERE charge_id != '
 
 The database then checks it on every write, whoever makes it: every
 handler, the action a worker names, a cron, you in the `sqlite3` tool. A
-`CHECK` can say anything about the row being written: a range, a list of
-allowed values (`status IN ('pending', 'confirmed', 'failed',
-'cancelled')`), or how two of its columns agree (`line_total_cents =
-quantity * price_cents`). `UNIQUE` and `PRIMARY KEY` say what may exist
-once.
+`CHECK` says what one value may be: a range, or a list of allowed values
+(`status IN ('pending', 'confirmed', 'failed', 'cancelled')`). When it may
+go from one to another is the handler's to decide. `UNIQUE` and `PRIMARY
+KEY` say what may exist once.
 
 The shop still checks its stock itself and answers "Insufficient
 inventory": a user asking for too much is not a bug. The constraint

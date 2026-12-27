@@ -4,7 +4,7 @@
 recommended. Files are private unless `{ public: true }`; a commit that
 names an unfinished upload is refused whole; only uploads no commit named
 are deleted, after two hours; one address; both stores in MVP 2.0, the
-folder first and the cloud last.
+folder first and the cloud last (the last two changed: 4, 6 and 7 below).
 
 **Changed by the owner, later the same day** (from the review in
 `pack-text-review.md`; where the design below says otherwise, this holds):
@@ -25,14 +25,75 @@ folder first and the cloud last.
    old private address pasted into a comment is refused, and the page
    says why. Workers' ends and crons are exempt.
 
+4. **One flow for every store, shaped by the cloud** (from the owner's
+   picture: the browser sends to the store, the worker fetches from it,
+   and the server keeps the hot path). Permission, upload, "done", then
+   the action; the server makes the finished name at "done", after asking
+   the store for the size. The folder is a local backend of that same
+   flow, for development only (7). A worker is given a short-lived
+   address and fetches from it, as a browser does. So there is no store
+   process and no socket for workers (sections 1, 2, 4 and 6 below), only
+   a small helper for the cloud's few calls, which holds nothing.
+5. **The contract is ours and small, not S3's protocol**, and as weak as
+   the weakest store: any call can be slow and can end in "cannot tell".
+   The simulator's memory store does all of that by default.
+6. **The order**, in place of section 10's: a real cloud account first
+   (Cloudflare R2; AWS later), asking what MinIO has answered; the
+   contract and the faulty memory store; one picture through a real
+   bucket; the development folder; then workers, private files, expiry, the
+   tools and the rest of the cloud. Why: `pack-order-review.md`.
+
+7. **A real site keeps its files in a bucket; the folder is for `dev` and
+   tests only.** Why: nearly every hard part found by measuring belonged
+   to a folder in production (a limit on upload work, a loop that stalls
+   for 15 ms, a queue, slow senders, small servers), while with a bucket
+   the bytes never pass the server. The folder stays for development, or
+   nobody could try `pack` without a cloud account and the tests would
+   need a network.
+   - The same flow, the same rules and the same handlers' code. The
+     contract test runs on both.
+   - The folder promises no speed and no durability: no limit on upload
+     work, no separate process, no handover, no backup, no `verify`.
+   - A server not started by `dev` or a test refuses to start when its
+     application uses `pack` and no bucket is set, and says what to set.
+   - Someone who wants no cloud can probably run MinIO: it held the signed
+     uploads (`pack-measure.md`), but was not tried as a whole store.
+   - A folder for production can be added later and changes no
+     application's code. `pack-measure.md` keeps what was learned.
+
+**What the trial on Cloudflare R2 changed** (2026-12-26, `pack-r2.md`; it
+carries the design, and where the design below says otherwise this
+holds):
+
+- `put` answers "saved", "a file has this name" or "cannot tell", and
+  `stat` answers "there, with its size", "not there yet" or "cannot
+  tell". A failed or cut upload may still have saved the file, and may
+  appear seconds later.
+- The page says "done" after any end of its upload, for a browser cannot
+  tell a refusal from a broken network. Only the server can say.
+- The pass's ten minutes are to begin an upload, not to finish it, so
+  expiry looks at an old hour more than once.
+- Every call to the store is retried once on a new connection, and is
+  ended by a thread that shuts its socket: Zig's client alone can wait
+  for ever. The name lookup cannot be ended, only given up on.
+- HEAD asks for `Accept-Encoding: identity`, or some files have no size.
+- The start checks the clock against the store's: 15 minutes fast and
+  every upload is refused.
+- The server switches its core dumps off: a crash writes the bucket's
+  secret, and `SECRET_KEY`, to disk.
+
+4 to 6 were put to the owner, who agreed by going on to set up the cloud
+account; 7 is the owner's own doubt, agreed the same evening. From the measurements (`pack-measure.md`): the checksum is
+Aegis-128L; in development the server's own loop takes in and serves the folder's
+files; an upload also signs `content-encoding: identity`; Backblaze B2 is
+not offered.
+
 To build with it: find a name written with escaped slashes in JSON (PHP's
 default); measure the search at its worst, an answer full of look-alikes.
 Said in the guide: a name the developer's code damages is stored as text,
 and its file is deleted after two hours; a name built into the SQL text
 is not seen.
 
-Two measurements come before any of it is built (section 11), and may
-change who moves the bytes, or put the cloud after the MVP.
 
 What follows is the design as approved. Two reviews of its first version,
 one in TigerBeetle's manner and one by GPT, are answered in section 9.

@@ -2,6 +2,7 @@
 
 2026-12-26. The one list of what is left before someone else runs Kissly
 on their own computer, with tools that show their application is right.
+What it is all for: `../internal/mission.md`.
 Each line points to where the thing is worked out. A line that says
 "found" was seen and not acted on: it is here so that it is not lost.
 
@@ -11,20 +12,23 @@ Each line points to where the thing is worked out. A line that says
   merged 2026-12-26.
 - [x] The example shop says what is wrong beside the field: #130,
   merged 2026-12-26.
-- [ ] Nobody holds a connection without making progress: #131.
-- [ ] Written tests, `tests/*.test` (`action-tests.md`).
+- [x] Nobody holds a connection without making progress: #131, merged
+  2026-12-26. No speed lost.
+- [x] Written tests, `tests/*.test` (`action-tests.md`): #135, merged
+  2026-12-26.
 - [ ] Every call takes the same arguments, in every language
   (`../internal/decision-one-call-shape.md`).
 - [ ] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`).
 - [x] Handlers and workers are not given `SECRET_KEY`, which signs the
   login cookies: #132, merged 2026-12-26.
-- [ ] A test program that never ends names its seed and fails within
+- [x] A test program that never ends names its seed and fails within
   minutes (the owner, 2026-12-26). #131 hung once on GitHub's ARM
   machine: a flaky test of its own failed, and on ARM a failing test
   program can loop for ever while it prints its trace. Not the server.
+  Merged: #134.
 - [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
-  steps, after #131.
+  steps. Steps 1 and 5 are written; 2 to 4 follow when they are merged.
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Being fixed, one at a time,
   each checked against how it behaves now: the frame checksum, reading a
@@ -37,17 +41,23 @@ Each line points to where the thing is worked out. A line that says
   TypeScript handler without it, so writing it back changes the data:
   found 2026-12-26, being fixed first.
 - [x] The two measurements before `pack` is built, made 2026-12-26
-  (`pack-measure.md`). Who moves the bytes is to be ruled on them.
+  (`pack-measure.md`), and the limited loop after them. They led to the
+  owner's choice: a bucket for a real site, a folder for development only.
 - [ ] A request no longer pays for live pages when none is open: written
-  and reviewed, waits for #130 and #131.
+  and reviewed: #136.
 - [ ] The server remembers prepared SQL for writes too, and two reads no
-  longer push each other out (approved by the owner, 2026-12-26). In a
-  trial an accepted order cost half the instructions; throughput is not
-  measured yet.
+  longer push each other out (approved by the owner, 2026-12-26). Written
+  and reviewed. Measured on a rented machine: refused orders 33% more a
+  second, stock transfers 21%, reads the same, accepted orders 1.6%
+  fewer. The last is not the cache: SQLite's memory for an order's
+  temporary table is given back to the system and fetched again each
+  time, on main too. With that memory kept, orders went from 5,058 to
+  11,144 a second. The cache merges with that fix, not before.
 
 ## The order after that (owner)
 
-1. `tiger-web check`'s own random requests, its report, a failing run
+1. `tiger-web check`'s own random requests, its report (with the page an
+   auditor reads: the rules, the steps, who changes what), a failing run
    made short and kept; then workers' ends; then `maybe` (`check.md`,
    all ruled).
 2. A crash, the same request sent again. Runs that keep going until
@@ -79,8 +89,13 @@ reference, a worker reads them. What the owner decided and what was never
 settled before: `client-light-state.md`, "Large data".
 
 Approved by the owner on 2026-12-26 and written out in `pack.md`: the
-store is a setting, a folder beside the database or cloud storage, with
-the same application code. Two measurements are being made first.
+same application code whatever the store, one flow shaped by the cloud,
+and a real cloud account tried first. A real site keeps its files in a
+bucket; a folder is for `dev` and tests only (the owner, the same day).
+
+- [x] The trial on a real Cloudflare bucket, 2026-12-26 (`pack-r2.md`): it
+  carries the design. AWS, Safari and a real outage were not tried.
+- [ ] Next: the store's contract and the faulty memory store.
 
 ## Ruled, not built
 
@@ -94,6 +109,10 @@ From `syntax-audit.md` unless said otherwise.
   parameter; where that does not decide, a build error.
 - [ ] `ctx.id` is `null` when there is none.
 - [ ] The locale handlers see is `en_US`.
+- [ ] The shop follows "the handler decides, the database is thin"
+  (`../internal/decision-application-rules.md`): the few constraints that
+  are decisions (a paid order names its charge, a line's total, an order
+  has items) become `assert`s in the handlers that write them.
 - [ ] A cron's prefetch may use a computed parameter.
 - [ ] The command line and the project's files (pieces 14 and 15), and a
   CALL as text (piece 16).
@@ -106,6 +125,16 @@ From `syntax-audit.md` unless said otherwise.
 
 In the server and the build:
 
+- [ ] The server reads a request's headers again from their start each
+  time more of the request arrives. Ordinary requests do not notice. A
+  client that sends a large body one byte at a time could cost some
+  seconds of the server's time a request (estimated, not measured), many
+  times what it costs the client. Remembering the headers once read ends
+  it. Old; found by a review on 2026-12-26.
+- [ ] Under a mix of reads and writes the TypeScript process runs at one
+  of two speeds, about 13,100 or 15,700 requests a second for the whole,
+  and keeps it for the run. On main as well; the server's work is the
+  same in both. Why is not known. Seen on the rented machine, 2026-12-26.
 - [ ] Three checks of the browser test fail in WebKit (two in section E,
   one in P), on main as well. WebKit is not in the gates.
 - [ ] `guide/scaling.md` says about 55,000 requests a second on one core,
