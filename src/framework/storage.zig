@@ -32,6 +32,7 @@ const migrations = @import("migrations.zig");
 const authorizer = @import("authorizer.zig");
 const statement_cache = @import("statement_cache.zig");
 const sqlite = @import("sqlite.zig");
+const sqlite_memory = @import("sqlite_memory.zig");
 const log = marks.wrap_log(std.log.scoped(.storage));
 
 const c = sqlite.c;
@@ -848,6 +849,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// Open the connection, and change nothing in the file: whether
         /// it is this server's to change is not known yet (`check`).
         pub fn open(path: [*:0]const u8) error{SqliteOpenFailed}!Storage {
+            sqlite_memory.keep_freed();
             var db: ?*c.sqlite3 = null;
             const rc = authorizer.open(path, &db);
             if (rc != c.SQLITE_OK) {

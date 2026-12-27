@@ -16,6 +16,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     chance of 18% of holding such a pair, and nothing said so.
   - 256 statements are kept. Text made at run time (a value put into the SQL, not bound) takes the
     place of at most 16 of them, whatever number is made.
+  - A statement with two or more `IN (...)` lists, those of the table's CHECKs among them, took its
+    memory from the system again at every run. The server now keeps up to 4 MB of what SQLite
+    frees (Linux with glibc). A large DISTINCT and a value of 100 KB gain as well.
   - Fixed: after a column was added to a table from outside the server, the first `SELECT *` of it
     had the old columns.
 
