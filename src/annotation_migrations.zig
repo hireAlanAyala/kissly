@@ -447,6 +447,7 @@ fn failure_say(checker: *Checker, file: u16, reason: *const migrations.Refusal.R
         .replaced,
         .unrecorded,
         .locked,
+        .disk_full,
         .record_unreadable,
         .schema_differs,
         .unreadable,

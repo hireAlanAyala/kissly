@@ -664,7 +664,7 @@ const ping_source =
     \\// [route] .ping
     \\// match GET /ping
     \\export function route(req: RouteRequest): RouteResult | null {
-    \\  return { id: "", data: {} };
+    \\  return { data: {} };
     \\}
     \\
     \\// [prefetch] .ping

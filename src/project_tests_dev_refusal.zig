@@ -28,7 +28,7 @@ const refused_source =
     \\
     \\// [route] .refused
     \\export function route(req: RouteRequest): RouteResult | null {
-    \\  return { id: "", data: {} };
+    \\  return { data: {} };
     \\}
     \\
     \\// [prefetch] .refused

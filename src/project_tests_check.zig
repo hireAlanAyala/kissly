@@ -164,6 +164,32 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
         \\1 of 1 test failed
         \\
     });
+    try dir.writeFile(.{ .sub_path = path, .data = source });
+
+    // An id that is undefined is no id: nothing runs on id zero.
+    const create = "src/create_item.ts";
+    const created = try dir.readFileAlloc(arena, create, 1 << 20);
+    try dir.writeFile(.{ .sub_path = create, .data = try replaced(
+        arena,
+        created,
+        "id: req.params.id",
+        "id: req.params.item_id",
+    ) });
+    try check_expect(shell, project, 1, .{
+        .stdout = "failed: an item made is listed\n" ++
+            " --> tests/items.test:4:20\n" ++
+            "  |\n" ++
+            "3 | ann POST /items/$item {\"name\": \"Lamp\"}\n" ++
+            "4 |     -> create_item ok\n" ++
+            "  |                    ^^ `create_item` gave no status: it threw\n" ++
+            "  |\n" ++
+            "  = create_item: [route] .create_item: id is undefined: this path's parameters are " ++
+            "`id`, and a field the body does not have is undefined; the action did not run. " ++
+            "Leave id out if the action has none (at src/create_item.ts:10:12)\n" ++
+            "\n" ++
+            "1 of 1 test failed\n",
+    });
+    try dir.writeFile(.{ .sub_path = create, .data = created });
     try dir.writeFile(.{ .sub_path = path, .data = try replaced(
         arena,
         source,

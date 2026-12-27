@@ -37,6 +37,12 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `worker`, are no longer refused.
   - Fixed: inputs that made the build crash or never end: whole numbers past 64 bits, a table with
     an empty name, a folder that cannot be read, a migration that loops, a file nested very deep.
+  - Breaking: a route that returns an `id` that is `undefined` (a parameter's name misspelt, a field
+    the body did not have), `""`, `0`, `false` or `NaN` fails the request, and says so at its line.
+    The action ran on id `000…0`, the same row for every such request, with nothing said. An action
+    of no one record leaves `id` out, or returns null, as before; one that returned `id: ""` for it
+    leaves it out. In a page's script, an action whose path has no `:id` refuses `undefined` as its
+    id: write `null`.
   - Breaking: the build refuses a second SQL statement in one call. SQLite ran the first and passed
     over the rest in silence.
   - After "Build complete" the build says that it does not check types, and which command does.

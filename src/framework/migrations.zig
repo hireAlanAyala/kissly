@@ -296,6 +296,8 @@ pub const Refusal = struct {
         foreign_keys: Violations,
         unrecorded: struct { first: ObjectName, count: u64 },
         locked,
+        /// No room to make the database's files.
+        disk_full,
         record_unreadable: Message,
         schema_differs: struct {
             applied: u16,
@@ -419,6 +421,11 @@ pub fn refusal_write(
             try w.writeAll(why ++ "something other than a server holds it: the sqlite3 tool " ++
                 "with a transaction open, or a copy being made\n" ++
                 help ++ "end it, then start again.");
+        },
+        .disk_full => {
+            try w.print("error: the disk has no room for {s}\n", .{db});
+            try w.writeAll(why ++ "the server writes to its database before it answers anyone\n" ++
+                help ++ "free space, or give --db a path on another disk, then start again.");
         },
         .unreadable => |*message| {
             try w.print("error: {s} cannot be read as a database\n", .{db});
@@ -1272,6 +1279,7 @@ pub fn settings_set(db: *c.sqlite3) ?Refusal {
         const code = run(db, "PRAGMA " ++ setting.name ++ "=" ++ setting.value ++ ";");
         const message = Message.init(if (code == c.SQLITE_OK) "" else sqlite.error_message(db));
         if (code & 0xff == c.SQLITE_BUSY) return .{ .reason = .locked };
+        if (code & 0xff == c.SQLITE_FULL) return .{ .reason = .disk_full };
 
         const kept = setting_read(db, setting);
         if (code != c.SQLITE_OK or !setting_holds(db, setting, kept.slice())) return .{

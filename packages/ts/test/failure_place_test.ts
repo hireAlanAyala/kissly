@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { routeIdPlace } from "../src/place.ts";
 import { left_fails_variable, replay_fd_variable } from "../src/replay.ts";
 import {
   buildCallFrame, failure_text_max, operation_context_size, ResultFlag,
@@ -162,6 +163,51 @@ console.log("a promise a handler left:");
   check("and it is said, with its line, the action and what to do",
     live.stderr.includes("error: a promise that a handler left failed: late (at src/a.ts:13:32)\n" +
       "  = after: .leaves, the last to run\n") && live.stderr.includes("[worker]"), live.stderr);
+}
+
+console.log("the line a route returns its id at:");
+{
+  const project = mkdtempSync(join(tmpdir(), "tigerweb-place-test-"));
+  const back = process.cwd();
+  try {
+    mkdirSync(join(project, "src"));
+    mkdirSync(join(project, "tigerweb"));
+    const here = "." + "/";
+    writeFileSync(join(project, "tigerweb/handlers.generated.ts"), ["one", "several", "gone"]
+      .map((name) => `import { route as route__${name} } from "${here}run/src/${name}.ts";\n`)
+      .join(""));
+    writeFileSync(join(project, "src/one.ts"), `// [route] .one_more
+export function other(req: any) { return { id: 1 }; }
+
+// [route] .one
+// match POST /one/:id
+export function route(req: any) {
+  const parsed = { id: req.body.id };
+  if (parsed === null) return null;
+  return {
+    id: req.params.thing_id,
+    data: { kept: parsed.id },
+  };
+}
+const after = { id: 1 };
+`);
+    writeFileSync(join(project, "src/several.ts"), `// [route] .several
+export function route(req: any) {
+  if (req.body === "") return { id: req.params.a };
+  return { id: req.params.b };
+}
+`);
+    process.chdir(project);
+    const one = routeIdPlace("one");
+    check("the one it returns", one === " (at src/one.ts:10:5)", one);
+    const several = routeIdPlace("several");
+    check("of several, the function", several === " (at src/several.ts:2:1)", several);
+    check("a file that is gone says none", routeIdPlace("gone") === "", routeIdPlace("gone"));
+    check("an action that is not there says none", routeIdPlace("nosuch") === "");
+  } finally {
+    process.chdir(back);
+    rmSync(project, { recursive: true });
+  }
 }
 
 if (failed > 0) {
