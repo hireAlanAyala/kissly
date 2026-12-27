@@ -689,7 +689,8 @@ The owner has parked live ("ignore live for now"; live may be switched
 off). When it is picked up, settle these four on a real page before
 adding any rule.
 
-From the owner's questions on 2026-12-27, for the same time:
+The form it should take is proposed in `live-element.md`: the word goes on
+an element. From the owner's questions on 2026-12-27, for the same time:
 
 - The guide opens with when to use it, before any syntax: something
   changes while a person looks, they did not cause it by a click, and

@@ -6,12 +6,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#159](https://github.com/hireAlanAyala/tiger_web/pull/159)
+- [#163](https://github.com/hireAlanAyala/tiger_web/pull/163)
 
-  A running application never loses what it said was saved.
+  A site is backed up and put back with two commands, and a server whose files are taken away
+  saves everything first.
 
-  - Fixed: messages and the guide told you to delete, move or copy files of the database, and doing
-    so could lose saved rows. None does any more.
   - `tiger-web backup --data=<folder> <file>` writes the database into one file, while the site runs
     or not. `tiger-web restore --data=<folder> <file>` puts one in its place: it keeps what was
     there, refuses a file that is damaged or from a newer version, and can be stopped at any step
@@ -20,6 +19,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     second and writes every save into a new file first. It went on answering "saved", and all of it
     was lost. A start refuses until that file is restored, and says the command. Without room for
     the file the server stays, says why, and tries again.
+
+- [#159](https://github.com/hireAlanAyala/tiger_web/pull/159)
+
+  A running application never loses what it said was saved.
+
+  - Fixed: messages and the guide told you to delete, move or copy files of the database, and doing
+    so could lose saved rows. None does any more. A backup is made with SQLite, in a folder of its
+    own, and a server is started on it there.
   - A start tells apart a disk that is full, a database another program has locked (and names the
     program), one it may not write, one that is damaged, a file that is no database, and a disk
     that failed. A full disk was said to be a damaged database.
