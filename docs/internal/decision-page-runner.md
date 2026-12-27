@@ -66,11 +66,24 @@ build's browser rules are in files of their own (`client_*.zig`).
 
 ## What is hard
 
-- **Code sent to a phone.** The rules of the application stores restrict
-  a program that fetches new compiled code. A runner there would
-  interpret what it is sent (a screen as a tree, small scripts in a
-  JavaScript engine), and not compile Kotlin it receives. To be read in
-  the stores' own rules before anything is designed.
+- **Code sent to a phone.** Read in the stores' own rules, 2026-12-27.
+  - Google Play refuses a program that downloads compiled code (dex, JAR,
+    .so). It excepts code run by an interpreter or a virtual machine that
+    reaches Android's functions only indirectly.
+  - Apple is stricter (2.5.2): an app may not "download, install, or
+    execute code which introduces or changes features or functionality".
+    Rule 4.7 lets an app offer HTML5 and JavaScript mini apps, with duties
+    of its own, and they may not reach the phone's own functions without
+    Apple's permission (4.7.2). An app that is no more than a repackaged
+    website is refused (4.2).
+  - So the interface sent as a tree, the page's state and the calls to the
+    server look safe, being data; no rule names them. Kotlin or Swift
+    compiled on the server and sent is out. **`page.run` is the one
+    primitive at risk.** The safe form is a function that shipped inside
+    the app, named by the server and given plain values. Free scripts in an
+    interpreter are allowed by Google and a matter of judgement at Apple.
+  - Apple's developer agreement says more about interpreted code, and has
+    not been read. It is to be, before a runner for iOS is designed.
 - **One application on two devices.** A page is markup in a render, and a
   phone's screen is another markup. Either an action has a render for
   each, or one form is drawn by both. The first repeats and is plain; the
