@@ -16,6 +16,7 @@
 
 const std = @import("std");
 const paths = @import("framework/testing/paths.zig");
+const PortHeld = @import("framework/testing/port_held.zig").PortHeld;
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 
@@ -256,17 +257,12 @@ const ServerCommanded = struct {
         }
 
         const port_path = try shell.fmt("{s}.port", .{base});
-        const port = for (0..500) |_| {
-            const text = std.fs.cwd().readFileAlloc(arena, port_path, 16) catch "";
-            if (std.mem.indexOfScalar(u8, text, '\n')) |line_end| {
-                break try std.fmt.parseInt(u16, text[0..line_end], 10);
-            }
-            std.time.sleep(10 * std.time.ns_per_ms);
-        } else return error.ServerNeverListened;
+        const log_path = try shell.fmt("{s}.log", .{base});
+        const port = try port_wait(arena, port_path, log_path);
         return .{
             .child = child,
             .port = port,
-            .log_path = try shell.fmt("{s}.log", .{base}),
+            .log_path = log_path,
         };
     }
 
@@ -590,6 +586,7 @@ test "start: a sidecar socket path that is too long is refused, not a crash" {
         "{tiger_web} start --port=0 --db=unused.db --sidecar={path}",
         .{ .tiger_web = tiger_web, .path = path },
     );
+    errdefer said_print(result);
     try std.testing.expect(result.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), result.term.Exited);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, "--sidecar") != null);
@@ -615,14 +612,22 @@ test "start: a sidecar socket that cannot be made stops the server" {
 
     // A port of its own, so that the regions looked for are this
     // server's: counting every server's on the machine made this test
-    // fail when another checkout's tests ran beside it.
-    const port = try port_unused();
+    // fail when another checkout's tests ran beside it. Known before the
+    // start, because this server never says it, and held, because once
+    // another process took it in between. Nothing listens on it, so a
+    // region of its name is one a killed server left.
+    var held = try PortHeld.take();
+    defer held.release();
+
+    const port = held.port;
     const port_text = try shell.fmt("{d}", .{port});
+    paths.shared_memory_remove(port);
     try std.testing.expectEqual(@as(u32, 0), try paths.shared_memory_count(port));
     const result = try shell.exec_raw(
         "{tiger_web} start --port={port} --db={db} --sidecar=/no-such-directory/sidecar.sock",
         .{ .tiger_web = tiger_web, .port = port_text, .db = db_file },
     );
+    errdefer said_print(result);
     try std.testing.expect(result.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), result.term.Exited);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, "sidecar socket") != null);
@@ -630,16 +635,25 @@ test "start: a sidecar socket that cannot be made stops the server" {
     try std.testing.expectEqual(@as(u32, 0), try paths.shared_memory_count(port));
 }
 
-/// A port nothing listens on: the kernel's choice for a listener that is
-/// closed again here.
-fn port_unused() !u16 {
-    const address = try std.net.Address.parseIp4("127.0.0.1", 0);
-    var listener = try address.listen(.{});
-    defer listener.deinit();
+/// What a server that ended said, for a test that fails: why it ended
+/// is in its own words, and often not what the test looks for.
+fn said_print(result: std.process.Child.RunResult) void {
+    std.debug.print("\nthe server ended: {}, and said:\n{s}\n", .{ result.term, result.stderr });
+}
 
-    const port = listener.listen_address.getPort();
-    assert(port > 0);
-    return port;
+/// The port a server started with `--port=0` wrote to `port_path`, once
+/// it listens. When it never does, what it said in its log.
+fn port_wait(arena: std.mem.Allocator, port_path: []const u8, log_path: []const u8) !u16 {
+    for (0..500) |_| {
+        const text = std.fs.cwd().readFileAlloc(arena, port_path, 16) catch "";
+        if (std.mem.indexOfScalar(u8, text, '\n')) |line_end| {
+            return std.fmt.parseInt(u16, text[0..line_end], 10);
+        }
+        std.time.sleep(10 * std.time.ns_per_ms);
+    }
+    const log = std.fs.cwd().readFileAlloc(arena, log_path, 1 << 20) catch "";
+    std.debug.print("\nthe server never listened, and said:\n{s}\n", .{log});
+    return error.ServerNeverListened;
 }
 
 test "start: a database that is not a file is refused" {
@@ -652,6 +666,7 @@ test "start: a database that is not a file is refused" {
         "{tiger_web} start --port=0 --db=:memory:",
         .{ .tiger_web = tiger_web },
     );
+    errdefer said_print(result);
     try std.testing.expect(result.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), result.term.Exited);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, "write-ahead log") != null);
@@ -698,13 +713,7 @@ test "start: at the connection limit the next client waits, and the log says so 
         _ = child.wait() catch {};
     }
 
-    const port = for (0..500) |_| {
-        const text = std.fs.cwd().readFileAlloc(arena, port_path, 16) catch "";
-        if (std.mem.indexOfScalar(u8, text, '\n')) |line_end| {
-            break try std.fmt.parseInt(u16, text[0..line_end], 10);
-        }
-        std.time.sleep(10 * std.time.ns_per_ms);
-    } else return error.ServerNeverListened;
+    const port = try port_wait(arena, port_path, log_path);
     const address = try std.net.Address.parseIp4("127.0.0.1", port);
 
     var streams: [connections_max]std.net.Stream = undefined;
@@ -906,6 +915,7 @@ test "start: a file at the log's path that is not this server's log is refused, 
         "{tiger_web} start --port=0 --db={db}",
         .{ .tiger_web = tiger_web, .db = db_file },
     );
+    errdefer said_print(result);
     try std.testing.expect(result.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), result.term.Exited);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, wal_file) != null);
@@ -965,6 +975,7 @@ test "start: a log that is not this database's is refused, and both files are ke
             "{tiger_web} start --port=0 --db={db}",
             .{ .tiger_web = tiger_web, .db = db_b },
         );
+        errdefer said_print(result);
         try std.testing.expect(result.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), result.term.Exited);
         try std.testing.expect(
@@ -982,6 +993,7 @@ test "start: a log that is not this database's is refused, and both files are ke
             "{tiger_web} start --port=0 --db={db}",
             .{ .tiger_web = tiger_web, .db = db_new },
         );
+        errdefer said_print(result);
         try std.testing.expect(result.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), result.term.Exited);
         try std.testing.expect(std.mem.indexOf(u8, result.stderr, "has never had") != null);
@@ -1036,13 +1048,7 @@ test "start --trace: a trace from the start, whole events, within its bound" {
 
     const port_path = try shell.fmt("{s}/port", .{dir_path});
     const log_path = try shell.fmt("{s}/log", .{dir_path});
-    const port = for (0..500) |_| {
-        const text = std.fs.cwd().readFileAlloc(arena, port_path, 16) catch "";
-        if (std.mem.indexOfScalar(u8, text, '\n')) |line_end| {
-            break try std.fmt.parseInt(u16, text[0..line_end], 10);
-        }
-        std.time.sleep(10 * std.time.ns_per_ms);
-    } else return error.ServerNeverListened;
+    const port = try port_wait(arena, port_path, log_path);
     const started = try log_count(arena, log_path, "tracing started: trace-");
     try std.testing.expectEqual(@as(u32, 1), started);
 
@@ -1131,6 +1137,7 @@ test "start: --trace and --trace-max are given together, with a bound that holds
             "{tiger_web} start --port=0 --db={db} {flags}",
             .{ .tiger_web = tiger_web, .db = db_file, .flags = case.flags },
         );
+        errdefer said_print(result);
         try std.testing.expect(result.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), result.term.Exited);
         try std.testing.expect(std.mem.indexOf(u8, result.stderr, case.said) != null);
@@ -1164,8 +1171,7 @@ test "start: a server that faults stops, says where, and lets go of its database
         errdefer _ = server.kill() catch {};
 
         var port: [6]u8 = undefined;
-        try std.testing.expect(try server.stdout.?.read(&port) > 0);
-
+        const port_size = try server.stdout.?.read(&port);
         try std.posix.kill(server.id, std.posix.SIG.SEGV);
         // Until it closes its standard error, which its end does. One
         // that wrote without end is over the most that is read.
@@ -1174,6 +1180,7 @@ test "start: a server that faults stops, says where, and lets go of its database
 
         const term = try server.wait();
         errdefer std.debug.print("{}: {s}\n", .{ term, said });
+        try std.testing.expect(port_size > 0);
         try std.testing.expectEqual(std.process.Child.Term{ .Signal = std.posix.SIG.ABRT }, term);
         // `panic.zig`'s words, not those of Zig's own handler.
         try std.testing.expect(std.mem.indexOf(u8, said, ": segmentation fault at") != null);

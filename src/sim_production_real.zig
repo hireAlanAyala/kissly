@@ -285,6 +285,10 @@ pub const Production = struct {
             }
             std.time.sleep(poll_ms * std.time.ns_per_ms);
         }
+        const log_path = try production.path(".server.log");
+        const log = std.fs.cwd().readFileAlloc(arena, log_path, 16 << 20) catch "";
+        const last = log[log.len -| 4096..];
+        std.debug.print("\nthe server never listened, and last said:\n{s}\n", .{last});
         return error.ServerNeverListened;
     }
 
