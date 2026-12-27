@@ -275,9 +275,31 @@ The owner, 2026-12-27. What an error owes its reader:
 
 - [ ] The 114 bad errors of the build and of everyday development: being
   fixed.
-- [ ] **What nobody has tried of running an application**: a list of
-  every stage of its life, each marked tried or not, and the untried ones
-  done on a clean machine with the guide alone. Begun 2026-12-27.
+- [ ] **What running an application does to its data.** Tried on a clean
+  machine with the guide alone, 2026-12-27: 38 stages, 16 never tried
+  before; 28 finds. Eight kills and stops and a reboot under load lost
+  nothing, and a migration of 400,000 rows went well. What loses saves
+  comes before new features:
+  1. A deployment that replaces the project's folder took the database
+     with it: 150 of 150 saves, without a word. The guide's own command
+     led there. The guide is corrected; the server does not notice yet.
+  2. With less than 130 MB free the failure record fills the disk; the
+     next start calls a sound database damaged, and following its advice
+     loses saves.
+  3. A backup copied over a running database, or beside the old `-wal`,
+     damages it, sometimes in silence.
+  4. A database under a second name (a link) gets a second server.
+  5. One save while the clock is years ahead dates every later one so.
+  Being designed.
+- [ ] The rest of that trial: every failure is answered 200, so a monitor
+  sees a working site, and there is no address that says ready; a build,
+  or `npm ci`, in the folder of a running server; a service without a
+  working folder; the first start as root; Docker's option for io_uring;
+  a build with 512 MB of memory; Node 18 let through; the log grows for
+  ever; no page of the guide for a server on the internet (a unit file, a
+  proxy).
+- [ ] Not tried yet: WSL, ARM, companies that run containers, months of
+  uptime, a database of many GB, a deployment in the middle of a cron.
 - [ ] Every text that can reach a developer from the running server, the
   commands, the browser and `check` is caused by a test and committed, as
   the build's are. After the 114, which change the same texts.
