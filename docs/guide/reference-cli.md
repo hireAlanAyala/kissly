@@ -83,6 +83,7 @@ Usage:
   tiger-web create    <folder>
   tiger-web start     --data=<folder> [options] [-- sidecar-command...]
   tiger-web trace     --max=<size> :<port>
+  tiger-web trace     <file>.json
   tiger-web schema    --data=<folder> reset
   tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
                       <data> [<reference>]
@@ -129,7 +130,12 @@ Usage:
              of at most --max=<size> (50mb, 1gb; at least 1kb): the
              server writes trace-YYYY-MM-DD-HHMMSS.json, the time it
              began, in its working directory, never over another,
-             and stops at the bound
+             and stops at the bound. When it has stopped, and for
+             <file>.json, a trace made before: where the time went,
+             as text on stdout. Each kind of span (the stage and the
+             action) with its count, total, median, p99 and longest,
+             the slowest single spans, and whether the trace reached
+             its bound. Exit 0: read; 1: refused, or not a trace
   schema     reset: delete the database of --data, every row of it, and
              what its log holds. create makes a new one, and dev its
              own. Its tables are changed by start, from the migrations
@@ -207,7 +213,7 @@ Everything after `--` is the command that runs the sidecar.
 
 | Flag | Takes | When not given |
 |---|---|---|
-| `--max` | text | required |
+| `--max` | text | not set |
 
 Arguments, in order: `<target>`.
 

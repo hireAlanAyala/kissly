@@ -1008,7 +1008,7 @@ fn named_fail(h: *TestHarness, failure: NamedFailure) !void {
         .answer_refused, .time_limit => {
             const ticks = constants.sidecar_response_timeout_ticks + TestHarness.max_wait_ticks;
             for (0..ticks) |_| {
-                if (!h.server.sidecar_channels[0].ready) break;
+                if (!h.server.processes.channels[0].ready) break;
                 h.tick_server();
             } else return error.TestUnexpectedResult;
             h.sidecar_replace_closed();
@@ -1510,7 +1510,7 @@ test "worker: an operation with a route renders for a request, and not when a ru
     h.worker_answer(answer_routed);
     for (0..TestHarness.max_wait_ticks) |_| {
         h.tick_all();
-        if (!h.server.sidecar_channels[0].ready) break;
+        if (!h.server.processes.channels[0].ready) break;
     } else return error.TestUnexpectedResult;
     try refused.expect_hit();
     h.sidecar.submitted_page = "";
@@ -2247,7 +2247,7 @@ test "sidecar: a READY with no process id, or another sidecar's, is refused" {
     h.sidecar_b.inject_ready();
     h.run_server_until(TestHarness.standby_closed);
     try mark_same.expect_hit();
-    try std.testing.expect(!h.server.sidecar_channels[1].ready);
+    try std.testing.expect(!h.server.processes.channels[1].ready);
 
     // And then to be nobody.
     h.sidecar_b.disconnect();
@@ -2258,11 +2258,11 @@ test "sidecar: a READY with no process id, or another sidecar's, is refused" {
     h.sidecar_b.inject_ready();
     h.run_server_until(TestHarness.standby_closed);
     try mark_none.expect_hit();
-    try std.testing.expect(!h.server.sidecar_channels[1].ready);
+    try std.testing.expect(!h.server.processes.channels[1].ready);
 
     // The first is not disturbed.
-    try std.testing.expect(h.server.sidecar_channels[0].ready);
-    try std.testing.expectEqual(h.sidecar.process, h.server.sidecar_channels[0].process);
+    try std.testing.expect(h.server.processes.channels[0].ready);
+    try std.testing.expectEqual(h.sidecar.process, h.server.processes.channels[0].process);
 }
 
 test "worker: a frame on a worker process's socket after its READY ends its connection" {
@@ -2294,8 +2294,8 @@ test "worker: a frame on a worker process's socket after its READY ends its conn
     const cause = @intFromEnum(failure_record.Cause.worker_process_ended);
     try std.testing.expectEqual(cause, h.failure_newest().?.cause);
     try std.testing.expect(h.worker_lifecycle_settles());
-    try std.testing.expect(h.server.sidecar_channels[0].ready);
-    try std.testing.expectEqual(h.sidecar.process, h.server.sidecar_channels[0].process);
+    try std.testing.expect(h.server.processes.channels[0].ready);
+    try std.testing.expectEqual(h.sidecar.process, h.server.processes.channels[0].process);
 }
 
 test "worker: a close the bus makes on its own asks its process's kill, then frees its run" {
@@ -2338,7 +2338,7 @@ fn worker_socket_broken(how: TestHarness.SocketBreak) !void {
         try std.testing.expect(!h.server.sidecar_kill_waits());
     } else return error.TestUnexpectedResult;
     try asked.expect_hit();
-    try std.testing.expectEqual(@as(?u64, killed_id), h.server.sidecar_kills[channel]);
+    try std.testing.expectEqual(@as(?u64, killed_id), h.server.processes.kills[channel]);
     try std.testing.expect(h.worker_channel_index(process) == null);
     try std.testing.expectEqual(process, entry.owner);
     if (h.server.worker_dispatch.acquire_slot()) |free| try std.testing.expect(free != index);
@@ -2400,9 +2400,9 @@ test "worker: every sidecar process restarted: each given up on and killed; noth
     const Processes = sidecar_harness.Server.Processes;
     try std.testing.expectEqual(connected, Processes.sidecars_restart(&h.server));
     try asked.expect_hit();
-    for (&h.server.sidecar_channels) |*channel| try std.testing.expect(!channel.ready);
+    for (&h.server.processes.channels) |*channel| try std.testing.expect(!channel.ready);
     var kills_asked: u8 = 0;
-    for (h.server.sidecar_kills) |kill| {
+    for (h.server.processes.kills) |kill| {
         if (kill != null) kills_asked += 1;
     }
     try std.testing.expectEqual(connected, kills_asked);
@@ -2471,7 +2471,7 @@ test "worker: a worker process whose group the kernel does not give is refused" 
 
     // The others are not disturbed.
     try std.testing.expect(h.worker_channel_index(h.workers[1].process) != null);
-    try std.testing.expect(h.server.sidecar_channels[0].ready);
+    try std.testing.expect(h.server.processes.channels[0].ready);
 }
 
 test "worker: the operations runs submit do not leak pipeline slots" {
@@ -2526,7 +2526,7 @@ test "operation time: an operation a run submitted has its own time, later than 
 }
 
 // =====================================================================
-// Who pairs (`Server.Processes.sidecar_ready_attested`): a process its
+// Who pairs (`SidecarProcesses.sidecar_ready_attested`): a process its
 // supervisor started and has not reaped, by the id it was started with,
 // in its role, from a connection whose peer the kernel puts in its
 // process group. A kill of that group then reaches it.
@@ -2550,7 +2550,7 @@ fn worker_ready_paired(
         if (h.server.stop != null) return false;
         if (h.io.clients[client].server_closed) return false;
         const connections = &h.server.sidecar_bus.connections;
-        for (&h.server.sidecar_channels, connections) |*channel, *connection| {
+        for (&h.server.processes.channels, connections) |*channel, *connection| {
             if (connection.fd != h.io.clients[client].fd) continue;
             if (channel.ready) return true;
         }
@@ -2689,7 +2689,7 @@ test "worker: a process reaped before its close was read is given no run" {
     h.os.exit(h.worker_os_process(worker).?.pid);
     h.supervision_tick();
     const channel = h.worker_channel_index(process).?;
-    try std.testing.expect(h.server.sidecar_channels[channel].reaped);
+    try std.testing.expect(h.server.processes.channels[channel].reaped);
 
     // The server alone, its IO not run: the answer is taken and the
     // process is idle, but the waiting run is not sent to it.

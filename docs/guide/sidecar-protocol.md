@@ -613,8 +613,10 @@ The route section says whether the handler's `route` still has to run.
   length, uppercase, a value that is not a string) has not matched:
   go on as if it had returned null. Never pad, cut or read such an id
   as another: it is most often the client's, and names nothing. A
-  `route` that returns no id (undefined, null or the empty string)
-  gives the zero id.
+  `route` that returns no id (left out, or null) gives the zero id. An
+  id written with a value that is nothing (`undefined`, the empty string,
+  0, false) fails the CALL: read as no id, the action would run on id
+  zero.
 - **Absent.** `route` already ran in a `route_prefetch` CALL (2-RT),
   or there is no route: a cron's run, or an operation a worker
   submitted (after `submitted_prefetch`). `id` and `body` are final.

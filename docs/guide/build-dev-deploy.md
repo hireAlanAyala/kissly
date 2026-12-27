@@ -150,8 +150,10 @@ and a build with nothing changed takes none.
 ## Run the built server
 
 A site's data is in a folder of its own, outside the project: a
-deployment replaces the project, and must not replace the data. Make it
-once, in the project directory:
+deployment replaces the project, and a database inside it goes with it.
+The running server does not notice: it holds the old file open, answers
+every request as saved, and loses all of it when it stops. Make the
+folder once, in the project directory:
 
 ```
 tiger-web create /var/lib/shop
@@ -186,6 +188,10 @@ say why:
   its group, is taken. Where the
   folder's parent is root's, as `/var/lib` is, let root make it first:
   `sudo install -d -m 700 -o "$(id -un)" /var/lib/shop`.
+
+<!-- restore: name the command here -->
+A database that is in such a place already is not moved by hand: make a
+backup of it in the right folder ("Backups", below), and start on that.
 
 `create` run a second time refuses, and changes nothing. One that was
 stopped in the middle left no database: run it again.
@@ -279,6 +285,28 @@ it started, each with everything its command started. Killed with
 SIGKILL it cannot: they notice their socket close and exit, all but
 one stuck in a handler that never returns.
 
+**A new version, and going back.** Keep a folder for each version. The
+site's data is in none of them:
+
+1. Copy the project to a new folder. There run `npm ci`, and after it
+   `tiger-web build src/`: the build puts the framework's own package
+   into `node_modules`, and `npm ci` takes it out again.
+2. If the version has a new migration, make a backup (below).
+3. Stop the old server and start the new one from the new folder, with
+   the same `--data`.
+
+<!-- restore: name the command here -->
+
+To go back, start the old version from its own folder. The old program
+in the new folder does not do: it and the handlers beside it are from
+different builds, and every page fails. If the new version changed the
+tables, the old one does not start on them: start it on the backup, as
+below.
+
+Do not build in the folder a running server was started from. It goes on
+until one of its processes has to be replaced, and then every page fails
+until you restart it.
+
 **No file of these is yours to delete, move or copy.** A saved row may
 be in any of the database's files and in no other, and SQLite reads
 whatever file it finds beside a database, another database's too.
@@ -316,7 +344,7 @@ to it is to delete a file.
 | the database is gone, and files of it are still there | Something deleted or moved `tiger_web.db` alone. Start on your last backup |
 | the database is empty | Something cut the file. Start on your last backup |
 | the folder is inside the project, in memory, on a network file system, or in a container's own files; it cannot be written, or its files are another user's | A place where the data would be lost ([Run the built server](#run-the-built-server)) |
-| the disk is almost full, or is full | A start needs 64 MB free. Nothing is wrong with the database: make room, and start again |
+| the disk is almost full, or is full | A start needs 64 MB free. Nothing is wrong with the database: make room (`df -h` shows what is free), and start again |
 | the database is locked by another program | The `sqlite3` tool with a transaction open, or a backup being made. It names the program when the system says which |
 | this user may not write it | The files are another user's, or the disk is read-only |
 | the database is damaged | The disk changed a part of the file, or a program wrote over it. Start on your last backup |
@@ -494,5 +522,55 @@ docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 | `tiger-web failures /var/lib/shop [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
 | `tiger-web create /var/lib/shop` | Make a site's database, once ([Run the built server](#run-the-built-server)) |
 | `tiger-web schema --data=. reset` | Delete the database of a folder (`.`: the one `dev` made), every row of it, and its log. `dev` makes a new one, and so does `create`. Refused while a server runs on it, and for a file that is not a database or is not there |
-| `tiger-web trace --max=50mb :3000` | Capture a Chrome Tracing file from the running server on port 3000 |
+| `tiger-web trace --max=50mb :3000` | Trace the running server on port 3000 until Ctrl-C, then say where the time went ([When a page is slow](#when-a-page-is-slow)) |
+| `tiger-web trace <file>.json` | Say it again of a trace made before |
 | `tiger-web start --log-debug ...` | Debug log output |
+
+## When a page is slow
+
+Trace the server while the page is asked for, and read which part of
+the work took the time. In the project directory, with the server
+running:
+
+```
+tiger-web trace --max=50mb :3000
+```
+
+Open the slow page a few times, then press Ctrl-C. The trace also stops
+by itself when its file has reached the size `--max` gives. What is
+printed looks like this (three lines of it):
+
+```
+kind     handle_pending create_product  count     400  total     20.311 ms  median   0.026 ms  p99   0.279 ms  longest   1.113 ms
+slowest    1.113 ms  start 13003540 us  handle_pending create_product
+bound    not reached: --max was 52428800 bytes
+```
+
+A `kind` line is one stage of one action, the most time first. The stage
+says where to look:
+
+| Stage | What took the time |
+|---|---|
+| `handle_pending` | Your handlers, `handle` and `render`, with the way to the sidecar and back. The sidecar runs one request's at a time, so the wait for another's is in it too |
+| `route_prefetch_pending` | Your `route` or `prefetch`, when the server has to ask the sidecar for it. It has no action's name: which one it is, is not known yet |
+| `execute_route_prefetch` | The queries that `prefetch` asked for: look at their SQL and the table's indexes. For an action that writes, the wait for the write before it too |
+| `execute_writes` | The writes of `handle`, and their commit |
+| `render` | The server making the answer from your page. It is short |
+
+What a trace does not hold: the queries of a `prefetch` that the server
+runs without asking the sidecar, and the time a request waits before the
+server takes it up. So when a page is slow and no line here is, time its
+queries. A request that failed is counted, with the time until the
+server gave up on it.
+
+- **Do not add the totals up.** Requests are served side by side, so
+  their times overlap.
+- **A `slowest` line's start** is that span's `"ts"` in the file: search
+  for the number to see what the server did around it.
+- **The lines are text.** `tiger-web trace <file>.json | grep
+  create_product` is one action's; the file is the one named in the
+  first line, and stays where the server was started.
+- The file is in the Chrome Tracing format. To see the spans drawn on a
+  line of time, open it in a viewer such as <https://ui.perfetto.dev>.
+- A server that `tiger-web dev` started is a Debug build, slower than the
+  one you ship. Measure the one `tiger-web build` made.

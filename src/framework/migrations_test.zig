@@ -555,8 +555,10 @@ test "settings: refused, a database that cannot have SQLite's write-ahead log" {
 
 const journal_words = "  = why: in any other mode a program that reads the database stops the " ++
     "server's writes, and a machine that loses power can leave the file damaged\n" ++
-    "  = help: SQLite's write-ahead log does not work on a network file system: start on a " ++
-    "folder of a disk of this machine. Nothing was changed\n";
+    "  = help: SQLite's write-ahead log does not work on a network file system: have SQLite " ++
+    "copy the database to a folder on a disk of this machine, and start on that: `sqlite3 " ++
+    "<database> \".backup <new folder>/tiger_web.db\"`. Leave these files as they are. " ++
+    "Nothing was changed\n";
 
 test "settings: refused, a database the server may not write" {
     // Root may write to any file.
@@ -621,6 +623,20 @@ test "settings: one SQLite answers otherwise for is refused by its name" {
             "  = help: this server was built with an SQLite that cannot do it: build it with " ++
             "the one the framework carries, then start again. Nothing was changed\n",
         try env.text(&refusal, &schema),
+    );
+    // A full disk is not a setting's fault, and has its own words.
+    const full: migrations.Refusal = .{ .reason = .{ .disk = .{
+        .fault = .disk_full,
+        .message = migrations.Message.init("database or disk is full"),
+    } } };
+    try testing.expectEqualStrings(
+        "error: the disk of app.db is full\n" ++
+            "  --> database or disk is full\n" ++
+            "  = why: nothing is wrong with the database: every row that was saved is there\n" ++
+            "  = help: make room on that disk (`df -h` shows what is free), then start again. " ++
+            "Delete no file whose name begins with the database's: saved rows are in them. " ++
+            "Nothing was changed\n",
+        try env.text(&full, &schema),
     );
 }
 

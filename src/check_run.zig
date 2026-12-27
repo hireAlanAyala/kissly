@@ -72,13 +72,6 @@ const rows_counted_max = 10_000;
 const sql_instructions_max = 200_000_000;
 const sql_instructions_between = 1_000_000;
 
-/// The most operations of one step: crons run at each of their times in
-/// an `after`. A cron of every minute runs 43,200 times in the 30 days a
-/// session lives, the longest time a rule of the framework has, and
-/// that takes half a minute: a step may let so much pass. One past it
-/// fails.
-const step_operations_max = 50_000;
-
 /// What `check` gives the simulation: how a worker's run ends, when a
 /// step says so. Until one does, every run goes on.
 pub const Driver = struct {
@@ -502,14 +495,21 @@ const Runner = struct {
         };
         const run_id = runner.sim.server.worker_dispatch.entries[place].dispatch_id();
         const id_copy: DispatchId = .{ .op = run_id.op, .index = run_id.index };
+        // Before it ends: what it was given came first.
+        if (end.given) |given| {
+            const dispatch = runner.sim.server.pending_index.find(id_copy).?;
+            if (try runner.given_check(given, dispatch.body_slice(), index)) |failure| {
+                return failure;
+            }
+        }
         try runner.worker_end_give(end, id, place, id_copy);
         assert(runner.sim.driver.ending == null);
         try runner.step_done(null);
 
         const action: App.Operation = switch (end.ending) {
-            .named => |named| std.meta.stringToEnum(App.Operation, named.action.text).?,
+            .named => |named| App.Operation.from_string(named.action.text).?,
             else => App.worker_failures[
-                @intFromEnum(std.meta.stringToEnum(App.Operation, end.worker.text).?)
+                @intFromEnum(App.Operation.from_string(end.worker.text).?)
             ].?,
         };
         const answer = for (runner.operations.items) |*operation| {
@@ -522,6 +522,33 @@ const Runner = struct {
         };
         if (std.mem.eql(u8, status, end.status.text)) return null;
         return try runner.fail(index, end.status, "it answered `{s}`", .{status});
+    }
+
+    /// Whether the data the worker's CALL carried, `found`, is what the
+    /// step says it was given.
+    fn given_check(runner: *Runner, given: Word, found: []const u8, index: u32) !?Failure {
+        const names_count = runner.values.names.count();
+        const expected = try runner.values.data_filled(given.text);
+        // Every one had a value: `check_before.zig`.
+        assert(runner.values.names.count() == names_count);
+        const difference = try check_steps.data_difference(runner.arena, expected, found) orelse
+            return null;
+        // A copy: the dispatch is the server's.
+        var text: std.ArrayListUnmanaged(u8) = .empty;
+        const names = runner.values.names.const_slice();
+        try check_failure.data_write(text.writer(runner.arena), found, names);
+        try runner.step_done(null);
+        const failure = try runner.fail(index, given, "it was given {s}", .{text.items});
+        // What it was given is no object, or holds half a character.
+        if (difference.path.len == 0) return failure;
+        return failure.noted(try std.fmt.allocPrint(runner.arena, "`{s}` {s}", .{
+            difference.path,
+            switch (difference.kind) {
+                .value => "is another value",
+                .missing => "is in the test, and was not given",
+                .extra => "was given, and is not in the test",
+            },
+        }));
     }
 
     /// End the run as the step says, and let the server come to rest.
@@ -537,10 +564,7 @@ const Runner = struct {
             .named => |named| .{
                 .result = .{
                     .named = .{
-                        .operation = @intFromEnum(std.meta.stringToEnum(
-                            App.Operation,
-                            named.action.text,
-                        ).?),
+                        .operation = @intFromEnum(App.Operation.from_string(named.action.text).?),
                         // The test says no other: the action's id is the run's.
                         .id = id,
                         .data = if (named.data) |data|
@@ -637,6 +661,8 @@ const Runner = struct {
         var failure = try runner.fail(step, line, words, .{ @tagName(worker), id });
         var note: std.ArrayListUnmanaged(u8) = .empty;
         const writer = note.writer(runner.arena);
+        // Not what it was given: written here as what is expected, it
+        // would approve whatever the application passes now.
         try writer.writeAll("say how it ends, one of:\n");
         for (App.worker_operations[first.operation]) |action| {
             try writer.print("{s} {s} ends {s} {{...}}\n", .{
@@ -689,7 +715,8 @@ const Runner = struct {
             left -= passed;
             try sim.settle();
             try runner.operations_take();
-            if (runner.operations.items.len > step_operations_max) return error.StepTooLong;
+            const ran = runner.operations.items.len;
+            if (ran > check_steps.step_operations_max) return error.StepTooLong;
         }
     }
 
@@ -960,7 +987,7 @@ fn simulation_error(
         },
         error.StepTooLong => .{
             .label = std.fmt.comptimePrint("more than {d} actions ran in this step", .{
-                step_operations_max,
+                check_steps.step_operations_max,
             }),
             .note = "a cron runs at each of its times: let less time pass, or begin the test " ++
                 "later, with `at ...` as its first step",

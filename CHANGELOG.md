@@ -64,9 +64,64 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `worker`, are no longer refused.
   - Fixed: inputs that made the build crash or never end: whole numbers past 64 bits, a table with
     an empty name, a folder that cannot be read, a migration that loops, a file nested very deep.
+  - Breaking: a route that returns an `id` that is `undefined` (a parameter's name misspelt, a field
+    the body did not have), `""`, `0`, `false` or `NaN` fails the request, and says so at its line.
+    The action ran on id `000…0`, the same row for every such request, with nothing said. An action
+    of no one record leaves `id` out, or returns null, as before; one that returned `id: ""` for it
+    leaves it out. In a page's script, an action whose path has no `:id` refuses `undefined` as its
+    id: write `null`.
   - Breaking: the build refuses a second SQL statement in one call. SQLite ran the first and passed
     over the rest in silence.
   - After "Build complete" the build says that it does not check types, and which command does.
+- [#147](https://github.com/hireAlanAyala/tiger_web/pull/147)
+
+  Fixed: the address that `tiger-web dev` prints when it is ready could come out in two pieces, with
+  a line of your handlers' process between `http://localhost:` and the port.
+- [#153](https://github.com/hireAlanAyala/tiger_web/pull/153)
+
+  Fixed: with two projects on one machine, building one made the next build of the other compile
+  its whole server again, though nothing in it had changed, and two builds at once ran one after
+  the other. Each project now keeps its own compiled server, and they build side by side.
+- [#150](https://github.com/hireAlanAyala/tiger_web/pull/150)
+
+  A written test can say what a worker was told: `given {"amount": 3998, "key": "$order"}`, under
+  the worker's end. Before, an action that charged for one hour and not for the four that were
+  booked passed every test, because a test only said how the payment ended.
+
+  - It is the whole of the data the action passed: a field too many, one missing or another value
+    fails the step, which shows both. Without it a test runs as before.
+  - Breaking: a person of a test can no longer be named `given`.
+- [#149](https://github.com/hireAlanAyala/tiger_web/pull/149)
+
+  `tiger-web trace` says where the time went, as text in the terminal. Before, its file could only
+  be read in a browser's tool.
+
+  - When a trace of a running server stops, it prints each kind of work (the stage and the action)
+    with its count, total, median, p99 and longest, then the slowest single ones, and whether the
+    trace reached its bound. `tiger-web trace <file>.json` prints the same for a trace made before.
+    The file is as it was.
+  - At its bound the command ends by itself. Before, it waited for Ctrl-C with nothing being traced.
+  - Breaking: what `trace` says while it runs goes to stderr. Stdout holds the summary only.
+
+- [#148](https://github.com/hireAlanAyala/tiger_web/pull/148)
+
+  Fixed: a project stopped compiling as it grew, with an error from inside the framework that named
+  no line of yours. It happened at 42 actions, and sooner in a project whose actions return many
+  statuses or make many queries.
+
+  - A project's size now has limits, far above what one person keeps in their head: 1,000 actions,
+    256 workers, 1,000 statuses, 64 statuses of one action, 32 actions named by one worker. A
+    project at all of them at once is built, started and asked on every commit.
+  - What passes one is refused by `tiger-web build` at your line, with what to do about it. The
+    limits are in `docs/guide/reference-limits.md`, with those of `tiger-web check`'s tests.
+  - An action may return 64 statuses. The build crashed on the 17th.
+  - A status or an action may have a name that is a word of Zig's (`error`, `resume`).
+  - Refused at your line, where the compiler or the server's start said it before: a route with more
+    than four parameters, path and query together, or a path over 256 characters; a worker's name
+    over 64 characters; a query's name over 255; two queries of one prefetch under the same name;
+    a cron that makes more than four queries.
+  - An action may no longer be named `from_string`, `is_worker` or `is_mutation`. No project with
+    one compiled.
 
 - [#143](https://github.com/hireAlanAyala/tiger_web/pull/143)
 

@@ -33,6 +33,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const project_shapes = @import("framework/project.zig");
 const protocol = @import("framework/protocol.zig");
 const http = @import("framework/http.zig");
 const sidecar_dispatch = @import("framework/sidecar_dispatch.zig");
@@ -786,7 +787,7 @@ pub fn CallTextType(comptime Project: type) type {
         }
 
         fn operation_decode(arena: std.mem.Allocator, d: *Diagnostic, value: u16) Error!Operation {
-            return std.meta.intToEnum(Operation, value) catch
+            return project_shapes.operation_from_value(Operation, value) orelse
                 refuse(arena, d, "frame: action {d}: no action of this build has it", .{
                     value,
                 });
@@ -1041,7 +1042,8 @@ pub fn CallTextType(comptime Project: type) type {
             }
             if (kind != .route_prefetch) {
                 const name = try string_of(arena, d, top.get("operation").?, "operation");
-                call.operation = std.meta.stringToEnum(Operation, name) orelse return refuse(
+                const named = project_shapes.operation_from_name(Operation, name);
+                call.operation = named orelse return refuse(
                     arena,
                     d,
                     "operation: \"{s}\": no action of this build has that name",

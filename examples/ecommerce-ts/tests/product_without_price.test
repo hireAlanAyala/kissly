@@ -1,0 +1,9 @@
+test: a product sent without a price is answered beside the price, and can be sent again
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "inventory": 5}
+    -> create_product invalid
+    shows "price_error : A price is a whole number of cents."
+expect SELECT count(*) FROM products WHERE id = $lamp
+    -> 0
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok

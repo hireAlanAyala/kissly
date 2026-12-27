@@ -363,7 +363,8 @@ test "data: a start on a disk that is almost full is refused, and every save is 
             std.fmt.comptimePrint("{d}", .{free_mb}) ++ " MB are free\n" ++
             "  = why: a server starts with 64 MB free or more, so that it does not fail in " ++
             "the middle of a save. Nothing is wrong with the database\n" ++
-            "  = help: make room on that disk, then start again. " ++ files_words ++
+            "  = help: make room on that disk (`df -h` shows what is free), then start again. " ++
+            files_words ++
             " Nothing was changed\n");
     }
     try std.fs.cwd().deleteFile(try site.path("fill-63"));
@@ -729,6 +730,18 @@ test "start: a place where the data would be lost is refused, by create too" {
     const data = try std.fmt.allocPrint(memory.arena(), "--data={s}", .{memory.folder});
     try memory.expect_refused(&.{ "create", memory.folder }, memory_words);
     try memory.expect_refused(&.{ "start", "--port=0", data }, memory_words);
+
+    // With a database in it, nobody is sent to move the files by hand.
+    try memory.start(&.{});
+    try memory.save_many(1);
+    try memory.kill();
+    try memory.expect_refused(&.{ "start", "--port=0", data }, "error: $DATA is in memory " ++
+        "(tmpfs), not on a disk\n" ++
+        "  = why: everything in it is gone when the machine or the container stops\n" ++
+        "  = help: take a folder on a disk. The database that is here gets there by SQLite's " ++
+        "own copy: `sqlite3 $DATA/tiger_web.db \".backup <new folder>/tiger_web.db\"`. " ++
+        "Workers that had not finished are not run there. Leave these files as they are. " ++
+        "Nothing was changed\n");
 }
 
 /// A command run by the root of a namespace whose other users are those

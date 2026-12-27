@@ -23,8 +23,10 @@ const assert = std.debug.assert;
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_steps = @import("check_steps.zig");
 const failure_record = @import("framework/failure_record.zig");
+const parse = @import("framework/parse.zig");
 const protocol = @import("framework/protocol.zig");
 const sim_records = @import("sim_records.zig");
+const stdx = @import("stdx");
 
 const DispatchId = @import("framework/pending_dispatch.zig").DispatchId;
 const TableSet = @import("framework/storage.zig").TableSet;
@@ -369,6 +371,42 @@ fn again_write(
     try writer.print("tiger-web replay {s} {s}\n", .{ context.data, prefix });
 }
 
+/// The data a worker was given, as a test writes it: a known id as its
+/// `$name`, and a space after each comma and colon. Everything else is
+/// as the application wrote it: `5` and `5.0` stay apart. `data` is
+/// JSON (the server refuses any other).
+pub fn data_write(writer: anytype, data: []const u8, names: []const Name) !void {
+    var pos: usize = 0;
+    while (pos < data.len) {
+        switch (data[pos]) {
+            ' ', '\t', '\r', '\n' => pos += 1,
+            ',', ':' => |byte| {
+                try writer.writeAll(&.{ byte, ' ' });
+                pos += 1;
+            },
+            '"' => {
+                const bounds = parse.json_string_bounds(data, pos).?;
+                assert(bounds.first == pos + 1);
+                const text = data[bounds.first..bounds.end];
+                // An id says nothing to a person. Any other value is
+                // shown as it is, beside the name the test wrote.
+                const name = if (stdx.parse_uuid(text) == null) null else name_of(names, text);
+                if (name) |known| {
+                    try writer.print("\"${s}\"", .{known});
+                } else {
+                    try writer.writeAll(data[pos .. bounds.end + 1]);
+                }
+                pos = bounds.end + 1;
+            },
+            else => |byte| {
+                try writer.writeByte(byte);
+                pos += 1;
+            },
+        }
+    }
+    assert(pos == data.len);
+}
+
 /// A write as a person would type it: its values in the place of its
 /// parameters, a known id as its `$name`, and one space for each run.
 fn sql_write(
@@ -474,6 +512,28 @@ test "failure: the step that last wrote what was read" {
     };
     for (cases) |case| {
         try testing.expectEqual(case[1], step_wrote_last(case[0], &written_at, 2, &steps));
+    }
+}
+
+test "failure: what a worker was given is shown as a test writes it" {
+    const id = "0f" ** 16;
+    const names = [_]Name{
+        .{ .name = "order", .value = .{ .text = id } },
+        .{ .name = "code", .value = .{ .text = "4000" } },
+    };
+    const cases = [_][2][]const u8{
+        .{ "{}", "{}" },
+        .{
+            "{\"key\":\"" ++ id ++ "\",\"a\":[1,5.0,\"4000\",{\"b\":null}]}",
+            "{\"key\": \"$order\", \"a\": [1, 5.0, \"4000\", {\"b\": null}]}",
+        },
+        .{ "{ \"a\" : \"x, y: \\\" z\" }", "{\"a\": \"x, y: \\\" z\"}" },
+    };
+    for (cases) |case| {
+        var buffer: [256]u8 = undefined;
+        var stream = std.io.fixedBufferStream(&buffer);
+        try data_write(stream.writer(), case[0], &names);
+        try testing.expectEqualStrings(case[1], stream.getWritten());
     }
 }
 

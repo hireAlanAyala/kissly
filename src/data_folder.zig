@@ -195,9 +195,10 @@ fn place_refused(arena: std.mem.Allocator, w: anytype, folder: []const u8) !bool
         try w.print("error: {s} is inside the project, {s}\n" ++
             "  = why: a deployment puts a new project in the place of the old one, and the " ++
             "data would go with it\n" ++
-            "  = help: take a folder of its own, as /var/lib/shop. Nothing was changed\n", .{
+            "  = help: take a folder of its own, as /var/lib/shop.", .{
             folder, project,
         });
+        try elsewhere_write(w, folder);
         return true;
     }
     if (file_system_of(there)) |system| {
@@ -211,13 +212,13 @@ fn file_system_write(w: anytype, folder: []const u8, system: FileSystem) !void {
     switch (system.kind) {
         .memory => try w.print("error: {s} is in memory ({s}), not on a disk\n" ++
             "  = why: everything in it is gone when the machine or the container stops\n" ++
-            "  = help: take a folder on a disk. Nothing was changed\n", .{
+            "  = help: take a folder on a disk.", .{
             folder, system.name,
         }),
         .network => try w.print("error: {s} is on a network or shared file system ({s})\n" ++
             "  = why: SQLite's locks and shared memory do not hold there: a second server, " ++
             "or a break in the network, can damage the database\n" ++
-            "  = help: take a folder on a disk of this machine. Nothing was changed\n", .{
+            "  = help: take a folder on a disk of this machine.", .{
             folder, system.name,
         }),
         .container => try w.print("error: {s} is in the container's own files ({s}), not on a " ++
@@ -225,10 +226,23 @@ fn file_system_write(w: anytype, folder: []const u8, system: FileSystem) !void {
             "  = why: they are deleted with the container, and the next one starts without " ++
             "them\n" ++
             "  = help: mount a volume, and name it with --data: " ++
-            "`docker run -v shop-data:/data`, then --data=/data. Nothing was changed\n", .{
+            "`docker run -v shop-data:/data`, then --data=/data.", .{
             folder, system.name,
         }),
     }
+    try elsewhere_write(w, folder);
+}
+
+/// The end of a place refused. With a database in it, whoever reads it
+/// would move the files, and leave one of them: SQLite's copy is whole.
+fn elsewhere_write(w: anytype, folder: []const u8) !void {
+    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const db = std.fmt.bufPrint(&path_buf, "{s}/" ++ database_name, .{folder}) catch "";
+    // restore: name the command here
+    if (kind_of(db)) |_| try w.print(" The database that is here gets there by SQLite's own " ++
+        "copy: `sqlite3 {s} \".backup <new folder>/" ++ database_name ++ "\"`. Workers that had " ++
+        "not finished are not run there. Leave these files as they are.", .{db}) else |_| {}
+    try w.writeAll(" Nothing was changed\n");
 }
 
 /// A folder of another user that this one may not write in. One it may is
@@ -621,8 +635,9 @@ test "data folder: a disk with less than the room a server needs" {
         "error: the disk of app.db is almost full: 63 MB are free\n" ++
             "  = why: a server starts with 64 MB free or more, so that it does not fail in the " ++
             "middle of a save. Nothing is wrong with the database\n" ++
-            "  = help: make room on that disk, then start again. Delete no file whose name " ++
-            "begins with the database's: saved rows are in them. Nothing was changed\n",
+            "  = help: make room on that disk (`df -h` shows what is free), then start again. " ++
+            "Delete no file whose name begins with the database's: saved rows are in them. " ++
+            "Nothing was changed\n",
         text.items,
     );
 }

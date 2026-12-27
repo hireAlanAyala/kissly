@@ -510,8 +510,8 @@ fn disk_write(w: anytype, said: *const DiskFault, db: []const u8) !void {
 /// What to do about a full disk. The files beside a database are part of
 /// it: rows are in them that are nowhere else, and whoever makes room is
 /// told so.
-pub const room_help = "make room on that disk, then start again. Delete no file whose name " ++
-    "begins with the database's: saved rows are in them.";
+pub const room_help = "make room on that disk (`df -h` shows what is free), then start again. " ++
+    "Delete no file whose name begins with the database's: saved rows are in them.";
 
 /// No text says to delete, move or copy a file of a database: rows were
 /// lost by doing what one of ours said (`docs/plans/keep-the-data.md`).
@@ -1368,8 +1368,11 @@ pub const settings = [_]Setting{
         .answer = "wal",
         .why = "in any other mode a program that reads the database stops the server's " ++
             "writes, and a machine that loses power can leave the file damaged",
-        .help = "SQLite's write-ahead log does not work on a network file system: start on a " ++
-            "folder of a disk of this machine",
+        // restore: name the command here
+        .help = "SQLite's write-ahead log does not work on a network file system: have SQLite " ++
+            "copy the database to a folder on a disk of this machine, and start on that: " ++
+            "`sqlite3 <database> \".backup <new folder>/tiger_web.db\"`. Leave these files as " ++
+            "they are",
     },
 };
 

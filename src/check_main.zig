@@ -74,11 +74,6 @@ const Exit = enum(u8) { passed = 0, failed = 1, refused = 2 };
 /// of it, and of no directory in it, that end in `.test`.
 const tests_path = "tests";
 
-/// The most tests of a project. They are listed and read before the
-/// first is run; at a file of 2 KiB, 2 MiB. A larger project's are
-/// refused, none run: a part run in silence would read as all of them.
-const tests_max = 1_000;
-
 /// The most handlers' processes started before their test is played:
 /// each takes the tenths of a second of a Node start, on a core of its
 /// own. More than the cores would start no sooner, and past 8 they are
@@ -159,7 +154,7 @@ fn error_text(err: anyerror) []const u8 {
             "`tiger-web dev` shows what it prints",
         error.TestsTooMany => std.fmt.comptimePrint(
             "tests/ holds more than {d} tests",
-            .{tests_max},
+            .{check_steps.tests_max},
         ),
         else => @errorName(err),
     };
@@ -377,7 +372,7 @@ fn tests_named(arena: std.mem.Allocator, names: *std.process.ArgIterator) !?[]co
             try stderr.print("error: {s} is a folder, not a test\n", .{path});
             return null;
         }
-        if (paths.items.len == tests_max) return error.TestsTooMany;
+        if (paths.items.len == check_steps.tests_max) return error.TestsTooMany;
         try paths.append(arena, path);
     }
     if (paths.items.len > 0) return paths.items;
@@ -452,7 +447,7 @@ fn tests_list(arena: std.mem.Allocator) ![]const []const u8 {
     while (try entries.next()) |entry| {
         if (entry.kind == .directory) continue;
         if (!std.mem.endsWith(u8, entry.name, ".test")) continue;
-        if (paths.items.len == tests_max) return error.TestsTooMany;
+        if (paths.items.len == check_steps.tests_max) return error.TestsTooMany;
         try paths.append(arena, try std.fs.path.join(arena, &.{ tests_path, entry.name }));
     }
     std.mem.sort([]const u8, paths.items, {}, path_before);
@@ -463,7 +458,7 @@ fn tests_list(arena: std.mem.Allocator) ![]const []const u8 {
 /// refused, in their order; each that is, is said on standard error.
 fn tests_read(arena: std.mem.Allocator, paths: []const []const u8) ![]const check_notes.File {
     assert(paths.len > 0);
-    assert(paths.len <= tests_max);
+    assert(paths.len <= check_steps.tests_max);
     // The project's tables, and no row.
     var storage = try App.Storage.init(":memory:");
     defer storage.deinit();

@@ -311,7 +311,7 @@ fn reference_write(target: *[reference_digits]u8, reference: u128) void {
 /// asserts at compile time that its operations' names fit
 /// (`server_failures.zig`); a stage's and a cause's are the record's own
 /// tags, all shorter.
-pub const name_max = 128;
+pub const name_max = protocol.operation_name_max;
 
 /// The longest database path the page's commands name. `main.zig`
 /// refuses `--failures-on-page` with a longer `--data`, rather than show a
@@ -347,7 +347,7 @@ const section_words_max = 2048;
 /// sidecar's error text escaped (`protocol.failure_text_max`, 1,024
 /// bytes, 6 each at most: 6,144); a duration; a log entry's number (20
 /// digits); and the two commands, each a path and a reference.
-/// 2,048 + 4 * 768 + 6,144 + 43 + 20 + 2 * (16,396 + 32) = 44,183.
+/// 2,048 + 4 * 1,530 + 6,144 + 43 + 20 + 2 * (16,396 + 32) = 47,231.
 pub const section_size_max = section_words_max +
     4 * name_max * escaped_growth_max +
     protocol.failure_text_max * escaped_growth_max +
@@ -363,7 +363,7 @@ comptime {
     // Written into a connection's own send buffer, as the production
     // page is (`Server.failure_respond`): 46 KiB of 64.
     assert(development_response_size_max <= http.send_buf_max);
-    assert(section_size_max == 44_183);
+    assert(section_size_max == 47_231);
 }
 
 /// What a failed request's record says, as its page shows it

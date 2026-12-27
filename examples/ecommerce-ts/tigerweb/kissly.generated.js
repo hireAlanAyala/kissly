@@ -2527,7 +2527,7 @@ function genId() {
 function pathOf(name, id) {
   const segments = routes[name].path.split('/')
   const takes = segments.includes(':id')
-  if (!takes && id !== null && id !== undefined)
+  if (!takes && id !== null)
     throw new TypeError(`action.${name}: this action takes no id; call it with null`)
   if (takes && (id === null || id === undefined))
     throw new TypeError(`action.${name}: this action takes an id`)

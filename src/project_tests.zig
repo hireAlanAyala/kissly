@@ -47,6 +47,14 @@ pub const zig_exe: []const u8 = @import("test_options").zig_exe;
 /// each up to this long (two minutes).
 const ready_poll_interval_ms = 100;
 const ready_poll_count_max = 1200;
+
+/// `dev` listens only when it has compiled the server, and the largest
+/// project's (`project_tests_size.zig`) takes 30 s of a core in Debug on
+/// an idle workstation. On a machine that ran four of these gates at
+/// once it took more than the two minutes above, twice (2026-12-27).
+/// Five minutes: ten times the measured one, and still inside the time
+/// limit of a test (`--time-limit-s=600`), which stops what never ends.
+const compile_poll_count_max = 3000;
 /// How long a newly started sidecar is left alone before it is asked
 /// anything: time for it to read every slot of the shared memory once
 /// and act on what it finds there. It polls many times a millisecond.
@@ -664,7 +672,7 @@ const ping_source =
     \\// [route] .ping
     \\// match GET /ping
     \\export function route(req: RouteRequest): RouteResult | null {
-    \\  return { id: "", data: {} };
+    \\  return { data: {} };
     \\}
     \\
     \\// [prefetch] .ping
@@ -781,19 +789,23 @@ const item_name = "project-test-item";
 // split. Each shares this file's helpers, so each is in this binary,
 // not one of its own.
 comptime {
+    // The files with the longest tests first: the processes that share the
+    // tests take them in this order (`test_shared` in build.zig), and one
+    // of six minutes that is taken last is waited for alone.
+    _ = @import("project_tests_migrations.zig");
+    _ = @import("project_tests_size.zig");
+    _ = @import("project_tests_check.zig");
+    _ = @import("project_tests_assets.zig");
     _ = @import("project_tests_fingerprint.zig");
     _ = @import("project_tests_call_text.zig");
-    _ = @import("project_tests_check.zig");
     _ = @import("project_tests_failure_page.zig");
     _ = @import("project_tests_mistakes.zig");
     _ = @import("project_tests_constraints.zig");
-    _ = @import("project_tests_migrations.zig");
     _ = @import("project_tests_binding.zig");
     _ = @import("project_tests_build_digest.zig");
     _ = @import("project_tests_query_param.zig");
     _ = @import("project_tests_sql_effects.zig");
     _ = @import("project_tests_client.zig");
-    _ = @import("project_tests_assets.zig");
     _ = @import("project_tests_dev_refusal.zig");
     _ = @import("project_tests_accounts.zig");
     _ = @import("project_tests_handle_answers.zig");
@@ -2028,7 +2040,7 @@ test "scaffolded project: a cron runs at its interval and dispatches a worker" {
         }
         std.time.sleep(ready_poll_interval_ms * std.time.ns_per_ms);
     } else {
-        dev.log_print();
+        dev.wait_ended_say("a cron to run twice", ready_poll_count_max);
         return error.CronNeverRanTwice;
     };
 
@@ -3528,7 +3540,7 @@ test "scaffolded project: dev's server restarts a worker process it killed at a 
         if (std.mem.count(u8, list.body, "late:no_answer") >= stuck_ids.len) break;
         std.time.sleep(ready_poll_interval_ms * std.time.ns_per_ms);
     } else {
-        dev.log_print();
+        dev.wait_ended_say("each stuck run's failure operation", ready_poll_count_max);
         return error.FailureOperationNeverRan;
     }
     try dev.wait_until_log_count("worker failed: .stamp_stuck (dispatch op=", stuck_ids.len);
@@ -4201,7 +4213,7 @@ fn worker_pids_wait(
         }
         std.time.sleep(ready_poll_interval_ms * std.time.ns_per_ms);
     }
-    server.log_print();
+    server.wait_ended_say("the worker processes to pair", ready_poll_count_max);
     return error.WorkerProcessesNeverRan;
 }
 
@@ -4365,14 +4377,14 @@ const toolchain_cache_path = "./.zig-cache/tmp/tigerweb-cache";
 /// gives the CLI under test a new `source-<id>` and, since the compiler
 /// keys its output on the files' paths, a new copy of everything built
 /// from it; nothing removes the old ones. It reached 24 GB in six days
-/// (2026-12-11). Measured that day: one version's cache is 416 MB
-/// (source 12 MB, build output 310 MB, the global cache 80 MB), and a
-/// one-line change to the source adds 335 MB. So this holds about five
-/// versions. Over it, at the start of a run, the cache is emptied whole
-/// (one rule bounds the stale sources, the build output and the global
-/// cache alike) and that run builds cold: a few seconds more of a
-/// test-project that takes 145 s either way.
-const toolchain_cache_size_max = 2 * 1024 * 1024 * 1024;
+/// (2026-12-11). One version's cache is 1.7 GiB (2026-12-27: the servers
+/// of every project these tests write, in each mode), so this holds two:
+/// a run on a source not seen before keeps what the gates built from it
+/// just before (the example's server, and SQLite), where the version
+/// before it filled the old bound of 2 GiB. Over it, at the start of a
+/// run, the cache is emptied whole (one rule bounds the stale sources, the
+/// build output and the global cache alike) and that run builds cold.
+const toolchain_cache_size_max = 4 * 1024 * 1024 * 1024;
 
 /// Held, shared, for the life of the test process, once
 /// `toolchain_cache` was first asked for: another run emptying the
@@ -4553,7 +4565,7 @@ pub const ProjectServer = struct {
             }
             std.time.sleep(ready_poll_interval_ms * std.time.ns_per_ms);
         } else {
-            server.log_print();
+            server.wait_ended_say("the built server to listen", ready_poll_count_max);
             return error.BuiltServerNeverListened;
         }
         assert(server.port != 0);
@@ -4751,9 +4763,75 @@ pub const ProjectServer = struct {
         return std.fs.cwd().readFileAlloc(dev.shell.arena.allocator(), path, dev_log_size_max);
     }
 
+    /// The log's first lines and its last: a large project's build writes
+    /// a line for each action, and they hid the reason of a failure.
     fn log_print(dev: *const ProjectServer) void {
+        const head_lines = 20;
+        const tail_lines = 60;
         const text = dev.log_read() catch return;
-        std.debug.print("\n--- dev.log ---\n{s}\n--- end dev.log ---\n", .{text});
+        const lines = std.mem.count(u8, text, "\n");
+        if (lines <= head_lines + tail_lines) {
+            std.debug.print("\n--- dev.log ---\n{s}\n--- end dev.log ---\n", .{text});
+            return;
+        }
+        var head_end: usize = 0;
+        for (0..head_lines) |_| {
+            head_end = std.mem.indexOfScalarPos(u8, text, head_end, '\n').? + 1;
+        }
+        var tail_start: usize = text.len;
+        for (0..tail_lines) |_| {
+            tail_start = std.mem.lastIndexOfScalar(u8, text[0..tail_start], '\n').?;
+        }
+        assert(head_end <= tail_start);
+        std.debug.print("\n--- dev.log ---\n{s}... {d} lines left out ...{s}\n" ++
+            "--- end dev.log ---\n", .{
+            text[0..head_end],
+            lines - head_lines - tail_lines,
+            text[tail_start..],
+        });
+    }
+
+    /// A wait of `polls` ran out: the log, and then in one line what was
+    /// waited for, how busy the machine was, and how to run this test
+    /// again. A server that was still being compiled on a
+    /// busy machine was read twice as a fault of the branch (2026-12-27).
+    fn wait_ended_say(dev: *const ProjectServer, waited_for: []const u8, polls: u32) void {
+        dev.log_print();
+        std.debug.print("waited {d} s for {s}. ", .{
+            polls * ready_poll_interval_ms / std.time.ms_per_s,
+            waited_for,
+        });
+        dev.machine_say() catch std.debug.print("The machine's load is not known", .{});
+        std.debug.print("; {s}\n", .{stdx.panic_bounded.doing()});
+    }
+
+    /// What the machine was doing, without a verdict: a run of the gates
+    /// is kept to a share of the cores, and the load is the whole
+    /// machine's, so neither says how busy this run's share was.
+    fn machine_say(dev: *const ProjectServer) !void {
+        var buffer: [128]u8 = undefined;
+        const text = try std.fs.cwd().readFile("/proc/loadavg", &buffer);
+        const cores = try dev.shell.exec_stdout("nproc --all", .{});
+        const cores_ours = try dev.shell.exec_stdout("nproc", .{});
+        std.debug.print("The machine's load is {s} on {s} cores, of which this run may use {s}; " ++
+            "with more work than cores, run it again alone", .{
+            std.mem.sliceTo(text, ' '),
+            cores,
+            cores_ours,
+        });
+    }
+
+    /// Whether the process started has ended, from the kernel: it is there
+    /// until it is waited for (`kill_server`), as a zombie.
+    fn ended(dev: *const ProjectServer) bool {
+        var path_buffer: [64]u8 = undefined;
+        const path = std.fmt.bufPrint(&path_buffer, "/proc/{d}/stat", .{dev.child.?.id}) catch
+            unreachable;
+        var buffer: [512]u8 = undefined;
+        const text = std.fs.cwd().readFile(path, &buffer) catch return false;
+        // "pid (name) state ...", and a name may hold a parenthesis.
+        const name_end = std.mem.lastIndexOfScalar(u8, text, ')') orelse return false;
+        return std.mem.startsWith(u8, text[name_end..], ") Z");
     }
 
     /// Wait until the log holds `text` at least `count` times.
@@ -4766,7 +4844,7 @@ pub const ProjectServer = struct {
             std.time.sleep(ready_poll_interval_ms * std.time.ns_per_ms);
         }
         std.debug.print("\nthe log never held \"{s}\" {d} times\n", .{ text, count });
-        dev.log_print();
+        dev.wait_ended_say("the log to hold a text (above the log)", ready_poll_count_max);
         return error.DevLogNeverHeld;
     }
 
@@ -4774,7 +4852,7 @@ pub const ProjectServer = struct {
     /// listens.
     fn read_port(dev: *const ProjectServer) !u16 {
         const marker = "http://localhost:";
-        for (0..ready_poll_count_max) |_| {
+        for (0..compile_poll_count_max) |_| {
             const text = dev.log_read() catch "";
             if (std.mem.indexOf(u8, text, marker)) |index| {
                 const digits_start = index + marker.len;
@@ -4788,9 +4866,24 @@ pub const ProjectServer = struct {
                     return std.fmt.parseInt(u16, text[digits_start..digits_end], 10);
                 }
             }
+            if (dev.ended()) {
+                dev.log_print();
+                std.debug.print("`dev` ended before its server listened, the log above says " ++
+                    "why; {s}\n", .{stdx.panic_bounded.doing()});
+                return error.ProjectServerEnded;
+            }
             std.time.sleep(ready_poll_interval_ms * std.time.ns_per_ms);
         }
-        dev.log_print();
+        // `dev` says that it builds, and then nothing until it listens.
+        const log_text = std.mem.trimRight(u8, dev.log_read() catch "", " \n");
+        if (std.mem.endsWith(u8, log_text, "building...")) {
+            dev.wait_ended_say(
+                "`dev` to compile the project's server, which it still does",
+                compile_poll_count_max,
+            );
+            return error.ProjectStillCompiling;
+        }
+        dev.wait_ended_say("`dev` to say that its server listens", compile_poll_count_max);
         return error.ProjectServerNeverListened;
     }
 
@@ -4806,7 +4899,7 @@ pub const ProjectServer = struct {
             std.time.sleep(ready_poll_interval_ms * std.time.ns_per_ms);
         }
         std.debug.print("\nlast status from GET /: {?}\n", .{status_last});
-        dev.log_print();
+        dev.wait_ended_say("GET / to be answered with a page", ready_poll_count_max);
         return error.ProjectNeverServed;
     }
 
@@ -4848,7 +4941,7 @@ pub const ProjectServer = struct {
             status_last,
             expected,
         });
-        dev.log_print();
+        dev.wait_ended_say("an answer to hold a text (above the log)", ready_poll_count_max);
         return error.ProjectNeverServedExpected;
     }
 

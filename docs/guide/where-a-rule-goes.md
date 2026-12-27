@@ -244,7 +244,7 @@ nothing was changed.
 | has tables and no record of migrations | It was not made by a server: check `--data` |
 | has tables something else changed | Undo it, and write it as a migration |
 | is in use, or locked | Stop the other server, or the program it names |
-| does not take a setting (`journal_mode`): it is on a network drive | Start on a folder of a disk of the machine |
+| does not take a setting (`journal_mode`): it is on a network drive | Have SQLite copy it to a folder on a disk of the machine, and start on that: `sqlite3 <database> ".backup <new folder>/tiger_web.db"`. Leave the files as they are |
 | has a record that cannot be read, or is damaged | Start on your last backup |
 | has rows whose foreign key names no row | Correct them with the `sqlite3` tool. After a migration that left some: that migration was undone |
 | has rows a migration cannot take, or no disk for it | Correct them, or make room. That migration was undone |
@@ -500,6 +500,9 @@ async function add() {
   it. Only `"ok"` empties the form.
 - **An empty field is not 0.** `Number("")` is, so the page sends `null`,
   and the function refuses it.
+- **A field that was not sent is `undefined` in `handle`**, and one that
+  was not a number (`NaN`) is `null`: neither fails the request, so the
+  function that judges the field answers for both.
 - **`prefetch` runs before `handle`**, with whatever was typed. Where a
   query takes a typed value, as the shop's sign-in takes an email, make
   it a string in `route` (`String(parsed.email || "")`): any text is a

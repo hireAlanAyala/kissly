@@ -41,6 +41,7 @@ pub const Kind = enum {
     path_form,
     body_form,
     ending_form,
+    given_form,
     sql_form,
     let_form,
     time_form,
@@ -115,6 +116,11 @@ fn text_of(kind: Kind) Text {
             .title = "a step does not say how a worker ended",
             .why = "a worker names one of its actions, throws, runs out of time, or its " ++
                 "process is lost",
+        },
+        .given_form => .{
+            .title = "a step does not say what a worker was given",
+            .why = "a worker is given one JSON object, and it is compared whole: anything else " ++
+                "could only fail",
         },
         .sql_form => .{
             .title = "a step's SQL is not a SELECT",

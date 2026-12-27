@@ -844,7 +844,7 @@ fn server_init(env: *Env, seed: u64) !void {
     // The fuzzer is the server's owner: it tells the server of each
     // sidecar process it starts (in `sidecar_connect`), and the server
     // pairs no other, and asks its kill by its id.
-    Server.Processes.supervised_enable(&env.server);
+    env.server.processes.supervised_enable();
     for (0..env.swarm.clients_count) |index| {
         env.io.connect_client(index + 1, http_listen_fd);
     }
@@ -2273,10 +2273,10 @@ fn sidecar_connect(env: *Env) void {
         if (env.io.clients[sidecar_client].accepted) break;
     } else @panic("streams fuzz: the sidecar's connection was not accepted");
     // Started now, in the one place there is; the one before reaped.
-    if (env.server.supervised.places[0] != null) {
+    if (env.server.processes.supervised.places[0] != null) {
         Server.Processes.supervised_reaped(&env.server, 0);
     }
-    Server.Processes.supervised_started(&env.server, 0, .{
+    env.server.processes.supervised_started(0, .{
         .id = env.process,
         .role = .requests,
         .group = env.io.client_peer_group(sidecar_client),

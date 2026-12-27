@@ -115,20 +115,6 @@ pub fn example_route(kind: Kind) ?Example {
             .in = "[route] .get_order",
             .name = "{id}",
         },
-        .route_path_too_long => .{
-            .path = path,
-            .source = route ++ "// match GET /" ++ "orders" ** 90 ++ "\n",
-            .at = "/" ++ "orders" ** 90,
-            .in = "[route] .get_order",
-        },
-        .route_parameters_too_many => .{
-            .path = path,
-            .source = route ++ "// match GET /shops/:shop/orders/:id\n" ++
-                "// query day\n// query tab\n// query sort\n",
-            .at = "// match GET /shops/:shop/orders/:id",
-            .in = "[route] .get_order",
-            .name = "5, and may have 4",
-        },
         .route_return_key_unknown => .{
             .path = path,
             .source = route ++ "// match POST /orders/:id\nexport function route(req) {\n" ++
@@ -207,24 +193,6 @@ pub fn example_sql(kind: Kind) ?Example {
             .source = prefetch ++
                 "  return { \"the-order\": db.query(\"SELECT id FROM orders\", []) };\n",
             .at = "\"the-order\"",
-            .in = "[prefetch] .get_order",
-        },
-        .prefetch_key_repeated => .{
-            .path = path,
-            .source = prefetch ++ "  return {\n" ++
-                "    order: db.query(\"SELECT id FROM orders\", []),\n" ++
-                "    order: db.query(\"SELECT id FROM items\", []),\n",
-            .at = "order:",
-            .after = "[]),\n",
-            .in = "[prefetch] .get_order",
-            .name = "order",
-            .related = .{ .at = "order:" },
-        },
-        .prefetch_key_too_long => .{
-            .path = path,
-            .source = prefetch ++ "  return { " ++ "o" ** 256 ++
-                ": db.query(\"SELECT 1\", []) };\n",
-            .at = "o" ** 256,
             .in = "[prefetch] .get_order",
         },
         .sql_two_statements => .{

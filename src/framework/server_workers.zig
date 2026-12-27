@@ -10,6 +10,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
+const project_shapes = @import("project.zig");
 const cron = @import("cron.zig");
 const failure_record = @import("failure_record.zig");
 const fw_worker = @import("worker.zig");
@@ -23,7 +24,7 @@ const json_check = @import("json_check.zig");
 const log = marks.wrap_log(std.log.scoped(.server));
 
 const CancelOutcome = server_file.CancelOutcome;
-const SidecarChannel = server_file.SidecarChannel;
+const SidecarChannel = @import("server_processes.zig").SidecarChannel;
 
 pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
     return struct {
@@ -468,7 +469,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// process runs one run at a time (I7), so that stopping a run
         /// (killing its process) stops that run and nothing else.
         fn worker_channel_idle(server: *const Server) ?*const SidecarChannel {
-            for (&server.sidecar_channels) |*channel| {
+            for (&server.processes.channels) |*channel| {
                 if (!channel.ready) continue;
                 if (channel.role != .worker) continue;
                 assert(channel.process != 0);
@@ -699,6 +700,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         const named_not_json_format = "worker .{s} named .{s} with data that is not JSON";
 
         comptime {
+            @setEvalBranchQuota(project_shapes.branches_max);
             var longest: usize = 0;
             for (std.meta.fieldNames(App.Operation)) |name| longest = @max(longest, name.len);
             // The text of a named operation refused (`named_take`) fits
@@ -727,7 +729,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             const worker: App.Operation = @enumFromInt(server.pending_index.find(id).?.operation);
             assert(worker.is_worker());
             const value = entry.result_operation;
-            const target: ?App.Operation = std.meta.intToEnum(App.Operation, value) catch null;
+            const target = project_shapes.operation_from_value(App.Operation, value);
             if (target) |operation| {
                 if (App.worker_names(worker, operation) and
                     !json_check.valid(entry.result_data_slice()))
@@ -1078,34 +1080,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!slot.msg_set);
             const body_len = submitted_message(dispatch, slot.msg_memory);
             submitted_slot_take(server, slot, channel, dispatch, body_len);
-            const msg = slot.msg();
             assert(dispatch.in_slot);
-
-            const sd = @import("sidecar_dispatch.zig");
-            // The largest CALL fits the bus's frame.
-            comptime assert(sd.call_header_size(sd.submitted_prefetch_name) +
-                sd.submitted_prefetch_args_max(App.body_max) <= protocol.frame_max);
-            const request_id = server.sidecar_next_request_id;
-            server.sidecar_next_request_id +%= 1;
-            const slot_index = server.slot_index(slot);
             // The bus was ready and had room (above, and nothing has
-            // sent since), so its slot has a request area.
-            const slot_buf = bus.get_slot_request_buf(slot_index).?;
-            const frame_len = sd.build_submitted_prefetch_frame(slot_buf, request_id, &.{
-                .context = Server.operation_context(slot),
-                .operation = @intFromEnum(msg.operation),
-                .id = msg.id,
-                .body = msg.body[0..body_len],
-            });
-            bus.finalize_slot_send(slot_index, @intCast(frame_len), channel.process);
-            slot.sidecar.request_id = request_id;
-            Server.Failures.call_sent(slot, .route_prefetch_pending);
-            slot.stage = .route_prefetch_pending;
-            server.tracer.start(.{ .pipeline_stage = .{
-                .stage = .route_prefetch_pending,
-                .slot = slot_index,
-                .op = null,
-            } });
+            // sent since).
+            server.send_submitted_prefetch_for_slot(slot);
             return true;
         }
 

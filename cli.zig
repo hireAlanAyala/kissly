@@ -31,6 +31,7 @@ const assert = std.debug.assert;
 
 const scanner = @import("src/annotation_scanner.zig");
 const annotation_migrations = @import("src/annotation_migrations.zig");
+const client_closure = @import("src/client_closure.zig");
 const http = @import("src/framework/http.zig");
 const failure_record = @import("src/framework/failure_record.zig");
 const protocol = @import("src/framework/protocol.zig");
@@ -59,6 +60,14 @@ const project_file_path = "tigerweb/project.generated.zig";
 /// has a worker (`manifest_has_worker`).
 const manifest_path = "tigerweb/manifest.json";
 
+/// The most read of a file the scan just wrote: the manifest, and the
+/// project file. What they hold is copied from the project's source, of
+/// which the scan reads at most 64 MiB (`client_closure.bytes_max`), a
+/// name or a query as often as four times. A project at every limit of
+/// its size writes 10 MiB of each. (It was 16 MiB for either, which
+/// 1,000 actions of long queries pass.)
+const generated_size_max = 4 * client_closure.bytes_max;
+
 /// The client file the scanner writes (`table_path_default` in
 /// `src/annotation_client.zig`), and the most of it read: a handler file
 /// is at most 1 MiB, and this is every page's code of a project.
@@ -75,6 +84,16 @@ const BuildArgs = arguments.BuildArgs;
 const DevArgs = arguments.DevArgs;
 
 const stderr = std.io.getStdErr().writer();
+
+/// Print to stdout in one write, up to 4,096 bytes: under `dev` the
+/// server and the handlers write to the same terminal, and a line written
+/// piece by piece came out with theirs inside it (`http://localhost:`,
+/// a sidecar's line, and then the port).
+fn stdout_say(comptime format: []const u8, args: anytype) !void {
+    var buffered = std.io.bufferedWriter(std.io.getStdOut().writer());
+    try buffered.writer().print(format, args);
+    try buffered.flush();
+}
 
 pub const panic = stdx.panic_bounded.panic;
 
@@ -995,14 +1014,13 @@ const DevProcesses = struct {
     /// handlers that start late are still told of.
     fn ready_check(dev: *DevProcesses, path: []const u8) !void {
         const starting = if (dev.starting) |*starting| starting else return;
-        const stdout = std.io.getStdOut().writer();
         switch (sidecars_status(dev.server.?.port)) {
             .ready => {
                 const reloaded = starting.reloaded;
                 dev.starting = null;
                 if (dev.running_said) return dev.reloaded_print(reloaded.?);
                 dev.running_said = true;
-                try stdout.print(
+                try stdout_say(
                     \\
                     \\  Tiger Web running on http://localhost:{d}
                     \\  Watching {s} for changes...
@@ -1013,7 +1031,7 @@ const DevProcesses = struct {
             .failed => {
                 if (starting.failed_said) return;
                 starting.failed_said = true;
-                try stdout.print(
+                try stdout_say(
                     \\[sidecar] your handlers did not start: the process that runs them ended,
                     \\          and what it said is above. Until they start, every page of
                     \\          http://localhost:{d} is "Something went wrong". Save a fix in {s}.
@@ -1025,7 +1043,7 @@ const DevProcesses = struct {
                 if (waited_ns < handlers_slow_s * std.time.ns_per_s) return;
                 if (starting.slow_said) return;
                 starting.slow_said = true;
-                try stdout.print(
+                try stdout_say(
                     \\[sidecar] your handlers are not ready after {d} s. Until they are, every page
                     \\          of http://localhost:{d} is "Something went wrong". Code that runs as
                     \\          a handler file loads (outside its functions) can hold them up.
@@ -1036,7 +1054,7 @@ const DevProcesses = struct {
     }
 
     fn reloaded_print(dev: *const DevProcesses, reloaded: Reloaded) !void {
-        try std.io.getStdOut().writer().print("[watch]   {s}\n", .{
+        try stdout_say("[watch]   {s}\n", .{
             switch (reloaded) {
                 .sidecar => if (dev.workers_run)
                     "sidecar and worker processes restarted"
@@ -1063,8 +1081,7 @@ const DevProcesses = struct {
 /// a project with none, as a supervised server starts none for it
 /// (`App.has_workers`, compiled from the same scan).
 fn manifest_has_worker(gpa: std.mem.Allocator) !bool {
-    const size_max = 16 * 1024 * 1024;
-    const content = try std.fs.cwd().readFileAlloc(gpa, manifest_path, size_max);
+    const content = try std.fs.cwd().readFileAlloc(gpa, manifest_path, generated_size_max);
     defer gpa.free(content);
 
     // Only the phases are read; the scanner wrote and checked the rest.
@@ -1384,8 +1401,7 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
 ///
 /// What was restarted is said once it serves (`DevProcesses.ready_check`).
 fn dev_reload(gpa: std.mem.Allocator, path: []const u8, dev: *DevProcesses) !void {
-    const size_max = 16 * 1024 * 1024;
-    const before = try std.fs.cwd().readFileAlloc(gpa, project_file_path, size_max);
+    const before = try std.fs.cwd().readFileAlloc(gpa, project_file_path, generated_size_max);
     defer gpa.free(before);
 
     project_generate(gpa, path, .{
@@ -1397,7 +1413,7 @@ fn dev_reload(gpa: std.mem.Allocator, path: []const u8, dev: *DevProcesses) !voi
     // they are.
     const workers_run = try manifest_has_worker(gpa);
 
-    const after = try std.fs.cwd().readFileAlloc(gpa, project_file_path, size_max);
+    const after = try std.fs.cwd().readFileAlloc(gpa, project_file_path, generated_size_max);
     defer gpa.free(after);
 
     if (std.mem.eql(u8, before, after) and dev.server != null) {

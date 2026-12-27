@@ -10,6 +10,9 @@
 //! reasoning stays beside each constant; the sentence here is its
 //! first, for someone who writes handlers and not the framework.
 //!
+//! The limits of the build and of `tiger-web check` are beside theirs,
+//! outside the framework (`limits_build.zig`), and are on the same page.
+//!
 //! A constant cannot be missing: every public number of
 //! `protocol.zig`, `constants.zig` and `http.zig` is either in `met`
 //! or named in `not_met` (the comptime block at the end). A new
@@ -24,6 +27,8 @@ const failure_record = @import("failure_record.zig");
 const files = @import("files.zig");
 const http = @import("http.zig");
 const http_response = @import("http_response.zig");
+const migrations = @import("migrations.zig");
+const parse = @import("parse.zig");
 const protocol = @import("protocol.zig");
 
 pub const Unit = enum { count, bytes, milliseconds };
@@ -32,6 +37,7 @@ pub const Unit = enum { count, bytes, milliseconds };
 pub const Group = enum {
     requests,
     pages,
+    project,
     files,
     database,
     workers,
@@ -39,11 +45,13 @@ pub const Group = enum {
     live,
     sessions,
     failures,
+    tests,
 
     pub fn title(group: Group) []const u8 {
         return switch (group) {
             .requests => "Requests",
             .pages => "Pages",
+            .project => "The size of a project",
             .files => "A project's files",
             .database => "Database",
             .workers => "Workers",
@@ -51,6 +59,7 @@ pub const Group = enum {
             .live => "Live pages",
             .sessions => "Sessions",
             .failures => "The failure record",
+            .tests => "The tests of `tiger-web check`",
         };
     }
 };
@@ -68,7 +77,7 @@ pub const Limit = struct {
 };
 
 /// An entry whose value is the constant `name` of `source`.
-fn of(
+pub fn of(
     comptime group: Group,
     comptime source: type,
     comptime name: []const u8,
@@ -186,6 +195,56 @@ pub const met = [_]Limit{
         .why = "A selector names one element its page marked beforehand, by an id or a class.",
     }),
 
+    // The size of a project. The build refuses a project over one of
+    // these at the line that passes it.
+    of(.project, protocol, "operations_max", .count, .{
+        .what = "Actions of a project: those with a route, workers, their failure actions, " ++
+            "crons, and every name since deleted or changed",
+        .why = "Four times what one person holds in their head; each has a number in " ++
+            "`operations.json` that is never given to another.",
+    }),
+    of(.project, protocol, "statuses_max", .count, .{
+        .what = "Different statuses a project's actions return, with `ok`",
+        .why = "As many as the actions, so that every action can have a refusal of its own.",
+    }),
+    of(.project, protocol, "operation_statuses_max", .count, .{
+        .what = "Statuses one action returns, with `ok`",
+        .why = "Each is an outcome its render has to put in words.",
+    }),
+    of(.project, protocol, "route_pattern_max", .bytes, .{
+        .what = "The path of a route's `// match`",
+        .why = "Longer than an address a person reads.",
+    }),
+    of(.project, parse, "max_route_params", .count, .{
+        .what = "Parameters of one route: those of its path and its `// query` lines together",
+        .why = "They are held in a fixed table; more is read from the request's body.",
+    }),
+    of(.project, protocol, "prefetch_key_max", .bytes, .{
+        .what = "The name a prefetch gives one of its queries",
+        .why = "Its length is one byte on the wire.",
+    }),
+    of(.project, migrations, "migrations_max", .count, .{
+        .what = "Migrations of a project",
+        .why = "One a week for 19 years.",
+    }),
+    .{
+        .group = .project,
+        .name = "migrations.file_size_max",
+        .value = migrations.file_size_max,
+        .unit = .bytes,
+        .what = "One migration, or `schema.sql`",
+        .why = "A larger one is loading data, which is a worker's to do and not a step of " ++
+            "every start.",
+    },
+    .{
+        .group = .project,
+        .name = "migrations.total_size_max",
+        .value = migrations.total_size_max,
+        .unit = .bytes,
+        .what = "All migrations and `schema.sql` together",
+        .why = "They are compiled into the server.",
+    },
+
     // A project's files.
     of(.files, files, "file_size_max", .bytes, .{
         .what = "One file of a project's `assets/`",
@@ -226,6 +285,11 @@ pub const met = [_]Limit{
         .why = "A page reads a few things; a prefetch that needs more is a design problem for " ++
             "the handler.",
     }),
+    of(.database, protocol, "queries_ahead_max", .count, .{
+        .what = "Queries of one prefetch the server runs before it calls the handler",
+        .why = "A request's prefetch with more takes a second call to the handler, which the " ++
+            "build says; a cron has no second call, and the build refuses it.",
+    }),
     of(.database, protocol, "writes_max", .count, .{
         .what = "Writes one handle makes",
         .why = "A handler that needs more is a design problem for the handler, not a cap to " ++
@@ -265,6 +329,14 @@ pub const met = [_]Limit{
     }),
 
     // Workers.
+    of(.workers, protocol, "workers_max", .count, .{
+        .what = "Workers in a project",
+        .why = "A quarter of its actions; the server runs far fewer at once.",
+    }),
+    of(.workers, protocol, "worker_operations_max", .count, .{
+        .what = "Actions one worker names, its failure action apart",
+        .why = "Each is a way its work can turn out, and a provider's reply has a few.",
+    }),
     of(.workers, protocol, "dispatches_per_handle_max", .count, .{
         .what = "Workers one handle dispatches",
         .why = "A handle whose dispatches do not fit is refused, nothing applied.",
@@ -277,7 +349,8 @@ pub const met = [_]Limit{
     }),
     of(.workers, protocol, "worker_name_max", .bytes, .{
         .what = "A worker's name",
-        .why = "The SDK refuses a longer one at the call.",
+        .why = "A handler's answer has room for the names it dispatches; the build refuses " ++
+            "a longer one.",
     }),
     of(.workers, protocol, "worker_args_max", .bytes, .{
         .what = "What a dispatch gives its worker: a 16-byte id, then its data as JSON",

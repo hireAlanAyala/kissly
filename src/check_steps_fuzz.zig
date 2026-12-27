@@ -6,7 +6,8 @@
 //! - A random test of every step, with names and texts of every length
 //!   the limits allow, JSON and SQL, page texts of any character, and
 //!   values of every type (reals by their bits). Printed, then parsed:
-//!   the same test, which prints the same bytes.
+//!   the same test, which prints the same bytes. What a worker was given
+//!   differs from itself in nothing.
 //! - Such a text damaged (bytes changed, removed, repeated, lines
 //!   exchanged): refused, each mistake within the file, and written; or
 //!   parsed to a test that prints as a text that parses to itself.
@@ -48,6 +49,8 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
             stats.printed += 1;
             for (written.steps) |step| {
                 stats.actions[@intFromEnum(std.meta.activeTag(step.action))] += 1;
+                if (step.action != .worker_end) continue;
+                if (step.action.worker_end.given != null) stats.given += 1;
             }
         } else {
             const damaged = try damage(arena, &prng, text);
@@ -61,6 +64,8 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         assert(stats.accepted > 0);
         assert(stats.refused > 0);
         for (stats.actions) |count| assert(count > 0);
+        assert(stats.given > 0);
+        assert(stats.given < stats.actions[@intFromEnum(check_steps.Action.worker_end)]);
     }
     log.info("check_steps_fuzz: {} events: {} printed and parsed, {} damaged and refused, {} " ++
         "damaged and taken", .{ events_max, stats.printed, stats.refused, stats.accepted });
@@ -72,6 +77,8 @@ const Stats = struct {
     accepted: u32 = 0,
     actions: [std.meta.fields(check_steps.Action).len]u32 =
         .{0} ** std.meta.fields(check_steps.Action).len,
+    /// The workers' ends that say what the worker was given.
+    given: u32 = 0,
 };
 
 fn print(arena: std.mem.Allocator, written: *const check_steps.Test) ![]const u8 {
@@ -101,6 +108,11 @@ fn same_expect(
         std.debug.panic("check_steps_fuzz: printed twice:\n{s}\n{s}", .{ text, again });
     }
     places_verify(&read, text);
+    for (read.steps) |step| {
+        if (step.action != .worker_end) continue;
+        const given = step.action.worker_end.given orelse continue;
+        assert(try check_steps.data_difference(arena, given.text, given.text) == null);
+    }
 }
 
 /// Read any bytes: whether they are a test.
@@ -140,6 +152,7 @@ fn places_verify(read: *const check_steps.Test, text: []const u8) void {
             .worker_end => |end| {
                 place_verify(end.id, text);
                 place_verify(end.status, text);
+                if (end.given) |given| place_verify(given, text);
             },
             .expect => |expect| {
                 place_verify(expect.sql, text);
@@ -209,6 +222,7 @@ fn action_random(arena: std.mem.Allocator, prng: *PRNG) !check_steps.Action {
                 .timed_out => .{ .timed_out = try name_random(arena, prng) },
                 .no_answer => .{ .no_answer = try name_random(arena, prng) },
             },
+            .given = if (prng.boolean()) try given_random(arena, prng) else null,
             .status = try name_random(arena, prng),
         } },
         .expect => expect: {
@@ -298,6 +312,31 @@ fn object_random(arena: std.mem.Allocator, prng: *PRNG) !Word {
     }
     try writer.writeAll("}");
     return .{ .text = object.items };
+}
+
+/// The data a worker was given: no field twice, which is refused.
+fn given_random(arena: std.mem.Allocator, prng: *PRNG) !Word {
+    var given: Text = .empty;
+    const writer = given.writer(arena);
+    try writer.writeAll("{");
+    for (0..prng.range_inclusive(u32, 0, 4)) |index| {
+        if (index > 0) try writer.writeAll(if (prng.boolean()) "," else ", ");
+        // Its number makes it another than those before it.
+        const key = try page_text_random(arena, prng);
+        const field = try std.fmt.allocPrint(arena, "{d}{s}", .{ index, key });
+        try std.json.stringify(field, .{}, writer);
+        try writer.writeAll(if (prng.boolean()) ":" else ": ");
+        switch (prng.range_inclusive(u32, 0, 4)) {
+            0 => try writer.print("\"${s}\"", .{(try name_random(arena, prng)).text}),
+            1 => try std.json.stringify(try page_text_random(arena, prng), .{}, writer),
+            2 => try writer.print("{d}", .{@as(i64, @bitCast(prng.int(u64)))}),
+            3 => try writer.writeAll("[{\"a\": [true, null]}, 1.5e3, 12345678901234567890]"),
+            4 => try writer.writeAll("{}"),
+            else => unreachable,
+        }
+    }
+    try writer.writeAll("}");
+    return .{ .text = given.items };
 }
 
 fn sql_random(arena: std.mem.Allocator, prng: *PRNG) !Word {

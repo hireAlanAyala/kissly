@@ -10,7 +10,7 @@
 // called, or by Node: of the stack's frames the first in a file of the
 // project's is the line to look at, whatever threw.
 
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -63,6 +63,41 @@ export function thrownPlace(error: unknown): string {
     return ` (at ${own}:${match[2]}:${match[3]})`;
   }
   return "";
+}
+
+/** " (at src/probe.ts:9:12)", where the route of `operation` returns its
+ *  id: for a refusal made once `route` has returned, whose stack holds no
+ *  line of the project's. The `id` its body returns, or, when it returns
+ *  several, the function. Read from the files only when a request has
+ *  failed; empty when they do not say. */
+export function routeIdPlace(operation: string): string {
+  try {
+    const project = projectDirectory();
+    const registry = readFileSync(join(project, "tigerweb/handlers.generated.ts"), "utf8");
+    // The registry names each function's file (codegen.ts).
+    const bound = registry.split("\n").find((line) => line.includes(` as route__${operation} }`));
+    const file = bound === undefined ? null : /from "\.\/run\/([^"]+)"/.exec(bound);
+    if (file === null) return "";
+    const lines = readFileSync(join(project, file[1]), "utf8").split("\n");
+    const annotation = lines.findIndex((line) =>
+      /^\s*\/\/ \[route\] \.(\w+)/.exec(line)?.[1] === operation);
+    const start = lines.findIndex((line, at) => at > annotation && /\bfunction\b/.test(line));
+    if (annotation < 0 || start < 0) return "";
+    // The function ends at the first line that is its closing brace.
+    const end = lines.findIndex((line, at) => at > start && line.startsWith("}"));
+    const found: string[] = [];
+    let returned = false;
+    for (let at = start; at < end; at++) {
+      if (/\breturn\b/.test(lines[at])) returned = true;
+      const key = returned ? /(?<![\w.$"'])id(?=\s*[:,}])/.exec(lines[at]) : null;
+      if (key !== null) found.push(`${at + 1}:${key.index + 1}`);
+    }
+    const place = found.length === 1 ? found[0]
+      : `${start + 1}:${lines[start].search(/\S/) + 1}`;
+    return ` (at ${file[1]}:${place})`;
+  } catch {
+    return "";
+  }
 }
 
 /** What was thrown, in words: an Error's message and those of its causes

@@ -408,7 +408,7 @@ test "walk: the function under the annotation, past its directives and blank lin
         \\// query q
         \\
         \\export function accept(req: RouteRequest): RouteResult | null {
-        \\  return { id: "", data: {} };
+        \\  return { data: {} };
         \\}
         \\
         \\// [prefetch] .save_note

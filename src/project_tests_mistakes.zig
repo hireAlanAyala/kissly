@@ -147,18 +147,18 @@ const mistakes_route = [_]Mistake{
         .at = "{id}",
     },
     .{
-        .kind = .route_path_too_long,
+        .kind = .route_pattern_too_long,
         .path = create,
         .from = "/items/:id\n",
         .to = "/items" ** 90 ++ "/:id\n",
         .at = "/items",
     },
     .{
-        .kind = .route_parameters_too_many,
+        .kind = .query_too_many,
         .path = create,
         .from = "/items/:id\n",
         .to = "/a/:b/c/:d/items/:id\n// query e\n// query f\n",
-        .at = "",
+        .at = "// query f",
     },
     .{
         .kind = .route_return_key_unknown,
@@ -237,14 +237,14 @@ const mistakes_sql = [_]Mistake{
         .at = "\"the-items\"",
     },
     .{
-        .kind = .prefetch_key_repeated,
+        .kind = .prefetch_name_twice,
         .path = list,
         .from = "    items: db",
         .to = "    items: db.queryAll(\"SELECT id FROM items LIMIT 5\", []),\n    items : db",
         .at = "items :",
     },
     .{
-        .kind = .prefetch_key_too_long,
+        .kind = .prefetch_name_too_long,
         .path = list,
         .from = "    items: db",
         .to = "    " ++ "i" ** 256 ++ ": db",
@@ -477,6 +477,22 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
     try shell.pushd(project);
     defer shell.popd();
 
+    // Every command says how it is used, on stdout, and that is success:
+    // before the first build too, when no server is there to be asked.
+    for ([_][]const u8{
+        "new",   "build",  "check",    "dev",    "start",
+        "trace", "schema", "failures", "replay", "benchmark",
+    }) |command| {
+        const help = try shell.exec_raw(
+            "{cli} {command} --help",
+            .{ .cli = cli_exe, .command = command },
+        );
+        try std.testing.expectEqual(@as(u32, 0), help.term.Exited);
+        const usage = try shell.fmt("Usage:\n  tiger-web {s} ", .{command});
+        try std.testing.expect(std.mem.startsWith(u8, help.stdout, usage));
+        try std.testing.expectEqual(@as(usize, 0), help.stderr.len);
+    }
+
     const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
     if (build.term != .Exited or build.term.Exited != 0) {
         std.debug.print("stderr: {s}\n", .{build.stderr});
@@ -503,19 +519,4 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
     // With no command for the handlers there is none to refuse.
     const alone = try shell.exec_raw("{cli} start --no-such-flag", .{ .cli = cli_exe });
     try std.testing.expect(std.mem.indexOf(u8, alone.stderr, "no-such-flag") != null);
-
-    // Every command says how it is used, on stdout, and that is success.
-    for ([_][]const u8{
-        "new",   "build",  "check",    "dev",    "start",
-        "trace", "schema", "failures", "replay", "benchmark",
-    }) |command| {
-        const help = try shell.exec_raw(
-            "{cli} {command} --help",
-            .{ .cli = cli_exe, .command = command },
-        );
-        try std.testing.expectEqual(@as(u32, 0), help.term.Exited);
-        const usage = try shell.fmt("Usage:\n  tiger-web {s} ", .{command});
-        try std.testing.expect(std.mem.startsWith(u8, help.stdout, usage));
-        try std.testing.expectEqual(@as(usize, 0), help.stderr.len);
-    }
 }

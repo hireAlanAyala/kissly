@@ -65,7 +65,7 @@ native handle. Native render writes straight into the connection's send
 buffer; the sidecar's page is copied there once.
 
 **Slots and channels are two pools.** `pipeline_slots` are request
-state machines. `sidecar_channels` are per-socket transport state. A
+state machines. `SidecarProcesses.channels` are per-socket transport state. A
 native operation takes a slot only. A channel is not exclusive: one
 sidecar serves every slot at once, and the slot count is the bound.
 

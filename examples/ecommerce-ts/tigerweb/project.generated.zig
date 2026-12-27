@@ -160,8 +160,10 @@ pub const Operation = enum(u16) {
     }
 
     pub fn from_string(name: []const u8) ?Operation {
-        inline for (@typeInfo(Operation).@"enum".fields) |f| {
-            if (std.mem.eql(u8, f.name, name)) return @enumFromInt(f.value);
+        const operations_count = @typeInfo(Operation).@"enum".fields.len;
+        @setEvalBranchQuota(1_000 + 2 * operations_count);
+        for (comptime std.enums.values(Operation)) |op| {
+            if (std.mem.eql(u8, @tagName(op), name)) return op;
         }
         return null;
     }
@@ -170,7 +172,7 @@ pub const Operation = enum(u16) {
 /// Every status a handler of this project returns, plus the framework's
 /// own. A status crosses the wire as its name; the numbers are not
 /// stored anywhere and may change between builds.
-pub const Status = enum(u8) {
+pub const Status = enum(u16) {
     ok = 1,
     code_expired = 2,
     ignored = 3,
@@ -191,13 +193,6 @@ pub const Status = enum(u8) {
     too_many_products = 18,
     total_too_large = 19,
     version_conflict = 20,
-
-    pub fn from_string(name: []const u8) ?Status {
-        inline for (@typeInfo(Status).@"enum".fields) |f| {
-            if (std.mem.eql(u8, f.name, name)) return @enumFromInt(f.value);
-        }
-        return null;
-    }
 };
 
 /// Checksum of the registry above, as the scanner computed it from
@@ -815,7 +810,7 @@ pub const operation_statuses = [40][]const Status{
 /// the engine's file (`kissly.generated.js`, beside this file), which
 /// is served at `/kissly-<build>.js`. Every answer to the engine is
 /// stamped with it, and every call of the engine states it.
-pub const engine_build: u128 = 0x9749c27a033f8e124a084cdc01907c40;
+pub const engine_build: u128 = 0x897d9c8771502f0a9fa55c83020795a3;
 
 /// Whether a navigation to each operation is answered with the engine's
 /// document: every operation with a GET route that a sidecar renders.
@@ -868,9 +863,9 @@ pub const engine_pages = [40]bool{
 pub fn files(comptime File: type) []const File {
     return &.{
         .{
-            .path = "/kissly-9749c27a033f8e124a084cdc01907c40.js",
+            .path = "/kissly-897d9c8771502f0a9fa55c83020795a3.js",
             .content_type = "text/javascript; charset=utf-8",
-            .digest = 0x9749c27a033f8e124a084cdc01907c40,
+            .digest = 0x897d9c8771502f0a9fa55c83020795a3,
             .bytes = @embedFile("kissly.generated.js"),
         },
     };
@@ -912,4 +907,4 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
 /// and of the manifest written with it, as the scanner computed it.
 /// A sidecar states in READY the digest of the build its table was
 /// generated in, and the server refuses a sidecar of another build.
-pub const build_digest: u128 = 0x47f925a2dd23e0f549e25d03917453a9;
+pub const build_digest: u128 = 0xee68b42915561e2020c0ba26914520f9;

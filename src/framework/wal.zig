@@ -14,7 +14,12 @@
 //! become durable (at log append) versus observable (at index rebuild).
 //!
 //! Entry kinds (entry_flags):
-//!   - normal             — mutation: SQL writes + optional dispatches
+//!   - normal             — mutation: SQL writes + optional dispatches, or a
+//!                          revoke. A mutation that did none of these has
+//!                          no entry. Logs from before 2026-12-27 hold
+//!                          empty ones, header and no body, of Zig
+//!                          handles that changed nothing: they say
+//!                          nothing, and every reader passes over them
 //!   - completion         — the operation a worker's run named committed:
 //!                          its SQL writes, the dispatches it made, and
 //!                          which dispatch it ends (completes_op,

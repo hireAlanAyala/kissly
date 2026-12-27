@@ -937,7 +937,7 @@ fn server_init(env: *Env, seed: u64) !void {
     // The fuzzer is the server's owner: it tells the server of each
     // sidecar process it starts (in `sidecar_connect`), and the server
     // pairs no other, and asks its kill by its id.
-    Server.Processes.supervised_enable(&env.server);
+    env.server.processes.supervised_enable();
     for (0..env.swarm.clients_count) |index| {
         env.io.connect_client(index + 1, http_listen_fd);
     }
@@ -1889,10 +1889,10 @@ fn sidecar_connect(env: *Env) void {
         if (env.io.clients[sidecar_client].accepted) break;
     } else @panic("mutation turn fuzz: the sidecar's connection was not accepted");
     // Started now, in the one place there is; the one before reaped.
-    if (env.server.supervised.places[0] != null) {
+    if (env.server.processes.supervised.places[0] != null) {
         Server.Processes.supervised_reaped(&env.server, 0);
     }
-    Server.Processes.supervised_started(&env.server, 0, .{
+    env.server.processes.supervised_started(0, .{
         .id = env.process,
         .role = .requests,
         .group = env.io.client_peer_group(sidecar_client),
@@ -2268,7 +2268,7 @@ fn rows_read(rows: []const u8, pos_in: usize, out: []AccountRow, count: u8) usiz
 /// `[status_len][status][session][keep][write_count][rows]`: no session
 /// change, and a refusal that writes nothing, so keeps nothing.
 fn answer_head_encode(encoder: *Encoder, status: []const u8, write_count: u8) void {
-    assert(App.Status.from_string(status) != null);
+    assert(std.meta.stringToEnum(App.Status, status) != null);
     if (!std.mem.eql(u8, status, "ok")) assert(write_count == 0);
     encoder.int(u16, @intCast(status.len));
     encoder.bytes(status);

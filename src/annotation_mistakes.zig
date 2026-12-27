@@ -171,8 +171,8 @@ pub const PatternRefused = struct { kind: Kind, place: []const u8, name: []const
 const pattern_characters = "{}[]<>*?#\"'`\\()|";
 
 /// What `pattern`, all that follows a `// match`'s method, holds that no
-/// path may: words after the path, a character that would stand for
-/// itself, or too many characters.
+/// path may: words after the path, or a character that would stand for
+/// itself. Its length is `annotation_size.route_pattern_kind`'s.
 pub fn pattern_refused(pattern: []const u8) ?PatternRefused {
     assert(pattern.len > 0);
     assert(pattern[0] == '/');
@@ -192,9 +192,6 @@ pub fn pattern_refused(pattern: []const u8) ?PatternRefused {
     if (path.len < pattern.len) {
         const after = std.mem.trim(u8, pattern[path.len..], " \t");
         if (after.len > 0) return .{ .kind = .match_words_after, .place = after };
-    }
-    if (path.len > diagnostic.route_pattern_max) {
-        return .{ .kind = .route_path_too_long, .place = path };
     }
     return null;
 }
@@ -356,15 +353,14 @@ pub fn markup_outside_string(content: []const u8, at: u32) ?u32 {
 
 /// Every check below, over the files and what the walk bound in them.
 pub fn check(
-    arena: std.mem.Allocator,
     diagnostics: *Diagnostics,
     annotations: []const Annotation,
     files: []const FileRecord,
-) !void {
+) void {
     functions_repeated_check(diagnostics, annotations);
     for (annotations) |ann| {
         const content = files[ann.file_index].content;
-        if (ann.phase == .translate) route_check(arena, diagnostics, ann) catch |err| return err;
+        if (ann.phase == .translate) route_check(diagnostics, ann);
         const adapter = scanner.find_adapter(ann.file) orelse unreachable;
         if (adapter.runtime != .sidecar) continue;
         if (ann.binding != .function) continue;
@@ -401,27 +397,14 @@ fn name_span(ann: Annotation) Span {
     return .{ .start = function.header.start, .end = function.header.end };
 }
 
-/// A [route] with its `// match`, and no more parameters than the
-/// server's table holds.
-fn route_check(arena: std.mem.Allocator, diagnostics: *Diagnostics, ann: Annotation) !void {
+/// A [route] with its `// match`.
+fn route_check(diagnostics: *Diagnostics, ann: Annotation) void {
     assert(ann.phase == .translate);
     // A directive refused under it may be the match.
     if (ann.directive_refused) return;
-    const match = ann.route_match orelse {
-        diagnostics.add(diagnostic.make(.route_without_match, ann.file_index, ann.span, .{
-            .annotation = ann.span,
-        }));
-        return;
-    };
-    const in_path = scanner.pattern_path_params(arena, match.pattern).len;
-    const parameters = in_path + match.query_params.len;
-    if (parameters <= diagnostic.query_params_max) return;
-    const name = try std.fmt.allocPrint(arena, "{d}, and may have {d}", .{
-        parameters, diagnostic.query_params_max,
-    });
-    diagnostics.add(diagnostic.make(.route_parameters_too_many, ann.file_index, match.span, .{
+    if (ann.route_match != null) return;
+    diagnostics.add(diagnostic.make(.route_without_match, ann.file_index, ann.span, .{
         .annotation = ann.span,
-        .name = name,
     }));
 }
 

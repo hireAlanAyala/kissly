@@ -1,7 +1,7 @@
 //! A sidecar `[handle]` read as statements: which `return`s are the
 //! handle's own (`handle_read`), not those of a function written inside
 //! it (`items.filter(function (i) { return i.qty > 5; })`), in which of
-//! its blocks each is, and the status each returns (`return_branches`,
+//! its blocks each is, and the status each returns (`BranchIterator`,
 //! `handle_statuses`), and which returns a write or a dispatch can
 //! reach (`refusal_after_write_check`), and that each write that can
 //! miss says its rows (`write_rows_check`), and that the handle ends by
@@ -935,59 +935,63 @@ pub const Branch = union(enum) {
     refused: struct { kind: Kind, at: Span },
 };
 
-/// The most branches of one return the build reads: its conditionals
-/// nested, a branch each. A handle that needs more writes them as
-/// returns of their own.
-pub const branches_max = 16;
-
-pub const Branches = struct {
-    items: [branches_max]Branch = undefined,
-    count: u32 = 0,
-
-    fn add(branches: *Branches, branch: Branch) void {
-        assert(branches.count < branches_max);
-        branches.items[branches.count] = branch;
-        branches.count += 1;
-    }
-
-    pub fn slice(branches: *const Branches) []const Branch {
-        return branches.items[0..branches.count];
-    }
-};
+/// The most ends of one return still to read at once: how deep its
+/// conditionals nest in their first ends (`a ? (b ? "x" : "y") : "z"`),
+/// and one. How many ends a return has is not bounded here: a chain
+/// (`a ? "x" : b ? "y" : "z"`) nests in its last end and holds two of
+/// them however long it is, and what it returns counts among the
+/// action's statuses (`protocol.operation_statuses_max`). A return
+/// nested deeper is refused where it passes this; nobody reads one.
+const branches_pending_max = 16;
 
 /// The statuses `returned` gives, one branch for each of its
 /// conditionals' ends, in the order they are written; a branch that is
 /// not a literal status is refused at its text. A return of nothing is
-/// refused at its `return`.
-pub fn return_branches(content: []const u8, returned: Return) Branches {
-    var branches: Branches = .{};
-    if (returned.expression.start == returned.expression.end) {
-        branches.add(.{ .refused = .{ .kind = .status_not_literal, .at = returned.keyword } });
+/// refused at its `return`. At least one branch, always.
+pub const BranchIterator = struct {
+    content: []const u8,
+    returned: Return,
+    /// The ends still to read, the last first: a conditional's two ends
+    /// are pushed else first, so that its then is read first.
+    pending: [branches_pending_max]Span,
+    pending_count: u32,
+
+    pub fn init(content: []const u8, returned: Return) BranchIterator {
+        var branches: BranchIterator = .{
+            .content = content,
+            .returned = returned,
+            .pending = undefined,
+            .pending_count = 1,
+        };
+        branches.pending[0] = returned.expression;
         return branches;
     }
-    // The ends still to read, the last first: a conditional's two ends
-    // are pushed else first, so that its then is read first.
-    var pending: [branches_max]Span = undefined;
-    var pending_count: u32 = 1;
-    pending[0] = returned.expression;
-    while (pending_count > 0) {
-        pending_count -= 1;
-        const part = expression_trim(content, pending[pending_count]);
-        if (conditional_split(content, part)) |ends| {
-            if (pending_count + branches.count + 2 > branches_max) {
-                branches.add(.{ .refused = .{ .kind = .status_not_literal, .at = part } });
-                continue;
-            }
-            pending[pending_count] = ends.otherwise;
-            pending[pending_count + 1] = ends.then;
-            pending_count += 2;
-            continue;
+
+    pub fn next(branches: *BranchIterator) ?Branch {
+        const content = branches.content;
+        if (branches.returned.expression.start == branches.returned.expression.end) {
+            if (branches.pending_count == 0) return null;
+            branches.pending_count = 0;
+            const at = branches.returned.keyword;
+            return .{ .refused = .{ .kind = .status_not_literal, .at = at } };
         }
-        branches.add(literal_status(content, part));
+        // Each pass splits a conditional at its own `?`, so there are
+        // at most as many as the return has bytes.
+        for (0..content.len + 1) |_| {
+            if (branches.pending_count == 0) return null;
+            branches.pending_count -= 1;
+            const part = expression_trim(content, branches.pending[branches.pending_count]);
+            const ends = conditional_split(content, part) orelse
+                return literal_status(content, part);
+            if (branches.pending_count + 2 > branches_pending_max) {
+                return .{ .refused = .{ .kind = .status_not_literal, .at = part } };
+            }
+            branches.pending[branches.pending_count] = ends.otherwise;
+            branches.pending[branches.pending_count + 1] = ends.then;
+            branches.pending_count += 2;
+        } else unreachable;
     }
-    assert(branches.count >= 1);
-    return branches;
-}
+};
 
 /// `part` without white space around it, `as const` after it, or the
 /// parentheses that hold all of it.
@@ -1141,8 +1145,8 @@ fn object_status(content: []const u8, part: Span) Branch {
 /// browser in or out, or revokes a user. A return that is refused is
 /// not read for it.
 pub fn session_returned(content: []const u8, returned: Return) ?Span {
-    const branches = return_branches(content, returned);
-    for (branches.slice()) |branch| switch (branch) {
+    var branches = BranchIterator.init(content, returned);
+    while (branches.next()) |branch| switch (branch) {
         .status => |status| if (status.session) |session| return session,
         .refused => {},
     };
@@ -1202,8 +1206,8 @@ pub fn handle_statuses(
     assert(handle.phase == .execute);
     var statuses: StatusSet = .{};
     for (code.returns.items) |returned| {
-        const branches = return_branches(content, returned);
-        for (branches.slice()) |branch| switch (branch) {
+        var branches = BranchIterator.init(content, returned);
+        while (branches.next()) |branch| switch (branch) {
             .status => |status| statuses.add(status.name.text(content)),
             .refused => |refused| diagnostics.add(diagnostic.make(
                 refused.kind,
@@ -1288,8 +1292,8 @@ pub fn refusal_after_write_check(
     assert(handle.phase == .execute);
     for (code.returns.items) |returned| {
         const reaching = write_reaching(code, returned);
-        const branches = return_branches(content, returned);
-        for (branches.slice()) |branch| {
+        var branches = BranchIterator.init(content, returned);
+        while (branches.next()) |branch| {
             const status = switch (branch) {
                 .status => |status| status,
                 // Refused already, as a status the build cannot read.

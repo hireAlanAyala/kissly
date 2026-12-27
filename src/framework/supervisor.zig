@@ -11,7 +11,7 @@
 //! simulation's harness runs too):
 //!
 //!   a process started or reaped            → the server is told
-//!                                             (`Server.Processes.supervised_*`)
+//!                                             (`supervision.processes_tell`)
 //!   a channel of the server's becomes ready → supervisor.notify_paired(id)
 //!   server.sidecar_kill_take() gives an id  → supervisor.kill_process(id)
 //!   the admin socket's sidecars-restart     → supervisor.restart()
@@ -802,7 +802,7 @@ pub const OS = struct {
     /// The id the next process is started with (`TIGERWEB_PROCESS`):
     /// random, so that a process that is not that child's cannot know
     /// it. Not the safety of a kill, which the kernel's group gives
-    /// (`Server.Processes.sidecar_ready_attested`), but what a process
+    /// (`SidecarProcesses.sidecar_ready_attested`), but what a process
     /// that left its group after it connected, and before it paired,
     /// would have to guess to pair as another.
     pub fn id_draw(os: *OS) u64 {
@@ -1135,7 +1135,7 @@ pub fn SupervisorType(comptime OSType: type) type {
         /// process was replaced already: its exit was reaped as any.
         /// Called by main.zig once for each READY the server pairs,
         /// which names a process this supervisor started
-        /// (`Server.Processes.sidecar_ready_attested`).
+        /// (`SidecarProcesses.sidecar_ready_attested`).
         pub fn notify_paired(self: *Supervisor, id: u64) void {
             assert(id != 0);
             const process = self.process_of_id(id) orelse return;

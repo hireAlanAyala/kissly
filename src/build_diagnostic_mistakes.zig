@@ -7,7 +7,6 @@
 //! In a file of its own because each group's is: `build_diagnostic.zig`
 //! gathers them by name.
 
-const std = @import("std");
 const diagnostic = @import("build_diagnostic.zig");
 const Text = diagnostic.Text;
 
@@ -117,23 +116,6 @@ pub const texts_route = .{
         "a part that varies is `:id`: `// match GET /orders/:id`. What follows a `?` is a " ++
             "`// query tab` on a line of its own, and the path is without it",
     ),
-    .route_path_too_long = error_text(
-        "a route's path is too long",
-        std.fmt.comptimePrint("over {d} characters", .{diagnostic.route_pattern_max}),
-        std.fmt.comptimePrint(
-            "every request is compared with each route's path, so a path is held to {d} characters",
-            .{diagnostic.route_pattern_max},
-        ),
-        "shorten the path",
-    ),
-    .route_parameters_too_many = error_text(
-        "a route has more parameters than a route may",
-        "it has {name}",
-        "a request's parameters, those of the path and the `// query` ones together, are held " ++
-            "in a fixed table",
-        "take one out: put two filters in one parameter (`?filter=open,today`), or read the " ++
-            "rest from the request's body",
-    ),
     .route_return_key_unknown = error_text(
         "a [route] returns something nothing reads",
         "`{name}` is not `id` or `data`",
@@ -201,19 +183,6 @@ pub const texts_sql = .{
         "the rows are read by the name, `ctx.prefetched.order`, and the build reads the names " ++
             "as they are written",
         "letters, digits and `_`, with no quotes: `return { the_item: db.query(...) };`",
-    ),
-    .prefetch_key_repeated = related_text(
-        "a [prefetch] gives two queries one name",
-        "`{name}` again",
-        "the first",
-        "the rows of the second would hide those of the first",
-        "give each query a name of its own",
-    ),
-    .prefetch_key_too_long = error_text(
-        "a [prefetch] gives a query a name that is too long",
-        std.fmt.comptimePrint("over {d} characters", .{diagnostic.prefetch_key_max}),
-        "the name goes with the rows to the handlers, its length in one byte",
-        "shorten it",
     ),
     .sql_two_statements = error_text(
         "one call holds two SQL statements",

@@ -141,6 +141,7 @@ pub const StartArgs = struct {
 pub const TraceArgs = struct {
     const usage =
         \\  tiger-web trace     --max=<size> :<port>
+        \\  tiger-web trace     <file>.json
         \\
     ;
     const about =
@@ -148,15 +149,22 @@ pub const TraceArgs = struct {
         \\             of at most --max=<size> (50mb, 1gb; at least 1kb): the
         \\             server writes trace-YYYY-MM-DD-HHMMSS.json, the time it
         \\             began, in its working directory, never over another,
-        \\             and stops at the bound
+        \\             and stops at the bound. When it has stopped, and for
+        \\             <file>.json, a trace made before: where the time went,
+        \\             as text on stdout. Each kind of span (the stage and the
+        \\             action) with its count, total, median, p99 and longest,
+        \\             the slowest single spans, and whether the trace reached
+        \\             its bound. Exit 0: read; 1: refused, or not a trace
         \\
     ;
     pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
-    max: []const u8,
+    /// The bound of a trace to make: given with a port and only with it.
+    max: ?[]const u8 = null,
     /// Positional args follow @"--" sentinel.
     @"--": void,
-    /// Positional: ":port" (e.g. ":3000")
+    /// Positional: ":port" (e.g. ":3000"), or a trace made before, a name
+    /// ending `.json`, to print the summary of (`trace_command.zig`).
     target: []const u8,
 };
 

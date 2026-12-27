@@ -4,8 +4,9 @@
 //! simulation's harness, against a simulated OS (`sim_os.zig`), so that
 //! the seam the tests and the fuzzer check is the one a server runs:
 //!
-//!   the supervisor starts or reaps a process → `Server.Processes.supervised_*`,
-//!       before the server runs again (`processes_tell`)
+//!   the supervisor starts or reaps a process → `supervised_started` and
+//!       `supervised_reaped` in `server_processes.zig`, before the server
+//!       runs again (`processes_tell`)
 //!   the server pairs a process                → `Supervisor.notify_paired`
 //!   the server asks a kill, by the id          → `Supervisor.kill_process`,
 //!       after every call into the server (`kills_carry_out`)
@@ -21,7 +22,7 @@ const assert = std.debug.assert;
 pub fn SupervisionType(comptime Server: type, comptime Supervisor: type) type {
     return struct {
         const Supervision = @This();
-        const connections_max = @typeInfo(@FieldType(Server, "sidecar_channels")).array.len;
+        const connections_max = @FieldType(Server, "processes").connections_max;
 
         supervisor: Supervisor,
         /// The process each channel had ready when last looked at, by
@@ -33,7 +34,7 @@ pub fn SupervisionType(comptime Server: type, comptime Supervisor: type) type {
         /// starts: from then on it pairs only processes it is told of.
         pub fn init(server: *Server, supervisor: Supervisor) Supervision {
             assert(supervisor.processes.len <= connections_max);
-            Server.Processes.supervised_enable(server);
+            server.processes.supervised_enable();
             return .{
                 .supervisor = supervisor,
                 .paired = .{0} ** connections_max,
@@ -95,7 +96,7 @@ pub fn SupervisionType(comptime Server: type, comptime Supervisor: type) type {
         /// since the last look (`Supervisor.notify_paired`): it started,
         /// and its backoff is reset.
         fn paired_notify(supervision: *Supervision, server: *const Server) void {
-            for (&server.sidecar_channels, &supervision.paired) |*channel, *seen| {
+            for (&server.processes.channels, &supervision.paired) |*channel, *seen| {
                 const process: u64 = if (channel.ready) channel.process else 0;
                 if (process == seen.*) continue;
                 seen.* = process;
@@ -113,7 +114,7 @@ pub fn SupervisionType(comptime Server: type, comptime Supervisor: type) type {
         fn processes_tell(supervision: *Supervision, server: *Server) void {
             for (supervision.supervisor.processes, 0..) |*process, index| {
                 const place: u8 = @intCast(index);
-                const told = server.supervised.places[place];
+                const told = server.processes.supervised.places[place];
                 const running = process.state == .running;
                 if (told) |supervised| {
                     if (running and supervised.id == process.id) {
@@ -123,7 +124,7 @@ pub fn SupervisionType(comptime Server: type, comptime Supervisor: type) type {
                     Server.Processes.supervised_reaped(server, place);
                 }
                 if (running) {
-                    Server.Processes.supervised_started(server, place, .{
+                    server.processes.supervised_started(place, .{
                         .id = process.id,
                         .role = process.role,
                         .group = process.group,
@@ -132,7 +133,8 @@ pub fn SupervisionType(comptime Server: type, comptime Supervisor: type) type {
             }
             // Pair: the server holds each running child, and nothing
             // for a place whose child is reaped.
-            const places = server.supervised.places[0..supervision.supervisor.processes.len];
+            const supervised = &server.processes.supervised;
+            const places = supervised.places[0..supervision.supervisor.processes.len];
             for (supervision.supervisor.processes, places) |*process, place| {
                 if (process.state == .running) {
                     assert(place.?.id == process.id);
