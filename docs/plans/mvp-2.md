@@ -61,7 +61,8 @@ Each line points to where the thing is worked out. A line that says
    stopped: how a developer asks for one is not ruled.
 3. The syntax that is ruled and not built (below), beside 1 and 2.
 4. The shared core for the language adapters, then Rust on it
-   (`multi-language-adapters.md`, "The shared core"). It does not hold
+   (`multi-language-adapters.md`, "The shared core"). After SQL has one
+   reader, the database's (the same plan, "First"). It does not hold
    up the rest. The Rust work was stopped by the owner on 2026-12-26;
    when it starts again it follows the two decisions named there.
 5. Proof: an agent builds a small application from the documents alone,
@@ -294,6 +295,13 @@ The owner, 2026-12-27. What an error owes its reader:
 - [ ] **The server's own log goes**: one durable thing, the database.
   Decided: `one-durable-thing.md`. After the first four steps above, with
   the workers' rows.
+- [ ] **The database's guarantees, each with its proof**: 8 of 35 are
+  proved today and none of the floor's nine whole. Decided:
+  `database-guarantees.md`.
+- [ ] The page's side in the same form: what an answer on the page
+  promises, each with its test. After the database's. Why, and what a
+  runner that is not a browser would need:
+  `../internal/decision-page-runner.md`.
 - [ ] Three things nobody holds with SQLite, found by listing what a
   database's adapter owes (`../internal/decision-database-adapter.md`):
   another program can write to the database of a running server; a query

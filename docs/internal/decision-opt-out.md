@@ -16,6 +16,11 @@ then, and the code says so where it happens. It may never step outside a
   name that points at a finished file. If one application could switch one
   off, its failure records, its tests and `check` would mean nothing.
 
+One exception, made for the whole application and not at a line: whoever
+takes another database than SQLite accepts, by name, the guarantees its
+adapter skips. A floor stays that none may skip
+(`decision-database-adapter.md`, owner, 2026-12-27).
+
 ## What a marker must be
 
 TypeScript's `@ts-ignore` is the idea and not the model: it hides every

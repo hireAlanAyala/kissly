@@ -7,19 +7,102 @@ us"). Add to it whenever a rule is found to rest on SQLite.
 
 ## Ruled
 
-- **Every guarantee, or the adapter is refused.** No weaker mode, and no
-  list of exceptions (2026-12-25).
+- **SQLite is the default and the strong one. Another database is the
+  application's own choice and risk** (owner, 2026-12-27). This replaces
+  the rule of 2026-12-25 that an adapter gives every guarantee or is
+  refused: no two databases can give the same ones. "The three kinds",
+  below.
 - **This server is the only writer**, whichever database it is. Others may
   read (owner, 2026-12-27).
 - **The SQL is the application's.** Another database may mean writing some
   of it again. The framework translates none.
-- **Speed may be traded; a guarantee may not.** Whoever chooses a database
-  over a network is told what it costs in speed, and it is their choice
-  (owner, 2026-12-27). The adapter's page says it in numbers.
+- **What it costs in speed is told in numbers**, and is the choice of
+  whoever takes it (owner, 2026-12-27).
 - **It is SQL** (2026-12-25).
 
 "Held" is held today with SQLite. "Decided" is ruled and not built.
 "Open" is held by nobody.
+
+## The three kinds
+
+The owner: "we should have a standardized way to make the adapter show
+what guarantees were added and skipped", and a space for extra rules.
+
+**The floor: no adapter may skip these.** Without one of them the
+framework itself says what is not true, and no warning helps, because
+nobody can write a correct application on it:
+
+- 1: one server for one database
+- 3: a save goes in whole
+- 4: "saved" and "nothing was changed" are true
+- 5: what was saved is there after a kill
+- 8: a handler's rows are of one moment
+- 10: a read cannot write
+- 18: what was written is what is read
+- 20: a value is never pasted into SQL
+- 25: a handler cannot end the transaction or touch the framework's tables
+
+Numbers 6, 9, 12, 19 and 21 the framework holds itself, over any database.
+
+**The rest are said, one by one.** An adapter holds it, or skips it and
+says what that means for the application. That this server is the only
+writer (2) is law for all; what an adapter says is whether another writer
+is refused or only told not to.
+
+**Extra.** What this database can do and SQLite cannot, or a hazard of
+its own: rules the adapter adds to the build and to a start, in the form
+of every other error. They only add. None takes away a guarantee or
+changes what one of the framework's means.
+
+Said in one file of the adapter's, the same for all, a line for each. As
+proposed, for a database that commits each change of a table by itself:
+
+```
+held     row-order-same-everywhere
+skipped  migration-whole      a migration that stops half way stays half done: put back the backup
+skipped  tables-read-known    every live page is rendered again after every save
+extra    statement-time-limit a query that runs longer than 2 s is stopped
+```
+
+1. **All of them are named.** One that is missing is an error, so that a
+   guarantee added to the framework later is not skipped in silence.
+2. **"Held" is proved and not claimed.** Each guarantee has its test, a
+   mistake planted and correct code beside it; an adapter's "held" that
+   fails its test is refused. An extra brings its own test.
+3. **The application accepts what is skipped by name**, once, where it
+   chooses its database (`decision-opt-out.md`).
+   An adapter that skips one more in a new version then fails the build
+   until somebody has read it.
+4. **What rests on a skipped one says so.** It is refused at the build or
+   does the safe, slow thing. It never goes on as if it were held.
+
+## Who reads SQL
+
+The database's adapter, and nobody else (owner, 2026-12-27). Three parts,
+and each knows one thing:
+
+| | Knows | Asked by the build |
+|---|---|---|
+| The language's adapter | where a handler's SQL is written, and its exact bytes | "Which SQL does this call send, and from which line?" |
+| The database's adapter | what a statement is and does | "Does it write? Which tables? How many values? Is there a limit, an order? May it replace a row?" |
+| The framework | what must be true | "A prefetch may not write", and the error |
+
+So a rule never looks for a word of SQL, and an adapter never decides
+which phase may do what. A new language brings no reader of SQL, and a new
+database none of TypeScript.
+
+**The adapter asks its database before it reads by itself.** SQLite says
+whether a statement writes, which tables it touches and how many values it
+takes. Words are read only for what it does not tell: a list's limit and
+order, a conflict clause, the rows an INSERT gives. **The build and the
+server ask the same reader**, so that what one passes the other does not
+refuse.
+
+Not so yet: `annotation_sql.zig` reads TypeScript's strings and SQL's
+words in one file; the scanner has a reader of its own beside it
+(`sql_starts_with_select`), and `check` a third for a test's `expect`; the
+server runs a `REPLACE` that the build refuses. It is parted when the
+branches that change these files are in (`../plans/database-guarantees.md`).
 
 ## 1. Saves
 
@@ -98,9 +181,8 @@ us"). Add to it whenever a rule is found to rest on SQLite.
 
 ## What this shows already
 
-1. **PostgreSQL can probably give all of these. MySQL probably cannot**:
-   29 fails as it stands. That is from their documents as remembered, and
-   nothing was tried.
+1. **PostgreSQL can probably give all of these. MySQL would skip 29.**
+   That is from their documents as remembered, and nothing was tried.
 2. **Three are open with SQLite itself**: another program's write (2), a
    query that never ends (13), and the order of rows without ORDER BY
    (17). They are worth closing for their own sake.
@@ -110,7 +192,6 @@ us"). Add to it whenever a rule is found to rest on SQLite.
 
 ## Accepting an adapter
 
-As for a language's: each guarantee has a mistake planted for it, and
-correct code beside it that must pass. An adapter is accepted when it
-refuses every mistake and passes all the correct code. SQLite's must pass
-the same.
+It passes the floor, and every guarantee it calls held passes its test.
+SQLite's is held to the same tests, and to all of the list: it is what
+the rest are compared with.
