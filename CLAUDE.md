@@ -191,6 +191,20 @@ bash src/scripts/gates.sh --docs
 ./zig/zig build ledger
 ./zig/zig build ledger -Dledger-update
 #
+# guarantees — for each promise about the database
+# (src/database_guarantees.zig), the edits that break it on purpose, each
+# made in a copy of the tree: the test named beside it must fail by its
+# own check. Minutes: at night and before a release, not a gate.
+# --only=<text> takes the promises, files and tests that contain it;
+# --page writes docs/internal/database-guarantees.md from the list
+./zig/zig build scripts -- guarantees
+./zig/zig build scripts -- guarantees --only="COMMIT returns"
+./zig/zig build scripts -- guarantees --page
+#
+# -Dtest-filter=<text> runs the tests whose name contains it, in
+# unit-test, test, test-sidecar and test-integration
+./zig/zig build test-sidecar -Dtest-filter="mutation turn:"
+#
 # compare — the throughput of the working tree against the last commit
 # measured (docs/internal/throughput-log.md), on a quiet machine: under
 # 0.93 fails, and no verdict when the base differs from itself by over
@@ -947,6 +961,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/scripts/cfo.zig` | Continuous Fuzzing Orchestrator — picks fuzzers from `Fuzzer` enum (cross-checked against `src/fuzzers.zig` at comptime), runs continuously, reports seeds |
 | `src/scripts/devhub.zig` | Per-commit metrics + coverage uploader to `tiger-web-devhubdb` Pages site; iterates over `src/fuzzers.zig` for kcov coverage |
 | `src/scripts/seeds.zig` | The seeded tests (`test`, `test-sidecar`, `unit-test`) from many seeds: `zig build scripts -- seeds [--budget=30m] [--runs=<n>] [--only=sim]`. Prints each seed that failed with the command that runs it again. Run every night by `.github/workflows/seeds.yml`, which is what finds a failure one seed in a thousand meets; a gate run draws one seed |
+| `src/scripts/guarantees.zig` | `zig build scripts -- guarantees`: makes each break of `src/database_guarantees.zig` in a copy of the tree (`.zig-cache/guarantees`), and holds that the named test passes before it and fails after it by its own check, not by a compile error or a crash. `--page` writes the page |
 | `src/scripts/ci.zig` | CI driver — orchestrates `zig build ci -- {smoke,test,fuzz,clients}` modes |
 | `src/scripts/bench_calibrate.zig` | Recalibrate budgets in `*_benchmark.zig` from a fresh measurement |
 | `src/scripts/compare.zig` | `zig build scripts -- compare`: the example's server at the last commit measured and in the working tree, run in turn through the real sidecar on pinned cores, medians of five; the verdict and the line in `docs/internal/throughput-log.md` |
@@ -959,6 +974,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 |---|---|
 | `src/tidy.zig` | Sole mechanical-discipline checker (subsumes prior style_check/bench_check/metrics/coverage scripts). Run via `zig build tidy`. Includes benchmark discipline (every `*_benchmark.zig` references budgets doc + calls `assert_budget`) |
 | `src/fuzzers.zig` | Single source of truth for the real-fuzzer name list. Comptime-validated against `fuzz_tests.zig:Fuzzers` and `cfo.zig:Fuzzer` |
+| `src/database_guarantees.zig` | The one list of what the framework promises about its database: 35 promises, each in claims; a claim has tests of the mistake, tests of correct code and breaks (an edit that must make a test fail), or what is missing and what a user does until then. Held is computed. Tidy checks that each test and each break's text is there once; `docs/internal/database-guarantees.md` is written from it and compared by a test |
 
 ## Conventions
 

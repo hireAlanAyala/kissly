@@ -84,6 +84,7 @@ comptime {
     _ = @import("write_ledger.zig");
     _ = @import("css_tokenizer.zig");
     _ = @import("build_diagnostic.zig");
+    _ = @import("database_guarantees.zig");
     _ = @import("annotation_migrations.zig");
     _ = @import("annotation_migrations_test.zig");
     _ = @import("annotation_queries.zig");
@@ -193,6 +194,7 @@ comptime {
     _ = @import("scripts/cfo.zig");
     _ = @import("scripts/changelog.zig");
     _ = @import("scripts/compare.zig");
+    _ = @import("scripts/guarantees.zig");
 
     // What the CLI builds a user's server with.
     _ = @import("source_archive.zig");
