@@ -37,7 +37,8 @@ Each line points to where the thing is worked out. A line that says
   TypeScript handler without it, so writing it back changes the data:
   found 2026-12-26, being fixed first.
 - [x] The two measurements before `pack` is built, made 2026-12-26
-  (`pack-measure.md`). Who moves the bytes is to be ruled on them.
+  (`pack-measure.md`), and the limited loop after them. Who moves the
+  bytes is to be ruled on them.
 - [ ] A request no longer pays for live pages when none is open: written
   and reviewed, waits for #130 and #131.
 - [ ] The server remembers prepared SQL for writes too, and two reads no

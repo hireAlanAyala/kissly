@@ -48,7 +48,8 @@ account. From the measurements (`pack-measure.md`): the checksum is
 Aegis-128L; pictures are served by the server's own loop; an upload also
 signs `content-encoding: identity`; Backblaze B2 is not offered. Whether
 the folder's uploads go through the server's loop, with a limit on their
-work, is being measured.
+work, was measured: the loop meets the bar set for it ("Measurement 1 D"
+there). The owner has not ruled yet.
 
 To build with it: find a name written with escaped slashes in JSON (PHP's
 default); measure the search at its worst, an answer full of look-alikes.

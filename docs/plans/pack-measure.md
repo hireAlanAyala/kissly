@@ -38,6 +38,7 @@ pictures of 20 KB a second, as many as "hand over and give back" (of 200 KB a th
 promise "the server's loop carries no file" to "carries no upload". Each half was measured; the two together were not.
 The alternative is everything in the loop with Aegis and a limit on upload work per tick: one process, and in the simulator's reach, for
 about 5% of the pages while uploads run at 52 MB/s in all. That limit was not built; I paced the senders instead.
+**The limit was built and measured afterwards, and it holds: "Measurement 1 D" below.**
 
 ## How it was measured
 
@@ -171,6 +172,47 @@ The pass and its signature (one HMAC a request, 1 to 2 µs), the minimum rate an
 bytes and space, HEAD, refusals as pages, logs, the start's cleanup, and tests in the simulator. The handover also leaves out the
 place kept for a connection that is away, and starting and watching the second process. The loop also leaves out a limit on how much
 upload work one tick may do. Pictures were all in memory already; a cold disk was not measured.
+
+## Measurement 1 D: the server's own loop, with a limit on upload work
+
+2026-12-26, the same machine, builds and method; Aegis-128L. A turn is one receive of at most 64 KiB, its checksum and its write. The
+loop gives out 8, or 4, turns in a tick of 10 ms. The bar was set before the run: nothing lost with no uploads; with uploads at the
+limit, pages lose at most 10% and their slowest 1% stays under 3 ms.
+
+**Both meet the bar by the median of five rounds. 4 turns has room; 8 turns passed it in single rounds.** The handover has no limit on
+its speed here, so its two-core row says what happens without one, not what a limited one would do.
+
+Pages against main without uploads in the same round, then the slowest 1%; the worst round in brackets.
+
+| | 8 turns | 4 turns | Handover, no limit |
+|---|---|---|---|
+| Four cores, no uploads | -0.1%; 2.1 ms | -0.1%; 2.1 ms | -0.1%; 2.1 ms |
+| 8 uploads at full speed | -6.6% (-7.3); 2.7 ms | -3.2% (-4.4); 2.3 ms | -0.6%; 2.1 ms |
+| 32 at full speed | -7.9% (-10.6); 2.7 ms | -4.8% (-6.0); 2.4 ms | -0.6%; 2.1 ms |
+| Two cores, no uploads | -1.6% (-2.0); 2.1 ms | -0.3% (-3.2); 2.2 ms | -0.7%; 2.3 ms |
+| 8 at full speed | -6.2% (-8.4); 2.7 ms | -3.8% (-4.5); 2.3 ms | **-84%; 52 ms** |
+| 32 at full speed | -9.4% (-11.7); 2.9 ms (3.2) | -6.1% (-9.6); 2.6 ms (3.5) | **-90%; 125 ms** |
+| Writes, four cores, 8 at full speed | -7.3%; 8.8 ms | -3.9%; 8.3 ms | -14%; 23 ms |
+
+With no upload both limits run the same code, so the -1.6% beside the -0.3% is the measurement's own spread. Writes on main: 12,576 a
+second, slowest 1% at 8.0 ms.
+
+How long a file of 16 MiB takes behind nginx with its default buffering, two rounds, none failed:
+
+| | 8 turns (about 50 MB/s in all) | 4 turns (about 25 MB/s) | Handover |
+|---|---|---|---|
+| One person sending 2 MB/s | 8.7 s | 9.0 s | 8.4 s |
+| One at full speed | 0.35 s | 0.7 s | 0.05 s |
+| The slowest of 8 at once | 2.6 s | 5.2 s | 0.3 s |
+| The slowest of 32 at once | 10.3 s | 20.6 s | 1.3 s |
+
+What a real one has to settle:
+
+- **The loop stalls now and then.** With 32 uploads one pass held the server's thread for 14 to 15 ms (23 ms at worst; about 1 ms is
+  the usual gap with no uploads), and the slowest 0.1% rises to 9 to 12 ms. Which file operation does it was not found.
+- **Count bytes, not turns.** Eight slow senders halved what eight fast ones got at 8 turns, since each small receive costs a turn.
+- **An upload whose client has gone keeps its place** until its turn comes. The place must be freed at once.
+- Not built: the queue past 32 uploads, a lowest rate, a limit on downloads, the simulator's tests.
 
 ## Measurement 1 C: looking for names in what a write returns
 
