@@ -154,9 +154,22 @@ and the first is counted again in the same way, by the same reader.
 
 - The same brief to a new agent, with the documents and tool of that day.
   Only this can be compared with the first run.
-- Then another application, so that Kissly is not fitted to bookings.
-- If it is to say that Kissly made the difference and not the model: the
-  same brief on another framework.
+- **Then another application, heavy on its interface, on Kissly and on
+  Next.js.** The owner, 2026-12-27: interface-heavy full-stack
+  applications on Next.js were a bad time, "which is what inspired
+  Kissly". Bookings do not test that claim: their pages are plain. A
+  dispatcher's board does: jobs dragged between people and hours, several
+  dispatchers on one board at once, filters, editing in place, a form of
+  several steps, a refused move put back with its reason.
+  The same brief, model and time for both, each with its own current
+  guide. What counts as better is written down before the first run.
+  Counted beside the list below: screens that show something the database
+  does not say (after a refused change, after somebody else's change,
+  after going back, after a lost connection); what is lost while someone
+  is typing; the time from a click to its result on a slow connection;
+  code for state and for keeping copies equal. And how many of the
+  agent's decisions were about the framework. Where Kissly's page is the
+  worse of the two, that is written down as it is.
 - Counted: the share of effort on Kissly itself (aim: under 10%); designs
   changed to suit Kissly (first run: 5 failure actions made one, 3 crons
   one, 2 staff actions one, some 20 refusals folded; aim: none); questions
