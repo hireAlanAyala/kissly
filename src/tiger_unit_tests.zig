@@ -158,6 +158,7 @@ comptime {
     _ = @import("framework/live.zig");
     _ = @import("framework/server_streams.zig");
     _ = @import("framework/server_mutations.zig");
+    _ = @import("framework/server_processes.zig");
     _ = @import("framework/failure_record.zig");
     _ = @import("framework/control_bytes.zig");
     _ = @import("framework/json_validate.zig");

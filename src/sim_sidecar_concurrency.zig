@@ -149,7 +149,7 @@ test "ready_channel: a request between its round trips counts on its process" {
     h.connect_sidecar();
     h.connect_standby();
     const first = h.server.ready_channel().?;
-    const second = &h.server.sidecar_channels[h.standby_connection.?];
+    const second = &h.server.processes.channels[h.standby_connection.?];
     try std.testing.expect(first != second);
     try std.testing.expect(second.ready);
     try std.testing.expect(h.request_slots_unowned());

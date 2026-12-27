@@ -468,7 +468,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// process runs one run at a time (I7), so that stopping a run
         /// (killing its process) stops that run and nothing else.
         fn worker_channel_idle(server: *const Server) ?*const SidecarChannel {
-            for (&server.sidecar_channels) |*channel| {
+            for (&server.processes.channels) |*channel| {
                 if (!channel.ready) continue;
                 if (channel.role != .worker) continue;
                 assert(channel.process != 0);

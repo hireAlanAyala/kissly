@@ -171,6 +171,17 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
     // process (`SidecarChannel.role`).
     const sidecar_connections_max: u8 = App.sidecar_count + constants.worker_processes_max;
 
+    // The sidecar processes as the server knows them (`Server.processes`).
+    const SidecarProcesses = @import("server_processes.zig").SidecarProcessesType(.{
+        .connections_max = sidecar_connections_max,
+        .requests_max = App.sidecar_count,
+        .workers_max = constants.worker_processes_max,
+        // Derived from the compiled-in enum: there is no second list
+        // of operations that could disagree with the one dispatched on.
+        .registry_checksum = @import("protocol.zig").registry_checksum(App.Operation),
+        .build_digest = App.build_digest,
+    });
+
     // Socket bus — control plane for sidecar READY handshake and
     // lifecycle detection. No data frames — all traffic is SHM.
     //
@@ -237,7 +248,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         const Files = ServerFilesType(App, Server);
         /// Its sidecar processes: who may pair, and whose kill is asked,
         /// recorded for its owner to carry out (`server_processes.zig`).
-        pub const Processes = ServerProcessesType(App, Server);
+        pub const Processes = ServerProcessesType(Server);
 
         pub const connections_max = constants.connections_max;
 
@@ -252,7 +263,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         pub const Stop = enum {
             /// A READY came from a process the server's supervisor did
             /// not start itself: one its child started (contract clause
-            /// P9, `Processes.sidecar_ready_child`).
+            /// P9, `SidecarProcesses.sidecar_ready_child`).
             sidecar_not_child,
             /// A server that started no sidecar process has every
             /// request slot quarantined (`Processes.sidecar_process_gone`).
@@ -721,39 +732,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// the invariant.
         sidecar_bus_wired: bool = false,
 
-        /// Per-sidecar-connection transport state. Plain fixed-size
-        /// array; `sidecar_channels[i]` corresponds to
-        /// `sidecar_bus.connections[i]`. The slots a channel serves
-        /// are those whose `slot.channel` points at it. Freshness
-        /// invariants are enforced in `server.invariants()` under
-        /// `constants.verify`. See the `SidecarChannel` declaration
-        /// for the design-journey notes.
-        sidecar_channels: [sidecar_connections_max]SidecarChannel =
-            .{@as(SidecarChannel, .{})} ** sidecar_connections_max,
-
-        /// The sidecar processes the server gave up on for cause (no
-        /// answer in time, an answer that breaks the protocol, a worker
-        /// process that did not stop a run: `sidecar_kill_ask`), by the
-        /// id each paired with, indexed by connection. The server only
-        /// records them (`terminate_sidecar_connection`): it makes no
-        /// syscall to kill, and names no pid. Whoever runs the server
-        /// takes them (`sidecar_kill_take`), and its supervisor kills
-        /// (main.zig; the simulation's harness, against a simulated OS).
-        ///
-        /// At most one per connection (`SidecarChannel.kill_asked`): the
-        /// server asks as it gives up on one, and a worker process's
-        /// close asks if the server had not. Its index is accepted
-        /// again only in `tick`, which asserts that every kill was
-        /// taken since the last. No worker run is sent while one waits
-        /// (`Workers.dispatch_pending_workers`).
-        sidecar_kills: [sidecar_connections_max]?u64 =
-            .{@as(?u64, null)} ** sidecar_connections_max,
-
-        /// The sidecar processes its owner supervises, as it told the
-        /// server (`Processes.supervised_started`): who may pair
-        /// (`Processes.sidecar_ready_attested`).
-        supervised: @import("server_processes.zig").SupervisedTableType(sidecar_connections_max) =
-            .{},
+        /// Its sidecar processes: who paired, who ended, whom to kill
+        /// (`server_processes.zig`). Written by it alone.
+        processes: SidecarProcesses = .{},
 
         /// Why the server stops, once it found that it cannot go on
         /// serving correctly; null while it can. Set once, by the server
@@ -770,7 +751,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Two independent channels must both be up:
         /// - Data channel (SHM): shm_bus.ready — set once at init,
         ///   indicates the SHM region exists and is mapped.
-        /// - Control channel (Unix socket): `sidecar_channels[i].ready` —
+        /// - Control channel (Unix socket): `processes.channels[i].ready` —
         ///   set after the READY handshake, cleared on disconnect.
         ///
         /// The control channel gates dispatch because it's the only way
@@ -786,7 +767,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             comptime assert(App.sidecar_count > 0);
             if (!server.sidecar_bus_wired) return false;
             if (!server.shm_bus.ready) return false;
-            for (&server.sidecar_channels) |*channel| {
+            for (&server.processes.channels) |*channel| {
                 // A worker process takes no request.
                 if (channel.ready and channel.role == .requests) return true;
             }
@@ -796,7 +777,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// True iff some sidecar is in the handshake window: the Unix
         /// socket has been accepted (`Connection.state == .connected`)
         /// but the READY frame hasn't been processed yet
-        /// (`!sidecar_channels[i].ready`).
+        /// (`!processes.channels[i].ready`).
         ///
         /// Distinguishes transient startup races from permanent
         /// unavailability. A request arriving during this window
@@ -811,7 +792,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Any connection: which role a process has is known from
             // its READY, and a connection takes the first free index.
             for (0..sidecar_connections_max) |i| {
-                if (server.sidecar_channels[i].ready) continue;
+                if (server.processes.channels[i].ready) continue;
                 if (server.sidecar_bus.connections[i].state == .connected) return true;
             }
             return false;
@@ -1836,7 +1817,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         fn poll_shm(server: *Server) void {
             if (!server.sidecar_bus_wired) return;
             server.shm_bus.poll_responses();
-            if (!server.supervised.enabled) Processes.slots_finished_after_gone(server);
+            if (!server.processes.supervised.enabled) Processes.slots_finished_after_gone(server);
             const storage = server.state_machine.storage;
             server.worker_dispatch.poll_completions(storage, server.tick_count);
             // At once: the end of a run that answered frees its process
@@ -2328,7 +2309,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Pair with `sidecar_kill_take`: the owner took every kill
             // asked for since the last tick, before `tick_accept` can
             // give a connection's index to another process.
-            for (server.sidecar_kills) |kill| assert(kill == null);
+            assert(!server.processes.sidecar_kill_waits());
             server.tick_count +%= 1;
             // A CALL's limit runs per bus slot, from its publish
             // (`ShmBus.overdue`).
@@ -2543,7 +2524,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             comptime assert(App.sidecar_count > 0);
             var best: ?*SidecarChannel = null;
             var best_count: u32 = std.math.maxInt(u32);
-            for (&server.sidecar_channels) |*channel| {
+            for (&server.processes.channels) |*channel| {
                 if (!channel.ready) continue;
                 // A worker process runs a worker's run and nothing else.
                 if (channel.role != .requests) continue;
@@ -4003,7 +3984,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Taken before the reset clears it. Only a RESULT, read out
             // of a dispatch, is a violation.
             const violated: ?u8 = if (outcome == .violation)
-                Processes.channel_index(server, slot.channel.?)
+                server.processes.channel_index(slot.channel.?)
             else
                 null;
             if (violated) |index| {
@@ -4015,7 +3996,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 });
                 // The slot the RESULT came on is held for its process,
                 // before anything here could give it to another.
-                const process = server.sidecar_channels[index].process;
+                const process = server.processes.channels[index].process;
                 Processes.sidecar_answer_violated(server, server.slot_index(slot), process);
             }
             // The line and the record, while the slot and its frames are
@@ -4336,7 +4317,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // wire_sidecar, which sets the flag.
             assert(server.sidecar_bus_wired);
 
-            const channel = &server.sidecar_channels[connection_index];
+            const channel = &server.processes.channels[connection_index];
             if (!channel.ready) {
                 Processes.sidecar_on_ready_frame(server, connection_index, frame);
                 return;
@@ -4395,25 +4376,19 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .{ connection_index, @tagName(reason) },
             );
 
-            const process_ended = server.sidecar_channels[connection_index].process;
-            const role_ended = server.sidecar_channels[connection_index].role;
-            const reaped_ended = server.sidecar_channels[connection_index].reaped;
-            if (reaped_ended) assert(process_ended != 0);
-            // Its kill is asked, and a request process's slots held until
-            // its reap, before the reset below forgets its id, and before
-            // the cancels and its run's end below would give its slots
-            // back.
-            if (process_ended != 0) Processes.sidecar_process_closed(server, connection_index);
-            // Not ready, no process; its fingerprint kept until the
-            // slots below are recorded, as answered by that code.
-            const handlers_fingerprint = server.sidecar_channels[connection_index]
-                .handlers_fingerprint;
-            server.sidecar_channels[connection_index] = .{
-                .handlers_fingerprint = handlers_fingerprint,
-            };
-            defer server.sidecar_channels[connection_index].handlers_fingerprint = 0;
+            // Its kill is asked first, while its id is known.
+            const ended = server.processes.sidecar_process_closed(connection_index);
+            defer server.processes.sidecar_close_end(connection_index);
+
             // A connection that closed before READY had no work.
-            if (process_ended != 0) Workers.workers_of_ended_process(server, process_ended);
+            if (ended) |process| {
+                assert(server.sidecar_bus.connections[connection_index].state == .closed);
+                // A request process's slots are held until its reap
+                // before the cancels and its run's end below would give
+                // them back.
+                if (process.slots_hold) Processes.sidecar_process_gone(server, process.process);
+                Workers.workers_of_ended_process(server, process.process);
+            }
 
             // Every request whose next step is a CALL to the process
             // that ended is answered that nothing was applied. Between
@@ -4428,7 +4403,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // cancelling the mutation in flight gives the turn back,
             // and a slot woken then would send its CALL to the process
             // that ended.
-            const closing_channel = &server.sidecar_channels[connection_index];
+            const closing_channel = &server.processes.channels[connection_index];
             var cancelled: u32 = 0;
             for (server.pipeline_slots) |*slot| {
                 if (slot.channel != closing_channel) continue;
@@ -4455,11 +4430,13 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 });
                 cancelled += 1;
             }
-            // A worker process holds no pipeline slot (`ready_channel`).
-            if (role_ended == .worker) assert(cancelled == 0);
-            // Before the drains, so that what it gives back is there for
-            // them.
-            if (reaped_ended) Processes.sidecar_reaped_closed(server, process_ended);
+            if (ended) |process| {
+                // A worker process holds no pipeline slot (`ready_channel`).
+                if (process.role == .worker) assert(cancelled == 0);
+                // Before the drains, so that what it gives back is there
+                // for them.
+                if (process.reaped) Processes.sidecar_reaped_closed(server, process.process);
+            } else assert(cancelled == 0);
             // As many drains as slots freed, as when each cancel
             // drained for itself.
             for (0..cancelled) |_| server.drain_after_dispatch();
@@ -4467,7 +4444,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// Whether a kill asked waits to be taken (`sidecar_kill_take`).
         pub fn sidecar_kill_waits(server: *const Server) bool {
-            return Processes.sidecar_kill_waits(server);
+            return server.processes.sidecar_kill_waits();
         }
 
         /// A sidecar process to kill, taken off the record; null when
@@ -4476,7 +4453,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// (`Workers.dispatch_pending_workers`), and `tick` asserts that
         /// all were taken before it runs again.
         pub fn sidecar_kill_take(server: *Server) ?u64 {
-            return Processes.sidecar_kill_take(server);
+            return server.processes.sidecar_kill_take();
         }
 
         /// Sidecar response timeout — give up on the process if a CALL
@@ -4501,14 +4478,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 if (!bus.overdue(bus_index, sidecar_response_timeout_ticks)) continue;
                 const process = bus.owners[bus_index];
                 const connection_index =
-                    Processes.channel_of_process(server, process) orelse continue;
+                    server.processes.channel_of_process(process) orelse continue;
                 // One whose connection is already being ended: its close,
                 // read later, makes the slot gone.
-                if (!server.sidecar_channels[connection_index].ready) continue;
+                if (!server.processes.channels[connection_index].ready) continue;
                 if (bus.call_outstanding[bus_index]) {
                     const slot = &server.pipeline_slots[bus_index];
                     assert(slot.stage == .handle_pending or slot.stage == .route_prefetch_pending);
-                    assert(slot.channel == &server.sidecar_channels[connection_index]);
+                    assert(slot.channel == &server.processes.channels[connection_index]);
                     const fmt = "ref={x:0>32}: sidecar: response timeout " ++
                         "({d} ticks, stage={s}, op={s}), terminating";
                     log.warn(fmt, .{
@@ -4897,17 +4874,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         fn invariants_workers(server: *const Server) void {
             server.pending_index.invariants();
             server.worker_dispatch.invariants();
-            server.supervised.invariants();
-            for (&server.sidecar_channels) |*channel| {
-                // A process given up on is not given work.
-                if (channel.kill_asked) assert(!channel.ready);
-                // A worker process is paired only by a server that
-                // supervises it (`Processes.sidecar_ready_attested`).
-                if (channel.role == .worker and channel.process != 0) {
-                    assert(server.supervised.enabled);
-                }
-                if (channel.kill_asked) assert(server.supervised.enabled);
-            }
+            server.processes.invariants();
             for (server.pending_index.entries[0..server.pending_index.len]) |*dispatch| {
                 // I4: at most one slot serves a dispatch, and exactly
                 // when the dispatch says so.

@@ -1,5 +1,13 @@
-//! The server's side of its sidecar processes: who may pair, and whose
-//! kill it asks. Its owner (main.zig) tells it of each process its
+//! The server's sidecar processes: who may pair, who ended, and whose
+//! kill it asks. The part (`SidecarProcessesType`, `Server.processes`)
+//! owns that state and decides those three; it is given no server, so
+//! it can touch nothing else. What a decision then costs the server, its
+//! slots of shared memory and the connection itself, is carried out by
+//! the functions after it, which take the server (`Server.Processes`);
+//! ending the pipeline slots of a process that went is the pipeline's
+//! (`sidecar_on_close` in `server.zig`).
+//!
+//! The server's owner (main.zig) tells it of each process its
 //! supervisor starts and reaps (`supervised_started`,
 //! `supervised_reaped`): an id, a role and a process group. A READY is
 //! paired only if the process it names is one of those and the kernel
@@ -14,18 +22,13 @@
 //! recorded, by the process's id, once a connection
 //! (`sidecar_kill_record`); so has every one at a restart of them all
 //! (`sidecars_restart`). The server makes no syscall to kill, and names
-//! no pid: its owner takes each kill (`Server.sidecar_kill_take`, in
-//! `server.zig`, with `sidecar_kill_waits` and `tick`'s check that
-//! every kill was taken), and its supervisor signals that process's
-//! group while it has not reaped it (`Supervisor.kill_process`). It
-//! owns those two decisions, who may pair and whose kill is asked;
-//! ending the slots of a process that went is the pipeline's
-//! (`sidecar_on_close` in `server.zig`). Functions that take the server
-//! (`Server.Processes`).
+//! no pid: its owner takes each kill (`Server.sidecar_kill_take`; `tick`
+//! checks that every one was taken), and its supervisor signals that
+//! process's group while it has not reaped it
+//! (`Supervisor.kill_process`).
 
 const std = @import("std");
 const assert = std.debug.assert;
-const constants = @import("constants.zig");
 const marks = @import("marks.zig");
 const protocol = @import("protocol.zig");
 // The server's scope: these lines are the server's, wherever they are.
@@ -81,7 +84,7 @@ pub fn SupervisedTableType(comptime places_max: u8) type {
 }
 
 /// Per-sidecar-connection transport state. One channel per sidecar
-/// Unix-socket connection; lives in `Server.sidecar_channels` (a
+/// Unix-socket connection; lives in `SidecarProcesses.channels` (a
 /// plain fixed-size array). Sidecar dispatch records its binding on
 /// `slot.channel`; native dispatch leaves `slot.channel` null.
 ///
@@ -123,7 +126,7 @@ pub const SidecarChannel = struct {
     /// the kernel: `sidecar_ready_attested`); 0 while not
     /// ready. A worker is given to a process by this id, the id is what
     /// tells the server which workers a connection that closed took
-    /// with it, and its kill is asked by it (`sidecar_kills`).
+    /// with it, and its kill is asked by it (`SidecarProcesses.kills`).
     process: u64 = 0,
     /// The code that process answers with, as its READY said; 0 for
     /// unknown. Copied into each record of a CALL it answered
@@ -148,73 +151,131 @@ pub const SidecarChannel = struct {
     reaped: bool = false,
 };
 
-pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
-    return struct {
-        const Workers = Server.Workers;
-        const sidecar_connections_max =
-            @typeInfo(@FieldType(Server, "sidecar_channels")).array.len;
+/// What a TypeScript project's `.tigerweb` says to start its
+/// processes with (`templates/ts/dot-tigerweb`): `node` itself,
+/// with the TypeScript loader in it, and no process around it.
+pub const start_line_typescript = "exec node --import tsx " ++
+    "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts $SHM $SOCK";
 
-        comptime {
-            assert(@typeInfo(@FieldType(@FieldType(Server, "supervised"), "places")).array.len ==
-                sidecar_connections_max);
-        }
+/// What the kernel says of a connection's peer, read at accept: the
+/// process that connected (`IO.peer_pid`) and its group
+/// (`IO.peer_group`), null where it names none.
+pub const Peer = struct {
+    group: ?std.posix.pid_t,
+    pid: ?std.posix.pid_t,
+};
+
+/// A paired process whose connection closed, for the server to end its
+/// work (`sidecar_process_closed`).
+pub const Ended = struct {
+    process: u64,
+    role: protocol.ProcessRole,
+    /// It was reaped before its close was read: what it holds is given
+    /// back once its work is ended (`Processes.sidecar_reaped_closed`).
+    reaped: bool,
+    /// Its request slots are to be held, before its work is ended, until
+    /// its reap (`Processes.sidecar_process_gone`). False for a worker
+    /// process, and for one whose slots are held since its kill.
+    slots_hold: bool,
+};
+
+/// The server's sidecar processes, as it knows them: which it was told
+/// of, which paired, and whose kill it asks. It decides from what it is
+/// given, a READY and what the kernel says of its sender, a close, a
+/// process given up on, and names what follows; it is given no server,
+/// so it ends no slot, holds no shared memory and closes no connection.
+/// The server's, `Server.processes`.
+pub fn SidecarProcessesType(comptime options: struct {
+    /// One channel for each connection of the control socket.
+    connections_max: u8,
+    /// Of each role, the most that are ready at once.
+    requests_max: u8,
+    workers_max: u8,
+    /// What a READY must state: the checksum of the compiled-in
+    /// operations, and the build the server was compiled from.
+    registry_checksum: u32,
+    build_digest: u128,
+}) type {
+    comptime assert(options.requests_max > 0);
+    comptime assert(options.requests_max + options.workers_max <= options.connections_max);
+    return struct {
+        const SidecarProcesses = @This();
+        pub const connections_max = options.connections_max;
+
+        /// Per-sidecar-connection transport state. Plain fixed-size
+        /// array; `channels[i]` corresponds to
+        /// `sidecar_bus.connections[i]`. The slots a channel serves
+        /// are those whose `slot.channel` points at it. Freshness
+        /// invariants are enforced in `server.invariants()` under
+        /// `constants.verify`. See the `SidecarChannel` declaration
+        /// for the design-journey notes.
+        channels: [connections_max]SidecarChannel =
+            .{@as(SidecarChannel, .{})} ** connections_max,
+
+        /// The sidecar processes the server gave up on for cause (no
+        /// answer in time, an answer that breaks the protocol, a worker
+        /// process that did not stop a run: `Processes.sidecar_kill_ask`),
+        /// by the id each paired with, indexed by connection. The server
+        /// only records them (`terminate_sidecar_connection`): it makes no
+        /// syscall to kill, and names no pid. Whoever runs the server
+        /// takes them (`sidecar_kill_take`), and its supervisor kills
+        /// (main.zig; the simulation's harness, against a simulated OS).
+        ///
+        /// At most one per connection (`SidecarChannel.kill_asked`): the
+        /// server asks as it gives up on one, and a worker process's
+        /// close asks if the server had not. Its index is accepted
+        /// again only in `tick`, which asserts that every kill was
+        /// taken since the last. No worker run is sent while one waits
+        /// (`Workers.dispatch_pending_workers`).
+        kills: [connections_max]?u64 = .{@as(?u64, null)} ** connections_max,
+
+        /// The sidecar processes its owner supervises, as it told the
+        /// server (`supervised_started`): who may pair
+        /// (`sidecar_ready_attested`).
+        supervised: SupervisedTableType(connections_max) = .{},
 
         /// The server's owner supervises its sidecar processes
         /// (main.zig, before the first is started): from now on a
         /// process pairs only if it is one of them
         /// (`sidecar_ready_attested`), and its kill is asked when it is
         /// given up on.
-        pub fn supervised_enable(server: *Server) void {
-            assert(!server.supervised.enabled);
-            for (server.supervised.places) |place| assert(place == null);
-            for (&server.sidecar_channels) |*channel| assert(!channel.ready);
-            server.supervised.enabled = true;
+        pub fn supervised_enable(processes: *SidecarProcesses) void {
+            assert(!processes.supervised.enabled);
+            for (processes.supervised.places) |place| assert(place == null);
+            for (&processes.channels) |*channel| assert(!channel.ready);
+            processes.supervised.enabled = true;
         }
 
         /// The supervisor started `process`, its `index`th: told before
         /// the server runs again (`supervision.zig`).
-        pub fn supervised_started(server: *Server, index: u8, process: Supervised) void {
-            assert(server.supervised.enabled);
-            assert(index < sidecar_connections_max);
-            assert(server.supervised.places[index] == null);
+        pub fn supervised_started(
+            processes: *SidecarProcesses,
+            index: u8,
+            process: Supervised,
+        ) void {
+            assert(processes.supervised.enabled);
+            assert(index < connections_max);
+            assert(processes.supervised.places[index] == null);
             assert(process.id != 0);
             assert(process.group > 0);
             // A new id: no channel names it (a channel's process is one
             // the table held when it paired, and ids are not given
             // twice by a supervisor that remembers each place's last).
-            for (&server.sidecar_channels) |*channel| assert(channel.process != process.id);
-            server.supervised.places[index] = process;
-            server.supervised.invariants();
+            for (&processes.channels) |*channel| assert(channel.process != process.id);
+            processes.supervised.places[index] = process;
+            processes.supervised.invariants();
         }
 
-        /// The supervisor reaped its `index`th process, having killed its
-        /// group: told before the server runs again, so that no READY is
-        /// checked against a group whose number may be another's now. A
-        /// channel paired with it stays until its close is read: the
-        /// kill the server asks for it then signals nothing
-        /// (`Supervisor.kill_process`), as its group was killed already.
-        ///
-        /// The reap proves the process ran nothing more (it is the one
-        /// that maps the regions: P9, `sidecar_ready_child`), so what it
-        /// held in shared memory, a request slot or a worker's run, is
-        /// given back now, or as soon as the server stops waiting on it
-        /// (`ShmBus.process_reaped`, `WorkerDispatch.process_reaped`).
-        ///
-        /// A channel paired with it stays ready until its close is read,
-        /// so a CALL may still go to it (a request routed to it, a
-        /// worker's run, the second round trip of a request whose first
-        /// it answered): it is marked (`SidecarChannel.reaped`), and
-        /// what was given it after the reap is given back at the close
-        /// (`sidecar_reaped_closed`).
-        pub fn supervised_reaped(server: *Server, index: u8) void {
-            assert(server.supervised.enabled);
-            assert(index < sidecar_connections_max);
-            const process = server.supervised.places[index].?;
-            server.supervised.places[index] = null;
-            server.shm_bus.process_reaped(process.id);
-            server.worker_dispatch.process_reaped(process.id);
+        /// The supervisor reaped its `index`th process: it is forgotten,
+        /// and a channel paired with it marked (`SidecarChannel.reaped`).
+        /// Its id, for the server to give back what it held.
+        fn supervised_reaped(processes: *SidecarProcesses, index: u8) u64 {
+            assert(processes.supervised.enabled);
+            assert(index < connections_max);
+            const process = processes.supervised.places[index].?;
+            processes.supervised.places[index] = null;
             var channels: u8 = 0;
-            for (&server.sidecar_channels) |*channel| {
+            for (&processes.channels) |*channel| {
                 if (channel.process != process.id) continue;
                 assert(!channel.reaped);
                 channel.reaped = true;
@@ -222,92 +283,35 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
             }
             // Pair: a process pairs on one connection (`sidecar_ready_attested`).
             assert(channels <= 1);
+            return process.id;
         }
 
-        /// The connection of `process`, reaped before its close was read
-        /// (`supervised_reaped`), has closed: what was given it since its
-        /// reap, a request's CALL or a worker's run, ended with the close
-        /// and held for it (`sidecar_process_gone`, `WorkerDispatch.end_lost`),
-        /// is given back now. The reap proved it gone, and no other is
-        /// to come.
-        pub fn sidecar_reaped_closed(server: *Server, process: u64) void {
-            assert(server.supervised.enabled);
-            assert(process != 0);
-            server.shm_bus.process_reaped(process);
-            server.worker_dispatch.process_reaped(process);
-        }
-
-        /// READY handshake for one connection. Each connection validates
-        /// independently. Every refusal is an operating error (a sidecar
-        /// that does not belong to this binary), so it is handled: the
-        /// channel stays not ready, the connection is terminated, and
-        /// requests get the failure page (nothing applied) until a
-        /// matching sidecar pairs.
-        pub fn sidecar_on_ready_frame(
-            server: *Server,
+        /// The READY on `connection_index` is of this protocol version:
+        /// pair its process, or say why not. `not_child` is a refusal no
+        /// restart of the process changes (`sidecar_ready_child`).
+        fn sidecar_ready_take(
+            processes: *SidecarProcesses,
             connection_index: u8,
-            frame: []const u8,
-        ) void {
-            assert(connection_index < sidecar_connections_max);
-            assert(!server.sidecar_channels[connection_index].ready);
-
-            const ready = protocol.parse_ready_frame(frame) orelse {
-                log.warn(
-                    "sidecar: invalid READY frame on slot {d}, terminating",
-                    .{connection_index},
-                );
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            };
-            if (ready.version != protocol.protocol_version) {
-                log.mark.warn("sidecar: version mismatch: expected {d}, got {d}", .{
-                    protocol.protocol_version, ready.version,
-                });
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            }
-            if (sidecar_ready_refused(server, connection_index, ready)) {
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            }
-            // Not a transient: the launch line wraps the process, and
-            // every process it starts would be refused the same way.
-            if (!sidecar_ready_child(server, connection_index, ready)) {
-                stop_ask(server, .sidecar_not_child);
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            }
-            server.sidecar_channels[connection_index] = .{
+            ready: protocol.ReadyPayload,
+            peer: Peer,
+        ) enum { paired, refused, not_child } {
+            if (processes.sidecar_ready_refused(connection_index, ready, peer)) return .refused;
+            if (!processes.sidecar_ready_child(connection_index, ready, peer)) return .not_child;
+            processes.channels[connection_index] = .{
                 .ready = true,
                 .process = ready.process,
                 .handlers_fingerprint = ready.handlers_fingerprint,
                 .role = ready.role,
             };
-            assert(server.sidecar_channels[connection_index].ready);
-            // Pair with `sidecar_ready_attested`: a process
-            // its supervisor started, from that process's group.
-            if (server.supervised.enabled) {
-                const process = server.supervised.of_id(ready.process).?;
-                const connection = &server.sidecar_bus.connections[connection_index];
-                assert(process.group == connection.peer_group.?);
-                assert(process.group == connection.peer_pid.?);
+            assert(processes.channels[connection_index].ready);
+            // Pair with `sidecar_ready_attested`: a process its
+            // supervisor started, from that process's group.
+            if (processes.supervised.enabled) {
+                const process = processes.supervised.of_id(ready.process).?;
+                assert(process.group == peer.group.?);
+                assert(process.group == peer.pid.?);
             }
-            // A worker process is idle until given a run: it holds no
-            // entry from a process that had its id before (ids are
-            // distinct among the ready, and a close frees its entries).
-            if (ready.role == .worker) assert(server.worker_dispatch.idle(ready.process));
-            // Other code may record what the old could not.
-            if (ready.role == .requests) Workers.held_release(server, ready.handlers_fingerprint);
-            log.info("sidecar: slot {d} ready (role={s}, version={d}, registry=0x{x:0>8}, " ++
-                "process=0x{x}, build={x:0>32}, handlers={x:0>32})", .{
-                connection_index,
-                @tagName(ready.role),
-                ready.version,
-                ready.registry_checksum,
-                ready.process,
-                ready.build_digest,
-                ready.handlers_fingerprint,
-            });
+            return .paired;
         }
 
         /// Whether a READY of this protocol version is refused, having said why
@@ -316,29 +320,26 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
         /// kill (`sidecar_ready_attested`), or one more process
         /// than its role may have.
         fn sidecar_ready_refused(
-            server: *const Server,
+            processes: *const SidecarProcesses,
             connection_index: u8,
             ready: protocol.ReadyPayload,
+            peer: Peer,
         ) bool {
-            assert(connection_index < sidecar_connections_max);
-            assert(!server.sidecar_channels[connection_index].ready);
+            assert(connection_index < connections_max);
+            assert(!processes.channels[connection_index].ready);
             assert(ready.version == protocol.protocol_version);
-            // Derived from the compiled-in enum: there is no second list
-            // of operations that could disagree with the one dispatched on.
-            const registry_checksum_expected = comptime protocol.registry_checksum(App.Operation);
-
             // Operations cross the wire as numbers. A sidecar numbered
             // from another registry would have every one misread, so it
             // must never be marked ready. Warn, not err: the server keeps
             // running and recovers as soon as a matching sidecar pairs.
-            if (ready.registry_checksum != registry_checksum_expected) {
+            if (ready.registry_checksum != options.registry_checksum) {
                 log.mark.warn("sidecar: operation registry mismatch on slot {d}: " ++
                     "this binary was built with registry checksum 0x{x:0>8}, " ++
                     "the sidecar with 0x{x:0>8}. Refusing to pair; requests " ++
                     "are answered that nothing was applied. Rebuild the project " ++
                     "against this binary.", .{
                     connection_index,
-                    registry_checksum_expected,
+                    options.registry_checksum,
                     ready.registry_checksum,
                 });
                 return true;
@@ -346,14 +347,14 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
             // The same operations, another build: the routes, the queries the
             // server runs itself, the prefetch names or the functions bound may
             // differ, and nothing later would say so.
-            if (ready.build_digest != App.build_digest) {
+            if (ready.build_digest != options.build_digest) {
                 log.mark.warn("sidecar: build mismatch on slot {d}: this server is of " ++
                     "build {x:0>32}, the sidecar's generated table of build {x:0>32}. " ++
                     "Refusing to pair; requests are answered that nothing was " ++
                     "applied. Build the project again (tiger-web build) and start " ++
                     "the server it builds.", .{
                     connection_index,
-                    App.build_digest,
+                    options.build_digest,
                     ready.build_digest,
                 });
                 return true;
@@ -361,7 +362,7 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
             // The id is how the server tells its sidecar processes
             // apart. One that is no id, or another's, would have two
             // processes answer to one name.
-            if (!sidecar_process_distinct(server, ready.process)) {
+            if (!processes.sidecar_process_distinct(ready.process)) {
                 log.mark.warn("sidecar: slot {d} gave the process id 0x{x}, which is none " ++
                     "or another sidecar's. Refusing to pair", .{
                     connection_index,
@@ -369,14 +370,14 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
                 });
                 return true;
             }
-            if (!sidecar_ready_attested(server, connection_index, ready)) return true;
+            if (!processes.sidecar_ready_attested(connection_index, ready, peer)) return true;
             // Each role has its own connections: a process past its
             // role's most would take one the other role is owed.
             const role_max: u8 = switch (ready.role) {
-                .requests => App.sidecar_count,
-                .worker => constants.worker_processes_max,
+                .requests => options.requests_max,
+                .worker => options.workers_max,
             };
-            if (sidecar_role_ready_count(server, ready.role) >= role_max) {
+            if (processes.sidecar_role_ready_count(ready.role) >= role_max) {
                 log.mark.warn("sidecar: slot {d}: a {s} process, and {d} are ready already, " ++
                     "the most. Refusing to pair", .{
                     connection_index,
@@ -390,20 +391,20 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
 
         /// How many ready processes have `role`.
         fn sidecar_role_ready_count(
-            server: *const Server,
+            processes: *const SidecarProcesses,
             role: @FieldType(SidecarChannel, "role"),
         ) u8 {
             var count: u8 = 0;
-            for (&server.sidecar_channels) |*channel| {
+            for (&processes.channels) |*channel| {
                 if (channel.ready and channel.role == role) count += 1;
             }
-            assert(count <= sidecar_connections_max);
+            assert(count <= connections_max);
             return count;
         }
 
-        fn sidecar_process_distinct(server: *const Server, process: u64) bool {
+        fn sidecar_process_distinct(processes: *const SidecarProcesses, process: u64) bool {
             if (process == 0) return false;
-            for (&server.sidecar_channels) |*channel| {
+            for (&processes.channels) |*channel| {
                 if (channel.process == process) return false;
             }
             return true;
@@ -431,14 +432,15 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
         /// started it ends it. It pairs no worker process: the close of
         /// one frees its run's slot, which is right only for a process
         /// that is gone, and only a kill could make it so (I7, I8).
-        pub fn sidecar_ready_attested(
-            server: *const Server,
+        fn sidecar_ready_attested(
+            processes: *const SidecarProcesses,
             connection_index: u8,
             ready: protocol.ReadyPayload,
+            peer: Peer,
         ) bool {
-            assert(connection_index < sidecar_connections_max);
+            assert(connection_index < connections_max);
             assert(ready.process != 0);
-            if (!server.supervised.enabled) {
+            if (!processes.supervised.enabled) {
                 switch (ready.role) {
                     .requests => return true,
                     .worker => {
@@ -451,7 +453,7 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
                     },
                 }
             }
-            const process = server.supervised.of_id(ready.process) orelse {
+            const process = processes.supervised.of_id(ready.process) orelse {
                 log.mark.warn("sidecar: slot {d} gave the process id 0x{x}, which is no " ++
                     "process this server started and runs. Refusing to pair", .{
                     connection_index,
@@ -469,7 +471,7 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
                 });
                 return false;
             }
-            const peer_group = server.sidecar_bus.connections[connection_index].peer_group orelse {
+            const peer_group = peer.group orelse {
                 log.mark.warn("sidecar: slot {d}: the kernel gave no process group for its " ++
                     "connection: a process the server could not kill. Refusing to pair", .{
                     connection_index,
@@ -510,19 +512,19 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
         /// the socket, so the two may answer differently for it; either
         /// way it is a wrong adapter, which P9 forbids and nothing here
         /// can see.
-        pub fn sidecar_ready_child(
-            server: *const Server,
+        fn sidecar_ready_child(
+            processes: *const SidecarProcesses,
             connection_index: u8,
             ready: protocol.ReadyPayload,
+            peer: Peer,
         ) bool {
-            assert(connection_index < sidecar_connections_max);
-            if (!server.supervised.enabled) return true;
+            assert(connection_index < connections_max);
+            if (!processes.supervised.enabled) return true;
             // Pair: `sidecar_ready_attested` found it, from its group.
-            const process = server.supervised.of_id(ready.process).?;
-            const connection = &server.sidecar_bus.connections[connection_index];
-            assert(connection.peer_group.? == process.group);
+            const process = processes.supervised.of_id(ready.process).?;
+            assert(peer.group.? == process.group);
             // A group is read from a pid: none without one.
-            const peer_pid = connection.peer_pid.?;
+            const peer_pid = peer.pid.?;
             if (peer_pid == process.group) return true;
             log.mark.err("sidecar: slot {d}: process 0x{x} connected as pid {d}, and the " ++
                 "process this server started with that id is pid {d}: a process it started " ++
@@ -534,20 +536,6 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
                 "a line without exec can work on one machine and not on another). The " ++
                 "server stops", .{ connection_index, ready.process, peer_pid, process.group });
             return false;
-        }
-
-        /// What a TypeScript project's `.tigerweb` says to start its
-        /// processes with (`templates/ts/dot-tigerweb`): `node` itself,
-        /// with the TypeScript loader in it, and no process around it.
-        pub const start_line_typescript = "exec node --import tsx " ++
-            "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts $SHM $SOCK";
-
-        /// The server cannot go on serving correctly, for `reason`, which
-        /// was said where it was found: it stops (`Server.stop`). The
-        /// first reason is kept.
-        pub fn stop_ask(server: *Server, reason: Server.Stop) void {
-            if (server.stop == null) server.stop = reason;
-            assert(server.stop != null);
         }
 
         /// The connection of the process on `connection_index`, paired,
@@ -571,26 +559,280 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
         /// (`Workers.dispatch_pending_workers`). A server that
         /// supervises nothing kills nothing: a request process's slots
         /// are quarantined then.
-        pub fn sidecar_process_closed(server: *Server, connection_index: u8) void {
-            assert(server.sidecar_bus.connections[connection_index].state == .closed);
-            const channel = &server.sidecar_channels[connection_index];
+        ///
+        /// What ended, for the server to end its work, or null for a
+        /// connection that never paired, which had none. The channel is
+        /// free from here on, but for the fingerprint
+        /// (`sidecar_close_end`).
+        pub fn sidecar_process_closed(processes: *SidecarProcesses, connection_index: u8) ?Ended {
+            assert(connection_index < connections_max);
+            const channel = &processes.channels[connection_index];
+            // Not ready, no process; its fingerprint kept until the
+            // slots that held it are recorded, as answered by that code.
+            defer channel.* = .{ .handlers_fingerprint = channel.handlers_fingerprint };
+
+            if (channel.process == 0) {
+                assert(!channel.reaped);
+                assert(!channel.kill_asked);
+                return null;
+            }
+            return .{
+                .process = channel.process,
+                .role = channel.role,
+                .reaped = channel.reaped,
+                .slots_hold = processes.sidecar_closed_kill(connection_index),
+            };
+        }
+
+        /// The slots that held the closed channel are recorded.
+        pub fn sidecar_close_end(processes: *SidecarProcesses, connection_index: u8) void {
+            const channel = &processes.channels[connection_index];
+            assert(channel.process == 0);
+            channel.handlers_fingerprint = 0;
+        }
+
+        /// Ask the kill of the process whose connection closed, unless
+        /// it was asked, or this server kills none. Whether its request
+        /// slots are to be held from now (`Ended.slots_hold`).
+        fn sidecar_closed_kill(processes: *SidecarProcesses, connection_index: u8) bool {
+            const channel = &processes.channels[connection_index];
             assert(channel.process != 0);
-            if (!server.supervised.enabled) {
+            if (!processes.supervised.enabled) {
                 // Pair: a worker process is paired only by a server that
                 // supervises it (`sidecar_ready_attested`).
                 assert(channel.role == .requests);
                 assert(!channel.kill_asked);
-                return sidecar_process_gone(server, channel.process);
+                return true;
             }
             if (channel.kill_asked) {
                 // Pair: the server gave up on it, and it is not ready.
                 assert(!channel.ready);
-                return;
+                return false;
             }
             log.mark.info("sidecar: {s} process 0x{x} on slot {d}: its connection closed " ++
                 "with no word of the server's: it is killed, so that nothing of its work " ++
                 "runs on", .{ @tagName(channel.role), channel.process, connection_index });
-            sidecar_kill_record(server, connection_index);
+            return processes.sidecar_kill_record(connection_index);
+        }
+
+        /// Record the kill of the process on `connection_index`, by the
+        /// id it paired with, for whoever runs the server to take
+        /// (`sidecar_kill_take`). Once per connection (`kill_asked`).
+        /// True for a request process, whose slots are to be held from
+        /// now until its reap.
+        fn sidecar_kill_record(processes: *SidecarProcesses, connection_index: u8) bool {
+            assert(connection_index < connections_max);
+            assert(processes.supervised.enabled);
+            const channel = &processes.channels[connection_index];
+            assert(!channel.kill_asked);
+            assert(channel.process != 0);
+            // Pair with `tick`: a kill of the connection that held this
+            // index before was taken before the index was accepted again.
+            assert(processes.kills[connection_index] == null);
+            processes.kills[connection_index] = channel.process;
+            channel.kill_asked = true;
+            return channel.role == .requests;
+        }
+
+        /// `Server.sidecar_kill_waits`.
+        pub fn sidecar_kill_waits(processes: *const SidecarProcesses) bool {
+            for (processes.kills) |kill| {
+                if (kill != null) return true;
+            }
+            return false;
+        }
+
+        /// `Server.sidecar_kill_take`.
+        pub fn sidecar_kill_take(processes: *SidecarProcesses) ?u64 {
+            for (&processes.kills) |*kill| {
+                const process = kill.* orelse continue;
+                assert(process != 0);
+                assert(processes.supervised.enabled);
+                kill.* = null;
+                return process;
+            }
+            return null;
+        }
+
+        /// The server gives up on the process of a connection
+        /// (`terminate_sidecar_connection`): it is not ready from now
+        /// on, and its kill is asked, if it was not. Whether its request
+        /// slots are to be held from now until its reap.
+        fn sidecar_give_up(processes: *SidecarProcesses, connection_index: u8) bool {
+            assert(connection_index < connections_max);
+            const channel = &processes.channels[connection_index];
+            defer channel.ready = false;
+
+            // Asked once for a connection. One the bus is terminating on
+            // its own (a frame it could not read) is asked here too: it
+            // still has its process, which the close forgets.
+            if (channel.kill_asked or channel.process == 0) return false;
+            if (processes.supervised.enabled) {
+                return processes.sidecar_kill_record(connection_index);
+            }
+            // Pair: a worker process is paired only by a server
+            // that supervises it (`sidecar_ready_attested`).
+            assert(channel.role == .requests);
+            log.mark.warn("sidecar: connection {d} is given up on; this server did " ++
+                "not start its process, so none is killed", .{connection_index});
+            return false;
+        }
+
+        /// The connection whose paired process is `process`, if any.
+        pub fn channel_of_process(processes: *const SidecarProcesses, process: u64) ?u8 {
+            assert(process != 0);
+            for (&processes.channels, 0..) |*channel, index| {
+                if (channel.process == process) return @intCast(index);
+            }
+            return null;
+        }
+
+        /// The sidecar bus connection a channel belongs to: channel i
+        /// is connection i (`sidecar_on_close`, READY). Not the slot's
+        /// index: any slot can name any channel.
+        pub fn channel_index(
+            processes: *const SidecarProcesses,
+            channel: *const SidecarChannel,
+        ) u8 {
+            const base = @intFromPtr(&processes.channels[0]);
+            const addr = @intFromPtr(channel);
+            const offset = addr - base;
+            assert(offset % @sizeOf(SidecarChannel) == 0); // aligned to channel boundary
+            const idx = offset / @sizeOf(SidecarChannel);
+            assert(idx < connections_max);
+            return @intCast(idx);
+        }
+
+        pub fn invariants(processes: *const SidecarProcesses) void {
+            processes.supervised.invariants();
+            for (&processes.channels) |*channel| {
+                // A process given up on is not given work.
+                if (channel.kill_asked) assert(!channel.ready);
+                // A worker process is paired only by a server that
+                // supervises it (`sidecar_ready_attested`).
+                if (channel.role == .worker and channel.process != 0) {
+                    assert(processes.supervised.enabled);
+                }
+                if (channel.kill_asked) assert(processes.supervised.enabled);
+            }
+        }
+    };
+}
+
+pub fn ServerProcessesType(comptime Server: type) type {
+    return struct {
+        const Workers = Server.Workers;
+        const sidecar_connections_max =
+            @FieldType(Server, "processes").connections_max;
+
+        /// The supervisor reaped its `index`th process, having killed its
+        /// group: told before the server runs again, so that no READY is
+        /// checked against a group whose number may be another's now. A
+        /// channel paired with it stays until its close is read: the
+        /// kill the server asks for it then signals nothing
+        /// (`Supervisor.kill_process`), as its group was killed already.
+        ///
+        /// The reap proves the process ran nothing more (it is the one
+        /// that maps the regions: P9, `sidecar_ready_child`), so what it
+        /// held in shared memory, a request slot or a worker's run, is
+        /// given back now, or as soon as the server stops waiting on it
+        /// (`ShmBus.process_reaped`, `WorkerDispatch.process_reaped`).
+        ///
+        /// A channel paired with it stays ready until its close is read,
+        /// so a CALL may still go to it (a request routed to it, a
+        /// worker's run, the second round trip of a request whose first
+        /// it answered): it is marked (`SidecarChannel.reaped`), and
+        /// what was given it after the reap is given back at the close
+        /// (`sidecar_reaped_closed`).
+        pub fn supervised_reaped(server: *Server, index: u8) void {
+            const process = server.processes.supervised_reaped(index);
+            server.shm_bus.process_reaped(process);
+            server.worker_dispatch.process_reaped(process);
+        }
+
+        /// The connection of `process`, reaped before its close was read
+        /// (`supervised_reaped`), has closed: what was given it since its
+        /// reap, a request's CALL or a worker's run, ended with the close
+        /// and held for it (`sidecar_process_gone`, `WorkerDispatch.end_lost`),
+        /// is given back now. The reap proved it gone, and no other is
+        /// to come.
+        pub fn sidecar_reaped_closed(server: *Server, process: u64) void {
+            assert(server.processes.supervised.enabled);
+            assert(process != 0);
+            server.shm_bus.process_reaped(process);
+            server.worker_dispatch.process_reaped(process);
+        }
+
+        /// READY handshake for one connection. Each connection validates
+        /// independently. Every refusal is an operating error (a sidecar
+        /// that does not belong to this binary), so it is handled: the
+        /// channel stays not ready, the connection is terminated, and
+        /// requests get the failure page (nothing applied) until a
+        /// matching sidecar pairs.
+        pub fn sidecar_on_ready_frame(
+            server: *Server,
+            connection_index: u8,
+            frame: []const u8,
+        ) void {
+            assert(connection_index < sidecar_connections_max);
+            assert(!server.processes.channels[connection_index].ready);
+
+            const ready = protocol.parse_ready_frame(frame) orelse {
+                log.warn(
+                    "sidecar: invalid READY frame on slot {d}, terminating",
+                    .{connection_index},
+                );
+                server.sidecar_bus.terminate_connection(connection_index);
+                return;
+            };
+            if (ready.version != protocol.protocol_version) {
+                log.mark.warn("sidecar: version mismatch: expected {d}, got {d}", .{
+                    protocol.protocol_version, ready.version,
+                });
+                server.sidecar_bus.terminate_connection(connection_index);
+                return;
+            }
+            const connection = &server.sidecar_bus.connections[connection_index];
+            const peer: Peer = .{ .group = connection.peer_group, .pid = connection.peer_pid };
+            switch (server.processes.sidecar_ready_take(connection_index, ready, peer)) {
+                .paired => {},
+                .refused => {
+                    server.sidecar_bus.terminate_connection(connection_index);
+                    return;
+                },
+                // Not a transient: the launch line wraps the process, and
+                // every process it starts would be refused the same way.
+                .not_child => {
+                    stop_ask(server, .sidecar_not_child);
+                    server.sidecar_bus.terminate_connection(connection_index);
+                    return;
+                },
+            }
+            assert(server.processes.channels[connection_index].ready);
+            // A worker process is idle until given a run: it holds no
+            // entry from a process that had its id before (ids are
+            // distinct among the ready, and a close frees its entries).
+            if (ready.role == .worker) assert(server.worker_dispatch.idle(ready.process));
+            // Other code may record what the old could not.
+            if (ready.role == .requests) Workers.held_release(server, ready.handlers_fingerprint);
+            log.info("sidecar: slot {d} ready (role={s}, version={d}, registry=0x{x:0>8}, " ++
+                "process=0x{x}, build={x:0>32}, handlers={x:0>32})", .{
+                connection_index,
+                @tagName(ready.role),
+                ready.version,
+                ready.registry_checksum,
+                ready.process,
+                ready.build_digest,
+                ready.handlers_fingerprint,
+            });
+        }
+
+        /// The server cannot go on serving correctly, for `reason`, which
+        /// was said where it was found: it stops (`Server.stop`). The
+        /// first reason is kept.
+        pub fn stop_ask(server: *Server, reason: Server.Stop) void {
+            if (server.stop == null) server.stop = reason;
+            assert(server.stop != null);
         }
 
         /// The request process `process` is gone: its connection ended,
@@ -630,7 +872,7 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
         /// slot is left, the server stops: one with no slot serves
         /// nothing, and stopping is the bounded and visible form of that.
         fn slots_quarantined(server: *Server, process: u64, held: ShmSlots) void {
-            if (server.supervised.enabled or held.count() == 0) return;
+            if (server.processes.supervised.enabled or held.count() == 0) return;
             const bus = &server.shm_bus;
             const slots_count = @FieldType(Server, "shm_bus").slot_count;
             const quarantined = bus.slots_gone_count();
@@ -650,28 +892,6 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
             log.mark.err("sidecar: every request slot is quarantined ({d}): the server " ++
                 "has none to serve with. The server stops", .{slots_count});
             stop_ask(server, .slots_quarantined);
-        }
-
-        /// The connection whose paired process is `process`, if any.
-        pub fn channel_of_process(server: *const Server, process: u64) ?u8 {
-            assert(process != 0);
-            for (&server.sidecar_channels, 0..) |*channel, index| {
-                if (channel.process == process) return @intCast(index);
-            }
-            return null;
-        }
-
-        /// The sidecar bus connection a channel belongs to: channel i
-        /// is connection i (`sidecar_on_close`, READY). Not the slot's
-        /// index: any slot can name any channel.
-        pub fn channel_index(server: *const Server, channel: *const SidecarChannel) u8 {
-            const base = @intFromPtr(&server.sidecar_channels[0]);
-            const addr = @intFromPtr(channel);
-            const offset = addr - base;
-            assert(offset % @sizeOf(SidecarChannel) == 0); // aligned to channel boundary
-            const idx = offset / @sizeOf(SidecarChannel);
-            assert(idx < sidecar_connections_max);
-            return @intCast(idx);
         }
 
         /// How many of the slots (one index for a pipeline slot and its
@@ -704,7 +924,7 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
         /// (`ShmBus.gone_finished`), and are no longer quarantined. A
         /// load of `done` per quarantined slot, on each poll.
         pub fn slots_finished_after_gone(server: *Server) void {
-            assert(!server.supervised.enabled);
+            assert(!server.processes.supervised.enabled);
             const bus = &server.shm_bus;
             if (bus.slots_gone_count() == 0) return;
             var back = bus.gone_finished();
@@ -716,44 +936,6 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
                     index, bus.slots_gone_count(),
                 });
             }
-        }
-
-        /// Record the kill of the process on `connection_index`, by the
-        /// id it paired with, for whoever runs the server to take
-        /// (`sidecar_kill_take`). Once per connection (`kill_asked`).
-        /// A request process's slots are held from now until its reap.
-        fn sidecar_kill_record(server: *Server, connection_index: u8) void {
-            assert(connection_index < sidecar_connections_max);
-            assert(server.supervised.enabled);
-            const channel = &server.sidecar_channels[connection_index];
-            assert(!channel.kill_asked);
-            assert(channel.process != 0);
-            if (channel.role == .requests) sidecar_process_gone(server, channel.process);
-            // Pair with `tick`: a kill of the connection that held this
-            // index before was taken before the index was accepted again.
-            assert(server.sidecar_kills[connection_index] == null);
-            server.sidecar_kills[connection_index] = channel.process;
-            channel.kill_asked = true;
-        }
-
-        /// `Server.sidecar_kill_waits`.
-        pub fn sidecar_kill_waits(server: *const Server) bool {
-            for (server.sidecar_kills) |kill| {
-                if (kill != null) return true;
-            }
-            return false;
-        }
-
-        /// `Server.sidecar_kill_take`.
-        pub fn sidecar_kill_take(server: *Server) ?u64 {
-            for (&server.sidecar_kills) |*kill| {
-                const process = kill.* orelse continue;
-                assert(process != 0);
-                assert(server.supervised.enabled);
-                kill.* = null;
-                return process;
-            }
-            return null;
         }
 
         /// Give up on a live sidecar for cause (a response timeout, a
@@ -774,22 +956,10 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
         pub fn terminate_sidecar_connection(server: *Server, connection_idx: u8) void {
             assert(server.sidecar_bus_wired);
             assert(connection_idx < sidecar_connections_max);
-            const channel = &server.sidecar_channels[connection_idx];
-            // Asked once for a connection. One the bus is terminating on
-            // its own (a frame it could not read) is asked here too: it
-            // still has its process, which the close forgets.
-            if (!channel.kill_asked and channel.process != 0) {
-                if (server.supervised.enabled) {
-                    sidecar_kill_record(server, connection_idx);
-                } else {
-                    // Pair: a worker process is paired only by a server
-                    // that supervises it (`sidecar_ready_attested`).
-                    assert(channel.role == .requests);
-                    log.mark.warn("sidecar: connection {d} is given up on; this server did " ++
-                        "not start its process, so none is killed", .{connection_idx});
-                }
+            const process = server.processes.channels[connection_idx].process;
+            if (server.processes.sidecar_give_up(connection_idx)) {
+                sidecar_process_gone(server, process);
             }
-            channel.ready = false;
             server.sidecar_bus.terminate_connection(connection_idx);
         }
 
@@ -815,10 +985,10 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
         /// were given up on.
         pub fn sidecars_restart(server: *Server) u8 {
             assert(server.sidecar_bus_wired);
-            assert(server.supervised.enabled);
+            assert(server.processes.supervised.enabled);
             var count: u8 = 0;
             const connections = &server.sidecar_bus.connections;
-            for (connections, &server.sidecar_channels, 0..) |*connection, *channel, index| {
+            for (connections, &server.processes.channels, 0..) |*connection, *channel, index| {
                 if (connection.state == .closed) continue;
                 const paired = channel.process != 0;
                 terminate_sidecar_connection(server, @intCast(index));
@@ -827,7 +997,7 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
                 if (paired) assert(channel.kill_asked);
                 count += 1;
             }
-            for (&server.sidecar_channels) |*channel| assert(!channel.ready);
+            for (&server.processes.channels) |*channel| assert(!channel.ready);
             log.mark.info("sidecar: restart asked: {d} connections given up on, their processes " ++
                 "killed", .{count});
             return count;
@@ -843,7 +1013,7 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
         pub fn sidecar_kill_ask(server: *Server, process: u64) void {
             assert(server.sidecar_bus_wired);
             assert(process != 0);
-            for (&server.sidecar_channels, 0..) |*channel, index| {
+            for (&server.processes.channels, 0..) |*channel, index| {
                 if (channel.process != process) continue;
                 // Pair: a close resets the channel and frees the
                 // process's entries, so the one that is stopping names
@@ -875,7 +1045,7 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
             assert(server.sidecar_bus_wired);
             assert(process != 0);
             assert(server.worker_dispatch.idle(process));
-            for (&server.sidecar_channels, 0..) |*channel, index| {
+            for (&server.processes.channels, 0..) |*channel, index| {
                 if (channel.process != process) continue;
                 // Pair: a close resets the channel, and comes between
                 // polls (`sidecar_on_close`), while the entry of this
@@ -892,4 +1062,122 @@ pub fn ServerProcessesType(comptime App: type, comptime Server: type) type {
             unreachable;
         }
     };
+}
+
+const TestProcesses = SidecarProcessesType(.{
+    .connections_max = 3,
+    .requests_max = 1,
+    .workers_max = 2,
+    .registry_checksum = 7,
+    .build_digest = 9,
+});
+
+fn test_ready(process: u64, role: protocol.ProcessRole) protocol.ReadyPayload {
+    return .{
+        .version = protocol.protocol_version,
+        .registry_checksum = 7,
+        .process = process,
+        .handlers_fingerprint = 5,
+        .build_digest = 9,
+        .role = role,
+    };
+}
+
+test "processes: only a process started, from its own group and itself, is paired" {
+    const testing = std.testing;
+    var processes: TestProcesses = .{};
+    processes.supervised_enable();
+    processes.supervised_started(0, .{ .id = 11, .role = .requests, .group = 100 });
+    processes.supervised_started(1, .{ .id = 12, .role = .worker, .group = 200 });
+    const peer: Peer = .{ .group = 100, .pid = 100 };
+
+    var other_build = test_ready(11, .requests);
+    other_build.build_digest = 8;
+    var other_registry = test_ready(11, .requests);
+    other_registry.registry_checksum = 6;
+    const refused = [_]struct { protocol.ReadyPayload, Peer }{
+        .{ other_build, peer },
+        .{ other_registry, peer },
+        // No id, one never given, another role, another's group, none.
+        .{ test_ready(0, .requests), peer },
+        .{ test_ready(13, .requests), peer },
+        .{ test_ready(11, .worker), peer },
+        .{ test_ready(12, .worker), peer },
+        .{ test_ready(11, .requests), .{ .group = null, .pid = null } },
+    };
+    for (refused) |case| {
+        const taken = processes.sidecar_ready_take(0, case[0], case[1]);
+        try testing.expect(taken == .refused);
+    }
+    const child: Peer = .{ .group = 100, .pid = 101 };
+    const not_child = marks.check("a process it started holds the connection");
+    try testing.expect(processes.sidecar_ready_take(0, test_ready(11, .requests), child) ==
+        .not_child);
+    try not_child.expect_hit();
+    try testing.expectEqual(@as(?u8, null), processes.channel_of_process(11));
+
+    try testing.expect(processes.sidecar_ready_take(2, test_ready(11, .requests), peer) == .paired);
+    try testing.expectEqual(@as(?u8, 2), processes.channel_of_process(11));
+    // Its id is taken now.
+    try testing.expect(processes.sidecar_ready_take(0, test_ready(11, .requests), peer) ==
+        .refused);
+    processes.invariants();
+}
+
+test "processes: a kill names the process of its connection, and is asked once" {
+    const testing = std.testing;
+    var processes: TestProcesses = .{};
+    processes.supervised_enable();
+    const roles = [_]protocol.ProcessRole{ .requests, .worker, .worker };
+    for (roles, 0..) |role, place| {
+        const index: u8 = @intCast(place);
+        const group = 100 + @as(std.posix.pid_t, index);
+        const id = 11 + @as(u64, index);
+        processes.supervised_started(index, .{ .id = id, .role = role, .group = group });
+        // Connection and place are not one: paired in reverse.
+        const taken = processes.sidecar_ready_take(
+            2 - index,
+            test_ready(id, role),
+            .{ .group = group, .pid = group },
+        );
+        try testing.expect(taken == .paired);
+    }
+
+    // Given up on: asked now, and its slots held; not asked at its close.
+    try testing.expect(processes.sidecar_give_up(2));
+    try testing.expect(!processes.sidecar_give_up(2));
+    try testing.expect(!processes.channels[2].ready);
+    try testing.expectEqual(@as(?u64, 11), processes.sidecar_kill_take());
+    try testing.expect(!processes.sidecar_kill_waits());
+    const given_up = processes.sidecar_process_closed(2).?;
+    try testing.expectEqual(Ended{
+        .process = 11,
+        .role = .requests,
+        .reaped = false,
+        .slots_hold = false,
+    }, given_up);
+    try testing.expect(!processes.sidecar_kill_waits());
+    // The code that answered is known until its slots are recorded.
+    try testing.expectEqual(@as(u128, 5), processes.channels[2].handlers_fingerprint);
+    processes.sidecar_close_end(2);
+    try testing.expectEqual(SidecarChannel{}, processes.channels[2]);
+
+    // Closed with no word of the server's: asked at the close. A worker
+    // process holds no request slot.
+    const closed = processes.sidecar_process_closed(0).?;
+    try testing.expectEqual(@as(u64, 13), closed.process);
+    try testing.expect(!closed.slots_hold);
+    try testing.expectEqual(@as(?u64, 13), processes.sidecar_kill_take());
+    processes.sidecar_close_end(0);
+    // One that never paired had nothing, and names nobody to kill.
+    try testing.expectEqual(@as(?Ended, null), processes.sidecar_process_closed(0));
+    processes.sidecar_close_end(0);
+    try testing.expect(!processes.sidecar_give_up(0));
+    try testing.expect(!processes.sidecar_kill_waits());
+
+    // Reaped before its close is read: the close says so.
+    try testing.expectEqual(@as(u64, 12), processes.supervised_reaped(1));
+    try testing.expect(processes.sidecar_process_closed(1).?.reaped);
+    processes.sidecar_close_end(1);
+    processes.invariants();
 }

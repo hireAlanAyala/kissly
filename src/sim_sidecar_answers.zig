@@ -1005,7 +1005,7 @@ fn hold_every_buffer(h: *TestHarness, answer: *const Answer) void {
 /// run in three saw none. The kills are not what this test checks:
 /// their record, which has room for a few, is emptied.
 fn sidecar_replace_if_closed(h: *TestHarness) void {
-    if (h.server.sidecar_channels[0].ready) return;
+    if (h.server.processes.channels[0].ready) return;
     h.sidecar_replace_closed();
     h.killed_count = 0;
 }

@@ -159,7 +159,7 @@ pub const in_flight_workers_max = 16;
 /// The most worker processes a server pairs with. What it bounds: the
 /// worker processes the supervisor starts (`--workers`, refused over
 /// it) and the control-socket channels kept for them beside the
-/// request sidecars' (`sidecar_channels` in `server.zig`); a READY
+/// request sidecars' (`SidecarProcesses.channels`); a READY
 /// with the worker role past it is refused. Why the number: a worker
 /// process runs one run at a time and a run holds one of the
 /// `in_flight_workers_max` places, so a process past that many could
@@ -172,7 +172,7 @@ pub const worker_processes_max: u8 = in_flight_workers_max;
 /// once the server has stopped the run (its timeout passed): from the
 /// stop (`cancel = g`, `WorkerDispatch.stop`) until the process
 /// finishes with its slot (`done = g`). Then the server kills its process group
-/// and the supervisor starts another (`sidecar_kills` in `server.zig`).
+/// and the supervisor starts another (`SidecarProcesses.kills`).
 /// Why this number: it is the patience the server has for any answer
 /// from handler code, `sidecar_response_timeout_ms`, one number and
 /// not a second knob. A worker that heeds `ctx.signal` gives its place
