@@ -13,7 +13,7 @@ const stdx = @import("stdx");
 /// long read), the server's log (200 bytes a save), and later the first
 /// pages of a copy that saves the database. Why this number: many times
 /// those, and little on any disk a site runs on. What is refused under
-/// it: a start (`start_refusal.zig`), and the failure record, which would
+/// it: a start (`data_folder.zig`), and the failure record, which would
 /// take it (`failure_record.zig`). Who checks: those two.
 pub const free_min = 64 * stdx.MiB;
 
@@ -24,18 +24,22 @@ pub const mb = stdx.MiB;
 /// the open file or folder. Null when the system does not say.
 pub fn free_bytes(fd: std.posix.fd_t) ?u64 {
     if (builtin.os.tag != .linux) return null;
+    const statfs = statfs_of(fd) orelse return null;
+    // Older kernels leave the fragment's size 0, and mean the block's.
+    const unit: u64 = @intCast(if (statfs.f_frsize > 0) statfs.f_frsize else statfs.f_bsize);
+    return statfs.f_bavail *| unit;
+}
+
+fn statfs_of(fd: std.posix.fd_t) ?stdx.StatFs {
     assert(fd >= 0);
     var statfs: stdx.StatFs = undefined;
     while (true) {
         switch (std.os.linux.E.init(stdx.fstatfs(fd, &statfs))) {
-            .SUCCESS => break,
+            .SUCCESS => return statfs,
             .INTR => continue,
             else => return null,
         }
     }
-    // Older kernels leave the fragment's size 0, and mean the block's.
-    const unit: u64 = @intCast(if (statfs.f_frsize > 0) statfs.f_frsize else statfs.f_bsize);
-    return statfs.f_bavail *| unit;
 }
 
 /// `free_bytes` of a folder by its path.
@@ -44,6 +48,18 @@ pub fn free_bytes_at(folder: []const u8) ?u64 {
     defer std.posix.close(fd);
 
     return free_bytes(fd);
+}
+
+/// The number of a folder's file system (statfs(2), `f_type`). Null when
+/// the system does not say.
+pub fn file_system_at(folder: []const u8) ?u32 {
+    if (builtin.os.tag != .linux) return null;
+    const fd = std.posix.open(folder, .{ .DIRECTORY = true, .CLOEXEC = true }, 0) catch return null;
+    defer std.posix.close(fd);
+
+    const statfs = statfs_of(fd) orelse return null;
+    // 32 bits, in a word whose sign means nothing.
+    return @truncate(@as(u64, @bitCast(statfs.f_type)));
 }
 
 /// Another program that holds a lock.

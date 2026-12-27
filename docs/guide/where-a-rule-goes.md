@@ -84,7 +84,7 @@ call took  under 10 ms
 error      CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1
 ```
 
-`tiger-web failures tiger_web.db <reference>` shows the same text, as
+`tiger-web failures . <reference>` shows the same text, as
 `failure text`. The values the write was given are not in it: they are
 your users' data, and are in the record only with `--failures-inputs`
 (`dev` keeps them). `tiger-web replay` runs your handler again and says
@@ -179,8 +179,8 @@ build without the migration does not start on it any more.
   with none missing. `0001_initial.sql` makes the first tables.
 - It runs once per database. Never edit one that was applied anywhere
   that matters: write the next one. On your own machine, `tiger-web
-  schema --db=tiger_web.db reset` deletes the database, and the next
-  start makes a new one.
+  schema --data=. reset` deletes the database, and `dev` makes a new
+  one.
 - It is one transaction with its record: applied whole, or not at all.
   It holds no `BEGIN`, `COMMIT`, `ATTACH` or `PRAGMA`.
 - When two are pending and the second fails, the first stays applied. If
@@ -241,7 +241,7 @@ nothing was changed.
 | is newer than this server | Start the build that has the migration, or this one on the backup made before it |
 | had a migration that has changed since | Put the file back as it was, and write the change as a new one |
 | had another migration under the number (two branches) | Keep the one that was applied, and give the other the next number |
-| has tables and no record of migrations | It was not made by a server: check `--db` |
+| has tables and no record of migrations | It was not made by a server: check `--data` |
 | has tables something else changed | Undo it, and write it as a migration |
 | is in use, or locked | Stop the other server, or the program it names |
 | does not take a setting (`journal_mode`): it is on a network drive | Start on a folder of a disk of the machine |

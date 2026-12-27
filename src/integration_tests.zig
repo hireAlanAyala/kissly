@@ -42,21 +42,16 @@ test "start smoke" {
     var random_bytes: [4]u8 = undefined;
     std.crypto.random.bytes(&random_bytes);
     const random_suffix: [8]u8 = std.fmt.bytesToHex(random_bytes, .lower);
-    const db_file = try shell.fmt("./.zig-cache/tmp/tiger-web-int-{s}.db", .{&random_suffix});
-    defer {
-        for (&[_][]const u8{ "", "-wal", "-shm", ".wal" }) |suffix| {
-            const path = shell.fmt("{s}{s}", .{ db_file, suffix }) catch continue;
-            std.fs.cwd().deleteFile(path) catch {};
-        }
-    }
+    const data = try shell.fmt("./.zig-cache/tmp/tiger-web-int-{s}", .{&random_suffix});
+    defer std.fs.cwd().deleteTree(data) catch {};
 
     try std.fs.cwd().makePath("./.zig-cache/tmp");
 
     var port_buffer: [6]u8 = undefined;
     const spawned = try shell.spawn_server_read_port(
         &port_buffer,
-        "{tiger_web} start --port=0 --db={db}",
-        .{ .tiger_web = tiger_web, .db = db_file },
+        "{tiger_web} start --development --port=0 --data={data}",
+        .{ .tiger_web = tiger_web, .data = data },
     );
     var child = spawned.child;
     defer {
@@ -96,7 +91,7 @@ test "start smoke" {
     try std.testing.expectEqual(@as(?failure_page.Outcome, null), failure);
 
     // The write-ahead log is this database's, beside it.
-    try std.fs.cwd().access(try shell.fmt("{s}.wal", .{db_file}), .{});
+    try std.fs.cwd().access(try shell.fmt("{s}/tiger_web.db.wal", .{data}), .{});
 }
 
 test "start: a process the server starts has none of its descriptors, and dies with it" {
@@ -115,16 +110,13 @@ test "start: a process the server starts has none of its descriptors, and dies w
     var random_bytes: [4]u8 = undefined;
     std.crypto.random.bytes(&random_bytes);
     const suffix: [8]u8 = std.fmt.bytesToHex(random_bytes, .lower);
-    const db_file = try shell.fmt("./.zig-cache/tmp/tiger-web-int-fds-{s}.db", .{&suffix});
+    const data = try shell.fmt("./.zig-cache/tmp/tiger-web-int-fds-{s}", .{&suffix});
     const script = try shell.fmt("./.zig-cache/tmp/tiger-web-int-fds-{s}.sh", .{&suffix});
     const listed = try shell.fmt("./.zig-cache/tmp/tiger-web-int-fds-{s}.txt", .{&suffix});
     // The test's own: the default is the port's, in the shared directory.
     const socket = try shell.fmt("./.zig-cache/tmp/tiger-web-int-fds-{s}.sock", .{&suffix});
     defer {
-        for (&[_][]const u8{ "", "-wal", "-shm", ".wal", ".failures" }) |end| {
-            const path = shell.fmt("{s}{s}", .{ db_file, end }) catch continue;
-            std.fs.cwd().deleteFile(path) catch {};
-        }
+        std.fs.cwd().deleteTree(data) catch {};
         std.fs.cwd().deleteFile(script) catch {};
         std.fs.cwd().deleteFile(listed) catch {};
         std.fs.cwd().deleteFile(socket) catch {};
@@ -149,8 +141,9 @@ test "start: a process the server starts has none of its descriptors, and dies w
     var port_buffer: [6]u8 = undefined;
     const spawned = try shell.spawn_server_read_port(
         &port_buffer,
-        "{tiger_web} start --port=0 --db={db} --sidecar={socket} -- sh {script}",
-        .{ .tiger_web = tiger_web, .db = db_file, .socket = socket, .script = script },
+        "{tiger_web} start --development --port=0 --data={data} --sidecar={socket} " ++
+            "-- sh {script}",
+        .{ .tiger_web = tiger_web, .data = data, .socket = socket, .script = script },
     );
     var child = spawned.child;
     // The process started, once it has said who it is: stopped here
@@ -244,8 +237,8 @@ const ServerCommanded = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --port=0 --db=\"$1.db\" ${3:+\"--sidecar=$1.sock\"} -- $2 " ++
-                ">\"$1.port\" 2>\"$1.log\"",
+            "exec \"$0\" start --development --port=0 --data=\"$1\" " ++
+                "${3:+\"--sidecar=$1.sock\"} -- $2 >\"$1.port\" 2>\"$1.log\"",
             tiger_web,
             base,
             command,
@@ -293,12 +286,8 @@ const ServerCommanded = struct {
 
 /// The files of a `ServerCommanded` at `base`, removed.
 fn server_commanded_files_remove(shell: *Shell, base: []const u8) void {
+    std.fs.cwd().deleteTree(base) catch {};
     for ([_][]const u8{
-        ".db",
-        ".db-wal",
-        ".db-shm",
-        ".db.wal",
-        ".db.failures",
         ".port",
         ".log",
         ".sock",
@@ -588,7 +577,7 @@ test "start: a sidecar socket path that is too long is refused, not a crash" {
     // error that says so. It was an assertion failure.
     const path = "/" ++ "a" ** 120 ++ ".sock";
     const result = try shell.exec_raw(
-        "{tiger_web} start --port=0 --db=unused.db --sidecar={path}",
+        "{tiger_web} start --port=0 --data=unused --sidecar={path}",
         .{ .tiger_web = tiger_web, .path = path },
     );
     errdefer said_print(result);
@@ -610,10 +599,8 @@ test "start: a sidecar socket that cannot be made stops the server" {
     // And it must leave no shared memory behind: it never got as far as
     // serving.
     try std.fs.cwd().makePath("./.zig-cache/tmp");
-    const db_file = "./.zig-cache/tmp/tiger-web-int-no-socket.db";
-    defer inline for (.{ "", "-wal", "-shm", ".wal" }) |suffix| {
-        std.fs.cwd().deleteFile(db_file ++ suffix) catch {};
-    };
+    const data = "./.zig-cache/tmp/tiger-web-int-no-socket";
+    defer std.fs.cwd().deleteTree(data) catch {};
 
     // A port of its own, so that the regions looked for are this
     // server's: counting every server's on the machine made this test
@@ -629,8 +616,9 @@ test "start: a sidecar socket that cannot be made stops the server" {
     paths.shared_memory_remove(port);
     try std.testing.expectEqual(@as(u32, 0), try paths.shared_memory_count(port));
     const result = try shell.exec_raw(
-        "{tiger_web} start --port={port} --db={db} --sidecar=/no-such-directory/sidecar.sock",
-        .{ .tiger_web = tiger_web, .port = port_text, .db = db_file },
+        "{tiger_web} start --development --port={port} --data={data} " ++
+            "--sidecar=/no-such-directory/sidecar.sock",
+        .{ .tiger_web = tiger_web, .port = port_text, .data = data },
     );
     errdefer said_print(result);
     try std.testing.expect(result.term == .Exited);
@@ -661,22 +649,6 @@ fn port_wait(arena: std.mem.Allocator, port_path: []const u8, log_path: []const 
     return error.ServerNeverListened;
 }
 
-test "start: a database that is not a file is refused" {
-    if (builtin.os.tag != .linux) return error.SkipZigTest;
-
-    const shell = try Shell.create(std.testing.allocator);
-    defer shell.destroy();
-
-    const result = try shell.exec_raw(
-        "{tiger_web} start --port=0 --db=:memory:",
-        .{ .tiger_web = tiger_web },
-    );
-    errdefer said_print(result);
-    try std.testing.expect(result.term == .Exited);
-    try std.testing.expectEqual(@as(u8, 1), result.term.Exited);
-    try std.testing.expect(std.mem.indexOf(u8, result.stderr, "write-ahead log") != null);
-}
-
 test "start: at the connection limit the next client gets the place idle longest" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -697,9 +669,12 @@ test "start: at the connection limit the next client gets the place idle longest
         .{&std.fmt.bytesToHex(random_bytes, .lower)},
     );
     try std.fs.cwd().makePath("./.zig-cache/tmp");
-    defer inline for (.{ ".db", ".db-wal", ".db-shm", ".db.wal", ".port", ".log" }) |suffix| {
-        std.fs.cwd().deleteFile(shell.fmt("{s}{s}", .{ base, suffix }) catch "") catch {};
-    };
+    defer {
+        std.fs.cwd().deleteTree(base) catch {};
+        for ([_][]const u8{ ".port", ".log" }) |suffix| {
+            std.fs.cwd().deleteFile(shell.fmt("{s}{s}", .{ base, suffix }) catch "") catch {};
+        }
+    }
 
     const log_path = try shell.fmt("{s}.log", .{base});
     const port_path = try shell.fmt("{s}.port", .{base});
@@ -707,8 +682,10 @@ test "start: at the connection limit the next client gets the place idle longest
     // The port is the first line of stdout; the log goes to a file so
     // that it can be read while the server runs.
     var child = std.process.Child.init(&.{
-        "sh",                                                                  "-c",
-        "exec \"$0\" start --port=0 --db=\"$1.db\" >\"$1.port\" 2>\"$1.log\"", tiger_web,
+        "sh",
+        "-c",
+        "exec \"$0\" start --development --port=0 --data=\"$1\" >\"$1.port\" 2>\"$1.log\"",
+        tiger_web,
         base,
     }, arena);
     child.stdin_behavior = .Ignore;
@@ -821,17 +798,15 @@ test "start: a request over a limit is answered whole, fast or slow; a malformed
     var random_bytes: [4]u8 = undefined;
     std.crypto.random.bytes(&random_bytes);
     const suffix: [8]u8 = std.fmt.bytesToHex(random_bytes, .lower);
-    const db_file = try shell.fmt("./.zig-cache/tmp/tiger-web-int-large-{s}.db", .{&suffix});
+    const data = try shell.fmt("./.zig-cache/tmp/tiger-web-int-large-{s}", .{&suffix});
     try std.fs.cwd().makePath("./.zig-cache/tmp");
-    defer for (&[_][]const u8{ "", "-wal", "-shm", ".wal", ".failures" }) |end| {
-        std.fs.cwd().deleteFile(shell.fmt("{s}{s}", .{ db_file, end }) catch "") catch {};
-    };
+    defer std.fs.cwd().deleteTree(data) catch {};
 
     var port_buffer: [6]u8 = undefined;
     const spawned = try shell.spawn_server_read_port(
         &port_buffer,
-        "{tiger_web} start --port=0 --db={db}",
-        .{ .tiger_web = tiger_web, .db = db_file },
+        "{tiger_web} start --development --port=0 --data={data}",
+        .{ .tiger_web = tiger_web, .data = data },
     );
     var child = spawned.child;
     defer {
@@ -914,21 +889,22 @@ test "start: a file at the log's path that is not this server's log is refused, 
     defer shell.destroy();
 
     // The log is beside the database, so its path is not typed: it is
-    // whatever `<db>.wal` already is. The server deleted a file there
-    // that did not start with its root entry and began a new log.
-    try std.fs.cwd().makePath("./.zig-cache/tmp");
-    const db_file = "./.zig-cache/tmp/tiger-web-int-not-a-log.db";
-    const wal_file = db_file ++ ".wal";
-    defer inline for (.{ "", "-wal", "-shm", ".wal" }) |suffix| {
-        std.fs.cwd().deleteFile(db_file ++ suffix) catch {};
-    };
+    // whatever `tiger_web.db.wal` already is. The server deleted a file
+    // there that did not start with its root entry and began a new log.
+    const cwd = std.fs.cwd();
+    try cwd.makePath("./.zig-cache/tmp");
+    const data = "./.zig-cache/tmp/tiger-web-int-not-a-log";
+    const wal_file = data ++ "/tiger_web.db.wal";
+    try cwd.deleteTree(data);
+    defer cwd.deleteTree(data) catch {};
 
+    try database_begin(shell, data);
     const contents = "not a write-ahead log: somebody's notes, or a log of another version\n" ** 4;
-    try std.fs.cwd().writeFile(.{ .sub_path = wal_file, .data = contents });
+    try cwd.writeFile(.{ .sub_path = wal_file, .data = contents });
 
     const result = try shell.exec_raw(
-        "{tiger_web} start --port=0 --db={db}",
-        .{ .tiger_web = tiger_web, .db = db_file },
+        "{tiger_web} start --development --port=0 --data={data}",
+        .{ .tiger_web = tiger_web, .data = data },
     );
     errdefer said_print(result);
     try std.testing.expect(result.term == .Exited);
@@ -940,14 +916,14 @@ test "start: a file at the log's path that is not this server's log is refused, 
     try std.testing.expectEqualStrings(contents, kept);
 }
 
-/// Start a server on `db` until it listens, then end it: the database
+/// Start a server on `data` until it listens, then end it: the database
 /// and its log exist and belong together.
-fn database_begin(shell: *Shell, db: []const u8) !void {
+fn database_begin(shell: *Shell, data: []const u8) !void {
     var port_buffer: [6]u8 = undefined;
     const spawned = try shell.spawn_server_read_port(
         &port_buffer,
-        "{tiger_web} start --port=0 --db={db}",
-        .{ .tiger_web = tiger_web, .db = db },
+        "{tiger_web} start --development --port=0 --data={data}",
+        .{ .tiger_web = tiger_web, .data = data },
     );
     var child = spawned.child;
     _ = std.posix.kill(child.id, std.posix.SIG.TERM) catch {};
@@ -961,34 +937,33 @@ test "start: a log that is not this database's is refused, and both files are ke
     defer shell.destroy();
 
     try std.fs.cwd().makePath("./.zig-cache/tmp");
-    const db_a = "./.zig-cache/tmp/tiger-web-int-lineage-a.db";
-    const db_b = "./.zig-cache/tmp/tiger-web-int-lineage-b.db";
-    const db_new = "./.zig-cache/tmp/tiger-web-int-lineage-new.db";
+    const data_a = "./.zig-cache/tmp/tiger-web-int-lineage-a";
+    const data_b = "./.zig-cache/tmp/tiger-web-int-lineage-b";
+    const data_new = "./.zig-cache/tmp/tiger-web-int-lineage-new";
     const cleanup = struct {
         fn all() void {
-            inline for (.{ db_a, db_b, db_new }) |db| {
-                inline for (.{ "", "-wal", "-shm", ".wal" }) |suffix| {
-                    std.fs.cwd().deleteFile(db ++ suffix) catch {};
-                }
+            inline for (.{ data_a, data_b, data_new }) |data| {
+                std.fs.cwd().deleteTree(data) catch {};
             }
         }
     };
     cleanup.all();
     defer cleanup.all();
 
-    try database_begin(shell, db_a);
-    try database_begin(shell, db_b);
+    try database_begin(shell, data_a);
+    try database_begin(shell, data_b);
     // Each starts again on its own files.
-    try database_begin(shell, db_a);
+    try database_begin(shell, data_a);
 
     // The log of A beside the database of B.
     const cwd = std.fs.cwd();
-    try cwd.copyFile(db_a ++ ".wal", cwd, db_b ++ ".wal", .{});
-    const log_a = try cwd.readFileAlloc(shell.arena.allocator(), db_a ++ ".wal", 4096);
+    const log = "/tiger_web.db.wal";
+    try cwd.copyFile(data_a ++ log, cwd, data_b ++ log, .{});
+    const log_a = try cwd.readFileAlloc(shell.arena.allocator(), data_a ++ log, 4096);
     {
         const result = try shell.exec_raw(
-            "{tiger_web} start --port=0 --db={db}",
-            .{ .tiger_web = tiger_web, .db = db_b },
+            "{tiger_web} start --development --port=0 --data={data}",
+            .{ .tiger_web = tiger_web, .data = data_b },
         );
         errdefer said_print(result);
         try std.testing.expect(result.term == .Exited);
@@ -997,25 +972,31 @@ test "start: a log that is not this database's is refused, and both files are ke
             std.mem.indexOf(u8, result.stderr, "is the log of another database") != null,
         );
         try std.testing.expect(std.mem.indexOf(u8, result.stderr, "panic") == null);
-        const kept = try cwd.readFileAlloc(shell.arena.allocator(), db_b ++ ".wal", 4096);
+        const kept = try cwd.readFileAlloc(shell.arena.allocator(), data_b ++ log, 4096);
         try std.testing.expectEqualSlices(u8, log_a, kept);
     }
 
-    // The log of A beside a database that has never been a server's.
-    try cwd.copyFile(db_a ++ ".wal", cwd, db_new ++ ".wal", .{});
-    {
+    // The log of A where no database is: one was, and rows of it may be
+    // in the log. Neither a start nor a `create` begins a new one there.
+    try cwd.makePath(data_new);
+    try cwd.copyFile(data_a ++ log, cwd, data_new ++ log, .{});
+    const commands = [_][]const []const u8{
+        &.{ "start", "--port=0", "--data=" ++ data_new },
+        &.{ "create", data_new },
+    };
+    for (commands) |command| {
         const result = try shell.exec_raw(
-            "{tiger_web} start --port=0 --db={db}",
-            .{ .tiger_web = tiger_web, .db = db_new },
+            "timeout 20 {tiger_web} {command}",
+            .{ .tiger_web = tiger_web, .command = command },
         );
         errdefer said_print(result);
         try std.testing.expect(result.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), result.term.Exited);
-        try std.testing.expect(std.mem.indexOf(u8, result.stderr, "has never had") != null);
-        const kept = try cwd.readFileAlloc(shell.arena.allocator(), db_new ++ ".wal", 4096);
+        const said = "is gone, and files of it";
+        try std.testing.expect(std.mem.indexOf(u8, result.stderr, said) != null);
+        const kept = try cwd.readFileAlloc(shell.arena.allocator(), data_new ++ log, 4096);
         try std.testing.expectEqualSlices(u8, log_a, kept);
     }
-
 }
 
 test "start --trace: a trace from the start, whole events, within its bound" {
@@ -1045,8 +1026,8 @@ test "start --trace: a trace from the start, whole events, within its bound" {
     var child = std.process.Child.init(&.{
         "sh",
         "-c",
-        "cd \"$1\" && exec \"$0\" start --port=0 --db=trace.db --trace --trace-max=$2 " ++
-            ">port 2>log",
+        "cd \"$1\" && exec \"$0\" start --development --port=0 --data=. --trace " ++
+            "--trace-max=$2 >port 2>log",
         exe,
         dir_path,
         try shell.fmt("{d}", .{trace_max}),
@@ -1126,10 +1107,8 @@ test "start: --trace and --trace-max are given together, with a bound that holds
     defer shell.destroy();
 
     try std.fs.cwd().makePath("./.zig-cache/tmp");
-    const db_file = "./.zig-cache/tmp/tiger-web-int-trace-refused.db";
-    defer inline for (.{ "", "-wal", "-shm", ".wal" }) |suffix| {
-        std.fs.cwd().deleteFile(db_file ++ suffix) catch {};
-    };
+    const data = "./.zig-cache/tmp/tiger-web-int-trace-refused";
+    defer std.fs.cwd().deleteTree(data) catch {};
 
     const Case = struct { flags: []const []const u8, said: []const u8 };
     const cases = [_]Case{
@@ -1146,16 +1125,16 @@ test "start: --trace and --trace-max are given together, with a bound that holds
     };
     for (cases) |case| {
         const result = try shell.exec_raw(
-            "{tiger_web} start --port=0 --db={db} {flags}",
-            .{ .tiger_web = tiger_web, .db = db_file, .flags = case.flags },
+            "{tiger_web} start --development --port=0 --data={data} {flags}",
+            .{ .tiger_web = tiger_web, .data = data, .flags = case.flags },
         );
         errdefer said_print(result);
         try std.testing.expect(result.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), result.term.Exited);
         try std.testing.expect(std.mem.indexOf(u8, result.stderr, case.said) != null);
         try std.testing.expect(std.mem.indexOf(u8, result.stderr, "panic") == null);
-        // Refused before the database is opened.
-        try std.testing.expectError(error.FileNotFound, std.fs.cwd().access(db_file, .{}));
+        // Refused before the database is made.
+        try std.testing.expectError(error.FileNotFound, std.fs.cwd().access(data, .{}));
     }
 }
 
@@ -1166,15 +1145,13 @@ test "start: a server that faults stops, says where, and lets go of its database
     defer shell.destroy();
 
     try std.fs.cwd().makePath("./.zig-cache/tmp");
-    const db_file = "./.zig-cache/tmp/tiger-web-int-fault.db";
-    defer inline for (.{ "", "-wal", "-shm", ".wal", ".failures" }) |suffix| {
-        std.fs.cwd().deleteFile(db_file ++ suffix) catch {};
-    };
+    const data = "./.zig-cache/tmp/tiger-web-int-fault";
+    defer std.fs.cwd().deleteTree(data) catch {};
 
     // Twice on one database: the second start is given the lock.
     for (0..2) |_| {
         var server = std.process.Child.init(
-            &.{ tiger_web, "start", "--port=0", "--db=" ++ db_file },
+            &.{ tiger_web, "start", "--development", "--port=0", "--data=" ++ data },
             std.testing.allocator,
         );
         server.stdout_behavior = .Pipe;

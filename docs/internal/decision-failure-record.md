@@ -337,7 +337,7 @@ successes recorded too, not only failures.
   800 a second; a load test against `dev` drops some, and its
   failures may be among them, which is said in the tick's line. Not
   changed: nothing measured asks for it.
-- **Reading.** `tiger-web failures <db>` lists failures only, as
+- **Reading.** `tiger-web failures <folder>` lists failures only, as
   before; `--calls` lists the call records too, marked `call <n>` with
   their stage. A reference shows every record of it, oldest first.
   `--raw` writes one record's frames: the reference's one, or, when it
@@ -345,7 +345,7 @@ successes recorded too, not only failures.
 
 ## Replay (built 2026-12-12)
 
-`tiger-web replay [--call=<n>] <db or record file> [<reference>]` gives
+`tiger-web replay [--call=<n>] <folder or record file> [<reference>]` gives
 a record's CALLs to the project's handlers as they are now, shows what
 they print, and compares each answer with the recorded one, byte for
 byte. A debugging tool first (the owner's notes: find the input, add a
@@ -414,7 +414,7 @@ not as a user reads it.
 - **Exit code.** 0 when every CALL gave its recorded answer, 1 when one
   did not or had none to compare with, 2 when refused or the handlers'
   process could not answer. Tests and scripts rely on it.
-- **Export.** `tiger-web failures --export=<file> <db> <reference>`
+- **Export.** `tiger-web failures --export=<file> <folder> <reference>`
   copies the reference's records (or `--call`'s one) to a new file in
   the record's own format: a file header and a slot per record, each
   copied verbatim with its checksums but for its sequence, which is
@@ -445,7 +445,7 @@ not as a user reads it.
 
 ## Replay of every record (built 2026-12-12)
 
-`tiger-web replay --all <db or record file>` replays every record that
+`tiger-web replay --all <folder or record file>` replays every record that
 can be replayed, oldest first, and fails if any answer differs from the
 recorded one. The determinism of handlers is otherwise enforced only
 where a source can be blocked: the build's check and the sidecar's
@@ -667,7 +667,7 @@ that answered its CALL.
 
 ## A CALL as text (built 2026-12-12)
 
-`tiger-web failures --export=<file>.json <db> <reference> [--call=<n>]`
+`tiger-web failures --export=<file>.json <folder> <reference> [--call=<n>]`
 writes one recorded CALL as JSON; `tiger-web replay <file>.json` reads
 it, encodes it and gives it to the handlers. The owner's goal: a CALL a
 developer can read, edit and run (`src/call_text.zig`; the user's view
@@ -790,8 +790,8 @@ to the user for them to debug easily". With `--failures-on-page`, which
 under its plain message (`failure_page.write_development`): the
 operation, the stage, the cause and its kind, what was applied, how
 long the CALL took, the sidecar's error text, and the two commands to
-run next, `tiger-web failures <db> <reference>` and `tiger-web replay
-<db> <reference>`, with the database as the server was given it and
+run next, `tiger-web failures <folder> <reference>` and `tiger-web replay
+<folder> <reference>`, with the database as the server was given it and
 the reference filled in. Both forms: before `</body>` in a navigation's
 document, inside the notice of a Datastar event.
 
@@ -832,7 +832,7 @@ document, inside the notice of a Datastar event.
   (`protocol.failure_text_max`, 1,024 bytes, at most 6,144 escaped), a
   duration, a log entry's number, and two commands whose path is at
   most `db_path_max` (1,024 bytes; `--failures-on-page` with a longer
-  `--db` is refused) at 16 bytes a byte (`'` is `'\''` and each `'`
+  `--data` is refused) at 16 bytes a byte (`'` is `'\''` and each `'`
   `&#39;`). With the longest production page and cookie, under 46 KiB.
   A unit test writes the worst case. A stream's request never gets the
   page (it is told to ask again), so the stream page limit does not
@@ -852,7 +852,7 @@ document, inside the notice of a Datastar event.
 
 ## Reading it: `tiger-web failures`
 
-`tiger-web failures <db> [<reference>] [--raw]` lists the records newest
+`tiger-web failures <folder> [<reference>] [--raw]` lists the records newest
 first, or shows one in full by its reference or a prefix of at least 8
 of its digits, with the CALL and its answer decoded. `--raw` writes the
 frames' bytes; `--export` copies the records to a file of their own

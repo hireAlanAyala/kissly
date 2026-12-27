@@ -359,15 +359,15 @@ const SlaMetrics = struct {
     log_lines: u64,
 };
 
-const sla_db_path = "tiger_web_devhub_sla.db";
+const sla_data = "tiger_web_devhub_sla";
 
 fn run_sla_benchmark(shell: *Shell) !SlaMetrics {
     log.info("SLA benchmark: starting ephemeral server...", .{});
     var port_buf: [6]u8 = undefined;
     const spawn_result = try shell.spawn_server_read_port(
         &port_buf,
-        "zig-out/bin/tiger-web start --port=0 --db={db}",
-        .{ .db = sla_db_path },
+        "zig-out/bin/tiger-web start --development --port=0 --data={data}",
+        .{ .data = sla_data },
     );
     var server = spawn_result.child;
     const port = spawn_result.port;
@@ -379,16 +379,7 @@ fn run_sla_benchmark(shell: *Shell) !SlaMetrics {
         _ = posix.kill(server.id, posix.SIG.TERM) catch {};
         _ = server.wait() catch {};
         // Clean up the database files regardless of success.
-        for (
-            [_][]const u8{
-                sla_db_path,
-                sla_db_path ++ "-wal",
-                sla_db_path ++ "-shm",
-                sla_db_path ++ ".wal",
-            },
-        ) |path| {
-            shell.cwd.deleteFile(path) catch {};
-        }
+        shell.cwd.deleteTree(sla_data) catch {};
     }
 
     log.info("SLA benchmark: server on port {s}, running load...", .{port});

@@ -475,7 +475,7 @@ comptime {
 
 /// What follows the log's path in the name of a file of set-aside
 /// entries. Such a file does not begin with a root entry, and no
-/// server opens a path it did not derive from `--db`: it is read by
+/// server opens a path it did not derive from `--data`: it is read by
 /// people, never by recovery.
 pub const aside_suffix = ".aside-";
 
@@ -790,9 +790,9 @@ pub fn WalType(comptime Operation: type) type {
             path: [:0]const u8,
             pending: ?*PendingIndex,
             storage: anytype,
-            lineage_new: u128,
+            lineage_new: ?u128,
         ) OpenError!Wal {
-            assert(lineage_new != 0);
+            if (lineage_new) |lineage| assert(lineage != 0);
             if (try storage.log_identity_read()) |row| {
                 return init(path, pending, .{
                     .lineage = row.lineage,
@@ -810,9 +810,10 @@ pub fn WalType(comptime Operation: type) type {
             }
             // The database first, and on disk: see
             // `Storage.log_identity_create`.
-            storage.log_identity_create(lineage_new);
+            const lineage = lineage_new orelse return error.LogIdentityUnreadable;
+            storage.log_identity_create(lineage);
             return init(path, pending, .{
-                .lineage = lineage_new,
+                .lineage = lineage,
                 .marker_op = 0,
                 .marker_checksum = 0,
             });
@@ -890,7 +891,7 @@ pub fn WalType(comptime Operation: type) type {
             const fd = std.posix.open(
                 path,
                 .{ .ACCMODE = .WRONLY, .CREAT = true, .APPEND = true, .CLOEXEC = true },
-                0o644,
+                0o600,
             ) catch |err| {
                 log.err("open failed: {}", .{err});
                 @panic("wal: failed to open file");
@@ -1447,7 +1448,7 @@ pub fn WalType(comptime Operation: type) type {
             const temp_fd = try std.posix.open(
                 temp,
                 .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true },
-                0o644,
+                0o600,
             );
             defer std.posix.close(temp_fd);
 

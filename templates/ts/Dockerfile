@@ -6,6 +6,10 @@
 #   npm install
 #   tiger-web build src/
 #   docker build -t myapp .
+#
+# Once, to make the database, and then to run the site on it:
+#
+#   docker run --rm -v myapp-data:/data myapp ./tigerweb/bin/tiger-web create /data
 #   docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 #       --security-opt seccomp=unconfined myapp
 #
@@ -20,7 +24,8 @@
 # with glibc (this image is Debian).
 #
 # The database and its write-ahead log are in /data: keep that on a
-# volume. Shared memory between the server and the sidecar takes about
+# volume. The server starts only on a database that `create` made: a
+# container started without the volume stops, and says so. Shared memory between the server and the sidecar takes about
 # 11 MB of /dev/shm (a container has 64 MB unless told otherwise).
 
 FROM node:22-bookworm-slim
@@ -35,10 +40,10 @@ EXPOSE 3000
 # ten seconds before doing the same.
 STOPSIGNAL SIGKILL
 
-# The server makes the tables of a new database and applies the
-# migrations an older one lacks, then serves; both are compiled into it.
+# The server applies the migrations the database lacks, then serves;
+# they are compiled into it.
 # It runs the command after `--` as its sidecar, restarts it if it dies,
 # and tells it where to attach through SHM and SOCK. The command must
 # become node itself (`exec`, no npx): the server pairs only the process
 # it started.
-CMD ["./tigerweb/bin/tiger-web", "start", "--port=3000", "--db=/data/app.db", "--", "sh", "-c", "exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts \"$SHM\" \"$SOCK\""]
+CMD ["./tigerweb/bin/tiger-web", "start", "--port=3000", "--data=/data", "--", "sh", "-c", "exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts \"$SHM\" \"$SOCK\""]

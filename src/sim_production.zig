@@ -588,7 +588,12 @@ const Directory = struct {
     }
 
     fn file(directory: *const Directory, arena: std.mem.Allocator, name: []const u8) ![:0]u8 {
-        return std.fmt.allocPrintZ(arena, "{s}/{s}.db", .{ directory.path, name });
+        // The server is given a folder, and names the database itself.
+        directory.tmp.dir.makeDir(name) catch |err| switch (err) {
+            error.PathAlreadyExists => {},
+            else => return err,
+        };
+        return std.fmt.allocPrintZ(arena, "{s}/{s}/tiger_web.db", .{ directory.path, name });
     }
 };
 

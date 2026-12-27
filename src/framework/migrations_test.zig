@@ -189,7 +189,7 @@ const Env = struct {
 const restore_words = "start on your last backup, in a folder of its own. Leave these files " ++
     "as they are: they may hold rows the backup does not.";
 const reset_words = " If every row can be lost (a development database): " ++
-    "`tiger-web schema --db=app.db reset`.";
+    "`tiger-web schema --data=. reset`.";
 
 test "migrations: a new database is made from schema.sql, with every migration recorded" {
     var env: Env = undefined;
@@ -481,9 +481,9 @@ test "migrations: refused, tables without a record" {
 
     const words = "error: app.db has tables and no record of migrations\n  --> `items`{s}\n" ++
         "  = why: this server did not make them, so it cannot tell what they are\n" ++
-        "  = help: if this is the wrong file, correct --db. If it is the right one and every " ++
-        "row in it can be lost, `tiger-web schema --db=app.db reset` deletes the database, " ++
-        "and the next start makes a new one. Nothing was changed\n";
+        "  = help: if this is the wrong folder, correct --data. If it is the right one and " ++
+        "every row in it can be lost, `tiger-web schema --data=. reset` deletes the database, " ++
+        "and `tiger-web create .` makes a new one. Nothing was changed\n";
     try env.tool(items_1);
     const schema = try env.schema(items_1, &one);
     try env.refuses_unchanged(&schema, try std.fmt.allocPrint(env.arena(), words, .{""}));
@@ -539,7 +539,7 @@ test "settings: refused, a database that cannot have SQLite's write-ahead log" {
     try testing.expect(shared_none != null);
     // The one a server's connection is opened on is made by the first.
     var first: ?*c.sqlite3 = null;
-    try testing.expectEqual(c.SQLITE_OK, authorizer.open(":memory:", &first));
+    try testing.expectEqual(c.SQLITE_OK, authorizer.open(":memory:", &first, .create));
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_close(first));
     const server = c.sqlite3_vfs_find(authorizer.vfs_name);
     const usual = server.*;
@@ -695,7 +695,7 @@ test "migrations: refused, a file that is no database" {
         "error: app.db is not a database\n  --> file is not a database\n" ++
             "  = why: the file does not begin as an SQLite database does: another file is in " ++
             "its place, or its beginning was written over\n" ++
-            "  = help: if this is the wrong file, correct --db. If it is the right one, " ++
+            "  = help: if this is the wrong folder, correct --data. If it is the right one, " ++
             restore_words ++ " Nothing was changed\n",
     );
 }

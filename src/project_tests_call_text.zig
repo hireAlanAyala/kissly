@@ -128,7 +128,7 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
 
     const arena = shell.arena.allocator();
     const grade_hex = try shell.fmt("{x:0>32}", .{grade.reference});
-    try shell.exec("{cli} failures --export=grade.json tiger_web.db {reference}", .{
+    try shell.exec("{cli} failures --export=grade.json . {reference}", .{
         .cli = cli_exe,
         .reference = grade_hex,
     });
@@ -145,7 +145,7 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
     // Unchanged, the handlers answer as recorded: each part of the
     // recorded answer, decoded, is the answer now.
     {
-        const shown = try shell.exec_stdout("{cli} failures tiger_web.db {reference}", .{
+        const shown = try shell.exec_stdout("{cli} failures . {reference}", .{
             .cli = cli_exe,
             .reference = grade_hex,
         });
@@ -200,7 +200,7 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
     }
     // A row edited: another page.
     {
-        try shell.exec("{cli} failures --export=list.json tiger_web.db {reference}", .{
+        try shell.exec("{cli} failures --export=list.json . {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{list.reference}),
         });
@@ -226,7 +226,7 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
 /// visitor, and a submitted_prefetch is the one with none.
 fn submitted_expect(shell: *Shell, dir: std.fs.Dir, reference: u128) !void {
     const arena = shell.arena.allocator();
-    try shell.exec("{cli} failures --export=stamped.json --call=1 tiger_web.db {reference}", .{
+    try shell.exec("{cli} failures --export=stamped.json --call=1 . {reference}", .{
         .cli = cli_exe,
         .reference = try shell.fmt("{x:0>32}", .{reference}),
     });
@@ -313,7 +313,7 @@ fn refusals_expect(
     const called = try shell.exec_raw("{cli} replay --call=1 grade.json", .{ .cli = cli_exe });
     try replay_expect(called, 2, &.{"a CALL as text is one CALL"}, &.{});
     // An export does not write over a file.
-    const again = try shell.exec_raw("{cli} failures --export=grade.json tiger_web.db {ref}", .{
+    const again = try shell.exec_raw("{cli} failures --export=grade.json . {ref}", .{
         .cli = cli_exe,
         .ref = grade_hex,
     });
@@ -341,7 +341,7 @@ fn session_export_all(shell: *Shell, project: []const u8) !void {
         if (header.call_len == 0) continue;
         const name = try shell.fmt("session_{d}.json", .{index});
         const result = try shell.exec_raw("{cli} failures --export={name} --call={call} " ++
-            "tiger_web.db {reference}", .{
+            ". {reference}", .{
             .cli = cli_exe,
             .name = name,
             .call = try shell.fmt("{d}", .{header.call_number}),

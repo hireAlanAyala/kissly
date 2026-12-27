@@ -19,6 +19,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Fixed: on a disk with too little room the failure record filled what was left. It is kept only
     when 64 MB stay free after it, and gives back what it took. A start needs 64 MB free.
   - Fixed: a failure record that a power cut left empty was moved aside, with its 130 MB.
+  - Breaking: a site's data is a folder, made once. In place of `tiger-web start --db=app.db`, type
+    `tiger-web create /var/lib/shop` once, and then `tiger-web start --data=/var/lib/shop`. In place
+    of `schema --db=app.db reset`, `failures app.db` and `replay app.db`, type
+    `schema --data=<folder> reset`, `failures <folder>` and `replay <folder>`. In `.tigerweb`,
+    `data = <folder>` takes the place of `db = <file>`. `dev` still makes its own database.
+  - A start never makes a database, so a disk that is not mounted or a deleted file is refused and
+    not served as a new, empty site. `create` and `start` refuse a folder inside the project, in
+    memory, on a network file system, in a container's own files, or that this user may not write
+    in, and database files that are another user's.
+  - The files of a database can be read by its user alone.
 
 - [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
 

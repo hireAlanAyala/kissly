@@ -79,7 +79,7 @@ failed: a person votes for an item once
    |                 ^^ it answered `already_voted`
    |
    = page: { message : You have already voted for Milk. }
-   = again: tiger-web replay tigerweb/check/runs/one_vote.db 10ea073de9aa
+   = again: tiger-web replay tigerweb/check/runs/one_vote 10ea073de9aa
 
 1 of 1 test failed
 ```

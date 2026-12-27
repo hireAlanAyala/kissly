@@ -12,7 +12,7 @@
 //!        |
 //!        = wrote: line 11, cancel_order, was the last to write what this reads:
 //!            UPDATE orders SET status = 'cancelled' WHERE id = $order
-//!        = again: tiger-web replay tigerweb/check/runs/cancel.db 3f9a0c51d2aa
+//!        = again: tiger-web replay tigerweb/check/runs/cancel 3f9a0c51d2aa
 //!
 //! It looks as the build's errors do (`build_diagnostic.zig`), in plain
 //! text, and says one thing for each test. The same failure is the same
@@ -184,8 +184,8 @@ pub const Context = struct {
     /// How long the log was before the first.
     log_start: u64,
     log: []const u8,
-    /// The run's database, as a command names it.
-    db: []const u8,
+    /// The folder of the run's data, as a command names it.
+    data: []const u8,
 };
 
 pub fn write(writer: anytype, context: *const Context, failure: *const Failure) !void {
@@ -365,7 +365,8 @@ fn again_write(
     const reference = std.fmt.bufPrint(&digits, "{x:0>32}", .{operation.reference}) catch
         unreachable;
     try build_diagnostic.gutter_note(writer, gutter, "again");
-    try writer.print("tiger-web replay {s} {s}\n", .{ context.db, reference[0..reference_digits] });
+    const prefix = reference[0..reference_digits];
+    try writer.print("tiger-web replay {s} {s}\n", .{ context.data, prefix });
 }
 
 /// A write as a person would type it: its values in the place of its

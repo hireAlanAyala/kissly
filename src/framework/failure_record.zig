@@ -1011,6 +1011,9 @@ fn file_header(slot_count: u32) FileHeader {
 /// (the write-ahead log's naming, `wal.aside_suffix`).
 pub const aside_suffix = ".aside-";
 
+/// The record of a database, beside it.
+pub const file_suffix = ".failures";
+
 fn file_open(path: [:0]const u8, options: Options) !std.posix.fd_t {
     // Read and written by the server only: with inputs, it holds users'
     // data.

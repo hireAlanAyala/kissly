@@ -368,7 +368,7 @@ fn databases_check(checker: *Checker) !?Database {
 fn defaults_check(checker: *Checker, made: Database) !void {
     const arena = checker.arena;
     var watched: ?*c.sqlite3 = null;
-    const code = authorizer.open(":memory:", &watched);
+    const code = authorizer.open(":memory:", &watched, .create);
     defer _ = c.sqlite3_close(watched);
 
     if (code != c.SQLITE_OK) return error.SqliteOpenFailed;

@@ -45,6 +45,7 @@ const generated = reference.pages ++ [_][]const u8{"docs/guide/build-errors.md"}
 /// Flags of other programs that the pages name.
 const flags_foreign = [_]struct { flag: []const u8, whose: []const u8 }{
     .{ .flag = "--security-opt", .whose = "docker run" },
+    .{ .flag = "--rm", .whose = "docker run" },
     .{ .flag = "--inspect-brk", .whose = "node" },
     .{ .flag = "--import", .whose = "node" },
     .{ .flag = "--test", .whose = "node" },

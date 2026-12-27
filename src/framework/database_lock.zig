@@ -53,18 +53,17 @@ fn acquire_waiting(
     comptime wait: fn (@TypeOf(context)) void,
 ) Error!posix.fd_t {
     assert(path.len > 0);
-    const fd = posix.open(
-        path,
-        .{ .ACCMODE = .RDWR, .CREAT = true, .CLOEXEC = true },
-        0o644,
-    ) catch |err| {
-        log.err("{s}: cannot be opened: {}", .{ path, err });
-        return error.LogUnopenable;
-    };
+    var fd = try file_open(path);
     errdefer posix.close(fd);
 
     for (0..attempts_max) |attempt| {
-        if (attempt > 0) wait(context);
+        if (attempt > 0) {
+            wait(context);
+            // What was waited for may have put another file under the
+            // name: a lock on the one that is gone keeps nobody out.
+            posix.close(fd);
+            fd = try file_open(path);
+        }
         // An advisory lock: it works only between processes that take it.
         posix.flock(fd, posix.LOCK.EX | posix.LOCK.NB) catch |err| switch (err) {
             error.WouldBlock => continue,
@@ -73,9 +72,27 @@ fn acquire_waiting(
                 return error.LogUnopenable;
             },
         };
-        return fd;
+        if (file_named(fd, path)) return fd;
     }
     return error.DatabaseInUse;
+}
+
+fn file_open(path: [:0]const u8) error{LogUnopenable}!posix.fd_t {
+    return posix.open(
+        path,
+        .{ .ACCMODE = .RDWR, .CREAT = true, .CLOEXEC = true },
+        0o600,
+    ) catch |err| {
+        log.err("{s}: cannot be opened: {}", .{ path, err });
+        return error.LogUnopenable;
+    };
+}
+
+/// Whether the open file is still the one under the name.
+fn file_named(fd: posix.fd_t, path: [:0]const u8) bool {
+    const held = posix.fstat(fd) catch return false;
+    const named = posix.fstatatZ(posix.AT.FDCWD, path, 0) catch return false;
+    return held.ino == named.ino and held.dev == named.dev;
 }
 
 test "database lock: held until its descriptor is closed, and not inherited" {

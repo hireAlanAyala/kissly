@@ -393,9 +393,11 @@ pub fn refusal_write(
             if (tables.count > 1) try w.print(" and {d} more", .{tables.count - 1});
             try w.writeAll("\n" ++ why ++ "this server did not make them, so it cannot tell " ++
                 "what they are\n");
-            try w.print(help ++ "if this is the wrong file, correct --db. If it is the right " ++
-                "one and every row in it can be lost, `tiger-web schema --db={s} reset` " ++
-                "deletes the database, and the next start makes a new one.", .{db});
+            try w.print(help ++ "if this is the wrong folder, correct --data. If it is the " ++
+                "right one and every row in it can be lost, `tiger-web schema --data={s} reset` " ++
+                "deletes the database, and `tiger-web create {s}` makes a new one.", .{
+                folder_of(db), folder_of(db),
+            });
         },
         .record_unreadable => |*message| {
             try w.print("error: {s}'s record of migrations cannot be read\n", .{db});
@@ -484,7 +486,7 @@ fn disk_write(w: anytype, said: *const DiskFault, db: []const u8) !void {
         .not_writable => try w.print(why ++ "the server saves to it, and to files it makes " ++
             "beside it\n" ++ help ++ "`ls -la {s}` says whose they are: run the server as that " ++
             "user. If the disk is read-only, `findmnt -T {s}` says so.", .{
-            std.fs.path.dirname(db) orelse ".", db,
+            folder_of(db), db,
         }),
         .damaged => {
             try w.writeAll(why ++ "part of the file is not what SQLite wrote: the disk changed " ++
@@ -495,7 +497,7 @@ fn disk_write(w: anytype, said: *const DiskFault, db: []const u8) !void {
         .not_a_database => {
             try w.writeAll(why ++ "the file does not begin as an SQLite database does: another " ++
                 "file is in its place, or its beginning was written over\n" ++
-                help ++ "if this is the wrong file, correct --db. If it is the right one, ");
+                help ++ "if this is the wrong folder, correct --data. If it is the right one, ");
             // restore: name the command here
             try w.writeAll(restore_help);
         },
@@ -519,7 +521,12 @@ pub const restore_help = "start on your last backup, in a folder of its own. Lea
 
 fn reset_write(w: anytype, db: []const u8) !void {
     try w.print(" If every row can be lost (a development database): " ++
-        "`tiger-web schema --db={s} reset`.", .{db});
+        "`tiger-web schema --data={s} reset`.", .{folder_of(db)});
+}
+
+/// The folder of a database, as `--data` names it.
+fn folder_of(db: []const u8) []const u8 {
+    return std.fs.path.dirname(db) orelse ".";
 }
 
 /// What the database holds now: every refusal ends with it.
@@ -865,14 +872,16 @@ fn unreadable_reason(db: *c.sqlite3) Refusal.Reason {
 /// Called before anything else is asked of the connection.
 pub fn disk_reason(db: *c.sqlite3) ?Refusal.Reason {
     const fault = sqlite.fault_of(db) orelse return null;
-    return .{ .disk = .{
-        .fault = fault,
-        // Of a lock SQLite says "locking protocol" as well: no help to
-        // anyone, beside the program that holds it.
-        .message = Message.init(if (fault == .locked) "" else sqlite.error_message(db)),
-        .errno = sqlite.system_errno(db),
-        .holder = if (fault == .locked) holder_find(db) else null,
-    } };
+    return .{
+        .disk = .{
+            .fault = fault,
+            // Of a lock SQLite says "locking protocol" as well: no help to
+            // anyone, beside the program that holds it.
+            .message = Message.init(if (fault == .locked) "" else sqlite.error_message(db)),
+            .errno = sqlite.system_errno(db),
+            .holder = if (fault == .locked) holder_find(db) else null,
+        },
+    };
 }
 
 /// The program that holds the database: SQLite's locks are on the

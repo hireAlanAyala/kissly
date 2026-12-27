@@ -366,7 +366,7 @@ copy is on disk.
 
 **The copy never takes part in recovery.** It does not begin with a
 root entry, so it is refused as a log (`error.NotALog`), and no server
-opens a path it did not derive from `--db`.
+opens a path it did not derive from `--data`.
 
 ### What it rests on
 

@@ -9,6 +9,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
+const stdx = @import("stdx");
 const testing = std.testing;
 
 const failure_page = @import("framework/failure_page.zig");
@@ -60,7 +61,9 @@ const SmallDisk = struct {
     }
 };
 
-/// A folder with a database, and the servers started on it.
+/// A folder with a database that `create` made, and the servers started
+/// on it. On a `disk` the server is told it is a development's: that disk
+/// is in memory, which `create` and `start` refuse.
 const Site = struct {
     arena_state: std.heap.ArenaAllocator,
     tmp: testing.TmpDir,
@@ -72,6 +75,14 @@ const Site = struct {
     saved_count: u32 = 0,
 
     fn init(site: *Site, disk_mb: ?u32) !void {
+        try site.init_empty(disk_mb);
+        errdefer site.deinit();
+
+        if (disk_mb == null) _ = try site.expect_run(&.{ "create", site.folder }, 0);
+    }
+
+    /// The folder alone.
+    fn init_empty(site: *Site, disk_mb: ?u32) !void {
         site.* = .{
             .arena_state = std.heap.ArenaAllocator.init(testing.allocator),
             .tmp = testing.tmpDir(.{}),
@@ -120,12 +131,38 @@ const Site = struct {
 
     fn start_command(site: *Site, more: []const []const u8) ![]const []const u8 {
         var list = std.ArrayList([]const u8).init(site.arena());
-        const db = try std.fs.path.join(site.arena(), &.{ site.folder, "tiger_web.db" });
         try list.appendSlice(&.{
-            "start", "--port=0", try std.fmt.allocPrint(site.arena(), "--db={s}", .{db}),
+            "start", "--port=0", try std.fmt.allocPrint(site.arena(), "--data={s}", .{site.folder}),
         });
+        if (site.disk != null) try list.append("--development");
         try list.appendSlice(more);
         return site.command(list.items);
+    }
+
+    /// A command that ends, with `code`. What it says, on both. One that
+    /// serves where it had to refuse is ended, and its code is 124.
+    fn expect_run(site: *Site, arguments: []const []const u8, code: u8) ![]const u8 {
+        const result = try std.process.Child.run(.{
+            .allocator = site.arena(),
+            .argv = try std.mem.concat(site.arena(), []const u8, &.{
+                &.{ "timeout", "20" }, try site.command(arguments),
+            }),
+            .env_map = &site.env,
+        });
+        const said = try std.mem.concat(site.arena(), u8, &.{ result.stdout, result.stderr });
+        errdefer std.debug.print("{s}\n", .{said});
+        try testing.expectEqual(std.process.Child.Term{ .Exited = code }, result.term);
+        return said;
+    }
+
+    /// `expect_run` of a command that refuses with exactly `words`, and
+    /// leaves the folder as it was.
+    fn expect_refused(site: *Site, arguments: []const []const u8, words: []const u8) !void {
+        const before = try site.files_read();
+        const said = try site.expect_run(arguments, 1);
+        const expected = try std.mem.replaceOwned(u8, site.arena(), words, "$DATA", site.folder);
+        try testing.expectEqualStrings(expected, said);
+        try testing.expectEqualStrings(before, try site.files_read());
     }
 
     /// Start, and serve.
@@ -380,7 +417,7 @@ test "data: damaged, not a database and not writable are told apart, and nothing
         "  --> file is not a database\n" ++
         "  = why: the file does not begin as an SQLite database does: another file is in its " ++
         "place, or its beginning was written over\n" ++
-        "  = help: if this is the wrong file, correct --db. If it is the right one, " ++
+        "  = help: if this is the wrong folder, correct --data. If it is the right one, " ++
         restore_words);
 
     // The right files again: every save is there.
@@ -389,11 +426,10 @@ test "data: damaged, not a database and not writable are told apart, and nothing
     // Root may write to any file.
     if (std.os.linux.geteuid() != 0) {
         try std.posix.fchmodat(std.posix.AT.FDCWD, db, 0o444, 0);
-        try site.refused(&.{}, "error: the database $DATA/tiger_web.db may not be written by " ++
-            "this user\n" ++
-            "  = why: the server saves to it, and every write would fail\n" ++
-            "  = help: `ls -l $DATA/tiger_web.db` says whose it is; run the server as that " ++
-            "user, or give it the file\n");
+        try site.refused(&.{}, "error: this user may not write $DATA/tiger_web.db\n" ++
+            "  = why: the server saves to the database, and to files it makes beside it\n" ++
+            "  = help: `ls -la $DATA` says whose they are, and what may be done with them. If " ++
+            "the disk is read-only, `findmnt -T $DATA` says so. Nothing was changed\n");
         try std.posix.fchmodat(std.posix.AT.FDCWD, db, 0o600, 0);
     }
     try site.start(&.{});
@@ -439,4 +475,335 @@ test "data: a database another program has locked is refused, and the program na
     _ = try std.posix.fcntl(shm.handle, std.posix.F.SETLK, @intFromPtr(&none));
     try site.start(&.{});
     try site.saved_check();
+}
+
+const none_words = "  = why: a start never makes a database: a disk that is not mounted, or a " ++
+    "name typed wrong, would be a new, empty site\n";
+
+test "create: once, and a start opens that database and makes none" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init_empty(null);
+    defer site.deinit();
+
+    // The folder is there and no database is: a disk that was not mounted.
+    try site.refused(&.{}, "error: there is no database in $DATA\n" ++ none_words ++
+        "  = help: if the site ran before, its database is in another place: mount its disk, " ++
+        "or correct --data. For a new site, once: `tiger-web create $DATA`. Nothing was " ++
+        "changed\n");
+    const root = site.folder;
+    site.folder = try std.fs.path.join(site.arena(), &.{ root, "shop" });
+    const said = try site.start_said(&.{}) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings(try std.mem.replaceOwned(
+        u8,
+        site.arena(),
+        "error: the folder $DATA is not there\n" ++ none_words ++ "  = help: mount the disk, " ++
+            "or correct --data. For a new site, once: `tiger-web create $DATA`. Nothing was " ++
+            "changed\n",
+        "$DATA",
+        site.folder,
+    ), said);
+    // A folder in a folder that is not there is a name typed wrong.
+    const deeper = try std.fs.path.join(site.arena(), &.{ site.folder, "data" });
+    _ = try site.expect_run(&.{ "create", deeper }, 1);
+    try testing.expectError(error.FileNotFound, std.fs.cwd().access(site.folder, .{}));
+
+    const made = try site.expect_run(&.{ "create", site.folder }, 0);
+    try testing.expect(std.mem.indexOf(u8, made, "tiger-web start --data=") != null);
+    const folder_stat = try std.fs.cwd().statFile(site.folder);
+    try testing.expectEqual(@as(u32, 0o700), folder_stat.mode & 0o777);
+    // One file, whole: nothing is left of the making.
+    const files = try site.files_read();
+    try testing.expect(std.mem.startsWith(u8, files, "tiger_web.db "));
+    try testing.expectEqual(@as(usize, 0), std.mem.count(u8, files, "\n"));
+
+    try site.start(&.{});
+    try site.save_many(20);
+    try site.kill();
+    try site.expect_refused(&.{ "create", site.folder }, "error: $DATA holds a database " ++
+        "already\n" ++
+        "  = why: create makes a new one, once, and never in the place of another\n" ++
+        "  = help: to run the site on it: `tiger-web start --data=$DATA`. For another site, " ++
+        "take another folder. Nothing was changed\n");
+    try site.start(&.{});
+    try site.saved_check();
+}
+
+test "start: a deleted database is not made again, and what is left of it is kept" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init(null);
+    defer site.deinit();
+
+    try site.start(&.{});
+    try site.save_many(20);
+    try site.kill();
+    const db = try site.path("tiger_web.db");
+    const aside = try site.path("aside");
+    const words = "error: the database of $DATA is gone, and files of it are still there\n" ++
+        "  --> $DATA/tiger_web.db-wal\n" ++
+        "  = why: something deleted or moved tiger_web.db alone. Saved rows may be in what is " ++
+        "left\n" ++
+        "  = help: start on your last backup, in a folder of its own. Leave these files as they " ++
+        "are: they may hold rows the backup does not. For a new site, take another folder. " ++
+        "Nothing was changed\n";
+    try std.fs.cwd().rename(db, aside);
+    try site.refused(&.{}, words);
+    try site.expect_refused(&.{ "create", site.folder }, words);
+
+    // Emptied: SQLite would take it for a new one, and delete its -wal.
+    try std.fs.cwd().writeFile(.{ .sub_path = db, .data = "" });
+    try site.refused(&.{}, "error: $DATA/tiger_web.db is empty\n" ++
+        "  = why: a database never is: something cut the file\n" ++
+        "  = help: " ++ restore_words);
+    try std.fs.cwd().rename(aside, db);
+    try site.start(&.{});
+    try site.saved_check();
+}
+
+test "start: the files of a database are its user's alone" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init(null);
+    defer site.deinit();
+
+    const db = try site.path("tiger_web.db");
+    const names = [_][]const u8{ "", "-wal", "-shm", ".wal", ".failures" };
+    try testing.expectEqual(@as(u32, 0o600), (try std.fs.cwd().statFile(db)).mode & 0o777);
+    // Those the server makes, and then those a tool put there for all to
+    // read: a backup taken back with `cp`.
+    for (0..2) |_| {
+        try site.start(&.{});
+        try testing.expect(try site.save());
+        for (names) |name| {
+            const file = try std.mem.concat(site.arena(), u8, &.{ db, name });
+            errdefer std.debug.print("{s}\n", .{file});
+            const mode = (try std.fs.cwd().statFile(file)).mode & 0o777;
+            try testing.expectEqual(@as(u32, 0o600), mode);
+        }
+        try site.kill();
+        for (names) |name| {
+            const file = try std.mem.concat(site.arena(), u8, &.{ db, name });
+            try std.posix.fchmodat(std.posix.AT.FDCWD, file, 0o644, 0);
+        }
+    }
+}
+
+test "create: killed at any moment it leaves no database or a whole one" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init_empty(null);
+    defer site.deinit();
+
+    var prng = stdx.PRNG.from_seed_testing();
+    const root = site.folder;
+    var whole: u32 = 0;
+    for (0..40) |round| {
+        site.folder = try std.fmt.allocPrint(site.arena(), "{s}/{d}", .{ root, round });
+        var create = std.process.Child.init(
+            try site.command(&.{ "create", site.folder }),
+            site.arena(),
+        );
+        create.stdout_behavior = .Ignore;
+        create.stderr_behavior = .Ignore;
+        try create.spawn();
+        std.time.sleep(prng.int_inclusive(u64, 60 * std.time.ns_per_ms));
+        std.posix.kill(create.id, std.posix.SIG.KILL) catch {};
+        _ = try create.wait();
+
+        const db = try site.path("tiger_web.db");
+        if (std.fs.cwd().access(db, .{})) |_| {
+            whole += 1;
+        } else |_| {
+            const said = try site.start_said(&.{}) orelse return error.TestUnexpectedResult;
+            try testing.expect(std.mem.indexOf(u8, said, "is not there") != null or
+                std.mem.indexOf(u8, said, "there is no database in") != null);
+            _ = try site.expect_run(&.{ "create", site.folder }, 0);
+        }
+        site.saved_count = 0;
+        try site.start(&.{});
+        try site.save_many(1);
+        try site.saved_check();
+        try site.kill();
+    }
+    errdefer std.debug.print("{d} of 40 were made before the kill\n", .{whole});
+    try testing.expect(whole < 40);
+}
+
+test "create: of many at once, one makes the database" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init_empty(null);
+    defer site.deinit();
+
+    var creates: [6]std.process.Child = undefined;
+    for (&creates) |*create| {
+        create.* = std.process.Child.init(
+            try site.command(&.{ "create", site.folder }),
+            site.arena(),
+        );
+        create.stdout_behavior = .Ignore;
+        create.stderr_behavior = .Ignore;
+        try create.spawn();
+    }
+    var made: u32 = 0;
+    for (&creates) |*create| {
+        const term = try create.wait();
+        try testing.expect(term == .Exited);
+        if (term.Exited == 0) made += 1 else try testing.expectEqual(@as(u8, 1), term.Exited);
+    }
+    try testing.expectEqual(@as(u32, 1), made);
+    try site.start(&.{});
+    try site.save_many(1);
+    try site.saved_check();
+}
+
+test "start: a place where the data would be lost is refused, by create too" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init_empty(null);
+    defer site.deinit();
+
+    // A project, by the server it was built with, and by the folder the
+    // command is given in.
+    const root = site.folder;
+    const bin = try site.path("project/tigerweb/bin");
+    try std.fs.cwd().makePath(bin);
+    const server = try std.fs.path.join(site.arena(), &.{ bin, "tiger-web" });
+    try std.fs.cwd().copyFile(tiger_web, std.fs.cwd(), server, .{});
+    const server_real = try std.fs.cwd().realpathAlloc(site.arena(), tiger_web);
+    const project = try site.path("project");
+    const words = try std.fmt.allocPrint(site.arena(), "is inside the project, {s}\n" ++
+        "  = why: a deployment puts a new project in the place of the old one, and the data " ++
+        "would go with it\n" ++
+        "  = help: take a folder of its own, as /var/lib/shop. Nothing was changed\n", .{
+        project,
+    });
+    const cases = [_]struct { program: []const u8, cwd: []const u8 }{
+        .{ .program = server, .cwd = root },
+        .{ .program = server_real, .cwd = project },
+    };
+    for (cases) |case| {
+        const result = try std.process.Child.run(.{
+            .allocator = site.arena(),
+            .argv = &.{ case.program, "create", try site.path("project/data") },
+            .cwd = case.cwd,
+        });
+        errdefer std.debug.print("{s}\n", .{result.stderr});
+        try testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
+        try testing.expect(std.mem.endsWith(u8, result.stderr, words));
+    }
+
+    // Memory: `/tmp` of many machines, and `/dev/shm` of all.
+    var memory: Site = undefined;
+    try memory.init_empty(100);
+    defer memory.deinit();
+
+    const memory_words = "error: $DATA is in memory (tmpfs), not on a disk\n" ++
+        "  = why: everything in it is gone when the machine or the container stops\n" ++
+        "  = help: take a folder on a disk. Nothing was changed\n";
+    const data = try std.fmt.allocPrint(memory.arena(), "--data={s}", .{memory.folder});
+    try memory.expect_refused(&.{ "create", memory.folder }, memory_words);
+    try memory.expect_refused(&.{ "start", "--port=0", data }, memory_words);
+}
+
+/// A command run by the root of a namespace whose other users are those
+/// this machine gives to this user (`/etc/subuid`). Skipped without any.
+fn run_namespaced(site: *Site, options: []const []const u8, script: []const u8) !struct {
+    stdout: []const u8,
+    stderr: []const u8,
+} {
+    const server = try std.fs.cwd().realpathAlloc(site.arena(), tiger_web);
+    const result = std.process.Child.run(.{
+        .allocator = site.arena(),
+        .argv = try std.mem.concat(site.arena(), []const u8, &.{
+            &.{"unshare"}, options, &.{ "sh", "-c", script, server, site.folder },
+        }),
+        .env_map = &site.env,
+    }) catch return error.SkipZigTest;
+    if (std.mem.startsWith(u8, result.stderr, "unshare:")) return error.SkipZigTest;
+    return .{ .stdout = result.stdout, .stderr = result.stderr };
+}
+
+test "start: another user's file is refused, and a folder only when it cannot be written" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init_empty(null);
+    defer site.deinit();
+
+    // User 2, in group 5 and not in it, and a folder of user 1 that group
+    // 5 may write. A server that serves is stopped after a while: 124.
+    const script =
+        \\cd / && mkdir "$1/shop" && chown 1:5 "$1/shop" && chmod 2770 "$1/shop"
+        \\as() { timeout 3 setpriv --reuid 2 --regid 2 "$@"; echo "exit $?"; }
+        \\as --groups 5 "$0" create "$1/shop" | grep exit
+        \\as --groups 5 "$0" start --port=0 --data="$1/shop" 2>&1 | grep exit
+        \\as --clear-groups "$0" create "$1/shop"
+        \\as --clear-groups "$0" start --port=0 --data="$1/shop"
+        \\chown 1 "$1/shop/tiger_web.db"
+        \\as --groups 5 "$0" start --port=0 --data="$1/shop"
+        \\chown -R 0:0 "$1/shop"
+    ;
+    const result = try run_namespaced(&site, &.{ "--map-auto", "-r" }, script);
+    errdefer std.debug.print("{s}{s}\n", .{ result.stdout, result.stderr });
+    try testing.expectEqualStrings("exit 0\nexit 124\nexit 1\nexit 1\nexit 1\n", result.stdout);
+    site.folder = try std.fs.path.join(site.arena(), &.{ site.folder, "shop" });
+    const folder_words = "error: the folder $DATA belongs to user 1, and this one, 2, may not " ++
+        "write in it\n" ++
+        "  = why: the server makes files beside the database\n" ++
+        "  = help: run the command as user 1, or let this one write in the folder, by its " ++
+        "group or as its owner: `chown 2 $DATA`. Nothing was changed\n";
+    const file_words = "error: $DATA/tiger_web.db belongs to another user: 1, and this one is " ++
+        "2\n" ++
+        "  = why: that user can change or take away what the server saves, and files this one " ++
+        "makes there are not that user's to read\n" ++
+        "  = help: run the command as user 1, or give this one the database's files: " ++
+        "`chown 2 $DATA/tiger_web.db*`. Nothing was changed\n";
+    const words = folder_words ++ folder_words ++ file_words;
+    const expected = try std.mem.replaceOwned(u8, site.arena(), words, "$DATA", site.folder);
+    try testing.expectEqualStrings(expected, result.stderr);
+    try site.start(&.{});
+    try site.save_many(1);
+}
+
+test "start: a container's own files are refused, and dev's database may be there" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init_empty(null);
+    defer site.deinit();
+
+    const script =
+        \\cd "$1" && mkdir image written work root &&
+        \\mount -t overlay o -o lowerdir=image,upperdir=written,workdir=work root || exit 9
+        \\timeout 20 "$0" create "$1/root/shop"; echo "exit $?"
+        \\timeout 20 "$0" start --port=0 --data="$1/root"; echo "exit $?"
+        \\timeout 3 "$0" start --development --port=0 --data="$1/root" 2>&1 | grep -c "error:"
+        \\ls root
+        \\chmod -R u+rwx work
+    ;
+    const result = try run_namespaced(&site, &.{"-Urm"}, script);
+    errdefer std.debug.print("{s}{s}\n", .{ result.stdout, result.stderr });
+    // A kernel that lets no user mount one.
+    if (std.mem.startsWith(u8, result.stderr, "mount:")) return error.SkipZigTest;
+    const words = "error: $DATA is in the container's own files (overlayfs), not on a volume\n" ++
+        "  = why: they are deleted with the container, and the next one starts without them\n" ++
+        "  = help: mount a volume, and name it with --data: `docker run -v shop-data:/data`, " ++
+        "then --data=/data. Nothing was changed\n";
+    const root = try std.fs.path.join(site.arena(), &.{ site.folder, "root" });
+    const shop = try std.fs.path.join(site.arena(), &.{ root, "shop" });
+    try testing.expectEqualStrings(try std.mem.concat(site.arena(), u8, &.{
+        try std.mem.replaceOwned(u8, site.arena(), words, "$DATA", shop),
+        try std.mem.replaceOwned(u8, site.arena(), words, "$DATA", root),
+    }), result.stderr);
+    // The port of the one that serves, killed by its time, and no error.
+    try testing.expect(std.mem.startsWith(u8, result.stdout, "exit 1\nexit 1\n0\n"));
+    try testing.expect(std.mem.indexOf(u8, result.stdout, "tiger_web.db\n") != null);
 }

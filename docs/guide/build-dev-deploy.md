@@ -27,7 +27,7 @@ tiger-web dev src/
 | `src/*.ts` | Your handlers: `route`, `prefetch`, `handle`, `render` per action |
 | `schema.sql` | Your tables, as they are now. It makes a new database |
 | `migrations/0001_initial.sql` | How a database gets there: the same first tables. Every later change is a new file ([Changing the tables](where-a-rule-goes.md#changing-the-tables)) |
-| `.tigerweb` | Four settings: the `build` hook, the `start` hook that launches the sidecar, `db` (the database file, `tiger_web.db` if absent), and `body_max`: the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
+| `.tigerweb` | Four settings: the `build` hook, the `start` hook that launches the sidecar, `data` (the folder of the development database, the project's own if absent), and `body_max`: the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
 | `Dockerfile`, `.dockerignore` | A container image for the built project (see Deploy) |
 | `package.json`, `tsconfig.json`, `.gitignore` | The usual |
 | `package-lock.json` | The exact packages the project runs on (tsx 4.22.5, TypeScript 5.9.3, Node's types, and what they need, down to esbuild), the ones the framework's own tests passed with. `npm install` installs those and no newer ones; it writes your project's name into the file the first time. Commit it. To move to newer packages, change the versions in `package.json` and run `npm install` |
@@ -149,18 +149,48 @@ and a build with nothing changed takes none.
 
 ## Run the built server
 
-In the project directory:
+A site's data is in a folder of its own, outside the project: a
+deployment replaces the project, and must not replace the data. Make it
+once, in the project directory:
 
 ```
-tiger-web start --port=3000 --db=app.db -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
+tiger-web create /var/lib/shop
 ```
 
-A new database is made from `schema.sql`; an older one is given the
-migrations it lacks, each said as it is applied
-([Changing the tables](where-a-rule-goes.md#changing-the-tables)). Both
-are compiled into the server.
+That makes the folder, when the one it is in is there, and a database in
+it from `schema.sql`. Only the user who ran the command can read them.
+Then, each time:
 
-`start`, `schema` and `trace` are commands of your project's server.
+```
+tiger-web start --port=3000 --data=/var/lib/shop -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
+```
+
+A start never makes a database. A disk that is not mounted, a name typed
+wrong and a deleted file are each a refusal, and not a new, empty site.
+It gives an older database the migrations it lacks, each said as it is
+applied ([Changing the tables](where-a-rule-goes.md#changing-the-tables)).
+Both, and `schema.sql`, are compiled into the server.
+
+`create` and `start` refuse a folder where the data would be lost, and
+say why:
+
+- one inside the project;
+- one in memory (`tmpfs`: `/tmp` on many machines, `/dev/shm`);
+- one on a network or shared file system (NFS, SMB, FUSE, a folder of
+  the machine your virtual machine runs on): SQLite's locks do not hold
+  there;
+- one in a container's own files (overlayfs) and not on a volume: they
+  are deleted with the container;
+- one this user may not write in, or whose database files are another
+  user's. A volume that another user owns and this one may write in, by
+  its group, is taken. Where the
+  folder's parent is root's, as `/var/lib` is, let root make it first:
+  `sudo install -d -m 700 -o "$(id -un)" /var/lib/shop`.
+
+`create` run a second time refuses, and changes nothing. One that was
+stopped in the middle left no database: run it again.
+
+`create`, `start`, `schema` and `trace` are commands of your project's server.
 `tiger-web` passes them on to `tigerweb/bin/tiger-web`, so on a machine
 that has only the built project you run that file with the same
 arguments.
@@ -170,7 +200,7 @@ writes the same generated files for its own server, and `start` refuses
 a server that is not of the files beside it.
 
 - Options come before the other arguments, in every command:
-  `failures --calls app.db`, not the other way round.
+  `failures --calls /var/lib/shop`, not the other way round.
 - One server runs on a database. A second is refused while the first
   runs, so stop the old one before you start the new one.
 - What follows `--` is the command that runs your sidecar. The server
@@ -228,16 +258,17 @@ a server that is not of the files beside it.
   link or call a payment service, give it another name (`LINK_KEY`,
   say) and another value.
 
-What the server keeps, and where:
+What the server keeps in the folder. The names are its own, and no
+option changes them:
 
 | | |
 |---|---|
-| `app.db` | The database (with SQLite's own `app.db-wal`, `app.db-shm`) |
-| `app.db.wal` | The server's write-ahead log, beside its database. Saved work of your workers is in it that is nowhere else |
-| `app.db.wal.aside-...` | Entries the server took out of its log at a start: the database did not hold what they record (the server had died in the middle of a request, or the database was put back from an older backup), or the end of the log could not be read. Kept for you to read. The server never reads them |
-| The table `tiger_web_log`, in `app.db` | One row, the server's own: which log belongs to this database, and how far the work of workers is saved. Your handlers cannot read or change it: every name that begins with `tiger_web_` (in any case) is the framework's. SQL of a handler, a worker or a prefetch that names one fails as SQL that cannot be run (the request gets the failure page, a worker's query fails), and the build stops at SQL it can read that names one. The build refuses a `schema.sql` or a migration that does |
-| The tables `tiger_web_migrations` and `tiger_web_schema`, in `app.db` | The server's own as well: which migrations were applied, and the tables as the last one left them |
-| `app.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures-inputs`, what the handler was given. Its whole size (130 MB at 256) is reserved on the disk at start, and only when 64 MB stay free after it: with less, the server says so and the site runs without a record. Under `dev` it takes disk only as records are written. `--failures=<N>` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures-calls`). Read it with `tiger-web failures app.db`: [When something fails](failures.md) |
+| `tiger_web.db` | The database (with SQLite's own `tiger_web.db-wal`, `tiger_web.db-shm`) |
+| `tiger_web.db.wal` | The server's write-ahead log, beside its database. Saved work of your workers is in it that is nowhere else |
+| `tiger_web.db.wal.aside-...` | Entries the server took out of its log at a start: the database did not hold what they record (the server had died in the middle of a request, or the database was put back from an older backup), or the end of the log could not be read. Kept for you to read. The server never reads them |
+| The table `tiger_web_log`, in `tiger_web.db` | One row, the server's own: which log belongs to this database, and how far the work of workers is saved. Your handlers cannot read or change it: every name that begins with `tiger_web_` (in any case) is the framework's. SQL of a handler, a worker or a prefetch that names one fails as SQL that cannot be run (the request gets the failure page, a worker's query fails), and the build stops at SQL it can read that names one. The build refuses a `schema.sql` or a migration that does |
+| The tables `tiger_web_migrations` and `tiger_web_schema`, in `tiger_web.db` | The server's own as well: which migrations were applied, and the tables as the last one left them |
+| `tiger_web.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures-inputs`, what the handler was given. Its whole size (130 MB at 256) is reserved on the disk at start, and only when 64 MB stay free after it: with less, the server says so and the site runs without a record. Under `dev` it takes disk only as records are written. `--failures=<N>` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures-calls`). Read it with `tiger-web failures /var/lib/shop`: [When something fails](failures.md) |
 | `/dev/shm/tiger-<port>`, `tiger-<port>-workers` | Memory shared with the sidecar, about 11 MB. One pair per port: the next server on the port replaces them |
 
 **Stopping it.** The server has no shutdown procedure. Kill it. What it
@@ -255,15 +286,15 @@ whatever file it finds beside a database, another database's too.
 runs or not:
 
 ```
-mkdir -p backups/2026-12-27
-sqlite3 app.db ".backup backups/2026-12-27/app.db"
+mkdir -m 700 /var/lib/shop-2026-12-27
+sqlite3 /var/lib/shop/tiger_web.db ".backup /var/lib/shop-2026-12-27/tiger_web.db"
 ```
 
 - It holds every row that was saved when it was made. Keep it on
   another machine.
 <!-- restore: name the command here -->
 - **To go back to it,** stop the server, and start on the backup:
-  `--db=backups/2026-12-27/app.db`. Leave the files you had as they are:
+  `--data=/var/lib/shop-2026-12-27`. Leave the files you had as they are:
   they may hold rows the backup does not.
 - A server started on a backup begins a log of its own. It does nothing
   for the workers that had not finished when the backup was made, and
@@ -280,6 +311,10 @@ to it is to delete a file.
 
 | It says | What it is |
 |---|---|
+| the folder is not there, or there is no database in it | The disk is not mounted, or `--data` is wrong. For a new site: `tiger-web create` |
+| the database is gone, and files of it are still there | Something deleted or moved `tiger_web.db` alone. Start on your last backup |
+| the database is empty | Something cut the file. Start on your last backup |
+| the folder is inside the project, in memory, on a network file system, or in a container's own files; it cannot be written, or its files are another user's | A place where the data would be lost ([Run the built server](#run-the-built-server)) |
 | the disk is almost full, or is full | A start needs 64 MB free. Nothing is wrong with the database: make room, and start again |
 | the database is locked by another program | The `sqlite3` tool with a transaction open, or a backup being made. It names the program when the system says which |
 | this user may not write it | The files are another user's, or the disk is read-only |
@@ -433,6 +468,7 @@ The scaffolded `Dockerfile` packages a built project:
 npm install
 tiger-web build src/
 docker build -t myapp .
+docker run --rm -v myapp-data:/data myapp ./tigerweb/bin/tiger-web create /data
 docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
     --security-opt seccomp=unconfined myapp
 ```
@@ -442,15 +478,18 @@ docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
   Without it the server says so and exits. A profile that allows
   `io_uring_setup`, `io_uring_enter` and `io_uring_register` is the
   narrower way to do the same.
-- The database and its log are in `/data`. Keep that on a volume.
-- The server makes the tables of a new database, and applies the
-  migrations an older one lacks, when the container starts.
+- The database and its log are in `/data`. The first `docker run`
+  makes them, once, on the volume `myapp-data`; a container started without
+  that volume is refused, and does not begin an empty site.
+- The server applies the migrations an older database lacks when the
+  container starts.
 
 ## Other commands of the server
 
 | | |
 |---|---|
-| `tiger-web failures app.db [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
-| `tiger-web schema --db=app.db reset` | Delete the database, every row of it, and empty its log. The next start makes a new one. Refused while a server runs on it, and for a file that is not a database or is not there |
+| `tiger-web failures /var/lib/shop [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
+| `tiger-web create /var/lib/shop` | Make a site's database, once ([Run the built server](#run-the-built-server)) |
+| `tiger-web schema --data=. reset` | Delete the database of a folder (`.`: the one `dev` made), every row of it, and empty its log. `dev` makes a new one, and so does `create`. Refused while a server runs on it, and for a file that is not a database or is not there |
 | `tiger-web trace --max=50mb :3000` | Capture a Chrome Tracing file from the running server on port 3000 |
 | `tiger-web start --log-debug ...` | Debug log output |
