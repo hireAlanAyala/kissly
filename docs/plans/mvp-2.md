@@ -101,9 +101,9 @@ What it asks of Kissly, most important first:
    The worker's own code needs an answer too.
 2. [ ] **Nothing says which rules have no test that would notice.** This
    is what pays for repeating checks (`decision-repeat-checks.md`). The
-   auditor's page names a refusal no test reached. Breaking each check in
-   turn, "later, not ruled" in `check.md`, would find more of the
-   sixteen, and is worth moving up.
+   auditor's page names a refusal no test reached. `check`, left running,
+   breaks each rule in turn and names those no test noticed (the owner,
+   2026-12-27: `check.md`, "What belongs in it").
 3. [ ] **One slow service stops the others.** All workers share 16
    places, so sign-in mails waiting on a slow mail service stopped
    bookings and refunds. The developer cannot know this and should not
