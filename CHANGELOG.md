@@ -6,6 +6,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#160](https://github.com/hireAlanAyala/tiger_web/pull/160)
+
+  The first recipe is "Loading states", and teaches the pattern and not the example: a short wait
+  is a signal's, and one that a reload must still show is a row's.
+
 - [#158](https://github.com/hireAlanAyala/tiger_web/pull/158)
 
   Every SQL statement a TypeScript action runs is now one the build has checked.

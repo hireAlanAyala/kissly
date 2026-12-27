@@ -1,22 +1,22 @@
-// The recipe "Show that a worker is running", in a real browser: headless
+// The recipe "Loading states", in a real browser: headless
 // Chromium (chromium.js) against `tiger-web dev` with its real sidecar.
 //
-//   node packages/client/test/recipe_worker_progress.js ready <base url>
-//   node packages/client/test/recipe_worker_progress.js failed <base url>
+//   node packages/client/test/recipe_loading_states.js ready <base url>
+//   node packages/client/test/recipe_loading_states.js failed <base url>
 //
-// `ready` is the app of site/docs/recipes/show-a-worker-is-running.md as
-// it is (examples/recipes/worker-progress): the bar while the worker runs
+// `ready` is the app of site/docs/recipes/loading-states.md as
+// it is (examples/recipes/loading-states): the bar while the worker runs
 // and what it made, on two open pages and on one loaded again; and two
 // clicks at once. `failed` is the same app when its worker throws.
 //
 // Run by `zig build test-project`
-// (src/project_tests_recipe_worker_progress.zig). No browser: the run
+// (src/project_tests_recipe_loading_states.zig). No browser: the run
 // fails, naming where it looked.
 import { launch } from './chromium.js'
 
 const [which, base] = process.argv.slice(2)
 if (process.argv.length !== 4 || !['ready', 'failed'].includes(which)) {
-  console.error('usage: node packages/client/test/recipe_worker_progress.js ready|failed <base url>')
+  console.error('usage: node packages/client/test/recipe_loading_states.js ready|failed <base url>')
   process.exit(2)
 }
 const { browser, cdp, js, logs, newPage, close } = await launch()
@@ -49,6 +49,13 @@ const seen = `(() => {
 const note = 'Started. You can leave this page.'
 const empty = ['', '', false]
 const click = `document.querySelector('button').click()`
+// Each change of the button from on to off and back, as the page made it.
+const watch = `{
+  const button = document.querySelector('button')
+  window.button_seen = []
+  new MutationObserver(() => window.button_seen.push(button.disabled))
+    .observe(button, { attributes: true, attributeFilter: ['disabled'] })
+}`
 // Gone if the page is loaded again.
 const mark = `window.not_reloaded = true`
 const marked = `window.not_reloaded === true`
@@ -60,7 +67,7 @@ async function open(path, page = { cdp, js }) {
 }
 
 async function isReady() {
-  // Two clicks at once: one worker, which the test counts.
+  // Two clicks at once: the button is off at the first, so one call.
   await open('/reports/' + 'a'.repeat(32))
   await shows('no report yet: two empty places', seen, empty)
   check('and the button', await js(`document.querySelector('button').innerText`), 'Make the report')
@@ -74,13 +81,20 @@ async function isReady() {
   await open(path, other)
   await shows('another report: two empty places', seen, empty)
   await shows('and on a second page', seen, empty, other.js)
+  const off = `document.querySelector('button').disabled`
+  check('the button is on', await js(off), false)
+  await js(watch)
   await js(click)
   await shows('one click: the bar, and what it says', seen, [note, '', true])
+  check('the button was off until the answer, and is on again', await js('window.button_seen'), [true, false])
   await shows('the bar on the second page, which asked for nothing', seen, ['', '', true], other.js)
+  // Its own button is on: the row is what lets one worker run.
+  await other.js(click)
+  await shows('pressed on the second page too: it is said there', seen, [note, '', true], other.js)
   await open(path)
   await shows('loaded again while the worker runs: the bar', seen, ['', '', true])
   await shows('the worker is done: the report', seen, ['', 'Your report is ready.', false])
-  await shows('and on the second page', seen, ['', 'Your report is ready.', false], other.js)
+  await shows('and on the second page', seen, [note, 'Your report is ready.', false], other.js)
   check('which was not loaded again', await other.js(marked), true)
   check('nothing in the second page\'s console', other.logs, [])
 }

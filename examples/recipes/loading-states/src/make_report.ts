@@ -14,9 +14,11 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 
 // [handle] .make_report
 export function handle(ctx: HandleContext, db: WriteDb): string {
-  if (ctx.prefetched.report?.status === "working") return "ok"; // one at a time
+  // One at a time.
+  if (ctx.prefetched.report?.status === "working") return "ok";
   db.execute(`INSERT INTO reports (id, status) VALUES (?1, 'working')
-    ON CONFLICT (id) DO UPDATE SET status = 'working'`, [ctx.id]).expectRows(1);
+    ON CONFLICT (id) DO UPDATE SET status = 'working'`, [ctx.id])
+    .expectRows(1);
   worker.build_report(ctx.id, {});
   return "ok";
 }

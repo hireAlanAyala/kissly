@@ -23,9 +23,17 @@ export function render(ctx: RenderContext, page: Page): void {
 <html>
 <head><meta charset="utf-8"><title>Report</title></head>
 <body>
-<script type="kissly">sig id = ${value(ctx.id)};
-action.report_status(id, {});</script>
-<button onclick="action.make_report(id, {})">Make the report</button>
+<script type="kissly">
+sig id = ${value(ctx.id)};
+sig sending = false;
+async function make() {
+  sending = true;
+  try { await action.make_report(id, {}); }
+  finally { sending = false; }
+}
+action.report_status(id, {});
+</script>
+<button onclick="make()" disabled="{{sending}}">Make the report</button>
 <p id="note"></p>
 <p id="report"></p>
 </body>

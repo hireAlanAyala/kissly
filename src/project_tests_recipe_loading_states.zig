@@ -1,10 +1,10 @@
-//! Project tests: the recipe "Show that a worker is running".
+//! Project tests: the recipe "Loading states".
 //!
-//! `examples/recipes/worker-progress`, the app the code of
-//! `site/docs/recipes/show-a-worker-is-running.md` is from
+//! `examples/recipes/loading-states`, the app the code of
+//! `site/docs/recipes/loading-states.md` is from
 //! (`docs_check.zig` holds the two together), in a scaffolded project
 //! under `dev`, used in a real browser
-//! (`packages/client/test/recipe_worker_progress.js`): as it is, then
+//! (`packages/client/test/recipe_loading_states.js`): as it is, then
 //! with a worker that throws.
 //!
 //! A recipe has a test of its own, written out: copy this file and that
@@ -16,7 +16,7 @@ const project_tests = @import("project_tests.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const Shell = @import("shell.zig");
 
-const example = "examples/recipes/worker-progress";
+const example = "examples/recipes/loading-states";
 
 test "recipe: a page shows that a worker is running, in a browser" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
@@ -40,7 +40,8 @@ test "recipe: a page shows that a worker is running, in a browser" {
     try browse(shell, dev.port, "ready");
     try project_tests_types.check(shell, project);
 
-    // Two reports were made with three clicks, two of them at once: two
+    // Two reports were made with four clicks. The button stopped one, on
+    // its own page; a second page's was sent, and the row stopped it: two
     // runs of the worker, each of which submits `report_ready` once.
     {
         try shell.pushd(project);
@@ -72,7 +73,7 @@ test "recipe: a page shows that a worker is running, in a browser" {
 }
 
 fn browse(shell: *Shell, port: u16, page: []const u8) !void {
-    try shell.exec("node packages/client/test/recipe_worker_progress.js {page} {base}", .{
+    try shell.exec("node packages/client/test/recipe_loading_states.js {page} {base}", .{
         .page = page,
         .base = try shell.fmt("http://localhost:{d}", .{port}),
     });
