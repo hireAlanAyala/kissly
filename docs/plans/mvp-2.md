@@ -17,9 +17,9 @@ Each line points to where the thing is worked out. A line that says
 - [x] Written tests, `tests/*.test` (`action-tests.md`): #135, merged
   2026-12-26.
 - [ ] Every call takes the same arguments, in every language
-  (`../internal/decision-one-call-shape.md`).
-- [ ] TypeScript refuses a whole number it cannot hold
-  (`../internal/decision-adapter-core.md`): #137.
+  (`../internal/decision-one-call-shape.md`): written and reviewed, #142.
+- [x] TypeScript refuses a whole number it cannot hold
+  (`../internal/decision-adapter-core.md`): #137, merged 2026-12-26.
 - [x] Handlers and workers are not given `SECRET_KEY`, which signs the
   login cookies: #132, merged 2026-12-26.
 - [x] A test program that never ends names its seed and fails within
@@ -28,31 +28,29 @@ Each line points to where the thing is worked out. A line that says
   program can loop for ever while it prints its trace. Not the server.
   Merged: #134.
 - [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
-  steps. Steps 1 and 5 are #138; 2 to 4 follow when it is merged.
+  steps. Steps 1 and 5 are merged (#138); 2 to 4 are next.
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Being fixed, one at a time,
   each checked against how it behaves now: the frame checksum, reading a
   browser's headers, the check of a page for control characters, the
-  signing key prepared again each time. Speeds are still to be measured.
+  signing key prepared again each time. All written: #141. Measured on a
+  rented machine: a page of 130 KB 70% more a second, a small page as a
+  browser asks for it 11%.
   After those, in the TypeScript process: column names decoded again on
   every CALL. Real but too small to do alone: the route table searched
   again, SQLite's locks for threads it does not have.
 - [ ] A text that begins with a byte order mark (U+FEFF) reaches a
   TypeScript handler without it, so writing it back changes the data:
-  found 2026-12-26, being fixed first.
+  found 2026-12-26, fixed in #141.
 - [x] The two measurements before `pack` is built, made 2026-12-26
   (`pack-measure.md`), and the limited loop after them. They led to the
   owner's choice: a bucket for a real site, a folder for development only.
 - [x] The server looks only at the places for live pages that are in
   use: #136, merged 2026-12-26.
-- [ ] The server remembers prepared SQL for writes too, and two reads no
-  longer push each other out (approved by the owner, 2026-12-26). Written
-  and reviewed. Measured on a rented machine: refused orders 33% more a
-  second, stock transfers 21%, reads the same, accepted orders 1.6%
-  fewer. The last is not the cache: SQLite's memory for an order's
-  temporary table is given back to the system and fetched again each
-  time, on main too. With that memory kept, orders went from 5,058 to
-  11,144 a second. The cache merges with that fix, not before.
+- [x] The server remembers prepared SQL for writes too, and keeps the
+  memory SQLite frees: #139, merged 2026-12-27. On a rented machine
+  accepted orders went from 5,054 to 11,082 a second, refused ones from
+  19,291 to 25,957, stock transfers from 13,696 to 16,543; reads the same.
 
 ## The order after that (owner)
 
