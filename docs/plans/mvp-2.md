@@ -126,12 +126,24 @@ an id the page chose is the id of one row in one table; all workers share
 the places, and what to do meanwhile; crash recovery is not tested. The
 last two are to be taken out again when 3 and `check`'s crashes are done.
 
-**The order from here** (the owner, 2026-12-27): the fixes under way;
-then the tool that breaks each rule in turn, since repeating a check only
-pays when something notices that two copies disagree; then one design for
-workers, of 3 and of picking up work whose answer was lost, which each
-application now writes for itself (a scheduled job that asks again); then
-the remeasurement.
+**The order from here** (the owner, 2026-12-27):
+
+1. The fixes under way: `given`, the project's size, the errors that leave
+   a developer stuck, and with them one refused test no longer stopping
+   the others. `schema reset` refusing a file that is no database first.
+2. The page an auditor reads (`check.md`), its rules and writers first.
+   It names the refusals that no test reached, which needs no breaking,
+   and the other actions that write what one action writes, which is what
+   somebody who has just fixed a rule has to know.
+3. The server remembers a request's headers once read (below), after the
+   split of `server.zig`.
+4. Workers: places for each, and work whose answer was lost
+   (`workers-places-and-lost-work.md`).
+5. Counting, on the booking application, how many conditions of its SQL no
+   test depends on. Only then the tool that breaks each rule: designed,
+   and it stands for 32 of the 88 planted faults and 7 of the 16 without a
+   test, since no tool knows what a refund should be.
+6. The remeasurement. The loop's first three turns come before 5.
 
 **The remeasurement.** What it asks: does the agent spend its effort on
 the business? The first run, by the agent's own estimate: rules and tests
