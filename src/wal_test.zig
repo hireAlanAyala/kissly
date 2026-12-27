@@ -294,15 +294,16 @@ test "WAL truncation recovery" {
     }
 }
 
-test "WAL empty writes (read-only mutation)" {
+test "WAL: an entry of no writes, as old logs hold" {
     cleanup();
     defer cleanup();
 
     var wal = try Wal.init(test_path(), null, marker.identity());
     defer wal.deinit();
 
-    // Append entry with zero writes — technically a mutation that decided
-    // not to write (e.g., handler returned early with an error status).
+    // Until 2026-12-27 a mutation whose Zig handle changed nothing left
+    // one. The server writes none now (`HandleDone.logged` in
+    // `server.zig`), and a log that holds them is read as ever.
     var scratch: [4096]u8 = undefined;
     wt.append_writes(&wal, &marker, .create_product, 1000, "", 0, "", 0, &scratch);
 

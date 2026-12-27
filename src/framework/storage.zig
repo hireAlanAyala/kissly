@@ -499,6 +499,13 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 return .{ .storage = storage, .record_buf = buf };
             }
 
+            /// The writes that ran, as the log holds them: empty when
+            /// they are not recorded.
+            pub fn recorded(self: *const WriteView) []const u8 {
+                const buf = self.record_buf orelse return "";
+                return buf[0..self.record_pos];
+            }
+
             /// Execute a write statement. Asserts success — if prefetch
             /// validated the data, the write must succeed. A failure here
             /// means the handler's precondition check was wrong.

@@ -101,7 +101,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
 
             /// A submitted operation: the log op of the dispatch whose
             /// end this slot runs the operation for. 0: not one.
-            /// `commit_execute_writes` writes its terminal entry
+            /// `Server.transaction_end` writes its terminal entry
             /// (`wal.EntryFlags.completion` or `completion_failure`) and
             /// resolves the dispatch.
             worker_completes_op: u64 = 0,

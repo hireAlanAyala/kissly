@@ -171,7 +171,8 @@ the server runs them as it runs a two-trip request's and sends
 `handle_render` with no route section and no visitor, so nothing is
 rendered. `commit_execute_writes` applies the answer: the handle's
 writes, the log entry that resolves the dispatch and the resolve of
-the pending index are one commit. Every operation a worker can submit
+the pending index are one commit (`transaction_end`, which ends a Zig
+handle's transaction too). Every operation a worker can submit
 is marked as one that writes, so its commit always appends an entry
 and takes the mutation turn.
 
