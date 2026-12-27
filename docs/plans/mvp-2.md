@@ -73,50 +73,60 @@ Each line points to where the thing is worked out. A line that says
    counted against a list neither was shown. After that the owner builds
    a real one, and someone else runs it.
 
-## The booking application, first findings (2026-12-27)
+## The booking application, what it showed (2026-12-27)
 
 An agent with the user guide, the tool and one page of what a studio's
 owner wants wrote 62 rules before any code, then the application: 38
-action and worker files, 71 written tests that pass in 24 seconds. A second agent,
-shown neither the first one's notes nor the list it is scored against,
-is attacking it. What gets through is written here when it is done.
+action and worker files, 71 written tests that pass in 24 seconds. A
+second agent, shown neither the first one's notes nor the list both are
+scored against, attacked it.
 
-Found by the building of it:
+- **14 faults in the application**, each shown by a test that fails. None
+  books a room twice, refunds twice or gets the month's sums wrong. The
+  worst: a customer can make a booking that staff cannot cancel, because
+  the id the page chose for it was already a key in the table of mails.
+- **88 faults planted, 24 got through `check`.** The build stopped 10,
+  the tests 54. Sixteen had no test, mostly a rule tested in one action
+  and not in its sibling. Five `check` cannot see at all: three in what
+  a worker is given or does, two in what puts things right after a crash.
+  Two change nothing that lasts, and one was caught by `node --test`
+  alone.
 
-- [ ] **A project of 47 actions with workers did not compile**, with
-  errors from inside the framework's files, and one action with about 18
-  statuses ended the build in a crash. The builder folded actions and
-  statuses together to get under it, which made the code worse. Being
-  fixed first: every size gets a stated limit, a build error at the
-  developer's line, and a test at the limit.
-- [ ] The guide has nothing on roles (staff, customers, how the first
-  owner gets in, how a test gets one), on turning a local date and hour
-  into a moment, on bookings that overlap, on where a setting a handler
-  needs lives, or on a page function that escapes text.
-- A handle cannot return a status from a shared function, so two actions
-  with the same checks spell out every refusal. **It stays so** (the
-  owner, 2026-12-27: TigerBeetle repeats its checks and distrusts
-  abstraction; its `create_transfer` and `post_or_void_pending_transfer`
-  each list their own). A calculation can be shared, a decision is
-  written where it is taken. To do: the guide says it.
-- [ ] One refused test stops the whole run. The others should still run.
-  Not in order to write tests first: the owner doubts that way of
-  working, and the trial's brief asked for it, not the guide. What found
-  weak tests was breaking each rule on purpose afterwards.
-- [ ] Signing in is 37% of the lines of the application's tests: about
-  six a person, in each test. Tests share no steps, and **sharing is not
-  the cure** by the same rule. TigerBeetle's tests repeat their accounts
-  in every test too, at one line each. Nothing is built for it now
-  (`../internal/decision-repeat-checks.md`); the owner's own application
-  shows whether it is felt.
-- [ ] `check` prints a note for every name that is a letter from another.
-  All 13 here were meant.
-- [ ] A step of `check` stops at 50,000 actions, and `at` takes no
-  seconds. Neither is in the guide.
-- [ ] The `tsconfig.json` that `new` makes refuses the import that
-  `testing.md` shows.
-- [ ] The guide points to the example shop and `docs/internal`, which
-  somebody with only the tool does not have.
+What it asks of Kissly, most important first:
+
+1. [ ] **What a worker is told is invisible to a test.** An action that
+   charged for one hour instead of four passed all 71 tests; so did a
+   worker that used a new key for each try of a refund, which pays twice.
+   How a test states what a worker was given is syntax, and the owner's.
+   The worker's own code needs an answer too.
+2. [ ] **Nothing says which rules have no test that would notice.** This
+   is what pays for repeating checks (`decision-repeat-checks.md`). The
+   auditor's page names a refusal no test reached. Breaking each check in
+   turn, "later, not ruled" in `check.md`, would find more of the
+   sixteen, and is worth moving up.
+3. [ ] **One slow service stops the others.** All workers share 16
+   places, so sign-in mails waiting on a slow mail service stopped
+   bookings and refunds. The developer cannot know this and should not
+   have to: a design of ours.
+4. [ ] **A mistake in the page itself goes unseen**: saving a room twice
+   said that somebody else had changed it. Page tests, below.
+5. [ ] **The same id in two tables.** The guide warns of nothing.
+   `check`'s random requests are to use ids again, which would find it.
+6. [ ] The guide on roles (staff, customers, the first owner), on local
+   dates and hours, and on where a setting a handler needs lives.
+7. [ ] Small: one refused test stops the whole run; `at` takes no
+   seconds; `check` does not say that it leaves `.test.ts` files out; the
+   guide does not mention the 50,000 actions a step may run; the
+   `tsconfig.json` of `new` refuses an import that `testing.md` shows;
+   the guide points to files that somebody with only the tool lacks.
+
+Being fixed: a project of 47 actions did not compile, and one action with
+about 18 statuses crashed the build; and the errors that leave a developer
+stuck, of which a list is being made.
+
+Settled by the owner, 2026-12-27: checks and the steps of tests are
+repeated, not shared, and tests are not written before the code
+(`../internal/decision-repeat-checks.md`).
 
 ## Pages tested without a browser
 

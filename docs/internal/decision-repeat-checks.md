@@ -1,10 +1,17 @@
-# Checks are repeated, abstractions are refused
+# Code is repeated, abstractions have to earn their place
 
 The owner, 2026-12-27: "we are allergic to abstractions and we value
 repeated correctness."
 
-**A decision is written where it is taken, again in every place that
-takes it. A fact is kept once.**
+And the same day: "I don't believe that most of the time DRY code is
+good. I believe in WET code", after Dan Abramov's [The WET
+Codebase](https://overreacted.io/the-wet-codebase/): strict adherence to
+code free of duplication "inevitably leads to software we can't
+understand".
+
+**Repeating is the default, for all code. Sharing has to earn its place.
+A decision is written where it is taken, again in every place that takes
+it. A fact is kept once.**
 
 ## What is repeated, and what is not
 
@@ -16,8 +23,10 @@ takes it. A fact is kept once.**
 | A fact | Once | The limit itself, `upcoming_max = 3`; a room's price |
 | A calculation | One function, called by name | `refund_for(paid, starts_at, now)` |
 
-A helper that returns an answer to compute with is fine. One that decides
-for its caller is not: the caller's file no longer says what it refuses.
+A calculation earns its place when two answers that differ would be a
+fault: the refund the page promises and the refund that is paid. That
+two pieces of code look alike does not earn it. A helper that decides for
+its caller never does: the caller's file no longer says what it refuses.
 
 ## Why
 
@@ -40,11 +49,14 @@ and says that they are "never zero cost".
 A rule changed in one action can be forgotten in another. That is the
 true argument against this, and it is not answered by care:
 
-- Every action has a test of its own for each thing it refuses.
+- Every action gets a test of its own for each thing it refuses.
 - The schema holds, for all of them at once, what one row can say.
 - After the tests are written, each rule is broken on purpose, one action
   at a time, to see that a test notices. In the booking application this
-  found three tests that proved nothing.
+  found three tests that proved nothing. A second agent then planted 88
+  faults, and 24 passed the tests, most of them a rule tested in one action
+  and not in its sibling. So this step is not optional, and `check` should
+  come to do it (`../plans/mvp-2.md`).
 
 ## Using it
 

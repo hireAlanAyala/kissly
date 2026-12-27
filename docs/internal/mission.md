@@ -41,4 +41,4 @@ to depart from it).
 See also: `decision-build-rules.md` (what the build owns),
 `decision-correctness-tools.md` (our tools become the developer's),
 `decision-application-rules.md` (where a rule goes),
-`decision-repeat-checks.md` (why a check is written again, not shared).
+`decision-repeat-checks.md` (why code is repeated, not shared).
