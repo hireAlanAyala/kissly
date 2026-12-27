@@ -4781,8 +4781,8 @@ pub const ProjectServer = struct {
     }
 
     /// A wait of `polls` ran out: the log, and then in one line what was
-    /// waited for, whether the machine is the likely reason, and how to
-    /// run this test again. A server that was still being compiled on a
+    /// waited for, how busy the machine was, and how to run this test
+    /// again. A server that was still being compiled on a
     /// busy machine was read twice as a fault of the branch (2026-12-27).
     fn wait_ended_say(dev: *const ProjectServer, waited_for: []const u8, polls: u32) void {
         dev.log_print();
@@ -4794,21 +4794,19 @@ pub const ProjectServer = struct {
         std.debug.print("; {s}\n", .{stdx.panic_bounded.doing()});
     }
 
+    /// What the machine was doing, without a verdict: a run of the gates
+    /// is kept to a share of the cores, and the load is the whole
+    /// machine's, so neither says how busy this run's share was.
     fn machine_say(dev: *const ProjectServer) !void {
         var buffer: [128]u8 = undefined;
         const text = try std.fs.cwd().readFile("/proc/loadavg", &buffer);
-        const load_text = std.mem.sliceTo(text, ' ');
-        const load = try std.fmt.parseFloat(f64, load_text);
-        // The machine's, as the load is: the gates give this process some.
-        const cores_text = try dev.shell.exec_stdout("nproc --all", .{});
-        const cores = try std.fmt.parseInt(u32, cores_text, 10);
-        std.debug.print("The load is {s} on {d} cores: {s}", .{
-            load_text,
+        const cores = try dev.shell.exec_stdout("nproc --all", .{});
+        const cores_ours = try dev.shell.exec_stdout("nproc", .{});
+        std.debug.print("The machine's load is {s} on {s} cores, of which this run may use {s}; " ++
+            "with more work than cores, run it again alone", .{
+            std.mem.sliceTo(text, ' '),
             cores,
-            if (load > @as(f64, @floatFromInt(cores)))
-                "more work than cores, the likely reason"
-            else
-                "the machine is not the likely reason",
+            cores_ours,
         });
     }
 
