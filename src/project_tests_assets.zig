@@ -242,7 +242,10 @@ test "scaffolded project: its assets/ files are served at the addresses of their
         defer shell.popd();
 
         // A server that started would run until the time is up (124).
-        const start = try shell.exec_raw("timeout 20 ./tampered start --port=0 --db=built.db", .{});
+        const start = try shell.exec_raw(
+            "timeout 20 ./tampered start --port=0 --development --data=built",
+            .{},
+        );
         try std.testing.expect(start.term == .Exited);
         try std.testing.expect(start.term.Exited != 0);
         try std.testing.expect(start.term.Exited != 124);

@@ -153,7 +153,7 @@ test "scaffolded project: a page of the client's runs from the rewritten copy, a
     // Replay runs the copy: the record of the page as it is now replays
     // the same, and the one before the edit shows the edit.
     {
-        const replay = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{edited_record.reference}),
         });
@@ -162,7 +162,7 @@ test "scaffolded project: a page of the client's runs from the rewritten copy, a
         }, &.{});
     }
     {
-        const replay = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{recorded.reference}),
         });

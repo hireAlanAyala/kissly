@@ -104,11 +104,15 @@ comptime {
 
     // SQLite-backed modules.
     _ = @import("framework/storage.zig");
+    _ = @import("framework/disk.zig");
+    _ = @import("framework/sqlite.zig");
     _ = @import("framework/migrations.zig");
     _ = @import("framework/authorizer_test.zig");
     _ = @import("framework/migrations_test.zig");
     _ = @import("framework/database_lock.zig");
     _ = @import("framework/panic_test.zig");
+    _ = @import("data_folder.zig");
+    _ = @import("create_command.zig");
     _ = @import("schema_command.zig");
     _ = @import("replay.zig");
     _ = @import("state_machine_test.zig");
@@ -330,6 +334,7 @@ const excluded_files = [_][]const u8{
     // does not have (the path of the built server; the scaffold).
     "src/integration_tests.zig",
     // Imported by integration_tests.zig, in its binary.
+    "src/integration_tests_data.zig",
     "src/integration_tests_saves.zig",
     "src/project_tests.zig",
     // Imported by project_tests.zig, in its binary.

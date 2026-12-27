@@ -186,11 +186,10 @@ const Env = struct {
     }
 };
 
-const restore_words = "stop the server, delete app.db-wal and app.db-shm, then put back the " ++
-    "whole set copied together: app.db, app.db.wal and, if they were copied, their own -wal " ++
-    "and -shm.";
+const restore_words = "start on your last backup, in a folder of its own. Leave these files " ++
+    "as they are: they may hold rows the backup does not.";
 const reset_words = " If every row can be lost (a development database): " ++
-    "`tiger-web schema --db=app.db reset`.";
+    "`tiger-web schema --data=. reset`.";
 
 test "migrations: a new database is made from schema.sql, with every migration recorded" {
     var env: Env = undefined;
@@ -259,7 +258,7 @@ test "migrations: refused, a database newer than the server" {
     try env.serves(&try env.schema(items_after_2, &two));
     const rest = ", and runs only on the schema it was built with\n" ++
         "  = help: start the build that has migration 2, or a newer one. To run this one, " ++
-        restore_words ++ " The copies must have been made before migration 2." ++ reset_words ++
+        restore_words ++ " The backup must be from before migration 2." ++ reset_words ++
         " Nothing was changed\n";
     const head = "error: app.db is newer than this server\n" ++
         "  --> migration 2 (0002_add_weight.sql), applied 2026-12-24T10:12:03Z\n" ++
@@ -423,6 +422,7 @@ test "migrations: refused, a full disk, which says how much room a rebuild needs
             "  = why: the disk is full: a table made again is there twice until the migration " ++
             "ends\n" ++
             "  = help: make room for about twice the size of the table, then start again. " ++
+            "Delete no file whose name begins with the database's: saved rows are in them. " ++
             "Migration 2 was rolled back whole: the database is as migration 1 left it\n",
         try env.text(&refusal, &schema),
     );
@@ -481,9 +481,9 @@ test "migrations: refused, tables without a record" {
 
     const words = "error: app.db has tables and no record of migrations\n  --> `items`{s}\n" ++
         "  = why: this server did not make them, so it cannot tell what they are\n" ++
-        "  = help: if this is the wrong file, correct --db. If it is the right one and every " ++
-        "row in it can be lost, `tiger-web schema --db=app.db reset` deletes the database, " ++
-        "and the next start makes a new one. Nothing was changed\n";
+        "  = help: if this is the wrong folder, correct --data. If it is the right one and " ++
+        "every row in it can be lost, `tiger-web schema --data=. reset` deletes the database, " ++
+        "and `tiger-web create .` makes a new one. Nothing was changed\n";
     try env.tool(items_1);
     const schema = try env.schema(items_1, &one);
     try env.refuses_unchanged(&schema, try std.fmt.allocPrint(env.arena(), words, .{""}));
@@ -496,7 +496,7 @@ test "migrations: refused, tables without a record" {
 
 const locked_words = "error: app.db is locked by another program\n" ++
     "  = why: something other than a server holds it: the sqlite3 tool with a transaction " ++
-    "open, or a copy being made\n" ++
+    "open, or a backup being made\n" ++
     "  = help: end it, then start again.";
 
 test "migrations: refused, a database another program has locked" {
@@ -539,7 +539,7 @@ test "settings: refused, a database that cannot have SQLite's write-ahead log" {
     try testing.expect(shared_none != null);
     // The one a server's connection is opened on is made by the first.
     var first: ?*c.sqlite3 = null;
-    try testing.expectEqual(c.SQLITE_OK, authorizer.open(":memory:", &first));
+    try testing.expectEqual(c.SQLITE_OK, authorizer.open(":memory:", &first, .create));
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_close(first));
     const server = c.sqlite3_vfs_find(authorizer.vfs_name);
     const usual = server.*;
@@ -555,9 +555,10 @@ test "settings: refused, a database that cannot have SQLite's write-ahead log" {
 
 const journal_words = "  = why: in any other mode a program that reads the database stops the " ++
     "server's writes, and a machine that loses power can leave the file damaged\n" ++
-    "  = help: the database and its directory must be the server's to write, on a disk of this " ++
-    "machine: SQLite's write-ahead log does not work on a network file system. Move it there " ++
-    "with every file beside it, then start again. Nothing was changed\n";
+    "  = help: SQLite's write-ahead log does not work on a network file system: have SQLite " ++
+    "copy the database to a folder on a disk of this machine, and start on that: `sqlite3 " ++
+    "<database> \".backup <new folder>/tiger_web.db\"`. Leave these files as they are. " ++
+    "Nothing was changed\n";
 
 test "settings: refused, a database the server may not write" {
     // Root may write to any file.
@@ -569,10 +570,11 @@ test "settings: refused, a database the server may not write" {
     const schema = try env.schema(items_1, &one);
     try env.tool("PRAGMA user_version = 7;");
     try std.posix.fchmodat(env.tmp.dir.fd, "app.db", 0o444, 0);
-    try env.refuses_unchanged(&schema, "error: app.db does not take the setting " ++
-        "journal_mode = WAL\n" ++
-        "  --> journal_mode stayed delete: attempt to write a readonly database\n" ++
-        journal_words);
+    try env.refuses_unchanged(&schema, "error: this user may not write app.db\n" ++
+        "  --> attempt to write a readonly database\n" ++
+        "  = why: the server saves to it, and to files it makes beside it\n" ++
+        "  = help: `ls -la .` says whose they are: run the server as that user. If the disk " ++
+        "is read-only, `findmnt -T app.db` says so. Nothing was changed\n");
 }
 
 test "settings: refused, a database another program reads in another mode" {
@@ -622,13 +624,17 @@ test "settings: one SQLite answers otherwise for is refused by its name" {
             "the one the framework carries, then start again. Nothing was changed\n",
         try env.text(&refusal, &schema),
     );
-    // A full disk is not a setting's fault.
-    const full: migrations.Refusal = .{ .reason = .disk_full };
+    // A full disk is not a setting's fault, and has its own words.
+    const full: migrations.Refusal = .{ .reason = .{ .disk = .{
+        .fault = .disk_full,
+        .message = migrations.Message.init("database or disk is full"),
+    } } };
     try testing.expectEqualStrings(
-        "error: the disk has no room for app.db\n" ++
-            "  = why: the server writes to its database before it answers anyone\n" ++
-            "  = help: make room (`df -h` shows what is free), then start again. A full disk " ++
-            "does no harm to the database: delete no file beside it. " ++
+        "error: the disk of app.db is full\n" ++
+            "  --> database or disk is full\n" ++
+            "  = why: nothing is wrong with the database: every row that was saved is there\n" ++
+            "  = help: make room on that disk (`df -h` shows what is free), then start again. " ++
+            "Delete no file whose name begins with the database's: saved rows are in them. " ++
             "Nothing was changed\n",
         try env.text(&full, &schema),
     );
@@ -702,9 +708,10 @@ test "migrations: refused, a file that is no database" {
     try env.tmp.dir.writeFile(.{ .sub_path = "app.db", .data = "not a database, " ** 64 });
     try env.refuses_unchanged(
         &try env.schema(items_1, &one),
-        "error: app.db cannot be read as a database\n  --> file is not a database\n" ++
-            "  = why: the file is not an SQLite database, or is a damaged one\n" ++
-            "  = help: if this is the wrong file, correct --db. If it is the right one, " ++
+        "error: app.db is not a database\n  --> file is not a database\n" ++
+            "  = why: the file does not begin as an SQLite database does: another file is in " ++
+            "its place, or its beginning was written over\n" ++
+            "  = help: if this is the wrong folder, correct --data. If it is the right one, " ++
             restore_words ++ " Nothing was changed\n",
     );
 }

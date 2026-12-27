@@ -314,11 +314,11 @@ fn reference_write(target: *[reference_digits]u8, reference: u128) void {
 pub const name_max = protocol.operation_name_max;
 
 /// The longest database path the page's commands name. `main.zig`
-/// refuses `--failures-on-page` with a longer `--db`, rather than show a
+/// refuses `--failures-on-page` with a longer `--data`, rather than show a
 /// command cut short: 1,024 bytes is past any path a developer types,
 /// and it keeps the page inside a connection's send buffer
 /// (`development_response_size_max`).
-pub const db_path_max = 1024;
+pub const data_path_max = 1024;
 
 /// The most bytes one byte of the database path becomes in a command:
 /// a `'` is closed, escaped and opened again for the shell (`'\''`, four
@@ -329,7 +329,7 @@ const path_byte_growth_max = 16;
 /// A path in a command: each byte at its most, the quotes around it
 /// (`&#39;` each), and `./` before one that begins with `-`, which the
 /// command would take for a flag.
-const command_path_max = db_path_max * path_byte_growth_max + 2 * "&#39;".len + "./".len;
+const command_path_max = data_path_max * path_byte_growth_max + 2 * "&#39;".len + "./".len;
 
 /// The most bytes one byte of shown text becomes: `&quot;`. A line
 /// break is `&#10;` or `&#13;`, 5, so that the section is one line: one
@@ -394,8 +394,8 @@ pub const Shown = struct {
 /// next. Held by `main.zig` (or a test) and named by the server
 /// (`Server.failure_development`); null in production.
 pub const Development = struct {
-    db_path_buf: [db_path_max]u8,
-    db_path_len: u16,
+    data_path_buf: [data_path_max]u8,
+    data_path_len: u16,
     /// The last failed request's record: set where the slot is given up
     /// on (`Failures.slot_failed`), read by its page, written just after
     /// in the same call (`cancel_slot`).
@@ -406,25 +406,25 @@ pub const Development = struct {
     /// page is written (`Failures.page_write`).
     handlers_ready: bool,
 
-    /// `db_path` as the server was given it: the commands are run
+    /// `data_path` as the server was given it: the commands are run
     /// from the directory the server was started in.
     pub fn init(path: []const u8) Development {
         assert(path.len > 0);
-        assert(path.len <= db_path_max);
+        assert(path.len <= data_path_max);
         var development = Development{
-            .db_path_buf = undefined,
-            .db_path_len = @intCast(path.len),
+            .data_path_buf = undefined,
+            .data_path_len = @intCast(path.len),
             .shown = null,
             .shown_text_buf = undefined,
             .handlers_ready = true,
         };
-        stdx.copy_disjoint(.exact, u8, development.db_path_buf[0..path.len], path);
+        stdx.copy_disjoint(.exact, u8, development.data_path_buf[0..path.len], path);
         return development;
     }
 
-    pub fn db_path(development: *const Development) []const u8 {
-        assert(development.db_path_len > 0);
-        return development.db_path_buf[0..development.db_path_len];
+    pub fn data_path(development: *const Development) []const u8 {
+        assert(development.data_path_len > 0);
+        return development.data_path_buf[0..development.data_path_len];
     }
 
     /// Keep `shown` for the page written next, its text copied.
@@ -728,7 +728,7 @@ fn section_write(
         "started in:</p>");
     inline for (.{ "failures", "replay" }) |command| {
         out.raw(pre_open ++ "tiger-web " ++ command ++ " ");
-        shell_word_write(out, development.db_path());
+        shell_word_write(out, development.data_path());
         out.print(" {x:0>32}</pre>", .{shown.reference});
     }
     if (!shown.frames_kept) {
@@ -812,7 +812,7 @@ const DurationText = struct {
 /// a `'` in it written `'\''`. One that begins with `-` is given `./`.
 fn shell_word_write(out: *Out, path: []const u8) void {
     assert(path.len > 0);
-    assert(path.len <= db_path_max);
+    assert(path.len <= data_path_max);
     const plain = for (path) |byte| {
         const safe = std.ascii.isAlphanumeric(byte) or
             std.mem.indexOfScalar(u8, "_./+,:@%=-", byte) != null;
@@ -1739,7 +1739,7 @@ test "failure page: the record's section: the worst case fits" {
     try testing.expect(words.written().len <= section_words_max);
 
     // Every value at its longest, each byte the one that grows most.
-    const path = "'" ** db_path_max;
+    const path = "'" ** data_path_max;
     const text = "\"" ** protocol.failure_text_max;
     const name = "\"" ** name_max;
     development = Development.init(path);

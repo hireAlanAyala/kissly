@@ -10,22 +10,14 @@ first, with what to do until it does.
 
 | | Held | In part | Open |
 |---|---|---|---|
-| The 35 promises | 11 | 20 | 4 |
-| Their claims | 56 | 4 | 26 |
-| The nine nobody can do without | 4 | 4 | 1 |
-| Their claims | 22 | 1 | 6 |
+| The 35 promises | 12 | 19 | 4 |
+| Their claims | 57 | 4 | 25 |
+| The nine nobody can do without | 5 | 3 | 1 |
+| Their claims | 23 | 1 | 5 |
 
 The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 
 ## What does not hold today
-
-### 1. One server for one database, by any name
-
-**A second server that reaches the database by another name, a link to its file, is refused too.**
-
-- Today: What is locked is a file whose name is made from the database's name as it was given. Two servers given two names for one database can both run, and each can overwrite what the other saved.
-- Until then: Start the server with one path for its database, and make no link to that file.
-- Waits for: the lock on the database itself, which the work on starts and backups makes.
 
 ### 3. A save goes in whole or not at all
 
@@ -266,7 +258,7 @@ not here yet.
 
 ## Every promise, and its proof
 
-### 1. One server for one database, by any name: in part (one of the nine)
+### 1. One server for one database, by any name: held (one of the nine)
 
 - **held.** While a server runs, a second one started on the same database is refused. One that was killed leaves the database free.
   - the mistake: "database lock: held until its descriptor is closed, and not inherited" in `src/framework/database_lock.zig`
@@ -278,8 +270,11 @@ not here yet.
   - the mistake: "start: a process the server starts has none of its descriptors, and dies with it" in `src/integration_tests.zig`
   - correct code: "database lock: a start waits for the lock of a server that is ending" in `src/framework/database_lock.zig`
   - break: in `src/framework/database_lock.zig`, caught by "database lock: held until its descriptor is closed, and not inherited"
-- **open.** A second server that reaches the database by another name, a link to its file, is refused too.
-  - as it is today: "saves: a database by a second name is given a second server" in `src/integration_tests_saves.zig`
+- **held.** A second server that reaches the database by another name, a link to its file or its folder or the folder mounted twice, is refused too.
+  - the mistake: "start: one server on a database, by whatever name it is reached" in `src/integration_tests_data.zig`
+  - the mistake: "database lock: another name of the file is refused, with a server on it or not" in `src/framework/database_lock.zig`
+  - correct code: "database lock: a start waits for the lock of a server that is ending" in `src/framework/database_lock.zig`
+  - break: in `src/framework/database_lock.zig`, caught by "database lock: another name of the file is refused, with a server on it or not"
 
 ### 2. No other program writes to the database: in part
 
@@ -375,6 +370,8 @@ not here yet.
 ### 7. A failure is given its true cause: in part
 
 - **held.** A start that cannot use its database says why: a full disk, a lock, a file it may not write, a file that is no database, rows a migration does not allow.
+  - the mistake: "sqlite: each fault of the disk is told apart, and none is made of the SQL's" in `src/framework/sqlite.zig`
+  - the mistake: "data: damaged, not a database and not writable are told apart, and nothing is changed" in `src/integration_tests_data.zig`
   - the mistake: "migrations: refused, a full disk, which says how much room a rebuild needs" in `src/framework/migrations_test.zig`
   - the mistake: "migrations: refused, a database another program has locked" in `src/framework/migrations_test.zig`
   - the mistake: "settings: refused, a database the server may not write" in `src/framework/migrations_test.zig`
@@ -382,8 +379,8 @@ not here yet.
   - the mistake: "migrations: refused, a migration the rows do not allow, rolled back whole" in `src/framework/migrations_test.zig`
   - correct code: "migrations: a new database is made from schema.sql, with every migration recorded" in `src/framework/migrations_test.zig`
   - correct code: "migrations: a database that is behind gets what is missing, one after the other" in `src/framework/migrations_test.zig`
-  - break: in `src/framework/migrations.zig`, caught by "migrations: refused, a full disk, which says how much room a rebuild needs"
-  - break: in `src/framework/migrations.zig`, caught by "migrations: refused, a database another program has locked"
+  - break: in `src/framework/sqlite.zig`, caught by "sqlite: each fault of the disk is told apart, and none is made of the SQL's"
+  - break: in `src/framework/sqlite.zig`, caught by "migrations: refused, a database another program has locked"
 - **held.** While it serves, a write that breaks a rule of your schema is reported as your application's, with the rule's name and the SQL.
   - the mistake: "failures: a request whose write breaks a CHECK: nothing applied, the constraint named" in `src/sim_sidecar_failures.zig`
   - the mistake: "execute_raw: a refused write says what SQLite said, which write, and its SQL" in `src/framework/storage.zig`

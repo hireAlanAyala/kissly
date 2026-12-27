@@ -569,7 +569,7 @@ attempt, on purpose: only you know what counts as "the same effect".
 
 ## When the server cannot write its log
 
-The server records every dispatch in its log (`<db>.wal`), and what
+The server records every dispatch in its log (`tiger_web.db.wal`), and what
 resolved it. If a write to that file fails (a full disk is the usual
 reason) the server keeps serving, but no worker's work goes on until
 you restart it. Nothing of a worker's is saved without its record:
@@ -608,7 +608,7 @@ database.
   server died while saving an order and its request for a charge, and
   the order was not saved, nothing runs for it at the next start. The
   log entry that asked for it is moved to a file beside the log
-  (`app.db.wal.aside-...`). It is kept for you to read; the server
+  (`tiger_web.db.wal.aside-...`). It is kept for you to read; the server
   never reads it again.
 - **A dispatch counts as done only when the writes of the action
   that resolved it are saved.** A dispatch that is not done keeps how

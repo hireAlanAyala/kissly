@@ -308,7 +308,7 @@ const all_processes_max = 4;
 /// so past the first few the list repeats one cause: sixteen leave room
 /// for the first differences of several operations, and keep them and
 /// the summary within a screen or two. A CALL shown is replayed alone
-/// to see its handlers' output and stack (`tiger-web replay <db>
+/// to see its handlers' output and stack (`tiger-web replay <folder>
 /// <reference>`).
 const all_differences_shown_max = 16;
 

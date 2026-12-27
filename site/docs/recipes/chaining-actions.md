@@ -1,93 +1,160 @@
 # Chaining actions
 
-One thing leads to the next: save and then refresh, order and then charge, upload and then resize. The only question is **who starts the next step**.
+**Sometimes a feature is too big for one action.** It has to read what it just wrote, call an API, or do heavy work.
 
-| The next step | Who starts it |
-|:---|:---|
-| Must be saved with the first, or neither | Nobody: one action does both |
-| Follows the answer, while the page is open | The page |
-| Is slow, or must happen even if they leave | A worker |
+**So: save where the job is, and let the next step pick it up.** Here is a note, summarized by AI.
 
-The code below makes a report. A payment, an email or an export has the same shape.
+## The chain
 
-## Both or neither: one action
-
-Everything one action writes is saved together, and so is the worker it starts:
-
-```ts
-// One at a time.
-if (ctx.prefetched.report?.status === "working") return "ok";
-db.execute(`INSERT INTO reports (id, status) VALUES (?1, 'working')
-  ON CONFLICT (id) DO UPDATE SET status = 'working'`, [ctx.id])
-  .expectRows(1);
-worker.build_report(ctx.id, {});
-return "ok";
-```
-
-## The page starts the next
-
-`await` waits until the first answer is on the page:
+The page calls two actions, one after the other:
 
 ```js
-async function make() {
-  sending = true;
-  try {
-    await action.make_report(id, {});
-    await action.count_reports(null, {});
-  } finally { sending = false; }
+await action.save_note(id, { text });
+await action.list_notes(null, {});
+```
+
+The first saves the note and starts a worker:
+
+```ts
+// [route] .save_note
+// match POST /notes/:id
+export function route(req) {
+  return { id: req.params.id, data: JSON.parse(req.body) };
+}
+
+// [prefetch] .save_note
+export function prefetch(ctx, db) {
+  return {
+    note: db.query("SELECT id FROM notes WHERE id = ?1", [ctx.id]),
+  };
+}
+
+// [handle] .save_note
+export function handle(ctx, db) {
+  if (ctx.prefetched.note) return "ok"; // saved already
+  const { text } = ctx.data;
+  db.execute(`INSERT INTO notes (id, text, status)
+    VALUES (?1, ?2, 'summarizing')`, [ctx.id, text]).expectRows(1);
+  worker.summarize(ctx.id, { text });
+  return "ok";
+}
+
+// [render] .save_note
+export function render(ctx, page) {
+  page.sig({ message: "Saved." });
 }
 ```
 
-It says the first action answered, not that it did what you asked. So the next action checks the rows for itself.
-
-## A worker starts the next
-
-The worker does the slow thing, then calls the action that writes how it ended:
+The second shows the new list:
 
 ```ts
-// [worker] .build_report
+// [route] .list_notes
+// match GET /notes
+export function route() {
+  return {};
+}
+
+// [prefetch] .list_notes
+export function prefetch(ctx, db) {
+  return {
+    notes: db.queryAll(`SELECT text FROM notes
+      ORDER BY rowid DESC LIMIT 20`, []),
+  };
+}
+
+// [handle] .list_notes
+export function handle() {
+  return "ok";
+}
+
+// [render] .list_notes
+export function render(ctx, page) {
+  const items = ctx.prefetched.notes
+    .map((note) => `<li>${note.text}</li>`);
+  page.html(`<ul id="notes">${items.join("")}</ul>`, {});
+}
+```
+
+The worker waits for the AI, then calls an action:
+
+```ts
+// [worker] .summarize
 // timeout 30s
-// failed .report_failed
-export async function build_report(ctx: WorkerContext<{}>) {
-  await new Promise((done) => setTimeout(done, 3000)); // the slow work
-  action.report_ready(ctx.id, {});
+// failed .summary_failed
+export async function summarize(ctx) {
+  const summary = await ai.summarize(ctx.data.text);
+  action.summary_ready(ctx.id, { summary });
 }
 ```
 
-```ts
-db.execute("UPDATE reports SET status = 'ready' WHERE id = ?1",
-  [ctx.id]).expectRows(1);
-```
-
-If the worker throws or runs out of time, Kissly calls `report_failed`. The chain always has an end.
-
-## Show where the chain is
-
-**A short wait is a signal.** `sending`, above, is on until the answers are in:
-
-```html
-<button onclick="make()" disabled="{{sending}}">Make the report</button>
-```
-
-**A long wait is a row.** It is still right after a reload. A small live piece of the page draws it, and is sent again whenever it changes:
+That action saves the summary:
 
 ```ts
-// [route] .report_status
-// match GET /reports/:id/status
+// [prefetch] .summary_ready
+export function prefetch() {
+  return {};
+}
+
+// [handle] .summary_ready
+export function handle(ctx, db) {
+  db.execute(`UPDATE notes SET status = 'ready', summary = ?2
+    WHERE id = ?1`, [ctx.id, ctx.data.summary]).expectRows(1);
+  return "ok";
+}
+```
+
+And a live piece of the page shows it:
+
+```ts
+// [route] .note_summary
+// match GET /notes/:id/summary
 // live
+export function route(req) {
+  return { id: req.params.id };
+}
+
+// [prefetch] .note_summary
+export function prefetch(ctx, db) {
+  return {
+    note: db.query(`SELECT status, summary FROM notes
+      WHERE id = ?1`, [ctx.id]),
+  };
+}
+
+// [handle] .note_summary
+export function handle() {
+  return "ok";
+}
+
+// [render] .note_summary
+export function render(ctx, page) {
+  const { note } = ctx.prefetched;
+  const show = {
+    summarizing: `<progress></progress>`,
+    ready: note?.summary,
+    failed: `Couldn't summarize.`,
+  };
+  page.html(`<p id="summary">${show[note?.status] ?? ""}</p>`, {});
+}
 ```
 
-```ts
-const show: Record<string, string> = {
-  none: ``,
-  working: `<progress></progress>`,
-  ready: `Your report is ready.`,
-  failed: `That did not work. Try again.`,
-};
-const status = ctx.prefetched.report?.status ?? "none";
-page.html(`<p id="report">${show[status]}</p>`, {});
-```
+## Why each link is there
 
-The page opens it when it loads, with `action.report_status(id, {})`.
+- **Two calls from the page.** An action reads before it writes, so `save_note` can't see its own note. `list_notes` can.
+- **A worker.** An action can't wait: `await` is refused there.
+- **An action after the worker.** A worker can't write.
+- **A live piece.** `save_note` answered long ago, so the page shows the row, and is sent again when the row changes.
 
-**Say `unknown` when you don't know.** A payment that ran out of time may have gone through. Don't call it declined.
+If the worker throws or runs out of time, Kissly calls `summary_failed`. The chain always has an end.
+
+Don't split writes that must be saved together. Keep those in one action.
+
+## Use it anywhere
+
+| Feature | Save first | Worker | Save last |
+|:---|:---|:---|:---|
+| Payment | `charging` | charges the card | `paid` |
+| Invite | `sending` | sends the email | `sent` |
+| Export | `building` | builds the file | `ready` |
+
+[See the whole app](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/recipes/chaining-actions)

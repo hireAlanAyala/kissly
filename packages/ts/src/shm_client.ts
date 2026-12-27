@@ -157,7 +157,8 @@ export function sharedMemoryMissing(shmName: string, reason: string): string {
     ? "the start command names the variable in single quotes, or no shell runs it: write " +
       `"$SHM" "$SOCK" in double quotes, in sh -c '...'`
     : "the server makes it when it starts, and runs this command itself: give the command " +
-      "after `--`, as in `tiger-web start -- sh -c '...'`";
+      "after `--`, as in " +
+      "`tiger-web start --data=<folder> -- sh -c '...'`";
   return `the server's shared memory \`${shmName}\` cannot be opened (${reason})\n` +
     `  = help: ${help}`;
 }

@@ -160,7 +160,8 @@ const Built = struct {
         defer built.shell.popd();
 
         return built.shell.exec_raw(
-            "timeout --signal=KILL 10 ./tigerweb/bin/tiger-web start --port=0 --db=built.db",
+            "timeout --signal=KILL 10 ./tigerweb/bin/tiger-web start --port=0 " ++
+                "--development --data=built",
             .{},
         );
     }
@@ -184,20 +185,24 @@ test "scaffolded project: one server per database, and one killed leaves it free
     try server.wait_until_serving();
     const second = try built.start_ends();
     try std.testing.expectEqual(exited_1, second.term);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        second.stderr,
+        "error: built/tiger_web.db is in use by another server: tiger-web (process ",
+    ) != null);
     try std.testing.expect(std.mem.endsWith(
         u8,
         second.stderr,
-        "error: built.db is in use by another server\n" ++
-            "  = why: two servers would write one database and one log\n" ++
+        "  = why: two servers would write one database and one log\n" ++
             "  = help: stop the other one first. Nothing was changed\n",
     ));
     {
         try shell.pushd(built.project);
         defer shell.popd();
 
-        const reset = try shell.exec_raw("{cli} schema --db=built.db reset", .{ .cli = cli_exe });
+        const reset = try shell.exec_raw("{cli} schema --data=built reset", .{ .cli = cli_exe });
         try std.testing.expectEqual(exited_1, reset.term);
-        const in_use = "error: built.db is in use by another server";
+        const in_use = "error: built/tiger_web.db is in use by another server";
         try std.testing.expect(std.mem.indexOf(u8, reset.stderr, in_use) != null);
     }
     try server.wait_until_body(.GET, "/", "No items yet");
@@ -241,13 +246,14 @@ test "scaffolded project: a server killed in a migration leaves it to the next, 
     var child = std.process.Child.init(&.{
         "sh",
         "-c",
-        "exec ./tigerweb/bin/tiger-web start --port=0 --db=built.db >killed.log 2>&1",
+        "exec ./tigerweb/bin/tiger-web start --port=0 --development --data=built " ++
+            ">killed.log 2>&1",
     }, shell.arena.allocator());
     child.cwd = built.project;
     try child.spawn();
     // In the middle of it: SQLite's own log has some of the rows.
     const written = for (0..1000) |_| {
-        const size = if (built.dir.statFile("built.db-wal")) |stat| stat.size else |_| 0;
+        const size = if (built.dir.statFile("built/tiger_web.db-wal")) |stat| stat.size else |_| 0;
         if (size > 4 * 1024 * 1024) break true;
         std.time.sleep(10 * std.time.ns_per_ms);
     } else false;
@@ -343,22 +349,23 @@ test "scaffolded project: a worker pending across a migration ends on the new ta
     // A log that is not this database's is found before any table is
     // changed: were the migration applied first, neither build could be
     // started on what is left.
-    const log_kept = try built.dir.readFileAlloc(shell.arena.allocator(), "built.db.wal", 1 << 24);
-    try built.write("built.db.wal", "not a log, and longer than a header is: " ** 4);
+    const arena = shell.arena.allocator();
+    const log_kept = try built.dir.readFileAlloc(arena, "built/tiger_web.db.wal", 1 << 24);
+    try built.write("built/tiger_web.db.wal", "not a log, and longer than a header is: " ** 4);
     const refused = try built.start_ends();
     try std.testing.expectEqual(exited_1, refused.term);
-    try std.testing.expect(std.mem.indexOf(u8, refused.stderr, "built.db.wal") != null);
+    try std.testing.expect(std.mem.indexOf(u8, refused.stderr, "built/tiger_web.db.wal") != null);
     try std.testing.expect(std.mem.indexOf(u8, refused.stderr, "applying migration") == null);
-    try built.write("built.db.wal", log_kept);
+    try built.write("built/tiger_web.db.wal", log_kept);
 
     var next = try built.start();
     defer next.stop();
 
-    try next.wait_until_log_count("built.db: applying migration 2", 1);
+    try next.wait_until_log_count("built/tiger_web.db: applying migration 2", 1);
     try next.wait_until_body(.GET, "/", "<p>late:no_answer:7</p>");
 
     // Each entry of the log says which tables its SQL was written for.
-    const log = try built.dir.readFileAlloc(shell.arena.allocator(), "built.db.wal", 1 << 24);
+    const log = try built.dir.readFileAlloc(arena, "built/tiger_web.db.wal", 1 << 24);
     var entries: [2]u32 = .{ 0, 0 };
     var migration_last: u32 = 0;
     var offset: usize = 0;
@@ -373,7 +380,7 @@ test "scaffolded project: a worker pending across a migration ends on the new ta
     try std.testing.expect(entries[1] >= 1);
 }
 
-test "scaffolded project: the Dockerfile's command makes the tables and serves" {
+test "scaffolded project: the Dockerfile's command serves the database `create` made" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);
@@ -390,16 +397,21 @@ test "scaffolded project: the Dockerfile's command makes the tables and serves" 
     const at = std.mem.indexOf(u8, dockerfile, "\nCMD ").? + "\nCMD ".len;
     const line = std.mem.sliceTo(dockerfile[at..], '\n');
     const command = try std.json.parseFromSliceLeaky([]const []const u8, arena, line, .{});
-    // Its volume and its port are the container's: here the project's
-    // directory, and a port the server picks. The log is the test's to
+    // Its volume and its port are the container's: here a folder beside
+    // the project, and a port the server picks. The log is the test's to
     // read.
+    const data = try shell.fmt("{s}-data", .{built.project});
+    defer std.fs.cwd().deleteTree(data) catch {};
+
+    const program = try shell.fmt("{s}/tigerweb/bin/tiger-web", .{built.project});
+    try shell.exec("{program} create {data}", .{ .program = program, .data = data });
     const argv = try arena.alloc([]const u8, command.len + 3);
     argv[0..3].* = .{ "sh", "-c", "exec \"$0\" \"$@\" >port.txt 2>dev.log" };
     for (command, argv[3..]) |argument, *target| {
         target.* = if (std.mem.eql(u8, argument, "--port=3000"))
             "--port=0"
-        else if (std.mem.eql(u8, argument, "--db=/data/app.db"))
-            "--db=app.db"
+        else if (std.mem.eql(u8, argument, "--data=/data"))
+            try shell.fmt("--data={s}", .{try std.fs.cwd().realpathAlloc(arena, data)})
         else
             argument;
     }
@@ -424,6 +436,4 @@ test "scaffolded project: the Dockerfile's command makes the tables and serves" 
         std.time.sleep(100 * std.time.ns_per_ms);
     } else return error.TestUnexpectedResult;
     try server.wait_until_body(.GET, "/", "No items yet");
-    const made = "app.db: new database, made from schema.sql (migrations 1 to 1)";
-    try server.wait_until_log_count(made, 1);
 }

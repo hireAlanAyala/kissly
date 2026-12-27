@@ -31,8 +31,13 @@
 //! is being recorded, the moment a record is most wanted. With call
 //! records (`tiger-web dev`) it stays sparse: a slot costs disk only
 //! once it is written. The owner's rule: "storage is cheap. Cheaper than
-//! failure and debugging time." A reservation that cannot be made is
-//! said once and the server runs on (`Writer.open`).
+//! failure and debugging time."
+//!
+//! The record is a help and not the site. It is kept only when
+//! `disk.free_min` stays free after it: with less, the server runs
+//! without one, and what a reservation took before it failed is given
+//! back (`Writer.room_give_back`). It once kept it, which filled the
+//! disk, and the database beside it could not be written.
 //!
 //! Writing is one positioned, blocking write per record, with no sync,
 //! and nothing that can fail it stops the server or keeps a request from
@@ -59,6 +64,7 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const protocol = @import("protocol.zig");
 const checksum_module = @import("checksum.zig");
+const disk = @import("disk.zig");
 const marks = @import("marks.zig");
 const log = marks.wrap_log(std.log.scoped(.failure_record));
 
@@ -662,18 +668,16 @@ pub const Writer = struct {
     /// `error.FailuresUnusable`: the path cannot be opened or made (a
     /// directory the server cannot write), or names something that is
     /// not a regular file: the operator's mistake, said at once, and
-    /// the caller does not start. `error.FailuresNoSpace`: the disk is
-    /// full, or the user's quota spent, while the file's header was
-    /// written: the caller starts without a record (as a write that
-    /// fails later is counted and the server keeps running), and the
-    /// next start moves the unfinished file aside.
+    /// the caller does not start. `error.FailuresNoSpace`: the disk has
+    /// no room for the record, or would have less than `disk.free_min`
+    /// after it, or the user's quota is spent: the caller starts without
+    /// a record, and the file holds what it held.
     ///
     /// Without call records (production), the file's whole size is then
     /// reserved on the disk (`space_reserve`), a file of before included
-    /// (the reservation keeps what it holds). A disk without the room, or
-    /// a file system that cannot reserve, is said in one warning and the
-    /// server runs with the file as it is, sparse: the rule above, a full
-    /// disk does not stop a start. The file is not written through its
+    /// (the reservation keeps what it holds). On a file system that cannot
+    /// reserve, that is said in one warning and the server runs with the
+    /// file as it is, sparse. The file is not written through its
     /// length to force the room: that is a write of up to 8.1 GiB at
     /// every start on such a file system, for room the warning names.
     pub fn open(
@@ -710,29 +714,14 @@ pub const Writer = struct {
         // machine whose disk may be scarce. Whether a failure's record
         // is lost to a full disk there is the developer's trade on their
         // own machine, not a production server's.
-        const reserved = if (options.calls) false else reserved: {
-            reserve(fd, file_size(options.slot_count)) catch |err| switch (err) {
-                error.NoSpaceLeft,
-                error.DiskQuota,
-                error.OperationNotSupported,
-                error.SystemOutdated,
-                => {
-                    log.mark.warn("{s}: the failure record's {d} bytes could not be " ++
-                        "reserved on the disk ({}): the server runs with the file as it " ++
-                        "is, and records may be lost when the disk fills", .{
-                        path,
-                        file_size(options.slot_count),
-                        err,
-                    });
-                    break :reserved false;
-                },
-                else => {
-                    std.posix.close(fd);
-                    log.err("{s}: the failure record cannot be reserved ({})", .{ path, err });
-                    return error.FailuresUnusable;
-                },
-            };
-            break :reserved true;
+        const reserved = if (options.calls) false else room_reserve(
+            path,
+            fd,
+            options.slot_count,
+            reserve,
+        ) catch |err| {
+            std.posix.close(fd);
+            return err;
         };
         if (options.calls) assert(!reserved);
         var writer = Writer{
@@ -754,6 +743,80 @@ pub const Writer = struct {
             writer.sequence_next,
         });
         return writer;
+    }
+
+    /// Reserve the whole file, if `disk.free_min` stays free after it.
+    /// False on a file system that cannot reserve.
+    fn room_reserve(
+        path: []const u8,
+        fd: std.posix.fd_t,
+        slot_count: u32,
+        comptime reserve: fn (std.posix.fd_t, u64) ReserveError!void,
+    ) error{ FailuresUnusable, FailuresNoSpace }!bool {
+        const size = file_size(slot_count);
+        const held = file_bytes_held(fd);
+        const free = disk.free_bytes(fd);
+        // What the file holds already is not taken again.
+        const wanted = size -| held;
+        if (free) |bytes| {
+            if (bytes < wanted +| disk.free_min) {
+                room_missing_say(path, size, wanted, bytes);
+                return error.FailuresNoSpace;
+            }
+        }
+        reserve(fd, size) catch |err| switch (err) {
+            // The room was there a moment ago: another program took it,
+            // or it is a quota, which the free room does not show.
+            error.NoSpaceLeft, error.DiskQuota => {
+                room_give_back(fd, slot_count);
+                room_missing_say(path, size, wanted, disk.free_bytes(fd) orelse 0);
+                return error.FailuresNoSpace;
+            },
+            error.OperationNotSupported, error.SystemOutdated => {
+                log.mark.warn("{s}: the failure record's {d} bytes could not be " ++
+                    "reserved on the disk ({}): the server runs with the file as it " ++
+                    "is, and records may be lost when the disk fills", .{ path, size, err });
+                return false;
+            },
+            else => {
+                log.err("{s}: the failure record cannot be reserved ({})", .{ path, err });
+                return error.FailuresUnusable;
+            },
+        };
+        return true;
+    }
+
+    fn room_missing_say(path: []const u8, size: u64, wanted: u64, free: u64) void {
+        log.mark.warn("no room for the failure record: it needs {d} MB more, {d} MB have to " ++
+            "stay free after it, and {d} MB are free on the disk of {s}. The site runs " ++
+            "without it: why a request failed is not kept. Make room and start again, or " ++
+            "keep fewer with --failures=<n>: {d} take {d} MB", .{
+            // Rounded up, as the free room is rounded down.
+            std.math.divCeil(u64, wanted, disk.mb) catch unreachable,
+            disk.free_min / disk.mb,
+            free / disk.mb,
+            path,
+            (size - header_size) / slot_size,
+            std.math.divCeil(u64, size, disk.mb) catch unreachable,
+        });
+    }
+
+    /// Give the disk back what a reservation took before it failed: the
+    /// room of every slot that holds no record. `fallocate` keeps what it
+    /// could get. Records of before are kept.
+    fn room_give_back(fd: std.posix.fd_t, slot_count: u32) void {
+        var header: SlotHeader = undefined;
+        for (0..slot_count) |index_usize| {
+            const index: u32 = @intCast(index_usize);
+            switch (slot_header_read(.{ .file = fd }, slot_count, index, &header)) {
+                .empty => {},
+                .torn, .valid => continue,
+            }
+            hole_punch(fd, slot_offset(slot_count, index), slot_size) catch |err| {
+                log.warn("the failure record's room could not be given back ({})", .{err});
+                return;
+            };
+        }
     }
 
     /// For tests: the file's bytes in `memory`, all zero, as many as
@@ -948,6 +1011,9 @@ fn file_header(slot_count: u32) FileHeader {
 /// (the write-ahead log's naming, `wal.aside_suffix`).
 pub const aside_suffix = ".aside-";
 
+/// The record of a database, beside it.
+pub const file_suffix = ".failures";
+
 fn file_open(path: [:0]const u8, options: Options) !std.posix.fd_t {
     // Read and written by the server only: with inputs, it holds users'
     // data.
@@ -961,6 +1027,14 @@ fn file_open(path: [:0]const u8, options: Options) !std.posix.fd_t {
     if (size > 0) {
         var found: FileHeader = undefined;
         const read = try std.posix.pread(fd, std.mem.asBytes(&found), 0);
+        // Made just before the machine lost power: its size reached the
+        // disk and its header did not. It holds nothing of another's, so
+        // it is begun again where it is, and not moved aside with the room
+        // it holds.
+        if (stdx.zeroed(std.mem.asBytes(&found)[0..read])) {
+            try file_init(fd, options.slot_count);
+            return fd;
+        }
         const expected = file_header(options.slot_count);
         if (read == header_size and stdx.equal_bytes(FileHeader, &found, &expected)) {
             // A file cut short is made whole again: its holes are slots
@@ -993,6 +1067,35 @@ fn file_init(fd: std.posix.fd_t, slot_count: u32) !void {
     };
     try pwritev_all(fd, &parts, 0);
     try std.posix.ftruncate(fd, file_size(slot_count));
+}
+
+/// The bytes of disk the file holds: `st_blocks` counts 512-byte units
+/// (stat(2)). Zero when the system does not say.
+fn file_bytes_held(fd: std.posix.fd_t) u64 {
+    const stat = std.posix.fstat(fd) catch return 0;
+    return @as(u64, @intCast(stat.blocks)) * 512;
+}
+
+/// Give the disk back `size` bytes of the file at `offset`: they read as
+/// zeros after it, and the file's size stays (fallocate(2),
+/// FALLOC_FL_PUNCH_HOLE with FALLOC_FL_KEEP_SIZE).
+fn hole_punch(fd: std.posix.fd_t, offset: u64, size: u64) error{NotPunched}!void {
+    if (builtin.os.tag != .linux) return error.NotPunched;
+    const keep_size = 0x01;
+    const punch_hole = 0x02;
+    while (true) {
+        const rc = std.os.linux.fallocate(
+            fd,
+            punch_hole | keep_size,
+            @intCast(offset),
+            @intCast(size),
+        );
+        switch (std.os.linux.E.init(rc)) {
+            .SUCCESS => return,
+            .INTR => continue,
+            else => return error.NotPunched,
+        }
+    }
 }
 
 const ReserveError = error{
@@ -1690,12 +1793,6 @@ test "failure record: a file of other slots is moved aside, a new one begun" {
     try testing.expectEqual(@as(u32, 1), aside_count(path));
 }
 
-/// The bytes of disk the file holds (`st_blocks` counts 512-byte units).
-fn test_disk_bytes(fd: std.posix.fd_t) !u64 {
-    const stat = try std.posix.fstat(fd);
-    return @as(u64, @intCast(stat.blocks)) * 512;
-}
-
 test "failure record: reserved on the disk in production, sparse in development" {
     var path_buf: [test_path_max]u8 = undefined;
     const path = test_path(&path_buf, "failure_record_test_reserve");
@@ -1713,14 +1810,14 @@ test "failure record: reserved on the disk in production, sparse in development"
         });
         defer writer.deinit();
 
-        const disk = try test_disk_bytes(writer.target.file);
+        const held = file_bytes_held(writer.target.file);
         if (calls) {
             // The file header and nothing more.
             try testing.expect(!writer.reserved);
-            try testing.expect(disk < file_size(slot_count) / 4);
+            try testing.expect(held < file_size(slot_count) / 4);
         } else {
             try testing.expect(writer.reserved);
-            try testing.expect(disk >= file_size(slot_count));
+            try testing.expect(held >= file_size(slot_count));
         }
         const stat = try std.posix.fstat(writer.target.file);
         try testing.expectEqual(file_size(slot_count), @as(u64, @intCast(stat.size)));
@@ -1745,7 +1842,7 @@ test "failure record: a sparse file of before is reserved on open, its records k
         defer writer.deinit();
 
         try testing.expectEqual(Written.written, writer.write(&test_record(0x77)));
-        try testing.expect(try test_disk_bytes(writer.target.file) < file_size(slot_count) / 4);
+        try testing.expect(file_bytes_held(writer.target.file) < file_size(slot_count) / 4);
     }
     var writer = try Writer.open(path, .{
         .slot_count = slot_count,
@@ -1756,7 +1853,7 @@ test "failure record: a sparse file of before is reserved on open, its records k
     defer writer.deinit();
 
     try testing.expect(writer.reserved);
-    try testing.expect(try test_disk_bytes(writer.target.file) >= file_size(slot_count));
+    try testing.expect(file_bytes_held(writer.target.file) >= file_size(slot_count));
     try testing.expectEqual(@as(u32, 0), aside_count(path));
     try testing.expectEqual(@as(u64, 1), writer.sequence_next);
     var header: SlotHeader = undefined;
@@ -1769,9 +1866,12 @@ test "failure record: a sparse file of before is reserved on open, its records k
     try testing.expectEqualStrings(record.call, frames[0..header.call_len]);
 }
 
+/// As a disk that fills in the middle of the reservation: the first half
+/// of the file is taken, and kept.
 fn test_reserve_no_space(fd: std.posix.fd_t, size: u64) ReserveError!void {
     assert(fd >= 0);
-    assert(size > 0);
+    try space_reserve(fd, size / 2);
+    assert(file_bytes_held(fd) >= size / 2);
     return error.NoSpaceLeft;
 }
 
@@ -1781,34 +1881,113 @@ fn test_reserve_unsupported(fd: std.posix.fd_t, size: u64) ReserveError!void {
     return error.OperationNotSupported;
 }
 
-test "failure record: a reservation that cannot be made is said, and the server runs on" {
+test "failure record: a file system that cannot reserve is said, and the server runs on" {
     var path_buf: [test_path_max]u8 = undefined;
     const path = test_path(&path_buf, "failure_record_test_reserve_fails");
     remove_test_files(path);
     defer remove_test_files(path);
 
     const slot_count = 4;
-    const options: Options = .{
+    const mark = marks.check("records may be lost when the disk fills");
+    var writer = try Writer.open_reserving(path, .{
         .slot_count = slot_count,
         .inputs = false,
         .calls = false,
         .registry_checksum = test_registry,
+    }, test_reserve_unsupported);
+    defer writer.deinit();
+
+    try mark.expect_hit();
+    try testing.expect(!writer.reserved);
+    try testing.expect(file_bytes_held(writer.target.file) < file_size(slot_count) / 4);
+    try testing.expectEqual(Written.written, writer.write(&test_record(0x100)));
+    var header: SlotHeader = undefined;
+    try testing.expect(find(writer.target, slot_count, 0x100, &header) != null);
+    try testing.expectEqual(@as(u32, 0), aside_count(path));
+}
+
+test "failure record: a reservation that fails gives back what it took, and keeps the records" {
+    var path_buf: [test_path_max]u8 = undefined;
+    const path = test_path(&path_buf, "failure_record_test_give_back");
+    remove_test_files(path);
+    defer remove_test_files(path);
+
+    const slot_count = 8;
+    var options: Options = .{
+        .slot_count = slot_count,
+        .inputs = true,
+        .calls = true,
+        .registry_checksum = test_registry,
     };
-    inline for (.{ test_reserve_no_space, test_reserve_unsupported }) |reserve| {
-        const mark = marks.check("records may be lost when the disk fills");
-        var writer = try Writer.open_reserving(path, options, reserve);
+    // A file that is new, and one that holds two records.
+    for ([_]u32{ 0, 2 }) |records| {
+        remove_test_files(path);
+        options.calls = true;
+        var before: u64 = 0;
+        if (records > 0) {
+            var writer = try Writer.open(path, options);
+            defer writer.deinit();
+
+            for (0..records) |index| {
+                const record = test_record(0x100 + index);
+                try testing.expectEqual(Written.written, writer.write(&record));
+            }
+            before = file_bytes_held(writer.target.file);
+        }
+        options.calls = false;
+        const mark = marks.check("no room for the failure record");
+        try testing.expectError(
+            error.FailuresNoSpace,
+            Writer.open_reserving(path, options, test_reserve_no_space),
+        );
+        try mark.expect_hit();
+
+        const file = try std.fs.cwd().openFile(path, .{});
+        defer file.close();
+
+        // The header's page for a new one, and at most a slot's room for
+        // each record.
+        const kept = @max(before, header_size) + records * slot_size;
+        try testing.expect(file_bytes_held(file.handle) <= kept);
+        try testing.expect(kept < file_size(slot_count) / 2);
+        var header: SlotHeader = undefined;
+        for (0..records) |index| {
+            const reference = 0x100 + index;
+            const source: Target = .{ .file = file.handle };
+            try testing.expect(find(source, slot_count, reference, &header) != null);
+        }
+        try testing.expectEqual(@as(u32, 0), aside_count(path));
+    }
+}
+
+test "failure record: a file of zeros is a new one, begun where it is" {
+    var path_buf: [test_path_max]u8 = undefined;
+    const path = test_path(&path_buf, "failure_record_test_zeros");
+    remove_test_files(path);
+    defer remove_test_files(path);
+
+    const slot_count = 4;
+    // As a power cut leaves it: whole, and cut inside its header.
+    for ([_]u64{ file_size(slot_count), header_size, 100 }) |size| {
+        remove_test_files(path);
+        {
+            const file = try std.fs.cwd().createFile(path, .{});
+            defer file.close();
+
+            try file.setEndPos(size);
+        }
+        var writer = try Writer.open(path, .{
+            .slot_count = slot_count,
+            .inputs = false,
+            .calls = false,
+            .registry_checksum = test_registry,
+        });
         defer writer.deinit();
 
-        try mark.expect_hit();
-        try testing.expect(!writer.reserved);
-        try testing.expect(try test_disk_bytes(writer.target.file) < file_size(slot_count) / 4);
-        // The file is the one it was: records are written and found.
-        const reference = writer.sequence_next + 0x100;
-        try testing.expectEqual(Written.written, writer.write(&test_record(reference)));
-        var header: SlotHeader = undefined;
-        try testing.expect(find(writer.target, slot_count, reference, &header) != null);
+        try testing.expectEqual(@as(u32, 0), aside_count(path));
+        try testing.expect(file_header_read(writer.target) != null);
+        try testing.expectEqual(@as(u64, 0), writer.sequence_next);
     }
-    try testing.expectEqual(@as(u32, 0), aside_count(path));
 }
 
 fn aside_count(path: [:0]const u8) u32 {

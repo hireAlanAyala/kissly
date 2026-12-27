@@ -1115,18 +1115,18 @@ fn expect_failure_recorded(
     try shell.cwd.access("tigerweb/dev/bin/tiger-web", .{});
 
     const reference_hex = try shell.fmt("{x:0>32}", .{reference});
-    const listing = try shell.exec_stdout("{cli} failures tiger_web.db", .{ .cli = cli_exe });
+    const listing = try shell.exec_stdout("{cli} failures .", .{ .cli = cli_exe });
     try std.testing.expect(std.mem.indexOf(u8, listing, reference_hex) != null);
     try std.testing.expect(std.mem.indexOf(u8, listing, ".request_stamp") != null);
     const shown = try shell.exec_stdout(
-        "{cli} failures tiger_web.db {prefix}",
+        "{cli} failures . {prefix}",
         .{ .cli = cli_exe, .prefix = reference_hex[0..12] },
     );
     try std.testing.expect(std.mem.indexOf(u8, shown, reference_hex) != null);
     try std.testing.expect(std.mem.indexOf(u8, shown, "[handle] .request_stamp") != null);
     try std.testing.expect(std.mem.indexOf(u8, shown, "handle_render") != null);
     const raw = try shell.exec_stdout(
-        "{cli} failures --raw tiger_web.db {prefix}",
+        "{cli} failures --raw . {prefix}",
         .{ .cli = cli_exe, .prefix = reference_hex[0..12] },
     );
     // The bytes are the frames the file holds (the shell drops a lone
@@ -1174,11 +1174,11 @@ fn expect_call_recorded(shell: *Shell, project: []const u8, operation: u16) !voi
     defer shell.popd();
 
     const reference_hex = try shell.fmt("{x:0>32}", .{header.reference});
-    const failures_only = try shell.exec_stdout("{cli} failures tiger_web.db", .{ .cli = cli_exe });
+    const failures_only = try shell.exec_stdout("{cli} failures .", .{ .cli = cli_exe });
     try std.testing.expect(std.mem.indexOf(u8, failures_only, reference_hex) == null);
     try std.testing.expect(std.mem.indexOf(u8, failures_only, "  answered") == null);
     const listing = try shell.exec_stdout(
-        "{cli} failures --calls tiger_web.db",
+        "{cli} failures --calls .",
         .{ .cli = cli_exe },
     );
     const line_start = std.mem.indexOf(u8, listing, reference_hex) orelse
@@ -1191,7 +1191,7 @@ fn expect_call_recorded(shell: *Shell, project: []const u8, operation: u16) !voi
     try std.testing.expect(std.mem.indexOf(u8, line, "  request  answered  ") != null);
     try std.testing.expect(std.mem.endsWith(u8, line, " ms") or std.mem.endsWith(u8, line, ")"));
     const shown = try shell.exec_stdout(
-        "{cli} failures tiger_web.db {prefix}",
+        "{cli} failures . {prefix}",
         .{ .cli = cli_exe, .prefix = reference_hex[0..12] },
     );
     try std.testing.expect(std.mem.indexOf(u8, shown, "outcome           answered") != null);
@@ -1353,7 +1353,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // A success: the same answer, exit 0.
     {
         const hex = try shell.fmt("{x:0>32}", .{create_reference});
-        const replay = try shell.exec_raw("{cli} replay tiger_web.db {prefix}", .{
+        const replay = try shell.exec_raw("{cli} replay . {prefix}", .{
             .cli = cli_exe,
             .prefix = hex[0..12],
         });
@@ -1366,7 +1366,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     }
     // A dispatch: the same answer, and its worker is not run.
     {
-        const replay = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{stamp_reference}),
         });
@@ -1375,7 +1375,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // Two trips: both CALLs, in their order; `--call` takes one.
     {
         const hex = try shell.fmt("{x:0>32}", .{find_reference});
-        const replay = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
@@ -1386,7 +1386,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
             "call function     handle_render",
         }, &.{});
         try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, replay.stdout, "same: "));
-        const second = try shell.exec_raw("{cli} replay --call=2 tiger_web.db {reference}", .{
+        const second = try shell.exec_raw("{cli} replay --call=2 . {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
@@ -1397,7 +1397,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // A throw: the failure as recorded, and its error with its stack,
     // pointing into the handler's source.
     {
-        const replay = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{thrown_reference}),
         });
@@ -1414,7 +1414,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // not what a fresh process gives, and the difference is decoded. The
     // handler's print is shown.
     {
-        const replay = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{seen_reference}),
         });
@@ -1430,7 +1430,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
 
     // Refusals, each with exit 2 and its reason.
     {
-        const unknown = try shell.exec_raw("{cli} replay tiger_web.db 00000000deadbeef", .{
+        const unknown = try shell.exec_raw("{cli} replay . 00000000deadbeef", .{
             .cli = cli_exe,
         });
         try std.testing.expectEqual(@as(u8, 2), unknown.term.Exited);
@@ -1441,13 +1441,13 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
         ) != null);
 
         const hex = try shell.fmt("{x:0>32}", .{create_reference});
-        const call_absent = try shell.exec_raw("{cli} replay --call=3 tiger_web.db {reference}", .{
+        const call_absent = try shell.exec_raw("{cli} replay --call=3 . {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
         try replay_expect(call_absent, 2, &.{"no record of CALL 3"}, &.{});
 
-        const worker_run = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const worker_run = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{worker_run_reference}),
         });
@@ -1458,7 +1458,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // same verdict. Damaged, it is refused.
     {
         const hex = try shell.fmt("{x:0>32}", .{seen_reference});
-        try shell.exec("{cli} failures --export=seen.record tiger_web.db {reference}", .{
+        try shell.exec("{cli} failures --export=seen.record . {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
@@ -1489,7 +1489,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     {
         try dir.writeFile(.{ .sub_path = "src/ping.ts", .data = ping_source });
         try shell.exec("{cli} build src/", .{ .cli = cli_exe });
-        const replay = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{create_reference}),
         });
@@ -1562,7 +1562,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
     // process does. Run beside the server. The handlers' output is held
     // back.
     {
-        const replay = try shell.exec_raw("{cli} replay --all tiger_web.db", .{ .cli = cli_exe });
+        const replay = try shell.exec_raw("{cli} replay --all .", .{ .cli = cli_exe });
         try replay_expect(replay, 0, &.{
             " same, 0 different; skipped ",
             "  skipped 1: a worker's run (never replayed)\n",
@@ -1610,7 +1610,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
                 "since); skipped ",
             "  skipped 1: a worker's run (never replayed)\n",
             "Each CALL ran in a process of its own.",
-            "tiger-web replay tiger_web.db <reference>",
+            "tiger-web replay . <reference>",
         }, &.{ "count_seen handle: seen=", try shell.fmt("{x:0>32} CALL 1", .{
             primed_reference,
         }) });
@@ -1623,7 +1623,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
 
     // An exported record is replayed the same way.
     {
-        try shell.exec("{cli} failures --export=seen.record tiger_web.db {reference}", .{
+        try shell.exec("{cli} failures --export=seen.record . {reference}", .{
             .cli = cli_exe,
             .reference = seen_hex,
         });
@@ -1637,7 +1637,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
 
     // --all takes no reference.
     {
-        const replay = try shell.exec_raw("{cli} replay --all tiger_web.db {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay --all . {reference}", .{
             .cli = cli_exe,
             .reference = seen_hex,
         });
@@ -1645,7 +1645,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
     }
 }
 
-/// `tiger-web replay --all tiger_web.db`, from the project's directory,
+/// `tiger-web replay --all .`, from the project's directory,
 /// as `shell.exec_raw` runs it, but failed past a time limit, where
 /// `exec_raw` would wait forever for a run that never ends. The limit
 /// is the bound of the one CALL that loops (10 s) and the rest of the
@@ -1656,7 +1656,7 @@ fn all_exec_bounded(shell: *Shell, project: []const u8) !std.process.Child.RunRe
     var child = try shell.spawn(.{
         .stdout_behavior = .Pipe,
         .stderr_behavior = .Pipe,
-    }, "{cli} replay --all tiger_web.db", .{ .cli = cli_exe });
+    }, "{cli} replay --all .", .{ .cli = cli_exe });
     var poller = std.io.poll(shell.gpa, enum { stdout, stderr }, .{
         .stdout = child.stdout.?,
         .stderr = child.stderr.?,
@@ -2281,7 +2281,7 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         const line = std.mem.count(u8, dot_tigerweb_new, "\n") + 1;
         const said = try shell.fmt(
             ".tigerweb:{d}: unknown key `body_mx`; did you mean `body_max`? " ++
-                "The keys are: build, start, db, body_max",
+                "The keys are: build, start, data, body_max",
             .{line},
         );
         if (std.mem.indexOf(u8, build.stderr, said) == null) {
@@ -2755,7 +2755,7 @@ test "example shop: a visitor signs in with a code, is signed in on later reques
     try shell.pushd(project);
     defer shell.popd();
 
-    const replay = try shell.exec_raw("{cli} replay tiger_web.db {reference}", .{
+    const replay = try shell.exec_raw("{cli} replay . {reference}", .{
         .cli = cli_exe,
         .reference = try shell.fmt("{x:0>32}", .{code_reference}),
     });
@@ -3748,17 +3748,19 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     // `schema` is a command of the project's server, which the CLI
     // does not hold. Before a build there is no server to pass it to,
     // and the CLI says so instead of calling it an unknown command.
-    const schema_command = "{cli} schema --db=forwarded.db reset";
-    try shell.cwd.writeFile(.{ .sub_path = "forwarded.db", .data = "" });
+    const schema_command = "{cli} schema --data=forwarded reset";
+    const forwarded = "forwarded/tiger_web.db";
+    try shell.cwd.makeDir("forwarded");
+    try shell.cwd.writeFile(.{ .sub_path = forwarded, .data = "" });
     const unbuilt = try shell.exec_raw(schema_command, .{ .cli = cli_exe });
     try std.testing.expect(unbuilt.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), unbuilt.term.Exited);
     try std.testing.expect(std.mem.indexOf(u8, unbuilt.stderr, "tiger-web build") != null);
-    try shell.cwd.access("forwarded.db", .{});
+    try shell.cwd.access(forwarded, .{});
     // The server `dev` runs would do too, for this one and for
     // `failures`: with neither, the CLI names both ways to have one.
     try std.testing.expect(std.mem.indexOf(u8, unbuilt.stderr, "tiger-web dev") != null);
-    const unread = try shell.exec_raw("{cli} failures forwarded.db", .{ .cli = cli_exe });
+    const unread = try shell.exec_raw("{cli} failures forwarded", .{ .cli = cli_exe });
     try std.testing.expect(unread.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), unread.term.Exited);
     try std.testing.expect(std.mem.indexOf(u8, unread.stderr, "tiger-web build") != null);
@@ -3771,18 +3773,19 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     const built = try shell.exec_raw(schema_command, .{ .cli = cli_exe });
     try std.testing.expect(built.term == .Exited);
     try std.testing.expectEqual(@as(u8, 0), built.term.Exited);
-    try std.testing.expect(std.mem.indexOf(u8, built.stdout, "deleted forwarded.db") != null);
-    try std.testing.expectError(error.FileNotFound, shell.cwd.access("forwarded.db", .{}));
+    try std.testing.expect(std.mem.indexOf(u8, built.stdout, "deleted " ++ forwarded) != null);
+    try std.testing.expectError(error.FileNotFound, shell.cwd.access(forwarded, .{}));
 
     // Not a database: the file is kept, and nothing is left beside it.
-    const wrong = try shell.exec_raw("{cli} schema --db=package.json reset", .{ .cli = cli_exe });
+    try shell.cwd.writeFile(.{ .sub_path = forwarded, .data = "{}\n" });
+    const wrong = try shell.exec_raw(schema_command, .{ .cli = cli_exe });
     try std.testing.expectEqual(@as(u8, 1), wrong.term.Exited);
     try std.testing.expect(std.mem.indexOf(u8, wrong.stderr, "is not a database") != null);
-    try shell.cwd.access("package.json", .{});
-    try std.testing.expectError(error.FileNotFound, shell.cwd.access("package.json.wal", .{}));
+    try shell.cwd.access(forwarded, .{});
+    try std.testing.expectError(error.FileNotFound, shell.cwd.access(forwarded ++ ".wal", .{}));
 
     // The one that applied a file is gone: a start makes the tables.
-    const apply = try shell.exec_raw("{cli} schema --db=forwarded.db apply", .{ .cli = cli_exe });
+    const apply = try shell.exec_raw("{cli} schema --data=forwarded apply", .{ .cli = cli_exe });
     try std.testing.expectEqual(@as(u8, 1), apply.term.Exited);
     try std.testing.expect(std.mem.indexOf(u8, apply.stderr, "A start makes the tables") != null);
 
@@ -4096,8 +4099,8 @@ test "scaffolded project: a start line with a process around the sidecar stops t
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --port=0 --db=built.db --sidecar=\"$2\" -- sh -c \"$1\" " ++
-                ">port.txt 2>refused.log",
+            "exec \"$0\" start --port=0 --development --data=built " ++
+                "--sidecar=\"$2\" -- sh -c \"$1\" >port.txt 2>refused.log",
             cli_exe,
             line,
             socket_path,
@@ -4536,8 +4539,8 @@ pub const ProjectServer = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --port=\"$2\" --db=built.db --sidecar=\"$1\" -- " ++
-                "sh -c 'exec node --import tsx " ++
+            "exec \"$0\" start --port=\"$2\" --development --data=built " ++
+                "--sidecar=\"$1\" -- sh -c 'exec node --import tsx " ++
                 "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts \"$SHM\" \"$SOCK\"' " ++
                 ">port.txt 2>>dev.log",
             cli_exe,

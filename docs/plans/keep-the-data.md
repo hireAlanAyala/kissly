@@ -2,7 +2,7 @@
 
 Decided 2026-12-27, after a trial of running an application on a clean
 machine lost saves in five ways (`mvp-2.md`). A design, and two reviewers
-who had only the question. Nothing here is built yet.
+who had only the question. What is built is ticked under "Order".
 
 ## What every rule rests on
 
@@ -102,10 +102,10 @@ the last backup, when the disk itself is lost.
 
 ## Order
 
-- [ ] 1. Our own harm: no advice to delete a file, the causes told apart
+- [x] 1. Our own harm: no advice to delete a file, the causes told apart
   at a start, a failed reservation gives back what it took.
-- [ ] 2. `create`, `start --data`, the places refused.
-- [ ] 3. The lock on the database's file; hard links refused.
+- [x] 2. `create`, `start --data`, the places refused.
+- [x] 3. The lock on the database's file; hard links refused.
 - [ ] 4. The check each tick, and the copy; with it `backup` and
   `restore`.
 - [ ] 5. The floor of free space, and the causes, while running.

@@ -22,6 +22,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const constants = @import("constants.zig");
+const disk = @import("disk.zig");
 const failure_record = @import("failure_record.zig");
 const files = @import("files.zig");
 const http = @import("http.zig");
@@ -320,6 +321,11 @@ pub const met = [_]Limit{
             "parameter values",
         .why = "Sixteen queries of the longest SQL, each with a 4,000-character search bound, " ++
             "fit.",
+    }),
+    of(.database, disk, "free_min", .bytes, .{
+        .what = "Free room on the database's disk",
+        .why = "With less a start is refused, and the failure record is kept only when this " ++
+            "much stays free after it.",
     }),
 
     // Workers.

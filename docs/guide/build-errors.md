@@ -5155,7 +5155,7 @@ error[migration_number_twice]: two migrations have one number
   | ^ `0002_add_color.sql` has this number too
   |
   = why: the number is a migration's place in the order they are applied in, and what the database records; two branches that each add a migration often take the same
-  = help: give the one that has not been deployed the next free number. A development database that has it already is made again with `tiger-web schema --db=<path> reset`
+  = help: give the one that has not been deployed the next free number. A development database that has it already is made again with `tiger-web schema --data=<folder> reset`
 ```
 
 ## `migration_number_missing`

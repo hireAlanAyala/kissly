@@ -36,8 +36,8 @@ Each line points to where the thing is worked out. A line that says
   merged 2026-12-27.
 - [x] The errors that leave a developer stuck: #155.
 - [x] Recipes in the docs, and the first: #157.
-- [ ] Every SQL statement checked, and the database's promises listed: #158.
-- [ ] A site's data in a folder, one server on it by any name: #159.
+- [x] Every SQL statement checked, and the database's promises listed: #158.
+- [x] A site's data in a folder, one server on it by any name: #159.
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Merged 2026-12-27 in #141: the
   frame checksum, reading a browser's headers, the check of a page for
@@ -303,7 +303,9 @@ The owner, 2026-12-27. What an error owes its reader:
      damages it, sometimes in silence.
   4. A database under a second name (a link) gets a second server.
   5. One save while the clock is years ahead dates every later one so.
-  Decided: `keep-the-data.md`, six steps.
+  Decided: `keep-the-data.md`, six steps; the first three are built
+  (2026-12-27): 2 and 4 are gone, and of 1 the server refuses a folder
+  inside the project.
 - [ ] **The server's own log goes**: one durable thing, the database.
   Decided: `one-durable-thing.md`. After the first four steps above, with
   the workers' rows.

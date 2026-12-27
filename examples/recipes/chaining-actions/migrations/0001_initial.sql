@@ -1,4 +1,6 @@
-CREATE TABLE reports (
+CREATE TABLE notes (
   id TEXT PRIMARY KEY,
-  status TEXT NOT NULL CHECK (status IN ('working', 'ready', 'failed'))
+  text TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('summarizing', 'ready', 'failed')),
+  summary TEXT
 ) STRICT;

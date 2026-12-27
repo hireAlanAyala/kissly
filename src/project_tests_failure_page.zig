@@ -69,11 +69,11 @@ test "scaffolded project: under dev a failure's page shows its record, and its c
     const failures_command = try command_of(shell, page, "tiger-web failures ");
     const replay_command = try command_of(shell, page, "tiger-web replay ");
     try std.testing.expectEqualStrings(
-        try shell.fmt("tiger-web failures tiger_web.db {s}", .{hex}),
+        try shell.fmt("tiger-web failures . {s}", .{hex}),
         failures_command,
     );
     try std.testing.expectEqualStrings(
-        try shell.fmt("tiger-web replay tiger_web.db {s}", .{hex}),
+        try shell.fmt("tiger-web replay . {s}", .{hex}),
         replay_command,
     );
 

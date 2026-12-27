@@ -45,6 +45,7 @@ const generated = reference.pages ++ [_][]const u8{"docs/guide/build-errors.md"}
 /// Flags of other programs that the pages name.
 const flags_foreign = [_]struct { flag: []const u8, whose: []const u8 }{
     .{ .flag = "--security-opt", .whose = "docker run" },
+    .{ .flag = "--rm", .whose = "docker run" },
     .{ .flag = "--inspect-brk", .whose = "node" },
     .{ .flag = "--import", .whose = "node" },
     .{ .flag = "--test", .whose = "node" },
@@ -79,7 +80,7 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/assets.md", .text = "16 bytes", .why = field_size },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "49 MB", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "340 MB", .why = measurement },
-    .{ .path = "docs/guide/build-dev-deploy.md", .text = "132 MiB", .why = derived },
+    .{ .path = "docs/guide/build-dev-deploy.md", .text = "130 MB", .why = derived },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "11 MB", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "20.311 ms", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "0.026 ms", .why = measurement },
@@ -88,7 +89,7 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "52428800 bytes", .why = example },
     .{ .path = "docs/guide/failures.md", .text = "10 ms", .why = tick },
     .{ .path = "docs/guide/failures.md", .text = "30 ms", .why = example },
-    .{ .path = "docs/guide/failures.md", .text = "132 MiB", .why = derived },
+    .{ .path = "docs/guide/failures.md", .text = "130 MB", .why = derived },
     .{ .path = "docs/guide/failures.md", .text = "516 KiB", .why = derived },
     .{ .path = "docs/guide/failures.md", .text = "131 bytes", .why = example },
     .{ .path = "docs/guide/failures.md", .text = "0 bytes", .why = example },
@@ -409,6 +410,32 @@ fn indented(arena: std.mem.Allocator, code: []const u8) ![]const u8 {
     return text.items;
 }
 
+/// The types a recipe's page leaves out, to be read in a minute. The app
+/// has them: the SDK's types for a phase's parameters, and what the
+/// compiler asks for beside them. Nothing else may differ.
+const recipe_types = [_][]const u8{
+    ": RouteRequest",
+    ": PrefetchContext",
+    ": PrefetchDb",
+    ": HandleContext",
+    ": WriteDb",
+    ": RenderContext",
+    ": Page",
+    ": WorkerContext",
+    ": Record<string, string>",
+    ": any",
+};
+
+fn types_removed(arena: std.mem.Allocator, file: []const u8) ![]const u8 {
+    var text = file;
+    for (recipe_types) |name| {
+        assert(std.mem.startsWith(u8, name, ": "));
+        text = try std.mem.replaceOwned(u8, arena, text, name, "");
+    }
+    assert(text.len <= file.len);
+    return text;
+}
+
 /// A page of `recipes_root` is in `recipes`, and its code in its app.
 fn recipe_check(arena: std.mem.Allocator, path: []const u8, text: []const u8) !void {
     assert(std.mem.startsWith(u8, path, recipes_root));
@@ -428,7 +455,8 @@ fn recipe_check(arena: std.mem.Allocator, path: []const u8, text: []const u8) !v
     var entries = src.iterate();
     while (try entries.next()) |entry| {
         if (entry.kind != .file) continue;
-        try files.append(try src.readFileAlloc(arena, entry.name, 1024 * 1024));
+        const file = try src.readFileAlloc(arena, entry.name, 1024 * 1024);
+        try files.append(try types_removed(arena, file));
     }
     assert(files.items.len > 1);
     try code_check(arena, path, text, files.items);

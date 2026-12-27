@@ -17,6 +17,7 @@ const protocol = @import("framework/protocol.zig");
 const failure_record = @import("framework/failure_record.zig");
 
 pub const Command = union(enum) {
+    create: CreateArgs,
     start: StartArgs,
     trace: TraceArgs,
     schema: SchemaArgs,
@@ -25,23 +26,46 @@ pub const Command = union(enum) {
     benchmark: BenchmarkArgs,
 
     pub const help = "Usage:\n" ++
-        StartArgs.usage ++ TraceArgs.usage ++ SchemaArgs.usage ++ FailuresArgs.usage ++
-        ReplayArgs.usage ++ BenchmarkArgs.usage ++ "\n" ++
-        StartArgs.about ++ TraceArgs.about ++ SchemaArgs.about ++ FailuresArgs.about ++
-        ReplayArgs.about ++ BenchmarkArgs.about;
+        CreateArgs.usage ++ StartArgs.usage ++ TraceArgs.usage ++ SchemaArgs.usage ++
+        FailuresArgs.usage ++ ReplayArgs.usage ++ BenchmarkArgs.usage ++ "\n" ++
+        CreateArgs.about ++ StartArgs.about ++ TraceArgs.about ++ SchemaArgs.about ++
+        FailuresArgs.about ++ ReplayArgs.about ++ BenchmarkArgs.about;
+};
+
+pub const CreateArgs = struct {
+    const usage =
+        \\  tiger-web create    <folder>
+        \\
+    ;
+    const about =
+        \\  create     Make a new site's database, once, in <folder>: a folder on a
+        \\             disk of this machine, outside the project, as /var/lib/shop.
+        \\             The folder is made when the one it is in is there. Never
+        \\             in the place of a database
+        \\
+    ;
+    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
+
+    @"--": void,
+    /// The folder `start` is given as `--data` (`create_command.zig`).
+    data: []const u8,
 };
 
 pub const StartArgs = struct {
     const usage =
-        \\  tiger-web start     [options] [-- sidecar-command...]
+        \\  tiger-web start     --data=<folder> [options] [-- sidecar-command...]
         \\
     ;
     const about =
         \\  start      Run the server. The command after -- is the sidecar's: the
         \\             server starts it, supervises it and starts it again
         \\    --port=<n>           The port to listen on (3000)
-        \\    --db=<path>          The database file (tiger_web.db); its log and
-        \\                         failure record are kept beside it
+        \\    --data=<folder>      The folder the site's data is in, made once with
+        \\                         create. Always given: a start makes no
+        \\                         database
+        \\    --development        The data is there to be thrown away: a database
+        \\                         is made when there is none, in any folder.
+        \\                         dev passes it: never on a server users reach
         \\    --sidecar=<path>     The Unix socket sidecars connect to, for a
         \\                         sidecar started by something else
         \\    --workers=<n>        Worker processes started with the command
@@ -78,8 +102,13 @@ pub const StartArgs = struct {
     /// `--trace` and only with it.
     @"trace-max": ?[]const u8 = null,
     sidecar: ?[]const u8 = null,
-    db: [:0]const u8 = "tiger_web.db",
-    /// Slots of the failure record, `<db>.failures`: each keeps one
+    /// The folder of the site's data (`data_folder.zig`). Optional here so
+    /// that a start without one says what it is for (`main.data_missing`).
+    data: ?[]const u8 = null,
+    /// The database is there to be thrown away: made when there is none,
+    /// in any place. `tiger-web dev` passes it.
+    development: bool = false,
+    /// Slots of the failure record, `tiger_web.db.failures`: each keeps one
     /// failure (`failure_record.zig`). 0 keeps none.
     failures: u32 = failure_record.slots_default,
     /// Keep each failure's CALL and answer, the user's input with
@@ -187,14 +216,14 @@ pub const BenchmarkArgs = struct {
 pub const FailuresArgs = struct {
     const usage =
         \\  tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
-        \\                      <db> [<reference>]
+        \\                      <data> [<reference>]
         \\
     ;
     const about =
-        \\  failures   The failure record beside <db> (<db>.failures; a path with
-        \\             .failures in it, one moved aside too, is read as given):
-        \\             every failure, newest first, and with --calls every call
-        \\             recorded too (--failures-calls); with a reference (8 to 32
+        \\  failures   The failure record of <data>, the folder a server was started
+        \\             on (. for dev's), or a record's own file, one moved aside
+        \\             or exported too: every failure, newest first, and with
+        \\             --calls every call recorded too (--failures-calls); with a reference (8 to 32
         \\             of its hex digits), its records in full, one per CALL
         \\             (--call=<n>: CALL n's only); --raw writes one record's
         \\             CALL then its answer to stdout (--call=<n> picks it when
@@ -219,8 +248,8 @@ pub const FailuresArgs = struct {
     /// read, edit and replay (`call_text.zig`).
     @"export": ?[]const u8 = null,
     @"--": void,
-    /// The database the record is beside, or the record's own file.
-    db: []const u8,
+    /// The folder the record is in, or the record's own file.
+    data: []const u8,
     /// A record's reference, or at least 8 of its first hex digits.
     reference: ?[]const u8 = null,
 };
@@ -230,8 +259,8 @@ pub const FailuresArgs = struct {
 pub const ReplayArgs = struct {
     const usage =
         \\  tiger-web replay    --handlers=<command> [--call=<n>]
-        \\                      <db or record file> [<reference>]
-        \\  tiger-web replay    --handlers=<command> --all <db or record file>
+        \\                      <data> [<reference>]
+        \\  tiger-web replay    --handlers=<command> --all <data>
         \\  tiger-web replay    --handlers=<command> <file>.json
         \\
     ;
@@ -240,7 +269,8 @@ pub const ReplayArgs = struct {
         \\             CALLs again (every CALL of the reference, or --call=<n>):
         \\             what they print, then whether they answer as recorded,
         \\             and what differs. Opens no database, applies nothing,
-        \\             runs no worker. --handlers is the shell command that runs
+        \\             runs no worker. <data> is as for failures. --handlers is
+        \\             the shell command that runs
         \\             them (tiger-web replay gives the TypeScript SDK's). Exit
         \\             0: every answer the recorded one; 1: one differs; 2:
         \\             refused, or the handlers could not answer. --all: every
@@ -270,7 +300,7 @@ pub const ReplayArgs = struct {
     /// whole session or test run.
     all: bool = false,
     @"--": void,
-    /// The database the record is beside, a record's own file (one
+    /// The folder the record is in, a record's own file (one
     /// `failures --export` made), or a CALL as text (a name ending
     /// `.json`, one `failures --export=<file>.json` made).
     path: []const u8,
@@ -281,19 +311,19 @@ pub const ReplayArgs = struct {
 
 pub const SchemaArgs = struct {
     const usage =
-        \\  tiger-web schema    --db=<path> reset
+        \\  tiger-web schema    --data=<folder> reset
         \\
     ;
     const about =
-        \\  schema     reset: delete the database --db names, every row of it, and
-        \\             what its log holds. The next start makes a new one. Its
-        \\             tables are made and changed by start, from the migrations
+        \\  schema     reset: delete the database of --data, every row of it, and
+        \\             what its log holds. create makes a new one, and dev its
+        \\             own. Its tables are changed by start, from the migrations
         \\             the server was built with
         \\
     ;
     pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
-    db: [:0]const u8,
+    data: []const u8,
     /// Positional: what to do, `reset`.
     @"--": void,
     action: []const u8,
