@@ -1,5 +1,6 @@
 import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
 import { worker } from "tigerweb-node";
+import { answer } from "./answer.js";
 
 // A person's retry of an order's payment: the button on the order's
 // page (get_order.ts) when its payment is `unknown` (the worker failed:
@@ -63,31 +64,20 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 export function render(ctx: RenderContext, page: Page): void {
   switch (ctx.status) {
     case "ok":
-      answer(ctx, page, "", '<div id="retry-payment">Trying the payment again</div>');
+      answer(ctx, page, { retryMessage: "" }, '<div id="retry-payment">Trying the payment again</div>');
       return;
     case "not_found":
-      answer(ctx, page, "Order not found",
+      answer(ctx, page, { retryMessage: "Order not found" },
         '<div id="retry-payment" class="error">Order not found</div>');
       return;
     case "order_not_pending":
-      answer(ctx, page, "Order is not pending",
+      answer(ctx, page, { retryMessage: "Order is not pending" },
         '<div id="retry-payment" class="error">Order is not pending</div>');
       return;
     case "not_retryable":
-      answer(ctx, page, "The payment is not one to try again",
+      answer(ctx, page, { retryMessage: "The payment is not one to try again" },
         '<div id="retry-payment" class="error">The payment is not one to try again</div>');
       return;
   }
   throw new Error("unreachable: " + ctx.status);
-}
-
-// The page's signal for a call of the page's script; the markup for
-// any other request. Given the render's page by its name, `page`, so
-// that the build reads what it writes there.
-function answer(ctx: RenderContext, page: Page, message: string, markup: string): void {
-  if (ctx.dispatch === null) {
-    page.html(markup);
-    return;
-  }
-  page.sig({ retryMessage: message });
 }

@@ -143,18 +143,26 @@ comptime {
     _ = @import("framework/rust_constants.zig");
     _ = @import("framework/files.zig");
     _ = @import("framework/testing/paths.zig");
+    _ = @import("framework/testing/port_held.zig");
     _ = @import("framework/time.zig");
     _ = @import("framework/auth.zig");
+    _ = @import("framework/secrets.zig");
     _ = @import("framework/checksum.zig");
     _ = @import("framework/cron.zig");
     _ = @import("framework/cross_site.zig");
     _ = @import("framework/live.zig");
     _ = @import("framework/server_streams.zig");
+    _ = @import("framework/server_mutations.zig");
     _ = @import("framework/failure_record.zig");
     _ = @import("framework/json_validate.zig");
     _ = @import("framework/server_failures.zig");
     _ = @import("failures_command.zig");
     _ = @import("call_text.zig");
+    _ = @import("check_steps.zig");
+    _ = @import("check_before.zig");
+    _ = @import("check_page.zig");
+    _ = @import("check_failure.zig");
+    _ = @import("check_notes.zig");
     _ = @import("replay_command.zig");
 
     // NOTE: framework/stdx/* files are intentionally NOT imported
@@ -275,9 +283,13 @@ const excluded_files = [_][]const u8{
     "src/sim_sidecar_lifecycle.zig",
     "src/sim_sidecar_native.zig",
     "src/sim_sidecar_random.zig",
+    "src/sim_sidecar_mutation_time.zig",
     "src/sim_sidecar_round_trips.zig",
     "src/sim_sidecar_sessions.zig",
     "src/sim_sidecar_sql_values.zig",
+    // A test root of its own (`build_sidecar_sim` in build.zig), run by
+    // `test-sidecar`: the server in it has another number of slots.
+    "src/sim_sidecar_slots.zig",
     "src/sim_sidecar_streams.zig",
     "src/sim_sidecar_workers.zig",
     // The sidecar simulation's OS: its test runs with the simulation
@@ -285,6 +297,7 @@ const excluded_files = [_][]const u8{
     "src/sim_os.zig",
     "src/sim_io.zig",
     "src/sim_connection_streams.zig",
+    "src/sim_connection_bounds.zig",
     "src/sim_connection_refusal.zig",
     // Rule H on threads, built with ThreadSanitizer as a test root of
     // its own (build.zig, unit-test): in this binary it would run
@@ -304,6 +317,7 @@ const excluded_files = [_][]const u8{
     // Imported by project_tests.zig, in its binary.
     "src/project_tests_fingerprint.zig",
     "src/project_tests_call_text.zig",
+    "src/project_tests_check.zig",
     "src/project_tests_failure_page.zig",
     "src/project_tests_constraints.zig",
     "src/project_tests_binding.zig",

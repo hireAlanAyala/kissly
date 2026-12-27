@@ -1,0 +1,11 @@
+test: an edit made on an old page does not undo a newer one
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+ann PUT /products/$lamp {"name": "Lamp", "price_cents": 2499, "inventory": 5, "version": 1}
+    -> update_product ok
+bob PUT /products/$lamp {"name": "Lamp, old", "price_cents": 1999, "inventory": 5, "version": 1}
+    -> update_product version_conflict
+    shows "Version conflict"
+expect SELECT name, price_cents FROM products WHERE id = $lamp
+    -> Lamp, 2499

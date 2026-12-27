@@ -93,6 +93,70 @@ fn build_native_addon(b: *std.Build) *std.Build.Step {
 
 const build_options_for = build_project.options_add;
 
+/// A test program: `b.addTest` with this repository's runner
+/// (`src/test_runner.zig`, which says why). Every one is made here. Its
+/// root module must have `stdx`, which the runner imports.
+fn test_add(b: *std.Build, options: std.Build.TestOptions) *std.Build.Step.Compile {
+    assert(options.test_runner == null);
+    var options_ours = options;
+    options_ours.test_runner = .{ .path = b.path("src/test_runner.zig"), .mode = .server };
+    return b.addTest(options_ours);
+}
+
+/// A run of a test program under the `zig build` step `step_name`, whose
+/// seed is said before it starts.
+fn test_run(
+    b: *std.Build,
+    tests: *std.Build.Step.Compile,
+    step_name: []const u8,
+) *std.Build.Step.Run {
+    assert(tests.kind == .@"test");
+    const run = b.addRunArtifact(tests);
+    run.addArg(b.fmt("--step={s}", .{step_name}));
+    run.step.dependOn(seed_say(b, step_name));
+    return run;
+}
+
+/// Say the seed that every test program of `step_name` is given, before
+/// the first of them starts. What a test program writes is held back
+/// until it ends (`std.Build.Step.Run`, `evalZigTest`), so the seed of
+/// one that never ends, whose job is cancelled, was nowhere: CI run
+/// 52028271791, 2026-12-26. This line is written by the build itself, at
+/// once. One line for a step, whatever the number of its programs: the
+/// build has one seed.
+fn seed_say(b: *std.Build, step_name: []const u8) *std.Build.Step {
+    const SeedStep = struct {
+        step: std.Build.Step,
+        step_name: []const u8,
+
+        var said: std.StringArrayHashMapUnmanaged(*std.Build.Step) = .empty;
+
+        fn make(step: *std.Build.Step, _: std.Build.Step.MakeOptions) !void {
+            const seed_step: *@This() = @fieldParentPtr("step", step);
+            const seed = step.owner.graph.random_seed;
+            std.debug.print("{s}: seed 0x{x}; again: ./zig/zig build {s} --seed 0x{x}\n", .{
+                seed_step.step_name, seed, seed_step.step_name, seed,
+            });
+        }
+    };
+
+    const entry = SeedStep.said.getOrPut(b.allocator, step_name) catch @panic("OOM");
+    if (!entry.found_existing) {
+        const seed_step = b.allocator.create(SeedStep) catch @panic("OOM");
+        seed_step.* = .{
+            .step = std.Build.Step.init(.{
+                .id = .custom,
+                .name = b.fmt("say the seed of {s}", .{step_name}),
+                .owner = b,
+                .makeFn = SeedStep.make,
+            }),
+            .step_name = step_name,
+        };
+        entry.value_ptr.* = &seed_step.step;
+    }
+    return entry.value_ptr.*;
+}
+
 /// Run a build step as a subprocess. Ported from TB's build_ci_step.
 fn build_ci_step(
     b: *std.Build,
@@ -290,6 +354,19 @@ pub fn build(b: *std.Build) void {
         .release_client_min = "0.0.0",
     });
 
+    // The same with the slots a project's server has: for the fuzzers,
+    // and for the tests of what takes more slots than two
+    // (`src/sim_sidecar_slots.zig`).
+    const sidecar_slots_options = build_options_for(b, .{
+        .sidecar_count = 2,
+        .pipeline_slots = build_project.pipeline_slots_default,
+        .response_large_buffers = 2,
+        .config_verify = true,
+        .git_commit = git_commit,
+        .release = "65535.0.0",
+        .release_client_min = "0.0.0",
+    });
+
     // The options of the server a project gets (`build_project.zig`), for
     // what is said of that server whatever this build was asked for: the
     // write ledger. No commit, so that a new one does not build it again.
@@ -445,6 +522,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
         .build_options = sidecar_sim_options,
+        .slots_build_options = sidecar_slots_options,
     });
     build_memory_snapshot(b, .{ .test_sidecar = steps.test_sidecar }, .{
         .target = target,
@@ -464,7 +542,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .stdx_module = stdx_module,
             .build_options = main_options,
-            .sidecar_build_options = sidecar_sim_options,
+            .sidecar_build_options = sidecar_slots_options,
             .print_exe = print_exe,
         },
     );
@@ -702,6 +780,18 @@ fn build_check(
         .project_root = b.path(project_root(b)),
     });
     steps.check.dependOn(&check_exe.step);
+
+    // The other program a project is compiled into.
+    const simulated_exe = build_project.server_add(b, .{
+        .name = "tiger-web-simulated",
+        .program = .check,
+        .target = options.target,
+        .optimize = options.optimize,
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project_root = b.path(project_root(b)),
+    });
+    steps.check.dependOn(&simulated_exe.step);
 }
 
 /// `tiger-replay` binary + populates `install` and `replay` steps.
@@ -748,7 +838,7 @@ fn build_sim(
 ) void {
     if (!project_is_reference(b)) return;
 
-    const sim_tests = b.addTest(.{
+    const sim_tests = test_add(b, .{
         .name = "tiger-sim-test",
         .root_source_file = b.path("src/sim.zig"),
         .target = options.target,
@@ -759,7 +849,7 @@ fn build_sim(
     sim_tests.root_module.addOptions("build_options", options.build_options);
     link_sqlite(sim_tests);
     steps.seeds_build.dependOn(&b.addInstallArtifact(sim_tests, .{}).step);
-    const run_sim_tests = b.addRunArtifact(sim_tests);
+    const run_sim_tests = test_run(b, sim_tests, "test");
     run_sim_tests.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
     steps.test_sim.dependOn(&run_sim_tests.step);
 }
@@ -783,11 +873,12 @@ fn build_sidecar_sim(
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
         build_options: *std.Build.Step.Options,
+        slots_build_options: *std.Build.Step.Options,
     },
 ) void {
     if (!project_is_reference(b)) return;
 
-    const sidecar_sim = b.addTest(.{
+    const sidecar_sim = test_add(b, .{
         .name = "tiger-sim-sidecar-test",
         .root_source_file = b.path("src/sim_sidecar.zig"),
         .target = options.target,
@@ -797,9 +888,22 @@ fn build_sidecar_sim(
     sidecar_sim.root_module.addOptions("build_options", options.build_options);
     link_sqlite(sidecar_sim);
     steps.seeds_build.dependOn(&b.addInstallArtifact(sidecar_sim, .{}).step);
-    const run_sidecar_sim = b.addRunArtifact(sidecar_sim);
+    const run_sidecar_sim = test_run(b, sidecar_sim, "test-sidecar");
     run_sidecar_sim.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
     steps.test_sidecar.dependOn(&run_sidecar_sim.step);
+
+    const slots_sim = test_add(b, .{
+        .name = "tiger-sim-sidecar-slots-test",
+        .root_source_file = b.path("src/sim_sidecar_slots.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+        // Not the tests of the files it reaches: `unit-test` runs those.
+        .filters = &.{"mutation slot"},
+    });
+    sidecar_sim_project_add(b, slots_sim, options.stdx_module);
+    slots_sim.root_module.addOptions("build_options", options.slots_build_options);
+    link_sqlite(slots_sim);
+    steps.test_sidecar.dependOn(&test_run(b, slots_sim, "test-sidecar").step);
 }
 
 /// The memory snapshot (`src/memory_snapshot_test.zig`), under
@@ -817,7 +921,7 @@ fn build_memory_snapshot(
         build_options: *std.Build.Step.Options,
     },
 ) void {
-    const snapshot = b.addTest(.{
+    const snapshot = test_add(b, .{
         .name = "memory-snapshot",
         .root_source_file = b.path("src/memory_snapshot_test.zig"),
         .target = options.target,
@@ -829,7 +933,7 @@ fn build_memory_snapshot(
     snapshot.root_module.addOptions("build_options", options.build_options);
     build_project.project_add(b, snapshot, options.stdx_module, b.path(project_example));
     link_sqlite(snapshot);
-    const snapshot_run = b.addRunArtifact(snapshot);
+    const snapshot_run = test_run(b, snapshot, "test-sidecar");
     // `SNAP_UPDATE=1` writes the source file (stdx's Snap).
     snapshot_run.setCwd(b.path("."));
     steps.test_sidecar.dependOn(&snapshot_run.step);
@@ -995,7 +1099,7 @@ fn build_project_tests(
     // project's server with it and downloads nothing.
     project_tests_options.addOption([]const u8, "zig_exe", b.graph.zig_exe);
 
-    const project_tests = b.addTest(.{
+    const project_tests = test_add(b, .{
         .name = "test-project",
         .root_source_file = b.path("src/project_tests.zig"),
         .target = options.target,
@@ -1004,8 +1108,11 @@ fn build_project_tests(
     project_tests.root_module.addImport("stdx", options.stdx_module);
     project_tests.root_module.addOptions("test_options", project_tests_options);
 
-    const run_project_tests = b.addRunArtifact(project_tests);
+    const run_project_tests = test_run(b, project_tests, "test-project");
     run_project_tests.has_side_effects = true;
+    // Twice the runner's own: one of these builds a project more than
+    // once, and gives each thing it waits for two minutes.
+    run_project_tests.addArg("--time-limit-s=600");
     run_project_tests.step.dependOn(steps.install);
 
     steps.test_project.dependOn(&run_project_tests.step);
@@ -1015,7 +1122,7 @@ fn build_project_tests(
     // is compiled into it, with the example's project and the options
     // the CLI builds its server with. Before the others, not beside
     // them: it takes seconds, and needs a machine that answers.
-    const production = b.addTest(.{
+    const production = test_add(b, .{
         .name = "test-production",
         .root_source_file = b.path("src/sim_production.zig"),
         .target = options.target,
@@ -1027,7 +1134,7 @@ fn build_project_tests(
     production.root_module.addOptions("build_options", options.build_options);
     build_project.project_add(b, production, options.stdx_module, b.path(project_example));
     link_sqlite(production);
-    const run_production = b.addRunArtifact(production);
+    const run_production = test_run(b, production, "test-production");
     run_production.has_side_effects = true;
     run_production.setCwd(b.path("."));
     run_production.step.dependOn(steps.install);
@@ -1415,6 +1522,7 @@ fn build_unit_tests(
         "src/framework/time.zig",
         "src/framework/auth.zig",
         "src/framework/checksum.zig",
+        "src/framework/secrets.zig",
         "src/framework/parse.zig",
     });
 
@@ -1436,7 +1544,7 @@ fn build_unit_tests(
     // .github/workflows/ci.yml). Its filter keeps the tests of the
     // files it imports to their own roots.
     if (options.target.result.os.tag == .linux) {
-        const handoff = b.addTest(.{
+        const handoff = test_add(b, .{
             .root_source_file = b.path("src/handoff_tsan_test.zig"),
             .target = options.target,
             .optimize = options.optimize,
@@ -1446,7 +1554,7 @@ fn build_unit_tests(
         handoff.root_module.addOptions("build_options", options.build_options);
         handoff.root_module.sanitize_thread = true;
         handoff.linkLibC();
-        steps.unit_test.dependOn(&b.addRunArtifact(handoff).step);
+        steps.unit_test.dependOn(&test_run(b, handoff, "unit-test").step);
     }
 
     // The IO layer and TigerBeetle's tests of the per-OS implementation
@@ -1483,7 +1591,7 @@ fn add_module_tests(
     modules: []const []const u8,
 ) void {
     for (modules) |mod| {
-        const t = b.addTest(.{
+        const t = test_add(b, .{
             .root_source_file = b.path(mod),
             .target = options.target,
             .optimize = options.optimize,
@@ -1500,7 +1608,7 @@ fn add_module_tests(
                 client_engine_add(b, t);
             },
         }
-        const run = b.addRunArtifact(t);
+        const run = test_run(b, t, "unit-test");
         run.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
         unit_test_step.dependOn(&run.step);
     }
@@ -1527,7 +1635,7 @@ fn build_shop_tests(
 ) void {
     if (!project_is_reference(b)) return;
 
-    const shop_tests = b.addTest(.{
+    const shop_tests = test_add(b, .{
         .name = "shop-test",
         .root_source_file = b.path(project_reference),
         .target = options.target,
@@ -1541,7 +1649,7 @@ fn build_shop_tests(
     shop_tests.root_module.addImport("stdx", options.stdx_module);
     shop_tests.root_module.addImport("host", host);
     link_sqlite(shop_tests);
-    steps.unit_test.dependOn(&b.addRunArtifact(shop_tests).step);
+    steps.unit_test.dependOn(&test_run(b, shop_tests, "unit-test").step);
 }
 
 fn build_unit_test_binary(
@@ -1563,7 +1671,7 @@ fn build_unit_test_binary(
     const unit_test_binary = unit_test_binary_add(b, options, &.{});
     steps.unit_test_build.dependOn(&b.addInstallArtifact(unit_test_binary, .{}).step);
 
-    const run_unit_test_binary = b.addRunArtifact(unit_test_binary);
+    const run_unit_test_binary = test_run(b, unit_test_binary, "unit-test");
     run_unit_test_binary.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
     steps.unit_test.dependOn(&run_unit_test_binary.step);
 
@@ -1577,7 +1685,7 @@ fn build_unit_test_binary(
         "vector",
         "shm_layout.json is generated",
     });
-    const run_vectors = b.addRunArtifact(vectors_binary);
+    const run_vectors = test_run(b, vectors_binary, "vectors");
     run_vectors.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
     run_vectors.setEnvironmentVariable("TIGER_WEB_VECTORS_WRITE", "1");
     run_vectors.setCwd(b.path("."));
@@ -1588,14 +1696,16 @@ fn build_unit_test_binary(
     // `test-stdx` at `tigerbeetle/build.zig:895-903`: separate
     // `b.addTest`, separate install artifact, separate run artifact,
     // both wired into the unit-test pipeline.
-    const stdx_test_binary = b.addTest(.{
+    const stdx_test_binary = test_add(b, .{
         .name = "tiger-stdx-test",
         .root_source_file = b.path("src/framework/stdx/stdx.zig"),
         .target = options.target,
         .optimize = options.optimize,
     });
+    // Its runner imports it by name, as every test program's does.
+    stdx_test_binary.root_module.addImport("stdx", stdx_test_binary.root_module);
     steps.unit_test_build.dependOn(&b.addInstallArtifact(stdx_test_binary, .{}).step);
-    const run_stdx_tests = b.addRunArtifact(stdx_test_binary);
+    const run_stdx_tests = test_run(b, stdx_test_binary, "unit-test");
     run_stdx_tests.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
     steps.unit_test.dependOn(&run_stdx_tests.step);
 }
@@ -1607,7 +1717,7 @@ fn unit_test_binary_add(
     options: anytype,
     filters: []const []const u8,
 ) *std.Build.Step.Compile {
-    const unit_test_binary = b.addTest(.{
+    const unit_test_binary = test_add(b, .{
         .name = if (filters.len == 0) "tiger-unit-test" else "tiger-vectors-test",
         .root_source_file = b.path("src/tiger_unit_tests.zig"),
         .target = options.target,
@@ -1660,14 +1770,14 @@ fn build_tidy(
         stdx_module: *std.Build.Module,
     },
 ) void {
-    const tidy_tests = b.addTest(.{
+    const tidy_tests = test_add(b, .{
         .name = "tiger-tidy-test",
         .root_source_file = b.path("src/tidy.zig"),
         .target = options.target,
         .optimize = options.optimize,
     });
     tidy_tests.root_module.addImport("stdx", options.stdx_module);
-    const run_tidy_tests = b.addRunArtifact(tidy_tests);
+    const run_tidy_tests = test_run(b, tidy_tests, "tidy");
     steps.tidy.dependOn(&run_tidy_tests.step);
 }
 
@@ -1695,7 +1805,7 @@ fn build_integration_tests(
     const integration_tests_options = b.addOptions();
     integration_tests_options.addOptionPath("tiger_web_exe", options.exe.getEmittedBin());
 
-    const integration_tests = b.addTest(.{
+    const integration_tests = test_add(b, .{
         .name = "test-integration",
         .root_source_file = b.path("src/integration_tests.zig"),
         .target = options.target,
@@ -1704,7 +1814,7 @@ fn build_integration_tests(
     integration_tests.root_module.addImport("stdx", options.stdx_module);
     integration_tests.root_module.addOptions("test_options", integration_tests_options);
 
-    const run_integration_tests = b.addRunArtifact(integration_tests);
+    const run_integration_tests = test_run(b, integration_tests, "test-integration");
     run_integration_tests.has_side_effects = true;
     run_integration_tests.step.dependOn(steps.install);
 
@@ -2166,7 +2276,7 @@ fn build_bench(
     bench_real_options.addOption(bool, "benchmark", true);
 
     for (bench_sources) |src| {
-        const bench_smoke = b.addTest(.{
+        const bench_smoke = test_add(b, .{
             .root_source_file = b.path(src),
             .target = options.target,
             .optimize = options.optimize,
@@ -2176,11 +2286,11 @@ fn build_bench(
         bench_smoke.root_module.addOptions("build_options", options.build_options);
         bench_smoke.root_module.addOptions("test_options", bench_smoke_options);
         link_sqlite(bench_smoke);
-        const run_bench_smoke = b.addRunArtifact(bench_smoke);
+        const run_bench_smoke = test_run(b, bench_smoke, "unit-test");
         run_bench_smoke.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
         steps.unit_test.dependOn(&run_bench_smoke.step);
 
-        const bench_real = b.addTest(.{
+        const bench_real = test_add(b, .{
             .root_source_file = b.path(src),
             .target = options.target,
             .optimize = options.optimize,
@@ -2190,7 +2300,7 @@ fn build_bench(
         bench_real.root_module.addOptions("build_options", options.build_options);
         bench_real.root_module.addOptions("test_options", bench_real_options);
         link_sqlite(bench_real);
-        const bench_run = b.addRunArtifact(bench_real);
+        const bench_run = test_run(b, bench_real, "bench");
         bench_run.has_side_effects = true;
         steps.bench.dependOn(&bench_run.step);
     }

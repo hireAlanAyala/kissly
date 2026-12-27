@@ -9,7 +9,6 @@
 // both programs the run fails, naming them; it never skips. It is for a
 // person's machine, not a gate: GitHub's runner has neither.
 import fs from 'node:fs'
-import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -38,11 +37,16 @@ const startMs = 30000
 const closeWaitMs = 3000
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-function portFree() {
-  return new Promise((resolve) => {
-    const server = net.createServer()
-    server.listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => resolve(port)) })
-  })
+// Where a program that cannot be asked for any port (MiniBrowser refuses
+// port 0) may listen, and no other process does: a port picked and let go
+// can be taken in between. All of 127.0.0.0/8 is this machine: the address
+// is made of this process's id. The port is below those Linux hands out
+// (32768 on), so one who listens on every address is not given it either.
+let addressesGiven = 0
+export function addressOwn() {
+  addressesGiven += 1
+  const { pid } = process
+  return { host: `127.${1 + (pid >> 16)}.${(pid >> 8) & 255}.${pid & 255}`, port: 29000 + addressesGiven }
 }
 
 // options.pages: how many windows the browser starts with (its inspector
@@ -79,7 +83,8 @@ export async function launch(options = {}) {
     }
     fs.rmSync(profile, { recursive: true, force: true })
   }
-  let port
+  const own = addressOwn()
+  const inspector = `${own.host}:${own.port}`
   try {
     // WLR_BACKENDS=headless: never a window nested in the desktop's own
     // compositor. pixman: no GPU needed.
@@ -92,11 +97,10 @@ export async function launch(options = {}) {
       if (sway.exitCode !== null || waited > startMs) throw new Error(`${compositor} did not start: ${sway.output}`)
       await sleep(50)
     }
-    port = await portFree()
     const mini = run(browser, ['--enable-developer-extras=true', ...(options.insecure === true ? ['--ignore-tls-errors'] : []), ...Array(pagesCount).fill('about:blank')],
-      { ...environment, WAYLAND_DISPLAY: display, GDK_BACKEND: 'wayland', WEBKIT_INSPECTOR_HTTP_SERVER: `127.0.0.1:${port}` })
+      { ...environment, WAYLAND_DISPLAY: display, GDK_BACKEND: 'wayland', WEBKIT_INSPECTOR_HTTP_SERVER: inspector })
     for (let waited = 0; ; waited += 100) {
-      const listed = await fetch(`http://127.0.0.1:${port}/`).then((r) => r.text(), () => '')
+      const listed = await fetch(`http://${inspector}/`).then((r) => r.text(), () => '')
       if ((listed.match(/\/socket\/\d+\/\d+\/WebPage/g) ?? []).length >= pagesCount) break
       if (mini.exitCode !== null || waited > startMs) throw new Error(`${browser} did not start: ${mini.output}`)
       await sleep(100)
@@ -105,14 +109,14 @@ export async function launch(options = {}) {
     await stop()
     throw error
   }
-  const listed = await (await fetch(`http://127.0.0.1:${port}/`)).text()
+  const listed = await (await fetch(`http://${inspector}/`)).text()
   const sockets = [...new Set(listed.match(/\/socket\/\d+\/\d+\/WebPage/g))]
   const open = []
 
   // A page's commands go to its target, wrapped; a navigation to another
   // process brings a new target, which is set up before it runs.
   async function pageOf(socketPath) {
-    const socket = new WebSocket(`ws://127.0.0.1:${port}${socketPath}`)
+    const socket = new WebSocket(`ws://${inspector}${socketPath}`)
     await new Promise((resolve, reject) => {
       socket.addEventListener('open', resolve)
       socket.addEventListener('error', () => reject(new Error(`${browser}: its inspector socket did not open`)))

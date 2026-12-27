@@ -18,6 +18,7 @@ which answers each with `cancel_slot(..., .nothing_applied)`):
 | Stage | Waiting on the sidecar for | When its process ends | Why |
 |---|---|---|---|
 | `.route_prefetch_pending` | two-trip route + prefetch | failure page, nothing applied | Read-only |
+| `.mutation_wait` | the mutation turn, on no process (a one-trip or Zig mutation) | waits on; at its turn another process is picked, or it waits for one | Nothing sent yet |
 | `.execute_route_prefetch` | the mutation turn (a two-trip mutation) | failure page, nothing applied | Nothing run yet |
 | `.handle_pending` | handle + render (one CALL) | failure page, nothing applied | Writes come back as data; no RESULT, no writes |
 | `.execute_writes`, `.render` | nothing | not affected | Synchronous in the server, after the RESULT; the page is already in it |

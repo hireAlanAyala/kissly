@@ -176,6 +176,12 @@ const drain_ticks_max = 20_000;
 /// coverage counts name.
 const coverage_steps_min = 10_000;
 
+/// A run goes on for up to so many times its steps until it has: a path
+/// a seed takes rarely does not fail it by chance, and one still missing
+/// then is not reached at all. Of 500 seeds, 10 had missed one after
+/// 10,000 steps.
+const coverage_steps_factor = 8;
+
 const Action = enum {
     request,
     workers_connect,
@@ -466,30 +472,47 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
     defer env_deinit(env);
 
     while (env.stats.steps < events_max) step(env);
+    if (events_max >= coverage_steps_min) {
+        while (env.stats.steps < events_max * coverage_steps_factor) {
+            if (path_missing(env) == null) break;
+            step(env);
+        }
+    }
     drain(env);
     settled_check(env);
     stats_print(env);
 
     if (events_max >= coverage_steps_min) {
-        // The paths this fuzzer is for were taken: runs, the operation
-        // a run named committed, a run stopped, a process killed, a
-        // connection the bus closed on its own.
-        assert(env.stats.dispatches > 0);
-        assert(env.stats.runs > 0);
-        assert(env.stats.committed_named > 0);
-        assert(env.stats.runs_stopped > 0);
-        assert(env.stats.worker_kills > 0);
-        assert(env.stats.worker_socket_breaks > 0);
+        if (path_missing(env)) |path| std.debug.panic(
+            "worker lifecycle fuzz: no {s} in {d} steps",
+            .{ path, env.stats.steps },
+        );
+    }
+}
+
+/// The first path this fuzzer is for that no step has taken yet, or null.
+fn path_missing(env: *const Env) ?[]const u8 {
+    const stats = &env.stats;
+    const paths_taken = [_]struct { []const u8, u64 }{
+        .{ "dispatches", stats.dispatches },
+        .{ "runs", stats.runs },
+        .{ "commits of the operation a run named", stats.committed_named },
+        .{ "runs stopped", stats.runs_stopped },
+        .{ "worker processes killed", stats.worker_kills },
+        .{ "connections the bus closed on its own", stats.worker_socket_breaks },
         // The gaps' paths: every run's end recorded, a failure recorded
         // once in the database, a failure operation held and released.
-        assert(env.stats.runs_ended > 0);
-        assert(env.stats.committed_failure > 0);
-        assert(env.stats.held > 0);
-        assert(env.stats.deploys > 0);
-        // A chain of workers, and a fan-out refused.
-        assert(env.stats.chained > 0);
-        assert(env.stats.fan_outs > 0);
+        .{ "ends of runs", stats.runs_ended },
+        .{ "commits of a failure operation", stats.committed_failure },
+        .{ "failure operations held", stats.held },
+        .{ "deploys", stats.deploys },
+        .{ "chains of workers", stats.chained },
+        .{ "fan-outs refused", stats.fan_outs },
+    };
+    for (paths_taken) |path| {
+        if (path[1] == 0) return path[0];
     }
+    return null;
 }
 
 fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {

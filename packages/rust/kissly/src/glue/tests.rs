@@ -158,7 +158,7 @@ fn given(action: &'static str) -> Given {
         action,
         id: None,
         context: Context {
-            now_ms: 1_765_000_000_123,
+            now_us: 1_765_000_000_123_456,
             visitor: Id::new(1),
             user: None,
             seed: [7; 32],

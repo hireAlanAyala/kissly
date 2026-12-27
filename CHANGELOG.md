@@ -6,7 +6,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- A whole number that JavaScript cannot hold exactly is refused, never rounded. Before, a handler or
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  A whole number that JavaScript cannot hold exactly is refused, never rounded. Before, a handler or
   a worker that read 9007199254740993 from the database was given 9007199254740992, and nobody was
   told.
 
@@ -17,6 +19,81 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `db.queryAll` is refused at its line. Before, it was sent as a float, and a column of text or of
     no type lost its last digits. Give a bigint, which is stored exactly.
   - The Rust SDK reads and writes every 64-bit integer exactly, as before.
+
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  `tiger-web check` plays your business rules as written tests: what each person does, and what they
+  should see. Your own handlers run against a real database made from your migrations, in the
+  simulated server, in seconds: 0.8 s for one test, 7 s for 100. A test says how a worker ends, and
+  lets hours pass, without a card charged or a minute waited. A failure names the line, what
+  happened instead, and the command that runs that call again. `docs/guide/testing.md` is the page
+  to read.
+
+  - The example shop's 23 rules are tests in `examples/ecommerce-ts/tests`.
+  - `build`, `dev` and `check` find your actions in `src/` or `handlers/` without being told.
+
+- [#131](https://github.com/hireAlanAyala/tiger_web/pull/131)
+
+  Nobody can shut everyone else out by holding the server's 128 connections. Before, one person who
+  opened 128 and left them open, or sent half a request on each, did: nothing ended a connection
+  whose client was alive.
+
+  - When all are taken and a new client waits, the connection idle longest, for a second at least,
+    is closed for it. A request that is arriving or being answered, and a live page, never are.
+  - A request has 20 seconds to arrive whole, from its first byte. A client that reads less than
+    16 KiB of its answer in 30 seconds is cut off. A connection with no request on it is closed
+    after 620 seconds: longer than Caddy, nginx and Google's load balancer keep one, so that a proxy
+    never sends on a connection that is closing.
+  - The metrics count them: `connections_ended_idle`, `connections_ended_room`,
+    `connections_ended_request_late` and `connections_ended_send_slow`.
+
+- [#132](https://github.com/hireAlanAyala/tiger_web/pull/132)
+
+  Handlers, workers and the build hook are no longer given `SECRET_KEY`. Before, any package an
+  application used could read the key the server signs logins with, and sign in as anyone.
+
+  - Breaking: `process.env.SECRET_KEY` is `undefined` in your code, under `start`, `dev` and
+    `replay`. If your application used it as a key of its own, give that key another name. Every
+    other variable still arrives.
+  - If you ran a package you do not trust, set a new `SECRET_KEY`. That signs everyone out.
+
+- [#130](https://github.com/hireAlanAyala/tiger_web/pull/130)
+
+  The example shop says what is wrong when what a person typed is refused: a message beside each
+  field, and what was typed stays. Before, a name over the limit or an empty price was answered
+  only "This could not be done", because the shop checked them in `route`, whose null says nothing.
+  The guide shows how to write it: `docs/guide/where-a-rule-goes.md`.
+
+  - In development, a request that every route declined is answered with the action's name and what
+    a null from `route` means. Production's answer is unchanged.
+
+- [#108](https://github.com/hireAlanAyala/tiger_web/pull/108)
+
+  Actions that write commit in the order of their times, even when the machine's clock is set back
+  and across a restart. `ctx.now` never goes back from one write to the next, and `ctx.now_us` is
+  new: the same time to the microsecond, different for every write, for "newest" and "changed
+  since".
+
+  - `ctx.now` may be the same for two writes of one millisecond. Order rows by `now_us`.
+  - A read's `now` is still the clock's, so after the clock was set back it can be earlier than a
+    time a write recorded. Past 60 s the log says so once.
+  - Fixed: one-trip writes (a prefetch the build can read) were not answered at all while other
+    clients kept sending two-trip writes. With 32 clients of each: 0 a second before, 19,300 now.
+  - Writes, and reads beside writes, are as fast as before to within 1%, with 64 clients at once and
+    with one.
+  - Slower: where some clients send only one-trip writes and others only two-trip writes, the
+    two-trip ones. They were faster before because the one-trip writes were not answered, or were
+    answered last. Requests a second, before and now:
+
+    | 64 clients | two-trip writes | one-trip writes | reads |
+    |---|---|---|---|
+    | half and half, no reads | 58,900 and 19,300 | 0 and 19,300 | |
+    | a third each | 33,000 and 11,100 | 3,300 and 11,100 | 38,400 and 54,500 |
+    | 60% reads, 20% each write | 13,900 and 11,700 | 12,100 and 10,800 | 45,900 and 53,400 |
+  - Breaking: sidecar protocol 27. A sidecar of protocol 26 is refused at READY; rebuild against
+    this server.
+  - Breaking: a CALL written as text by an older version (`failures --export=x.json`) is refused.
+    Export it again.
 
 - [#127](https://github.com/hireAlanAyala/tiger_web/pull/127)
 

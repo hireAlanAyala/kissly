@@ -42,6 +42,7 @@ const builtin = @import("builtin");
 const assert = std.debug.assert;
 const failure_record = @import("framework/failure_record.zig");
 const protocol = @import("framework/protocol.zig");
+const secrets = @import("framework/secrets.zig");
 const command = @import("failures_command.zig");
 
 const SlotHeader = failure_record.SlotHeader;
@@ -867,7 +868,7 @@ pub const HandlersProcess = struct {
 
         _ = try std.posix.fcntl(fds[1], std.posix.F.SETFD, 0);
 
-        var environment = try std.process.getEnvMap(allocator);
+        var environment = try secrets.project_environment(allocator);
         defer environment.deinit();
 
         var fd_text: [16]u8 = undefined;

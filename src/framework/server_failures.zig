@@ -120,7 +120,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         pub fn slot_reference_take(server: *Server, slot: *PipelineSlot) void {
             assert(slot.kind != .none);
             assert(slot.reference == 0);
-            assert(slot.now_ms > 0);
+            assert(slot.now_us > 0);
             slot.reference = reference_take(server);
             slot.random = .{ .seed = handler_random.seed_derive(
                 server.state_machine.secret_key,
@@ -543,7 +543,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         }
 
         fn call_record(server: *const Server, slot: *const PipelineSlot) failure_record.Record {
-            assert(slot.now_ms > 0);
+            assert(slot.now_us > 0);
             assert(server.sidecar_bus_wired);
             // Pair: the answer taken named the operation.
             assert(slot.sidecar.operation != .root);
@@ -552,7 +552,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             @import("stdx").maybe(frames.call.len == 0);
             var record = failure_record.Record{
                 .reference = slot.reference,
-                .time_ms = slot.now_ms,
+                .time_ms = @divFloor(slot.now_us, std.time.us_per_ms),
                 .slot_kind = slot_kind_of(slot),
                 .operation = @intFromEnum(slot.sidecar.operation),
                 .stage = stage_of(slot.call_stage),
@@ -635,7 +635,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             });
             _ = record_write(server, &.{
                 .reference = slot.reference,
-                .time_ms = slot.now_ms,
+                .time_ms = @divFloor(slot.now_us, std.time.us_per_ms),
                 .slot_kind = .cron,
                 .operation = @intFromEnum(operation),
                 .stage = .prefetch,
@@ -713,10 +713,10 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             outcome: CancelOutcome,
             failure: Failure,
         ) failure_record.Record {
-            assert(slot.now_ms > 0);
+            assert(slot.now_us > 0);
             var record = failure_record.Record{
                 .reference = slot.reference,
-                .time_ms = slot.now_ms,
+                .time_ms = @divFloor(slot.now_us, std.time.us_per_ms),
                 .slot_kind = slot_kind_of(slot),
                 .operation = @intFromEnum(operation),
                 .stage = stage_of(slot.stage),
@@ -835,13 +835,35 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         pub fn tick(server: *Server) void {
             assertion_stop_check(server);
             server.cross_site_refusals.tick();
-            const too_large = server.refusals.tick(server.connections);
+            const too_large = server.bounds.refusals.tick(server.connections);
             if (too_large > 0) {
                 server.tracer.count(.{ .requests_by_failure = .{ .outcome = .failed } }, too_large);
             }
+            connections_bound(server);
             const writer = server.failures orelse return;
             const dropped = writer.tick();
             assert(dropped <= writer.dropped);
+        }
+
+        /// The connections' bounds in time (`connection_bounds.zig`), and
+        /// room for the clients that wait: asked of the kernel only while
+        /// every place is taken.
+        fn connections_bound(server: *Server) void {
+            const bounds = &server.bounds;
+            bounds.advance(server.connections);
+            if (server.connections_used == server.connections.len) {
+                const waiting = server.io.accept_waiting(server.listen_fd);
+                bounds.room_make(server.connections, waiting);
+            }
+            const ended = bounds.ended;
+            bounds.ended = .{};
+            const tracer = server.tracer;
+            if (ended.idle > 0) tracer.count(.connections_ended_idle, ended.idle);
+            if (ended.room > 0) tracer.count(.connections_ended_room, ended.room);
+            if (ended.request_late > 0) {
+                tracer.count(.connections_ended_request_late, ended.request_late);
+            }
+            if (ended.send_slow > 0) tracer.count(.connections_ended_send_slow, ended.send_slow);
         }
     };
 }

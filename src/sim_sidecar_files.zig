@@ -226,6 +226,30 @@ test "files: a client that reads slowly is sent the file as it reads" {
     try expect_same(want, read.items);
 }
 
+test "files: a client that reads a few bytes a second of a file is cut in its time" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_http();
+    const sim_client = &h.io.clients[client];
+    h.io.inject_get(client, file_huge.path);
+    for (0..64) |_| h.tick_all();
+    try std.testing.expectEqual(sim_client.recv_buf.len, sim_client.recv_len);
+
+    const mark = marks.check("bound: cut: its answer is read too slowly");
+    const second = 1_000 / constants.tick_ms;
+    const seconds = constants.send_progress_window_ticks / second;
+    for (0..seconds + 2) |elapsed| {
+        if (elapsed + 2 < seconds) try std.testing.expect(!closed(&h));
+        sim_client.recv_len -= 5;
+        for (0..second) |_| h.tick_all();
+    }
+    try mark.expect_hit();
+    try std.testing.expect(closed(&h));
+    try std.testing.expectEqual(@as(u32, 0), h.server.connections_used);
+}
+
 test "files: a turn of the loop sends a file's pieces, never the file" {
     var h: TestHarness = undefined;
     try h.init();

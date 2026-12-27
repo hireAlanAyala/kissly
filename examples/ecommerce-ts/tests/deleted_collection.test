@@ -1,0 +1,22 @@
+test: a deleted collection is gone, for whatever is asked of it
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+ann POST /collections {"id": "$lights", "name": "Lights"}
+    -> create_collection ok
+ann POST /collections/$lights/members {"product_id": "$lamp"}
+    -> add_collection_member ok
+ann GET /collections/$lights
+    -> get_collection ok
+    shows "Lights"
+ann DELETE /collections/$lights
+    -> delete_collection ok
+ann GET /collections/$lights
+    -> get_collection not_found
+    hides "Lights"
+ann POST /collections/$lights/members {"product_id": "$lamp"}
+    -> add_collection_member not_found
+ann DELETE /collections/$lights/members/$lamp
+    -> remove_collection_member not_found
+ann DELETE /collections/$lights
+    -> delete_collection not_found

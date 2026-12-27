@@ -453,6 +453,36 @@ test "streams: refusals held fill every connection; the next connection waits to
     try std.testing.expectEqual(@as(u64, refused_count + 1), streams_refused(&h));
 }
 
+test "streams: every place taken: an idle connection gives way, never a stream" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    // The streams first: the longest open, and quiet but for heartbeats.
+    for (0..constants.live_streams_max) |index| {
+        h.io.cookie = cookie_of(1 + index / constants.live_streams_per_visitor_max);
+        try stream_open(&h, client_first + index, order_path);
+    }
+    const idle_first = client_first + constants.live_streams_max;
+    const idle_count = constants.connections_max - constants.live_streams_max;
+    for (idle_first..idle_first + idle_count) |client| try client_connect(&h, client);
+    try std.testing.expectEqual(constants.connections_max, h.server.connections_used);
+
+    // One more client: it is given the place idle longest.
+    for (0..constants.connection_idle_min_ticks + 1) |_| h.tick_all();
+    const again = idle_first + idle_count;
+    comptime assert(again < SimIO.max_clients);
+    h.io.connect_client(again, TestHarness.http_listen_fd);
+    for (0..2) |_| h.tick_all();
+    try std.testing.expect(h.io.clients[again].accepted);
+    try std.testing.expect(connection_of(&h, idle_first) == null);
+
+    // Nor does a stream end for its age, which no request's bound is for.
+    for (0..constants.request_arrival_max_ticks) |_| h.tick_all();
+    try std.testing.expectEqual(@as(u32, constants.live_streams_max), streams_open(&h));
+}
+
 test "streams: the 65th is refused, and a place freed is taken again" {
     var h: TestHarness = undefined;
     try h.init();
@@ -924,7 +954,7 @@ test "streams: a write to a table its page read sends it again, one to another t
     // time of its own.
     const call = h.sidecar.call_times[h.sidecar.call_times_count - 1];
     try std.testing.expectEqual(@as(u128, 1), call.visitor);
-    try std.testing.expect(call.now_ms > h.sidecar.call_times[0].now_ms);
+    try std.testing.expect(call.now_us > h.sidecar.call_times[0].now_us);
     try std.testing.expectEqual(@as(u64, 0), metric(&h, .stream_rerenders_failed));
     try std.testing.expectEqual(@as(u32, 1), streams_open(&h));
 }
@@ -1195,13 +1225,14 @@ test "streams: one re-render at a time, round robin, each stream at most once a 
     for (h.sidecar.call_times[calls_first..h.sidecar.call_times_count]) |call| {
         if (call.visitor == 1) continue;
         visitors[count] = call.visitor;
-        times[count] = call.now_ms;
+        times[count] = call.now_us;
         count += 1;
     }
     try std.testing.expectEqual(@as(u32, 6), count);
     try std.testing.expectEqualSlices(u128, &.{ 0xa, 0xb, 0xc, 0xa, 0xb, 0xc }, &visitors);
     for (0..3) |index| {
-        try std.testing.expect(times[index + 3] - times[index] >= constants.live_render_gap_ms);
+        const gap_ms = @divFloor(times[index + 3] - times[index], std.time.us_per_ms);
+        try std.testing.expect(gap_ms >= constants.live_render_gap_ms);
     }
     run_server_and_sidecar(&h, 4);
     for (0..3) |index| {

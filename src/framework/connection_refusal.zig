@@ -141,8 +141,8 @@ pub fn RefusalType(
                 .ticks = 0,
                 .ticks_quiet = 0,
             };
-            conn.refusals.open += 1;
-            conn.refusals.begun += 1;
+            conn.bounds.refusals.open += 1;
+            conn.bounds.refusals.begun += 1;
             // With no engine every request is a navigation (`http.Client`).
             if (engine_build == 0) conn.refusal.too_large.engine = false;
             if (conn.refusal.too_large.engine != null) {
@@ -348,7 +348,7 @@ pub fn RefusalType(
             assert(conn.refusal.received_end);
             assert(conn.refusal.answer == .sent);
             log.mark.debug("refusal: ended by its client fd={d}", .{conn.fd});
-            conn.refusals.open -= 1;
+            conn.bounds.refusals.open -= 1;
             conn.do_close();
         }
 
@@ -358,7 +358,7 @@ pub fn RefusalType(
         fn cut(conn: *Connection, comptime why: []const u8) void {
             assert(conn.state == .refusing);
             log.mark.debug("refusal: cut: " ++ why ++ " fd={d}", .{conn.fd});
-            conn.refusals.open -= 1;
+            conn.bounds.refusals.open -= 1;
             conn.io.shutdown(conn.fd, .both);
             conn.state = .closing;
             conn.close_join();
@@ -373,7 +373,7 @@ pub fn RefusalType(
             assert(conn.identity == null);
             assert(conn.waiting == .none);
             assert(conn.send_buf_large == null);
-            assert(conn.refusals.open > 0);
+            assert(conn.bounds.refusals.open > 0);
             const refusal = &conn.refusal;
             assert(refusal.dropped <= constants.refusal_bytes_max);
             assert(refusal.ticks < constants.refusal_time_max_ticks);
