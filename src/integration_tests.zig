@@ -29,6 +29,7 @@ const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
 // A start and the files of its database, in a file of its own.
 comptime {
     _ = @import("integration_tests_data.zig");
+    _ = @import("integration_tests_keep.zig");
 }
 
 test "start smoke" {

@@ -14,18 +14,18 @@ const testing = std.testing;
 
 const failure_page = @import("framework/failure_page.zig");
 
-const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
+pub const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
 
 const MiB = 1024 * 1024;
 
 /// A disk of `size_mb`, which a test can fill: a tmpfs in a mount
 /// namespace of a user's own, which needs no root. Its processes are the
 /// ones entered into it (`prefix`); it ends when `holder` does.
-const SmallDisk = struct {
+pub const SmallDisk = struct {
     holder: std.process.Child,
     pid_text: []const u8,
 
-    fn init(arena: std.mem.Allocator, folder: []const u8, size_mb: u32) !SmallDisk {
+    pub fn init(arena: std.mem.Allocator, folder: []const u8, size_mb: u32) !SmallDisk {
         const script = "mount -t tmpfs -o size=$1m none \"$0\" && echo ready && exec cat";
         var holder = std.process.Child.init(&.{
             "unshare", "-Urm",                                           "sh", "-c", script,
@@ -49,14 +49,14 @@ const SmallDisk = struct {
         };
     }
 
-    fn deinit(disk: *SmallDisk) void {
+    pub fn deinit(disk: *SmallDisk) void {
         disk.holder.stdin.?.close();
         disk.holder.stdin = null;
         _ = disk.holder.wait() catch {};
     }
 
     /// Before a command's arguments, to run it where the disk is.
-    fn prefix(disk: *const SmallDisk) [6][]const u8 {
+    pub fn prefix(disk: *const SmallDisk) [6][]const u8 {
         return .{ "nsenter", "-t", disk.pid_text, "-U", "-m", "--preserve-credentials" };
     }
 };
@@ -64,7 +64,7 @@ const SmallDisk = struct {
 /// A folder with a database that `create` made, and the servers started
 /// on it. On a `disk` the server is told it is a development's: that disk
 /// is in memory, which `create` and `start` refuse.
-const Site = struct {
+pub const Site = struct {
     arena_state: std.heap.ArenaAllocator,
     tmp: testing.TmpDir,
     folder: []const u8,
@@ -72,9 +72,11 @@ const Site = struct {
     disk: ?SmallDisk = null,
     server: ?std.process.Child = null,
     port: u16 = 0,
+    /// The server is told that its database may be lost.
+    development: bool = false,
     saved_count: u32 = 0,
 
-    fn init(site: *Site, disk_mb: ?u32) !void {
+    pub fn init(site: *Site, disk_mb: ?u32) !void {
         try site.init_empty(disk_mb);
         errdefer site.deinit();
 
@@ -82,7 +84,7 @@ const Site = struct {
     }
 
     /// The folder alone.
-    fn init_empty(site: *Site, disk_mb: ?u32) !void {
+    pub fn init_empty(site: *Site, disk_mb: ?u32) !void {
         site.* = .{
             .arena_state = std.heap.ArenaAllocator.init(testing.allocator),
             .tmp = testing.tmpDir(.{}),
@@ -97,22 +99,24 @@ const Site = struct {
         try site.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
 
         site.folder = try site.tmp.dir.realpathAlloc(site.arena(), ".");
-        if (disk_mb) |size| site.disk = try SmallDisk.init(site.arena(), site.folder, size);
+        const size = disk_mb orelse return;
+        site.disk = try SmallDisk.init(site.arena(), site.folder, size);
+        site.development = true;
     }
 
-    fn deinit(site: *Site) void {
+    pub fn deinit(site: *Site) void {
         if (site.server != null) site.kill() catch {};
         if (site.disk) |*disk| disk.deinit();
         site.tmp.cleanup();
         site.arena_state.deinit();
     }
 
-    fn arena(site: *Site) std.mem.Allocator {
+    pub fn arena(site: *Site) std.mem.Allocator {
         return site.arena_state.allocator();
     }
 
     /// The path of a file of the folder, as this process reaches it.
-    fn path(site: *Site, name: []const u8) ![]const u8 {
+    pub fn path(site: *Site, name: []const u8) ![]const u8 {
         const disk = if (site.disk) |*disk| disk else {
             return std.fs.path.join(site.arena(), &.{ site.folder, name });
         };
@@ -121,7 +125,7 @@ const Site = struct {
         });
     }
 
-    fn command(site: *Site, arguments: []const []const u8) ![]const []const u8 {
+    pub fn command(site: *Site, arguments: []const []const u8) ![]const []const u8 {
         var list = std.ArrayList([]const u8).init(site.arena());
         if (site.disk) |*disk| try list.appendSlice(&disk.prefix());
         try list.append(tiger_web);
@@ -129,19 +133,19 @@ const Site = struct {
         return list.items;
     }
 
-    fn start_command(site: *Site, more: []const []const u8) ![]const []const u8 {
+    pub fn start_command(site: *Site, more: []const []const u8) ![]const []const u8 {
         var list = std.ArrayList([]const u8).init(site.arena());
         try list.appendSlice(&.{
             "start", "--port=0", try std.fmt.allocPrint(site.arena(), "--data={s}", .{site.folder}),
         });
-        if (site.disk != null) try list.append("--development");
+        if (site.development) try list.append("--development");
         try list.appendSlice(more);
         return site.command(list.items);
     }
 
     /// A command that ends, with `code`. What it says, on both. One that
     /// serves where it had to refuse is ended, and its code is 124.
-    fn expect_run(site: *Site, arguments: []const []const u8, code: u8) ![]const u8 {
+    pub fn expect_run(site: *Site, arguments: []const []const u8, code: u8) ![]const u8 {
         const result = try std.process.Child.run(.{
             .allocator = site.arena(),
             .argv = try std.mem.concat(site.arena(), []const u8, &.{
@@ -157,7 +161,7 @@ const Site = struct {
 
     /// `expect_run` of a command that refuses, with the site's folder
     /// mounted at `mount` as well, for this command alone.
-    fn expect_run_mounted(site: *Site, arguments: []const []const u8, mount: []const u8) ![]u8 {
+    pub fn expect_run_mounted(site: *Site, arguments: []const []const u8, mount: []const u8) ![]u8 {
         const script = "mount --bind \"$0\" \"$1\" && shift && exec timeout 20 \"$@\"";
         const result = try std.process.Child.run(.{
             .allocator = site.arena(),
@@ -175,7 +179,7 @@ const Site = struct {
 
     /// `expect_run` of a command that refuses with exactly `words`, and
     /// leaves the folder as it was.
-    fn expect_refused(site: *Site, arguments: []const []const u8, words: []const u8) !void {
+    pub fn expect_refused(site: *Site, arguments: []const []const u8, words: []const u8) !void {
         const before = try site.files_read();
         const said = try site.expect_run(arguments, 1);
         const expected = try std.mem.replaceOwned(u8, site.arena(), words, "$DATA", site.folder);
@@ -184,14 +188,14 @@ const Site = struct {
     }
 
     /// Start, and serve.
-    fn start(site: *Site, more: []const []const u8) !void {
+    pub fn start(site: *Site, more: []const []const u8) !void {
         const said = try site.start_said(more) orelse return;
         std.debug.print("refused:\n{s}\n", .{said});
         return error.TestUnexpectedResult;
     }
 
     /// Start. Null when it serves; else what it says as it refuses.
-    fn start_said(site: *Site, more: []const []const u8) !?[]const u8 {
+    pub fn start_said(site: *Site, more: []const []const u8) !?[]const u8 {
         assert(site.server == null);
         var server = std.process.Child.init(try site.start_command(more), testing.allocator);
         server.env_map = &site.env;
@@ -214,7 +218,7 @@ const Site = struct {
 
     /// Killed, as a machine that stops: nothing is put in order. What it
     /// wrote to its standard error.
-    fn kill_said(site: *Site) ![]const u8 {
+    pub fn kill_said(site: *Site) ![]const u8 {
         var server = site.server.?;
         site.server = null;
         try std.posix.kill(server.id, std.posix.SIG.KILL);
@@ -224,13 +228,59 @@ const Site = struct {
         return said;
     }
 
-    fn kill(site: *Site) !void {
+    /// What a server says next, on its standard error; 0 once it has
+    /// ended. One that says nothing for 20 seconds is killed.
+    pub fn said_read(server: *std.process.Child, buffer: []u8) !usize {
+        assert(buffer.len > 0);
+        var polled = [_]std.posix.pollfd{.{
+            .fd = server.stderr.?.handle,
+            .events = std.posix.POLL.IN,
+            .revents = 0,
+        }};
+        if (try std.posix.poll(&polled, 20 * std.time.ms_per_s) == 0) {
+            try std.posix.kill(server.id, std.posix.SIG.KILL);
+            return error.ServerRunsOn;
+        }
+        return server.stderr.?.read(buffer);
+    }
+
+    pub fn said_until_end(site: *Site, server: *std.process.Child) ![]const u8 {
+        var said: [64 * 1024]u8 = undefined;
+        var size: usize = 0;
+        while (true) {
+            const more = said_read(server, said[size..]) catch |err| {
+                _ = try server.wait();
+                std.debug.print("it did not end:\n{s}\n", .{said[0..size]});
+                return err;
+            };
+            if (more == 0) return site.arena().dupe(u8, said[0..size]);
+            size += more;
+        }
+    }
+
+    /// The server ended by itself, with 1: what it wrote to its standard
+    /// error, from the first line that is not its log's.
+    pub fn ended(site: *Site) ![]const u8 {
+        var server = site.server.?;
+        site.server = null;
+        const said = try site.said_until_end(&server);
+        errdefer std.debug.print("{s}\n", .{said});
+        try testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, try server.wait());
+        for ([_][]const u8{ "warning: ", "error: " }) |word| {
+            if (std.mem.startsWith(u8, said, word)) return said;
+            const line = try std.mem.concat(site.arena(), u8, &.{ "\n", word });
+            if (std.mem.indexOf(u8, said, line)) |begin| return said[begin + 1 ..];
+        }
+        return error.TestUnexpectedResult;
+    }
+
+    pub fn kill(site: *Site) !void {
         _ = try site.kill_said();
     }
 
     /// A start that refuses: exactly `words`, no crash, and every file of
     /// the folder as it was.
-    fn refused(site: *Site, more: []const []const u8, words: []const u8) !void {
+    pub fn refused(site: *Site, more: []const []const u8, words: []const u8) !void {
         assert(site.server == null);
         const before = try site.files_read();
         const said = try site.start_said(more) orelse {
@@ -244,7 +294,7 @@ const Site = struct {
     }
 
     /// The name, size and hash of each file, a line each.
-    fn files_read(site: *Site) ![]const u8 {
+    pub fn files_read(site: *Site) ![]const u8 {
         var dir = try std.fs.cwd().openDir(try site.path("."), .{ .iterate = true });
         defer dir.close();
 
@@ -254,6 +304,7 @@ const Site = struct {
             // SQLite's index of its -wal is made again at each open.
             if (std.mem.endsWith(u8, entry.name, "-shm")) continue;
             if (std.mem.startsWith(u8, entry.name, "fill-")) continue;
+            if (entry.kind == .directory) continue;
             const content = dir.readFileAlloc(site.arena(), entry.name, 1024 * MiB) catch |err|
                 switch (err) {
                     error.AccessDenied => "",
@@ -273,7 +324,7 @@ const Site = struct {
         return std.mem.join(site.arena(), "\n", lines.items);
     }
 
-    fn request(site: *Site, text: []const u8) ![]const u8 {
+    pub fn request(site: *Site, text: []const u8) ![]const u8 {
         const address = try std.net.Address.parseIp4("127.0.0.1", site.port);
         const stream = try std.net.tcpConnectToAddress(address);
         defer stream.close();
@@ -289,7 +340,7 @@ const Site = struct {
     }
 
     /// Save one product more. True when the server answered that it did.
-    fn save(site: *Site) !bool {
+    pub fn save(site: *Site) !bool {
         const number = site.saved_count + 1;
         const body = try std.fmt.allocPrint(site.arena(), "{{\"id\":\"{x:0>32}\"," ++
             "\"name\":\"saved-{d}\",\"price_cents\":100,\"inventory\":1}}", .{ number, number });
@@ -303,12 +354,12 @@ const Site = struct {
         return true;
     }
 
-    fn save_many(site: *Site, count: u32) !void {
+    pub fn save_many(site: *Site, count: u32) !void {
         for (0..count) |_| try testing.expect(try site.save());
     }
 
     /// Every save that was answered is there.
-    fn saved_check(site: *Site) !void {
+    pub fn saved_check(site: *Site) !void {
         assert(site.saved_count > 0);
         for (1..site.saved_count + 1) |number| {
             const answer = try site.request(try std.fmt.allocPrint(site.arena(), "GET " ++
@@ -322,7 +373,7 @@ const Site = struct {
     }
 
     /// Fill the disk until `free_mb` are left, and less than one more.
-    fn fill(site: *Site, name: []const u8, free_mb: u64) !void {
+    pub fn fill(site: *Site, name: []const u8, free_mb: u64) !void {
         assert(site.disk != null);
         const file = try std.fs.cwd().createFile(try site.path(name), .{});
         defer file.close();
@@ -331,7 +382,7 @@ const Site = struct {
         while (try site.free() >= (free_mb + 1) * MiB) try file.writeAll(&zeros);
     }
 
-    fn free(site: *Site) !u64 {
+    pub fn free(site: *Site) !u64 {
         const result = try std.process.Child.run(.{
             .allocator = site.arena(),
             .argv = &.{ "stat", "-f", "-c", "%a %S", try site.path(".") },
@@ -343,8 +394,9 @@ const Site = struct {
 };
 
 const files_words = "Delete no file whose name begins with the database's: saved rows are in them.";
-const restore_words = "start on your last backup, in a folder of its own. Leave these files as " ++
-    "they are: they may hold rows the backup does not. Nothing was changed\n";
+pub const backup_words = "put your last backup in its place: `tiger-web restore --data=$DATA " ++
+    "<your backup>`. It keeps what is there now, in a folder beside it.";
+const restore_words = backup_words ++ " Nothing was changed\n";
 
 test "data: a start on a disk that is almost full is refused, and every save is there after" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
@@ -565,9 +617,8 @@ test "start: a deleted database is not made again, and what is left of it is kep
         "  --> $DATA/tiger_web.db-wal\n" ++
         "  = why: something deleted or moved tiger_web.db alone. Saved rows may be in what is " ++
         "left\n" ++
-        "  = help: start on your last backup, in a folder of its own. Leave these files as they " ++
-        "are: they may hold rows the backup does not. For a new site, take another folder. " ++
-        "Nothing was changed\n";
+        "  = help: " ++ backup_words ++ " For a new site, take another folder. Nothing was " ++
+        "changed\n";
     try std.fs.cwd().rename(db, aside);
     try site.refused(&.{}, words);
     try site.expect_refused(&.{ "create", site.folder }, words);
@@ -738,10 +789,9 @@ test "start: a place where the data would be lost is refused, by create too" {
     try memory.expect_refused(&.{ "start", "--port=0", data }, "error: $DATA is in memory " ++
         "(tmpfs), not on a disk\n" ++
         "  = why: everything in it is gone when the machine or the container stops\n" ++
-        "  = help: take a folder on a disk. The database that is here gets there by SQLite's " ++
-        "own copy: `sqlite3 $DATA/tiger_web.db \".backup <new folder>/tiger_web.db\"`. " ++
-        "Workers that had not finished are not run there. Leave these files as they are. " ++
-        "Nothing was changed\n");
+        "  = help: take a folder on a disk. The database that is here gets there in two " ++
+        "steps: `tiger-web backup --data=$DATA shop.db`, then `tiger-web restore " ++
+        "--data=<new folder> shop.db`. Nothing was changed\n");
 }
 
 /// A command run by the root of a namespace whose other users are those

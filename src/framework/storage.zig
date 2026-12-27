@@ -1257,6 +1257,31 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             self.log_marker_op = 0;
         }
 
+        /// Give a database another lineage, and take its marker back to
+        /// the beginning: one that was put back from a copy goes on by
+        /// itself, and the log of the one it was copied from is not its
+        /// own. False when SQLite did not do it.
+        pub fn log_identity_renew(self: *Storage, lineage: u128) bool {
+            assert(lineage != 0);
+            assert(!self.is_ready);
+            assert(!self.in_transaction());
+            framework_statement_begin();
+            defer framework_statement_end();
+
+            const sql = "UPDATE tiger_web_log SET lineage = ?1, marker_op = 0, " ++
+                "marker_checksum = zeroblob(16) WHERE id = 1;";
+            var stmt: ?*c.sqlite3_stmt = null;
+            const code = c.sqlite3_prepare_v2(self.db, sql, -1, &stmt, null);
+            if (code != c.SQLITE_OK) return false;
+            defer _ = c.sqlite3_finalize(stmt);
+
+            const lineage_bytes = std.mem.toBytes(lineage);
+            bind_ok(c.sqlite3_bind_blob(stmt.?, 1, &lineage_bytes, 16, null));
+            if (c.sqlite3_step(stmt) != c.SQLITE_DONE) return false;
+            self.log_marker_op = 0;
+            return c.sqlite3_changes(self.db) == 1;
+        }
+
         /// Move the marker to the log entry at `op`, inside the
         /// transaction that entry records. False when SQLite refused
         /// the write (a full disk): the caller rolls back, as for any

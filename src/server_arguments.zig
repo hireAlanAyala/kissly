@@ -21,15 +21,19 @@ pub const Command = union(enum) {
     start: StartArgs,
     trace: TraceArgs,
     schema: SchemaArgs,
+    backup: BackupArgs,
+    restore: RestoreArgs,
     failures: FailuresArgs,
     replay: ReplayArgs,
     benchmark: BenchmarkArgs,
 
     pub const help = "Usage:\n" ++
         CreateArgs.usage ++ StartArgs.usage ++ TraceArgs.usage ++ SchemaArgs.usage ++
-        FailuresArgs.usage ++ ReplayArgs.usage ++ BenchmarkArgs.usage ++ "\n" ++
+        BackupArgs.usage ++ RestoreArgs.usage ++ FailuresArgs.usage ++ ReplayArgs.usage ++
+        BenchmarkArgs.usage ++ "\n" ++
         CreateArgs.about ++ StartArgs.about ++ TraceArgs.about ++ SchemaArgs.about ++
-        FailuresArgs.about ++ ReplayArgs.about ++ BenchmarkArgs.about;
+        BackupArgs.about ++ RestoreArgs.about ++ FailuresArgs.about ++ ReplayArgs.about ++
+        BenchmarkArgs.about;
 };
 
 pub const CreateArgs = struct {
@@ -327,4 +331,49 @@ pub const SchemaArgs = struct {
     /// Positional: what to do, `reset`.
     @"--": void,
     action: []const u8,
+};
+
+/// `tiger-web backup`: the database in one new file (`backup_command.zig`).
+pub const BackupArgs = struct {
+    const usage =
+        \\  tiger-web backup    --data=<folder> <file>
+        \\
+    ;
+    const about =
+        \\  backup     Write the database of --data, as it is at one moment, to
+        \\             <file>: while the server runs or not. The copy is read
+        \\             through before it has its name, is its owner's alone to
+        \\             read, and never goes over a file that is there
+        \\
+    ;
+    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
+
+    data: []const u8,
+    @"--": void,
+    /// The file to make.
+    file: []const u8,
+};
+
+/// `tiger-web restore`: a copy put in the database's place
+/// (`restore_command.zig`).
+pub const RestoreArgs = struct {
+    const usage =
+        \\  tiger-web restore   --data=<folder> <file>
+        \\
+    ;
+    const about =
+        \\  restore    Put <file>, a backup, in the place of the database of --data,
+        \\             with the server stopped. What is there is moved aside
+        \\             together, into a folder beside it, and nothing is deleted.
+        \\             Stopped half way, a start refuses, and the same command
+        \\             ends it. Workers that had not finished in the backup are
+        \\             said, by name, and not run
+        \\
+    ;
+    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
+
+    data: []const u8,
+    @"--": void,
+    /// The file to put in place.
+    file: []const u8,
 };

@@ -20,6 +20,7 @@ const auth = @import("framework/auth.zig");
 const constants = @import("framework/constants.zig");
 const failure_record = @import("framework/failure_record.zig");
 const failure_page = @import("framework/failure_page.zig");
+const backup_command = @import("backup_command.zig");
 const create_command = @import("create_command.zig");
 const data_folder = @import("data_folder.zig");
 const database_lock = @import("framework/database_lock.zig");
@@ -31,6 +32,7 @@ const protocol = @import("framework/protocol.zig");
 const secrets = @import("framework/secrets.zig");
 const call_text = @import("call_text.zig");
 const schema_command = @import("schema_command.zig");
+const restore_command = @import("restore_command.zig");
 const start_refusal = @import("start_refusal.zig");
 /// The commands and their flags (`server_arguments.zig`, which the
 /// reference page of the command line is written from).
@@ -93,6 +95,8 @@ pub fn main() !void {
         .start => |cli| cmd_start(cli, &args),
         .trace => |cli| cmd_trace(cli),
         .schema => |cli| cmd_schema(cli),
+        .backup => |cli| cmd_copy(.backup, cli.data, cli.file),
+        .restore => |cli| cmd_copy(.restore, cli.data, cli.file),
         .failures => |cli| cmd_failures(cli),
         .replay => |cli| cmd_replay(cli),
         .benchmark => |cli| cmd_benchmark(cli),
@@ -122,6 +126,36 @@ fn cmd_create(cli: arguments.CreateArgs) void {
         switch (err) {
             error.Refused => {}, // Said by `create`.
             else => log.err("create: {}", .{err}),
+        }
+        std.process.exit(1);
+    };
+}
+
+/// `tiger-web backup` and `tiger-web restore`.
+fn cmd_copy(command: enum { backup, restore }, data: []const u8, file: []const u8) void {
+    const stdout = std.io.getStdOut().writer().any();
+    const stderr = std.io.getStdErr().writer().any();
+    // What a database copied has to have is what this build says.
+    if (migrations.digests_verify(&App.schema)) |name| {
+        build_differs(name);
+        std.process.exit(1);
+    }
+    if (data.len == 0) {
+        stderr.writeAll("error: --data is empty: name the folder the server was started on\n") catch
+            {};
+        std.process.exit(1);
+    }
+    var arena = std.heap.ArenaAllocator.init(gpa.allocator());
+    defer arena.deinit();
+
+    const done = switch (command) {
+        .backup => backup_command.backup(arena.allocator(), stdout, stderr, data, file),
+        .restore => restore_command.restore(arena.allocator(), stdout, stderr, data, file),
+    };
+    done catch |err| {
+        switch (err) {
+            error.Refused => {}, // Said by the command.
+            else => log.err("{s}: {}", .{ @tagName(command), err }),
         }
         std.process.exit(1);
     };
@@ -1309,15 +1343,16 @@ fn build_differs(name: []const u8) void {
 /// Why the server does not start on this database and this log. It
 /// starts on files it can show to be one history, and on a log that is
 /// missing its end (said in the log output); on anything else it does
-/// not, and changes nothing. The way out leaves every file where it is
-/// (`migrations.zig`, `restore_help`): a copy SQLite makes holds every
-/// row, and has no log.
+/// not, and changes nothing. The way out keeps every file
+/// (`restore_command.zig`): a database that is restored has every row,
+/// and no log.
 fn log_open_refused(
     w: anytype,
     err: App.Wal.OpenError,
     log_path: []const u8,
     db: []const u8,
 ) !void {
+    const folder = std.fs.path.dirname(db) orelse ".";
     try switch (err) {
         error.NotALog => w.print("error: {s} is not a log of this server\n" ++
             "  = why: the log of {s} is kept there, and another file is in its place\n", .{
@@ -1350,19 +1385,19 @@ fn log_open_refused(
             "that file could not be written: the warning above says why. The log still holds " ++
             "them\n" ++
             "  = help: if the disk is full, " ++ migrations.room_help ++ "\n", .{log_path}),
-        // restore: name the command here
-        error.LogIdentityUnreadable => return w.print("error: {s} does not say which log is " ++
-            "its own\n" ++
-            "  = why: its table tiger_web_log, which is the server's, does not hold the row the " ++
-            "server wrote\n" ++
-            "  = help: " ++ migrations.restore_help ++ " Nothing was changed\n", .{db}),
+        error.LogIdentityUnreadable => {
+            try w.print("error: {s} does not say which log is its own\n" ++
+                "  = why: its table tiger_web_log, which is the server's, does not hold the row " ++
+                "the server wrote\n" ++
+                "  = help: ", .{db});
+            try migrations.restore_write(w, folder);
+            return w.writeAll(" Nothing was changed\n");
+        },
     };
-    const name = std.fs.path.basename(db);
-    // restore: name the command here
-    try w.print("  = help: to go on with every row of the database and a new log, have SQLite " ++
-        "copy it to a folder of its own, and start on that: `sqlite3 {s} \".backup " ++
-        "<new folder>/{s}\"`. Workers that had not finished are not run there. These files " ++
-        "stay as they are. Nothing was changed\n", .{ db, name });
+    try w.print("  = help: to go on with every row of the database and a new log, restore the " ++
+        "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+        "files, in a folder beside it, and does not run the workers that had not finished. " ++
+        "Nothing was changed\n", .{ folder, db });
 }
 
 /// Where a sidecar connects when the server is given a sidecar command
