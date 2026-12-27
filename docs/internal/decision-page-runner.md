@@ -10,6 +10,24 @@ It is the third side of the framework, beside the handler's language
 (`decision-adapter-core.md`) and the database
 (`decision-database-adapter.md`).
 
+## The bet
+
+The owner, the same day: "we don't need to figure out what the other
+client adapters might be. But bet on the fact that we can send payloads to
+the client that can then drive the client from the server."
+
+So this is what is held to, and the rest of this document is notes:
+
+- **The server drives the client, by what it sends.** What a page shows,
+  what it runs and what it knows arrive as payloads in an answer.
+- **The payload is the boundary.** The server does not know what will draw
+  it, and the client does not know why it was sent.
+- **A change that goes round it is refused**: a rule of the application
+  that lives only in the client, or a client that has to be asked before
+  the server can answer.
+- **No other client is designed**, named or planned for. What is said
+  below of a phone is kept as what was found, not as work.
+
 ## The primitives
 
 They exist, and the wire has them apart (`../plans/client-travel.md`):
