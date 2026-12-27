@@ -1,3 +1,20 @@
+//! The server's pipeline. What belongs in this file: the tick; a
+//! request's way from its connection to a slot; the stages and the edges
+//! between them; the CALLs that leave a stage and the answers that come
+//! back to one; the transaction that commits; how a slot ends; and the
+//! state these share.
+//!
+//! They stay in one file because they are one state machine: a stage is
+//! right only by what the ones before it did, in that order, and its
+//! checks can be read only beside its edges. So the file is exempt, by
+//! name, from tidy's limit on a file's size (`src/tidy.zig`, "tidy no
+//! large blobs"), as TigerBeetle's `replica.zig` is.
+//!
+//! What leaves it leaves for what it owns, never to make room: a part
+//! with state of its own that this file drives (`live.zig`, `cron.zig`,
+//! `pending_dispatch.zig`), or a subject the stages ask
+//! (`server_failures.zig`, `server_prefetch.zig`).
+
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");

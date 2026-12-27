@@ -6,8 +6,9 @@
 //! (`stream_render_start`), and its end, with a page or not, sent or
 //! told to ask again (`stream_first_render_end`, `stream_rerender_end`,
 //! `stream_release`); a stream due again is dispatched from its
-//! connection (`stream_rerender_try`). Its own file because `server.zig`
-//! is near the blob limit. Functions that take the server
+//! connection (`stream_rerender_try`). It owns what a render's end means
+//! for its stream and its client; the render itself is the pipeline's,
+//! as any slot's (`server.zig`). Functions that take the server
 //! (`Server.StreamRenders`), as `server_workers.zig`'s and
 //! `server_failures.zig`'s do.
 

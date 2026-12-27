@@ -62,9 +62,9 @@ In the server and the build:
   given (`syntax-audit.md`, `decision-database.md`).
 - [ ] Adding `?? {}` after a `JSON.parse` in the shop made five actions
   take two round trips. Only the build's trip report shows it.
-- [ ] `server.zig` is within 1 KB of the 256 KiB limit on a file. The
-  next change to need room starts by moving the sidecar socket's
-  callbacks to `server_processes.zig`, in a commit of its own.
+- [x] `server.zig` was within 1 KB of the 256 KiB limit on a file. It
+  is exempt by name now, and says at its top what belongs in it: a part
+  leaves it for the state it owns, not for room.
 - [ ] Several older `decision-*.md` files contradict later rulings
   (`../internal/lifecycles.md`, its end).
 - [ ] `CLAUDE.md`'s file tables miss files added since

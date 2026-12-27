@@ -1,7 +1,7 @@
 //! The server's side of live updates (`docs/internal/decision-live-updates.md`):
 //! the streams' bookkeeping (`live.zig`) bound to the connections that
-//! carry them. Its own file because `server.zig` is near the blob
-//! limit; the server holds one (`Server.live`) and calls it at the
+//! carry them. It owns which connection carries which stream
+//! (`Place`); the server holds one (`Server.live`) and calls it at the
 //! points of a stream's life:
 //!
 //! - `open`: the engine's stream request over HTTP/1.1 routed to a live operation,

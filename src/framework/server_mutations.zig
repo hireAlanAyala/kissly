@@ -25,9 +25,9 @@
 //! slot (`waiting_may_start`, `turn_wait`); any other waits on its
 //! connection, and a cron as due, until no mutation is in flight.
 //!
-//! Its own file because `server.zig` is near the blob limit. Functions
-//! that take the server (`Server.Mutations`), as `server_workers.zig`'s
-//! do.
+//! It owns the times, the queue and the turn; what a mutation does with
+//! the turn is the pipeline's (`server.zig`). Functions that take the
+//! server (`Server.Mutations`), as `server_workers.zig`'s do.
 
 const std = @import("std");
 const assert = std.debug.assert;

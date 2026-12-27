@@ -25,8 +25,9 @@
 //! code in the browser. It gets the unmapped answer, and in development
 //! (`Server.failure_development`) the log says what to do.
 //!
-//! Its own file because `server.zig` is near the blob limit. Functions
-//! that take the server (`Server.Files`), as `server_answers.zig`'s do.
+//! It owns every answer at a file's address, and every answer to a HEAD.
+//! Functions that take the server (`Server.Files`), as
+//! `server_answers.zig`'s do.
 
 const std = @import("std");
 const assert = std.debug.assert;
