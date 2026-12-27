@@ -207,8 +207,20 @@ Counted 2026-12-26 for the owner; not ruled unless said.
   request".
 - An answer is HTML and nothing else: no CSV, no PDF. Asked in the
   design of `pack`.
-- A route is not given the request's headers, so an application cannot
-  check who signed a call from another service (a payment's webhook).
+- A call from another service (a payment's webhook) lacks two things,
+  looked at 2026-12-26 and to be designed together:
+  - A route is not given the request's headers, so an application cannot
+    check who signed the call.
+  - When the server could not carry the call out, it still answers 200
+    (`../internal/decision-always-200.md`), which the service reads as
+    delivered: it does not send it again, and the payment is lost. That
+    record was written for people reading pages. The owner's to rule,
+    since no error status is sent today and handlers are to have no way
+    to set one (`../internal/decision-teapot.md`).
+
+  The rest exists by reading, not by a trial: the exact body, the
+  action's time, a call with no `Origin` is let in, and a `UNIQUE` event
+  id for one that is sent twice.
 - Text search is `LIKE`: SQLite's search index is not built in.
 
 ## Decided against, or as it is
