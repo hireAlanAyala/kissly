@@ -112,6 +112,25 @@ a line that names one is no base for the next comparison. So:
 - on a branch, before the merge: `--base=<commit of main>`, and the line
   it adds is not committed.
 
+### On a rented machine
+
+**A speed is compared only with another speed of the same machine, taken
+in turn with it.** A machine nobody has measured on first runs a version
+whose speed is known: if that is slow there too, it is the machine.
+
+It was learned on 2026-12-27. A new machine served 18,000 product pages a
+second where the last one had served 42,000, and it looked like a loss of
+half. The same compiled files, copied to a machine of the old kind, served
+41,700. The new one shared its processors with other customers and had
+older ones, and its runs of one version lay 10% apart, so it could not
+have shown a loss of 1% either.
+
+- Speed: a machine whose processors are reserved. One version's runs lie
+  1 to 2% apart there.
+- Gates and tests: the shared kind is right. It has more cores for less.
+- Copy the compiled versions to the second machine, do not build them
+  again: then the machine is the only thing that differs.
+
 ## Where this follows TigerBeetle, and where not
 
 As there: static allocation, a limit on everything, sizes derived from
@@ -134,4 +153,5 @@ throughput from a chart. Here the mistake went three weeks unseen.
 - **An allocator that asserts nothing is allocated after start**: it
   waits for the first application that runs for days, or for one such
   allocation to be found.
-- **A rented machine**: it waits until a second person needs the verdict.
+- **`compare` on a rented machine**: it waits until a second person needs
+  the verdict.
