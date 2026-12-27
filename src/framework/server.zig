@@ -113,29 +113,6 @@ pub const SidecarChannel = struct {
     reaped: bool = false,
 };
 
-/// The server orchestrator, parameterized on the App, IO, and Storage types.
-/// In production, IO is the real epoll-based implementation and Storage is SqliteStorage.
-/// In simulation, IO is SimIO and Storage is SqliteStorage(:memory:).
-///
-/// App provides the domain types and functions:
-///   Types: Message, Operation, Status
-///   Functions: translate, encode_response, HandlersType
-///   Type constructors: StateMachineType(Storage), Wal
-///
-/// This is the equivalent of TigerBeetle's Replica — it owns all connections,
-/// drives the tick loop, and mediates between network IO and the state machine.
-// Batching investigation 2026-05-05: counters that fire only when the
-// TIGER_BATCH_PROFILE env var is set. Used to characterize pipeline
-// saturation under load (X1 experiment) before specing the auto-batcher
-// geometry. These can be removed once the batching plan lands.
-var _batch_profile_enabled: bool = false;
-var _batch_profile_total: u64 = 0;
-var _batch_profile_suspended: u64 = 0;
-
-pub fn batch_profile_init() void {
-    _batch_profile_enabled = std.posix.getenv("TIGER_BATCH_PROFILE") != null;
-}
-
 /// Pipeline stage for each slot. Single source of truth for both the
 /// dispatch state machine (server.zig commit_dispatch loop) and the
 /// tracer (trace_event.zig imports `.Tag` directly). At file scope so
@@ -213,6 +190,17 @@ pub const CancelOutcome = enum {
     saved_not_shown,
 };
 
+/// The server orchestrator, parameterized on the App, IO, and Storage types.
+/// In production, IO is the real epoll-based implementation and Storage is SqliteStorage.
+/// In simulation, IO is SimIO and Storage is SqliteStorage(:memory:).
+///
+/// App provides the domain types and functions:
+///   Types: Message, Operation, Status
+///   Functions: translate, encode_response, HandlersType
+///   Type constructors: StateMachineType(Storage), Wal
+///
+/// This is the equivalent of TigerBeetle's Replica — it owns all connections,
+/// drives the tick loop, and mediates between network IO and the state machine.
 pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type) type {
     comptime {
         // Validate App declarations — good errors at the boundary, not inside the guts.
@@ -1217,24 +1205,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (server.commit_dispatch_entered) return server.suspend_connection(conn);
             defer if (constants.verify) server.invariants();
 
-            // Experiment: pipeline-saturation counters. Gated by env var
-            // TIGER_BATCH_PROFILE=1. Logs every 10K requests to stderr.
-            // Used 2026-05-05 to inform batching auto-batcher geometry.
-            if (_batch_profile_enabled) {
-                _batch_profile_total +%= 1;
-                if (_batch_profile_total % 10000 == 0) {
-                    std.debug.print(
-                        "[batch-profile] reqs={d} suspended_no_slot={d} ratio={d:.3}\n",
-                        .{
-                            _batch_profile_total,
-                            _batch_profile_suspended,
-                            @as(f64, @floatFromInt(_batch_profile_suspended)) /
-                                @as(f64, @floatFromInt(_batch_profile_total)),
-                        },
-                    );
-                }
-            }
-
             // Admitted, waiting for nothing, and on no slot: a second
             // dispatch of a request would run it twice.
             assert(conn.identity != null);
@@ -1296,7 +1266,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// acquisition — native ops don't touch SHM transport.
         fn dispatch_native(server: *Server, conn: *Connection, waited: bool) void {
             const slot = server.acquire_idle_slot() orelse {
-                if (_batch_profile_enabled) _batch_profile_suspended +%= 1;
                 server.suspend_connection(conn);
                 return;
             };
@@ -1398,7 +1367,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     );
                     return;
                 }
-                if (_batch_profile_enabled) _batch_profile_suspended +%= 1;
                 server.suspend_connection(conn);
                 return;
             };

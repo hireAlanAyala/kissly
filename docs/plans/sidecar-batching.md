@@ -27,7 +27,8 @@ The 32K sidecar ceiling is dominated by SHM round-trip latency, not JS CPU or ke
 
 The 17µs difference between native and Zig sidecar is the SHM round-trip ceremony. That's the lever batching pulls.
 
-**X1 saturation experiment (2026-05-04, commit 6cf044e):**
+**X1 saturation experiment (2026-05-04, commit 6cf044e; its counters were deleted on
+2026-12-26, and that commit has them):**
 
 | Mode | Peak rps | `_batch_profile_suspended / total` (no-free-slot retries) |
 |---|---|---|
@@ -303,7 +304,7 @@ TB's discipline (`devhub.zig:97-180`, `benchmark_load.zig:1043-1065, 365-430`): 
 **Pre-merge gate (run once on the reference host before merging Phase 3):**
 - 🔴 Sidecar speedup ≥ **2.0×** vs `batch_count_max=1` baseline at c=64 (TS sidecar, our worst case). Below 2.0× = stop and diagnose; not "ship and revisit."
 - 🔴 Native single-request rps does not regress > 5% vs pre-batching tip (validates batch-of-1 path is free).
-- 🔴 The gating run shows `_batch_profile_suspended/total > 0.5` (we measured the regime where batching matters).
+- 🔴 The gating run, with the counters of 6cf044e put back for it, shows `_batch_profile_suspended/total > 0.5` (we measured the regime where batching matters).
 - 🔴 Sim tests pass without modification (single-request = batch-of-1, deterministic from seed).
 - 🔴 CFO `multi_batch_fuzz` runs ≥1 hour without finding a defect.
 - 🔴 WAL replay test: round-trip N=1..16 batched frames through WAL write → simulated crash → replay via `MultiBatchDecoder`, assert dispatch sequence matches commit-time sequence byte-for-byte.
