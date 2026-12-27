@@ -93,15 +93,21 @@ Found by the building of it:
   owner gets in, how a test gets one), on turning a local date and hour
   into a moment, on bookings that overlap, on where a setting a handler
   needs lives, or on a page function that escapes text.
-- [ ] A handle cannot return a status from a shared function, so two
-  actions with the same checks spell out every refusal. Only the build
-  error says so.
-- [ ] A test cannot be written first: a test that names an action or
-  status that is not there yet is refused, and one refused test stops the
-  whole run.
-- [ ] Tests share no steps, so every person's signing in, with its
-  worker's end, is written again in each. What to do about it is syntax,
-  and the owner's.
+- A handle cannot return a status from a shared function, so two actions
+  with the same checks spell out every refusal. **It stays so** (the
+  owner, 2026-12-27: TigerBeetle repeats its checks and distrusts
+  abstraction; its `create_transfer` and `post_or_void_pending_transfer`
+  each list their own). A calculation can be shared, a decision is
+  written where it is taken. To do: the guide says it.
+- [ ] One refused test stops the whole run. The others should still run.
+  Not in order to write tests first: the owner doubts that way of
+  working, and the trial's brief asked for it, not the guide. What found
+  weak tests was breaking each rule on purpose afterwards.
+- [ ] Signing in is 37% of the lines of the application's tests: about
+  six a person, in each test. Tests share no steps, and **sharing is not
+  the cure** by the same rule. TigerBeetle's tests repeat their accounts
+  in every test too, at one line each. Whether a signed-in person can be
+  one line is syntax, and the owner's.
 - [ ] `check` prints a note for every name that is a letter from another.
   All 13 here were meant.
 - [ ] A step of `check` stops at 50,000 actions, and `at` takes no
