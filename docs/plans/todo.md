@@ -675,9 +675,46 @@ awkward:
   does not. Either `// live` counts as a use of the engine, or the build
   refuses it.
 
+- What would make it cheap, noted 2026-12-27 for when it is picked up
+  again. Neither is measured. (1) After a save, run only the page's
+  queries, which the server mostly can without the handlers, and stop when
+  the rows are the same: that takes away most of the cost of watching a
+  whole table. (2) A page that reads neither the visitor nor the user is
+  rendered once and sent to all who have it open. What stays is the cost
+  of each save times those who watch, so the promise is narrow: a small
+  piece of a page, of saved data that changes now and then
+  (`site/docs/recipes/show-a-worker-is-running.md` uses it so).
+
 The owner has parked live ("ignore live for now"; live may be switched
 off). When it is picked up, settle these four on a real page before
 adding any rule.
+
+From the owner's questions on 2026-12-27, for the same time:
+
+- The guide opens with when to use it, before any syntax: something
+  changes while a person looks, they did not cause it by a click, and
+  they would act differently if they knew. In short: if people press
+  refresh, make that piece live. So: waiting for something, shared work,
+  a page left open and watched. Not what a person's own click changed,
+  reading, or a form. And: live shows, it does not protect; the action
+  checks the row itself.
+- The guide teaches one small live piece on an ordinary page first, as
+  the recipe does, and a whole live page second. The whole page is the
+  easiest to write and has most of the traps.
+- Markup an action could not draw, because a live piece owns the spot,
+  is said on the page itself in `dev`, with what to write (the spot
+  outside the live piece, or a signal in it). It is only in the
+  browser's console now.
+- Measure how many streams a server can hold. 64 is what keeps a public
+  page from being live.
+- To try: an agent is given the docs and asked for something that
+  updates by itself. Which does it write, the piece or the page, and
+  what trips it up? Only then ask whether the small piece must be easier
+  to write.
+- Live stays: built, off by default, taught for those uses only, and
+  given no options. The guide names polling as the choice for a public
+  page with a crowd: a timer in the page that calls the same small action
+  without `// live`. Try that before it is written down.
 
 ## Memory written for every request: what the slot buffers leave (2026-12-25)
 
