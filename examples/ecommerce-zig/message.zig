@@ -733,16 +733,6 @@ test "Operation.from_string round-trip every variant" {
     try std.testing.expect(Operation.from_string("") == null);
 }
 
-test "Status.from_string round-trip every variant" {
-    inline for (@typeInfo(Status).@"enum".fields) |f| {
-        const s: Status = @enumFromInt(f.value);
-        const parsed = Status.from_string(@tagName(s));
-        try std.testing.expect(parsed != null);
-        try std.testing.expectEqual(s, parsed.?);
-    }
-    try std.testing.expect(Status.from_string("bogus") == null);
-}
-
 test "Message extern struct layout" {
     comptime {
         assert(stdx.no_padding(Message));

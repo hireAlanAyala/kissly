@@ -10,6 +10,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
+const project_shapes = @import("project.zig");
 const cron = @import("cron.zig");
 const failure_record = @import("failure_record.zig");
 const fw_worker = @import("worker.zig");
@@ -699,6 +700,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         const named_not_json_format = "worker .{s} named .{s} with data that is not JSON";
 
         comptime {
+            @setEvalBranchQuota(project_shapes.branches_max);
             var longest: usize = 0;
             for (std.meta.fieldNames(App.Operation)) |name| longest = @max(longest, name.len);
             // The text of a named operation refused (`named_take`) fits
@@ -727,7 +729,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             const worker: App.Operation = @enumFromInt(server.pending_index.find(id).?.operation);
             assert(worker.is_worker());
             const value = entry.result_operation;
-            const target: ?App.Operation = std.meta.intToEnum(App.Operation, value) catch null;
+            const target = project_shapes.operation_from_value(App.Operation, value);
             if (target) |operation| {
                 if (App.worker_names(worker, operation) and
                     !json_check.valid(entry.result_data_slice()))

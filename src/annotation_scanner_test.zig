@@ -1974,7 +1974,6 @@ fn test_registry_assign(
         registry,
         annotations,
         std.io.null_writer,
-        std.io.null_writer,
     );
     try std.testing.expectEqual(@as(u32, 0), diagnostics.errors_total);
     return added;
@@ -2037,31 +2036,32 @@ test "registry: existing numbers are kept and a freed number is never reused" {
     try std.testing.expectEqual(@as(usize, 4), registry.items.len);
 }
 
-test "registry: an action past the last number is an error, not a wrapped number" {
+test "registry: an action that cannot be one is refused at its annotation" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
 
     var registry = std.ArrayList(OperationEntry).init(arena.allocator());
     try registry.appendSlice(&.{
         .{ .name = "root", .value = 0 },
-        .{ .name = "last", .value = registry_value_max },
+        // The last number but one, given to an action since deleted.
+        .{ .name = "gone", .value = registry_value_max - 1 },
     });
-    const annotations = [_]Annotation{test_annotation(.execute, "one_more")};
-    try std.testing.expectError(
-        error.RegistryFull,
-        test_registry_assign(&registry, &annotations),
-    );
-    try std.testing.expectEqual(@as(usize, 2), registry.items.len);
+    const annotations = [_]Annotation{test_annotation(.execute, "the_last")};
+    try std.testing.expectEqual(@as(u32, 1), try test_registry_assign(&registry, &annotations));
+    try std.testing.expectEqual(@as(u32, registry_value_max), registry.items[2].value);
 
-    // A name that is not an operation's is refused at its annotation,
-    // by the rule it breaks.
-    registry.items[1].value = 1;
+    // An action past the last number, and a name that is not an
+    // operation's, by the rule it breaks.
     const long = "a" ** (build_diagnostic.operation_name_size_max + 1);
     for ([_]struct { name: []const u8, kind: Kind }{
+        .{ .name = "one_more", .kind = .actions_too_many },
         .{ .name = "BadName", .kind = .action_name_uppercase },
         .{ .name = "1st_order", .kind = .action_name_starts_with_digit },
         .{ .name = long, .kind = .action_name_too_long },
         .{ .name = "__proto__", .kind = .action_name_reserved },
+        .{ .name = "from_string", .kind = .action_name_reserved },
+        .{ .name = "is_worker", .kind = .action_name_reserved },
+        .{ .name = "is_mutation", .kind = .action_name_reserved },
         // Of two rules, the first: its length, then its first digit.
         .{ .name = "1" ++ long, .kind = .action_name_too_long },
         .{ .name = "1St", .kind = .action_name_starts_with_digit },
@@ -2078,7 +2078,6 @@ test "registry: an action past the last number is an error, not a wrapped number
             &diagnostics,
             &registry,
             &bad_name,
-            std.io.null_writer,
             std.io.null_writer,
         ));
         try expect_errors(&files, &diagnostics, &.{.{
@@ -2453,7 +2452,7 @@ test "statuses_collect: the status past the limit is an error, at its name" {
     // Statuses `s0` .. `s253`, each returned by a handle of its own: a
     // status is a byte numbered from 1, so 253 with the framework's two
     // is the most, and the 254th passes it.
-    const statuses_max = std.math.maxInt(u8);
+    const statuses_max = protocol.statuses_max;
     const count = statuses_max - statuses_framework.len + 1;
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

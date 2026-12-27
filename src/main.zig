@@ -24,6 +24,7 @@ const database_lock = @import("framework/database_lock.zig");
 const panic_bounded = stdx.panic_bounded;
 const framework_files = @import("framework/files.zig");
 const migrations = @import("framework/migrations.zig");
+const project_shapes = @import("framework/project.zig");
 const protocol = @import("framework/protocol.zig");
 const secrets = @import("framework/secrets.zig");
 const call_text = @import("call_text.zig");
@@ -561,7 +562,7 @@ fn cmd_failures(cli: FailuresArgs) void {
 
 /// The operations' names, for a record of this server's registry.
 fn operation_name(operation: u16) ?[]const u8 {
-    const value = std.meta.intToEnum(App.Operation, operation) catch return null;
+    const value = project_shapes.operation_from_value(App.Operation, operation) orelse return null;
     return @tagName(value);
 }
 
@@ -825,7 +826,8 @@ fn cmd_replay(cli: ReplayArgs) void {
 /// The operation's handler is native Zig: the server calls it with no
 /// CALL, so a record of it holds nothing to replay.
 fn operation_native(operation: u16) bool {
-    const value = std.meta.intToEnum(App.Operation, operation) catch return false;
+    @setEvalBranchQuota(project_shapes.branches_max);
+    const value = project_shapes.operation_from_value(App.Operation, operation) orelse return false;
     switch (value) {
         inline else => |comptime_value| {
             return !App.handler_dispatch.is_sidecar_operation(comptime_value);

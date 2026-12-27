@@ -56,6 +56,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const parse = @import("framework/parse.zig");
 const protocol = @import("framework/protocol.zig");
 const served_files = @import("framework/files.zig");
 
@@ -89,6 +90,7 @@ const sdk_imports_check = body_checks.sdk_imports_check;
 const annotation_binding = @import("annotation_binding.zig");
 const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_get_writes = @import("annotation_get_writes.zig");
+const annotation_size = @import("annotation_size.zig");
 const annotation_statuses = @import("annotation_statuses.zig");
 const render_checks = @import("annotation_render_checks.zig");
 const handle_checks = @import("annotation_handle_checks.zig");
@@ -128,18 +130,17 @@ const RouteMatch = struct {
     pattern: []const u8,
     /// The `// match` comment, in its annotation's file.
     span: Span,
-    /// The `// query` names, at most `max_query_params`. The list and
+    /// The `// query` names: with the path's parameters, at most
+    /// `parse.max_route_params` (`Walk.query_take`). The list and
     /// each name are the scan's allocator's (an arena, in the build),
     /// as `pattern` is: a copy of this struct, or of the annotation it
     /// is in, holds the same list, and nothing here points into the
     /// struct itself.
     query_params: []const []const u8 = &.{},
 
-    const max_query_params = diagnostic.query_params_max;
-
     /// One more `// query` name, which the match takes (`deinit`).
     fn query_add(self: *RouteMatch, allocator: std.mem.Allocator, name: []const u8) !void {
-        assert(self.query_params.len < max_query_params);
+        assert(self.query_params.len < parse.max_route_params);
         const names = try allocator.alloc([]const u8, self.query_params.len + 1);
         for (names[0..self.query_params.len], self.query_params) |*to, from| to.* = from;
         names[self.query_params.len] = name;
@@ -501,6 +502,8 @@ pub fn validate_route_pattern(pattern: []const u8) ?Kind {
     comptime assert(std.mem.eql(u8, served_files.engine_prefix, "/kissly-"));
     if (std.mem.startsWith(u8, pattern, served_files.assets_prefix)) return .route_pattern_reserved;
     if (std.mem.startsWith(u8, pattern, served_files.engine_prefix)) return .route_pattern_reserved;
+
+    if (annotation_size.route_pattern_kind(pattern)) |kind| return kind;
 
     // Walk segments.
     var pos: usize = 1; // skip leading /
@@ -981,24 +984,34 @@ pub fn user_phase_name(phase: Phase) []const u8 {
 // Status extraction — language-adapter pattern matching
 // =====================================================================
 
-/// Maximum statuses one handler may return.
-const max_statuses = 16;
-
 /// The status names read from one body, deduplicated: fixed room, on
 /// the reader's stack. Each name is a slice of the file's content. The
 /// set hands out no slice of its own array, which a copy of the set
 /// would not outlive: `get` gives one name, `owned` the list in memory
 /// the caller names.
+///
+/// An action returns at most `protocol.operation_statuses_max`, with
+/// `ok`. The room is two more, so that a handle past the limit is known
+/// to be, and by which status (`past_limit`); names past the room are
+/// left out, and the build has refused the handle by then.
 pub const StatusSet = struct {
-    names: [max_statuses][]const u8 = .{&.{}} ** max_statuses,
+    names: [names_max][]const u8 = .{&.{}} ** names_max,
     len: u8 = 0,
+
+    const names_max = protocol.operation_statuses_max + 2;
+    comptime {
+        assert(names_max <= std.math.maxInt(u8));
+    }
 
     pub fn add(self: *StatusSet, name: []const u8) void {
         assert(name.len > 0);
         for (self.names[0..self.len]) |existing| {
             if (std.mem.eql(u8, existing, name)) return; // deduplicate
         }
-        assert(self.len < max_statuses);
+        // The last place is kept for `ok`, which every set of a handle
+        // holds and which is added after what its code returns.
+        const room: usize = if (std.mem.eql(u8, name, "ok")) names_max else names_max - 1;
+        if (self.len >= room) return;
         self.names[self.len] = name;
         self.len += 1;
     }
@@ -1006,6 +1019,20 @@ pub const StatusSet = struct {
     pub fn get(self: *const StatusSet, index: usize) []const u8 {
         assert(index < self.len);
         return self.names[index];
+    }
+
+    /// Null when an action may return all of them. Otherwise the first
+    /// status that is one too many, counted as they are written, with
+    /// `ok` counted first wherever it is: it is every action's.
+    pub fn past_limit(self: *const StatusSet) ?[]const u8 {
+        assert(has_name(self, "ok"));
+        if (self.len <= protocol.operation_statuses_max) return null;
+        var count: u32 = 1;
+        for (self.names[0..self.len]) |name| {
+            if (std.mem.eql(u8, name, "ok")) continue;
+            count += 1;
+            if (count > protocol.operation_statuses_max) return name;
+        } else unreachable; // `len` is past the limit.
     }
 
     /// The names as a list of the caller's, in `allocator`'s memory.
@@ -1208,40 +1235,62 @@ pub fn find_adapter(path: []const u8) ?LanguageAdapter {
 // Aliases for tests.
 pub const zig_status_patterns = zig_adapter.handle_patterns;
 
-/// Extract status literals from a function body: the bound function's
+/// The status literals of a function body, as `patterns` read them, each
+/// as often as it is written: the bound function's
 /// (`Annotation.binding`), as for every other check of a phase's body.
-/// Within the body, applies each pattern to extract status names.
 ///
 /// Used for both handle and render extraction — patterns differ.
+pub const StatusNameIterator = struct {
+    body: []const u8,
+    patterns: []const StatusPattern,
+    pos: usize = 0,
+    pattern_next: usize = 0,
+
+    pub fn next(names: *StatusNameIterator) ?[]const u8 {
+        while (names.pos < names.body.len) : (names.pos += 1) {
+            while (names.pattern_next < names.patterns.len) {
+                const pattern = names.patterns[names.pattern_next];
+                names.pattern_next += 1;
+                if (status_name_at(names.body, names.pos, pattern)) |name| return name;
+            }
+            names.pattern_next = 0;
+        }
+        return null;
+    }
+};
+
+/// The name `pattern` reads at `pos` of `body`; null when it reads none.
+fn status_name_at(body: []const u8, pos: usize, pattern: StatusPattern) ?[]const u8 {
+    if (!std.mem.startsWith(u8, body[pos..], pattern.prefix)) return null;
+    const name_start = pos + pattern.prefix.len;
+    var name_end = name_start;
+    while (name_end < body.len) {
+        if (is_terminator(body[name_end], pattern.terminators)) break;
+        const c = body[name_end];
+        if (!std.ascii.isAlphanumeric(c) and c != '_') break;
+        name_end += 1;
+    }
+    if (name_end == name_start) return null;
+    // If pattern has a suffix, verify it follows the identifier.
+    if (pattern.suffix) |suffix| {
+        var check = name_end;
+        while (check < body.len) : (check += 1) {
+            const c = body[check];
+            if (c != ' ' and c != '\t') break;
+        }
+        if (!std.mem.startsWith(u8, body[check..], suffix)) return null;
+    }
+    return body[name_start..name_end];
+}
+
+/// The set of them.
 pub fn extract_statuses_from_body(
     body: []const u8,
     patterns: []const StatusPattern,
 ) StatusSet {
     var result = StatusSet{};
-    for (0..body.len) |pos| {
-        for (patterns) |pat| {
-            if (!std.mem.startsWith(u8, body[pos..], pat.prefix)) continue;
-            const name_start = pos + pat.prefix.len;
-            var name_end = name_start;
-            while (name_end < body.len) {
-                if (is_terminator(body[name_end], pat.terminators)) break;
-                const c = body[name_end];
-                if (!std.ascii.isAlphanumeric(c) and c != '_') break;
-                name_end += 1;
-            }
-            if (name_end == name_start) continue;
-            // If pattern has a suffix, verify it follows the identifier.
-            if (pat.suffix) |suffix| {
-                var check = name_end;
-                while (check < body.len) : (check += 1) {
-                    const c = body[check];
-                    if (c != ' ' and c != '\t') break;
-                }
-                if (!std.mem.startsWith(u8, body[check..], suffix)) continue;
-            }
-            result.add(body[name_start..name_end]);
-        }
-    }
+    var names: StatusNameIterator = .{ .body = body, .patterns = patterns };
+    while (names.next()) |name| result.add(name);
     return result;
 }
 
@@ -1549,7 +1598,10 @@ const Walk = struct {
             walk.refuse(.query_before_match, walk.comment_span(line), "");
             return;
         };
-        if (match.query_params.len >= RouteMatch.max_query_params) {
+        // The path's and the query's are held together.
+        const path_params = annotation_size.route_parameters_count(match.pattern);
+        assert(path_params <= parse.max_route_params);
+        if (path_params + match.query_params.len >= parse.max_route_params) {
             walk.refuse(.query_too_many, walk.comment_span(line), "");
             return;
         }
@@ -1862,6 +1914,7 @@ pub fn operations_check(
     annotation_binding.phases_check(diagnostics, annotations, targets);
     annotation_binding.worker_targets_check(diagnostics, annotations, targets);
     cron_check(diagnostics, annotations);
+    annotation_size.workers_check(diagnostics, annotations, targets);
     return targets;
 }
 
@@ -2011,8 +2064,19 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
 
             const path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ dir_name, entry_path });
 
-            const content = dir.readFileAlloc(allocator, entry_path, 1024 * 1024) catch |err| {
-                try stderr.print("error: cannot read '{s}': {}\n", .{ path, err });
+            const content = dir.readFileAlloc(
+                allocator,
+                entry_path,
+                diagnostic.file_size_max,
+            ) catch |err| {
+                switch (err) {
+                    error.FileTooBig => try stderr.print(
+                        "error: '{s}' is larger than {d} KiB, the most a file of handlers " ++
+                            "may be: move some of its actions to a file of their own\n",
+                        .{ path, diagnostic.file_size_max / 1024 },
+                    ),
+                    else => try stderr.print("error: cannot read '{s}': {}\n", .{ path, err }),
+                }
                 errors += 1;
                 continue;
             };
@@ -2153,6 +2217,11 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 break :statuses read;
             },
         };
+        if (!annotation_size.statuses_check(&diagnostics, ann, content, &handle_statuses)) {
+            // Not all of them are in the set, so nothing is held to it.
+            // The build stops on the refusal before it writes a table.
+            continue;
+        }
         try op_statuses.append(.{
             .operation = ann.operation,
             .statuses = try handle_statuses.owned(allocator),
@@ -2325,6 +2394,12 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                         declared_keys = try allocator.dupe(
                             PrefetchKey,
                             declared.keys[0..declared.count],
+                        );
+                        annotation_size.prefetch_names_check(
+                            &diagnostics,
+                            ann,
+                            content,
+                            declared_keys,
                         );
                     } else |err| {
                         // An async prefetch points at its `async`, as an
@@ -2504,13 +2579,11 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             &registry,
             annotations.items,
             stdout,
-            stderr,
         ) catch |err| switch (err) {
             error.RegistryInvalid => {
                 try diagnostics_report(stderr, files.items, &diagnostics, 0);
                 unreachable;
             },
-            error.RegistryFull => return error.BuildRefused,
             else => return err,
         };
         if (opts.registry_check and added > 0) {
@@ -3552,7 +3625,7 @@ fn route_trace_for(
 // Prefetch SQL extraction — for 1-RT dispatch
 // =====================================================================
 
-const max_prefetch_queries = 4;
+const max_prefetch_queries = protocol.queries_ahead_max;
 const max_prefetch_params = 8;
 
 /// How the server gets the rows an operation's prefetch asks for.
@@ -3975,12 +4048,22 @@ pub const OperationEntry = struct {
     submitted: bool = false,
 };
 
-const registry_file_size_max = 64 * 1024;
+/// The most bytes of the operations file: every name it may hold, each
+/// as long as one may be, with its number and its punctuation
+/// (`  "name": 1000,`). A longer file was not written by the build.
+const registry_file_size_max = (protocol.operations_max + 1) *
+    (protocol.operation_name_max + 16);
 const registry_value_root = 0;
 /// What an operation's number is stored as: in the generated enum, in
 /// a WAL entry, in a frame.
 pub const OperationValue = u16;
-pub const registry_value_max = std.math.maxInt(OperationValue);
+/// The highest number an action has: numbers are given one after
+/// another from 1 and never again, so it is how many actions a project
+/// may have had.
+pub const registry_value_max = protocol.operations_max;
+comptime {
+    assert(OperationValue == protocol.OperationValue);
+}
 const registry_name_root = "root";
 
 /// Read the registry. A file that does not exist is a new project and
@@ -4047,7 +4130,10 @@ pub fn registry_parse(
             return error.RegistryInvalid;
         }
         const value: OperationValue = switch (entry.value_ptr.*) {
-            .integer => |integer| std.math.cast(OperationValue, integer),
+            .integer => |integer| integer: {
+                const value = std.math.cast(OperationValue, integer) orelse break :integer null;
+                break :integer if (value <= registry_value_max) value else null;
+            },
             else => null,
         } orelse {
             try stderr.print("error: {s}: the value of '{s}' must be an integer 0..{d}\n", .{
@@ -4088,7 +4174,7 @@ fn operation_name_valid(name: []const u8) bool {
     // (`protocol.worker_failure_body_max`).
     comptime assert(protocol.operation_name_max == diagnostic.operation_name_size_max);
     if (!snake_case_valid(name)) return false;
-    return !std.mem.eql(u8, name, operation_name_reserved);
+    return !operation_name_reserved(name);
 }
 
 /// Lowercase letters, digits and `_`, not beginning with a digit, and
@@ -4104,11 +4190,19 @@ fn snake_case_valid(name: []const u8) bool {
     return true;
 }
 
-/// The one name of `snake_case_valid` that cannot be an operation's:
-/// the TypeScript adapter keeps operations in objects by name
+/// The names of `snake_case_valid` that cannot be an operation's. The
+/// TypeScript adapter keeps operations in objects by name
 /// (`packages/ts/src/codegen.ts`, `operationNameRefuse`), and in an
-/// object literal `__proto__` sets the prototype.
-const operation_name_reserved = "__proto__";
+/// object literal `__proto__` sets the prototype. The rest are what the
+/// generated enum declares beside its names (`emit_operations_section`):
+/// an enum with a value of the same name does not compile.
+fn operation_name_reserved(name: []const u8) bool {
+    const reserved = [_][]const u8{ "__proto__", "from_string", "is_worker", "is_mutation" };
+    for (reserved) |word| {
+        if (std.mem.eql(u8, name, word)) return true;
+    }
+    return false;
+}
 
 /// Why an annotation's operation name cannot be an operation's, by
 /// the first rule it breaks, or null when it can be. An annotation's
@@ -4122,7 +4216,7 @@ pub fn operation_name_kind(name: []const u8) ?Kind {
     for (name) |char| {
         if (std.ascii.isUpper(char)) return .action_name_uppercase;
     }
-    if (std.mem.eql(u8, name, operation_name_reserved)) return .action_name_reserved;
+    if (operation_name_reserved(name)) return .action_name_reserved;
     assert(operation_name_valid(name));
     return null;
 }
@@ -4152,7 +4246,6 @@ pub fn registry_assign(
     registry: *std.ArrayList(OperationEntry),
     annotations: []const Annotation,
     stdout: anytype,
-    stderr: anytype,
 ) !u32 {
     var added: u32 = 0;
     if (registry.items.len == 0) {
@@ -4176,20 +4269,14 @@ pub fn registry_assign(
     // Sorted by value, so the last entry holds the highest one.
     var value_last: OperationValue = registry.items[registry.items.len - 1].value;
     for (names_new.items) |name| {
-        if (operation_name_kind(name)) |kind| {
+        const refused: ?Kind = operation_name_kind(name) orelse
+            if (value_last == registry_value_max) .actions_too_many else null;
+        if (refused) |kind| {
             const first = for (annotations) |ann| {
                 if (std.mem.eql(u8, ann.operation, name)) break ann;
             } else unreachable; // `names_new` is read from them.
             diagnostics.add(annotation_diagnostic(kind, first, name));
             return error.RegistryInvalid;
-        }
-        if (value_last == registry_value_max) {
-            try stderr.print("error: the operations file is full: values 1..{d} are " ++
-                "taken and a value is never reused. No room for '.{s}'.\n", .{
-                registry_value_max,
-                name,
-            });
-            return error.RegistryFull;
         }
         value_last += 1;
         try registry.append(.{ .name = try allocator.dupe(u8, name), .value = value_last });
@@ -4276,7 +4363,11 @@ pub fn cron_prefetch_check(diagnostics: *Diagnostics, annotations: []const Annot
             if (!params_known) break false;
         } else true;
         if (runnable) continue;
-        diagnostics.add(annotation_diagnostic(.cron_prefetch_needs_request, prefetch, ""));
+        const kind: Kind = if (prefetch.two_trips == .queries_many)
+            .cron_queries_too_many
+        else
+            .cron_prefetch_needs_request;
+        diagnostics.add(annotation_diagnostic(kind, prefetch, ""));
     }
 }
 
@@ -4368,8 +4459,7 @@ pub fn statuses_collect(
     var statuses = std.ArrayList([]const u8).init(allocator);
     errdefer statuses.deinit();
 
-    // Status is an enum(u8) numbered from 1.
-    const statuses_max = std.math.maxInt(u8);
+    const statuses_max = protocol.statuses_max;
     for (op_statuses) |operation| {
         for (operation.statuses) |name| {
             if (!snake_case_valid(name)) {
@@ -4433,25 +4523,19 @@ fn status_diagnostic(
 /// The `Status` enum of the project file.
 fn emit_status_enum(w: anytype, statuses: []const []const u8) !void {
     assert(statuses.len >= statuses_framework.len);
-    assert(statuses.len <= std.math.maxInt(u8));
+    assert(statuses.len <= protocol.statuses_max);
     try w.writeAll(
         \\/// Every status a handler of this project returns, plus the framework's
         \\/// own. A status crosses the wire as its name; the numbers are not
         \\/// stored anywhere and may change between builds.
-        \\pub const Status = enum(u8) {
+        \\pub const Status = enum(u16) {
         \\
     );
+    // A status may be a word of Zig's (`error`, `test`): quoted then.
     for (statuses, 1..) |name, value| {
-        try w.print("    {s} = {d},\n", .{ name, value });
+        try w.print("    {} = {d},\n", .{ std.zig.fmtId(name), value });
     }
     try w.writeAll(
-        \\
-        \\    pub fn from_string(name: []const u8) ?Status {
-        \\        inline for (@typeInfo(Status).@"enum".fields) |f| {
-        \\            if (std.mem.eql(u8, f.name, name)) return @enumFromInt(f.value);
-        \\        }
-        \\        return null;
-        \\    }
         \\};
         \\
         \\
@@ -4474,7 +4558,7 @@ pub fn emit_is_worker(w: anytype, registry: []const OperationEntry) !void {
         var count: u32 = 0;
         for (registry) |entry| {
             if (entry.worker != worker) continue;
-            try w.print("            .{s},\n", .{entry.name});
+            try w.print("            .{},\n", .{std.zig.fmtId(entry.name)});
             count += 1;
         }
         // An arm with no operations is not valid Zig. Root is never a
@@ -4496,7 +4580,7 @@ fn emit_operations_section(
     statuses: []const []const u8,
 ) !void {
     assert(statuses.len >= statuses_framework.len);
-    assert(statuses.len <= std.math.maxInt(u8));
+    assert(statuses.len <= protocol.statuses_max);
     assert(registry.len > 0);
     assert(registry[0].value == registry_value_root);
     assert(!registry[0].mutation);
@@ -4510,7 +4594,9 @@ fn emit_operations_section(
         \\
     );
     for (registry) |entry| {
-        try w.print("    {s} = {d},\n", .{ entry.name, entry.value });
+        // So may an action (`resume`): quoted here and wherever the
+        // file writes `.name`.
+        try w.print("    {} = {d},\n", .{ std.zig.fmtId(entry.name), entry.value });
     }
     try w.writeAll(
         \\
@@ -4525,7 +4611,7 @@ fn emit_operations_section(
         var count: u32 = 0;
         for (registry) |entry| {
             if (entry.mutation != mutation) continue;
-            try w.print("            .{s},\n", .{entry.name});
+            try w.print("            .{},\n", .{std.zig.fmtId(entry.name)});
             count += 1;
         }
         // An arm with no operations is not valid Zig. Root is always a
@@ -4543,8 +4629,10 @@ fn emit_operations_section(
     try w.writeAll(
         \\
         \\    pub fn from_string(name: []const u8) ?Operation {
-        \\        inline for (@typeInfo(Operation).@"enum".fields) |f| {
-        \\            if (std.mem.eql(u8, f.name, name)) return @enumFromInt(f.value);
+        \\        const operations_count = @typeInfo(Operation).@"enum".fields.len;
+        \\        @setEvalBranchQuota(1_000 + 2 * operations_count);
+        \\        for (comptime std.enums.values(Operation)) |op| {
+        \\            if (std.mem.eql(u8, @tagName(op), name)) return op;
         \\        }
         \\        return null;
         \\    }
@@ -4906,9 +4994,9 @@ pub fn emit_routes_section(
     try w.writeAll("    return &[_]Route{\n");
 
     for (routes.items) |route| {
-        try w.print("        .{{ .operation = .{s}, .method = .{s}, " ++
+        try w.print("        .{{ .operation = .{}, .method = .{s}, " ++
             ".pattern = \"{s}\", .query_params = &.{{", .{
-            route.operation, route.method, route.pattern,
+            std.zig.fmtId(route.operation), route.method, route.pattern,
         });
         // As `zig fmt` writes a list: spaces inside the braces once
         // there are two elements. The committed file must pass both
@@ -5044,7 +5132,7 @@ pub fn emit_handlers(w: anytype, bindings: []const HandlerBinding) !void {
     }
     try w.writeAll("pub const handlers = struct {\n");
     for (bindings) |binding| {
-        try w.print("    pub const {s} = struct {{\n", .{binding.operation});
+        try w.print("    pub const {} = struct {{\n", .{std.zig.fmtId(binding.operation)});
         try emit_handler_phase(w, "route", binding.route);
         try emit_handler_phase(w, "prefetch", binding.prefetch);
         if (binding.handle) |handle| {
@@ -5350,7 +5438,7 @@ pub fn emit_worker_failures_section(
         } else unreachable;
         assert(failure_entry.submitted);
         assert(!failure_entry.worker);
-        try w.print("    .{s}, // .{s}\n", .{ failure, entry.name });
+        try w.print("    .{}, // .{s}\n", .{ std.zig.fmtId(failure), entry.name });
     }
     assert(registry_next == registry.len);
     try w.writeAll("};\n");
@@ -5389,48 +5477,53 @@ pub fn emit_worker_operations_section(
             try w.print("    &.{{}}, // not a worker: .{s}\n", .{entry.name});
             continue;
         }
-        const count = worker_operations_count(entry.name, targets);
+        // Read once: the targets are of every worker, and looking through
+        // them for each action of the registry took seconds at the
+        // project's limits.
+        var names_buffer: [protocol.worker_operations_max][]const u8 = undefined;
+        const names = worker_operations_names(entry.name, targets, &names_buffer);
         // As `zig fmt` writes it: no spaces inside the braces of none or
         // one, a space inside those of several.
-        const padding = if (count > 1) " " else "";
+        const padding = if (names.len > 1) " " else "";
         try w.print("    &.{{{s}", .{padding});
         // In value order: the registry's.
         var written: u32 = 0;
         for (registry) |named| {
-            if (!worker_names_operation(entry.name, named.name, targets)) continue;
+            if (!string_in(names, named.name)) continue;
             assert(named.submitted);
             assert(!named.worker);
-            try w.print("{s}.{s}", .{ if (written == 0) "" else ", ", named.name });
+            const separator = if (written == 0) "" else ", ";
+            try w.print("{s}.{}", .{ separator, std.zig.fmtId(named.name) });
             written += 1;
         }
-        assert(written == count);
+        assert(written == names.len);
         try w.print("{s}}}, // .{s}\n", .{ padding, entry.name });
     }
     assert(registry_next == registry.len);
     try w.writeAll("};\n");
 }
 
-/// How many operations `worker`'s body names: `worker_targets` holds
-/// each once per worker.
-fn worker_operations_count(worker: []const u8, targets: []const WorkerTarget) u32 {
+/// The operations `worker`'s body names, in `buffer`: `worker_targets`
+/// holds each once per worker, and at most as many as a worker may name
+/// (`annotation_size.workers_check`).
+fn worker_operations_names(
+    worker: []const u8,
+    targets: []const WorkerTarget,
+    buffer: *[protocol.worker_operations_max][]const u8,
+) []const []const u8 {
     var count: u32 = 0;
     for (targets) |target| {
         if (target.failure) continue;
-        if (std.mem.eql(u8, target.worker, worker)) count += 1;
+        if (!std.mem.eql(u8, target.worker, worker)) continue;
+        buffer[count] = target.operation;
+        count += 1;
     }
-    return count;
+    return buffer[0..count];
 }
 
-/// Whether `worker`'s body names `action` (`action.<name>(`).
-fn worker_names_operation(
-    worker: []const u8,
-    operation: []const u8,
-    targets: []const WorkerTarget,
-) bool {
-    for (targets) |target| {
-        if (target.failure) continue;
-        if (!std.mem.eql(u8, target.worker, worker)) continue;
-        if (std.mem.eql(u8, target.operation, operation)) return true;
+fn string_in(list: []const []const u8, string: []const u8) bool {
+    for (list) |item| {
+        if (std.mem.eql(u8, item, string)) return true;
     }
     return false;
 }

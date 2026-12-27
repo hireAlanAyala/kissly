@@ -76,10 +76,18 @@ pub fn check(
 
     if (adapter.runtime == .native) {
         const body = function.body.text(content);
-        const shown = scanner.extract_statuses_from_body(body, adapter.render_patterns);
         for (0..returned.len) |index| {
             const status = returned.get(index);
-            if (returned.len == 1 or scanner.has_name(&shown, status)) continue;
+            // Looked for in the body, not in a set of its names: arms of
+            // other enums' switches are among those, however many.
+            var names: scanner.StatusNameIterator = .{
+                .body = body,
+                .patterns = adapter.render_patterns,
+            };
+            const shown = while (names.next()) |name| {
+                if (std.mem.eql(u8, name, status)) break true;
+            } else returned.len == 1;
+            if (shown) continue;
             missing_say(diagnostics, handle, render, files, status);
         }
         return;

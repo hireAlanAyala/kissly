@@ -6,6 +6,26 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#148](https://github.com/hireAlanAyala/tiger_web/pull/148)
+
+  Fixed: a project stopped compiling as it grew, with an error from inside the framework that named
+  no line of yours. It happened at 42 actions, and sooner in a project whose actions return many
+  statuses or make many queries.
+
+  - A project's size now has limits, far above what one person keeps in their head: 1,000 actions,
+    256 workers, 1,000 statuses, 64 statuses of one action, 32 actions named by one worker. A
+    project at all of them at once is built, started and asked on every commit.
+  - What passes one is refused by `tiger-web build` at your line, with what to do about it. The
+    limits are in `docs/guide/reference-limits.md`, with those of `tiger-web check`'s tests.
+  - An action may return 64 statuses. The build crashed on the 17th.
+  - A status or an action may have a name that is a word of Zig's (`error`, `resume`).
+  - Refused at your line, where the compiler or the server's start said it before: a route with more
+    than four parameters, path and query together, or a path over 256 characters; a worker's name
+    over 64 characters; a query's name over 255; two queries of one prefetch under the same name;
+    a cron that makes more than four queries.
+  - An action may no longer be named `from_string`, `is_worker` or `is_mutation`. No project with
+    one compiled.
+
 - [#143](https://github.com/hireAlanAyala/tiger_web/pull/143)
 
   Every call you make of the TypeScript SDK takes the same arguments each time. None is optional:

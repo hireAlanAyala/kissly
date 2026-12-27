@@ -16,10 +16,135 @@
 //! `worker_operations`.
 
 const std = @import("std");
+const assert = std.debug.assert;
 const http = @import("http.zig");
 const parse = @import("parse.zig");
 const protocol = @import("protocol.zig");
 const constants = @import("constants.zig");
+
+// =====================================================================
+// The size of a project
+//
+// The limits are `protocol.zig`'s ("A project's size"). The build
+// refuses a project over one at the developer's line, before any Zig is
+// compiled; the checks below hold a project file to them whoever wrote
+// it, and what they cost the compiler follows from them.
+// =====================================================================
+
+/// The backward branches one check of a project's tables may take when
+/// it is compiled, and one function that walks a table: the one
+/// allowance of every such place (`@setEvalBranchQuota`). The compiler
+/// takes 1,000 where nothing is said, and a project past that did not
+/// compile (42 actions, 2026-12-27). It is a bound against a loop with
+/// no end and costs nothing when it is not used, so it is worked out
+/// from the limits and not from the project at hand: what is enough for
+/// the largest project is enough for every other.
+///
+/// Each check takes a few passes over a table, and what is in an entry
+/// is bounded too. The most is where an entry holds the most: a
+/// prefetch's names, each compared with those before it (`queries_max`
+/// squared, halved), and a worker's operations or an operation's
+/// statuses, 32 and 64 of them: at most `entry_steps_max` steps an
+/// entry, a step at most 8 branches (the loop, the calls it makes,
+/// their loops' ends). A name is compared in one step whatever its
+/// length (`text_equal`).
+///
+/// Proved by a project at every limit at once, which is compiled,
+/// started and asked (`project_tests_size.zig`): an allowance or a
+/// check that no longer fits the limits fails it.
+pub const branches_max = (protocol.operations_max + 1) * entry_steps_max * 8;
+
+const entry_steps_max = @max(
+    protocol.queries_max * protocol.queries_max / 2,
+    protocol.operation_statuses_max * 2,
+    protocol.worker_operations_max * 4,
+);
+
+/// Whether two texts are the same, when compiled: one vector comparison
+/// where `std.mem.eql` takes a branch a byte, so that what a check costs
+/// does not grow with a project's names.
+fn text_equal(comptime a: []const u8, comptime b: []const u8) bool {
+    if (a.len != b.len) return false;
+    if (a.len == 0) return true;
+    const Text = @Vector(a.len, u8);
+    return @reduce(.And, @as(Text, a[0..a.len].*) == @as(Text, b[0..b.len].*));
+}
+
+/// The operations by value, `count` of them (the tables' length): null
+/// for a value no operation has. Made once for each project, so that a
+/// check finds an operation in one step and not by a pass over all.
+fn operations_by_value(comptime Operation: type, comptime count: usize) [count]?Operation {
+    comptime {
+        @setEvalBranchQuota(branches_max);
+        var operations: [count]?Operation = .{null} ** count;
+        for (@typeInfo(Operation).@"enum".fields) |field| {
+            if (field.value < count) operations[field.value] = @enumFromInt(field.value);
+        }
+        return operations;
+    }
+}
+
+/// The operation whose number is `value`, of the bytes of a frame, a log
+/// or a record; null when the project has none. `std.meta.intToEnum`
+/// compiles for at most 1,000 values, and looks through all of them.
+pub fn operation_from_value(
+    comptime Operation: type,
+    value: protocol.OperationValue,
+) ?Operation {
+    const operations = comptime operations_by_value(Operation, protocol.operations_max + 1);
+    if (value >= operations.len) return null;
+    const operation = operations[value] orelse return null;
+    assert(@intFromEnum(operation) == value);
+    return operation;
+}
+
+/// The operation of that name; null when the project has none. As
+/// `std.meta.stringToEnum`, which does not compile past 1,000 values.
+pub fn operation_from_name(comptime Operation: type, name: []const u8) ?Operation {
+    @setEvalBranchQuota(branches_max);
+    for (comptime std.enums.values(Operation)) |operation| {
+        if (std.mem.eql(u8, @tagName(operation), name)) return operation;
+    }
+    return null;
+}
+
+/// The tables indexed by operation value have an entry for each
+/// operation: a table is as long as the highest value.
+fn entries_check(
+    comptime Operation: type,
+    comptime count: usize,
+    comptime table: []const u8,
+) void {
+    @setEvalBranchQuota(branches_max);
+    for (@typeInfo(Operation).@"enum".fields) |field| {
+        if (field.value >= count) {
+            @compileError("operation " ++ field.name ++ " has no entry in " ++ table);
+        }
+    }
+}
+
+/// Validate the number of a project's operations and statuses when it is
+/// compiled. The scanner refuses more (`actions_too_many`,
+/// `statuses_too_many`); this holds the file to it whoever wrote it.
+pub fn size_check(comptime Operation: type, comptime Status: type) void {
+    comptime {
+        const operations = @typeInfo(Operation).@"enum".fields.len;
+        const statuses = @typeInfo(Status).@"enum".fields.len;
+        // `root` stands for no operation and is not counted.
+        if (operations > protocol.operations_max + 1) {
+            @compileError(std.fmt.comptimePrint(
+                "{d} operations, the most is {d}",
+                .{ operations - 1, protocol.operations_max },
+            ));
+        }
+        if (statuses > protocol.statuses_max) {
+            @compileError(std.fmt.comptimePrint(
+                "{d} statuses, the most is {d}",
+                .{ statuses, protocol.statuses_max },
+            ));
+        }
+    }
+}
 
 /// A route is data for every language: the method and pattern that
 /// select an operation. Which runtime then serves the operation is the
@@ -100,10 +225,14 @@ pub const PrefetchSpec = struct {
 /// not a sub-resource.
 pub fn routes_check(comptime routes: anytype) void {
     comptime {
-        // Each route costs a bounded number of branches below; the
-        // default budget runs out near 120 routes.
-        @setEvalBranchQuota(1_000 + routes.len * 2_000);
+        @setEvalBranchQuota(branches_max + routes.len * protocol.route_pattern_max * 4);
         for (routes) |route| {
+            if (route.pattern.len > protocol.route_pattern_max) {
+                @compileError(std.fmt.comptimePrint(
+                    "route {s} is {d} bytes, the most is {d}",
+                    .{ route.pattern, route.pattern.len, protocol.route_pattern_max },
+                ));
+            }
             // Path params + query params fit in RouteParams.
             const path_params = parse.count_params(route.pattern);
             const total = path_params + route.query_params.len;
@@ -126,6 +255,7 @@ pub fn routes_check(comptime routes: anytype) void {
 /// two round trips.
 pub fn prefetch_specs_check(comptime specs: anytype) void {
     comptime {
+        @setEvalBranchQuota(branches_max);
         for (specs, 0..) |spec_maybe, operation| {
             const spec = spec_maybe orelse continue;
             for (spec.queries) |query| {
@@ -161,10 +291,10 @@ pub fn prefetch_specs_check(comptime specs: anytype) void {
 /// wrote it.
 pub fn worker_timeouts_check(comptime Operation: type, comptime timeouts_ms: anytype) void {
     comptime {
+        @setEvalBranchQuota(branches_max);
+        const operations = operations_by_value(Operation, timeouts_ms.len);
         for (timeouts_ms, 0..) |timeout_maybe, value| {
-            const operation: ?Operation = for (@typeInfo(Operation).@"enum".fields) |field| {
-                if (field.value == value) break @enumFromInt(value);
-            } else null;
+            const operation = operations[value];
             const worker = if (operation) |op| op.is_worker() else false;
             if (worker != (timeout_maybe != null)) {
                 @compileError(std.fmt.comptimePrint(
@@ -191,23 +321,8 @@ pub fn worker_timeouts_check(comptime Operation: type, comptime timeouts_ms: any
                 ));
             }
         }
-        // Every worker has an entry: the table is as long as the
-        // highest operation value.
-        for (@typeInfo(Operation).@"enum".fields) |field| {
-            if (field.value >= timeouts_ms.len) {
-                @compileError("operation " ++ field.name ++ " has no entry in worker_timeouts_ms");
-            }
-        }
+        entries_check(Operation, timeouts_ms.len, "worker_timeouts_ms");
     }
-}
-
-/// The operation of `Operation` whose value is `value`, or null when no
-/// operation has it.
-fn operation_at(comptime Operation: type, comptime value: usize) ?Operation {
-    for (@typeInfo(Operation).@"enum".fields) |field| {
-        if (field.value == value) return @enumFromInt(value);
-    }
-    return null;
 }
 
 /// What the framework submits for a run of `worker` (`target`, its
@@ -252,9 +367,11 @@ pub fn worker_failures_check(
     comptime live_operations: anytype,
 ) void {
     comptime {
-        @setEvalBranchQuota(1_000 + failures.len * failures.len * 4);
+        @setEvalBranchQuota(branches_max);
+        const table = operations_by_value(Operation, failures.len);
+        var workers: u32 = 0;
         for (failures, 0..) |failure_maybe, value| {
-            const operation = operation_at(Operation, value);
+            const operation = table[value];
             const worker = if (operation) |op| op.is_worker() else false;
             if (worker != (failure_maybe != null)) {
                 @compileError(std.fmt.comptimePrint(
@@ -263,6 +380,7 @@ pub fn worker_failures_check(
                 ));
             }
             const failure = failure_maybe orelse continue;
+            workers += 1;
             worker_target_check(
                 Operation,
                 operation.?,
@@ -271,13 +389,13 @@ pub fn worker_failures_check(
                 live_operations,
             );
         }
-        // Every operation has an entry: the table is as long as the
-        // highest operation value.
-        for (@typeInfo(Operation).@"enum".fields) |field| {
-            if (field.value >= failures.len) {
-                @compileError("operation " ++ field.name ++ " has no entry in worker_failures");
-            }
+        if (workers > protocol.workers_max) {
+            @compileError(std.fmt.comptimePrint(
+                "{d} workers, the most is {d}",
+                .{ workers, protocol.workers_max },
+            ));
         }
+        entries_check(Operation, failures.len, "worker_failures");
     }
 }
 
@@ -296,16 +414,23 @@ pub fn worker_operations_check(
     comptime live_operations: anytype,
 ) void {
     comptime {
-        @setEvalBranchQuota(1_000 + operations.len * operations.len * 4);
+        @setEvalBranchQuota(branches_max);
+        const table = operations_by_value(Operation, operations.len);
         for (operations, 0..) |named, value| {
             if (named.len == 0) continue;
-            const worker = operation_at(Operation, value) orelse @compileError(
+            const worker = table[value] orelse @compileError(
                 std.fmt.comptimePrint("value {d}: no operation has it, and it names " ++
                     "operations", .{value}),
             );
             if (!worker.is_worker()) {
                 @compileError("operation " ++ @tagName(worker) ++ " names operations, and " ++
                     "only a worker does");
+            }
+            if (named.len > protocol.worker_operations_max) {
+                @compileError(std.fmt.comptimePrint(
+                    "worker {s} names {d} operations, the most is {d}",
+                    .{ @tagName(worker), named.len, protocol.worker_operations_max },
+                ));
             }
             for (named, 0..) |target, index| {
                 worker_target_check(
@@ -322,13 +447,7 @@ pub fn worker_operations_check(
                 }
             }
         }
-        // Every operation has an entry: the table is as long as the
-        // highest operation value.
-        for (@typeInfo(Operation).@"enum".fields) |field| {
-            if (field.value >= operations.len) {
-                @compileError("operation " ++ field.name ++ " has no entry in worker_operations");
-            }
-        }
+        entries_check(Operation, operations.len, "worker_operations");
     }
 }
 
@@ -350,16 +469,17 @@ pub fn cron_intervals_check(
     comptime routes: anytype,
 ) void {
     comptime {
+        @setEvalBranchQuota(branches_max);
+        const operations = operations_by_value(Operation, intervals_ms.len);
         var count: u32 = 0;
         for (intervals_ms, 0..) |interval_maybe, value| {
             const interval_ms = interval_maybe orelse continue;
             count += 1;
-            const operation: Operation = for (@typeInfo(Operation).@"enum".fields) |field| {
-                if (field.value == value) break @enumFromInt(value);
-            } else @compileError(std.fmt.comptimePrint(
-                "value {d}: an interval is given to no operation",
-                .{value},
-            ));
+            const operation: Operation = operations[value] orelse
+                @compileError(std.fmt.comptimePrint(
+                    "value {d}: an interval is given to no operation",
+                    .{value},
+                ));
             const name = @tagName(operation);
             if (operation.is_worker()) {
                 @compileError("operation " ++ name ++ " is a worker and a cron");
@@ -381,12 +501,6 @@ pub fn cron_intervals_check(
                     .{ name, interval_ms },
                 ));
             }
-            for (routes) |route| {
-                if (route.operation == operation) {
-                    @compileError("route " ++ route.pattern ++ " names ." ++ name ++
-                        ", a cron: a cron has no request");
-                }
-            }
             if (value >= specs.len) @compileError("cron " ++ name ++ " has no prefetch spec");
             const spec = specs[value] orelse @compileError("cron " ++ name ++
                 " has no prefetch the server runs: a cron's prefetch takes one round trip");
@@ -401,19 +515,19 @@ pub fn cron_intervals_check(
                 }
             }
         }
+        for (routes) |route| {
+            const value = @intFromEnum(route.operation);
+            if (value >= intervals_ms.len or intervals_ms[value] == null) continue;
+            @compileError("route " ++ route.pattern ++ " names ." ++
+                @tagName(route.operation) ++ ", a cron: a cron has no request");
+        }
         if (count > protocol.crons_max) {
             @compileError(std.fmt.comptimePrint(
                 "{d} crons, the most is {d}",
                 .{ count, protocol.crons_max },
             ));
         }
-        // Every operation has an entry: the table is as long as the
-        // highest operation value.
-        for (@typeInfo(Operation).@"enum".fields) |field| {
-            if (field.value >= intervals_ms.len) {
-                @compileError("operation " ++ field.name ++ " has no entry in cron_intervals_ms");
-            }
-        }
+        entries_check(Operation, intervals_ms.len, "cron_intervals_ms");
     }
 }
 
@@ -432,14 +546,25 @@ pub fn live_operations_check(
     comptime routes: anytype,
 ) void {
     comptime {
+        @setEvalBranchQuota(branches_max);
+        const operations = operations_by_value(Operation, live_operations.len);
+        var routed = [_]bool{false} ** live_operations.len;
+        for (routes) |route| {
+            const value = @intFromEnum(route.operation);
+            if (value >= live_operations.len or !live_operations[value]) continue;
+            routed[value] = true;
+            if (route.method != .get) {
+                @compileError("route " ++ route.pattern ++ " names ." ++
+                    @tagName(route.operation) ++ ", which is live, and is not a GET");
+            }
+        }
         for (live_operations, 0..) |live, value| {
             if (!live) continue;
-            const operation: Operation = for (@typeInfo(Operation).@"enum".fields) |field| {
-                if (field.value == value) break @enumFromInt(value);
-            } else @compileError(std.fmt.comptimePrint(
-                "value {d}: no operation has it, and it is live",
-                .{value},
-            ));
+            const operation: Operation = operations[value] orelse
+                @compileError(std.fmt.comptimePrint(
+                    "value {d}: no operation has it, and it is live",
+                    .{value},
+                ));
             const name = @tagName(operation);
             if (operation.is_worker()) {
                 @compileError("operation " ++ name ++ " is a worker and live");
@@ -450,24 +575,11 @@ pub fn live_operations_check(
             if (value < intervals_ms.len and intervals_ms[value] != null) {
                 @compileError("operation " ++ name ++ " is a cron and live");
             }
-            var routed = false;
-            for (routes) |route| {
-                if (route.operation != operation) continue;
-                routed = true;
-                if (route.method != .get) {
-                    @compileError("route " ++ route.pattern ++ " names ." ++ name ++
-                        ", which is live, and is not a GET");
-                }
-            }
-            if (!routed) @compileError("operation " ++ name ++ " is live and has no route");
-        }
-        // Every operation has an entry: the table is as long as the
-        // highest operation value.
-        for (@typeInfo(Operation).@"enum".fields) |field| {
-            if (field.value >= live_operations.len) {
-                @compileError("operation " ++ field.name ++ " has no entry in live_operations");
+            if (!routed[value]) {
+                @compileError("operation " ++ name ++ " is live and has no route");
             }
         }
+        entries_check(Operation, live_operations.len, "live_operations");
     }
 }
 
@@ -481,23 +593,30 @@ pub fn operation_statuses_check(
     comptime operation_statuses: anytype,
 ) void {
     comptime {
+        @setEvalBranchQuota(branches_max);
+        entries_check(Operation, operation_statuses.len, "operation_statuses");
         for (@typeInfo(Operation).@"enum".fields) |field| {
-            if (field.value >= operation_statuses.len) {
-                @compileError("operation " ++ field.name ++ " has no entry in operation_statuses");
-            }
             const statuses: []const Status = operation_statuses[field.value];
             const operation: Operation = @enumFromInt(field.value);
             if (operation.is_worker() and statuses.len > 0) {
                 @compileError("worker " ++ field.name ++ " has statuses, and no handle");
             }
             if (statuses.len == 0) continue;
-            if (std.mem.count(Status, statuses, &.{.ok}) != 1) {
-                @compileError("operation " ++ field.name ++ "'s statuses do not hold ok once");
+            if (statuses.len > protocol.operation_statuses_max) {
+                @compileError(std.fmt.comptimePrint(
+                    "operation {s} has {d} statuses, the most is {d}",
+                    .{ field.name, statuses.len, protocol.operation_statuses_max },
+                ));
             }
-            for (statuses, 0..) |status, index| {
-                if (std.mem.indexOfScalar(Status, statuses[0..index], status) != null) {
+            var seen = [_]bool{false} ** (protocol.statuses_max + 1);
+            for (statuses) |status| {
+                if (seen[@intFromEnum(status)]) {
                     @compileError("operation " ++ field.name ++ " has a status twice");
                 }
+                seen[@intFromEnum(status)] = true;
+            }
+            if (!seen[@intFromEnum(Status.ok)]) {
+                @compileError("operation " ++ field.name ++ "'s statuses do not hold ok");
             }
         }
     }
@@ -519,6 +638,8 @@ pub fn prefetch_keys_check(
     comptime specs: anytype,
 ) void {
     comptime {
+        @setEvalBranchQuota(branches_max);
+        entries_check(Operation, prefetch_keys.len, "prefetch_keys");
         for (prefetch_keys, 0..) |keys, value| {
             if (keys.len > protocol.queries_max) {
                 @compileError(std.fmt.comptimePrint(
@@ -527,14 +648,14 @@ pub fn prefetch_keys_check(
                 ));
             }
             for (keys, 0..) |key, index| {
-                if (key.len == 0 or key.len > std.math.maxInt(u8)) {
+                if (key.len == 0 or key.len > protocol.prefetch_key_max) {
                     @compileError(std.fmt.comptimePrint(
                         "value {d}: prefetch key {d} is {d} bytes, not 1 to 255",
                         .{ value, index, key.len },
                     ));
                 }
                 for (keys[0..index]) |earlier| {
-                    if (std.mem.eql(u8, earlier, key)) {
+                    if (text_equal(earlier, key)) {
                         @compileError(std.fmt.comptimePrint(
                             "value {d}: prefetch key \"{s}\" twice",
                             .{ value, key },
@@ -551,17 +672,12 @@ pub fn prefetch_keys_check(
                 ));
             }
             for (spec.queries, keys) |query, key| {
-                if (!std.mem.eql(u8, query.key, key)) {
+                if (!text_equal(query.key, key)) {
                     @compileError(std.fmt.comptimePrint(
                         "value {d}: the server's query is named \"{s}\" and its key \"{s}\"",
                         .{ value, query.key, key },
                     ));
                 }
-            }
-        }
-        for (@typeInfo(Operation).@"enum".fields) |field| {
-            if (field.value >= prefetch_keys.len) {
-                @compileError("operation " ++ field.name ++ " has no entry in prefetch_keys");
             }
         }
     }
@@ -571,7 +687,6 @@ comptime {
     // Method enum values match the cross-language contract
     // (method_vectors.json). If someone adds or reorders variants this
     // fires: update method_vectors.json and re-verify all languages.
-    const assert = std.debug.assert;
     assert(@intFromEnum(http.Method.get) == 0);
     assert(@intFromEnum(http.Method.put) == 1);
     assert(@intFromEnum(http.Method.post) == 2);
@@ -590,10 +705,13 @@ pub fn engine_pages_check(
     comptime routes: anytype,
 ) void {
     comptime {
-        for (@typeInfo(Operation).@"enum".fields) |field| {
-            if (field.value >= pages.len) {
-                @compileError("operation " ++ field.name ++ " has no entry in engine_pages");
-            }
+        @setEvalBranchQuota(branches_max);
+        entries_check(Operation, pages.len, "engine_pages");
+        const operations = operations_by_value(Operation, pages.len);
+        var routed = [_]bool{false} ** pages.len;
+        for (routes) |route| {
+            const value = @intFromEnum(route.operation);
+            if (route.method == .get and value < pages.len) routed[value] = true;
         }
         for (pages, 0..) |page, value| {
             if (!page) continue;
@@ -603,21 +721,16 @@ pub fn engine_pages_check(
                     .{value},
                 ));
             }
-            const operation: Operation = for (@typeInfo(Operation).@"enum".fields) |field| {
-                if (field.value == value) break @enumFromInt(value);
-            } else @compileError(std.fmt.comptimePrint(
-                "value {d}: no operation has it, and it is a page of the engine",
-                .{value},
-            ));
+            const operation: Operation = operations[value] orelse
+                @compileError(std.fmt.comptimePrint(
+                    "value {d}: no operation has it, and it is a page of the engine",
+                    .{value},
+                ));
             const name = @tagName(operation);
             if (operation.is_worker()) {
                 @compileError("operation " ++ name ++ " is a worker and a page of the engine");
             }
-            var routed = false;
-            for (routes) |route| {
-                if (route.operation == operation and route.method == .get) routed = true;
-            }
-            if (!routed) {
+            if (!routed[value]) {
                 @compileError("operation " ++ name ++ " is a page of the engine and no GET " ++
                     "route names it");
             }

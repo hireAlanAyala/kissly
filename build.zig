@@ -1485,16 +1485,17 @@ fn build_unit_tests(
         "src/build_diagnostic.zig",
         "src/build_diagnostic_examples.zig",
         "src/client_html.zig",
-        "src/reference.zig",
-        "src/docs_check.zig",
         "src/framework/limits.zig",
     });
 
     // The build's reading of the page's JavaScript and of a handler
     // file's literals: tree-sitter, in C.
     // The scan runs the client's checks (`annotation_client.zig`), so
-    // every file that reaches the scanner links it.
+    // every file that reaches the scanner links it. The limits page names
+    // one of the client's limits (`limits_build.zig`).
     add_module_tests(b, steps.unit_test, options, .tree_sitter, &.{
+        "src/reference.zig",
+        "src/docs_check.zig",
         "src/annotation_scanner.zig",
         "src/annotation_scanner_test.zig",
         "src/annotation_scanner_worker_test.zig",

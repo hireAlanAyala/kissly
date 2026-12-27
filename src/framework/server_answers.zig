@@ -26,6 +26,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
+const project_shapes = @import("project.zig");
 const failure_page = @import("failure_page.zig");
 const http = @import("http.zig");
 const http_response = @import("http_response.zig");
@@ -401,6 +402,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             const path = request.path[0 .. std.mem.indexOfScalar(u8, request.path, '?') orelse
                 request.path.len];
             var len: usize = 0;
+            @setEvalBranchQuota(project_shapes.branches_max);
             inline for (App.routes) |route| {
                 if (request.method == route.method) {
                     if (parse.match_route(path, route.pattern)) |path_params| {
