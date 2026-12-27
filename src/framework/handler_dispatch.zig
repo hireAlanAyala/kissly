@@ -23,6 +23,7 @@
 
 const std = @import("std");
 const handler = @import("handler.zig");
+const project = @import("project.zig");
 const worker = @import("worker.zig");
 
 /// Runtime where each operation's handler executes. Mirrors the
@@ -61,7 +62,7 @@ pub fn HandlerDispatchType(
         /// Runtime pairing is opt-in via `Server.sidecar_bus_wired`, set when
         /// `wire_sidecar` is called.
         pub const has_sidecar_handlers: bool = blk: {
-            @setEvalBranchQuota(10_000);
+            @setEvalBranchQuota(project.branches_max);
             for (@typeInfo(Operation).@"enum".fields) |f| {
                 const op: Operation = @enumFromInt(f.value);
                 if (op == .root) continue;
@@ -69,6 +70,10 @@ pub fn HandlerDispatchType(
             }
             break :blk false;
         };
+
+        /// Whether any operation has a handler in Zig: an entry in
+        /// `handlers`. A TypeScript project has none.
+        pub const has_native_handlers: bool = @typeInfo(handlers).@"struct".decls.len > 0;
 
         /// Returns the runtime that hosts each operation's handler. Comptime
         /// function — value is known at compile time, allowing dispatch sites
@@ -91,9 +96,7 @@ pub fn HandlerDispatchType(
         /// returns (`handler.PrefetchType`).
         pub const PrefetchCache = blk: {
             const fields = @typeInfo(Operation).@"enum".fields;
-            // Reading a bound prefetch's signature takes a few hundred
-            // branches (`handler.PrefetchType`).
-            @setEvalBranchQuota(1_000 + fields.len * 1_000);
+            @setEvalBranchQuota(dispatch_branches_max);
             var union_fields: [fields.len]std.builtin.Type.UnionField = undefined;
             for (fields, 0..) |f, i| {
                 const op: Operation = @enumFromInt(f.value);
@@ -114,9 +117,16 @@ pub fn HandlerDispatchType(
             });
         };
 
+        /// What a switch over every operation takes to compile: a few
+        /// hundred branches for each that is native, to read its
+        /// functions' signatures (`handler.ContextType`).
+        const dispatch_branches_max = project.branches_max +
+            @typeInfo(Operation).@"enum".fields.len * 1_000;
+
         /// Phase 1: dispatch to the function under the operation's
         /// `[prefetch]`.
         pub fn dispatch_prefetch(ro: anytype, msg: *const Message) ?PrefetchCache {
+            @setEvalBranchQuota(dispatch_branches_max);
             return switch (msg.operation) {
                 inline else => |comptime_op| {
                     const H = comptime HandlerType(comptime_op);
@@ -141,6 +151,7 @@ pub fn HandlerDispatchType(
             db: anytype,
             dispatches: *worker.DispatchScope,
         ) HandleResult {
+            @setEvalBranchQuota(dispatch_branches_max);
             return switch (msg.operation) {
                 inline else => |comptime_op| {
                     const H = comptime HandlerType(comptime_op);
@@ -178,6 +189,7 @@ pub fn HandlerDispatchType(
             render_buf: []u8,
             storage: anytype,
         ) []const u8 {
+            @setEvalBranchQuota(dispatch_branches_max);
             return switch (operation) {
                 inline else => |comptime_op| {
                     const H = comptime HandlerType(comptime_op);
@@ -210,7 +222,7 @@ pub fn HandlerDispatchType(
         // of the project's fuzz hooks, not the table's.
         comptime {
             const fields = @typeInfo(Operation).@"enum".fields;
-            @setEvalBranchQuota(1_000 + fields.len * 2_000);
+            @setEvalBranchQuota(project.branches_max + fields.len * 2_000);
             for (fields) |f| {
                 const op: Operation = @enumFromInt(f.value);
                 if (is_sidecar_operation(op)) continue;

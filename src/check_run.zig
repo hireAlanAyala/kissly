@@ -72,13 +72,6 @@ const rows_counted_max = 10_000;
 const sql_instructions_max = 200_000_000;
 const sql_instructions_between = 1_000_000;
 
-/// The most operations of one step: crons run at each of their times in
-/// an `after`. A cron of every minute runs 43,200 times in the 30 days a
-/// session lives, the longest time a rule of the framework has, and
-/// that takes half a minute: a step may let so much pass. One past it
-/// fails.
-const step_operations_max = 50_000;
-
 /// What `check` gives the simulation: how a worker's run ends, when a
 /// step says so. Until one does, every run goes on.
 pub const Driver = struct {
@@ -506,9 +499,9 @@ const Runner = struct {
         try runner.step_done(null);
 
         const action: App.Operation = switch (end.ending) {
-            .named => |named| std.meta.stringToEnum(App.Operation, named.action.text).?,
+            .named => |named| App.Operation.from_string(named.action.text).?,
             else => App.worker_failures[
-                @intFromEnum(std.meta.stringToEnum(App.Operation, end.worker.text).?)
+                @intFromEnum(App.Operation.from_string(end.worker.text).?)
             ].?,
         };
         const answer = for (runner.operations.items) |*operation| {
@@ -536,10 +529,7 @@ const Runner = struct {
             .named => |named| .{
                 .result = .{
                     .named = .{
-                        .operation = @intFromEnum(std.meta.stringToEnum(
-                            App.Operation,
-                            named.action.text,
-                        ).?),
+                        .operation = @intFromEnum(App.Operation.from_string(named.action.text).?),
                         // The test says no other: the action's id is the run's.
                         .id = id,
                         .data = if (named.data) |data|
@@ -688,7 +678,8 @@ const Runner = struct {
             left -= passed;
             try sim.settle();
             try runner.operations_take();
-            if (runner.operations.items.len > step_operations_max) return error.StepTooLong;
+            const ran = runner.operations.items.len;
+            if (ran > check_steps.step_operations_max) return error.StepTooLong;
         }
     }
 
@@ -949,7 +940,7 @@ fn simulation_error(err: anyerror) ?struct { label: []const u8, note: []const u8
         },
         error.StepTooLong => .{
             .label = std.fmt.comptimePrint("more than {d} actions ran in this step", .{
-                step_operations_max,
+                check_steps.step_operations_max,
             }),
             .note = "a cron runs at each of its times: let less time pass, or begin the test " ++
                 "later, with `at ...` as its first step",

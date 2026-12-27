@@ -286,6 +286,12 @@ bob POST /login/verify {"email": "bob@example.com", "code": "$code_bob"}
 time. The first run of one is a whole interval after the test begins. A
 worker you have not ended is timed out when its timeout passes.
 
+One step runs at most 50,000 actions, crons among them, and fails past
+that. A cron of every minute runs 43,200 times in 30 days, so a month may
+pass in one step, and a year may not. Begin the test later with `at`
+instead, or let the time pass in several steps. The other limits of a
+test are in [every limit](reference-limits.md).
+
 A cron can explain an answer that surprises you. Had Bob waited until
 the next minute, he would have been told `invalid_code` and not
 `code_expired`: by then the shop's `purge_login_codes` had deleted his

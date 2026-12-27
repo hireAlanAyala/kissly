@@ -19,6 +19,7 @@ const check_steps = @import("check_steps.zig");
 const http = @import("framework/http.zig");
 const parse = @import("framework/parse.zig");
 const protocol = @import("framework/protocol.zig");
+const project_shapes = @import("framework/project.zig");
 const sqlite = @import("framework/sqlite.zig");
 const stdx = @import("stdx");
 const c = sqlite.c;
@@ -176,6 +177,7 @@ pub fn BeforeType(comptime Project: type) type {
             path: []const u8,
         ) Error![]const Operation {
             var reached: std.ArrayListUnmanaged(Operation) = .empty;
+            @setEvalBranchQuota(project_shapes.branches_max);
             inline for (Project.routes) |route| {
                 if (route.method == method) {
                     if (parse.match_route(path, route.pattern)) |params| {
@@ -275,7 +277,7 @@ pub fn BeforeType(comptime Project: type) type {
                 },
                 .threw, .timed_out, .no_answer => {},
             }
-            const operation = std.meta.stringToEnum(Operation, end.worker.text);
+            const operation = project_shapes.operation_from_name(Operation, end.worker.text);
             if (operation == null or !operation.?.is_worker()) {
                 return before.refuse(
                     .worker_unknown,
@@ -291,7 +293,8 @@ pub fn BeforeType(comptime Project: type) type {
 
         fn workers_list(before: *Before) Error![]const u8 {
             var workers: std.ArrayListUnmanaged(Operation) = .empty;
-            for (std.enums.values(Operation)) |operation| {
+            @setEvalBranchQuota(project_shapes.branches_max);
+            for (comptime std.enums.values(Operation)) |operation| {
                 if (operation.is_worker()) try workers.append(before.arena, operation);
             }
             return before.tags_list(workers.items);

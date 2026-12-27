@@ -47,6 +47,7 @@ const marks = @import("marks.zig");
 const failure_record = @import("failure_record.zig");
 const protocol = @import("protocol.zig");
 const constants = @import("constants.zig");
+const project_shapes = @import("project.zig");
 const failure_page = @import("failure_page.zig");
 const cross_site = @import("cross_site.zig");
 const http = @import("http.zig");
@@ -83,6 +84,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             assert(@sizeOf(App.Operation) <= @sizeOf(protocol.OperationValue));
             // The development page shows an operation's and a stage's
             // name whole.
+            @setEvalBranchQuota(project_shapes.branches_max);
             for (std.meta.fieldNames(App.Operation)) |name| {
                 assert(name.len <= failure_page.name_max);
             }
@@ -155,7 +157,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             const name_start = phase_end + "] .".len;
             const name_end = std.mem.indexOfScalarPos(u8, text, name_start, ':') orelse
                 return null;
-            return std.meta.stringToEnum(App.Operation, text[name_start..name_end]);
+            return App.Operation.from_string(text[name_start..name_end]);
         }
 
         /// Why a sidecar could not answer, as it said. The client is

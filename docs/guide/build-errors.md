@@ -328,18 +328,34 @@ error[action_name_too_long]: an action's name is longer than 255 characters
 
 ## `action_name_reserved`
 
-an action is named `__proto__`.
+an action has a name that is taken.
 
 ```
-error[action_name_reserved]: an action is named `__proto__`
+error[action_name_reserved]: an action has a name that is taken
  --> src/orders.ts:1:4
   |
 1 | // [route] .__proto__
-  |    ^^^^^^^^^^^^^^^^^^ `__proto__` is JavaScript's name for an object's prototype
+  |    ^^^^^^^^^^^^^^^^^^ `__proto__` is not free
   |
   = in: [route] .__proto__
-  = why: a TypeScript project keeps its actions in objects by name, and in an object `__proto__` is no name but the object's prototype; an action's name is kept for good in `operations.json`, so a project in Zig, which may take TypeScript handlers later, is held to it too
+  = why: the names of a project's actions are kept in an object in JavaScript, where `__proto__` is the object's prototype, and in an enum in Zig, where `from_string`, `is_worker` and `is_mutation` are what the server asks of an action; a project is held to both, whichever language it is in
   = help: give the action another name in every annotation that names it
+```
+
+## `actions_too_many`
+
+a project has more than 1000 actions.
+
+```
+error[actions_too_many]: a project has more than 1000 actions
+ --> src/orders.ts:1:4
+  |
+1 | // [route] .place_order
+  |    ^^^^^^^^^^^^^^^^^^^^ there is no room for `place_order`
+  |
+  = in: [route] .place_order
+  = why: every action has a number of its own in `operations.json`, kept for good because saved work names it, so an action that was deleted or renamed counts too; the server matches a request against every route, and is compiled with all of them
+  = help: let one action serve several cases, told apart by what the request holds, or move a part of the project to a server of its own
 ```
 
 ## `match_without_route`
@@ -535,18 +551,52 @@ error[query_malformed]: a `// query` is not written as the build reads it
 
 ## `query_too_many`
 
-a route has more query parameters than a route may.
+a route has more parameters than a route may.
 
 ```
-error[query_too_many]: a route has more query parameters than a route may
+error[query_too_many]: a route has more parameters than a route may
  --> src/orders.ts:5:1
   |
-4 | // query d
-5 | // query e
-  | ^^^^^^^^^^ more than 4
+4 | // query c
+5 | // query d
+  | ^^^^^^^^^^ more than 4, with those of the path
   |
   = why: a request's path and query parameters are held in a fixed table of 4
   = help: read the rest from the request body, or split the route
+```
+
+## `route_pattern_too_long`
+
+a route's path is longer than 256 characters.
+
+```
+error[route_pattern_too_long]: a route's path is longer than 256 characters
+ --> src/orders.ts:2:15
+  |
+1 | // [route] .place_order
+2 | // match POST /orders/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ longer than 256 characters
+  |
+  = in: [route] .place_order
+  = why: a path is taken apart when the server is compiled, and read by people
+  = help: shorten the path; what a request says beyond where it goes belongs in its query or its body
+```
+
+## `route_parameters_too_many`
+
+a route's path has more than 4 parameters.
+
+```
+error[route_parameters_too_many]: a route's path has more than 4 parameters
+ --> src/orders.ts:2:15
+  |
+1 | // [route] .move_item
+2 | // match POST /:shop/:list/:id/:from/:to
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ more than 4 parameters
+  |
+  = in: [route] .move_item
+  = why: a request's path and query parameters are held in a fixed table of 4
+  = help: identify the thing by fewer of them, or read the rest from the request body
 ```
 
 ## `param_malformed`
@@ -831,6 +881,55 @@ error[crons_too_many]: a project has more than 16 crons
   = help: let one cron serve several kinds of work, each its own query for what is due
 ```
 
+## `workers_too_many`
+
+a project has more than 256 workers.
+
+```
+error[workers_too_many]: a project has more than 256 workers
+ --> src/orders.ts:1:4
+  |
+1 | // [worker] .send_receipt
+  |    ^^^^^^^^^^^^^^^^^^^^^^ worker 257 and on
+  |
+  = in: [worker] .send_receipt
+  = why: the server runs at most 16 workers at once, whatever their kind, and is compiled with a table of what each may name
+  = help: let one worker serve several kinds of work, told apart by the body it is given
+```
+
+## `worker_name_too_long`
+
+a worker's name is longer than 64 characters.
+
+```
+error[worker_name_too_long]: a worker's name is longer than 64 characters
+ --> src/orders.ts:1:4
+  |
+1 | // [worker] .send_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ longer than 64 characters
+  |
+  = in: [worker] .send_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  = why: a handler's answer names the worker it dispatches, and its room for all of them is counted with this length
+  = help: give the worker a shorter name, in every handler that dispatches it
+```
+
+## `worker_actions_too_many`
+
+a worker names more than 32 actions.
+
+```
+error[worker_actions_too_many]: a worker names more than 32 actions
+ --> src/orders.ts:3:10
+  |
+2 | export async function run(ctx, db) {
+3 |   action.payment_disputed(ctx.id, {});
+  |          ^^^^^^^^^^^^^^^^ `payment_disputed` is one past the limit
+  |
+  = in: [worker] .charge_payment
+  = why: a run ends by naming one action, which is looked for in the list of those the worker may name
+  = help: name one action for the outcomes it can record the same way, and tell them apart in its body
+```
+
 ## `cron_prefetch_needs_request`
 
 a cron's [prefetch] reads something only a request has.
@@ -845,6 +944,22 @@ error[cron_prefetch_needs_request]: a cron's [prefetch] reads something only a r
   = in: [prefetch] .purge_carts
   = why: the server runs a cron's prefetch with no request, so each query's parameters are the action's time or a number
   = help: pass `ctx.now` or a number, and do any arithmetic in SQL: `WHERE created_at < ?1 - 86400000`, given `ctx.now`
+```
+
+## `cron_queries_too_many`
+
+a cron's [prefetch] makes more than 4 queries.
+
+```
+error[cron_queries_too_many]: a cron's [prefetch] makes more than 4 queries
+ --> src/orders.ts:1:4
+  |
+1 | // [prefetch] .purge_carts
+  |    ^^^^^^^^^^^^^^^^^^^^^^^ more than 4 queries
+  |
+  = in: [prefetch] .purge_carts
+  = why: the server runs a cron's queries itself, before it calls the handler, and its room for them is fixed; a request may ask for more, in a second call, which a cron does not have
+  = help: read what the cron needs with fewer queries, or make a cron for each kind of work
 ```
 
 ## `submitted_has_render`
@@ -1357,10 +1472,10 @@ error[status_name_invalid]: a [handle] returns a status whose name is not snake_
 
 ## `statuses_too_many`
 
-a project's handlers return more statuses than a project may have.
+a project's handlers return more than 1000 statuses.
 
 ```
-error[statuses_too_many]: a project's handlers return more statuses than a project may have
+error[statuses_too_many]: a project's handlers return more than 1000 statuses
  --> src/orders.ts:3:11
   |
 2 | export function handle(ctx, db) {
@@ -1368,8 +1483,25 @@ error[statuses_too_many]: a project's handlers return more statuses than a proje
   |           ^^^^^^^^^^^^^^^^^^^^^ `gift_wrap_unavailable` is one past the limit
   |
   = in: [handle] .place_order
-  = why: the server holds an action's status in one byte, and one of its values is `ok`, which every project has
+  = why: the server is compiled with every status its handlers return and counts the answers of each; `ok`, which every project has, is one of them
   = help: let actions share statuses (`not_found`, `invalid`) rather than each its own
+```
+
+## `action_statuses_too_many`
+
+an action returns more than 64 statuses.
+
+```
+error[action_statuses_too_many]: an action returns more than 64 statuses
+ --> src/orders.ts:3:11
+  |
+2 | export function handle(ctx, db) {
+3 |   return "gift_wrap_unavailable";
+  |           ^^^^^^^^^^^^^^^^^^^^^ one status too many
+  |
+  = in: [handle] .place_order
+  = why: each status is an outcome the action's [render] has to put in words; `ok`, which every action has, is one of them
+  = help: return one status for the refusals a person is told the same way, or split the action
 ```
 
 ## `worker_not_declared`
@@ -2153,6 +2285,38 @@ error[prefetch_returns_no_object]: a [prefetch] does not return its queries in a
   = in: [prefetch] .get_order
   = why: the name each query is returned under is the name its rows have in `ctx.prefetched`
   = help: return an object literal: `return { order: db.query(...) };`
+```
+
+## `prefetch_name_too_long`
+
+a prefetch names a query with more than 255 characters.
+
+```
+error[prefetch_name_too_long]: a prefetch names a query with more than 255 characters
+ --> src/orders.ts:3:5
+  |
+2 |   return {
+3 |     bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ longer than 255 characters
+  |
+  = why: the length of the name is sent to the server in one byte
+  = help: give the query a shorter name, here and where the handler reads its rows
+```
+
+## `prefetch_name_twice`
+
+a prefetch gives two queries the same name.
+
+```
+error[prefetch_name_twice]: a prefetch gives two queries the same name
+ --> src/orders.ts:4:5
+  |
+3 |     order: db.query("SELECT id FROM orders WHERE id = ?1", [ctx.id]),
+4 |     order: db.queryAll("SELECT id FROM lines"),
+  |     ^^^^^^^^^^^^^^^^^^ this name is taken
+  |
+  = why: the handler reads a query's rows by its name, so the rows of one would be lost
+  = help: give this query a name of its own
 ```
 
 ## `prefetch_returns_twice`
