@@ -174,6 +174,8 @@ const sim_native = "src/sim_sidecar_native.zig";
 const sim_values = "src/sim_sidecar_sql_values.zig";
 const sim_streams = "src/sim_sidecar_streams.zig";
 const sim_workers = "src/sim_sidecar_workers.zig";
+const sim_guarantees = "src/sim_sidecar_guarantees.zig";
+const server_saves = "src/integration_tests_saves.zig";
 const server_starts = "src/integration_tests.zig";
 const project_migrations = "src/project_tests_migrations.zig";
 const project_check = "src/project_tests_check.zig";
@@ -510,15 +512,100 @@ pub const guarantees = [_]Guarantee{
             "nothing was",
         .claims = &.{
             .{
-                .says = "When the database refuses to finish a save, nobody is told \"saved\" " ++
-                    "or \"nothing was changed\": a request, an action a worker named, a cron.",
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test makes the database refuse the end of a save. The code " ++
-                        "stops the whole server then, with no answer.",
-                    .meanwhile = "If a server stopped with `sqlite3_exec failed`, look at what " ++
-                        "is saved before you try again.",
-                    .waits = "a test, which needs no change to the framework",
+                .says = "When the database refuses to finish a request's save, the server " ++
+                    "stops. The visitor's connection closes with no answer: never \"saved\", " ++
+                    "and never \"nothing was changed\", which nobody knows then.",
+                .mistakes = &.{
+                    .{
+                        .file = sim_guarantees,
+                        .name = "guarantees: a request whose COMMIT returns an error is not " ++
+                            "answered, and the server stops",
+                    },
+                    .{
+                        .file = server_saves,
+                        .name = "saves: a COMMIT the disk refuses is never answered, and the " ++
+                            "next start has what was saved",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = sim_guarantees,
+                        .name = "guarantees: a request whose COMMIT succeeds is answered",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "exec(self.db, \"COMMIT;\");\n            " ++
+                            "assert(!self.in_transaction());",
+                        .wrong = "_ = c.sqlite3_exec(self.db, \"COMMIT;\", null, null, null);",
+                        .fails = .{
+                            .file = sim_guarantees,
+                            .name = "guarantees: a request whose COMMIT returns an error is " ++
+                                "not answered, and the server stops",
+                        },
+                    },
+                },
+            },
+            .{
+                .says = "The same for the action a worker's run ends with: the server stops, " ++
+                    "and the run is not taken as done.",
+                .mistakes = &.{
+                    .{
+                        .file = sim_guarantees,
+                        .name = "guarantees: an action a worker's run named whose COMMIT " ++
+                            "returns an error stops the server",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = sim_guarantees,
+                        .name = "guarantees: an action a worker's run named whose COMMIT " ++
+                            "succeeds is resolved",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "exec(self.db, \"COMMIT;\");\n            " ++
+                            "assert(!self.in_transaction());",
+                        .wrong = "_ = c.sqlite3_exec(self.db, \"COMMIT;\", null, null, null);",
+                        .fails = .{
+                            .file = sim_guarantees,
+                            .name = "guarantees: an action a worker's run named whose COMMIT " ++
+                                "returns an error stops the server",
+                        },
+                    },
+                },
+            },
+            .{
+                .says = "The same for a cron's run: the server stops, and the run is not taken " ++
+                    "as done.",
+                .mistakes = &.{
+                    .{
+                        .file = sim_guarantees,
+                        .name = "guarantees: a cron's run whose COMMIT returns an error stops " ++
+                            "the server",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = sim_guarantees,
+                        .name = "guarantees: a cron's run whose COMMIT succeeds is saved",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "exec(self.db, \"COMMIT;\");\n            " ++
+                            "assert(!self.in_transaction());",
+                        .wrong = "_ = c.sqlite3_exec(self.db, \"COMMIT;\", null, null, null);",
+                        .fails = .{
+                            .file = sim_guarantees,
+                            .name = "guarantees: a cron's run whose COMMIT returns an error " ++
+                                "stops the server",
+                        },
+                    },
                 },
             },
             .{
@@ -600,11 +687,31 @@ pub const guarantees = [_]Guarantee{
             .{
                 .says = "Every save that was answered is there when the server is killed right " ++
                     "after the answer and started again.",
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test kills a serving server right after an answer.",
-                    .meanwhile = "Nothing to do: SQLite keeps what it finished.",
-                    .waits = "a test, which needs no change to the framework",
+                .mistakes = &.{
+                    .{
+                        .file = server_saves,
+                        .name = "saves: a server killed right after its answers has every save " ++
+                            "it answered",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = server_saves,
+                        .name = "saves: a server that is not killed has every save it answered",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "exec(self.db, \"COMMIT;\");\n            " ++
+                            "assert(!self.in_transaction());",
+                        .wrong = "exec(self.db, \"ROLLBACK;\");",
+                        .fails = .{
+                            .file = server_saves,
+                            .name = "saves: a server killed right after its answers has every " ++
+                                "save it answered",
+                        },
+                    },
                 },
             },
             .{
@@ -2493,16 +2600,39 @@ pub const guarantees = [_]Guarantee{
                     "disk and a kill are made to happen.",
                 .mistakes = &.{
                     .{
+                        .file = sim_guarantees,
+                        .name = "guarantees: a request whose COMMIT returns an error is not " ++
+                            "answered, and the server stops",
+                    },
+                    .{
                         .file = migrations,
                         .name = "migrations: refused, a full disk, which says how much room a " ++
                             "rebuild needs",
                     },
+                    .{
+                        .file = server_saves,
+                        .name = "saves: a server killed right after its answers has every save " ++
+                            "it answered",
+                    },
                 },
-                .missing = .{
-                    .kind = .not_proved,
-                    .happens = "No test makes the end of a save fail or kills a serving server.",
-                    .meanwhile = "Nothing to do.",
-                    .waits = "a test, which needs no change to the framework",
+                .correct = &.{
+                    .{
+                        .file = sim_guarantees,
+                        .name = "guarantees: a request whose COMMIT succeeds is answered",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/storage.zig",
+                        .text = "exec(self.db, \"COMMIT;\");\n            " ++
+                            "assert(!self.in_transaction());",
+                        .wrong = "_ = c.sqlite3_exec(self.db, \"COMMIT;\", null, null, null);",
+                        .fails = .{
+                            .file = sim_guarantees,
+                            .name = "guarantees: a request whose COMMIT returns an error is " ++
+                                "not answered, and the server stops",
+                        },
+                    },
                 },
             },
             .{

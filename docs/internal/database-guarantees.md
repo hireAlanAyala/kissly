@@ -10,10 +10,10 @@ first, with what to do until it does.
 
 | | Held | In part | Open |
 |---|---|---|---|
-| The 35 promises | 4 | 25 | 6 |
-| Their claims | 38 | 8 | 38 |
-| The nine nobody can do without | 0 | 8 | 1 |
-| Their claims | 12 | 4 | 11 |
+| The 35 promises | 5 | 24 | 6 |
+| Their claims | 43 | 7 | 36 |
+| The nine nobody can do without | 1 | 7 | 1 |
+| Their claims | 16 | 4 | 9 |
 
 The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 
@@ -224,22 +224,6 @@ not here yet.
 - Until then: Copy a database and put it back with every file beside it, with the server stopped.
 - Waits for: the workers' rows in the database itself, which replace the log.
 
-### 4. "Saved" is said only when it is, and "nothing was changed" only when nothing was
-
-**When the database refuses to finish a save, nobody is told "saved" or "nothing was changed": a request, an action a worker named, a cron.**
-
-- Today: No test makes the database refuse the end of a save. The code stops the whole server then, with no answer.
-- Until then: If a server stopped with `sqlite3_exec failed`, look at what is saved before you try again.
-- Waits for: a test, which needs no change to the framework.
-
-### 5. What was saved is there after the server is killed
-
-**Every save that was answered is there when the server is killed right after the answer and started again.**
-
-- Today: No test kills a serving server right after an answer.
-- Until then: Nothing to do: SQLite keeps what it finished.
-- Waits for: a test, which needs no change to the framework.
-
 ### 5. What was saved is there after the server is killed
 
 **A power cut leaves the database whole, and takes at most the last seconds.**
@@ -384,14 +368,6 @@ not here yet.
 - Until then: Nothing to do. Say so when your tests take longer.
 - Waits for: a number, and what is measured by it.
 
-### 35. Every failure above can be made to happen in a test
-
-**In the framework's own tests a save that cannot be finished, a full disk and a kill are made to happen.**
-
-- Today: No test makes the end of a save fail or kills a serving server.
-- Until then: Nothing to do.
-- Waits for: a test, which needs no change to the framework.
-
 ## Every promise, and its proof
 
 ### 1. One server for one database, by any name: in part (one of the nine)
@@ -440,9 +416,21 @@ not here yet.
 - **open.** The time of the last save goes in with it, so that after a restart a new save's time is still later than every one before.
   - as it is today: "mutation time: after a restart the first write's is after every one the log holds" in `src/sim_sidecar_mutation_time.zig`
 
-### 4. "Saved" is said only when it is, and "nothing was changed" only when nothing was: in part (one of the nine)
+### 4. "Saved" is said only when it is, and "nothing was changed" only when nothing was: held (one of the nine)
 
-- **open.** When the database refuses to finish a save, nobody is told "saved" or "nothing was changed": a request, an action a worker named, a cron.
+- **held.** When the database refuses to finish a request's save, the server stops. The visitor's connection closes with no answer: never "saved", and never "nothing was changed", which nobody knows then.
+  - the mistake: "guarantees: a request whose COMMIT returns an error is not answered, and the server stops" in `src/sim_sidecar_guarantees.zig`
+  - the mistake: "saves: a COMMIT the disk refuses is never answered, and the next start has what was saved" in `src/integration_tests_saves.zig`
+  - correct code: "guarantees: a request whose COMMIT succeeds is answered" in `src/sim_sidecar_guarantees.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: a request whose COMMIT returns an error is not answered, and the server stops"
+- **held.** The same for the action a worker's run ends with: the server stops, and the run is not taken as done.
+  - the mistake: "guarantees: an action a worker's run named whose COMMIT returns an error stops the server" in `src/sim_sidecar_guarantees.zig`
+  - correct code: "guarantees: an action a worker's run named whose COMMIT succeeds is resolved" in `src/sim_sidecar_guarantees.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: an action a worker's run named whose COMMIT returns an error stops the server"
+- **held.** The same for a cron's run: the server stops, and the run is not taken as done.
+  - the mistake: "guarantees: a cron's run whose COMMIT returns an error stops the server" in `src/sim_sidecar_guarantees.zig`
+  - correct code: "guarantees: a cron's run whose COMMIT succeeds is saved" in `src/sim_sidecar_guarantees.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: a cron's run whose COMMIT returns an error stops the server"
 - **held.** When a write is refused, the answer says that nothing was changed, and nothing was.
   - the mistake: "sidecar: a write that fails rolls the request back and fails it" in `src/sim_sidecar_answers.zig`
   - the mistake: "failures: a request whose write breaks a CHECK: nothing applied, the constraint named" in `src/sim_sidecar_failures.zig`
@@ -455,7 +443,10 @@ not here yet.
 
 ### 5. What was saved is there after the server is killed: in part (one of the nine)
 
-- **open.** Every save that was answered is there when the server is killed right after the answer and started again.
+- **held.** Every save that was answered is there when the server is killed right after the answer and started again.
+  - the mistake: "saves: a server killed right after its answers has every save it answered" in `src/integration_tests_saves.zig`
+  - correct code: "saves: a server that is not killed has every save it answered" in `src/integration_tests_saves.zig`
+  - break: in `src/framework/storage.zig`, caught by "saves: a server killed right after its answers has every save it answered"
 - **held.** SQLite's settings that this rests on are set at each start and read back. A database that will not take them is refused.
   - the mistake: "settings: one SQLite answers otherwise for is refused by its name" in `src/framework/migrations_test.zig`
   - the mistake: "settings: refused, a database that cannot have SQLite's write-ahead log" in `src/framework/migrations_test.zig`
@@ -781,6 +772,10 @@ not here yet.
 
 ### 35. Every failure above can be made to happen in a test: in part
 
-- **in part.** In the framework's own tests a save that cannot be finished, a full disk and a kill are made to happen.
+- **held.** In the framework's own tests a save that cannot be finished, a full disk and a kill are made to happen.
+  - the mistake: "guarantees: a request whose COMMIT returns an error is not answered, and the server stops" in `src/sim_sidecar_guarantees.zig`
   - the mistake: "migrations: refused, a full disk, which says how much room a rebuild needs" in `src/framework/migrations_test.zig`
+  - the mistake: "saves: a server killed right after its answers has every save it answered" in `src/integration_tests_saves.zig`
+  - correct code: "guarantees: a request whose COMMIT succeeds is answered" in `src/sim_sidecar_guarantees.zig`
+  - break: in `src/framework/storage.zig`, caught by "guarantees: a request whose COMMIT returns an error is not answered, and the server stops"
 - **open.** In the tests of your application, `check`, you can make them happen too.
