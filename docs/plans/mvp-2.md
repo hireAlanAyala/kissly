@@ -290,7 +290,7 @@ The owner, 2026-12-27. What an error owes its reader:
      damages it, sometimes in silence.
   4. A database under a second name (a link) gets a second server.
   5. One save while the clock is years ahead dates every later one so.
-  Being designed.
+  Decided: `keep-the-data.md`, six steps.
 - [ ] The rest of that trial: every failure is answered 200, so a monitor
   sees a working site, and there is no address that says ready; a build,
   or `npm ci`, in the folder of a running server; a service without a
