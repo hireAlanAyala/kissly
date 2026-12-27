@@ -14,9 +14,14 @@ or the review below says otherwise, this list holds.
    moves first, and the commit after it narrows what it can touch. It
    says who paired, who ended and whom to kill. The server ends the slots.
 4. **One end of a transaction** for Zig and sidecar handlers, before
-   `pack` adds its claim. First: a Zig mutation that writes nothing is
-   said to leave a log entry and a sidecar's not to; which is right?
-5. **The batch profiling of May is deleted.**
+   `pack` adds its claim. The owner, 2026-12-26: the sidecar's rule for
+   both. The log gets an entry for a write, a dispatch, a revoke, or a
+   dispatch the operation completes, and for nothing else. Today a Zig
+   mutation that wrote nothing leaves an empty one of 80 bytes, from the
+   time when the log held inputs. Recovery, replay and live updates pass
+   over it, so old logs stay readable.
+5. **The batch profiling of May is deleted.** Written with step 1, waits
+   for #131.
 
 Dropped: a budget for each file's growth (both advisers: the same wall,
 every 8 KB), and a new file for the connections that wait. Its one real
