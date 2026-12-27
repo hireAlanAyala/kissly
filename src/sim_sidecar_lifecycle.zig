@@ -119,6 +119,45 @@ test "sidecar: basic request-response" {
     try expect_no_failures_counted(&h, failures_before);
 }
 
+test "database files: from the tick that finds them gone, nothing is answered, sent or saved" {
+    // What is simulated is what the storage finds: that the files are
+    // looked at rightly is tested on real ones (`database_files.zig`),
+    // and what the process does next (`rescue.zig`) on a real server.
+    const ticks_max = 32;
+    var h: TestHarness = undefined;
+    var answered: u32 = 0;
+    // Each tick of a request's way, from before it came to its answer.
+    for (0..ticks_max) |ticks| {
+        try h.init();
+        defer h.deinit();
+
+        h.connect_sidecar();
+        h.connect_http();
+        h.inject_post();
+        for (0..ticks) |_| h.tick_all();
+        if (h.io.read_response(TestHarness.http_slot) != null or
+            h.io.read_close_response(TestHarness.http_slot) != null) answered += 1;
+
+        h.storage.test_files_trouble = .{ .file = .database, .what = .gone };
+        const calls = h.sidecar.calls_processed;
+        const commits = h.storage.commits;
+        const accepted = h.server.connections_used;
+        // The answer waits in the shared memory, and a client at the port.
+        h.sidecar.tick();
+        h.io.connect_client(TestHarness.http_slot_b, TestHarness.http_listen_fd);
+        h.server.tick();
+        try std.testing.expectEqual(Server.Stop.database_files, h.server.stop.?);
+        h.sidecar.tick();
+        try std.testing.expectEqual(commits, h.storage.commits);
+        try std.testing.expectEqual(accepted, h.server.connections_used);
+        // The one that was out already is the last.
+        try std.testing.expect(h.sidecar.calls_processed <= calls + 1);
+        h.storage.test_files_trouble = null;
+    }
+    try std.testing.expect(answered > 0);
+    try std.testing.expect(answered < ticks_max);
+}
+
 test "sidecar: requests are answered up to the assignment numbers' limit" {
     var h: TestHarness = undefined;
     try h.init();

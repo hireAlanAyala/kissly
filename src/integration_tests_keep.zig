@@ -13,6 +13,7 @@ const stdx = @import("stdx");
 
 const data = @import("integration_tests_data.zig");
 const Site = data.Site;
+const SmallDisk = data.SmallDisk;
 
 /// The command a text gives, between backticks after `= help: `, as the
 /// arguments of the program, with `file` for what the reader knows.
@@ -59,6 +60,395 @@ fn name_find(site: *Site, prefix: []const u8) ![]const u8 {
         found = try site.arena().dupe(u8, entry.name);
     }
     return found orelse error.FileNotFound;
+}
+
+/// Save until the server answers no more. Every one it answered counts.
+fn save_until_refused(site: *Site) !void {
+    // It looks a hundred times in a second.
+    var timer = try std.time.Timer.start();
+    while (timer.read() < 10 * std.time.ns_per_s) {
+        const saved = site.save() catch return;
+        try testing.expect(saved);
+    }
+    std.debug.print("the server saved on\n", .{});
+    return error.TestUnexpectedResult;
+}
+
+const Harm = enum {
+    delete_database,
+    delete_wal,
+    delete_shm,
+    delete_folder,
+    rename_database,
+    rename_folder,
+    replace_database,
+    replace_folder,
+
+    fn do(harm: Harm, site: *Site) !void {
+        const cwd = std.fs.cwd();
+        const db = try site.path("tiger_web.db");
+        const aside = try std.mem.concat(site.arena(), u8, &.{ site.folder, "-aside" });
+        switch (harm) {
+            .delete_database => try cwd.deleteFile(db),
+            .delete_wal => try cwd.deleteFile(try site.path("tiger_web.db-wal")),
+            .delete_shm => try cwd.deleteFile(try site.path("tiger_web.db-shm")),
+            .delete_folder => try cwd.deleteTree(site.folder),
+            .rename_database => try cwd.rename(db, try site.path("moved.db")),
+            .rename_folder => try cwd.rename(site.folder, aside),
+            .replace_database => {
+                const other = try site.path("other");
+                try cwd.copyFile(db, cwd, other, .{});
+                try cwd.rename(other, db);
+            },
+            .replace_folder => {
+                try cwd.rename(site.folder, aside);
+                try cwd.makePath(site.folder);
+                try cwd.copyFile(try std.fs.path.join(
+                    site.arena(),
+                    &.{ aside, "tiger_web.db" },
+                ), cwd, db, .{});
+            },
+        }
+    }
+
+    /// The file it names, and what of it. Null for a folder: whichever of
+    /// the three it looks at first.
+    fn words(harm: Harm) ?[]const u8 {
+        return switch (harm) {
+            .delete_database, .rename_database => "tiger_web.db was deleted or moved",
+            .delete_wal => "tiger_web.db-wal was deleted or moved",
+            .delete_shm => "tiger_web.db-shm was deleted or moved",
+            .replace_database => "tiger_web.db was replaced by another file",
+            .delete_folder, .rename_folder, .replace_folder => null,
+        };
+    }
+};
+
+test "keep: a server that loses its files writes every save to one it names, and a start says it" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    for (std.enums.values(Harm)) |harm| {
+        errdefer std.debug.print("{s}\n", .{@tagName(harm)});
+        var site: Site = undefined;
+        try site.init_empty(null);
+        defer site.deinit();
+
+        site.folder = try site.path("shop");
+        _ = try site.expect_run(&.{ "create", site.folder }, 0);
+        try site.start(&.{});
+        try site.save_many(20);
+        try harm.do(&site);
+        try save_until_refused(&site);
+        const said = try site.ended();
+
+        const rescued = try site.path(try name_find(&site, "tiger_web.db.rescued-"));
+        const file = harm.words() orelse "tiger_web.db-shm was deleted or moved";
+        try testing.expectEqualStrings(try replace(&site, "warning: $DATA/$FILE while the " ++
+            "server ran on it. The server answers nothing more, and writes every save to a new " ++
+            "file in $DATA. Do not kill it: it has the only copy\n" ++
+            "error: $DATA/$FILE while the server ran on it, so the server stopped\n" ++
+            "  --> $RESCUED\n" ++
+            "  = why: what it saved from then on would have been in no file. Every save it " ++
+            "answered is in the file above (every worker had finished)\n" ++
+            "  = help: put it in its place, then start again: `tiger-web restore --data=$DATA " ++
+            "$RESCUED`\n", file, rescued), said);
+        try testing.expectEqual(
+            @as(u32, 0o600),
+            (try std.fs.cwd().statFile(rescued)).mode & 0o777,
+        );
+        const refusal = try replace(&site, "error: what was saved in $DATA is in another file\n" ++
+            "  --> $RESCUED\n" ++
+            "  = why: the database was deleted, moved or replaced while a server ran on it, and " ++
+            "before it stopped the server wrote every save it had answered to that file\n" ++
+            "  = help: put it in its place, then start again: `tiger-web restore --data=$DATA " ++
+            "$RESCUED`. Nothing was changed\n", file, rescued);
+        try site.refused(&.{}, refusal);
+        // A new, empty database is not made beside it either.
+        try site.expect_refused(&.{ "create", site.folder }, refusal);
+        try cured(&site, null);
+        try site.saved_check();
+        try site.save_many(1);
+    }
+}
+
+fn replace(site: *Site, words: []const u8, file: []const u8, rescued: []const u8) ![]const u8 {
+    const a = try std.mem.replaceOwned(u8, site.arena(), words, "$FILE", file);
+    const b = try std.mem.replaceOwned(u8, site.arena(), a, "$DATA", site.folder);
+    return std.mem.replaceOwned(u8, site.arena(), b, "$RESCUED", rescued);
+}
+
+test "keep: a database written over ends the server, and only a backup is named" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const harms = [_]struct { file: []const u8, copied_over: bool }{
+        .{ .file = "tiger_web.db", .copied_over = false },
+        .{ .file = "tiger_web.db", .copied_over = true },
+        .{ .file = "tiger_web.db-wal", .copied_over = false },
+    };
+    for (harms) |harm| {
+        errdefer std.debug.print("{s} {}\n", .{ harm.file, harm.copied_over });
+        var site: Site = undefined;
+        try site.init_empty(null);
+        defer site.deinit();
+
+        const backup = try site.path("shop-backup.db");
+        site.folder = try site.path("shop");
+        _ = try site.expect_run(&.{ "create", site.folder }, 0);
+        try site.start(&.{});
+        try site.save_many(20);
+        const argument = try data_argument(&site, site.folder);
+        _ = try site.expect_run(&.{ "backup", argument, backup }, 0);
+        // More, and all in the database's own file: larger than the backup.
+        try site.save_many(600);
+        try site.kill();
+        try site.start(&.{});
+        const path = try site.path(harm.file);
+        const over = try std.fs.cwd().openFile(path, .{ .mode = .read_write });
+        const content = if (harm.copied_over)
+            try std.fs.cwd().readFileAlloc(site.arena(), backup, 1 << 30)
+        else
+            "";
+        try testing.expect(harm.file.len > "tiger_web.db".len or
+            content.len < (try over.stat()).size);
+        try testing.expect(try site.save());
+        // As `cp` does it: cut, and then written.
+        try over.setEndPos(0);
+        try over.writeAll(content);
+        over.close();
+        const said = try site.ended();
+        const words = "error: $DATA/$FILE was written over or cut while the server ran on it, " ++
+            "so the server stopped\n" ++
+            "  = why: another program put its bytes into the file, or cut it. Nobody has what " ++
+            "was in it, so no copy was made\n" ++
+            "  = help: " ++ data.backup_words ++ "\n";
+        try testing.expectEqualStrings(try replace(&site, words, harm.file, ""), said);
+        try site.refused(&.{}, "error: the database of $DATA was written over while a server " ++
+            "ran on it\n" ++
+            "  = why: another program put its bytes into tiger_web.db, or cut it or its -wal. " ++
+            "What it holds now is not what was saved, and nobody has the rest\n" ++
+            "  = help: " ++ data.backup_words ++ " Nothing was changed\n");
+        try cured(&site, backup);
+        site.saved_count = 20;
+        try site.saved_check();
+        try site.save_many(1);
+    }
+}
+
+test "keep: SQLite's index of the -wal cut away loses no save" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init(null);
+    defer site.deinit();
+
+    try site.start(&.{});
+    try site.save_many(20);
+    const shm = try std.fs.cwd().openFile(try site.path("tiger_web.db-shm"), .{
+        .mode = .read_write,
+    });
+    defer shm.close();
+
+    try shm.setEndPos(0);
+    // SQLite has it mapped: a server that reads it before it looks ends by
+    // the fault. Either way the next start has every save.
+    var server = site.server.?;
+    site.server = null;
+    const said = try site.said_until_end(&server);
+    if (try server.wait() == .Exited) {
+        try testing.expect(std.mem.endsWith(u8, said, try replace(&site, "\nerror: " ++
+            "$DATA/tiger_web.db-shm was written over or cut while the server ran on it, so the " ++
+            "server stopped\n" ++
+            "  = help: start it again: every save is in the other files\n", "", "")));
+    }
+    try site.start(&.{});
+    try site.saved_check();
+}
+
+test "keep: a server asked to end as its files go writes them out first" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init(null);
+    defer site.deinit();
+
+    for (0..10) |_| {
+        try site.start(&.{});
+        try site.save_many(3);
+        for ([_][]const u8{ "tiger_web.db", "tiger_web.db-wal", "tiger_web.db-shm" }) |name| {
+            try std.fs.cwd().deleteFile(try site.path(name));
+        }
+        try std.posix.kill(site.server.?.id, std.posix.SIG.TERM);
+        _ = try site.ended();
+        try cured(&site, null);
+        try site.saved_check();
+        try site.kill();
+        // Once more on a folder that holds the ones put aside before.
+    }
+}
+
+test "keep: a development server that loses its files ends, and copies nothing" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init_empty(null);
+    defer site.deinit();
+
+    site.development = true;
+    try site.start(&.{});
+    try site.save_many(3);
+    try std.fs.cwd().deleteFile(try site.path("tiger_web.db"));
+    try testing.expectEqualStrings(try replace(&site, "error: $DATA/tiger_web.db was deleted or " ++
+        "moved while the server ran on it, so the server stopped\n" ++
+        "  = help: start it again\n", "", ""), try site.ended());
+    try testing.expectError(error.FileNotFound, name_find(&site, "tiger_web.db.rescu"));
+    // A new one, as `dev` does.
+    try site.start(&.{});
+    site.saved_count = 0;
+    try site.save_many(1);
+}
+
+/// A disk of `size_kb` put over the site's folder while its server runs in
+/// the same namespace: the database is gone, and there is little room.
+const Covered = struct {
+    site: Site,
+
+    fn init(covered: *Covered, size_kb: u32) !void {
+        const site = &covered.site;
+        try site.init_empty(null);
+        errdefer site.deinit();
+
+        const scrap = try site.path("scrap");
+        site.folder = try site.path("shop");
+        try std.fs.cwd().makePath(scrap);
+        try std.fs.cwd().makePath(site.folder);
+        // The namespace, by a disk nobody uses.
+        site.disk = try SmallDisk.init(site.arena(), scrap, 1);
+        _ = try site.expect_run(&.{ "create", site.folder }, 0);
+        try site.start(&.{});
+        try site.save_many(300);
+        const size = try std.fmt.allocPrint(site.arena(), "size={d}k", .{size_kb});
+        try covered.run(&.{ "mount", "-t", "tmpfs", "-o", size, "none", site.folder });
+        try save_until_refused(site);
+    }
+
+    fn run(covered: *Covered, arguments: []const []const u8) !void {
+        const site = &covered.site;
+        const result = try std.process.Child.run(.{
+            .allocator = site.arena(),
+            .argv = try std.mem.concat(site.arena(), []const u8, &.{
+                &site.disk.?.prefix(), arguments,
+            }),
+        });
+        errdefer std.debug.print("{s}\n", .{result.stderr});
+        try testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, result.term);
+    }
+
+    /// What the server says, until it has said `words`.
+    fn expect_said(covered: *Covered, words: []const u8) !void {
+        const site = &covered.site;
+        const expected = try replace(site, words, "", "");
+        var said: [64 * 1024]u8 = undefined;
+        var size: usize = 0;
+        errdefer std.debug.print("expected:\n{s}\nsaid:\n{s}\n", .{ expected, said[0..size] });
+        while (std.mem.indexOf(u8, said[0..size], expected) == null) {
+            const more = try Site.said_read(&site.server.?, said[size..]);
+            if (more == 0) return error.TestUnexpectedResult;
+            size += more;
+        }
+    }
+};
+
+const covered_words = "error: what was saved could not be written to a new file: $DATA has no " ++
+    "room: 1 MB are needed, and 0 MB are free\n" ++
+    "  = why: the database is gone, and this server has the only copy of it. ";
+const covered_help = "\n  = help: make $DATA a folder it can write in, with room. It tries " ++
+    "every 2 seconds, and ends when the copy is made\n";
+
+test "keep: a server with no room for the copy stays, says so, and writes it when there is" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var covered: Covered = undefined;
+    try covered.init(64);
+    defer covered.site.deinit();
+
+    const site = &covered.site;
+    try covered.expect_said(covered_words ++ "Do not kill it" ++ covered_help);
+    // Asked to end, it does not, and says what would be lost.
+    try std.posix.kill(site.server.?.id, std.posix.SIG.TERM);
+    try covered.expect_said(covered_words ++ "So it does not end now, as it was asked to: " ++
+        "killing it (kill -9) loses the saves" ++ covered_help);
+    // It has the folder: no other server, and no restore, takes it now.
+    const busy = "error: a server is still writing what was saved in $DATA to another file\n" ++
+        "  = why: the database was deleted, moved or replaced while it ran\n" ++
+        "  = help: wait for it to end, and do not kill it: it has the only copy. What it says " ++
+        "then names the file. Nothing was changed\n";
+    const said_busy = try site.expect_run(&.{
+        "start", "--development", "--port=0", try data_argument(site, site.folder),
+    }, 1);
+    try testing.expectEqualStrings(try replace(site, busy, "", ""), said_busy);
+
+    // The small disk goes, and the folder is the one it was.
+    try covered.run(&.{ "umount", "-l", site.folder });
+    _ = try site.ended();
+    try cured(site, null);
+    try site.saved_check();
+}
+
+test "keep: a server killed while it waits for room is said by the next start" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var covered: Covered = undefined;
+    try covered.init(64);
+    defer covered.site.deinit();
+
+    const site = &covered.site;
+    try covered.expect_said(covered_words);
+    try site.kill();
+    site.development = true;
+    const words = "error: a server lost the database of $DATA, and was killed while it wrote " ++
+        "what was saved to another file\n" ++
+        "  = why: the database was deleted, moved or replaced under it. The copy is not whole, " ++
+        "so saves of the time since your last backup may be lost\n" ++
+        "  = help: " ++ data.backup_words ++ " If the database was only moved, that file, given " ++
+        "to the same command, has the saves. Nothing was changed\n";
+    try site.refused(&.{}, words);
+}
+
+test "keep: a server killed at any moment after it lost its files is never followed by another" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init_empty(null);
+    defer site.deinit();
+
+    var prng = stdx.PRNG.from_seed_testing();
+    const root = site.folder;
+    var whole: u32 = 0;
+    for (0..20) |round| {
+        site.folder = try std.fmt.allocPrint(site.arena(), "{s}/{d}", .{ root, round });
+        site.saved_count = 0;
+        _ = try site.expect_run(&.{ "create", site.folder }, 0);
+        try site.start(&.{});
+        try site.save_many(20);
+        const moved = try site.path("moved.db");
+        try std.fs.cwd().rename(try site.path("tiger_web.db"), moved);
+        std.time.sleep(prng.int_inclusive(u64, 30 * std.time.ns_per_ms));
+        // It may have ended.
+        var server = site.server.?;
+        site.server = null;
+        std.posix.kill(server.id, std.posix.SIG.KILL) catch {};
+        _ = try server.wait();
+
+        const said = try site.start_said(&.{}) orelse return error.TestUnexpectedResult;
+        if (std.mem.indexOf(u8, said, "is in another file") == null) continue;
+        whole += 1;
+        _ = try site.expect_run(try command_of(&site, said, null), 0);
+        try site.start(&.{});
+        try site.saved_check();
+        try site.kill();
+    }
+    errdefer std.debug.print("{d} of 20 were written out\n", .{whole});
+    try testing.expect(whole < 20);
 }
 
 test "backup: under saves without pause it holds every one answered before it began" {
