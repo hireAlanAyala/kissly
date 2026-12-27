@@ -1,9 +1,9 @@
 //! The server's side of the failure record (`failure_record.zig`): the
 //! reference each operation takes with its slot, the one log line every
 //! failure gets, and the record a failed request leaves, written where
-//! the slot is given up on (`cancel_slot`). Its own file because
-//! `server.zig` is near the blob limit. Functions that take the server
-//! (`Server.Failures`).
+//! the slot is given up on (`cancel_slot`). It owns the reference, the
+//! line and the record; when a slot is given up on is the pipeline's
+//! (`server.zig`). Functions that take the server (`Server.Failures`).
 //!
 //! Where a failure is answered without a slot (no sidecar ready, every
 //! slot stuck: `dispatch_sidecar`; a cross-site write refused:

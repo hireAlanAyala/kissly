@@ -3,9 +3,10 @@
 //! request's answer takes, whether a sidecar's list fits it, measured on
 //! the items as the sidecar sent them before any write of the answer is
 //! applied, and the answer written. The bytes are `kissly.zig`'s; this
-//! file binds them to the pipeline. Its own file because `server.zig`
-//! is near the blob limit. Functions that take the server
-//! (`Server.Answers`), as `server_workers.zig`'s do.
+//! file binds them to the pipeline. It owns an answer's form and what
+//! is written of it; when a slot answers is the pipeline's
+//! (`server.zig`). Functions that take the server (`Server.Answers`), as
+//! `server_workers.zig`'s do.
 //!
 //! A project's pages use the engine when its build says so
 //! (`App.engine_build`, `App.engine_page`: the seam the build fills).

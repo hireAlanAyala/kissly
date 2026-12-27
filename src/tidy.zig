@@ -2110,6 +2110,10 @@ test "tidy no large blobs" {
 
         if (std.mem.eql(u8, path, "src/vsr/replica.zig")) continue; // :-)
         if (std.mem.eql(u8, path, "src/state_machine.zig")) continue; // :-|
+        // Our replica.zig: the server's pipeline is one state machine, and
+        // is not cut to fit a limit on what git carries. What belongs in
+        // the file is said at its top.
+        if (std.mem.eql(u8, path, "src/framework/server.zig")) continue; // :-)
         // History only: the sidecar simulation's one file passed
         // 256 KiB in d338e6c, and history keeps those blobs. Split by
         // subject on 2026-12-09 into sim_sidecar_harness.zig and

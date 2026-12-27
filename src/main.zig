@@ -167,8 +167,6 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     else
         null;
 
-    @import("framework/server.zig").batch_profile_init();
-
     var io = try IO.init();
     defer io.deinit();
 
