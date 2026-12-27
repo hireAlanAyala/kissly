@@ -84,7 +84,8 @@ settled before: `client-light-state.md`, "Large data".
 
 Approved by the owner on 2026-12-26 and written out in `pack.md`: the
 store is a setting, a folder beside the database or cloud storage, with
-the same application code. Two measurements are being made first.
+the same application code. One flow for both, shaped by the cloud, and a
+real cloud account tried first (the owner, the same day).
 
 ## Ruled, not built
 

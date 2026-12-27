@@ -25,14 +25,37 @@ folder first and the cloud last.
    old private address pasted into a comment is refused, and the page
    says why. Workers' ends and crons are exempt.
 
+4. **One flow for every store, shaped by the cloud** (from the owner's
+   picture: the browser sends to the store, the worker fetches from it,
+   and the server keeps the hot path). Permission, upload, "done", then
+   the action; the server makes the finished name at "done", after asking
+   the store for the size. The folder is a local backend of that same
+   flow, for development and small sites. A worker is given a short-lived
+   address and fetches from it, as a browser does. So there is no store
+   process and no socket for workers (sections 1, 2, 4 and 6 below), only
+   a small helper for the cloud's few calls, which holds nothing.
+5. **The contract is ours and small, not S3's protocol**, and as weak as
+   the weakest store: any call can be slow and can end in "cannot tell".
+   The simulator's memory store does all of that by default.
+6. **The order**, in place of section 10's: a real cloud account first
+   (Cloudflare R2; AWS later), asking what MinIO has answered; the
+   contract and the faulty memory store; one picture through a real
+   bucket; the folder, whole; then workers, private files, expiry, the
+   tools and the rest of the cloud. Why: `pack-order-review.md`.
+
+4 to 6 were put to the owner, who agreed by going on to set up the cloud
+account. From the measurements (`pack-measure.md`): the checksum is
+Aegis-128L; pictures are served by the server's own loop; an upload also
+signs `content-encoding: identity`; Backblaze B2 is not offered. Whether
+the folder's uploads go through the server's loop, with a limit on their
+work, is being measured.
+
 To build with it: find a name written with escaped slashes in JSON (PHP's
 default); measure the search at its worst, an answer full of look-alikes.
 Said in the guide: a name the developer's code damages is stored as text,
 and its file is deleted after two hours; a name built into the SQL text
 is not seen.
 
-Two measurements come before any of it is built (section 11), and may
-change who moves the bytes, or put the cloud after the MVP.
 
 What follows is the design as approved. Two reviews of its first version,
 one in TigerBeetle's manner and one by GPT, are answered in section 9.
