@@ -1,7 +1,8 @@
 # Every limit
 
 <!-- Written by `./zig/zig build reference` from the table in
-src/framework/limits.zig, whose values are the constants themselves.
+src/framework/limits.zig and src/limits_build.zig, whose values are the
+constants themselves.
 Do not edit: change the constant or its words there, and build this
 page again. -->
 
@@ -80,6 +81,39 @@ whole reasoning is written beside it.
   `page.remove`:** 256 bytes. A selector names one element its page marked
   beforehand, by an id or a class. `selector_max`
 
+## The size of a project
+
+- **Actions of a project: those with a route, workers, their failure actions,
+  crons, and every name since deleted or changed:** 1,000. Four times what one
+  person holds in their head; each has a number in `operations.json` that is
+  never given to another. `operations_max`
+- **Different statuses a project's actions return, with `ok`:** 1,000. As many
+  as the actions, so that every action can have a refusal of its own.
+  `statuses_max`
+- **Statuses one action returns, with `ok`:** 64. Each is an outcome its
+  render has to put in words. `operation_statuses_max`
+- **The path of a route's `// match`:** 256 bytes. Longer than an address a
+  person reads. `route_pattern_max`
+- **Parameters of one route: those of its path and its `// query` lines
+  together:** 4. They are held in a fixed table; more is read from the
+  request's body. `max_route_params`
+- **The name a prefetch gives one of its queries:** 255 bytes. Its length is
+  one byte on the wire. `prefetch_key_max`
+- **Migrations of a project:** 1,000. One a week for 19 years.
+  `migrations_max`
+- **One migration, or `schema.sql`:** 1,048,576 bytes (1 MiB). A larger one is
+  loading data, which is a worker's to do and not a step of every start.
+  `migrations.file_size_max`
+- **All migrations and `schema.sql` together:** 4,194,304 bytes (4 MiB). They
+  are compiled into the server. `migrations.total_size_max`
+- **Files of handlers the build reads:** 65,536. A file is named by a number
+  of two bytes in what the build says. `files_max`
+- **One file of handlers:** 1,048,576 bytes (1 MiB). Hundreds of actions fit;
+  move some to a file of their own. `build_diagnostic.file_size_max`
+- **The files of handlers and what they import from the project, together:**
+  67,108,864 bytes (64 MiB). A project that reaches it imports code someone
+  else wrote, which belongs in a package. `client_closure.bytes_max`
+
 ## A project's files
 
 - **One file of a project's `assets/`:** 4,194,304 bytes (4 MiB). What a page
@@ -105,6 +139,10 @@ whole reasoning is written beside it.
 
 - **Queries one prefetch declares:** 16. A page reads a few things; a prefetch
   that needs more is a design problem for the handler. `queries_max`
+- **Queries of one prefetch the server runs before it calls the handler:** 4.
+  A request's prefetch with more takes a second call to the handler, which the
+  build says; a cron has no second call, and the build refuses it.
+  `queries_ahead_max`
 - **Writes one handle makes:** 21. A handler that needs more is a design
   problem for the handler, not a cap to raise per project. `writes_max`
 - **The SQL of one statement:** 4,096 bytes (4 KiB). The longest statement a
@@ -123,13 +161,18 @@ whole reasoning is written beside it.
 
 ## Workers
 
+- **Workers in a project:** 256. A quarter of its actions; the server runs far
+  fewer at once. `workers_max`
+- **Actions one worker names, its failure action apart:** 32. Each is a way
+  its work can turn out, and a provider's reply has a few.
+  `worker_operations_max`
 - **Workers one handle dispatches:** 4. A handle whose dispatches do not fit
   is refused, nothing applied. `dispatches_per_handle_max`
 - **Workers dispatched by the action a worker names, or by its failure
   action:** 1. It takes the worker's place, so it never waits for room; more
   is a request's or a cron's to dispatch. `submitted_dispatches_max`
-- **A worker's name:** 64 bytes. The SDK refuses a longer one at the call.
-  `worker_name_max`
+- **A worker's name:** 64 bytes. A handler's answer has room for the names it
+  dispatches; the build refuses a longer one. `worker_name_max`
 - **What a dispatch gives its worker: a 16-byte id, then its data as JSON:**
   4,096 bytes (4 KiB). The SDK refuses more at the call, where the server
   would refuse it at the answer. `worker_args_max`
@@ -214,3 +257,28 @@ whole reasoning is written beside it.
   Successes share the ring there, so it is larger. `slots_development`
 - **The most `--failures` may be:** 16,384. It bounds the scan at start and
   the disk a server reserves. `slots_max`
+
+## The tests of `tiger-web check`
+
+- **Tests of a project, the files of `tests/`:** 1,000. More are refused and
+  none is run, because a part run in silence would read as all of them.
+  `tests_max`
+- **One test's file:** 1,048,576 bytes (1 MiB). It is read into memory before
+  it is run. `check_steps.file_size_max`
+- **Steps of one test:** 1,000. Five times a run of 200 requests kept as a
+  test. `steps_max`
+- **Actions one step runs, crons among them, before it fails:** 50,000. A cron
+  of every minute runs 43,200 times in 30 days, the longest an `after` need
+  pass to see a session end. `step_operations_max`
+- **The time one `after` lets pass:** 366 days. Longer than anything the
+  framework keeps. `after_seconds_max`
+- **People in one test:** 16. Each is a browser of its own; a story with more
+  is not one a person follows. `people_max`
+- **`$names` in one test:** 256. A run of 200 requests that each make a row
+  needs 200. `names_max`
+- **The `shows` and `hides` of one request:** 32. A test that needs more is
+  checking a page whole. `page_lines_max`
+- **Rows one `expect` lists:** 64. A test that needs more says it with
+  `count(*)` or `sum(...)`. `rows_max`
+- **Values in one row of an `expect`:** 32. A longer line is past what a
+  person compares. `check_steps.columns_max`

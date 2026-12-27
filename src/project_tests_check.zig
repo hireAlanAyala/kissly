@@ -1073,7 +1073,7 @@ const ask_handlers =
     \\// [route] .ask
     \\// match POST /asks/:id
     \\export function route(req: RouteRequest) {
-    \\  return { id: req.params.id };
+    \\  return { id: req.params.id, data: { told: JSON.parse(req.body) } };
     \\}
     \\
     \\// [prefetch] .ask
@@ -1089,7 +1089,7 @@ const ask_handlers =
     "    \"INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, 'a" ++
     "sked', ?2)\", [ctx.id, ctx.now],\n" ++
     \\  ).expectRows("any");
-    \\  worker.answer(ctx.id, {});
+    \\  worker.answer(ctx.id, ctx.data.told);
     \\  return "ok";
     \\}
     \\
@@ -1172,6 +1172,7 @@ const time_test =
     \\expect SELECT count(*) FROM items WHERE name = 'counted'
     \\    -> 0
     \\answer $slow ends timed out
+    \\    given {}
     \\    -> answer_failed ok
     \\expect SELECT name FROM items WHERE id = $slow
     \\    -> no_answer
@@ -1186,13 +1187,15 @@ const time_test =
     "expect SELECT count(*), max(created_at) / 1000 - unixepoch('2026-12-26" ++
     " 10:00') FROM items WHERE name = 'counted'\n" ++
     \\    -> 10, 600
-    \\ann POST /asks/$left {}
+    \\ann POST /asks/$left {"to": "$gone", "items": [{"n": 1, "of": "$left"}, 2.5], "note": null}
     \\    -> ask ok
-    \\ann POST /asks/$gone {}
+    \\ann POST /asks/$gone {"n": 5, "text": "5"}
     \\    -> ask ok
     \\answer $gone ends no answer
+    \\    given {"text": "5", "n": 5}
     \\    -> answer_failed ok
     \\answer $left ends threw
+    \\    given {"note": null, "items": [{"of": "$left", "n": 1}, 2.5], "to": "$gone"}
     \\    -> answer_failed ok
     \\expect SELECT name FROM items WHERE id IN ($left, $gone, $next) ORDER BY name
     \\    -> no_answer
@@ -1201,6 +1204,7 @@ const time_test =
     \\ann POST /asks/$left {}
     \\    -> ask ok
     \\answer $left ends answered {"text": "$gone"}
+    \\    given {}
     \\    -> ok
     \\expect SELECT name = $gone FROM items WHERE id = $left
     \\    -> 1
@@ -1357,6 +1361,75 @@ const failing_workers = [_]Failing{
         \\  = this step wrote:
         \\      UPDATE items SET name = 'operation_failed' WHERE id = $one
         \\  = ran: answered (it threw), then answer_failed (ok)
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a worker was given another value
+        \\
+        \\ann POST /asks/$one {"key": "$one", "pence": 1000}
+        \\    -> ask ok
+        \\answer $one ends answered {"text": "yes"}
+        \\    given {"pence": 4000, "key": "$one"}
+        \\    -> ok
+        \\
+        ,
+        .shown =
+        \\failed: a worker was given another value
+        \\ --> {file}:6:11
+        \\  |
+        \\5 | answer $one ends answered {"text": "yes"}
+        \\6 |     given {"pence": 4000, "key": "$one"}
+        \\  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ it was given {"key": "$one", "pence": 1000}
+        \\  |
+        \\  = note: `pence` is another value
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a worker was given one field more
+        \\
+        \\ann POST /asks/$one {"to": {"email": "a", "name": "b"}}
+        \\    -> ask ok
+        \\answer $one ends threw
+        \\    given {"to": {"email": "a"}}
+        \\    -> answer_failed ok
+        \\
+        ,
+        .shown =
+        \\failed: a worker was given one field more
+        \\ --> {file}:6:11
+        \\  |
+        \\5 | answer $one ends threw
+        \\6 |     given {"to": {"email": "a"}}
+        \\  |           ^^^^^^^^^^^^^^^^^^^^^^ it was given {"to": {"email": "a", "name": "b"}}
+        \\  |
+        \\  = note: `to.name` was given, and is not in the test
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a worker was given one field less
+        \\
+        \\ann POST /asks/$one {}
+        \\    -> ask ok
+        \\answer $one ends timed out
+        \\    given {"n": 1}
+        \\    -> answer_failed ok
+        \\
+        ,
+        .shown =
+        \\failed: a worker was given one field less
+        \\ --> {file}:6:11
+        \\  |
+        \\5 | answer $one ends timed out
+        \\6 |     given {"n": 1}
+        \\  |           ^^^^^^^^ it was given {}
+        \\  |
+        \\  = note: `n` is in the test, and was not given
         \\
         ,
     },

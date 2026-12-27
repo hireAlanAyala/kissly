@@ -41,6 +41,7 @@ const client = @import("build_diagnostic_client.zig");
 const assets = @import("build_diagnostic_assets.zig");
 const schema = @import("build_diagnostic_schema.zig");
 const mistakes = @import("build_diagnostic_mistakes.zig");
+const project_size = @import("build_diagnostic_size.zig");
 
 /// The most errors a list keeps. Past it the build counts the rest and
 /// says how many it did not show: a developer fixes the first ones and
@@ -64,6 +65,14 @@ pub const line_columns_max = 160;
 /// A file's index is a `u16`: the most files a scan may have. A project
 /// with more is refused before it is read, with a plain error.
 pub const files_max = std.math.maxInt(u16) + 1;
+
+/// The most bytes of a file the scan reads. What it bounds: the checks
+/// read a function from its start for each thing they look for, so
+/// their time grows with a file's size and what is in it together. A
+/// file of handlers holds a few KiB; this is a file of hundreds of
+/// actions. A larger one is refused before it is read, with a plain
+/// error that says this: it is about the file, not a line of it.
+pub const file_size_max = 1024 * 1024;
 
 /// A part of a file's content, by byte offsets: `start <= end <=
 /// content.len`.
@@ -680,6 +689,7 @@ pub const Kind = enum(u16) {
     action_name_starts_with_digit,
     action_name_too_long,
     action_name_reserved,
+    actions_too_many,
     // A route's directives.
     match_without_route,
     match_malformed,
@@ -693,6 +703,8 @@ pub const Kind = enum(u16) {
     query_before_match,
     query_malformed,
     query_too_many,
+    route_pattern_too_long,
+    route_parameters_too_many,
     param_malformed,
     // A live page.
     live_repeated,
@@ -712,7 +724,11 @@ pub const Kind = enum(u16) {
     cron_phase_in_other_file,
     cron_handle_without_function,
     crons_too_many,
+    workers_too_many,
+    worker_name_too_long,
+    worker_actions_too_many,
     cron_prefetch_needs_request,
+    cron_queries_too_many,
     submitted_has_render,
     submitted_phase_missing,
     submitted_handle_without_function,
@@ -746,6 +762,7 @@ pub const Kind = enum(u16) {
     write_rows_unstated,
     status_name_invalid,
     statuses_too_many,
+    action_statuses_too_many,
     // Dispatching a worker, and what a worker names.
     worker_not_declared,
     worker_names_missing_action,
@@ -798,6 +815,8 @@ pub const Kind = enum(u16) {
     prefetch_async,
     prefetch_waits,
     prefetch_returns_no_object,
+    prefetch_name_too_long,
+    prefetch_name_twice,
     prefetch_returns_twice,
     prefetch_value_not_query,
     prefetch_query_not_returned,
@@ -951,8 +970,6 @@ pub const Kind = enum(u16) {
     route_method_unknown,
     match_words_after,
     route_path_character,
-    route_path_too_long,
-    route_parameters_too_many,
     route_return_key_unknown,
     sdk_name_not_imported,
     db_method_unknown,
@@ -962,8 +979,6 @@ pub const Kind = enum(u16) {
     worker_not_async,
     worker_read_not_awaited,
     prefetch_key_not_name,
-    prefetch_key_repeated,
-    prefetch_key_too_long,
     sql_two_statements,
     handle_sql_returns_rows,
     sql_column_required,
@@ -1017,6 +1032,7 @@ const texts: [kinds_count]Text = texts: {
         client.texts_place,   client.texts_pieces, client.texts_scripts, client.texts_code,
         assets.texts,         schema.texts,        texts_queries,        mistakes.texts_annotation,
         mistakes.texts_route, mistakes.texts_sdk,  mistakes.texts_sql,   mistakes.texts_client,
+        project_size.texts,
     };
     var found: [kinds_count]?Text = .{null} ** kinds_count;
     for (groups) |group| {
@@ -1218,12 +1234,12 @@ const texts_annotation = .{
         "give the action a shorter name, in every annotation that names it",
     ),
     .action_name_reserved = error_text(
-        "an action is named `__proto__`",
-        "`{name}` is JavaScript's name for an object's prototype",
-        "a TypeScript project keeps its actions in objects by name, and in an object " ++
-            "`__proto__` is no name but the object's prototype; an action's name is " ++
-            "kept for good in `operations.json`, so a project in Zig, which may take " ++
-            "TypeScript handlers later, is held to it too",
+        "an action has a name that is taken",
+        "`{name}` is not free",
+        "the names of a project's actions are kept in an object in JavaScript, where " ++
+            "`__proto__` is the object's prototype, and in an enum in Zig, where " ++
+            "`from_string`, `is_worker` and `is_mutation` are what the server asks of an " ++
+            "action; a project is held to both, whichever language it is in",
         "give the action another name in every annotation that names it",
     ),
 };
@@ -1306,13 +1322,6 @@ const texts_route = .{
         "the server reads a query parameter by its one name",
         "write one name of letters, digits and `_`: `// query q`",
     ),
-    .query_too_many = error_text(
-        "a route has more query parameters than a route may",
-        std.fmt.comptimePrint("more than {d}", .{query_params_max}),
-        std.fmt.comptimePrint("a request's path and query parameters are held in a " ++
-            "fixed table of {d}", .{query_params_max}),
-        "read the rest from the request body, or split the route",
-    ),
     .param_malformed = error_text(
         "a `// @param` is not written as the build reads it",
         "not `json_array field.subfield`",
@@ -1329,26 +1338,6 @@ const texts_route = .{
 /// (`action_name_too_long`).
 pub const operation_name_size_max = std.math.maxInt(u8);
 const operation_name_size_text = std.fmt.comptimePrint("{d}", .{operation_name_size_max});
-
-/// The most `// query` parameters a route may name. What it bounds: a
-/// route's parameters, path and query together, are held in the fixed
-/// table of `parse.max_route_params` (4) that the server's build checks
-/// again (`routes_check`). A route that needs more reads the rest from
-/// its body. The scanner holds a route to it (`RouteMatch`).
-pub const query_params_max = 4;
-
-/// The longest path of a `// match`, in bytes. What it bounds: the
-/// comparison of a request's path with each route's, and the walk over
-/// the pattern that the server's build makes as it compiles
-/// (`parse.count_params`), which the compiler stops at 1,000 steps. Why
-/// 512: a path of ten long segments is a third of it. Who checks: the
-/// scan (`route_path_too_long`).
-pub const route_pattern_max = 512;
-
-/// The longest name a `[prefetch]` returns a query under, in bytes: its
-/// length crosses to the handlers in one byte, and the server's build
-/// checks it again (`project.zig`, `prefetch_keys_check`).
-pub const prefetch_key_max = std.math.maxInt(u8);
 
 const live_help_read = "remove `// live`, or make the page a read of its own: a " ++
     "[route] with `// match GET /path` and a [render]";
@@ -1705,13 +1694,6 @@ const texts_status = .{
             "identifier",
         "rename the status in snake_case, lowercase letters, digits and `_`, beginning " ++
             "with a letter: `return \"sold_out\";`",
-    ),
-    .statuses_too_many = error_text(
-        "a project's handlers return more statuses than a project may have",
-        "`{name}` is one past the limit",
-        "the server holds an action's status in one byte, and one of its values is `ok`, " ++
-            "which every project has",
-        "let actions share statuses (`not_found`, `invalid`) rather than each its own",
     ),
 };
 

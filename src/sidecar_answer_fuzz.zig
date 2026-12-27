@@ -1770,7 +1770,7 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     // The fuzzer is the server's owner: it tells the server of each
     // process it starts (`supervised_tell`), and the server pairs no
     // other, and asks each kill by its id.
-    Server.Processes.supervised_enable(&env.server);
+    env.server.processes.supervised_enable();
     client_connect(env);
 }
 
@@ -1789,10 +1789,10 @@ fn supervised_tell(
     role: protocol.ProcessRole,
     client: usize,
 ) void {
-    if (env.server.supervised.places[place] != null) {
+    if (env.server.processes.supervised.places[place] != null) {
         Server.Processes.supervised_reaped(&env.server, place);
     }
-    Server.Processes.supervised_started(&env.server, place, .{
+    env.server.processes.supervised_started(place, .{
         .id = process,
         .role = role,
         .group = env.io.client_peer_group(client),
@@ -1853,7 +1853,7 @@ pub fn tick(env: *Env) void {
 /// threw, or was stopped), which replaces it (`worker_ensure` starts
 /// another); or of a worker process whose connection closed with no
 /// word of the server's, which the fuzzer closed itself, at its end:
-/// gone already (`Server.Processes.sidecar_process_closed`).
+/// gone already (`SidecarProcesses.sidecar_process_closed`).
 /// True when the request process's was one.
 pub fn kills_take(env: *Env) bool {
     var killed = false;
@@ -1961,7 +1961,7 @@ pub fn sidecar_ensure(env: *Env) void {
     if (env.server.sidecar_any_ready()) return;
     if (env.prng.boolean()) gone_writes(env);
     const reaped_first = env.prng.boolean() and
-        env.server.supervised.places[place_requests] != null;
+        env.server.processes.supervised.places[place_requests] != null;
     if (reaped_first) {
         Server.Processes.supervised_reaped(&env.server, place_requests);
         env.stats.reaped_first += 1;
@@ -2044,7 +2044,7 @@ fn worker_connect(env: *Env) void {
 }
 
 fn worker_ready(env: *const Env) bool {
-    for (&env.server.sidecar_channels) |*channel| {
+    for (&env.server.processes.channels) |*channel| {
         if (channel.ready and channel.process == env.worker_process) {
             assert(channel.role == .worker);
             return true;

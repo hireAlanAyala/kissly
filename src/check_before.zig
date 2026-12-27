@@ -19,6 +19,7 @@ const check_steps = @import("check_steps.zig");
 const http = @import("framework/http.zig");
 const parse = @import("framework/parse.zig");
 const protocol = @import("framework/protocol.zig");
+const project_shapes = @import("framework/project.zig");
 const sqlite = @import("framework/sqlite.zig");
 const stdx = @import("stdx");
 const c = sqlite.c;
@@ -176,6 +177,7 @@ pub fn BeforeType(comptime Project: type) type {
             path: []const u8,
         ) Error![]const Operation {
             var reached: std.ArrayListUnmanaged(Operation) = .empty;
+            @setEvalBranchQuota(project_shapes.branches_max);
             inline for (Project.routes) |route| {
                 if (route.method == method) {
                     if (parse.match_route(path, route.pattern)) |params| {
@@ -264,6 +266,9 @@ pub fn BeforeType(comptime Project: type) type {
 
         fn worker_end_check(before: *Before, end: *const check_steps.WorkerEnd) Error!void {
             if (!before.name_known(end.id.text)) try before.unknown_refuse(end.id, end.id.text);
+            // Before the data it ended with: a worker was given nothing
+            // that its own end is the first to name.
+            if (end.given) |given| try before.given_check(given);
             switch (end.ending) {
                 .named => |named| if (named.data) |data| {
                     try before.data_check(data);
@@ -276,7 +281,7 @@ pub fn BeforeType(comptime Project: type) type {
                 },
                 .threw, .timed_out, .no_answer => {},
             }
-            const operation = std.meta.stringToEnum(Operation, end.worker.text);
+            const operation = project_shapes.operation_from_name(Operation, end.worker.text);
             if (operation == null or !operation.?.is_worker()) {
                 return before.refuse(
                     .worker_unknown,
@@ -290,9 +295,28 @@ pub fn BeforeType(comptime Project: type) type {
             try before.ending_check(operation.?, end);
         }
 
+        /// The `$names` of what a worker was given: each a whole string,
+        /// and one that has a value. A new id was given to no worker.
+        fn given_check(before: *Before, given: Word) Error!void {
+            assert(given.text[0] == '{');
+            assert(given.text.len <= check_steps.given_size_max);
+            var texts: check_steps.DataTexts = .{ .data = given.text };
+            while (texts.next()) |found| {
+                const word = given.part(found.start + 1, found.end - 1);
+                if (found.name()) |name| {
+                    if (!before.name_known(name)) try before.unknown_refuse(word, name);
+                } else if (before.name_known_in(found.text)) |name| {
+                    try before.refuse(.value_inside_text, word, "not the value of `${s}`", .{
+                        name,
+                    }, "a value is the whole text: `\"id\": \"${s}\"`", .{name});
+                }
+            }
+        }
+
         fn workers_list(before: *Before) Error![]const u8 {
             var workers: std.ArrayListUnmanaged(Operation) = .empty;
-            for (std.enums.values(Operation)) |operation| {
+            @setEvalBranchQuota(project_shapes.branches_max);
+            for (comptime std.enums.values(Operation)) |operation| {
                 if (operation.is_worker()) try workers.append(before.arena, operation);
             }
             return before.tags_list(workers.items);
@@ -716,6 +740,9 @@ test "check: a test of what the project has is let through" {
         "ann GET /lamps/" ++ "0f" ** 16 ++ "\n    -> get_lamp not_found",
         test_setup ++ "ship_lamp $lamp ends lamp_shipped {\"by\": \"$post\"}\n    -> not_found",
         test_setup ++ "ship_lamp $lamp ends timed out\n    -> ship_failed ok",
+        test_setup ++ "let name = SELECT name FROM lamps\nship_lamp $lamp ends lamp_shipped\n" ++
+            "    given {\"id\": \"$lamp\", \"to\": [{\"name\": \"$name\"}], \"for\": \"$5\"}\n" ++
+            "    -> ok",
         test_setup ++ "let name = SELECT name FROM lamps WHERE id = $lamp\n" ++
             "expect SELECT id, stock FROM lamps WHERE name = $name;\n    -> a, 1",
         "expect SELECT id FROM lamps ORDER BY id\n    -> a\n    -> b",
@@ -801,6 +828,27 @@ test "check: what the project does not have is refused, at its place" {
             "$lmap",
             "with a value here: $lamp",
             "expect SELECT stock FROM lamps WHERE id = $lmap\n  -> 1",
+        },
+        // What a worker was given holds no new id, not even one that its
+        // end names, or a step below.
+        .{
+            .value_unknown,
+            "$lmap",
+            "with a value here: $lamp",
+            "ship_lamp $lamp ends threw\n  given {\"a\": [\"$lmap\"]}\n  -> ship_failed ok",
+        },
+        .{
+            .value_unknown,
+            "$post",
+            "with a value here: $lamp",
+            "ship_lamp $lamp ends lamp_shipped {\"by\": \"$post\"}\n" ++
+                "  given {\"by\": \"$post\"}\n  -> ok\nann GET /lamps/$post\n  -> get_lamp ok",
+        },
+        .{
+            .value_inside_text,
+            "id-$lamp",
+            "is the whole text",
+            "ship_lamp $lamp ends threw\n  given {\"a\": \"id-$lamp\"}\n  -> ship_failed ok",
         },
         .{ .value_known, "lamp", "another name", "let lamp = SELECT 1" },
         .{

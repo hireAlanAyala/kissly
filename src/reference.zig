@@ -5,7 +5,7 @@
 //!   passes on (`server_arguments.zig`), from the structs the command
 //!   line is parsed into and the text `--help` prints;
 //! - docs/guide/reference-limits.md: every limit a developer can meet,
-//!   from the table beside the constants (`framework/limits.zig`).
+//!   from the table beside the constants (`framework/limits.zig`, `limits_build.zig`).
 //!
 //! `./zig/zig build reference`, from the repository's root, writes
 //! both. `ci -- scan` runs it and fails when either differs from what
@@ -28,7 +28,7 @@ const assert = std.debug.assert;
 
 const cli_arguments = @import("cli_arguments.zig");
 const server_arguments = @import("server_arguments.zig");
-pub const limits = @import("framework/limits.zig");
+pub const limits = @import("limits_build.zig");
 
 const cli_path = "docs/guide/reference-cli.md";
 const limits_path = "docs/guide/reference-limits.md";
@@ -283,7 +283,8 @@ const limits_head =
     \\# Every limit
     \\
     \\<!-- Written by `./zig/zig build reference` from the table in
-    \\src/framework/limits.zig, whose values are the constants themselves.
+    \\src/framework/limits.zig and src/limits_build.zig, whose values are the
+    \\constants themselves.
     \\Do not edit: change the constant or its words there, and build this
     \\page again. -->
     \\
@@ -303,7 +304,7 @@ fn limits_write(writer: anytype) !void {
     try writer.writeAll(limits_head);
     var group_last: ?limits.Group = null;
     var line_buffer: [1024]u8 = undefined;
-    for (limits.met) |limit| {
+    for (limits.all) |limit| {
         if (group_last != limit.group) {
             try writer.print("\n## {s}\n\n", .{limit.group.title()});
             group_last = limit.group;

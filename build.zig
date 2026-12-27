@@ -157,6 +157,146 @@ fn seed_say(b: *std.Build, step_name: []const u8) *std.Build.Step {
     return entry.value_ptr.*;
 }
 
+/// Most processes a step's tests are shared over. test-project's longest
+/// test is about an eighth of all of them (2026-12-27: 383 s of 3,300),
+/// so with more than eight the run still waits for that one.
+const shared_processes_max = 8;
+
+/// Run one test program as `count` processes at once that share its
+/// tests, each taking the next one nobody has (`src/test_runner.zig`,
+/// `--shared`), and then check that together they ran every test once:
+/// `check` is what a step depends on. To the build, a test another
+/// process took is one this process skipped.
+fn test_shared(
+    b: *std.Build,
+    tests: *std.Build.Step.Compile,
+    step_name: []const u8,
+    count: u32,
+) struct { runs: []const *std.Build.Step.Run, check: *std.Build.Step } {
+    assert(count > 0);
+    assert(count <= shared_processes_max);
+
+    // Of this one invocation of the build: two at once in one tree do not
+    // share it, and no test in it was taken by an earlier run.
+    const records = b.cache_root.join(b.allocator, &.{
+        "tmp", b.fmt("{s}-{x}", .{ step_name, std.crypto.random.int(u64) }),
+    }) catch @panic("OOM");
+    const check = b.allocator.create(SharedCheck) catch @panic("OOM");
+    check.* = .{
+        .step = std.Build.Step.init(.{
+            .id = .custom,
+            .name = b.fmt("every test of {s} ran once", .{step_name}),
+            .owner = b,
+            .makeFn = SharedCheck.make,
+        }),
+        .step_name = step_name,
+        .records = records,
+        .count = count,
+    };
+    const runs = b.allocator.alloc(*std.Build.Step.Run, count) catch @panic("OOM");
+    for (runs, 1..) |*run, process| {
+        run.* = test_run(b, tests, step_name);
+        // The build heads a failure with the step's name: which process.
+        run.*.setName(b.fmt("run {s}, process {d} of {d}", .{ step_name, process, count }));
+        run.*.addArg(b.fmt("--shared={s}/process-{d}", .{ records, process }));
+        check.step.dependOn(&run.*.step);
+    }
+    return .{ .runs = runs, .check = &check.step };
+}
+
+/// Reads what each process of `test_shared` wrote: how many tests the
+/// program has, then a line for each test it ran, as it ended: its number,
+/// its milliseconds, `ran` or `skipped` (by itself), and its name. Fails
+/// unless every process left a record and every number is there once. The
+/// build alone would not see it: a test program that ends well before it
+/// was asked for a test counts as one with none.
+const SharedCheck = struct {
+    step: std.Build.Step,
+    step_name: []const u8,
+    records: []const u8,
+    count: u32,
+
+    /// How many of the longest tests are said, so that every log shows
+    /// what a run waits for.
+    const longest_said = 5;
+
+    const Test = struct {
+        index: u32,
+        elapsed_ms: u64,
+        name: []const u8,
+
+        fn longer(_: void, a: Test, b: Test) bool {
+            return a.elapsed_ms > b.elapsed_ms;
+        }
+    };
+
+    fn make(step: *std.Build.Step, _: std.Build.Step.MakeOptions) !void {
+        const check: *SharedCheck = @fieldParentPtr("step", step);
+        const arena = step.owner.allocator;
+
+        var tests: std.ArrayListUnmanaged(Test) = .empty;
+        var tests_len: ?u32 = null;
+        var skipped: u32 = 0;
+        for (1..check.count + 1) |process| {
+            const path = step.owner.fmt("{s}/process-{d}", .{ check.records, process });
+            const text = std.fs.cwd().readFileAlloc(arena, path, 1 << 20) catch |err| {
+                return step.fail("process {d} of {d} left no record of its tests ({s}): {s}", .{
+                    process, check.count, @errorName(err), path,
+                });
+            };
+            var lines = std.mem.tokenizeScalar(u8, text, '\n');
+            const header = lines.next() orelse "";
+            const suffix = " tests";
+            if (!std.mem.endsWith(u8, header, suffix)) {
+                return step.fail("{s}: no count of the tests", .{path});
+            }
+            const len = try std.fmt.parseInt(u32, header[0 .. header.len - suffix.len], 10);
+            if (len != tests_len orelse len) {
+                return step.fail("{s}: {d} tests, and {d} before", .{ path, len, tests_len.? });
+            }
+            tests_len = len;
+            while (lines.next()) |line| {
+                var words = std.mem.splitScalar(u8, line, ' ');
+                const index = try std.fmt.parseInt(u32, words.first(), 10);
+                const elapsed_ms = try std.fmt.parseInt(u64, words.next().?, 10);
+                if (std.mem.eql(u8, words.next().?, "skipped")) skipped += 1;
+                try tests.append(arena, .{
+                    .index = index,
+                    .elapsed_ms = elapsed_ms,
+                    .name = words.rest(),
+                });
+            }
+        }
+
+        if (tests_len.? == 0) {
+            return step.fail("no test has the name -D{s}-filter gives", .{check.step_name});
+        }
+        const times = try arena.alloc(u32, tests_len.?);
+        @memset(times, 0);
+        for (tests.items) |t| {
+            if (t.index >= times.len) return step.fail("no test {d}: {s}", .{ t.index, t.name });
+            times[t.index] += 1;
+        }
+        for (times, 0..) |count, index| {
+            if (count != 1) return step.fail(
+                "test {d} of {d} ran {d} times over {d} processes",
+                .{ index, times.len, count, check.count },
+            );
+        }
+        assert(tests.items.len == times.len);
+
+        std.mem.sort(Test, tests.items, {}, Test.longer);
+        std.debug.print("{s}: {d} tests, each once, over {d} processes ({d} skipped). " ++
+            "The longest:\n", .{ check.step_name, times.len, check.count, skipped });
+        for (tests.items[0..@min(longest_said, tests.items.len)]) |t| {
+            std.debug.print("  {d} s  {s}\n", .{
+                @divFloor(t.elapsed_ms, std.time.ms_per_s), t.name,
+            });
+        }
+        try std.fs.cwd().deleteTree(check.records);
+    }
+};
+
 /// Run a build step as a subprocess. Ported from TB's build_ci_step.
 fn build_ci_step(
     b: *std.Build,
@@ -384,6 +524,22 @@ pub fn build(b: *std.Build) void {
         "ledger-update",
         "`ledger` writes src/write_ledger.txt in place of checking it",
     ) orelse false;
+
+    const project_filter = b.option(
+        []const u8,
+        "test-project-filter",
+        "Only the tests of test-project whose names hold this (a failed one says its own)",
+    );
+    const project_processes = b.option(
+        u32,
+        "test-project-processes",
+        "How many processes share test-project's tests (default: from the cores and the memory)",
+    );
+    if (project_processes) |count| {
+        if (count == 0 or count > shared_processes_max) {
+            std.debug.panic("-Dtest-project-processes: 1 to {d}", .{shared_processes_max});
+        }
+    }
 
     // TigerBeetle's option (`build.zig:124`): the server's LLVM IR beside
     // it, for `src/copyhound.zig` and for a person.
@@ -643,6 +799,8 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
         .build_options = project_options,
+        .project_processes = project_processes,
+        .project_filter = project_filter,
     });
     build_adapter_tests(b, .{
         .test_adapter = steps.test_adapter,
@@ -1075,6 +1233,29 @@ fn fuzz_options_for(b: *std.Build, sidecar: bool) *std.Build.Step.Options {
     return fuzz_options;
 }
 
+/// test-project's processes take two thirds of the cores this build may
+/// use, which in a run of the gates are its slot's (src/scripts/gates.sh):
+/// a test's time is a project's server being compiled, which is one
+/// thread, and the third left is for the other gates and for the servers
+/// the tests run.
+///
+/// The memory for one is twice a compile's (about 1 GiB) or a browser's:
+/// two runs of the gates may go on at once.
+const project_process_memory = 2 * 1024 * 1024 * 1024;
+
+/// How many processes share test-project's tests on this machine: at
+/// least one, whatever it has.
+fn project_processes_for_machine() u32 {
+    const cores = std.Thread.getCpuCount() catch 1;
+    const memory = std.process.totalSystemMemory() catch project_process_memory;
+    const most = @min(
+        @divFloor(cores * 2, 3),
+        @divFloor(memory, project_process_memory),
+        shared_processes_max,
+    );
+    return @intCast(@max(1, most));
+}
+
 /// Project tests scaffold a project with the installed `tiger-web` CLI and
 /// run it with the real sidecar. Same shape as
 /// `build_integration_tests`, but the binary under test is the CLI a
@@ -1092,6 +1273,10 @@ fn build_project_tests(
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
         build_options: *std.Build.Step.Options,
+        /// Null: as many as the machine is for.
+        project_processes: ?u32,
+        /// Null: every test.
+        project_filter: ?[]const u8,
     },
 ) void {
     const project_tests_options = b.addOptions();
@@ -1109,18 +1294,23 @@ fn build_project_tests(
         .root_source_file = b.path("src/project_tests.zig"),
         .target = options.target,
         .optimize = options.optimize,
+        .filters = if (options.project_filter) |*name| name[0..1] else &.{},
     });
     project_tests.root_module.addImport("stdx", options.stdx_module);
     project_tests.root_module.addOptions("test_options", project_tests_options);
 
-    const run_project_tests = test_run(b, project_tests, "test-project");
-    run_project_tests.has_side_effects = true;
-    // Twice the runner's own: one of these builds a project more than
-    // once, and gives each thing it waits for two minutes.
-    run_project_tests.addArg("--time-limit-s=600");
-    run_project_tests.step.dependOn(steps.install);
-
-    steps.test_project.dependOn(&run_project_tests.step);
+    // Several processes that share the tests, and a check after them that
+    // every test ran.
+    const processes = options.project_processes orelse project_processes_for_machine();
+    const shared = test_shared(b, project_tests, "test-project", processes);
+    for (shared.runs) |run_process| {
+        run_process.has_side_effects = true;
+        // Twice the runner's own: one of these builds a project more than
+        // once, and gives each thing it waits for two minutes.
+        run_process.addArg("--time-limit-s=600");
+        run_process.step.dependOn(steps.install);
+    }
+    steps.test_project.dependOn(shared.check);
 
     // Whether the simulated server does what the production server does
     // (`src/sim_production.zig`): a binary of its own, because a server
@@ -1143,7 +1333,7 @@ fn build_project_tests(
     run_production.has_side_effects = true;
     run_production.setCwd(b.path("."));
     run_production.step.dependOn(steps.install);
-    run_project_tests.step.dependOn(&run_production.step);
+    for (shared.runs) |run_process| run_process.step.dependOn(&run_production.step);
     steps.test_production.dependOn(&run_production.step);
 }
 
@@ -1485,16 +1675,17 @@ fn build_unit_tests(
         "src/build_diagnostic.zig",
         "src/build_diagnostic_examples.zig",
         "src/client_html.zig",
-        "src/reference.zig",
-        "src/docs_check.zig",
         "src/framework/limits.zig",
     });
 
     // The build's reading of the page's JavaScript and of a handler
     // file's literals: tree-sitter, in C.
     // The scan runs the client's checks (`annotation_client.zig`), so
-    // every file that reaches the scanner links it.
+    // every file that reaches the scanner links it. The limits page names
+    // one of the client's limits (`limits_build.zig`).
     add_module_tests(b, steps.unit_test, options, .tree_sitter, &.{
+        "src/reference.zig",
+        "src/docs_check.zig",
         "src/annotation_scanner.zig",
         "src/annotation_scanner_test.zig",
         "src/annotation_scanner_worker_test.zig",

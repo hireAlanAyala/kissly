@@ -331,7 +331,7 @@ test "failures: a sidecar that dies mid-request" {
     // recorded, and the channel holds none after.
     try std.testing.expect(h.sidecar.handlers_fingerprint != 0);
     try std.testing.expectEqual(h.sidecar.handlers_fingerprint, header.handlers_fingerprint);
-    try std.testing.expectEqual(@as(u128, 0), h.server.sidecar_channels[0].handlers_fingerprint);
+    try std.testing.expectEqual(@as(u128, 0), h.server.processes.channels[0].handlers_fingerprint);
 }
 
 test "failures: a request that succeeds is not recorded, and has no reference" {

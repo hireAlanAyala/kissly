@@ -35,26 +35,76 @@ What to measure: `compare` unchanged; a tick with every place full; the
 memory of a fifth process; runs a second with one busy worker, which goes
 from 4 processes to 2 and may not be accepted.
 
-## Lost work: being measured
+## Lost work: decided, 2026-12-27
 
 An order and the asking for its payment are in two files, the database
 and the server's log. A power cut can keep the first and lose the second.
 The application then guesses from a row's age.
 
-- **No retries**, and no delay on a worker: refused again by all three.
-  What to ask again, how often and with which question is business.
-- **Proposed by both advisers: each asked-for worker is a row in the
-  database**, written with the action that asks and removed with the
-  action that ends it. After any crash each gets its answer or its failure
-  action, and the guess is gone. It never says that the payment did not
-  happen, only that no answer came. Reverses the ruling of 2026-12-04
-  (`../internal/decision-wal-dispatch-crash.md`), whose reasons were the
-  cost and that a table can be edited; a log is as easily deleted. The
-  answer has to be stored too, or a crash of the process loses one that
-  is kept today. Only actions that ask for a worker pay for it.
-- If it is refused for its cost: a step in the tests, `<worker> <id> is
-  lost`, and the pattern whole in the guide.
-- Either way: a worker's code run twice for one request, what it sends
-  compared, which finds a key made anew at each try (fault 42).
-- In the guide now or later: the failure action may itself ask for a
-  worker that looks up what happened. No cron and no guess.
+**Each asked-for worker is a row in the database until it ends, in place
+of the marker.** The row is written with the action that asks and deleted
+with the action that ends it. This reverses the ruling of 2026-12-04
+(`../internal/decision-wal-dispatch-crash.md`); its reasons were the cost
+and that a table can be edited, and a log is as easily deleted. Decided by
+Claude with both advisers, on the owner's word to do so.
+
+Measured on a rented machine, whole worker cycles a second against main:
+rows beside the marker -12% (200 bytes of data) and -23% (4,096); rows in
+place of it 0% and -18%; the answer stored as well, -24% and -30%. Plain
+reads and writes do not change. Accepted if 200 bytes stays in the noise
+when the real design is measured.
+
+- **No retries**, and no delay on a worker. What to ask again, how often
+  and with which question is business.
+- **The row**: a number, the token of the asking action (128 random bits)
+  and the index among its asks, the worker, its failure action, whose
+  place it counts against, the time, and the data whole.
+- **The answer is in memory until its action commits**, and is written to
+  the row only when that action does not. The log goes
+  (`one-durable-thing.md`), so a process killed in that moment ends the
+  worker with "no answer". The architecture chat, asked again, agrees.
+- **The disk has the asking commit before its worker starts.** Today
+  neither SQLite's setting nor the log promises that, so a power cut can
+  take the order after the card was charged and leave no trace. Many asks
+  share one sync, off the server's loop; a page does not wait for it. A
+  sync that fails stops the server. It is the framework's and not a
+  setting. To be measured: the delay before a worker starts, and the
+  slowest 1% of plain writes.
+
+What TigerBeetle's reader found in the first design, each to be a rule, a
+test, and a fault planted in the recovery fuzzer:
+
+1. A copy of the database for testing would run the original's failure
+   actions with real keys. A start can clear the rows, and the advice in
+   `build-dev-deploy.md` changes.
+2. After a power cut a named action runs again and asks again: closed by
+   the sync. After an older backup it can still happen; the guide says so.
+3. Up to four asks share a token: match token and index, everywhere.
+4. A run that named nothing has its row deleted at once.
+5. An answer is matched against every row, not only those with a place.
+6. A full disk is not the application's fault: the ending action is tried
+   again when there is room. Wrong today too.
+7. A worker renamed by a deploy: its row has the failure action's name,
+   and that runs. Today it is left for good.
+8. A row deleted by hand while its worker runs is a cancelled ask: it is
+   dropped, not held for ever.
+9. A row added by hand with the next number: the number is read again.
+10. (Was: an ask in the log without a row. There is no log to disagree.)
+
+Either way in `check`: a worker's code run twice for one request, what it
+sends compared, which finds a key made anew at each try (fault 42). In the
+guide: the failure action may itself ask for a worker that looks up what
+happened. No cron and no guess.
+
+## Order of building
+
+After `server.zig`'s split and `keep-the-data.md`'s first four steps. Each
+a commit or a few, and each measured:
+places per worker; the table beside the marker, held equal to the log's
+index by the start and the fuzzer; the switch; the marker and its recovery
+deleted; the sync; the guide.
+
+## Seen, not traced
+
+On a server with nothing else to do one whole worker cycle takes 10 ms,
+the request that begins it 0.16 ms. The tick, it seems.

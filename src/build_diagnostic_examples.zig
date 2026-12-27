@@ -21,6 +21,7 @@ const client = @import("build_diagnostic_examples_client.zig");
 const assets = @import("build_diagnostic_examples_assets.zig");
 const schema = @import("build_diagnostic_examples_schema.zig");
 const mistakes = @import("build_diagnostic_examples_mistakes.zig");
+const size = @import("build_diagnostic_examples_size.zig");
 
 /// A file the example is in. Each place is named by its text: the first
 /// time `at` appears, after the first `after` when one is given.
@@ -96,6 +97,7 @@ const example_groups = .{
     client.example_code,
     assets.example,
     schema.example,
+    size.example,
 };
 
 fn example_annotation_a(kind: Kind) ?Example {
@@ -326,12 +328,6 @@ fn example_route_b(kind: Kind) ?Example {
             .source = "// [route] .search_orders\n// match GET /orders\n// query q, sort\n",
             .at = "// query q, sort",
             .in = "[route] .search_orders",
-        },
-        .query_too_many => .{
-            .path = ts,
-            .source = "// query a\n// query b\n// query c\n// query d\n// query e\n",
-            .at = "// query e",
-            .in = "",
         },
         .param_malformed => .{
             .path = ts,
@@ -672,14 +668,6 @@ fn example_names_a(kind: Kind) ?Example {
             .at = "1st_try",
             .in = "[handle] .place_order",
             .name = "1st_try",
-        },
-        .statuses_too_many => .{
-            .path = ts,
-            .source = "// [handle] .place_order\nexport function handle(ctx, db) {\n" ++
-                "  return \"gift_wrap_unavailable\";\n",
-            .at = "gift_wrap_unavailable",
-            .in = "[handle] .place_order",
-            .name = "gift_wrap_unavailable",
         },
         .worker_not_declared => .{
             .path = ts,

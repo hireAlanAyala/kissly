@@ -29,14 +29,17 @@
 76304 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 67504 memcpy x1 framework.server.ServerType.init  # startup: the crons' schedule
 65552 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
-44660 memset x1 framework.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
-44183 memset x1 framework.server.ServerType.failure_respond  # failure: the record on a failure page, with --failures-on-page only
+65536 memset x1 trace_command.read  # command: `trace`, the piece of the file it reads into
+47708 memset x1 framework.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
+47231 memset x1 framework.server.ServerType.failure_respond  # failure: the record on a failure page, with --failures-on-page only
+30240 memset x2 trace_command.read  # command: `trace`, the durations of a kind of span, none counted yet
 24784 memcpy x1 framework.storage.SqliteStorageType.open  # startup: the storage, built and returned
 24776 memcpy x1 main.server_run  # startup: the storage, returned by `open`
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 15272 memset x1 framework.storage.SqliteStorageType.open  # startup: the storage, before it is opened
 13707 memset x1 framework.server.ServerType.init  # startup: the live streams' places, all free
+12288 memset x1 sort.block.block  # command: `trace` sorts the kinds of span it found
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 8728 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 8616 memset x1 framework.server_workers.ServerWorkersType.submitted_start  # worker: the body its failure operation is given, once for a run that ended
@@ -48,11 +51,14 @@
 8416 memcpy x1 framework.wal.WalType.recover_resolve  # startup: a dispatch the log says is over, out of the index
 8320 memcpy x1 main.server_run  # startup: the state machine, returned by `init`
 8224 memcpy x2 state_machine.StateMachineType.init  # startup: the revoked sessions the server keeps
-8192 memset x1 framework.supervisor.SupervisorType.exit_log  # failure: why a sidecar process did not start, read from the file it left; for each that ended before it paired
+8192 memset x1 framework.supervisor.SupervisorType.tick  # failure: why a sidecar process did not start, read from the file it left; for each that ended before it paired
 8192 memset x2 sort.block.block  # command: `failures` and `replay` sort the records they found
 8192 memset x2 state_machine.StateMachineType.init  # startup: the revoked sessions, read from the database and kept
 8134 memset x1 framework.storage.SqliteStorageType.open  # startup: the storage, before it is opened
+6400 memset x3 main.trace_summary  # command: `trace`, what is kept of the file, empty
+6400 memset x1 trace_command.Summary.deinit  # command: `trace`, what was kept of the file, let go
 6288 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
+6200 memset x1 main.trace_summary  # command: `trace`, the thread ids, none seen yet
 5396 memset x1 framework.server.ServerType.request_take  # failure: a cross-site write refused, with --failures-on-page only
 4992 memset x1 framework.server.ServerType.tick  # request: of none; the metrics' counts, begun again when they are logged, every 100 s
 4992 memset x1 trace.init  # startup: the tracer

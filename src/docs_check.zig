@@ -6,7 +6,7 @@
 //! - a build error, `error[name]`: a kind the build has
 //!   (`build_diagnostic.Kind`);
 //! - a number with its unit, `4,096 bytes`, `5 seconds`, `64 KB`: the
-//!   value of a limit (`framework/limits.zig`).
+//!   value of a limit (`limits_build.zig`).
 //!
 //! A mention that does not is an error naming the file and line; there
 //! are no warnings. `./zig/zig build tidy` runs it (so `ci -- smoke` and
@@ -81,6 +81,11 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "340 MB", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "132 MiB", .why = derived },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "11 MB", .why = measurement },
+    .{ .path = "docs/guide/build-dev-deploy.md", .text = "20.311 ms", .why = measurement },
+    .{ .path = "docs/guide/build-dev-deploy.md", .text = "0.026 ms", .why = measurement },
+    .{ .path = "docs/guide/build-dev-deploy.md", .text = "0.279 ms", .why = measurement },
+    .{ .path = "docs/guide/build-dev-deploy.md", .text = "1.113 ms", .why = measurement },
+    .{ .path = "docs/guide/build-dev-deploy.md", .text = "52428800 bytes", .why = example },
     .{ .path = "docs/guide/failures.md", .text = "10 ms", .why = tick },
     .{ .path = "docs/guide/failures.md", .text = "30 ms", .why = example },
     .{ .path = "docs/guide/failures.md", .text = "132 MiB", .why = derived },
@@ -127,6 +132,7 @@ const code_files = [_][]const u8{
     "examples/ecommerce-ts/tests/code_once.test",
     "examples/ecommerce-ts/tests/money.test.ts",
     "examples/ecommerce-ts/tests/order_is_private.test",
+    "examples/ecommerce-ts/tests/retry_same_charge.test",
 };
 
 /// Pages whose blocks of `code_languages` are taken from `code_files`.
@@ -265,7 +271,7 @@ const MentionIterator = struct {
 fn limit_exists(mention: Mention) bool {
     assert(mention.unit.size > 0);
     const number = mention.number orelse return false;
-    for (limits.met) |limit| {
+    for (limits.all) |limit| {
         const dimension: Dimension = switch (limit.unit) {
             .count => continue,
             .bytes => .bytes,

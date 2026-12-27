@@ -10,6 +10,10 @@
 //! name, from tidy's limit on a file's size (`src/tidy.zig`, "tidy no
 //! large blobs"), as TigerBeetle's `replica.zig` is.
 //!
+//! Only this file moves a slot on. No other writes a slot's stage or
+//! says that a dispatch finished its slot (`dispatch_complete`): a
+//! subject the stages ask answers them, and the stage goes on here.
+//!
 //! What leaves it leaves for what it owns, never to make room: a part
 //! with state of its own that this file drives (`live.zig`, `cron.zig`,
 //! `pending_dispatch.zig`), or a subject the stages ask
@@ -26,6 +30,7 @@ const ConnectionType = @import("connection.zig").ConnectionType;
 const ResponsePool = @import("response_pool.zig").ResponsePool;
 const Time = @import("time.zig").Time;
 const constants = @import("constants.zig");
+const project_shapes = @import("project.zig");
 const marks = @import("marks.zig");
 const fw_worker = @import("worker.zig");
 const cron = @import("cron.zig");
@@ -39,79 +44,12 @@ const ServerStreamRendersType = @import("server_stream_renders.zig").ServerStrea
 const ServerAnswersType = @import("server_answers.zig").ServerAnswersType;
 const ServerFilesType = @import("server_files.zig").ServerFilesType;
 const ServerProcessesType = @import("server_processes.zig").ServerProcessesType;
+const SidecarChannel = @import("server_processes.zig").SidecarChannel;
 const FailureWriter = @import("failure_record.zig").Writer;
 const FailureCause = @import("failure_record.zig").Cause;
 const TableSet = @import("storage.zig").TableSet;
 const log = marks.wrap_log(std.log.scoped(.server));
 const Trace = @import("../trace.zig");
-
-/// Per-sidecar-connection transport state. One channel per sidecar
-/// Unix-socket connection; lives in `Server.sidecar_channels` (a
-/// plain fixed-size array). Sidecar dispatch records its binding on
-/// `slot.channel`; native dispatch leaves `slot.channel` null.
-///
-/// `ready` reflects READY-handshake state: set true on a valid READY
-/// frame, cleared on close. Sidecar dispatch refuses channels with
-/// `ready == false`.
-///
-/// A channel is not an exclusive resource. One sidecar process polls
-/// every SHM slot, so it has as many requests in flight as there are
-/// pipeline slots; each of those slots names the same channel. What
-/// `slot.channel` records is whose death cancels the request
-/// (`sidecar_on_close`), not a lock.
-///
-/// Design history (recorded so we don't relitigate):
-///
-/// The slot/channel split (57c5b82) first modelled the channel as a
-/// pool resource held by one slot at a time, with an invariant that
-/// at most one slot held any channel. With `sidecar_count = 1` that
-/// put one request in flight to the sidecar whatever the slot count:
-/// 35k req/s became 6k at 64 connections, found only on 2026-12-04
-/// because no gate measures the sidecar path. Before the split, slot
-/// `i` was pinned to connection `i % sidecar_count`, several slots to
-/// a connection; the split kept the pinning out and lost the
-/// cardinality with it.
-///
-/// A parallel busy bitset (`IOPSType`, then the `ClientSessions`
-/// shape) was tried and dropped: `slot.channel` already says which
-/// slots a channel serves. The slot pool is the single source of
-/// truth; the channel array carries only persistent connection state.
-///
-/// Spreading requests over several sidecar processes needs each
-/// process to know which SHM slots are its own, which the protocol
-/// does not say yet (`protocol.zig`, READY). Until then the first
-/// ready channel carries everything and any other is a standby.
-pub const SidecarChannel = struct {
-    ready: bool = false,
-    /// The sidecar process on this connection, by the id it gave in
-    /// READY (the one its supervisor started it with, checked against
-    /// the kernel: `Processes.sidecar_ready_attested`); 0 while not
-    /// ready. A worker is given to a process by this id, the id is what
-    /// tells the server which workers a connection that closed took
-    /// with it, and its kill is asked by it (`sidecar_kills`).
-    process: u64 = 0,
-    /// The code that process answers with, as its READY said; 0 for
-    /// unknown. Copied into each record of a CALL it answered
-    /// (`server_failures.zig`); kept past the close until the slots
-    /// that held the channel are recorded (`sidecar_on_close`).
-    handlers_fingerprint: u128 = 0,
-    /// What the process runs, as its READY said: requests (handlers,
-    /// in a pipeline slot: `ready_channel`), or one worker's run at a
-    /// time (`Workers.worker_channel_idle`). Never both: killing a
-    /// worker process to stop its run must stop nothing else.
-    role: @import("protocol.zig").ProcessRole = .requests,
-    /// This connection's process was asked killed (`sidecar_kill_record`),
-    /// once, whoever ended the connection: the server, which asks as it
-    /// gives up on it (`terminate_sidecar_connection`), or the bus on its
-    /// own (`sidecar_on_close`). Never while ready.
-    kill_asked: bool = false,
-    /// This connection's process was reaped before its close was read
-    /// (`Processes.supervised_reaped`). The channel stays as it was until
-    /// the close, so a CALL may still go to it, and no reap of it is to
-    /// come: what it holds then is given back at the close
-    /// (`Processes.sidecar_reaped_closed`).
-    reaped: bool = false,
-};
 
 /// Pipeline stage for each slot. Single source of truth for both the
 /// dispatch state machine (server.zig commit_dispatch loop) and the
@@ -124,7 +62,7 @@ pub const SidecarChannel = struct {
 /// idle. Sidecar additions (`docs/internal/decision-runtime-topology.md`):
 /// - `mutation_wait`: a mutation that needs the turn before it reads
 ///   anything, with its time and its place, waiting for it
-///   (`Mutations.turn_given`); a Zig handler's too
+///   (`turn_given`); a Zig handler's too
 /// - `route_prefetch_pending`: 2-RT slot awaiting sidecar's
 ///   route+prefetch RESULT
 /// - `handle_pending`: slot awaiting sidecar's handle RESULT
@@ -234,6 +172,17 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
     // process (`SidecarChannel.role`).
     const sidecar_connections_max: u8 = App.sidecar_count + constants.worker_processes_max;
 
+    // The sidecar processes as the server knows them (`Server.processes`).
+    const SidecarProcesses = @import("server_processes.zig").SidecarProcessesType(.{
+        .connections_max = sidecar_connections_max,
+        .requests_max = App.sidecar_count,
+        .workers_max = constants.worker_processes_max,
+        // Derived from the compiled-in enum: there is no second list
+        // of operations that could disagree with the one dispatched on.
+        .registry_checksum = @import("protocol.zig").registry_checksum(App.Operation),
+        .build_digest = App.build_digest,
+    });
+
     // Socket bus — control plane for sidecar READY handshake and
     // lifecycle detection. No data frames — all traffic is SHM.
     //
@@ -298,8 +247,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// The engine's answers (`server_answers.zig`).
         pub const Answers = ServerAnswersType(App, Server);
         const Files = ServerFilesType(App, Server);
-        /// Its sidecar processes' kills, recorded for its owner to carry
-        /// out (`server_processes.zig`).
+        /// Its sidecar processes: who may pair, and whose kill is asked,
+        /// recorded for its owner to carry out (`server_processes.zig`).
         pub const Processes = ServerProcessesType(Server);
 
         pub const connections_max = constants.connections_max;
@@ -315,7 +264,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         pub const Stop = enum {
             /// A READY came from a process the server's supervisor did
             /// not start itself: one its child started (contract clause
-            /// P9, `Processes.sidecar_ready_child`).
+            /// P9, `SidecarProcesses.sidecar_ready_child`).
             sidecar_not_child,
             /// A server that started no sidecar process has every
             /// request slot quarantined (`Processes.sidecar_process_gone`).
@@ -661,10 +610,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         response_pool: ResponsePool,
         /// Which slot holds the exclusive write lock (null = free).
         /// SQLite WAL mode allows concurrent reads but one writer.
-        /// Acquire/release are bracketed within commit_handle (native)
-        /// and commit_execute_writes (sidecar); the lock is always free
-        /// between dispatches because commit_dispatch_entered blocks
-        /// re-entry. Reachability audit 2026-05-09.
+        /// Taken by `transaction_begin` and let go by `transaction_end`
+        /// or `transaction_undo`, in one stage; always free between
+        /// dispatches because commit_dispatch_entered blocks re-entry.
+        /// Reachability audit 2026-05-09.
         handle_lock: ?u8 = null,
         /// Re-entrancy guard for commit_dispatch (TB pattern at
         /// `vsr/replica.zig:448, 4371-4544`). Server-level (one per
@@ -682,7 +631,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// model. See substep 2.3b-2 commit message for the audit.
         commit_dispatch_entered: bool = false,
         /// True if this dispatch finished a request (rendered response
-        /// or unmapped error). Set by completion paths; cleared in
+        /// or unmapped error). Set by `dispatch_complete`; cleared in
         /// `commit_dispatch`'s defer after the eager-drain decision
         /// is made. Busy/error resets must NOT set this — the just-
         /// suspended connection would be drained back in and recurse
@@ -691,7 +640,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Symmetric with `commit_dispatch_entered`: set at the
         /// completion site, cleared in defer. The defer asserts the
         /// slot reached idle when it was set, providing the pair
-        /// invariant against the set sites.
+        /// invariant against the set site.
         ///
         /// One server-level flag for N slots is safe because
         /// `commit_dispatch_entered` guarantees non-re-entrancy — at
@@ -784,39 +733,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// the invariant.
         sidecar_bus_wired: bool = false,
 
-        /// Per-sidecar-connection transport state. Plain fixed-size
-        /// array; `sidecar_channels[i]` corresponds to
-        /// `sidecar_bus.connections[i]`. The slots a channel serves
-        /// are those whose `slot.channel` points at it. Freshness
-        /// invariants are enforced in `server.invariants()` under
-        /// `constants.verify`. See the `SidecarChannel` declaration
-        /// for the design-journey notes.
-        sidecar_channels: [sidecar_connections_max]SidecarChannel =
-            .{@as(SidecarChannel, .{})} ** sidecar_connections_max,
-
-        /// The sidecar processes the server gave up on for cause (no
-        /// answer in time, an answer that breaks the protocol, a worker
-        /// process that did not stop a run: `sidecar_kill_ask`), by the
-        /// id each paired with, indexed by connection. The server only
-        /// records them (`terminate_sidecar_connection`): it makes no
-        /// syscall to kill, and names no pid. Whoever runs the server
-        /// takes them (`sidecar_kill_take`), and its supervisor kills
-        /// (main.zig; the simulation's harness, against a simulated OS).
-        ///
-        /// At most one per connection (`SidecarChannel.kill_asked`): the
-        /// server asks as it gives up on one, and a worker process's
-        /// close asks if the server had not. Its index is accepted
-        /// again only in `tick`, which asserts that every kill was
-        /// taken since the last. No worker run is sent while one waits
-        /// (`Workers.dispatch_pending_workers`).
-        sidecar_kills: [sidecar_connections_max]?u64 =
-            .{@as(?u64, null)} ** sidecar_connections_max,
-
-        /// The sidecar processes its owner supervises, as it told the
-        /// server (`Processes.supervised_started`): who may pair
-        /// (`Processes.sidecar_ready_attested`).
-        supervised: @import("server_processes.zig").SupervisedTableType(sidecar_connections_max) =
-            .{},
+        /// Its sidecar processes: who paired, who ended, whom to kill
+        /// (`server_processes.zig`). Written by it alone.
+        processes: SidecarProcesses = .{},
 
         /// Why the server stops, once it found that it cannot go on
         /// serving correctly; null while it can. Set once, by the server
@@ -833,7 +752,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Two independent channels must both be up:
         /// - Data channel (SHM): shm_bus.ready — set once at init,
         ///   indicates the SHM region exists and is mapped.
-        /// - Control channel (Unix socket): `sidecar_channels[i].ready` —
+        /// - Control channel (Unix socket): `processes.channels[i].ready` —
         ///   set after the READY handshake, cleared on disconnect.
         ///
         /// The control channel gates dispatch because it's the only way
@@ -849,7 +768,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             comptime assert(App.sidecar_count > 0);
             if (!server.sidecar_bus_wired) return false;
             if (!server.shm_bus.ready) return false;
-            for (&server.sidecar_channels) |*channel| {
+            for (&server.processes.channels) |*channel| {
                 // A worker process takes no request.
                 if (channel.ready and channel.role == .requests) return true;
             }
@@ -859,7 +778,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// True iff some sidecar is in the handshake window: the Unix
         /// socket has been accepted (`Connection.state == .connected`)
         /// but the READY frame hasn't been processed yet
-        /// (`!sidecar_channels[i].ready`).
+        /// (`!processes.channels[i].ready`).
         ///
         /// Distinguishes transient startup races from permanent
         /// unavailability. A request arriving during this window
@@ -874,7 +793,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Any connection: which role a process has is known from
             // its READY, and a connection takes the first free index.
             for (0..sidecar_connections_max) |i| {
-                if (server.sidecar_channels[i].ready) continue;
+                if (server.processes.channels[i].ready) continue;
                 if (server.sidecar_bus.connections[i].state == .connected) return true;
             }
             return false;
@@ -1396,7 +1315,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     Mutations.join(server, slot);
                     if (!Mutations.turn_take(server, slot)) {
                         slot.sidecar.operation = route.operation;
-                        return Mutations.turn_wait(server, slot);
+                        return server.turn_wait(slot);
                     }
                 },
             }
@@ -1405,7 +1324,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// The first CALL of the request on `slot`, or the request put
         /// back to wait when it cannot be sent.
-        pub fn first_call(
+        fn first_call(
             server: *Server,
             slot: *PipelineSlot,
             conn: *Connection,
@@ -1425,6 +1344,61 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 // Answered, and the slot reset (`one_trip_failed`).
                 .failed => {},
             }
+        }
+
+        /// A barrier with its place in the queue, and others before it:
+        /// it waits in its slot, on no sidecar's channel, for none of it
+        /// has run or been sent but a Zig handler's `route`.
+        fn turn_wait(server: *Server, slot: *PipelineSlot) void {
+            assert(slot.kind == .request);
+            assert(slot.call_number == 0);
+            assert(Mutations.queued(server, slot));
+            assert(!Mutations.turn_held(server, slot));
+            // Pair: who is let in behind others (`Mutations.waiting_may_start`).
+            assert(server.mutation_queue.count > 1);
+            slot.channel = null;
+            slot.stage = .mutation_wait;
+            log.mark.debug("mutation turn: a barrier waits in slot={d}", .{
+                server.slot_index(slot),
+            });
+        }
+
+        /// It is the turn of a slot that waited for it
+        /// (`Mutations.turn_awaited`), between dispatches: go on. One
+        /// with its queries declared runs them. A barrier reads its rows
+        /// and goes on as one that found the queue empty.
+        pub fn turn_given(server: *Server, slot: *PipelineSlot) void {
+            assert(!server.commit_dispatch_entered);
+            assert(Mutations.turn_awaited(slot));
+            if (slot.stage == .execute_route_prefetch) {
+                assert(slot.sidecar.is_mutation);
+                return server.commit_dispatch_resume(slot);
+            }
+            assert(slot.stage == .mutation_wait);
+            assert(slot.kind == .request);
+            const taken = Mutations.turn_take(server, slot);
+            assert(taken);
+            // A Zig handler's `route` has run, and gave the message.
+            if (slot.msg_set) {
+                slot.stage = .prefetch;
+                return server.commit_dispatch_resume(slot);
+            }
+            const conn = slot.connection.?;
+            assert(conn.state == .ready);
+            const channel = server.ready_channel() orelse {
+                // Its sidecars went while it waited. Nothing was sent:
+                // it waits for one as a request that comes now does.
+                server.pipeline_reset(slot);
+                return server.suspend_connection(conn);
+            };
+            const request = &conn.request.?;
+            const route = native_route(request.method, request.path).?;
+            assert(route.operation == slot.sidecar.operation);
+            slot.sidecar.operation = .root;
+            slot.channel = channel;
+            slot.pending_since = server.tick_count;
+            slot.stage = .idle;
+            server.first_call(slot, conn, &route, request);
         }
 
         const SidecarSend = enum { sent, not_sent, failed };
@@ -1730,6 +1704,44 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             return true;
         }
 
+        /// Build and send a submitted operation's first CALL,
+        /// `submitted_prefetch`, whose RESULT is its prefetch's
+        /// declarations, and wait for it. The slot is taken for the
+        /// operation and the bus has room for it
+        /// (`Workers.submitted_send`): the CALL goes out.
+        pub fn send_submitted_prefetch_for_slot(server: *Server, slot: *PipelineSlot) void {
+            assert(server.sidecar_bus_wired);
+            assert(slot.stage == .idle);
+            assert(slot.kind == .submitted);
+            assert(slot.sidecar.is_mutation);
+            const msg = slot.msg();
+            const sd = @import("sidecar_dispatch.zig");
+            // The largest CALL fits the bus's frame.
+            comptime assert(sd.call_header_size(sd.submitted_prefetch_name) +
+                sd.submitted_prefetch_args_max(App.body_max) <= proto_limits.frame_max);
+            const request_id = server.sidecar_next_request_id;
+            server.sidecar_next_request_id +%= 1;
+            const slot_idx = server.slot_index(slot);
+            // The bus is ready (the caller): its slot has a request area.
+            const bus = &server.shm_bus;
+            const slot_buf = bus.get_slot_request_buf(slot_idx).?;
+            const frame_len = sd.build_submitted_prefetch_frame(slot_buf, request_id, &.{
+                .context = operation_context(slot),
+                .operation = @intFromEnum(msg.operation),
+                .id = msg.id,
+                .body = msg.body[0..slot.sidecar.body_len],
+            });
+            bus.finalize_slot_send(slot_idx, @intCast(frame_len), slot.channel.?.process);
+            slot.sidecar.request_id = request_id;
+            Failures.call_sent(slot, .route_prefetch_pending);
+            slot.stage = .route_prefetch_pending;
+            server.tracer.start(.{ .pipeline_stage = .{
+                .stage = .route_prefetch_pending,
+                .slot = slot_idx,
+                .op = null,
+            } });
+        }
+
         /// What a request matched in the project's route table.
         const RouteMatch = struct {
             operation: App.Operation,
@@ -1752,6 +1764,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const query_sep = std.mem.indexOfScalar(u8, path, '?');
             const clean_path = if (query_sep) |q| path[0..q] else path;
 
+            @setEvalBranchQuota(project_shapes.branches_max);
             inline for (App.routes) |route| {
                 if (method == route.method) {
                     if (parse.match_route(clean_path, route.pattern)) |path_params| {
@@ -1775,7 +1788,13 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         // in the same place.
         comptime {
             const handlers_gen = App.handler_dispatch;
-            @setEvalBranchQuota(1_000 + App.routes.len * App.routes.len * 200);
+            const route_pattern_max = @import("protocol.zig").route_pattern_max;
+            // Every pair of routes, and each pattern's bytes: only where
+            // the project has Zig handlers, whose routes are compared
+            // with the others'. With none there is nothing to tell apart.
+            const mixed = handlers_gen.has_native_handlers;
+            @setEvalBranchQuota(project_shapes.branches_max +
+                App.routes.len * App.routes.len * route_pattern_max);
             for (App.routes, 0..) |route, route_index| {
                 // Pair with the scanner, which refuses a [route] on a
                 // worker: a request never runs a worker's completion
@@ -1784,6 +1803,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     @compileError("route " ++ route.pattern ++ " names ." ++
                         @tagName(route.operation) ++ ", a worker action");
                 }
+                if (!mixed) continue;
                 for (App.routes[route_index + 1 ..]) |other| {
                     if (other.method != route.method) continue;
                     if (!std.mem.eql(u8, other.pattern, route.pattern)) continue;
@@ -1806,7 +1826,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         fn poll_shm(server: *Server) void {
             if (!server.sidecar_bus_wired) return;
             server.shm_bus.poll_responses();
-            if (!server.supervised.enabled) Processes.slots_finished_after_gone(server);
+            if (!server.processes.supervised.enabled) Processes.slots_finished_after_gone(server);
             const storage = server.state_machine.storage;
             server.worker_dispatch.poll_completions(storage, server.tick_count);
             // At once: the end of a run that answered frees its process
@@ -2298,7 +2318,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Pair with `sidecar_kill_take`: the owner took every kill
             // asked for since the last tick, before `tick_accept` can
             // give a connection's index to another process.
-            for (server.sidecar_kills) |kill| assert(kill == null);
+            assert(!server.processes.sidecar_kill_waits());
             server.tick_count +%= 1;
             // A CALL's limit runs per bus slot, from its publish
             // (`ShmBus.overdue`).
@@ -2513,7 +2533,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             comptime assert(App.sidecar_count > 0);
             var best: ?*SidecarChannel = null;
             var best_count: u32 = std.math.maxInt(u32);
-            for (&server.sidecar_channels) |*channel| {
+            for (&server.processes.channels) |*channel| {
                 if (!channel.ready) continue;
                 // A worker process runs a worker's run and nothing else.
                 if (channel.role != .requests) continue;
@@ -2548,19 +2568,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 if (slot.stage != .idle) return true;
             }
             return false;
-        }
-
-        /// The sidecar bus connection a channel belongs to: channel i
-        /// is connection i (`sidecar_on_close`, READY). Not the slot's
-        /// index: any slot can name any channel.
-        fn channel_index(server: *const Server, channel: *const SidecarChannel) u8 {
-            const base = @intFromPtr(&server.sidecar_channels[0]);
-            const addr = @intFromPtr(channel);
-            const offset = addr - base;
-            assert(offset % @sizeOf(SidecarChannel) == 0); // aligned to channel boundary
-            const idx = offset / @sizeOf(SidecarChannel);
-            assert(idx < sidecar_connections_max);
-            return @intCast(idx);
         }
 
         /// Derive slot index from pointer. Slot index = position in
@@ -2619,10 +2626,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         ///
         /// `commit_dispatch_completed` is symmetric with `_entered`:
         /// asserted false at entry (prior dispatch must have consumed
-        /// and cleared it), set true at completion sites, cleared in
+        /// and cleared it), set true by `dispatch_complete`, cleared in
         /// defer after the eager-drain decision is made. The defer
         /// pair-asserts `slot.stage == .idle` — pair invariant against
-        /// the set sites which call `pipeline_reset`.
+        /// the set site, which calls `pipeline_reset`.
         fn commit_dispatch(server: *Server, slot: *PipelineSlot) void {
             assert(!server.commit_dispatch_entered);
             assert(!server.commit_dispatch_completed);
@@ -2684,7 +2691,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// holds it across the async interval because commits are
         /// serial). Tiger-web's `_entered` is per-stack-frame, so
         /// nothing to clear here.
-        pub fn commit_dispatch_resume(server: *Server, slot: *PipelineSlot) void {
+        fn commit_dispatch_resume(server: *Server, slot: *PipelineSlot) void {
             assert(slot.stage != .idle);
             server.commit_dispatch(slot);
         }
@@ -2780,13 +2787,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     "unmapped request: {s} {s} fd={d}",
                     .{ @tagName(request.method), request.path, conn.fd },
                 );
-                // Pair assertion: completion sites must be inside a
-                // dispatch (the defer reads commit_dispatch_completed).
-                assert(server.commit_dispatch_entered);
-                server.commit_dispatch_completed = true;
-                // The slot is let go before its answer is sent
-                // (`slot_done_respond`'s rule, at every site).
-                server.pipeline_reset(slot);
+                // The slot is let go before its answer is sent, at every
+                // site (`encode_and_respond`).
+                server.dispatch_complete(slot);
                 server.unmapped_respond(conn);
                 return false;
             };
@@ -2831,7 +2834,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 // `route`, which has run, is not given the time.
                 Mutations.join(server, slot);
                 if (!Mutations.turn_take(server, slot)) {
-                    Mutations.turn_wait(server, slot);
+                    server.turn_wait(slot);
                     return false;
                 }
             }
@@ -2894,16 +2897,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const is_mutation = msg.operation.is_mutation();
             // Pair: `commit_prefetch` took the turn before reading.
             if (is_mutation) assert(server.mutation_turn.? == idx);
-            if (is_mutation) {
-                // Lock is always free here. Acquire/release are
-                // bracketed within commit_handle and
-                // `commit_dispatch_entered` blocks re-entry, so no
-                // other slot can hold the lock when we enter.
-                // Reachability audit 2026-05-09 confirmed via
-                // assert + full gate run.
-                assert(server.handle_lock == null);
-                server.handle_lock = idx;
-            }
 
             const identity = slot.identity.?;
             const fw = Handlers.FwCtx{
@@ -2912,7 +2905,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .random = slot.random,
             };
 
-            if (is_mutation) sm.begin_batch();
+            if (is_mutation) server.transaction_begin(slot);
             var write_view = if (is_mutation and server.wal != null)
                 Storage.WriteView.init_recording(sm.storage, &server.wal_record_scratch)
             else
@@ -2928,80 +2921,40 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             );
 
             // What the handle dispatched is committed with its writes
-            // or the request fails with none of them kept: the steps a
-            // sidecar's handle goes through in `.handle_pending` and
-            // `.execute_writes`, in the same order.
-            const wal_op_before = if (server.wal) |wal| wal.op else 0;
+            // or the request fails with none of them kept.
             // A native handler is trusted: a revoke from a read is a bug.
-            const revoke = sm.revoke_cutoff(handle_result.session, sm.now_ms);
-            if (revoke != null) assert(is_mutation);
-            var refused = server.native_handle_refused(
+            const revokes = handle_result.session.revokes() != null;
+            if (revokes) assert(is_mutation);
+            if (server.native_handle_refused(
                 slot.reference,
                 msg.operation,
                 &write_view,
                 &dispatches,
-                revoke != null,
-            );
-            // A refusal is the handle's; past it, a failure is the commit's.
-            var cause = if (refused) |outcome| Failures.native_cause(outcome) else .commit_failed;
-            if (refused == null and is_mutation) {
-                const now_s = operation_time_s(slot);
-                // Pair: the turn is the first one's (`turn_take`).
-                assert(server.mutation_queue.first().? == idx);
-                assert(slot.now_us > sm.mutation_committed_us);
-                if (revoke) |cutoff| {
-                    if (!sm.revoke_write(cutoff, now_s)) refused = .failed;
-                }
-                if (refused == null) switch (server.append_writes_to_wal(
-                    msg.operation,
-                    now_s,
-                    &write_view,
-                    &dispatches,
-                    revoke,
-                )) {
-                    .written => {},
-                    .marker_refused => refused = .failed,
-                    // Its dispatches would be recorded nowhere: refused
-                    // whole, as with the log off before the handle.
-                    .log_off => {
-                        refused = .no_log;
-                        cause = .no_log;
-                    },
-                };
-            }
-            if (refused) |outcome| {
-                if (is_mutation) {
-                    // A worker entry whose own write failed took its place.
-                    if (server.wal) |wal| assert(wal.op == wal_op_before or
-                        (cause == .no_log and wal.op == wal_op_before + 1));
-                    if (server.wal) |wal| wal.transaction_rolled_back();
-                    sm.rollback_batch();
-                    server.handle_lock = null;
-                }
-                server.cancel_slot(slot, .in_dispatch, outcome, .{ .cause = cause });
+                revokes,
+            )) |outcome| {
+                if (is_mutation) server.transaction_undo(slot);
+                server.cancel_slot(slot, .in_dispatch, outcome, .{
+                    .cause = Failures.native_cause(outcome),
+                });
                 return false;
             }
             if (is_mutation) {
-                sm.commit_batch();
-                if (server.wal) |wal| wal.transaction_committed();
-                sm.mutation_committed(slot.now_us);
+                if (server.transaction_end(slot, .{
+                    .operation = msg.operation,
+                    .writes = write_view.recorded(),
+                    .write_count = write_view.record_count,
+                    .dispatches = dispatches.bytes(),
+                    .dispatch_count = dispatches.count,
+                    .session = handle_result.session,
+                })) |cause| {
+                    server.cancel_slot(slot, .in_dispatch, transaction_outcome(cause), .{
+                        .cause = cause,
+                    });
+                    return false;
+                }
                 assert(!slot.native_applied);
                 slot.native_applied = write_view.record_count > 0 or dispatches.count > 0 or
-                    revoke != null;
-                // After the commit, as for a sidecar's handle: derived
-                // state does not run ahead of the transaction.
-                if (dispatches.count > 0) {
-                    // Pair: a handle that dispatches on a server with no
-                    // log was refused (`dispatches_have_log`).
-                    assert(wal_op_before > 0);
-                    Workers.add_dispatches_to_pending(
-                        server,
-                        dispatches.bytes(),
-                        dispatches.count,
-                        wal_op_before,
-                        operation_time_s(slot),
-                    );
-                }
+                    revokes;
             }
 
             // A native handler is trusted: a user id of zero is a bug.
@@ -3026,11 +2979,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             );
             server.tracer.count(.{ .requests_by_operation = .{ .operation = msg.operation } }, 1);
             server.tracer.count(.{ .requests_by_status = .{ .status = handle_result.status } }, 1);
-
-            if (is_mutation) {
-                assert(server.handle_lock.? == idx);
-                server.handle_lock = null;
-            }
 
             slot.stage = .render;
             server.tracer.start(
@@ -3126,53 +3074,204 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
         }
 
-        /// Append what a native mutation's handle did to the WAL: its
-        /// recorded SQL writes and its dispatches, one entry. True
-        /// with no WAL (sim tests). A WAL that has stopped taking
-        /// writes still counts the entry.
-        ///
-        /// Not written when the entry dispatches a worker and the marker
-        /// could not be moved to it, or the log could not take it
-        /// (`Wal.commit_prepared`): nothing was appended, and the
-        /// caller rolls the transaction back.
-        fn append_writes_to_wal(
-            server: *Server,
+        /// What a handle did that its transaction keeps, a Zig handle's
+        /// or a sidecar's: what `transaction_end` commits and logs.
+        const HandleDone = struct {
             operation: App.Operation,
-            now: i64,
-            write_view: *const Storage.WriteView,
-            dispatches: *const fw_worker.DispatchScope,
-            revoke: ?revocations.Cutoff,
-        ) Wal.CommitPrepared {
-            assert(operation.is_mutation());
-            assert(now >= 0);
-            assert(dispatches.refused == null);
-            // Pair: `native_handle_refused` refused a handle over the
-            // limits, so the entry's body fits (`entry_prepare`).
-            assert(write_view.refused == null);
+            /// Its writes as the log holds them (`WriteView.recorded`):
+            /// empty on a server with no log, which counts them only.
+            writes: []const u8,
+            write_count: u8,
+            /// The workers it dispatched, as the log holds them.
+            dispatches: []const u8,
+            dispatch_count: u8,
+            session: App.SessionChange,
+            /// The dispatch that the operation completes: one submitted
+            /// for a worker's run.
+            completes: ?@import("pending_dispatch.zig").DispatchId = null,
+            /// It is the worker's failure operation.
+            completes_failure: bool = false,
+
+            /// The log gets an entry for a write, a dispatch, a revoke
+            /// or a dispatch completed, and for nothing else: a
+            /// mutation that did none of them has none.
+            fn logged(done: *const HandleDone) bool {
+                return done.write_count > 0 or done.dispatch_count > 0 or
+                    done.session.revokes() != null or done.completes != null;
+            }
+
+            /// What recovery takes to be a worker's entry
+            /// (`EntryHeader.worker_related`): the marker moves for it.
+            fn worker(done: *const HandleDone) bool {
+                return done.dispatch_count > 0 or done.completes != null;
+            }
+        };
+
+        /// Begin the transaction of `slot`'s mutation. It ends in the
+        /// same dispatch, by `transaction_end` or `transaction_undo`.
+        fn transaction_begin(server: *Server, slot: *PipelineSlot) void {
+            const idx = server.slot_index(slot);
+            // Pair: the rows its writes are computed from were read with
+            // the turn held, and it has been held since.
+            assert(server.mutation_turn.? == idx);
+            // Always free here: a transaction begins and ends in one
+            // stage, and `commit_dispatch_entered` blocks re-entry.
+            assert(server.handle_lock == null);
+            server.handle_lock = idx;
+            server.state_machine.begin_batch();
+        }
+
+        /// Roll back the transaction of `slot`'s mutation: nothing it
+        /// wrote is kept, and the log holds nothing of it.
+        fn transaction_undo(server: *Server, slot: *PipelineSlot) void {
+            assert(server.handle_lock.? == server.slot_index(slot));
+            if (server.wal) |wal| wal.transaction_rolled_back();
+            server.state_machine.rollback_batch();
+            server.handle_lock = null;
+        }
+
+        /// The one end of a mutation whose handle was accepted: the
+        /// revoke is written after the handle's own writes, the entry is
+        /// logged, the transaction commits, and only then is what the
+        /// server holds in memory moved on, so that it never runs ahead
+        /// of the database. What the handle's session change does is
+        /// the caller's next step (`session_committed`), as it is for a
+        /// read.
+        ///
+        /// Null when it committed. Otherwise the cause, with everything
+        /// rolled back: the revoke or the marker could not be written
+        /// (`.commit_failed`), or the log could not take the entry of a
+        /// worker (`.no_log`).
+        fn transaction_end(
+            server: *Server,
+            slot: *PipelineSlot,
+            done: HandleDone,
+        ) ?FailureCause {
+            const sm = server.state_machine;
+            const idx = server.slot_index(slot);
+            assert(done.operation.is_mutation());
+            assert(server.handle_lock.? == idx);
+            // Pair: the turn is the first one's (`turn_take`).
+            assert(server.mutation_queue.first().? == idx);
+            assert(slot.now_us > sm.mutation_committed_us);
+
+            const op = if (server.wal) |wal| wal.op else 0;
+            if (server.transaction_log(slot, &done)) |cause| {
+                // A worker entry whose own write failed took its place.
+                if (server.wal) |wal| assert(wal.op == op or
+                    (cause == .no_log and wal.op == op + 1));
+                server.transaction_undo(slot);
+                return cause;
+            }
+            sm.commit_batch();
+            if (server.wal) |wal| wal.transaction_committed();
+            sm.mutation_committed(slot.now_us);
+
+            // In the order recovery reads the entry: the dispatch it
+            // completes is resolved, then the ones it carries are added.
+            if (done.completes) |completes| {
+                assert(!slot.sidecar.worker_committed);
+                // Entry 1 or 4 is in the log, in the transaction of the
+                // operation's writes: the dispatch is resolved (I1), and
+                // the slot's reset does not end it again.
+                server.pending_index.resolve(completes);
+                slot.sidecar.worker_committed = true;
+            }
+            if (done.dispatch_count > 0) {
+                // Pair: a handle that dispatches on a server with no log
+                // was refused (`dispatches_have_log`).
+                assert(op > 0);
+                Workers.add_dispatches_to_pending(
+                    server,
+                    done.dispatches,
+                    done.dispatch_count,
+                    op,
+                    operation_time_s(slot),
+                );
+            }
+            server.handle_lock = null;
+            return null;
+        }
+
+        /// The last writes of a mutation's transaction: the revoke, and
+        /// the entry in the log when it has one (`HandleDone.logged`).
+        /// A server with no log writes the revoke alone.
+        ///
+        /// The cause when one was refused: the caller rolls back.
+        fn transaction_log(
+            server: *Server,
+            slot: *const PipelineSlot,
+            done: *const HandleDone,
+        ) ?FailureCause {
+            const sm = server.state_machine;
+            const now_s = operation_time_s(slot);
+            const revoke = sm.revoke_cutoff(done.session, sm.now_ms);
+            if (revoke) |cutoff| {
+                if (!sm.revoke_write(cutoff, now_s)) return .commit_failed;
+            }
+            const wal = server.wal orelse return null;
+            if (!done.logged()) return null;
+
+            // Pair: a handle over the limits was refused before this
+            // (`native_handle_refused`, `SidecarAnswer`), so the body
+            // fits (`entry_prepare`).
             const record_size: u32 = if (revoke == null) 0 else revocations.record_size;
-            assert(write_view.record_pos + dispatches.len + record_size <=
+            assert(done.writes.len + done.dispatches.len + record_size <=
                 @import("wal.zig").body_max);
-            const wal = server.wal orelse return .written;
-            // A mutation's writes are recorded whenever there is a log.
-            const record_buf = write_view.record_buf.?;
-            wal.prepare_writes(
-                operation,
-                now,
-                record_buf[0..write_view.record_pos],
-                write_view.record_count,
-                dispatches.bytes(),
-                dispatches.count,
-                revoke,
-                &server.wal_scratch,
-            );
+            if (done.completes) |completes| {
+                assert(slot.kind == .submitted);
+                // Pair: refused past it when its answer was parsed. The
+                // one it may dispatch takes the place this entry frees.
+                assert(done.dispatch_count <= constants.submitted_dispatches_max);
+                // A submitted operation's own dispatches are logged with
+                // it: they are as durable as any handler's.
+                wal.prepare_completion(
+                    done.operation,
+                    now_s,
+                    done.writes,
+                    done.write_count,
+                    done.dispatches,
+                    done.dispatch_count,
+                    completes,
+                    if (done.completes_failure) .completion_failure else .completion,
+                    revoke,
+                    &server.wal_scratch,
+                );
+            } else {
+                wal.prepare_writes(
+                    done.operation,
+                    now_s,
+                    done.writes,
+                    done.write_count,
+                    done.dispatches,
+                    done.dispatch_count,
+                    revoke,
+                    &server.wal_scratch,
+                );
+            }
             // Pair: the marker moves for exactly the entries recovery
             // takes to be worker entries (`EntryHeader.worker_related`).
-            assert(wal.prepared.?.worker == (dispatches.count > 0));
-            const written = wal.commit_prepared(server.state_machine.storage, &server.wal_scratch);
+            assert(wal.prepared.?.worker == done.worker());
+            const committed = wal.commit_prepared(sm.storage, &server.wal_scratch);
             // An entry without workers does not move the marker, so
             // there is nothing of it that can be refused.
-            if (dispatches.count == 0) assert(written == .written);
-            return written;
+            if (!done.worker()) assert(committed == .written);
+            return switch (committed) {
+                .written => null,
+                .marker_refused => .commit_failed,
+                // Its dispatches would be recorded nowhere: refused
+                // whole, as with the log off before the handle.
+                .log_off => .no_log,
+            };
+        }
+
+        /// What a client is told of a transaction that was rolled back.
+        fn transaction_outcome(cause: FailureCause) CancelOutcome {
+            return switch (cause) {
+                .no_log => .no_log,
+                .write_failed, .commit_failed => .failed,
+                else => unreachable,
+            };
         }
 
         /// Render: call the handler's render fn to produce HTML, then
@@ -3294,9 +3393,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         .slot = server.slot_index(slot),
                         .op = @intFromEnum(msg.operation),
                     } });
-                    assert(server.commit_dispatch_entered);
-                    server.commit_dispatch_completed = true;
-                    server.pipeline_reset(slot);
+                    server.dispatch_complete(slot);
                     server.respond(conn, response.offset, response.len, response.after);
                     return;
                 },
@@ -3320,15 +3417,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 } },
             );
 
-            // Pair assertion: completion sites must be inside a dispatch
-            // (the defer reads commit_dispatch_completed).
-            assert(server.commit_dispatch_entered);
-            server.commit_dispatch_completed = true;
             // The slot is let go before its answer is sent: the answer
             // is whole in the connection's buffer, and a send that ends
             // at once (the connection closed, or its next request
             // found) finds no slot that names the connection.
-            server.pipeline_reset(slot);
+            server.dispatch_complete(slot);
             const response = commit_result.response;
             server.respond(conn, response.offset, response.len, response.after);
         }
@@ -3516,11 +3609,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             return null;
         }
 
-        /// Execute parsed sidecar writes under handle_lock, append WAL,
-        /// resolve worker dispatches, transition to .render. Lock is
-        /// always free between dispatches (single-threaded synchronous
-        /// model + commit_dispatch_entered guard); reachability audit
-        /// 2026-05-09 confirmed via assert + full gate run.
+        /// Apply a sidecar's answer: run its writes and commit them with
+        /// what else it did (`transaction_end`), then go on to `.render`.
+        /// A read's answer has nothing to commit.
         fn commit_execute_writes(server: *Server, slot: *PipelineSlot) bool {
             // Stage is only set by sidecar dispatch path, which holds a
             // channel and therefore implies sidecar_bus_wired.
@@ -3529,12 +3620,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(server.handle_lock == null);
 
             const idx = server.slot_index(slot);
-            // Pair: the rows these writes were computed from were read
-            // with the turn held, and it has been held since.
-            if (slot.sidecar.is_mutation) assert(server.mutation_turn.? == idx);
-            server.handle_lock = idx;
-
-            const sm = server.state_machine;
             log.debug(
                 "shm write (slot): mutation={} write_count={d} writes_len={d} dispatches={d}",
                 .{
@@ -3544,66 +3629,35 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     slot.sidecar.handle_dispatch_count,
                 },
             );
-            if (slot.sidecar.is_mutation) sm.begin_batch();
-
             const wal_op_before = if (server.wal) |wal| wal.op else 0;
-            if (slot_execute_sql_and_wal(server, slot)) |cause| {
-                // Nothing of the request may remain, and the page the
-                // handler rendered describes writes that did not happen.
-                assert(slot.sidecar.is_mutation);
-                // A worker entry whose own write failed took its place.
-                if (server.wal) |wal| assert(wal.op == wal_op_before or
-                    (cause == .no_log and wal.op == wal_op_before + 1));
-                if (server.wal) |wal| wal.transaction_rolled_back();
-                sm.rollback_batch();
-                server.handle_lock = null;
-                // A submitted operation's slot is cancelled as any
-                // other: what becomes of its dispatch is decided where
-                // the slot is let go (`Workers.submitted_let_go`).
-                const outcome: CancelOutcome = if (cause == .no_log) .no_log else .failed;
-                server.cancel_slot(slot, .in_dispatch, outcome, .{
-                    .cause = cause,
-                    // What SQLite said of the write, which, and its SQL.
-                    .text = if (cause == .write_failed) sm.storage.write_failure() else "",
-                });
-                return false;
-            }
-
             if (slot.sidecar.is_mutation) {
-                sm.commit_batch();
-                if (server.wal) |wal| wal.transaction_committed();
-                sm.mutation_committed(slot.now_us);
+                if (server.sidecar_transaction(slot)) |cause| {
+                    // Nothing of the request may remain, and the page the
+                    // handler rendered describes writes that did not
+                    // happen. A submitted operation's slot is cancelled
+                    // as any other: what becomes of its dispatch is
+                    // decided where the slot is let go
+                    // (`Workers.submitted_let_go`).
+                    server.cancel_slot(slot, .in_dispatch, transaction_outcome(cause), .{
+                        .cause = cause,
+                        // What SQLite said of the write, which, and its SQL.
+                        .text = if (cause == .write_failed)
+                            server.state_machine.storage.write_failure()
+                        else
+                            "",
+                    });
+                    return false;
+                }
+            } else {
+                // Pair: writes, dispatches and a revoke from a read were
+                // refused when its RESULT was parsed: they would be
+                // applied outside a transaction and the log.
+                assert(slot.sidecar.handle_write_count == 0);
+                assert(slot.sidecar.handle_dispatch_count == 0);
+                assert(slot.sidecar.handle_session.revokes() == null);
+                assert(slot.sidecar.worker_completes_op == 0);
             }
             server.session_committed(slot, slot.sidecar.handle_session);
-
-            // Update pending index AFTER commit — derived state must
-            // not advance before the transaction is durable. In the
-            // order recovery reads the entry: the dispatch it completes
-            // is resolved, then the ones it carries are added.
-            if (slot.sidecar.worker_completes_op != 0) {
-                assert(slot.kind == .submitted);
-                assert(!slot.sidecar.worker_committed);
-                const completes = worker_completes(slot);
-                // Entry 1 or 4 is in the log, in the transaction of the
-                // operation's writes: the dispatch is resolved (I1), and
-                // the slot's reset does not end it again.
-                server.pending_index.resolve(completes);
-                slot.sidecar.worker_committed = true;
-            }
-            if (slot.sidecar.handle_dispatch_count > 0) {
-                // Pair: an answer that dispatches on a server with no
-                // log was refused when it was parsed
-                // (`dispatches_have_log`).
-                assert(wal_op_before > 0);
-                Workers.add_dispatches_to_pending(
-                    server,
-                    slot.sidecar.handle_dispatches(),
-                    slot.sidecar.handle_dispatch_count,
-                    wal_op_before,
-                    operation_time_s(slot),
-                );
-            }
-            server.handle_lock = null;
             // Nothing fails the operation past its commit.
             Failures.call_done(server, slot, wal_op_before);
 
@@ -3622,137 +3676,42 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             return true;
         }
 
-        /// Execute SQL writes + append WAL for a slot. Standalone helper
-        /// to keep commit_execute_writes under the 70-line limit.
-        ///
-        /// The cause when a write failed, the handler's (`.write_failed`)
-        /// or the revoke's or marker's (`Wal.commit_prepared`,
-        /// `.commit_failed`), or a worker entry the log could not take
-        /// (`.no_log`): no WAL entry was appended and the caller must
-        /// roll the transaction back. Null when all were made.
-        fn slot_execute_sql_and_wal(server: *Server, slot: *PipelineSlot) ?FailureCause {
-            assert(server.handle_lock != null);
-            // Pair: writes from a read operation were refused when its
-            // RESULT was parsed, so these run inside a transaction.
-            if (slot.sidecar.handle_write_count > 0) assert(slot.sidecar.is_mutation);
-            const sm = server.state_machine;
-            const use_recording = slot.sidecar.is_mutation and server.wal != null;
-            // Pair: a revoke from a read was refused with the RESULT.
-            const revoke = sm.revoke_cutoff(slot.sidecar.handle_session, sm.now_ms);
-            if (revoke != null) assert(slot.sidecar.is_mutation);
-
-            if (slot.sidecar.handle_write_count > 0) {
-                var write_view = if (use_recording)
-                    Storage.WriteView.init_recording(sm.storage, &server.wal_record_scratch)
-                else
-                    Storage.WriteView.init(sm.storage);
-                if (!SidecarAnswer.writes_execute(&write_view, &slot.sidecar, slot.reference)) {
-                    return .write_failed;
-                }
-                // The revocation after the handle's own writes, in its
-                // transaction and before its log entry.
-                if (revoke) |cutoff| {
-                    if (!sm.revoke_write(cutoff, operation_time_s(slot))) return .commit_failed;
-                }
-
-                if (use_recording) {
-                    const recorded = if (write_view.record_buf) |buf|
-                        buf[0..write_view.record_pos]
-                    else
-                        "";
-                    return slot_append_cause(
-                        slot_append_wal(server, slot, recorded, write_view.record_count, revoke),
-                    );
-                }
-                return null;
-            }
-            if (revoke) |cutoff| {
-                if (!sm.revoke_write(cutoff, operation_time_s(slot))) return .commit_failed;
-            }
-            if (!slot.sidecar.is_mutation) return null;
-            if (slot.sidecar.worker_completes_op != 0 or
-                slot.sidecar.handle_dispatch_count > 0 or revoke != null)
-            {
-                return slot_append_cause(slot_append_wal(server, slot, "", 0, revoke));
-            }
-            return null;
-        }
-
-        fn slot_append_cause(written: Wal.CommitPrepared) ?FailureCause {
-            return switch (written) {
-                .written => null,
-                .marker_refused => .commit_failed,
-                .log_off => .no_log,
-            };
-        }
-
-        /// Append a WAL entry for a slot. Handles normal writes vs
-        /// submitted operations (entry 1 or 4). Mirrors shm_append_wal but reads
-        /// slot.sidecar.* instead of entry.*.
-        ///
-        /// Not written when the entry dispatches or completes a worker
-        /// and the marker could not be moved to it, or the log could not
-        /// take it: nothing was appended.
-        fn slot_append_wal(
-            server: *Server,
-            slot: *PipelineSlot,
-            recorded_writes: []const u8,
-            record_count: u8,
-            revoke: ?revocations.Cutoff,
-        ) Wal.CommitPrepared {
+        /// Run the writes of a sidecar's mutation in its transaction and
+        /// end it. The cause when a write failed (`.write_failed`) or
+        /// the end did, with everything rolled back; null when it
+        /// committed.
+        fn sidecar_transaction(server: *Server, slot: *PipelineSlot) ?FailureCause {
             assert(slot.sidecar.is_mutation);
-            const wal = server.wal orelse return .written;
             const sm = server.state_machine;
-            // Pair: the turn is the first one's (`turn_take`).
-            assert(server.mutation_queue.first().? == server.slot_index(slot));
-            assert(slot.now_us > sm.mutation_committed_us);
-            // Pair: every write the parser let through was recorded,
-            // none skipped for room, and the entry's body fits.
-            assert(record_count == slot.sidecar.handle_write_count);
-            assert(recorded_writes.len == slot.sidecar.handle_writes_len);
-            // A revoke's record has room: its RESULT named the user in
-            // 16 bytes the entry does not log (`wal.body_max`).
-            const record_size: u32 = if (revoke == null) 0 else revocations.record_size;
-            assert(recorded_writes.len + slot.sidecar.handle_dispatches_len + record_size <=
-                @import("wal.zig").body_max);
-
-            if (slot.sidecar.worker_completes_op != 0) {
-                assert(slot.kind == .submitted);
-                // Pair: refused past it when its answer was parsed. The
-                // one it may dispatch takes the place this entry frees.
-                assert(slot.sidecar.handle_dispatch_count <= constants.submitted_dispatches_max);
-                // A submitted operation's own dispatches are logged with
-                // it: they are as durable as any handler's.
-                wal.prepare_completion(
-                    slot.sidecar.operation,
-                    operation_time_s(slot),
-                    recorded_writes,
-                    record_count,
-                    slot.sidecar.handle_dispatches(),
-                    slot.sidecar.handle_dispatch_count,
-                    worker_completes(slot),
-                    if (slot.sidecar.worker_failure) .completion_failure else .completion,
-                    revoke,
-                    &server.wal_scratch,
-                );
-            } else {
-                wal.prepare_writes(
-                    slot.sidecar.operation,
-                    operation_time_s(slot),
-                    recorded_writes,
-                    record_count,
-                    slot.sidecar.handle_dispatches(),
-                    slot.sidecar.handle_dispatch_count,
-                    revoke,
-                    &server.wal_scratch,
-                );
+            server.transaction_begin(slot);
+            var write_view = if (server.wal != null)
+                Storage.WriteView.init_recording(sm.storage, &server.wal_record_scratch)
+            else
+                Storage.WriteView.init(sm.storage);
+            if (slot.sidecar.handle_write_count > 0 and
+                !SidecarAnswer.writes_execute(&write_view, &slot.sidecar, slot.reference))
+            {
+                server.transaction_undo(slot);
+                return .write_failed;
             }
-            // Pair: the marker moves for exactly the entries recovery
-            // takes to be worker entries (`EntryHeader.worker_related`).
-            const worker = slot.sidecar.worker_completes_op != 0 or
-                slot.sidecar.handle_dispatch_count > 0;
-            assert(wal.prepared.?.worker == worker);
-            return wal.commit_prepared(sm.storage, &server.wal_scratch);
+            // Pair: every write the parser let through was run, and
+            // recorded whole when there is a log.
+            const writes = write_view.recorded();
+            assert(write_view.record_count == slot.sidecar.handle_write_count);
+            if (server.wal != null) assert(writes.len == slot.sidecar.handle_writes_len);
+            return server.transaction_end(slot, .{
+                .operation = slot.sidecar.operation,
+                .writes = writes,
+                .write_count = write_view.record_count,
+                .dispatches = slot.sidecar.handle_dispatches(),
+                .dispatch_count = slot.sidecar.handle_dispatch_count,
+                .session = slot.sidecar.handle_session,
+                .completes = if (slot.sidecar.worker_completes_op == 0)
+                    null
+                else
+                    worker_completes(slot),
+                .completes_failure = slot.sidecar.worker_failure,
+            });
         }
 
         /// The dispatch a submitted operation's slot resolves.
@@ -3995,8 +3954,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(slot.stage != .idle);
             // Taken before the reset clears it. Only a RESULT, read out
             // of a dispatch, is a violation.
-            const violated: ?u8 =
-                if (outcome == .violation) server.channel_index(slot.channel.?) else null;
+            const violated: ?u8 = if (outcome == .violation)
+                server.processes.channel_index(slot.channel.?)
+            else
+                null;
             if (violated) |index| {
                 assert(ctx == .out_of_dispatch);
                 log.mark.warn("ref={x:0>32}: sidecar: protocol violation by .{s}: closing the " ++
@@ -4006,7 +3967,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 });
                 // The slot the RESULT came on is held for its process,
                 // before anything here could give it to another.
-                const process = server.sidecar_channels[index].process;
+                const process = server.processes.channels[index].process;
                 Processes.sidecar_answer_violated(server, server.slot_index(slot), process);
             }
             // The line and the record, while the slot and its frames are
@@ -4049,7 +4010,13 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.tracer.cancel_slot(server.slot_index(slot));
             // The slot is let go before its client is answered: the
             // answer's send may end at once, and close the connection.
-            server.pipeline_reset(slot);
+            // Whoever is out of a dispatch drains below, or its caller.
+            switch (ctx) {
+                .in_dispatch => server.dispatch_complete(slot),
+                .out_of_dispatch,
+                .out_of_dispatch_caller_drains,
+                => server.pipeline_reset(slot),
+            }
             if (answer) |told| {
                 assert(told.conn.state == .ready);
                 const page_outcome: ?failure_page.Outcome = switch (outcome) {
@@ -4094,7 +4061,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Before the drain: no waiting request is given to it.
             if (violated) |index| Processes.terminate_sidecar_connection(server, index);
             switch (ctx) {
-                .in_dispatch => server.commit_dispatch_completed = true,
+                // Drained by the dispatch, as it returns.
+                .in_dispatch => {},
                 .out_of_dispatch => server.drain_after_dispatch(),
                 .out_of_dispatch_caller_drains => {},
             }
@@ -4129,16 +4097,24 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 // (the .render start emitted in commit_execute_writes
                 // would otherwise leak).
                 server.tracer.cancel_slot(server.slot_index(slot));
-                assert(server.commit_dispatch_entered);
-                server.commit_dispatch_completed = true;
-                server.pipeline_reset(slot);
+                server.dispatch_complete(slot);
                 return false;
             }
             const conn = conn_opt.?;
-            if (slot.kind == .stream) return StreamRenders.stream_rerender_end(server, slot, conn);
+            // A stream's: its page is written, the slot let go, and only
+            // then is anything sent, as below.
+            if (slot.kind == .stream) {
+                const ended = StreamRenders.stream_rerender_end(server, slot, conn);
+                server.dispatch_complete(slot);
+                StreamRenders.stream_rerender_send(server, conn, ended);
+                return false;
+            }
             assert(slot.kind == .request);
             if (slot.stream != null) {
-                return StreamRenders.stream_first_render_end(server, slot, conn);
+                const ended = StreamRenders.stream_first_render_end(server, slot, conn);
+                server.dispatch_complete(slot);
+                StreamRenders.stream_first_render_send(server, conn, &ended);
+                return false;
             }
             const sm = server.state_machine;
             const msg = slot.msg();
@@ -4183,9 +4159,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             slot.response_large = null;
             // The slot is let go before its answer is sent, as a
             // native page's (`encode_and_respond`).
-            assert(server.commit_dispatch_entered);
-            server.commit_dispatch_completed = true;
-            server.pipeline_reset(slot);
+            server.dispatch_complete(slot);
             if (constants.verify) assert(!server.connection_dispatched(conn));
             if (buffer) |large| {
                 server.responded(conn, conn.set_response_large(
@@ -4198,6 +4172,18 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 server.respond(conn, response.offset, response.len, response.after);
             }
             return false;
+        }
+
+        /// The dispatch running now finished its slot, with an answer or
+        /// without one: let the slot go, and have the drain follow the
+        /// dispatch (`commit_dispatch`'s defer). The one place that says
+        /// so. A slot given back to wait again (`commit_prefetch`) is
+        /// only reset: the drain would take it straight back.
+        fn dispatch_complete(server: *Server, slot: *PipelineSlot) void {
+            assert(server.commit_dispatch_entered);
+            assert(!server.commit_dispatch_completed);
+            server.commit_dispatch_completed = true;
+            server.pipeline_reset(slot);
         }
 
         /// Reset the pipeline to idle. Called on completion, busy, or failure.
@@ -4214,6 +4200,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // `commit_dispatch_entered` guard (Decision A) held. Also
             // called from `on_connection_close` for slots whose connection
             // died mid-flight, where no dispatch is in progress.
+            //
+            // A slot ends once: one let go already runs nothing.
+            assert(slot.kind != .none);
             const idx = server.slot_index(slot);
             // Pair: `init` gave each slot its own memory, and nothing moves it.
             const memory = &server.pipeline_slot_memory[idx];
@@ -4221,7 +4210,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(slot.sidecar.declarations_buf == &memory.sidecar.declarations);
             assert(slot.sidecar.handle_buf == &memory.sidecar.handle);
             // Lock is always free at reset time (acquire/release are
-            // bracketed within commit_handle / commit_execute_writes).
+            // one stage's: `transaction_begin`).
             assert(server.handle_lock == null);
             // Written or abandoned, this slot's mutation is over.
             // Whoever reset the slot wakes the next
@@ -4299,9 +4288,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // wire_sidecar, which sets the flag.
             assert(server.sidecar_bus_wired);
 
-            const channel = &server.sidecar_channels[connection_index];
+            const channel = &server.processes.channels[connection_index];
             if (!channel.ready) {
-                server.sidecar_on_ready_frame(connection_index, frame);
+                Processes.sidecar_on_ready_frame(server, connection_index, frame);
                 return;
             }
             // A process says one thing on its socket, its READY: a
@@ -4325,176 +4314,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 "{d} bytes on its socket after READY: a violation. Its connection is " ++
                 "ended", .{ @tagName(channel.role), channel.process, connection_index, frame.len });
             Processes.terminate_sidecar_connection(server, connection_index);
-        }
-
-        /// READY handshake for one connection. Each connection validates
-        /// independently. Every refusal is an operating error (a sidecar
-        /// that does not belong to this binary), so it is handled: the
-        /// channel stays not ready, the connection is terminated, and
-        /// requests get the failure page (nothing applied) until a
-        /// matching sidecar pairs.
-        fn sidecar_on_ready_frame(server: *Server, connection_index: u8, frame: []const u8) void {
-            assert(connection_index < sidecar_connections_max);
-            assert(!server.sidecar_channels[connection_index].ready);
-            const protocol = @import("protocol.zig");
-
-            const ready = protocol.parse_ready_frame(frame) orelse {
-                log.warn(
-                    "sidecar: invalid READY frame on slot {d}, terminating",
-                    .{connection_index},
-                );
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            };
-            if (ready.version != protocol.protocol_version) {
-                log.mark.warn("sidecar: version mismatch: expected {d}, got {d}", .{
-                    protocol.protocol_version, ready.version,
-                });
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            }
-            if (server.sidecar_ready_refused(connection_index, ready)) {
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            }
-            // Not a transient: the launch line wraps the process, and
-            // every process it starts would be refused the same way.
-            if (!Processes.sidecar_ready_child(server, connection_index, ready)) {
-                Processes.stop_ask(server, .sidecar_not_child);
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            }
-            server.sidecar_channels[connection_index] = .{
-                .ready = true,
-                .process = ready.process,
-                .handlers_fingerprint = ready.handlers_fingerprint,
-                .role = ready.role,
-            };
-            assert(server.sidecar_channels[connection_index].ready);
-            // Pair with `Processes.sidecar_ready_attested`: a process
-            // its supervisor started, from that process's group.
-            if (server.supervised.enabled) {
-                const process = server.supervised.of_id(ready.process).?;
-                const connection = &server.sidecar_bus.connections[connection_index];
-                assert(process.group == connection.peer_group.?);
-                assert(process.group == connection.peer_pid.?);
-            }
-            // A worker process is idle until given a run: it holds no
-            // entry from a process that had its id before (ids are
-            // distinct among the ready, and a close frees its entries).
-            if (ready.role == .worker) assert(server.worker_dispatch.idle(ready.process));
-            // Other code may record what the old could not.
-            if (ready.role == .requests) Workers.held_release(server, ready.handlers_fingerprint);
-            log.info("sidecar: slot {d} ready (role={s}, version={d}, registry=0x{x:0>8}, " ++
-                "process=0x{x}, build={x:0>32}, handlers={x:0>32})", .{
-                connection_index,
-                @tagName(ready.role),
-                ready.version,
-                ready.registry_checksum,
-                ready.process,
-                ready.build_digest,
-                ready.handlers_fingerprint,
-            });
-        }
-
-        /// Whether a READY of this protocol version is refused, having said why
-        /// in the log: another registry, another build, a process id that is
-        /// none or taken, a process the server did not start or could not
-        /// kill (`Processes.sidecar_ready_attested`), or one more process
-        /// than its role may have.
-        fn sidecar_ready_refused(
-            server: *const Server,
-            connection_index: u8,
-            ready: @import("protocol.zig").ReadyPayload,
-        ) bool {
-            const protocol = @import("protocol.zig");
-            assert(connection_index < sidecar_connections_max);
-            assert(!server.sidecar_channels[connection_index].ready);
-            assert(ready.version == protocol.protocol_version);
-            // Derived from the compiled-in enum: there is no second list
-            // of operations that could disagree with the one dispatched on.
-            const registry_checksum_expected = comptime protocol.registry_checksum(App.Operation);
-
-            // Operations cross the wire as numbers. A sidecar numbered
-            // from another registry would have every one misread, so it
-            // must never be marked ready. Warn, not err: the server keeps
-            // running and recovers as soon as a matching sidecar pairs.
-            if (ready.registry_checksum != registry_checksum_expected) {
-                log.mark.warn("sidecar: operation registry mismatch on slot {d}: " ++
-                    "this binary was built with registry checksum 0x{x:0>8}, " ++
-                    "the sidecar with 0x{x:0>8}. Refusing to pair; requests " ++
-                    "are answered that nothing was applied. Rebuild the project " ++
-                    "against this binary.", .{
-                    connection_index,
-                    registry_checksum_expected,
-                    ready.registry_checksum,
-                });
-                return true;
-            }
-            // The same operations, another build: the routes, the queries the
-            // server runs itself, the prefetch names or the functions bound may
-            // differ, and nothing later would say so.
-            if (ready.build_digest != App.build_digest) {
-                log.mark.warn("sidecar: build mismatch on slot {d}: this server is of " ++
-                    "build {x:0>32}, the sidecar's generated table of build {x:0>32}. " ++
-                    "Refusing to pair; requests are answered that nothing was " ++
-                    "applied. Build the project again (tiger-web build) and start " ++
-                    "the server it builds.", .{
-                    connection_index,
-                    App.build_digest,
-                    ready.build_digest,
-                });
-                return true;
-            }
-            // The id is how the server tells its sidecar processes
-            // apart. One that is no id, or another's, would have two
-            // processes answer to one name.
-            if (!server.sidecar_process_distinct(ready.process)) {
-                log.mark.warn("sidecar: slot {d} gave the process id 0x{x}, which is none " ++
-                    "or another sidecar's. Refusing to pair", .{
-                    connection_index,
-                    ready.process,
-                });
-                return true;
-            }
-            if (!Processes.sidecar_ready_attested(server, connection_index, ready)) return true;
-            // Each role has its own connections: a process past its
-            // role's most would take one the other role is owed.
-            const role_max: u8 = switch (ready.role) {
-                .requests => App.sidecar_count,
-                .worker => constants.worker_processes_max,
-            };
-            if (server.sidecar_role_ready_count(ready.role) >= role_max) {
-                log.mark.warn("sidecar: slot {d}: a {s} process, and {d} are ready already, " ++
-                    "the most. Refusing to pair", .{
-                    connection_index,
-                    @tagName(ready.role),
-                    role_max,
-                });
-                return true;
-            }
-            return false;
-        }
-
-        /// How many ready processes have `role`.
-        fn sidecar_role_ready_count(
-            server: *const Server,
-            role: @FieldType(SidecarChannel, "role"),
-        ) u8 {
-            var count: u8 = 0;
-            for (&server.sidecar_channels) |*channel| {
-                if (channel.ready and channel.role == role) count += 1;
-            }
-            assert(count <= sidecar_connections_max);
-            return count;
-        }
-
-        fn sidecar_process_distinct(server: *const Server, process: u64) bool {
-            if (process == 0) return false;
-            for (&server.sidecar_channels) |*channel| {
-                if (channel.process == process) return false;
-            }
-            return true;
         }
 
         /// Called when the sidecar bus connection closes.
@@ -4528,25 +4347,19 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .{ connection_index, @tagName(reason) },
             );
 
-            const process_ended = server.sidecar_channels[connection_index].process;
-            const role_ended = server.sidecar_channels[connection_index].role;
-            const reaped_ended = server.sidecar_channels[connection_index].reaped;
-            if (reaped_ended) assert(process_ended != 0);
-            // Its kill is asked, and a request process's slots held until
-            // its reap, before the reset below forgets its id, and before
-            // the cancels and its run's end below would give its slots
-            // back.
-            if (process_ended != 0) Processes.sidecar_process_closed(server, connection_index);
-            // Not ready, no process; its fingerprint kept until the
-            // slots below are recorded, as answered by that code.
-            const handlers_fingerprint = server.sidecar_channels[connection_index]
-                .handlers_fingerprint;
-            server.sidecar_channels[connection_index] = .{
-                .handlers_fingerprint = handlers_fingerprint,
-            };
-            defer server.sidecar_channels[connection_index].handlers_fingerprint = 0;
+            // Its kill is asked first, while its id is known.
+            const ended = server.processes.sidecar_process_closed(connection_index);
+            defer server.processes.sidecar_close_end(connection_index);
+
             // A connection that closed before READY had no work.
-            if (process_ended != 0) Workers.workers_of_ended_process(server, process_ended);
+            if (ended) |process| {
+                assert(server.sidecar_bus.connections[connection_index].state == .closed);
+                // A request process's slots are held until its reap
+                // before the cancels and its run's end below would give
+                // them back.
+                if (process.slots_hold) Processes.sidecar_process_gone(server, process.process);
+                Workers.workers_of_ended_process(server, process.process);
+            }
 
             // Every request whose next step is a CALL to the process
             // that ended is answered that nothing was applied. Between
@@ -4561,7 +4374,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // cancelling the mutation in flight gives the turn back,
             // and a slot woken then would send its CALL to the process
             // that ended.
-            const closing_channel = &server.sidecar_channels[connection_index];
+            const closing_channel = &server.processes.channels[connection_index];
             var cancelled: u32 = 0;
             for (server.pipeline_slots) |*slot| {
                 if (slot.channel != closing_channel) continue;
@@ -4588,11 +4401,13 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 });
                 cancelled += 1;
             }
-            // A worker process holds no pipeline slot (`ready_channel`).
-            if (role_ended == .worker) assert(cancelled == 0);
-            // Before the drains, so that what it gives back is there for
-            // them.
-            if (reaped_ended) Processes.sidecar_reaped_closed(server, process_ended);
+            if (ended) |process| {
+                // A worker process holds no pipeline slot (`ready_channel`).
+                if (process.role == .worker) assert(cancelled == 0);
+                // Before the drains, so that what it gives back is there
+                // for them.
+                if (process.reaped) Processes.sidecar_reaped_closed(server, process.process);
+            } else assert(cancelled == 0);
             // As many drains as slots freed, as when each cancel
             // drained for itself.
             for (0..cancelled) |_| server.drain_after_dispatch();
@@ -4600,10 +4415,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// Whether a kill asked waits to be taken (`sidecar_kill_take`).
         pub fn sidecar_kill_waits(server: *const Server) bool {
-            for (server.sidecar_kills) |kill| {
-                if (kill != null) return true;
-            }
-            return false;
+            return server.processes.sidecar_kill_waits();
         }
 
         /// A sidecar process to kill, taken off the record; null when
@@ -4612,14 +4424,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// (`Workers.dispatch_pending_workers`), and `tick` asserts that
         /// all were taken before it runs again.
         pub fn sidecar_kill_take(server: *Server) ?u64 {
-            for (&server.sidecar_kills) |*kill| {
-                const process = kill.* orelse continue;
-                assert(process != 0);
-                assert(server.supervised.enabled);
-                kill.* = null;
-                return process;
-            }
-            return null;
+            return server.processes.sidecar_kill_take();
         }
 
         /// Sidecar response timeout — give up on the process if a CALL
@@ -4643,14 +4448,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 const bus_index: u8 = @intCast(index);
                 if (!bus.overdue(bus_index, sidecar_response_timeout_ticks)) continue;
                 const process = bus.owners[bus_index];
-                const connection_index = server.channel_of_process(process) orelse continue;
+                const connection_index =
+                    server.processes.channel_of_process(process) orelse continue;
                 // One whose connection is already being ended: its close,
                 // read later, makes the slot gone.
-                if (!server.sidecar_channels[connection_index].ready) continue;
+                if (!server.processes.channels[connection_index].ready) continue;
                 if (bus.call_outstanding[bus_index]) {
                     const slot = &server.pipeline_slots[bus_index];
                     assert(slot.stage == .handle_pending or slot.stage == .route_prefetch_pending);
-                    assert(slot.channel == &server.sidecar_channels[connection_index]);
+                    assert(slot.channel == &server.processes.channels[connection_index]);
                     const fmt = "ref={x:0>32}: sidecar: response timeout " ++
                         "({d} ticks, stage={s}, op={s}), terminating";
                     log.warn(fmt, .{
@@ -4672,15 +4478,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 Processes.terminate_sidecar_connection(server, connection_index);
                 return;
             }
-        }
-
-        /// The connection whose paired process is `process`, if any.
-        fn channel_of_process(server: *const Server, process: u64) ?u8 {
-            assert(process != 0);
-            for (&server.sidecar_channels, 0..) |*channel, index| {
-                if (channel.process == process) return @intCast(index);
-            }
-            return null;
         }
 
         /// Answer every request that has waited past its deadline
@@ -5048,17 +4845,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         fn invariants_workers(server: *const Server) void {
             server.pending_index.invariants();
             server.worker_dispatch.invariants();
-            server.supervised.invariants();
-            for (&server.sidecar_channels) |*channel| {
-                // A process given up on is not given work.
-                if (channel.kill_asked) assert(!channel.ready);
-                // A worker process is paired only by a server that
-                // supervises it (`Processes.sidecar_ready_attested`).
-                if (channel.role == .worker and channel.process != 0) {
-                    assert(server.supervised.enabled);
-                }
-                if (channel.kill_asked) assert(server.supervised.enabled);
-            }
+            server.processes.invariants();
             for (server.pending_index.entries[0..server.pending_index.len]) |*dispatch| {
                 // I4: at most one slot serves a dispatch, and exactly
                 // when the dispatch says so.

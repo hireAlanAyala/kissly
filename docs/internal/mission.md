@@ -8,6 +8,30 @@ The owner, 2026-12-26: "My main goal is to remove decisions about
 architecture and allow as much focus as possible to writing, testing and
 auditing business code."
 
+## What is promised, and what is not
+
+The owner, 2026-12-27: nothing can work out all of an application's
+business rules. "That's down to the developer and it's an iteration
+process of years." Kissly gets out of the way and helps them focus on it.
+"We are not a crystal ball into business logic rules and their
+thoroughness and correctness, but we do provide mechanically correct
+server code."
+
+- **Promised: the mechanics.** What an action writes is saved whole or
+  not at all. Two changes never overwrite each other's. Every status an
+  action can answer has an answer. A recorded call gives the same answer
+  again. Each such promise is one that a test tries to break, and where
+  one does not hold yet, the documents say so (today: work asked of a
+  worker can be lost in a power cut,
+  `../plans/workers-places-and-lost-work.md`).
+- **Not promised: that the rules are right, or that none is missing.** No
+  tool of ours says or implies it. A pass means that nothing broke in
+  what was tried.
+- **Between the two: changing a rule for years stays cheap and safe.** A
+  rule is easy to find, to change in every place that takes it and to
+  test again, and what else moved is shown. This is where Kissly's tools
+  are judged: by the turns of refinement, not by the first try.
+
 ## What it asks of the framework
 
 - **Architecture is decided once, here.** Where a request is read, where

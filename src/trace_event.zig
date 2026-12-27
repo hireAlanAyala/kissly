@@ -2,6 +2,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("framework/constants.zig");
 const project = @import("project");
+const project_shapes = @import("framework/project.zig");
 
 /// Domain types — imported directly, same as TB's trace/event.zig
 /// imports from tigerbeetle.zig, vsr.zig, and state_machine.zig.
@@ -24,6 +25,8 @@ fn index_from_enum(enum_tag: anytype) u16 {
         @typeInfo(type_info.@"union".tag_type.?).@"enum";
     assert(Enum.is_exhaustive);
 
+    // Ours: the project's operations and statuses are two of the enums.
+    @setEvalBranchQuota(project_shapes.branches_max);
     inline for (Enum.fields, 0..) |enum_field, i| {
         if (enum_field.value == @intFromEnum(enum_tag)) {
             return i;

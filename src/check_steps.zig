@@ -6,6 +6,7 @@
 //!     ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}]}
 //!         -> create_order ok
 //!     charge_payment $order ends payment_declined {"reason": "card refused"}
+//!         given {"amount": 3998, "key": "$order"}
 //!         -> ok
 //!     ann POST /orders/$order/cancel
 //!         -> cancel_order ok
@@ -49,6 +50,18 @@ pub const file_size_max = 1024 * 1024;
 /// seconds. One more is refused.
 pub const steps_max = 1000;
 
+/// The most tests of a project. They are listed and read before the
+/// first is run; at a file of 2 KiB, 2 MiB. A larger project's are
+/// refused, none run: a part run in silence would read as all of them.
+pub const tests_max = 1_000;
+
+/// The most actions one step runs: crons run at each of their times in
+/// an `after`. A cron of every minute runs 43,200 times in the 30 days a
+/// session lives, the longest time a rule of the framework has, and
+/// that takes half a minute: a step may let so much pass. One past it
+/// fails (`check_run.zig`).
+pub const step_operations_max = 50_000;
+
 /// The most bytes of a test's name: a sentence, shown on one line.
 pub const test_name_size_max = 128;
 
@@ -75,6 +88,12 @@ pub const rows_max = 64;
 /// The most values of a row, the columns of its `SELECT`: a line of 32
 /// values is past what a person compares.
 pub const columns_max = 32;
+
+/// The most bytes of a `given`: what an action can pass a worker, its
+/// dispatch less the id, as the SDK refuses more at the call. A longer
+/// one could be equal only by the spaces in it. It bounds the depth of
+/// the data too: a level takes two bytes.
+pub const given_size_max = protocol.worker_args_max - @sizeOf(u128);
 
 /// The most time one `after` lets pass: a year, longer than anything
 /// the framework keeps (a session is 30 days). Crons run at each of
@@ -159,6 +178,10 @@ pub const WorkerEnd = struct {
     /// The name of the id's value, without its `$`.
     id: Word,
     ending: Ending,
+    /// `given {...}`: the whole of the data the action passed when it
+    /// asked for the worker. One JSON object, as written, with its
+    /// `$names`; none when the test does not say.
+    given: ?Word,
     /// The status of the action the end gives the app: the one named, or
     /// the worker's failure action.
     status: Word,
@@ -250,7 +273,7 @@ pub const minutes_max = minutes_of(at_year_max, 12, 31, 23, 59).?;
 /// The words a step begins with, and those of an expectation: never a
 /// person's name.
 const words_reserved = [_][]const u8{
-    "test", "expect", "let", "at", "after", "shows", "hides", "ends",
+    "test", "expect", "let", "at", "after", "shows", "hides", "ends", "given",
 };
 
 // =====================================================================
@@ -451,6 +474,8 @@ const Parser = struct {
         step: struct {
             line: Word,
             begun: Begun,
+            /// A worker's end: the data after its `given`.
+            given: ?Word = null,
             /// The `->` lines, each without its `->`.
             expected: std.ArrayListUnmanaged(Word) = .empty,
             page: std.ArrayListUnmanaged(PageLine) = .empty,
@@ -559,7 +584,7 @@ const Parser = struct {
             return parser.refuse(.name_repeated, line, "a second name", "put this test in a " ++
                 "file of its own in tests/");
         }
-        for ([_][]const u8{ "->", "shows", "hides" }) |word| {
+        for ([_][]const u8{ "->", "shows", "hides", "given" }) |word| {
             if (!std.mem.eql(u8, first.text, word)) continue;
             return parser.refuse(.expectation_place, first, "not indented", "what is expected " ++
                 "of a step is indented under it, with spaces");
@@ -698,8 +723,8 @@ const Parser = struct {
         };
         if (!person_valid(who.text)) {
             return parser.refuse(.name_form, who, "not a person's name", help_name_form ++
-                "; `expect`, `let`, `at`, `after`, `shows`, `hides`, `ends` and `test` are " ++
-                "the format's own");
+                "; `expect`, `let`, `at`, `after`, `shows`, `hides`, `ends`, `given` and " ++
+                "`test` are the format's own");
         }
         const path = words.next() orelse {
             return parser.refuse(.path_form, method_word, "no path", help_path);
@@ -744,11 +769,12 @@ const Parser = struct {
         const is_answer = std.mem.eql(u8, first.text, "->");
         const is_page = std.mem.eql(u8, first.text, "shows") or
             std.mem.eql(u8, first.text, "hides");
-        if (!is_answer and !is_page) {
+        const is_given = std.mem.eql(u8, first.text, "given");
+        if (!is_answer and !is_page and !is_given) {
             return parser.refuse(.expectation_place, first, "neither a step nor an " ++
                 "expectation", "a step begins its line, and all of it is on that line, its data " ++
                 "and its SQL too; under it, indented, are `-> ...`, `shows \"...\"` and " ++
-                "`hides \"...\"`");
+                "`hides \"...\"`, and under a worker's end `given {...}`");
         }
         const step = switch (parser.open) {
             .none => return parser.refuse(.expectation_place, first, "of no step", help_steps),
@@ -767,9 +793,55 @@ const Parser = struct {
                 ));
             };
             try parser.answer_read(step, expected);
+        } else if (is_given) {
+            try parser.given_read(step, first, rest);
         } else {
+            assert(is_page);
             try parser.page_read(step, first, rest);
         }
+    }
+
+    /// `given {...}`, the data on its own line.
+    fn given_read(parser: *Parser, step: anytype, first: Word, data_maybe: ?Word) Error!void {
+        const help = "write the whole of the data its action passed, as one JSON object: " ++
+            "`given {\"amount\": 3998, \"key\": \"$order\"}`";
+        if (step.begun != .worker_end) {
+            return parser.refuse(.expectation_place, first, "of a step that ends no worker", "a " ++
+                "worker's end says what the worker was given: write it under `charge_payment " ++
+                "$order ends ...`");
+        }
+        if (step.expected.items.len > 0) {
+            return parser.refuse(.expectation_place, first, "after the `->`", "`given` comes " ++
+                "first, then the `->`: the worker was given it before it ended");
+        }
+        if (step.given != null) {
+            return parser.refuse(.given_form, first, "a second `given`", "a worker is given " ++
+                "its data once: one `given`, with every field in it");
+        }
+        const data = data_maybe orelse {
+            return parser.refuse(.given_form, first, "nothing follows", help);
+        };
+        if (data.text.len > given_size_max) {
+            return parser.refuse(.limit, data, "too long", std.fmt.comptimePrint(
+                "an action gives a worker at most {d} bytes",
+                .{given_size_max},
+            ));
+        }
+        if (data.text[0] != '{' or !json_check.valid(data.text)) {
+            return parser.refuse(.given_form, data, "not one JSON object", help);
+        }
+        // Read here as it is read to be compared, so that what is let
+        // through can be equal to something.
+        _ = std.json.parseFromSliceLeaky(std.json.Value, parser.arena, data.text, .{
+            .duplicate_field_behavior = .@"error",
+        }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.DuplicateField => return parser.refuse(.given_form, data, "a field is " ++
+                "written twice", "a worker is given each field once: write it once"),
+            else => return parser.refuse(.given_form, data, "holds half a character", "an " ++
+                "escape from \\ud800 to \\udfff is half of one: write the character itself"),
+        };
+        step.given = data;
     }
 
     fn answer_read(parser: *Parser, step: anytype, expected: Word) Error!void {
@@ -873,7 +945,9 @@ const Parser = struct {
                     .page = step.page.items,
                 } };
             },
-            .worker_end => |end| return parser.worker_end_action(end, expected[0], step.begun),
+            .worker_end => |end| {
+                return parser.worker_end_action(end, step.given, expected[0], step.begun);
+            },
             .expect => |sql| {
                 const rows = try parser.arena.alloc(Row, expected.len);
                 for (rows, expected) |*row, source| row.* = try parser.row_read(source);
@@ -882,7 +956,13 @@ const Parser = struct {
         }
     }
 
-    fn worker_end_action(parser: *Parser, end: anytype, expected: Word, begun: Begun) Error!Action {
+    fn worker_end_action(
+        parser: *Parser,
+        end: anytype,
+        given: ?Word,
+        expected: Word,
+        begun: Begun,
+    ) Error!Action {
         const ending: Ending, const status = switch (end.how) {
             .named => |named| named: {
                 if (!name_valid(expected.text)) {
@@ -904,6 +984,7 @@ const Parser = struct {
             .worker = end.worker,
             .id = end.id,
             .ending = ending,
+            .given = given,
             .status = status,
         } };
     }
@@ -1252,6 +1333,7 @@ fn worker_end_write(writer: anytype, end: *const WorkerEnd) !void {
             break :failed action;
         },
     };
+    if (end.given) |given| try writer.print("\n" ++ indent ++ "given {s}", .{given.text});
     try writer.writeAll("\n" ++ indent ++ "-> ");
     if (failed) |action| try writer.print("{s} ", .{action.text});
     try writer.print("{s}\n", .{end.status.text});
@@ -1337,6 +1419,7 @@ fn request_equal(a: *const Request, b: *const Request) bool {
 
 fn worker_end_equal(a: *const WorkerEnd, b: *const WorkerEnd) bool {
     if (!a.worker.eql(b.worker) or !a.id.eql(b.id) or !a.status.eql(b.status)) return false;
+    if (!Word.eql_maybe(a.given, b.given)) return false;
     if (std.meta.activeTag(a.ending) != std.meta.activeTag(b.ending)) return false;
     return switch (a.ending) {
         .named => |named| named.action.eql(b.ending.named.action) and
@@ -1357,6 +1440,114 @@ fn expect_equal(a: Expect, b: Expect) bool {
         }
     }
     return true;
+}
+
+// =====================================================================
+// What a worker was given
+// =====================================================================
+
+/// Where the data a worker was given is not what a test says.
+pub const Difference = struct {
+    kind: enum {
+        /// Both have it, and it is another value.
+        value,
+        /// The test says it, and the worker was not given it.
+        missing,
+        /// The worker was given it, and the test does not say it.
+        extra,
+    },
+    /// `items[1].quantity`; empty for the whole.
+    path: []const u8,
+};
+
+/// The first difference between two JSON objects, those nearest the top
+/// before those in them; null when they say the same. The order of
+/// fields says nothing, at any depth, and an array's does. Values are
+/// compared as a row's are (`Value.eql`): a number with a `.` or an
+/// exponent is a real and never equal to a whole one, `5` is not `"5"`,
+/// and null is a value, not a field left out. A whole number past 64
+/// bits is compared by its digits.
+///
+/// `expected` is a test's, its `$names` filled in; `found` is the
+/// application's own, read as `JSON.parse` reads it for the worker: the
+/// last of a field written twice.
+pub fn data_difference(
+    arena: std.mem.Allocator,
+    expected: []const u8,
+    found: []const u8,
+) error{OutOfMemory}!?Difference {
+    const whole: Difference = .{ .kind = .value, .path = "" };
+    const Pair = struct { expected: std.json.Value, found: std.json.Value, path: []const u8 };
+    var pairs: std.ArrayListUnmanaged(Pair) = .empty;
+    try pairs.append(arena, .{
+        // What cannot be read is equal to nothing: half a character.
+        .expected = try data_parse(arena, expected) orelse return whole,
+        .found = try data_parse(arena, found) orelse return whole,
+        .path = "",
+    });
+    // Bounded: a pair for each value of `expected` at most.
+    var index: usize = 0;
+    while (index < pairs.items.len) : (index += 1) {
+        assert(index <= expected.len);
+        const pair = pairs.items[index];
+        const other: Difference = .{ .kind = .value, .path = pair.path };
+        if (std.meta.activeTag(pair.expected) != std.meta.activeTag(pair.found)) return other;
+        switch (pair.expected) {
+            .null => {},
+            .bool => |value| if (value != pair.found.bool) return other,
+            .integer => |value| if (value != pair.found.integer) return other,
+            .float => |value| {
+                const bits: u64 = @bitCast(value);
+                if (bits != @as(u64, @bitCast(pair.found.float))) return other;
+            },
+            .number_string => |value| {
+                if (!std.mem.eql(u8, value, pair.found.number_string)) return other;
+            },
+            .string => |value| if (!std.mem.eql(u8, value, pair.found.string)) return other,
+            .array => |values| {
+                if (values.items.len != pair.found.array.items.len) return other;
+                for (values.items, pair.found.array.items, 0..) |a, b, number| {
+                    try pairs.append(arena, .{
+                        .expected = a,
+                        .found = b,
+                        .path = try std.fmt.allocPrint(arena, "{s}[{d}]", .{ pair.path, number }),
+                    });
+                }
+            },
+            .object => |fields| {
+                for (fields.keys(), fields.values()) |key, value| {
+                    const path = try path_field(arena, pair.path, key);
+                    try pairs.append(arena, .{
+                        .expected = value,
+                        .found = pair.found.object.get(key) orelse
+                            return .{ .kind = .missing, .path = path },
+                        .path = path,
+                    });
+                }
+                for (pair.found.object.keys()) |key| {
+                    if (fields.contains(key)) continue;
+                    const path = try path_field(arena, pair.path, key);
+                    return .{ .kind = .extra, .path = path };
+                }
+                assert(fields.count() == pair.found.object.count());
+            },
+        }
+    }
+    return null;
+}
+
+fn path_field(arena: std.mem.Allocator, path: []const u8, key: []const u8) ![]const u8 {
+    if (path.len == 0) return key;
+    return std.fmt.allocPrint(arena, "{s}.{s}", .{ path, key });
+}
+
+fn data_parse(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}!?std.json.Value {
+    return std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{
+        .duplicate_field_behavior = .use_last,
+    }) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => null,
+    };
 }
 
 // =====================================================================
@@ -1383,8 +1574,10 @@ const test_text =
     \\    hides "say \"Lamp\""
     \\
     \\charge_payment $order ends threw
+    \\    given {"amount": 3998, "key": "$order"}
     \\    -> payment_failed ok
     \\charge_payment $order ends timed out
+    \\    given {}
     \\    -> payment_failed ok
     \\charge_payment $order ends no answer
     \\    -> payment_failed ok
@@ -1429,6 +1622,12 @@ test "parse: each word of the format, and its printing" {
         "payment_failed",
         read.steps[6].action.worker_end.ending.timed_out.text,
     );
+    try testing.expect(read.steps[3].action.worker_end.given == null);
+    try testing.expectEqualStrings(
+        "{\"amount\": 3998, \"key\": \"$order\"}",
+        read.steps[5].action.worker_end.given.?.text,
+    );
+    try testing.expectEqualStrings("{}", read.steps[6].action.worker_end.given.?.text);
     try testing.expectEqual(@as(u32, 600), read.steps[9].action.after.seconds());
     const values = read.steps[10].action.expect.rows[0].values;
     try testing.expectEqualStrings("a, b", values[2].text);
@@ -1533,6 +1732,33 @@ test "parse: what is not the format is refused, at its place" {
         .{ .time_form, "1d", "test: a\nafter 1d" },
         .{ .limit, "8785h", "test: a\nafter 8785h" },
         .{ .limit, "9999999999s", "test: a\nafter 9999999999s" },
+        // Of what a worker was given.
+        .{ .expectation_place, "given", "test: a\ngiven {}" },
+        .{ .expectation_place, "given", "test: a\n    given {}" },
+        .{ .expectation_place, "given", "test: a\nann GET /\n  given {}\n  -> root ok" },
+        .{ .expectation_place, "given", "test: a\nann POST / {}\n  given {}\n  -> root ok" },
+        .{ .expectation_place, "given", "test: a\nexpect SELECT 1\n  given {}\n  -> 1" },
+        .{ .expectation_place, "given", "test: a\nlet a = SELECT 1\n  given {}" },
+        .{ .expectation_place, "given", "test: a\nafter 1s\n  given {}" },
+        .{ .expectation_place, "given", "test: a\nat 2026-12-26 10:00\n  given {}" },
+        .{ .expectation_place, "given", "test: a\npay $o ends paid\n  -> ok\n  given {}" },
+        .{ .given_form, "given", "test: a\npay $o ends paid\n  given {}\n  given {}\n  -> ok" },
+        .{ .given_form, "given", "test: a\npay $o ends threw\n  given\n  -> failed ok" },
+        .{ .given_form, "[1]", "test: a\npay $o ends paid\n  given [1]\n  -> ok" },
+        .{ .given_form, "{} {}", "test: a\npay $o ends paid\n  given {} {}\n  -> ok" },
+        .{ .given_form, "{a: 1}", "test: a\npay $o ends paid\n  given {a: 1}\n  -> ok" },
+        .{
+            .given_form,
+            "{\"a\": {\"b\": 1, \"\\u0062\": 2}}",
+            "test: a\npay $o ends paid\n  given {\"a\": {\"b\": 1, \"\\u0062\": 2}}\n  -> ok",
+        },
+        .{
+            .given_form,
+            "{\"a\": \"\\ud800\"}",
+            "test: a\npay $o ends paid\n  given {\"a\": \"\\ud800\"}\n  -> ok",
+        },
+        // Optional, and the `->` is not.
+        .{ .answer_missing, "pay $o ends paid", "test: a\npay $o ends paid\n  given {}" },
         // Of what is expected.
         .{ .expectation_place, "->", "test: a\n-> root ok" },
         .{ .expectation_place, "->", "test: a\n    -> root ok" },
@@ -1639,6 +1865,12 @@ test "parse: at a limit, and one over it" {
     _ = try test_parse(arena, get ++ page ** page_lines_max);
     try refused_expect(.limit, "hides", get ++ page ** (page_lines_max + 1));
     _ = try test_parse(arena, "test: a\nafter 8784h\nafter 31622400s");
+    const given = "{\"a\": \"" ++ "x" ** (given_size_max - 9) ++ "\"}";
+    comptime assert(given.len == given_size_max);
+    const end = "test: a\npay $o ends paid\n    given ";
+    _ = try test_parse(arena, end ++ given ++ "\n    -> ok");
+    const given_over = given[0 .. given.len - 1] ++ " }";
+    try refused_expect(.limit, given_over, end ++ given_over ++ "\n    -> ok");
 
     // More mistakes than are kept are counted.
     const text = "test: a\n" ++ "nothing\n" ** (check_refusal.refusals_max + 3);
@@ -1648,6 +1880,68 @@ test "parse: at a limit, and one over it" {
     var written: std.ArrayListUnmanaged(u8) = .empty;
     try refusals.write(written.writer(arena), .{ .path = "a.test", .content = text });
     try testing.expect(std.mem.endsWith(u8, written.items, "a.test: 3 more not shown\n\n"));
+}
+
+test "data_difference: the whole of it, each value as it is" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    for ([_][2][]const u8{
+        .{ "{}", " { } " },
+        // Fields in another order, at every depth.
+        .{ "{\"a\": 1, \"b\": {\"c\": 2, \"d\": 3}}", "{\"b\":{\"d\":3,\"c\":2},\"a\":1}" },
+        .{ "{\"a\": [{\"b\": 1, \"c\": null}]}", "{\"a\":[{\"c\":null,\"b\":1}]}" },
+        // The same text and the same real, written otherwise.
+        .{ "{\"a\": \"\u{e9}\", \"b\": 0.1}", "{\"a\":\"\\u00e9\",\"b\":1e-1}" },
+        .{ "{\"a\": 1e21}", "{\"a\":1e+21}" },
+        .{ "{\"a\": 12345678901234567000}", "{\"a\":12345678901234567000}" },
+        // As the worker's JSON.parse reads it.
+        .{ "{\"a\": 2}", "{\"a\":1,\"a\":2}" },
+    }) |same| {
+        try testing.expectEqual(null, try data_difference(arena, same[0], same[1]));
+    }
+
+    const Case = struct { []const u8, []const u8, @FieldType(Difference, "kind"), []const u8 };
+    for ([_]Case{
+        .{ "{\"a\": 1}", "{\"a\":2}", .value, "a" },
+        .{ "{\"a\": 1}", "{\"a\":1,\"b\":2}", .extra, "b" },
+        .{ "{\"a\": 1, \"b\": 2}", "{\"a\":1}", .missing, "b" },
+        .{ "{}", "{\"a\":null}", .extra, "a" },
+        .{ "{\"a\": null}", "{}", .missing, "a" },
+        // Strictly, by type.
+        .{ "{\"a\": 5}", "{\"a\":\"5\"}", .value, "a" },
+        .{ "{\"a\": \"5\"}", "{\"a\":5}", .value, "a" },
+        .{ "{\"a\": 5.0}", "{\"a\":5}", .value, "a" },
+        .{ "{\"a\": 1}", "{\"a\":true}", .value, "a" },
+        .{ "{\"a\": null}", "{\"a\":0}", .value, "a" },
+        .{ "{\"a\": null}", "{\"a\":\"null\"}", .value, "a" },
+        .{ "{\"a\": false}", "{\"a\":true}", .value, "a" },
+        .{ "{\"a\": 0.1}", "{\"a\":0.2}", .value, "a" },
+        .{ "{\"a\": \"b\"}", "{\"a\":\"B\"}", .value, "a" },
+        .{ "{\"a\": 12345678901234567000}", "{\"a\":12345678901234568000}", .value, "a" },
+        // An array's order, its length, and what is in it.
+        .{ "{\"a\": [1, 2]}", "{\"a\":[2,1]}", .value, "a[0]" },
+        .{ "{\"a\": [1]}", "{\"a\":[1,2]}", .value, "a" },
+        .{ "{\"a\": [1, {\"b\": 2}]}", "{\"a\":[1,{\"b\":3}]}", .value, "a[1].b" },
+        .{ "{\"a\": {\"b\": 2}}", "{\"a\":{\"b\":2,\"c\":3}}", .extra, "a.c" },
+        .{ "{\"a\": {\"b\": 2, \"c\": 3}}", "{\"a\":{\"b\":2}}", .missing, "a.c" },
+        // The nearest the top is the one said.
+        .{ "{\"a\": {\"b\": 1}, \"c\": 1}", "{\"a\":{\"b\":2},\"c\":2}", .value, "c" },
+        // Half a character, which a test cannot say.
+        .{ "{\"a\": \"b\"}", "{\"a\":\"\\ud800\"}", .value, "" },
+    }) |case| {
+        errdefer std.debug.print("for: {s} and {s}\n", .{ case[0], case[1] });
+        const difference = try data_difference(arena, case[0], case[1]) orelse
+            return error.TestExpectedDifference;
+        try testing.expectEqual(case[2], difference.kind);
+        try testing.expectEqualStrings(case[3], difference.path);
+    }
+
+    // As deep as a dispatch can be.
+    const deep = "{\"a\":" ++ "[" ** 2037 ++ "]" ** 2037 ++ "}";
+    comptime assert(deep.len == given_size_max);
+    try testing.expectEqual(null, try data_difference(arena, deep, deep));
 }
 
 test "minutes_of: against dates counted elsewhere" {

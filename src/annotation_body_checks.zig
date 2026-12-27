@@ -1646,8 +1646,6 @@ pub const PrefetchContractError = error{
     ReturnsMore,
     ValueNotAQuery,
     KeyNotAName,
-    KeyRepeated,
-    KeyTooLong,
     QueryNotReturned,
     OrderDiffers,
     TooManyQueries,
@@ -1658,12 +1656,9 @@ pub const PrefetchContractError = error{
 pub const PrefetchPlace = struct { start: usize = 0, end: usize = 0 };
 
 /// What `prefetch_declared` says of a prefetch it refuses, beside the
-/// error: the place, the name it is about, and a repeated name's first
-/// place.
+/// error: the place.
 pub const PrefetchRefused = struct {
     place: ?PrefetchPlace = null,
-    name: []const u8 = "",
-    first: ?PrefetchPlace = null,
 
     fn at(refused: *PrefetchRefused, start: usize, end: usize) void {
         assert(start < end);
@@ -1680,8 +1675,6 @@ pub fn prefetch_contract_kind(err: PrefetchContractError) diagnostic.Kind {
         error.ReturnsMore => .prefetch_returns_twice,
         error.ValueNotAQuery => .prefetch_value_not_query,
         error.KeyNotAName => .prefetch_key_not_name,
-        error.KeyRepeated => .prefetch_key_repeated,
-        error.KeyTooLong => .prefetch_key_too_long,
         error.QueryNotReturned => .prefetch_query_not_returned,
         error.OrderDiffers => .prefetch_order_differs,
         error.TooManyQueries => .prefetch_too_many_queries,
@@ -1734,16 +1727,6 @@ pub fn prefetch_declared(
         if (pos >= body.len) return error.ReturnsNoLiteral;
         if (body[pos] == '}') break;
         const entry = try prefetch_return_entry(body, pos, line_comment, refused);
-        for (entries[0..entries_count]) |earlier| {
-            if (!std.mem.eql(u8, earlier.key, entry.key)) continue;
-            refused.at(entry.start, entry.start + entry.key.len);
-            refused.name = entry.key;
-            refused.first = .{
-                .start = earlier.start,
-                .end = earlier.start + earlier.key.len,
-            };
-            return error.KeyRepeated;
-        }
         entries[entries_count] = entry;
         entries_count += 1;
         pos = entry.end;
@@ -1936,7 +1919,7 @@ fn prefetch_return_entry(
     start: usize,
     line_comment: []const u8,
     refused: *PrefetchRefused,
-) error{ ReturnsNoLiteral, ValueNotAQuery, KeyNotAName, KeyTooLong }!PrefetchReturnEntry {
+) error{ ReturnsNoLiteral, ValueNotAQuery, KeyNotAName }!PrefetchReturnEntry {
     assert(start < body.len);
     // What the entry is, for a refusal: to its comma or its line's end.
     refused.at(start, @max(start + 1, std.mem.indexOfAnyPos(u8, body, start, ",\n}") orelse
@@ -1957,7 +1940,6 @@ fn prefetch_return_entry(
     const key = if (quoted) body[start + 1 .. pos - 1] else body[start..pos];
     const key_start = if (quoted) start + 1 else start;
     assert(key.len > 0);
-    if (key.len > diagnostic.prefetch_key_max) return error.KeyTooLong;
 
     var site_pos: usize = undefined;
     pos = skip_space_and_comments(body, pos, line_comment);

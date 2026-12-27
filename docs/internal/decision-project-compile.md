@@ -114,6 +114,10 @@ hub, and a rebuild of how the unit-test binaries run.
   unpacked beside their name and renamed, so one that exists is whole.
   The build cache is per machine, so a second project does not compile
   SQLite again.
+  Each project has a record of its own in it (`project_name`,
+  `build_project.zig`): until 2026-12-27 all of them had the same one,
+  so building one project made the next build of another compile its
+  whole server, and two builds at once ran one after the other.
 - **`build` makes the server that ships, `dev` makes its own.** `build`
   compiles ReleaseSafe to `tigerweb/bin/tiger-web`; `dev` compiles Debug
   (every check on) to `tigerweb/dev/` and runs that. A plain `build`
@@ -165,8 +169,9 @@ is checked in and:
 - Only grows. A number is never reused; an operation whose handlers are
   deleted stays in the registry and the enum, with no route and no
   handler, so it can never be dispatched. A rename is a new operation.
-- New operations are numbered in name order. A number is two bytes
-  (65,535 operations); one more is an error.
+- New operations are numbered in name order, up to 1,000
+  (`operations_max` in `src/framework/protocol.zig`, which says why). One
+  more is refused by the build, at the action.
 - A registry that cannot be read or is inconsistent is an error. Only a
   file that does not exist means "new project".
 - `tiger-web build --check` fails if a build would change it.

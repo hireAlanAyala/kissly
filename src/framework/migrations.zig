@@ -425,7 +425,8 @@ pub fn refusal_write(
         .disk_full => {
             try w.print("error: the disk has no room for {s}\n", .{db});
             try w.writeAll(why ++ "the server writes to its database before it answers anyone\n" ++
-                help ++ "free space, or give --db a path on another disk, then start again.");
+                help ++ "make room (`df -h` shows what is free), then start again. A full disk " ++
+                "does no harm to the database: delete no file beside it.");
         },
         .unreadable => |*message| {
             try w.print("error: {s} cannot be read as a database\n", .{db});

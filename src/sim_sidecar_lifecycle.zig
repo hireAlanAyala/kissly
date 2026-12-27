@@ -451,7 +451,7 @@ test "sidecar: READY from a different operation registry is refused → nothing 
 
     try mark.expect_hit();
     try std.testing.expect(!h.server.sidecar_any_ready());
-    try std.testing.expect(!h.server.sidecar_channels[0].ready);
+    try std.testing.expect(!h.server.processes.channels[0].ready);
     // Refused, not killed: it is healthy, and exits when its socket
     // closes.
     try std.testing.expectEqual(@as(usize, 0), h.kills().len);
@@ -479,7 +479,7 @@ test "sidecar: READY from another build of the same operations is refused → no
 
     try mark.expect_hit();
     try std.testing.expect(!h.server.sidecar_any_ready());
-    try std.testing.expect(!h.server.sidecar_channels[0].ready);
+    try std.testing.expect(!h.server.processes.channels[0].ready);
     // Refused, not killed, as a sidecar of another registry.
     try std.testing.expectEqual(@as(usize, 0), h.kills().len);
 
@@ -706,7 +706,7 @@ test "concurrent: one sidecar has two requests in flight at once" {
     defer h.deinit();
 
     h.connect_sidecar();
-    assert(!h.server.sidecar_channels[1].ready); // No standby.
+    assert(!h.server.processes.channels[1].ready); // No standby.
 
     h.connect_http();
     h.connect_http_b();
@@ -718,7 +718,7 @@ test "concurrent: one sidecar has two requests in flight at once" {
     h.run_server_until(two_slots_handle_pending);
     try std.testing.expectEqual(@as(u32, 0), h.sidecar.calls_processed);
     const channel = h.server.pipeline_slots[0].channel.?;
-    try std.testing.expect(channel == &h.server.sidecar_channels[0]);
+    try std.testing.expect(channel == &h.server.processes.channels[0]);
     try std.testing.expect(h.server.pipeline_slots[1].channel.? == channel);
 
     const resps = h.wait_both_responses() orelse return error.TestUnexpectedResult;
@@ -948,7 +948,7 @@ test "sidecar: try_dispatch during handshake window suspends (not the failure pa
     // Deterministic regression for the race where:
     //   - Sidecar Unix socket has been accepted (Connection.state == .connected)
     //   - READY frame has NOT yet been processed
-    //     (server.sidecar_channels[0].ready == false)
+    //     (server.processes.channels[0].ready == false)
     //   - An HTTP request arrives and reaches try_dispatch.
     //
     // Pre-fix, try_dispatch answered at once because sidecar_any_ready()
@@ -1135,8 +1135,8 @@ test "sidecar: the response timeout kills the process that does not answer, not 
     h.prepare_next_request();
     h.io.inject_get(TestHarness.http_slot, "/products/aabbccdd11223344aabbccdd11223344");
     h.run_server_until(two_slots_handle_pending);
-    try std.testing.expect(h.server.pipeline_slots[0].channel.? == &h.server.sidecar_channels[1]);
-    try std.testing.expect(h.server.pipeline_slots[1].channel.? == &h.server.sidecar_channels[0]);
+    try std.testing.expect(h.server.pipeline_slots[0].channel.? == &h.server.processes.channels[1]);
+    try std.testing.expect(h.server.pipeline_slots[1].channel.? == &h.server.processes.channels[0]);
 
     // Connection 0's process answers the request it held back.
     h.sidecar.holders[1].seen = 0;
@@ -1146,9 +1146,9 @@ test "sidecar: the response timeout kills the process that does not answer, not 
     try std.testing.expectEqual(@as(u32, 2), h.sidecar.calls_processed);
     try std.testing.expectEqual(@as(u32, 0), h.sidecar_b.calls_processed);
     try std.testing.expect(h.server.sidecar_bus.connections[0].state == .connected);
-    try std.testing.expect(h.server.sidecar_channels[0].ready);
+    try std.testing.expect(h.server.processes.channels[0].ready);
     try std.testing.expect(h.server.sidecar_bus.connections[1].state == .closed);
-    try std.testing.expect(!h.server.sidecar_channels[1].ready);
+    try std.testing.expect(!h.server.processes.channels[1].ready);
     try std.testing.expectEqual(@as(u32, 2), slots_in_stage(&h, .idle));
     try std.testing.expectEqualSlices(u64, &.{process_b}, h.kills());
 }
@@ -1183,7 +1183,7 @@ test "sidecar: a mutation that waited behind a stuck one is timed from its own C
     try std.testing.expectEqual(@as(?u8, 0), h.server.mutation_turn);
     h.io.inject_post(TestHarness.http_slot_b, two_trips_path, "{\"name\":\"B\"}");
     h.run_until(one_slot_waits_for_the_turn);
-    try std.testing.expect(h.server.pipeline_slots[1].channel.? == &h.server.sidecar_channels[1]);
+    try std.testing.expect(h.server.pipeline_slots[1].channel.? == &h.server.processes.channels[1]);
     h.sidecar_b.enabled = false;
 
     h.run_server_until(waiter_sent_its_second_call);
@@ -1194,7 +1194,7 @@ test "sidecar: a mutation that waited behind a stuck one is timed from its own C
     try resps.b.expect_ok();
     try std.testing.expect(h.server.sidecar_bus.connections[0].state == .closed);
     try std.testing.expect(h.server.sidecar_bus.connections[1].state == .connected);
-    try std.testing.expect(h.server.sidecar_channels[1].ready);
+    try std.testing.expect(h.server.processes.channels[1].ready);
     try std.testing.expect(h.server.mutation_turn == null);
 }
 
@@ -1297,6 +1297,50 @@ test "request: a process reaped before its close is read holds no slot" {
     h.supervision_tick();
     try std.testing.expect(h.server.shm_bus.call_outstanding[index]);
     try std.testing.expectEqual(.ended, h.server.shm_bus.owner_states[index]);
+    h.run_server_until(TestHarness.sidecar_disconnected);
+    const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+    try resp.expect_failure(.nothing_applied);
+    try std.testing.expect(held_slot(&h, process) == null);
+    try std.testing.expect(h.server.shm_bus.slot_available(@intCast(index)));
+    try std.testing.expect(h.request_slots_unowned());
+}
+
+test "request: a CALL sent to a process after its reap holds no slot once its close is read" {
+    // The process exits with nothing out to it, and is reaped before
+    // the server reads its close. Its connection is ready still, so a
+    // request's CALL is sent to it. The reap was told before that CALL
+    // was out, so the slot is given back at the close: no other reap of
+    // that process is to come.
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    const process = h.sidecar.process;
+    h.os.exit(h.os.running(h.sidecar.os_serial).?.pid);
+    h.supervision_tick();
+    const channel = h.server.processes.channel_of_process(process).?;
+    try std.testing.expect(h.server.processes.channels[channel].reaped);
+
+    // The kernel tells the server of the close later than of the
+    // request: the supervisor, which would close it here, is not run.
+    const socket = &h.io.clients[h.sidecar.slot];
+    try std.testing.expect(!socket.connected);
+    socket.connected = true;
+    h.io.inject_get(TestHarness.http_slot, "/collections");
+    for (0..TestHarness.max_wait_ticks) |_| {
+        h.server.tick();
+        h.io.run_for_ns(10 * std.time.ns_per_ms);
+        if (one_read_pending(&h)) break;
+    } else return error.TestUnexpectedResult;
+    const index = for (h.server.shm_bus.owners, 0..) |owner, index| {
+        if (owner == process) break index;
+    } else return error.TestUnexpectedResult;
+    try std.testing.expect(h.server.shm_bus.call_outstanding[index]);
+    try std.testing.expectEqual(.live, h.server.shm_bus.owner_states[index]);
+
+    socket.connected = false;
     h.run_server_until(TestHarness.sidecar_disconnected);
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp.expect_failure(.nothing_applied);
@@ -1465,12 +1509,12 @@ test "worker: a worker that threw: its failure operation runs" {
     try std.testing.expectEqual(@as(usize, 0), h.kills().len);
 }
 
-const channels_count = @typeInfo(@FieldType(Server, "sidecar_channels")).array.len;
+const channels_count = @FieldType(Server, "processes").connections_max;
 
 /// The ids of the worker processes paired, in channel order.
 fn worker_processes(h: *const TestHarness) [channels_count]u64 {
     var ids: [channels_count]u64 = @splat(0);
-    for (&h.server.sidecar_channels, 0..) |*channel, index| {
+    for (&h.server.processes.channels, 0..) |*channel, index| {
         if (channel.ready and channel.role == .worker) ids[index] = channel.process;
     }
     return ids;
@@ -1743,7 +1787,7 @@ test "sidecar: a RESULT on the socket, unsupervised, holds its slot until done" 
 // =====================================================================
 // A process given up on is killed: the server names it by the id its
 // supervisor started it with, and the supervisor kills its group
-// (`Server.sidecar_kills`, `supervision.zig`). A process the kernel
+// (`SidecarProcesses.kills`, `supervision.zig`). A process the kernel
 // names no group for is not paired: it could not be shown to be the one
 // a kill would reach.
 // =====================================================================

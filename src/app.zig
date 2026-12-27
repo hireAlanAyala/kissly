@@ -104,6 +104,7 @@ comptime {
     // `server.zig`): every body the parser accepts must fit it. A
     // project that routes a request to a sidecar handler has a message
     // body at least as long as a request's.
+    @setEvalBranchQuota(project_shapes.branches_max);
     for (routes) |route| {
         if (handler_dispatch.is_sidecar_operation(route.operation) and
             body_max < request_body_max)
@@ -145,6 +146,7 @@ pub const Route = project_shapes.RouteType(Operation);
 pub const routes: []const Route = project.routes(Route);
 
 comptime {
+    project_shapes.size_check(Operation, Status);
     project_shapes.routes_check(routes);
 
     // Pair assertion across the two paths: the scanner hashed
@@ -214,7 +216,7 @@ comptime {
 
 /// Whether each operation, by value, is a worker's failure operation.
 const failure_operations: [worker_failures.len]bool = failures: {
-    @setEvalBranchQuota(1_000 + worker_failures.len * 10);
+    @setEvalBranchQuota(project_shapes.branches_max);
     var failures = [_]bool{false} ** worker_failures.len;
     for (worker_failures) |failure_maybe| {
         if (failure_maybe) |failure| failures[@intFromEnum(failure)] = true;
@@ -223,7 +225,7 @@ const failure_operations: [worker_failures.len]bool = failures: {
 };
 
 comptime {
-    @setEvalBranchQuota(1_000 + worker_operations.len * 10);
+    @setEvalBranchQuota(project_shapes.branches_max);
     // An operation a worker names is not a worker's failure operation:
     // to fail, a worker throws, and the framework submits that one. So
     // the operation a run named and the one its failure runs are never
@@ -241,7 +243,7 @@ comptime {
 /// Whether the project has a worker: a server with none starts no
 /// worker process, and holds its bodies to no worker's sizes.
 pub const has_workers: bool = has: {
-    @setEvalBranchQuota(1_000 + worker_timeouts_ms.len * 10);
+    @setEvalBranchQuota(project_shapes.branches_max);
     for (worker_timeouts_ms) |timeout_ms| {
         if (timeout_ms != null) break :has true;
     }
@@ -249,7 +251,7 @@ pub const has_workers: bool = has: {
 };
 
 comptime {
-    @setEvalBranchQuota(1_000 + worker_timeouts_ms.len * 10);
+    @setEvalBranchQuota(project_shapes.branches_max);
     // Pair assertion: the two tables that say which operations are
     // workers agree (`worker_timeouts_check`, `worker_failures_check`).
     for (worker_timeouts_ms, worker_failures) |timeout_ms, failure| {
@@ -297,7 +299,7 @@ pub fn is_submitted(operation: Operation) bool {
 }
 
 const submitted_operations: [worker_failures.len]bool = submitted: {
-    @setEvalBranchQuota(1_000 + worker_operations.len * 10);
+    @setEvalBranchQuota(project_shapes.branches_max);
     var submitted = failure_operations;
     for (worker_operations) |named| {
         for (named) |target| submitted[@intFromEnum(target)] = true;
@@ -306,7 +308,7 @@ const submitted_operations: [worker_failures.len]bool = submitted: {
 };
 
 comptime {
-    @setEvalBranchQuota(1_000 + submitted_operations.len * 10);
+    @setEvalBranchQuota(project_shapes.branches_max);
     // Every operation has an entry in each table (`worker_failures_check`,
     // `worker_operations_check`), so `is_submitted` reads every operation;
     // each it says yes of is one the framework can submit.
@@ -332,6 +334,7 @@ comptime {
 /// The project's crons, in operation value order: the schedule's index
 /// of a cron is its place here.
 pub const crons: []const Operation = crons: {
+    @setEvalBranchQuota(project_shapes.branches_max);
     var list: []const Operation = &.{};
     for (cron_intervals_ms, 0..) |interval_maybe, value| {
         if (interval_maybe != null) list = list ++ .{@as(Operation, @enumFromInt(value))};
@@ -409,6 +412,7 @@ else
     .{false} ** live_operations.len;
 
 comptime {
+    @setEvalBranchQuota(project_shapes.branches_max);
     project_shapes.engine_pages_check(Operation, engine_build, &engine_pages, routes);
     // A page of the engine is a sidecar's operation: its answer is a
     // render's list, which a Zig handler's render does not make (Open 4
@@ -448,6 +452,7 @@ pub fn engine_page(operation: Operation) bool {
 // sidecar's request; a Zig handler's page is rendered elsewhere, and no
 // project has one that is live (`docs/plans/todo.md`, "Live updates").
 comptime {
+    @setEvalBranchQuota(project_shapes.branches_max);
     for (live_operations, 0..) |live, value| {
         if (!live) continue;
         const operation: Operation = @enumFromInt(value);
@@ -579,6 +584,7 @@ pub fn HandlersType(comptime StorageParam: type) type {
             //
             // Same comptime-unrolled `inline for` either way; only the
             // post-match control flow differs.
+            @setEvalBranchQuota(project_shapes.branches_max);
             var result: ?Message = null;
             inline for (routes) |route| {
                 if (method == route.method) {

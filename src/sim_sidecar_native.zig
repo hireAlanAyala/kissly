@@ -355,6 +355,48 @@ test "native worker: a marker the database refuses fails the request, and nothin
     try std.testing.expect(h.worker_lifecycle_settles());
 }
 
+test "native writes: a revoke the database refuses fails the request whole, as a sidecar's does" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+    defer native_script.reset();
+
+    h.connect_sidecar();
+    h.connect_http();
+    const user: u128 = 0x77;
+    native_script.dispatch_count = 0;
+    native_script.session = .{ .revoke = user };
+    h.sidecar.session = .{ .revoke = user };
+
+    h.storage.script_execute_framework("CREATE TRIGGER refuse BEFORE INSERT ON " ++
+        "tiger_web_revoked BEGIN SELECT RAISE(FAIL, 'no room'); END;");
+    const op_before = h.wal.?.op;
+    for ([_]bool{ true, false }) |native| {
+        const mark = marks.check("revoke: write refused");
+        if (!native) h.inject_post();
+        const resp = if (native)
+            try native_request(&h)
+        else
+            h.wait_response() orelse return error.TestUnexpectedResult;
+        try mark.expect_hit();
+        try resp.expect_failure(.failed);
+        if (native) try std.testing.expect(!native_row_committed(&h));
+        try std.testing.expectEqual(op_before, h.wal.?.op);
+        try std.testing.expectEqual(@as(?i64, null), h.storage.revoked_read(user));
+        try std.testing.expectEqual(@as(?u8, null), h.server.handle_lock);
+        try std.testing.expectEqual(@as(?u8, null), h.server.mutation_turn);
+        h.prepare_next_request();
+    }
+
+    // With the table writable again the same request revokes.
+    h.storage.script_execute_framework("DROP TRIGGER refuse;");
+    const resp = try native_request(&h);
+    try resp.expect_ok();
+    try std.testing.expect(native_row_committed(&h));
+    try std.testing.expectEqual(op_before + 1, h.wal.?.op);
+    try std.testing.expect(h.storage.revoked_read(user) != null);
+}
+
 test "native worker: the Zig handle whose log write fails is refused whole; later ones too" {
     // Nothing worker-related commits without its log entry: the entry
     // whose own write fails rolls its transaction back (its row and its
@@ -489,6 +531,52 @@ test "native writes: the 22nd write fails the request; at the limit all are appl
 
     native_script.update_text_lens = updates[0 .. protocol.writes_max - 1];
     try native_applied(&h, 1, 0);
+}
+
+test "native writes: a write, a dispatch or a revoke has a log entry; a handle of none has none" {
+    // The rule is the same for a sidecar's handle. Each is alone in its
+    // request here, so an entry left out for one of them is seen.
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+    defer native_script.reset();
+
+    h.connect_sidecar();
+    h.connect_http();
+    const user: u128 = 0x77;
+    const cases = [_]struct { write: bool, dispatch: bool, revoke: bool }{
+        .{ .write = false, .dispatch = false, .revoke = false },
+        .{ .write = true, .dispatch = false, .revoke = false },
+        .{ .write = false, .dispatch = true, .revoke = false },
+        .{ .write = false, .dispatch = false, .revoke = true },
+        .{ .write = false, .dispatch = false, .revoke = false },
+    };
+    for (cases, 0..) |case, index| {
+        if (index > 0) h.prepare_next_request();
+        native_script.write_row = case.write;
+        native_script.dispatch_count = @intFromBool(case.dispatch);
+        native_script.session = if (case.revoke) .{ .revoke = user } else .none;
+        const op_before = h.wal.?.op;
+        const committed_before_us = h.server.state_machine.mutation_committed_us;
+        const resp = try native_request(&h);
+        try resp.expect_ok();
+
+        // It took its turn and committed, with an entry or without.
+        try std.testing.expect(h.server.state_machine.mutation_committed_us > committed_before_us);
+        try std.testing.expectEqual(@as(?u8, null), h.server.mutation_turn);
+        try std.testing.expectEqual(@as(?u8, null), h.server.handle_lock);
+        const logged = case.write or case.dispatch or case.revoke;
+        try std.testing.expectEqual(op_before + @intFromBool(logged), h.wal.?.op);
+        if (!logged) continue;
+        const header = try h.wal_entry_last();
+        try std.testing.expectEqual(op_before, header.op);
+        try std.testing.expectEqual(@intFromBool(case.write), header.write_count);
+        try std.testing.expectEqual(@intFromBool(case.dispatch), header.dispatch_count);
+        try std.testing.expectEqual(@intFromBool(case.revoke), header.revoke);
+    }
+    try std.testing.expect(h.storage.revoked_read(user) != null);
+    // The dispatch alone was made known too, once.
+    try std.testing.expectEqual(@as(u8, 1), h.server.pending_index.len);
 }
 
 test "native writes: the tables are marked after the commit; a request that fails marks none" {
