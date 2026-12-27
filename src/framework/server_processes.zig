@@ -17,9 +17,11 @@
 //! no pid: its owner takes each kill (`Server.sidecar_kill_take`, in
 //! `server.zig`, with `sidecar_kill_waits` and `tick`'s check that
 //! every kill was taken), and its supervisor signals that process's
-//! group while it has not reaped it (`Supervisor.kill_process`). Its
-//! own file because `server.zig` is near the blob limit. Functions that
-//! take the server (`Server.Processes`).
+//! group while it has not reaped it (`Supervisor.kill_process`). It
+//! owns those two decisions, who may pair and whose kill is asked;
+//! ending the slots of a process that went is the pipeline's
+//! (`sidecar_on_close` in `server.zig`). Functions that take the server
+//! (`Server.Processes`).
 
 const std = @import("std");
 const assert = std.debug.assert;

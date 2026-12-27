@@ -943,10 +943,9 @@ rest is deferred, each with why and what would start it.
   progress, the send fails and the buffer is given back; measured 92.5
   to 94 s for a client that stops reading and one that vanishes, with
   all 8 buffers held and freed (`docs/internal/send-stall-findings.md`).
-  The count stays 8. Not bounded, and not built: a client that keeps
-  taking a few bytes (each restarts the 90 s), an idle keep-alive
-  connection and one that sent half a request (a live peer answers
-  keepalive); they hold a connection, and the first a buffer. The
+  The count stays 8. Bounded 2026-12-26 (`connection_bounds.zig`): a
+  client that keeps taking a few bytes, an idle keep-alive connection
+  and one that sent half a request. The
   framing: each line of a page is its own `data: elements` line, and a
   Datastar page is checked by its size once encoded (`sse.zig`,
   `http_response.page_fits`).
@@ -1143,16 +1142,14 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
   signals its unreaped child's group (worker gap 3, PR C).
 - [ ] **Rebuild time** (the chat): 16 s for a rebuild of a project's
   server is long for a web framework's loop.
-- [ ] **What nothing closes today** (measured 2026-12-11,
-  `docs/internal/send-stall-findings.md`). The kernel's 90 s timeout
-  closes a client that stops reading or vanishes; nothing closes a
-  reader that trickles (each byte restarts the 90 s), which holds a
-  large response buffer for as long as it reads, nor an idle
-  keep-alive connection or a half-sent request from a live client
-  (keepalive probes are answered), which hold a connection: enough
-  idle clients hold all `max_connections`. Live updates' streams hold
-  connections open by design, at most 64 of the 128, so idle clients
-  and streams together can still take them all.
+- [x] **What nothing closed** (measured 2026-12-11, built 2026-12-26:
+  `src/framework/connection_bounds.zig`,
+  `docs/internal/send-stall-findings.md`): a reader that trickles, an
+  idle keep-alive connection, a half-sent request. Each has a bound, and
+  an idle one gives its place to a client that waits. Left: 128 requests
+  arriving and 64 streams are never ended to make room, so a new client
+  can wait 20 s behind the first; whether to count by address was
+  considered and left to the proxy (the same document).
 
 ### Considered and not done
 
@@ -1879,8 +1876,8 @@ Documents that contradict the code: `docs/guide/live-partial-updates.md`
 code has 4), and the inbox, tick and outbox loop that CLAUDE.md still
 describes, removed 2026-04-04. Seen 2026-12-09: CLAUDE.md's logging
 section names `timeout_idle` in `server.zig` and a "timed out" mark;
-neither exists, and the server has no idle timeout of its own (the
-kernel's TCP timeout, set in `io.zig`, closes a dead peer). Its Quick
+neither exists (the idle timeout is `connection_bounds.zig`'s, since
+2026-12-26; its marks begin "bound:"). Its Quick
 Reference points to `docs/plans/benchmark-tracking.md`, which does
 not exist.
 

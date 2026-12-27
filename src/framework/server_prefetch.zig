@@ -2,8 +2,8 @@
 //! `prefetch` and puts their rows in its handle_render CALL. Of one round
 //! trip the queries are the build's (`execute_prefetch_queries`), of two
 //! the sidecar's declarations, one at a time (`execute_prefetch_query`).
-//! And what a failed one is told as (`Failure`). Its own file because
-//! `server.zig` is near the blob limit. Functions the server calls
+//! And what a failed one is told as (`Failure`). It owns the running of
+//! those queries and nothing of a slot. Functions the server calls
 //! (`Server.Prefetch`); when they run, and what a failure ends, is the
 //! server's.
 

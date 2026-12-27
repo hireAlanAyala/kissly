@@ -27,5 +27,40 @@ export function render(ctx: RenderContext, page: Page): void {
   if (ctx.user !== null && account) {
     page.html(`<div data-user="${ctx.user}">Signed in as ${account.email}</div>`); return;
   }
-  page.html("<div>Login</div>");
+  page.html(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Login</title>
+</head>
+<body>
+<script type="kissly">
+sig email = "";
+sig email_error = "";
+sig code = "";
+sig code_error = "";
+sig message = "";
+async function ask() {
+  await action.request_login_code(null, { email });
+}
+async function sign_in() {
+  await action.verify_login_code(null, { email, code });
+}
+</script>
+<h1>Login</h1>
+<form onsubmit="ask()">
+  <label for="email">Email</label>
+  <input id="email" autocomplete="email" value="{{email}}" oninput="email = this.value">
+  <span id="email-error" class="error" role="alert">{{email_error}}</span>
+  <button>Send me a code</button>
+</form>
+<form onsubmit="sign_in()">
+  <label for="code">Code</label>
+  <input id="code" autocomplete="one-time-code" value="{{code}}" oninput="code = this.value">
+  <span id="code-error" class="error" role="alert">{{code_error}}</span>
+  <button>Sign in</button>
+</form>
+<p id="message" role="status">{{message}}</p>
+</body>
+</html>`);
 }

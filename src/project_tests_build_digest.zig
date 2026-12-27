@@ -73,7 +73,8 @@ test "scaffolded project: the server refuses a table of another build of the sam
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        // The folder found, as it is the only one it may be.
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
     const table_new = try dir.readFileAlloc(arena, table_path, generated_size_max);
     const registry_new = try dir.readFileAlloc(arena, registry_path, generated_size_max);

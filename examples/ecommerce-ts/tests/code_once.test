@@ -1,0 +1,15 @@
+test: a login code signs in once
+
+ann POST /login/request {"email": "ann@example.com"}
+    -> request_login_code ok
+let code = SELECT code FROM login_codes
+ann POST /login/verify {"email": "ann@example.com", "code": "$code"}
+    -> verify_login_code ok
+ann GET /login
+    -> page_load_login ok
+    shows "Signed in as ann@example.com"
+eve POST /login/verify {"email": "ann@example.com", "code": "$code"}
+    -> verify_login_code invalid_code
+eve GET /login
+    -> page_load_login ok
+    hides "Signed in as"

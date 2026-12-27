@@ -13,7 +13,7 @@
 //! archive has to be made again.
 //!
 //! There is no list of files to keep in step with the code. What goes
-//! in is what the server is made of: the two roots below, every file
+//! in is what the server is made of: the roots below, every file
 //! they import or embed by path, followed to the end, and the vendored
 //! SQLite directory, which Zig code reaches through C and not through
 //! an import. A file the server stops importing leaves the archive on
@@ -29,12 +29,14 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-/// The build file a user's machine runs, and the server's root file.
+/// The build file a user's machine runs, and the root files of the two
+/// programs it builds: the server, and the one `tiger-web check` runs.
 /// The `stdx` module is named in the build file, not imported by path,
 /// so it is a root too.
 const roots = [_][]const u8{
     "build_project.zig",
     "src/main.zig",
+    "src/check_main.zig",
     "src/framework/stdx/stdx.zig",
 };
 
@@ -270,6 +272,7 @@ test "archive: the server's source, the same bytes each time" {
     }.holds;
     try std.testing.expect(holds(paths, "build_project.zig"));
     try std.testing.expect(holds(paths, "src/main.zig"));
+    try std.testing.expect(holds(paths, "src/check_main.zig"));
     try std.testing.expect(holds(paths, "src/framework/server.zig"));
     try std.testing.expect(holds(paths, "src/framework/stdx/stdx.zig"));
     try std.testing.expect(holds(paths, "src/vendor/sqlite3/sqlite3.c"));

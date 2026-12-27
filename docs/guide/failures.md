@@ -112,7 +112,7 @@ four it is; `tiger-web failures` shows it as `class`:
 |---|---|---|
 | `sidecar_failed` (a worker's run: `worker_failed`) | `threw` | Your code threw, whatever it threw |
 | `sidecar_assertion` | `assertion` | An `assert` in your code was not given `true`, caught or not. Its text says where |
-| `sidecar_limit` | `limit` | Your code passed a limit at the call that passed it: a 22nd write, a page too large, data past what a worker may name. Its text names the limit (`reference-limits.md`) |
+| `sidecar_limit` | `limit` | Your code passed a limit at the call that passed it: a 22nd write, a page too large, data past what a worker may name. Its text names the limit (`reference-limits.md`). Or a query read, or SQL was given, a whole number past what JavaScript holds exactly ([Prefetch](prefetch.md)) |
 | `sidecar_call_unreadable` | `call_unreadable` | The SDK could not read what the server sent it, and ran none of your code: a bug in the SDK or the server |
 
 None of them costs your handlers' process: it takes the next request
@@ -532,7 +532,7 @@ Run it, and it fails again, with the stack:
 --- the handlers' output ---
 [route] .create_product: Expected ',' or '}' after property value in JSON at position 87 (line 1 column 88)
     at JSON.parse (<anonymous>)
-    at route (handlers/create_product.ts:7:23)
+    at route (handlers/create_product.ts:8:23)
     ...
 --- end of the handlers' output ---
 answer flag       failure

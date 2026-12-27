@@ -2,14 +2,25 @@
 
 Your application has rules: stock is never below zero, an order is paid
 by one charge, a cancelled order stays cancelled, only whoever placed an
-order can see it. Each kind of rule has one place where it is stated
-once and held for every request. This page says which, with an example
-from the example shop (`examples/ecommerce-ts`) for each.
+order can see it. This page says where they go, with examples from the
+example shop (`examples/ecommerce-ts`).
+
+**The handler decides. The database only says what a row can be.** Put a
+rule in the handler unless it is one of three things the schema holds for
+every handler at once: nothing twice (`UNIQUE`), what a row points to
+exists (`REFERENCES`), and what one value may be (`CHECK (inventory >=
+0)`).
+
+You may be used to keeping rules in the database, because two requests
+could change the same row between your check and your write. Here they
+cannot: one change runs at a time, from reading its rows to saving its
+writes, so what your handler checked is still true when it saves.
 
 | The rule is about | It goes | When it is broken |
 |---|---|---|
-| One row, something that must be unique, or a row that must exist | The schema: `CHECK`, `UNIQUE`, `REFERENCES` | The database refuses the write; nothing of the request is saved |
+| What a person may do, and when | The handler: a status of its own | The person is told why |
 | What a handler expects of the rows it was given | An `assert` in the handler | The handler throws; nothing is saved |
+| What one value may be, something that must be unique, or a row that must exist | The schema: `CHECK`, `UNIQUE`, `REFERENCES` | The database refuses the write; nothing of the request is saved |
 | A value that depends on the current one | A relative write: `SET inventory = inventory - ?2` | |
 | Two calls from one page that may cross | The design of the action: a relative write, the version the page saw, or one call at a time | |
 | Time: what may follow what | The handler that decides the change, or rows that keep the history | |
@@ -19,7 +30,7 @@ In every case, a handler still answers what a user can cause with a
 status of its own ("Insufficient inventory"). The schema and the
 assertions are for what only a bug can cause.
 
-## A rule about one row, or about uniqueness: the schema
+## What a row can be: the schema
 
 State it in `schema.sql`, and name it, so that the message names it:
 
@@ -37,11 +48,10 @@ CREATE UNIQUE INDEX order_charge_once ON orders (charge_id) WHERE charge_id != '
 
 The database then checks it on every write, whoever makes it: every
 handler, the action a worker names, a cron, you in the `sqlite3` tool. A
-`CHECK` can say anything about the row being written: a range, a list of
-allowed values (`status IN ('pending', 'confirmed', 'failed',
-'cancelled')`), or how two of its columns agree (`line_total_cents =
-quantity * price_cents`). `UNIQUE` and `PRIMARY KEY` say what may exist
-once.
+`CHECK` says what one value may be: a range, or a list of allowed values
+(`status IN ('pending', 'confirmed', 'failed', 'cancelled')`). When it may
+go from one to another is the handler's to decide. `UNIQUE` and `PRIMARY
+KEY` say what may exist once.
 
 The shop still checks its stock itself and answers "Insufficient
 inventory": a user asking for too much is not a bug. The constraint
@@ -247,9 +257,9 @@ import { assert, worker } from "tigerweb-node";
 
 // [handle] .create_order
 export function handle(ctx: HandleContext, db: WriteDb): string {
-  const items = ctx.data.items as Array<{ product_id: string; quantity: number }>;
+  const items = lines_of(ctx.data.items);
   const products = ctx.prefetched.products as Array<any>;
-  // `route` made one line per product, and an id is a product's key:
+  // `lines_of` makes one line per product, and an id is a product's key:
   // at most one row each.
   assert(products.length <= items.length);
   ...
@@ -379,6 +389,130 @@ says that its writes and the request for the worker were saved together.
 The worker has not run yet, and may fail. So the page says "Payment is
 being taken", not "Paid"; the action the worker names records what came
 of it ([workers](workers.md)).
+
+## What a person typed: a message beside each field
+
+Someone who types a name that is too long is told so, beside the name,
+and keeps what they typed. So `route` does not judge it. `route` settles
+the shape of the request, and returns `null` only for one that no page
+of yours sends: no object, or no id where the page makes one. Its `null`
+is answered "This could not be done", which helps nobody. What a person
+typed is judged in `handle`.
+
+One function says what is wrong, with a message for every field and `""`
+for one that is fine. `handle` calls it to decide, and `render` calls it
+again to say. This is the shop's, for a product (the constants are in
+its `limits.ts`, with a reason beside each):
+
+```ts
+export function product_problems(product: any) {
+  const problems = { name_error: name_problem(product.name), price_error: "" };
+  if (!Number.isSafeInteger(product.price_cents) || product.price_cents < 0) {
+    problems.price_error = "A price is a whole number of cents.";
+  } else if (product.price_cents > price_cents_max) {
+    problems.price_error = `A price is at most ${price(price_cents_max)}.`;
+  }
+  return problems;
+}
+
+export function any_problem(problems: Record<string, string>): boolean {
+  return Object.values(problems).some((message) => message !== "");
+}
+```
+
+The action, `create_product`. An edit of a product uses the same
+function, so the two cannot come to differ:
+
+```ts
+// [route] .create_product
+// match POST /products
+export function route(req: RouteRequest): RouteResult | null {
+  const parsed = JSON.parse(req.body || "{}");
+  if (parsed === null || typeof parsed !== "object") return null;
+  const id = String(parsed.id || "");
+  if (!/^[0-9a-f]{32}$/.test(id)) return null;
+  return { id, data: { id, name: parsed.name, price_cents: parsed.price_cents } };
+}
+
+// [prefetch] .create_product
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return { existing: db.query("SELECT id FROM products WHERE id = ?1", ctx.id) };
+}
+
+// [handle] .create_product
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  if (any_problem(product_problems(ctx.data))) return "invalid";
+  if (ctx.prefetched.existing) return "version_conflict";
+  db.execute("INSERT INTO products (id, name, price_cents) VALUES (?1, ?2, ?3)",
+    ctx.id, ctx.data.name, ctx.data.price_cents);
+  return "ok";
+}
+
+// [render] .create_product
+export function render(ctx: RenderContext, page: Page): void {
+  const problems = product_problems(ctx.data);
+  switch (ctx.status) {
+    case "ok":
+      page.sig({ ...problems, name: "", price: "", message: "Product added." });
+      return;
+    case "invalid":
+      page.sig({ ...problems, message: "" });
+      return;
+    case "version_conflict":
+      page.sig({ ...problems, message: "Product already exists" });
+      return;
+  }
+  throw new Error("unreachable: " + ctx.status);
+}
+```
+
+And the page, with a signal for each field and one for its message:
+
+```html
+<script type="kissly">
+sig name = "";
+sig name_error = "";
+sig price = "";
+sig price_error = "";
+sig message = "";
+async function add() {
+  const price_cents = price.trim() === "" ? null : Number(price);
+  await action.create_product(null, { id: genId(), name, price_cents });
+}
+</script>
+<form onsubmit="add()">
+  <label for="name">Name</label>
+  <input id="name" value="{{name}}" oninput="name = this.value">
+  <p role="alert">{{name_error}}</p>
+  <label for="price">Price, in cents</label>
+  <input id="price" value="{{price}}" oninput="price = this.value">
+  <p role="alert">{{price_error}}</p>
+  <button>Add</button>
+</form>
+<p role="status">{{message}}</p>
+```
+
+- **Every answer sets every message**, on `"ok"` too. That is what takes
+  away the message of a field that has been put right.
+- **What was typed stays**, because the answer sets no signal that holds
+  it. Only `"ok"` empties the form.
+- **An empty field is not 0.** `Number("")` is, so the page sends `null`,
+  and the function refuses it.
+- **`prefetch` runs before `handle`**, with whatever was typed. Where a
+  query takes a typed value, as the shop's sign-in takes an email, make
+  it a string in `route` (`String(parsed.email || "")`): any text is a
+  value a query can take, and an object is not.
+- **A text over the project's `body_max` reaches no handler.** The page
+  shows the framework's notice, which names the limit
+  ([a request that is too large](failures.md#a-request-that-is-too-large)).
+- **A request that no page's script made** (`ctx.dispatch` is `null`)
+  cannot carry a signal. If the action is to answer one, write the
+  messages as markup, as the shop's `answer.ts` does.
+
+Under `tiger-web dev`, a request that every route returned `null` for is
+answered with the action's name: "create_product: its route returned
+null: the page sent the wrong shape, or a rule about typed input belongs
+in the handle."
 
 ## A write that depends on the current value: write it relative
 

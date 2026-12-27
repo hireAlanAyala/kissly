@@ -1,5 +1,9 @@
 # A client that stops reading: what closes it (measured 2026-12-11)
 
+**Since 2026-12-26 the server bounds these itself** ("The server's own
+bounds", at the end). What is between here and there is what the kernel
+does alone, as it was measured before.
+
 Two reviews said the server has no deadline on sending a response, so
 a client that stops reading holds its connection and, for a page over
 64 KiB, one of the eight large response buffers, forever. Measured: it
@@ -87,7 +91,7 @@ end of each run; none was left behind.
   send, so only keepalive runs. Both hold one of the 128 connections,
   not a large buffer.
 
-## What follows for the pool
+## What followed for the pool then
 
 The count stays 8 (`constants.response_large_buffers_max`). The owner
 held it at 8 until the server had a deadline on a send; that deadline
@@ -96,3 +100,44 @@ at most about 92 s. Eight stalled clients still refuse every large
 page for that long (run 2), and a client that trickles holds one with
 no bound: a larger count does not close either, it only raises the
 number of clients they take.
+
+## The server's own bounds (2026-12-26)
+
+There are 128 connections and the kernel ends none whose peer lives, so
+one person who opened 128 and left them open shut everyone out. Run
+against a release server on loopback, 128 hostile clients and one that
+behaves beside them:
+
+| 128 clients that | before | now |
+|---|---|---|
+| open and send nothing | not served in 110 s | served in 0.02 s |
+| stay after an answer | not served in 110 s | served in 0.01 s |
+| send headers a byte a second | not served in 110 s | served when their 20 s end |
+| send a body a byte a second | not served in 110 s | served when their 20 s end |
+| read 3 bytes a second of their answers | not served in 80 s | served when their 30 s end |
+
+`src/framework/connection_bounds.zig` is the whole of it, and its header
+says how a connection ends without losing a request that had arrived;
+the numbers and their reasons are in `constants.zig`. The connections are
+looked at once a second, and in a tick in which every place is taken and
+a client waits. What a request pays: 6 instructions of 112,000
+(`perf stat`, user space, the shop's `GET /products`, 64 and 128
+connections), and requests a second did not move beyond the runs' noise.
+
+What a client is sent is counted by what its machine acknowledged
+(`TCP_INFO`), not by what `send` took: the kernel takes megabytes at
+once and then nothing for minutes from a slow and honest client.
+
+**What it does not do.** A connection whose request is arriving is not
+ended to make room, so 128 half requests, sent again as each is ended,
+make a new client wait for up to 20 s. Nor does anything here count by
+address. That was considered and not built:
+
+- behind a proxy, which is how the server is meant to be run, every
+  client has the proxy's address: a limit would be the site's, not a
+  person's, and to read the person's from a header is to trust whoever
+  can write it;
+- without one, an office or a phone network is one address for many
+  people, and an attacker has many (one IPv6 line is 2^64 of them);
+- a proxy holds thousands of idle and half-sent clients at little cost
+  and hands on whole requests; it is the place to count by address.

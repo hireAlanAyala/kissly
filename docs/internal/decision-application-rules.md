@@ -3,6 +3,55 @@
 **Date:** 2026-12-13. The owner asked for this to be documented as
 explored, with this verdict. For users: `docs/guide/where-a-rule-goes.md`.
 
+## The handler decides, and the database is thin (owner, 2026-12-26)
+
+The owner: "I feel like for the most part it should be in the handler
+with the db only doing what makes sense. I believe in a thin db like
+sqlite does." Where the verdict of 2026-12-13 below puts a rule in the
+schema first, this holds instead.
+
+**An application's business rules are its handlers. The schema says only
+what a row can be**, whoever writes it:
+
+| In the schema | In the handler |
+|---|---|
+| Nothing twice (`UNIQUE`, `PRIMARY KEY`) | Everything else: who may, when, in what order, how much |
+| What a row points to exists (`REFERENCES`) | A person's mistake: a status of its own, with its answer |
+| What one value may be (`NOT NULL`, a range, a list) | What only a bug can cause: `assert`, `.expectRows(n)` |
+
+So a developer does not choose where a rule goes. "Stock is never below
+zero" is what one value may be; "a paid order cannot be cancelled" and
+"a paid order names its charge" are decisions.
+
+**Why Kissly can afford it.** Applications put rules in their database
+mostly because of three things this framework does not have:
+
+1. **Two requests that change the same rows at once.** Elsewhere a check
+   in the code can be out of date by the time it writes. Here one
+   mutation runs at a time, from reading its rows to its commit
+   (`decision-mutation-turn.md`), so what a handler checked is still true
+   when its writes are saved.
+2. **Several programs that write to one database.** Here one server owns
+   it, and every change is a handler: a page's action, a worker's end, a
+   cron.
+3. **Half-done changes.** A handler's writes are saved together or not at
+   all, and an `assert` that fails saves nothing.
+
+**Why it is better there.** A rule in a handler is read beside the
+decision it belongs to, answers a person in words, is tested as code,
+and is replayed with the exact rows it saw. A change to it is a
+change of code; a change to a constraint makes the table again.
+
+**What stays in the schema, and why.** An `assert` protects its own
+handler only. Several actions move stock, and one line in the schema
+holds for all of them, and for the one written next year. That is worth
+it for what is true of a value for ever; it is not a place for a rule
+about what may happen next.
+
+**What it does not cover.** A change made by hand with the `sqlite3` tool
+passes no handler. A handler sees the rows it read, from before its own
+writes; `.expectRows` is the check on what a write did.
+
 ## The question
 
 How are an application's own business rules kept on this framework?
@@ -185,6 +234,8 @@ Only what makes option 1 visible and safe; no new API.
   (`SET inventory = inventory - ?2`), and keeps its explicit statuses.
 
 ## The verdict (2026-12-13)
+
+Its first point is narrowed by the owner's of 2026-12-26, at the top.
 
 - **State rules in the data, and refuse a violation as an ordinary
   result.** A rule about one row or about uniqueness is a constraint;
