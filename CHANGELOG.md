@@ -6,6 +6,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#157](https://github.com/hireAlanAyala/tiger_web/pull/157)
+
+  The docs have recipes: short answers with the whole code. The first shows that a worker is
+  running. The guide on workers showed SQL joined with `+`, which the build refuses.
+
 - [#156](https://github.com/hireAlanAyala/tiger_web/pull/156)
 
   The server's one thread no longer takes SQLite's lock at every call into it. A small write costs

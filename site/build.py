@@ -1,8 +1,9 @@
 """Builds the whole of kissly.dev, the folder site/out, from its sources:
 
   site/landing/*              -> out/            the home page, as it is
-  site/docs/*.md, essays/,    -> out/docs/index.html, kissly-docs.md (the same
-  snippets/, template.html       sections as Markdown) and llms.txt
+  site/docs/*.md, recipes/,   -> out/docs/index.html, kissly-docs.md (the same
+  essays/, snippets/,            sections as Markdown) and llms.txt
+  template.html
   docs/guide/reference-*.md   -> the Reference sections of the same page
 
 Run: python3 site/build.py, with the packages of site/requirements.txt
@@ -30,6 +31,7 @@ def write(path, text):
         f.write(text)
 GROUPS = [("Fast track", ['01-why-kissly.md', '02-actions.md', 'the-page.md', '03-constraints.md', '04-any-language.md', '05-a-bug-played-back.md', '06-fast-and-checked.md', '07-what-kissly-promises.md']),
           ("Deep dive", ['08-software-that-cant-fail.md', '09-testing.md', '10-workers.md', '11-crons.md', '12-limits.md', '13-dev-tools-and-the-cli.md', '14-credits.md']),
+          ("Recipes", ['recipes/show-a-worker-is-running.md']),
           ("Essays", ['essays/determinism.md', 'essays/hidden-control-flow.md', 'essays/two-copies-of-the-truth.md', 'essays/agents-should-decide-less.md', 'essays/check-it-again.md']),
           # Written from the code, not by hand: see the top of this file.
           ("Reference", [os.path.join(GUIDE, 'reference-cli.md'), os.path.join(GUIDE, 'reference-limits.md')])]
