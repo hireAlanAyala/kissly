@@ -280,6 +280,9 @@ From `syntax-audit.md` unless said otherwise.
 The owner, 2026-12-27. What an error owes its reader:
 `../internal/decision-error-messages.md`.
 
+- [ ] **The system that keeps errors clear** (`errors.md`): decided
+  2026-12-27. One shape everywhere, a name for each, a test that causes
+  each. Begun when #155 and the first half of `keep-the-data.md` are in.
 - [ ] The 114 bad errors of the build and of everyday development: being
   fixed.
 - [ ] **What running an application does to its data.** Tried on a clean
