@@ -1,6 +1,6 @@
 # How the Kissly docs are split (internal, not built into the site)
 
-The docs have three families written by hand, and a fourth written from the code. `site/build.py`'s GROUPS list sets which page goes where.
+The docs have four families written by hand, and a fifth written from the code. `site/build.py`'s GROUPS list sets which page goes where.
 
 ## Fast track
 High level. Hooks the reader and gives them enough value to stay. Short pages, read in order, the why and a gist of the how.
@@ -11,6 +11,11 @@ No Get started yet: these are public docs for a private alpha.
 The real docs. Keeps the reader long term: the full API, rules, limits and tools.
 Pages: Don't fail, Testing, Workers, Crons, Limits, Dev tools, Credits.
 Later: a page on what goes back to the user (live pages, sessions), under a less web-centric name.
+
+## Recipes
+One task a page, read in a minute: only the lines that matter, in the order you write them. Files live in recipes/.
+Pages: Show that a worker is running.
+The code is from a whole app, `examples/recipes/<name>`, that a test runs in a browser (`src/project_tests_recipe_<name>.zig`). A new recipe is the page, its app, its test, a line in `recipes` of `src/docs_check.zig` and a name in GROUPS.
 
 ## Essays
 Beliefs and concepts that don't fit into the docs: the ideas behind Kissly, written out at length. Files live in essays/.
@@ -25,9 +30,10 @@ Pages: Every command and flag, Every limit.
 
 What a chapter says is checked against the code by `./zig/zig build tidy` (`src/docs_check.zig`): a flag of the command line, a build error's name in square brackets after `error`, and a number with its unit (`5 seconds`, `64 KB`) must exist in the reference, or the check names the file and line. A number that is not a limit (a measurement, an example) is listed there with what it is.
 
-The code in the chapters and in `snippets/` is not compiled or run by anything: it shows SDKs that do not exist yet (Rust in the chapters, five languages in `snippets/`), and its TypeScript is not today's SDK either (`PrefetchCtx`, `req.param`). When a chapter shows code of an SDK that exists, take it from a file the tests build.
+The code of a recipe is held to its app by the same check: a block that is not in the app, word for word, is refused. The code in the chapters and in `snippets/` is not compiled or run by anything: it shows SDKs that do not exist yet (Rust in the chapters, five languages in `snippets/`), and its TypeScript is not today's SDK either (`PrefetchCtx`, `req.param`). When a chapter shows code of an SDK that exists, take it from a file the tests build.
 
 ## Where new content goes
 - Would it hook a new reader in a few minutes? Fast track.
 - Does someone need it to build with Kissly? Deep dive.
+- Is it one task someone wants done now, that code of a page's length shows? Recipes.
 - Is it a belief or an argument, not something to look up? Essays.

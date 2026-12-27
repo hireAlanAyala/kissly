@@ -1,5 +1,8 @@
 # What belongs in `server.zig`, and what leaves it
 
+**Done, 2026-12-27**: steps 1 and 5 in #138, steps 2 to 4 in #147. Kept
+for its reasons until they are in `../internal/`.
+
 **Approved by the owner, 2026-12-26**, in this order. Where the design
 or the review below says otherwise, this list holds.
 

@@ -7,8 +7,9 @@
 //! right once got fourteen errors, all in files they cannot change.
 //!
 //! The check runs in the projects other tests make (`check`): the starter
-//! and the guide's app (`project_tests_first_app.zig`), and the example
-//! shop's handlers (`project_tests.zig`). A developer's own mistake is
+//! and the guide's app (`project_tests_first_app.zig`), a recipe's app
+//! (`project_tests_recipe_worker_progress.zig`), and the example shop's
+//! handlers (`project_tests.zig`). A developer's own mistake is
 //! still an error, at their line (`mistake_check`).
 //!
 //! Imported by `project_tests.zig`: it is in its binary.
