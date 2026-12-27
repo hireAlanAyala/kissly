@@ -258,6 +258,10 @@ async function main(): Promise<void> {
   try {
     const crate = join(work, "kissly");
     cpSync(join(root, "packages/rust/kissly"), crate, { recursive: true });
+    // The pin beside it, as in the tree: rustup looks upwards from the
+    // crate for its toolchain, and finds the machine's default without it.
+    const pin = "rust-toolchain.toml";
+    cpSync(join(root, "packages/rust", pin), join(work, pin));
     const read = () => rustSurface(crate, root, join(work, "target"));
     expect("rust: the SDK as it is", sayOf("rust", read(), exceptions.rust), []);
     for (const { what, edits, expected } of rust_plants) {
