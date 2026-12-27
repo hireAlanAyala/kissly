@@ -127,6 +127,7 @@ const code_files = [_][]const u8{
     "examples/ecommerce-ts/tests/code_once.test",
     "examples/ecommerce-ts/tests/money.test.ts",
     "examples/ecommerce-ts/tests/order_is_private.test",
+    "examples/ecommerce-ts/tests/retry_same_charge.test",
 };
 
 /// Pages whose blocks of `code_languages` are taken from `code_files`.

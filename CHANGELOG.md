@@ -6,6 +6,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  A written test can say what a worker was told: `given {"amount": 3998, "key": "$order"}`, under
+  the worker's end. Before, an action that charged for one hour and not for the four that were
+  booked passed every test, because a test only said how the payment ended.
+
+  - It is the whole of the data the action passed: a field too many, one missing or another value
+    fails the step, which shows both. Without it a test runs as before.
+  - Breaking: a person of a test can no longer be named `given`.
+
 - [#143](https://github.com/hireAlanAyala/tiger_web/pull/143)
 
   Every call you make of the TypeScript SDK takes the same arguments each time. None is optional:
