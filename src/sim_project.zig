@@ -128,7 +128,7 @@ const Worker = struct {
 pub const Options = struct {
     /// The lineage a new log is given.
     lineage: u128,
-    secret_key: *const [auth.key_length]u8,
+    secret_key: *const auth.Key,
     /// The slots of the failure record, which keeps every CALL.
     record_slots: u32,
     /// What the handlers' processes are started with (`sh -c`).

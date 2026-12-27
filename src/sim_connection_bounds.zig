@@ -11,6 +11,7 @@ const PRNG = stdx.PRNG;
 const App = @import("app.zig");
 const SimIO = @import("sim_io.zig").SimIO;
 const Trace = @import("trace.zig");
+const auth = @import("framework/auth.zig");
 const constants = @import("framework/constants.zig");
 const marks = @import("framework/marks.zig");
 const time_mod = @import("framework/time.zig");
@@ -18,7 +19,7 @@ const ServerType = @import("framework/server.zig").ServerType;
 
 const Server = ServerType(App, SimIO, App.Storage);
 const Connection = @typeInfo(@TypeOf(@as(Server, undefined).connections)).pointer.child;
-const test_key = "tiger-web-test-key-0123456789ab!";
+const test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
 
 /// The client that behaves, and another beside it.
 const honest = 0;

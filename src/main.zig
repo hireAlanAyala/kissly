@@ -161,7 +161,7 @@ pub const ServerOptions = struct {
 /// Run the server. Returns errors instead of calling process.exit.
 /// Blocks indefinitely in the event loop until the process is killed.
 pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
-    const secret_key = try validate_config_opts(opts);
+    const secret_key = auth.Key.init(try validate_config_opts(opts));
     const trace_max_bytes: ?u64 = if (opts.trace)
         trace_size_parse("--trace-max", opts.trace_max.?) orelse return error.InvalidConfig
     else
@@ -249,7 +249,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     var sm = StateMachine.init(
         &storage,
         @truncate(std.crypto.random.int(u128)),
-        secret_key,
+        &secret_key,
     );
 
     // The failure record, beside the log (`failure_record.zig`).

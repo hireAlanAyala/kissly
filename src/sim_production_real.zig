@@ -254,7 +254,7 @@ pub const Production = struct {
         const port_path = try production.path(".port");
         std.fs.cwd().deleteFile(port_path) catch {};
         var environment = try std.process.getEnvMap(arena);
-        try environment.put("SECRET_KEY", sim_production.secret_key);
+        try environment.put("SECRET_KEY", @import("sim_io.zig").test_secret);
         var socket_buf: [paths.path_max]u8 = undefined;
         var child = std.process.Child.init(&.{
             "sh",

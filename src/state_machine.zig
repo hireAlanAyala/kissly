@@ -78,7 +78,7 @@ pub fn StateMachineType(comptime Storage: type) type {
 
         storage: *Storage,
         prng: PRNG,
-        secret_key: *const [auth.key_length]u8,
+        secret_key: *const auth.Key,
 
         /// The server's wall clock, in microseconds since the Unix epoch,
         /// as of its last tick (`update_time` in `server.zig`, every tick,
@@ -111,7 +111,7 @@ pub fn StateMachineType(comptime Storage: type) type {
         pub fn init(
             storage: *Storage,
             prng_seed: u64,
-            secret_key: *const [auth.key_length]u8,
+            secret_key: *const auth.Key,
         ) StateMachine {
             var newest: [constants.revocations_cache_max]revocations.Cutoff = undefined;
             const loaded = storage.revoked_load(&newest);

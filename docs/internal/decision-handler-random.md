@@ -45,7 +45,8 @@ Taken when the slot takes its reference (`slot_reference_take` in
 `server_failures.zig`): one HMAC per operation, about 0.57 µs (measured
 2026-12-12, ReleaseSafe, on the owner's machine; the cookie verify of
 `hmac_session_benchmark.zig`, one HMAC over 40 bytes plus hex decoding,
-is calibrated at 2.1 to 2.7 µs). Held on the slot beside the reference
+is calibrated at 2.1 to 2.7 µs), and half that since 2026-12-26, when
+the hash of the key was kept from the start (`auth.Key`). Held on the slot beside the reference
 (`PipelineSlot.random`) and cleared with it in `pipeline_reset`. Every
 CALL of the operation carries it, after the user, in the operation's
 context (`protocol.operation_context_size`, 72 bytes; protocol 13). An

@@ -6,6 +6,24 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#141](https://github.com/hireAlanAyala/tiger_web/pull/141)
+
+  Fixed: a text value that begins with a byte order mark (U+FEFF) reached a TypeScript handler or
+  worker without it. A handler that read such a value and wrote it back changed what was stored,
+  with nothing said. `req.body` lost it the same way.
+
+  - A request whose JSON body begins with a byte order mark is now refused by
+    `JSON.parse(req.body)`. No browser sends one.
+  - The server and a TypeScript sidecar check what they send each other in a quarter of the time:
+    for a page of 130 KB, 261,000 cycles of the server instead of 1,042,000.
+  - A browser's request headers take 11,900 instructions to read instead of 54,600. What is refused
+    is as before.
+  - What a handler answers is checked for control bytes in a twentieth of the work: for a page of
+    130 KB, 110,000 instructions instead of 2,210,000. That was most of what such a page cost the
+    server. What is refused, and the log's words for it, are as before.
+  - Checking a visitor's cookie and making a request's random seed take half the work. Cookies and
+    seeds are the same.
+
 - [#139](https://github.com/hireAlanAyala/tiger_web/pull/139)
 
   Actions that write do less work: the server keeps the prepared statement of every write, as it

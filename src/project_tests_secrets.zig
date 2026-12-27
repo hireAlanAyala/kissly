@@ -70,7 +70,7 @@ pub fn check_cookie(server: *const project_tests.ProjectServer) !void {
     const answer = try server.request_with_cookie(.GET, "/", null, null);
     try answer.response.expect_ok();
     const cookie = answer.set_cookie orelse return error.TestUnexpectedResult;
-    try std.testing.expect(auth.verify_cookie(cookie, secret_key) != null);
+    try std.testing.expect(auth.verify_cookie(cookie, &auth.Key.init(secret_key)) != null);
 }
 
 /// Every one of `starters` started the project's code, and no start of

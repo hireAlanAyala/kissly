@@ -1154,7 +1154,8 @@ pub const SimIO = struct {
 
 // --- Helpers used by SimIO methods ---
 
-pub const test_key: *const [auth.key_length]u8 = "tiger-web-test-key-0123456789ab!";
+pub const test_secret = "tiger-web-test-key-0123456789ab!";
+pub const test_key: *const auth.Key = &auth.Key.init(test_secret);
 
 /// The time the cookies of the tests are stamped with: the simulated
 /// clock's start (`TimeSim`'s epoch), in milliseconds. A cookie of a

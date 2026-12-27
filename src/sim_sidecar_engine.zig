@@ -2014,6 +2014,48 @@ test "engine: a navigation's answer that places or removes fails, nothing applie
     );
 }
 
+test "engine: an item with a byte it may not hold is refused, the log saying which and where" {
+    // At the first place and the last, past the first block of bytes, which
+    // are looked at together (`control_bytes.zig`), and past a selector,
+    // which the place counts.
+    const cases = [_]struct { kind: protocol.ItemKind, bytes: []const u8, mark: []const u8 }{
+        .{ .kind = .html, .bytes = "\x01a", .mark = "holds byte 0x01 at 0" },
+        .{ .kind = .html, .bytes = "a" ** 40 ++ "\x7f\x00", .mark = "holds byte 0x7f at 40" },
+        .{ .kind = .html, .bytes = "a" ** 9_000 ++ "\x1f", .mark = "holds byte 0x1f at 9000" },
+        .{ .kind = .append, .bytes = "#a\n\x01", .mark = "holds byte 0x01 at 3" },
+        .{ .kind = .html, .bytes = "\t\r\n\x0b", .mark = "holds byte 0x0b at 3" },
+        .{
+            .kind = .append,
+            .bytes = "#a\n" ++ "b" ** 64 ++ "\x01",
+            .mark = "holds byte 0x01 at 67",
+        },
+        .{
+            .kind = .js,
+            .bytes = "{\"code\":\"f(a)\",\"values\":{\"a\":\"</script>\"}}",
+            .mark = "holds byte 0x3c at 30",
+        },
+        .{ .kind = .js, .bytes = "<", .mark = "holds byte 0x3c at 0" },
+        .{ .kind = .signals, .bytes = "{\"a\":\"\t\"}", .mark = "holds byte 0x09 at 6" },
+        .{ .kind = .signals, .bytes = "{}\n", .mark = "holds byte 0x0a at 2" },
+    };
+    for (cases) |case| {
+        var h: TestHarness = undefined;
+        try h.init();
+        defer h.deinit();
+
+        h.connect_sidecar();
+        h.connect_http();
+        var list_buf: [10_000]u8 = undefined;
+        const items = [_]kissly.Item{.{ .kind = case.kind, .bytes = case.bytes }};
+        h.sidecar.items = list_encode(&list_buf, &items);
+        const mark = marks.check("handle RESULT refused: item");
+        call_post(&h);
+        _ = h.wait_response() orelse return error.TestUnexpectedResult;
+        try std.testing.expect(std.mem.endsWith(u8, mark.message(), case.mark));
+        try mark.expect_hit();
+    }
+}
+
 test "engine: a placement's or a removal's selector out of the protocol is a violation" {
     const cases = [_]struct { kind: protocol.ItemKind, bytes: []const u8, mark: []const u8 }{
         .{ .kind = .append, .bytes = "#list", .mark = "not ended by a line feed" },

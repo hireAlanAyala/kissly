@@ -79,7 +79,7 @@ const constants = @import("framework/constants.zig");
 const StateMachine = App.StateMachineWithType(Storage);
 const Trace = @import("trace.zig");
 
-const test_key: *const [auth.key_length]u8 = "tiger-web-test-key-0123456789ab!";
+const test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
 
 // =====================================================================
 // SimSidecar — deterministic sidecar process simulator

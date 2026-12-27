@@ -72,26 +72,49 @@ _Static_assert(__atomic_always_lock_free(8, 0), "a u64 atomic must be lock-free"
 _Static_assert(HANDOFF_EXCHANGES_MAX < HANDOFF_ASSIGNMENT_STEP, "a run's exchanges fit a step");
 
 // Self-contained CRC32 (IEEE 802.3 / ISO-HDLC, polynomial 0xEDB88320),
-// the table computed at first use and checked against a known vector
-// (`handoff_crc_self_test`): a table typed in by hand once went wrong
-// byte by byte. Same algorithm as zlib's crc32() and Zig's
-// std.hash.crc.Crc32.
-static uint32_t handoff_crc_table[256];
+// the same as zlib's crc32() and Zig's std.hash.crc.Crc32, eight bytes a
+// step: every byte of a CALL and of its answer passes through it, and
+// one a step took four times as long. `[k][n]` is what the byte n leaves
+// in the CRC once k more bytes have followed it, so [0] alone is the
+// byte-at-a-time table (shm_layout.zig, `crc_tables`, is the twin). Made
+// at first use and checked (`handoff_crc_self_test`): a table typed in
+// by hand once went wrong byte by byte.
+static uint32_t handoff_crc_tables[8][256];
 static int handoff_crc_ready = 0;
 
 static inline void handoff_crc_init(void) {
   for (uint32_t n = 0; n < 256; n++) {
     uint32_t c = n;
     for (int k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-    handoff_crc_table[n] = c;
+    handoff_crc_tables[0][n] = c;
+  }
+  for (int k = 1; k < 8; k++) {
+    for (int n = 0; n < 256; n++) {
+      uint32_t before = handoff_crc_tables[k - 1][n];
+      handoff_crc_tables[k][n] = (before >> 8) ^ handoff_crc_tables[0][before & 0xFF];
+    }
   }
   handoff_crc_ready = 1;
 }
 
+static inline uint32_t handoff_crc32_bytes(uint32_t crc, const uint8_t *buf, uint32_t len) {
+  crc = ~crc;
+  for (uint32_t i = 0; i < len; i++) {
+    crc = handoff_crc_tables[0][(crc ^ buf[i]) & 0xFF] ^ (crc >> 8);
+  }
+  return ~crc;
+}
+
 static inline uint32_t handoff_crc32(uint32_t crc, const uint8_t *buf, uint32_t len) {
   crc = ~crc;
-  for (uint32_t i = 0; i < len; i++) crc = handoff_crc_table[(crc ^ buf[i]) & 0xFF] ^ (crc >> 8);
-  return ~crc;
+  for (; len >= 8; buf += 8, len -= 8) {
+    uint64_t block; // LE, as the host is (above)
+    memcpy(&block, buf, 8);
+    block ^= crc;
+    crc = 0;
+    for (int i = 0; i < 8; i++) crc ^= handoff_crc_tables[7 - i][(block >> (8 * i)) & 0xFF];
+  }
+  return handoff_crc32_bytes(~crc, buf, len);
 }
 
 // CRC32 over len_bytes ++ payload_bytes (TB convention). The table is
@@ -110,7 +133,11 @@ static inline uint32_t handoff_crc_frame(const uint8_t *payload, uint32_t len) {
 
 // Raw CRC32("hello") and the framed CRC of "hello": the same vector
 // is asserted in Zig (worker_dispatch.zig) and TypeScript
-// (shm_layout.ts). Aborts on a mismatch: every frame would fail.
+// (shm_layout.ts). "hello" is too short for a step of eight, so then
+// each byte value at each place of a block, which reads each entry of
+// the tables once, against the byte loop the vector has just checked
+// (under 0.1 ms, once a process). Aborts on a mismatch: every frame
+// would fail.
 static inline void handoff_crc_self_test(void) {
   if (!handoff_crc_ready) handoff_crc_init();
   const uint8_t hello[] = "hello";
@@ -119,6 +146,14 @@ static inline void handoff_crc_self_test(void) {
   if (raw != 0x3610A686u || framed != 0x5CAC007Au) {
     fprintf(stderr, "FATAL: CRC32 drift (raw 0x%08X, framed 0x%08X)\n", raw, framed);
     abort();
+  }
+  for (int i = 0; i < 8 * 256; i++) {
+    uint8_t block[8] = {0};
+    block[i / 256] = (uint8_t)(i % 256);
+    if (handoff_crc32(0, block, 8) != handoff_crc32_bytes(0, block, 8)) {
+      fprintf(stderr, "FATAL: CRC32 drift (byte %d of a block, value %d)\n", i / 256, i % 256);
+      abort();
+    }
   }
 }
 

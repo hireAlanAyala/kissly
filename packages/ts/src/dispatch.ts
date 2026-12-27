@@ -496,7 +496,9 @@ const { submitted, workerFunctions } = registry;
 const kinds: Record<string, OperationKind> = Object.create(null);
 for (const operation of Object.keys(phases)) kinds[operation] = operationKind(registry, operation);
 
-const _decoder = new TextDecoder();
+// `ignoreBOM`: a U+FEFF a request's body begins with is the client's, and
+// `route` is given the body as it was sent (serde.ts says it too).
+const _decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 const _encoder = new TextEncoder();
 
 // Every answer is built in a buffer of this size: a slot's, as the

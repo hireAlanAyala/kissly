@@ -56,7 +56,7 @@ const default_cookie: SimIO.RequestCookie = .{ .signed = .{
 } };
 
 const Server = ServerType(App, SimIO, App.Storage);
-const test_key: *const [auth.key_length]u8 = "tiger-web-test-key-0123456789ab!";
+const test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
 
 /// Run ticks until the server processes pending work.
 fn run_ticks(server: *Server, io: *SimIO, n: usize) void {
