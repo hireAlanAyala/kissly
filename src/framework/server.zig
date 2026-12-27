@@ -43,79 +43,12 @@ const ServerStreamRendersType = @import("server_stream_renders.zig").ServerStrea
 const ServerAnswersType = @import("server_answers.zig").ServerAnswersType;
 const ServerFilesType = @import("server_files.zig").ServerFilesType;
 const ServerProcessesType = @import("server_processes.zig").ServerProcessesType;
+const SidecarChannel = @import("server_processes.zig").SidecarChannel;
 const FailureWriter = @import("failure_record.zig").Writer;
 const FailureCause = @import("failure_record.zig").Cause;
 const TableSet = @import("storage.zig").TableSet;
 const log = marks.wrap_log(std.log.scoped(.server));
 const Trace = @import("../trace.zig");
-
-/// Per-sidecar-connection transport state. One channel per sidecar
-/// Unix-socket connection; lives in `Server.sidecar_channels` (a
-/// plain fixed-size array). Sidecar dispatch records its binding on
-/// `slot.channel`; native dispatch leaves `slot.channel` null.
-///
-/// `ready` reflects READY-handshake state: set true on a valid READY
-/// frame, cleared on close. Sidecar dispatch refuses channels with
-/// `ready == false`.
-///
-/// A channel is not an exclusive resource. One sidecar process polls
-/// every SHM slot, so it has as many requests in flight as there are
-/// pipeline slots; each of those slots names the same channel. What
-/// `slot.channel` records is whose death cancels the request
-/// (`sidecar_on_close`), not a lock.
-///
-/// Design history (recorded so we don't relitigate):
-///
-/// The slot/channel split (57c5b82) first modelled the channel as a
-/// pool resource held by one slot at a time, with an invariant that
-/// at most one slot held any channel. With `sidecar_count = 1` that
-/// put one request in flight to the sidecar whatever the slot count:
-/// 35k req/s became 6k at 64 connections, found only on 2026-12-04
-/// because no gate measures the sidecar path. Before the split, slot
-/// `i` was pinned to connection `i % sidecar_count`, several slots to
-/// a connection; the split kept the pinning out and lost the
-/// cardinality with it.
-///
-/// A parallel busy bitset (`IOPSType`, then the `ClientSessions`
-/// shape) was tried and dropped: `slot.channel` already says which
-/// slots a channel serves. The slot pool is the single source of
-/// truth; the channel array carries only persistent connection state.
-///
-/// Spreading requests over several sidecar processes needs each
-/// process to know which SHM slots are its own, which the protocol
-/// does not say yet (`protocol.zig`, READY). Until then the first
-/// ready channel carries everything and any other is a standby.
-pub const SidecarChannel = struct {
-    ready: bool = false,
-    /// The sidecar process on this connection, by the id it gave in
-    /// READY (the one its supervisor started it with, checked against
-    /// the kernel: `Processes.sidecar_ready_attested`); 0 while not
-    /// ready. A worker is given to a process by this id, the id is what
-    /// tells the server which workers a connection that closed took
-    /// with it, and its kill is asked by it (`sidecar_kills`).
-    process: u64 = 0,
-    /// The code that process answers with, as its READY said; 0 for
-    /// unknown. Copied into each record of a CALL it answered
-    /// (`server_failures.zig`); kept past the close until the slots
-    /// that held the channel are recorded (`sidecar_on_close`).
-    handlers_fingerprint: u128 = 0,
-    /// What the process runs, as its READY said: requests (handlers,
-    /// in a pipeline slot: `ready_channel`), or one worker's run at a
-    /// time (`Workers.worker_channel_idle`). Never both: killing a
-    /// worker process to stop its run must stop nothing else.
-    role: @import("protocol.zig").ProcessRole = .requests,
-    /// This connection's process was asked killed (`sidecar_kill_record`),
-    /// once, whoever ended the connection: the server, which asks as it
-    /// gives up on it (`terminate_sidecar_connection`), or the bus on its
-    /// own (`sidecar_on_close`). Never while ready.
-    kill_asked: bool = false,
-    /// This connection's process was reaped before its close was read
-    /// (`Processes.supervised_reaped`). The channel stays as it was until
-    /// the close, so a CALL may still go to it, and no reap of it is to
-    /// come: what it holds then is given back at the close
-    /// (`Processes.sidecar_reaped_closed`).
-    reaped: bool = false,
-};
 
 /// Pipeline stage for each slot. Single source of truth for both the
 /// dispatch state machine (server.zig commit_dispatch loop) and the
@@ -302,9 +235,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// The engine's answers (`server_answers.zig`).
         pub const Answers = ServerAnswersType(App, Server);
         const Files = ServerFilesType(App, Server);
-        /// Its sidecar processes' kills, recorded for its owner to carry
-        /// out (`server_processes.zig`).
-        pub const Processes = ServerProcessesType(Server);
+        /// Its sidecar processes: who may pair, and whose kill is asked,
+        /// recorded for its owner to carry out (`server_processes.zig`).
+        pub const Processes = ServerProcessesType(App, Server);
 
         pub const connections_max = constants.connections_max;
 
@@ -2647,19 +2580,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             return false;
         }
 
-        /// The sidecar bus connection a channel belongs to: channel i
-        /// is connection i (`sidecar_on_close`, READY). Not the slot's
-        /// index: any slot can name any channel.
-        fn channel_index(server: *const Server, channel: *const SidecarChannel) u8 {
-            const base = @intFromPtr(&server.sidecar_channels[0]);
-            const addr = @intFromPtr(channel);
-            const offset = addr - base;
-            assert(offset % @sizeOf(SidecarChannel) == 0); // aligned to channel boundary
-            const idx = offset / @sizeOf(SidecarChannel);
-            assert(idx < sidecar_connections_max);
-            return @intCast(idx);
-        }
-
         /// Derive slot index from pointer. Slot index = position in
         /// pipeline_slots array = the slot's index in the shared
         /// memory region (`shm_bus`), not a sidecar connection's.
@@ -4082,8 +4002,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(slot.stage != .idle);
             // Taken before the reset clears it. Only a RESULT, read out
             // of a dispatch, is a violation.
-            const violated: ?u8 =
-                if (outcome == .violation) server.channel_index(slot.channel.?) else null;
+            const violated: ?u8 = if (outcome == .violation)
+                Processes.channel_index(server, slot.channel.?)
+            else
+                null;
             if (violated) |index| {
                 assert(ctx == .out_of_dispatch);
                 log.mark.warn("ref={x:0>32}: sidecar: protocol violation by .{s}: closing the " ++
@@ -4416,7 +4338,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
             const channel = &server.sidecar_channels[connection_index];
             if (!channel.ready) {
-                server.sidecar_on_ready_frame(connection_index, frame);
+                Processes.sidecar_on_ready_frame(server, connection_index, frame);
                 return;
             }
             // A process says one thing on its socket, its READY: a
@@ -4440,176 +4362,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 "{d} bytes on its socket after READY: a violation. Its connection is " ++
                 "ended", .{ @tagName(channel.role), channel.process, connection_index, frame.len });
             Processes.terminate_sidecar_connection(server, connection_index);
-        }
-
-        /// READY handshake for one connection. Each connection validates
-        /// independently. Every refusal is an operating error (a sidecar
-        /// that does not belong to this binary), so it is handled: the
-        /// channel stays not ready, the connection is terminated, and
-        /// requests get the failure page (nothing applied) until a
-        /// matching sidecar pairs.
-        fn sidecar_on_ready_frame(server: *Server, connection_index: u8, frame: []const u8) void {
-            assert(connection_index < sidecar_connections_max);
-            assert(!server.sidecar_channels[connection_index].ready);
-            const protocol = @import("protocol.zig");
-
-            const ready = protocol.parse_ready_frame(frame) orelse {
-                log.warn(
-                    "sidecar: invalid READY frame on slot {d}, terminating",
-                    .{connection_index},
-                );
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            };
-            if (ready.version != protocol.protocol_version) {
-                log.mark.warn("sidecar: version mismatch: expected {d}, got {d}", .{
-                    protocol.protocol_version, ready.version,
-                });
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            }
-            if (server.sidecar_ready_refused(connection_index, ready)) {
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            }
-            // Not a transient: the launch line wraps the process, and
-            // every process it starts would be refused the same way.
-            if (!Processes.sidecar_ready_child(server, connection_index, ready)) {
-                Processes.stop_ask(server, .sidecar_not_child);
-                server.sidecar_bus.terminate_connection(connection_index);
-                return;
-            }
-            server.sidecar_channels[connection_index] = .{
-                .ready = true,
-                .process = ready.process,
-                .handlers_fingerprint = ready.handlers_fingerprint,
-                .role = ready.role,
-            };
-            assert(server.sidecar_channels[connection_index].ready);
-            // Pair with `Processes.sidecar_ready_attested`: a process
-            // its supervisor started, from that process's group.
-            if (server.supervised.enabled) {
-                const process = server.supervised.of_id(ready.process).?;
-                const connection = &server.sidecar_bus.connections[connection_index];
-                assert(process.group == connection.peer_group.?);
-                assert(process.group == connection.peer_pid.?);
-            }
-            // A worker process is idle until given a run: it holds no
-            // entry from a process that had its id before (ids are
-            // distinct among the ready, and a close frees its entries).
-            if (ready.role == .worker) assert(server.worker_dispatch.idle(ready.process));
-            // Other code may record what the old could not.
-            if (ready.role == .requests) Workers.held_release(server, ready.handlers_fingerprint);
-            log.info("sidecar: slot {d} ready (role={s}, version={d}, registry=0x{x:0>8}, " ++
-                "process=0x{x}, build={x:0>32}, handlers={x:0>32})", .{
-                connection_index,
-                @tagName(ready.role),
-                ready.version,
-                ready.registry_checksum,
-                ready.process,
-                ready.build_digest,
-                ready.handlers_fingerprint,
-            });
-        }
-
-        /// Whether a READY of this protocol version is refused, having said why
-        /// in the log: another registry, another build, a process id that is
-        /// none or taken, a process the server did not start or could not
-        /// kill (`Processes.sidecar_ready_attested`), or one more process
-        /// than its role may have.
-        fn sidecar_ready_refused(
-            server: *const Server,
-            connection_index: u8,
-            ready: @import("protocol.zig").ReadyPayload,
-        ) bool {
-            const protocol = @import("protocol.zig");
-            assert(connection_index < sidecar_connections_max);
-            assert(!server.sidecar_channels[connection_index].ready);
-            assert(ready.version == protocol.protocol_version);
-            // Derived from the compiled-in enum: there is no second list
-            // of operations that could disagree with the one dispatched on.
-            const registry_checksum_expected = comptime protocol.registry_checksum(App.Operation);
-
-            // Operations cross the wire as numbers. A sidecar numbered
-            // from another registry would have every one misread, so it
-            // must never be marked ready. Warn, not err: the server keeps
-            // running and recovers as soon as a matching sidecar pairs.
-            if (ready.registry_checksum != registry_checksum_expected) {
-                log.mark.warn("sidecar: operation registry mismatch on slot {d}: " ++
-                    "this binary was built with registry checksum 0x{x:0>8}, " ++
-                    "the sidecar with 0x{x:0>8}. Refusing to pair; requests " ++
-                    "are answered that nothing was applied. Rebuild the project " ++
-                    "against this binary.", .{
-                    connection_index,
-                    registry_checksum_expected,
-                    ready.registry_checksum,
-                });
-                return true;
-            }
-            // The same operations, another build: the routes, the queries the
-            // server runs itself, the prefetch names or the functions bound may
-            // differ, and nothing later would say so.
-            if (ready.build_digest != App.build_digest) {
-                log.mark.warn("sidecar: build mismatch on slot {d}: this server is of " ++
-                    "build {x:0>32}, the sidecar's generated table of build {x:0>32}. " ++
-                    "Refusing to pair; requests are answered that nothing was " ++
-                    "applied. Build the project again (tiger-web build) and start " ++
-                    "the server it builds.", .{
-                    connection_index,
-                    App.build_digest,
-                    ready.build_digest,
-                });
-                return true;
-            }
-            // The id is how the server tells its sidecar processes
-            // apart. One that is no id, or another's, would have two
-            // processes answer to one name.
-            if (!server.sidecar_process_distinct(ready.process)) {
-                log.mark.warn("sidecar: slot {d} gave the process id 0x{x}, which is none " ++
-                    "or another sidecar's. Refusing to pair", .{
-                    connection_index,
-                    ready.process,
-                });
-                return true;
-            }
-            if (!Processes.sidecar_ready_attested(server, connection_index, ready)) return true;
-            // Each role has its own connections: a process past its
-            // role's most would take one the other role is owed.
-            const role_max: u8 = switch (ready.role) {
-                .requests => App.sidecar_count,
-                .worker => constants.worker_processes_max,
-            };
-            if (server.sidecar_role_ready_count(ready.role) >= role_max) {
-                log.mark.warn("sidecar: slot {d}: a {s} process, and {d} are ready already, " ++
-                    "the most. Refusing to pair", .{
-                    connection_index,
-                    @tagName(ready.role),
-                    role_max,
-                });
-                return true;
-            }
-            return false;
-        }
-
-        /// How many ready processes have `role`.
-        fn sidecar_role_ready_count(
-            server: *const Server,
-            role: @FieldType(SidecarChannel, "role"),
-        ) u8 {
-            var count: u8 = 0;
-            for (&server.sidecar_channels) |*channel| {
-                if (channel.ready and channel.role == role) count += 1;
-            }
-            assert(count <= sidecar_connections_max);
-            return count;
-        }
-
-        fn sidecar_process_distinct(server: *const Server, process: u64) bool {
-            if (process == 0) return false;
-            for (&server.sidecar_channels) |*channel| {
-                if (channel.process == process) return false;
-            }
-            return true;
         }
 
         /// Called when the sidecar bus connection closes.
@@ -4715,10 +4467,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// Whether a kill asked waits to be taken (`sidecar_kill_take`).
         pub fn sidecar_kill_waits(server: *const Server) bool {
-            for (server.sidecar_kills) |kill| {
-                if (kill != null) return true;
-            }
-            return false;
+            return Processes.sidecar_kill_waits(server);
         }
 
         /// A sidecar process to kill, taken off the record; null when
@@ -4727,14 +4476,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// (`Workers.dispatch_pending_workers`), and `tick` asserts that
         /// all were taken before it runs again.
         pub fn sidecar_kill_take(server: *Server) ?u64 {
-            for (&server.sidecar_kills) |*kill| {
-                const process = kill.* orelse continue;
-                assert(process != 0);
-                assert(server.supervised.enabled);
-                kill.* = null;
-                return process;
-            }
-            return null;
+            return Processes.sidecar_kill_take(server);
         }
 
         /// Sidecar response timeout — give up on the process if a CALL
@@ -4758,7 +4500,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 const bus_index: u8 = @intCast(index);
                 if (!bus.overdue(bus_index, sidecar_response_timeout_ticks)) continue;
                 const process = bus.owners[bus_index];
-                const connection_index = server.channel_of_process(process) orelse continue;
+                const connection_index =
+                    Processes.channel_of_process(server, process) orelse continue;
                 // One whose connection is already being ended: its close,
                 // read later, makes the slot gone.
                 if (!server.sidecar_channels[connection_index].ready) continue;
@@ -4787,15 +4530,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 Processes.terminate_sidecar_connection(server, connection_index);
                 return;
             }
-        }
-
-        /// The connection whose paired process is `process`, if any.
-        fn channel_of_process(server: *const Server, process: u64) ?u8 {
-            assert(process != 0);
-            for (&server.sidecar_channels, 0..) |*channel, index| {
-                if (channel.process == process) return @intCast(index);
-            }
-            return null;
         }
 
         /// Answer every request that has waited past its deadline

@@ -23,7 +23,7 @@ const json_check = @import("json_check.zig");
 const log = marks.wrap_log(std.log.scoped(.server));
 
 const CancelOutcome = server_file.CancelOutcome;
-const SidecarChannel = server_file.SidecarChannel;
+const SidecarChannel = @import("server_processes.zig").SidecarChannel;
 
 pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
     return struct {
