@@ -162,7 +162,12 @@ python3 site/build.py        # the whole of site/out (kissly.dev) from its sourc
 # refuses a changed file over tidy's 256 KiB blob limit. A failing
 # gate's output is kept in .git/tiger-gates/failures/, and the run stops
 # there (--keep-going runs the rest). Clones on one machine share a
-# queue: three full runs at once. The gates: ci -- smoke (fmt,
+# queue: two full runs at once, each kept to half the cores. Those that
+# write into the tree run first, those that measure time last, the rest
+# side by side; test-project's tests are shared over several processes
+# (-Dtest-project-processes=1: one; -Dtest-project-filter="...": only the
+# tests whose names hold it, which a failed one says for itself).
+# The gates: ci -- smoke (fmt,
 # check of both projects, tidy with docs-check, scripts --help), ci -- scan (canonical
 # scan + freshness of generated/, of the build errors' page, of the reference pages and
 # of packages/vectors/ with the Rust SDK's protocol_generated.rs),

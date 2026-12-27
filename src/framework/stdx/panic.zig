@@ -156,7 +156,12 @@ pub fn doing_set(comptime format: []const u8, args: anytype) void {
     doing_len = line.len;
 }
 
-/// Longer than a test's name and its command; what is longer is cut.
+/// That line, for a failure that is said without a panic.
+pub fn doing() []const u8 {
+    return doing_buffer[0..doing_len];
+}
+
+/// Longer than a test's name and its command, with its name once more; what is longer is cut.
 var doing_buffer: [1024]u8 = undefined;
 var doing_len: usize = 0;
 
