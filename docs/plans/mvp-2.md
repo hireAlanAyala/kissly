@@ -73,6 +73,44 @@ Each line points to where the thing is worked out. A line that says
    counted against a list neither was shown. After that the owner builds
    a real one, and someone else runs it.
 
+## The booking application, first findings (2026-12-27)
+
+An agent with the user guide, the tool and one page of what a studio's
+owner wants wrote 62 rules before any code, then the application: 38
+action and worker files, 71 written tests that pass in 24 seconds. A second agent,
+shown neither the first one's notes nor the list it is scored against,
+is attacking it. What gets through is written here when it is done.
+
+Found by the building of it:
+
+- [ ] **A project of 47 actions with workers did not compile**, with
+  errors from inside the framework's files, and one action with about 18
+  statuses ended the build in a crash. The builder folded actions and
+  statuses together to get under it, which made the code worse. Being
+  fixed first: every size gets a stated limit, a build error at the
+  developer's line, and a test at the limit.
+- [ ] The guide has nothing on roles (staff, customers, how the first
+  owner gets in, how a test gets one), on turning a local date and hour
+  into a moment, on bookings that overlap, on where a setting a handler
+  needs lives, or on a page function that escapes text.
+- [ ] A handle cannot return a status from a shared function, so two
+  actions with the same checks spell out every refusal. Only the build
+  error says so.
+- [ ] A test cannot be written first: a test that names an action or
+  status that is not there yet is refused, and one refused test stops the
+  whole run.
+- [ ] Tests share no steps, so every person's signing in, with its
+  worker's end, is written again in each. What to do about it is syntax,
+  and the owner's.
+- [ ] `check` prints a note for every name that is a letter from another.
+  All 13 here were meant.
+- [ ] A step of `check` stops at 50,000 actions, and `at` takes no
+  seconds. Neither is in the guide.
+- [ ] The `tsconfig.json` that `new` makes refuses the import that
+  `testing.md` shows.
+- [ ] The guide points to the example shop and `docs/internal`, which
+  somebody with only the tool does not have.
+
 ## Pages tested without a browser
 
 Approved by the owner on 2026-12-26, with its trial: `page-tests.md`.
