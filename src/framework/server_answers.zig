@@ -31,7 +31,9 @@ const http_response = @import("http_response.zig");
 const kissly = @import("kissly.zig");
 const protocol = @import("protocol.zig");
 const sse = @import("sse.zig");
+const stdx = @import("stdx");
 const marks = @import("marks.zig");
+const parse = @import("parse.zig");
 const server_file = @import("server.zig");
 // The server's scope: these lines are the server's, wherever they are.
 const log = marks.wrap_log(std.log.scoped(.server));
@@ -346,6 +348,75 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                 null,
             );
             server.respond(conn, 0, len, .close);
+        }
+
+        /// In development, answer a request whose address is an action's
+        /// and whose every route turned it away: `unmapped_respond`'s
+        /// answer, naming the actions and what a null means
+        /// (`failure_page.declined_words`). False, and nothing done, in
+        /// production and for an address that is no action's.
+        pub fn declined_respond(server: *Server, conn: *Connection) bool {
+            if (server.failure_development == null) return false;
+            assert(conn.state == .ready);
+            var names_buffer: [failure_page.declined_actions_max]u8 = undefined;
+            const names = declined_actions(&names_buffer, &conn.request.?);
+            if (names.len == 0) return false;
+
+            if (conn.client().engine() != null) {
+                const cookie_header = http_response.format_cookie_header(
+                    &conn.identity.?,
+                    .none,
+                    server.state_machine.secret_key,
+                );
+                const len = failure_page.write_engine_declined_development(
+                    &conn.send_buf,
+                    App.engine_build,
+                    if (cookie_header.len > 0) cookie_header.slice() else null,
+                    Server.StreamRenders.poll_retry(server, conn),
+                    names,
+                );
+                server.respond(conn, 0, len, .close);
+                return true;
+            }
+            // Not a hot path: a developer's own request, turned away.
+            const first = "invalid request\n";
+            const rest = ": " ++ failure_page.declined_words ++ "\n";
+            const response = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 200 OK\r\n" ++
+                "Content-Type: text/plain\r\n" ++
+                "Content-Length: {d}\r\n" ++
+                "Connection: close\r\n" ++
+                "\r\n" ++
+                "{s}{s}{s}", .{
+                first.len + names.len + rest.len, first, names, rest,
+            }) catch unreachable; // The names are at most `declined_actions_max`.
+            server.respond(conn, 0, @intCast(response.len), .close);
+            return true;
+        }
+
+        /// The actions whose method and pattern `request` matches, as
+        /// `Server.native_route` matches them, each once, separated by
+        /// commas: as many as fit.
+        fn declined_actions(buffer: []u8, request: *const http.Request) []const u8 {
+            const path = request.path[0 .. std.mem.indexOfScalar(u8, request.path, '?') orelse
+                request.path.len];
+            var len: usize = 0;
+            inline for (App.routes) |route| {
+                if (request.method == route.method) {
+                    if (parse.match_route(path, route.pattern)) |path_params| {
+                        const name = @tagName(route.operation);
+                        const separator = if (len == 0) "" else ", ";
+                        if (parse.route_params_id(&path_params) != null and
+                            len + separator.len + name.len <= buffer.len)
+                        {
+                            for ([_][]const u8{ separator, name }) |part| {
+                                stdx.copy_disjoint(.exact, u8, buffer[len..][0..part.len], part);
+                                len += part.len;
+                            }
+                        }
+                    }
+                }
+            }
+            return buffer[0..len];
         }
     };
 }
