@@ -21,6 +21,8 @@ Each line points to where the thing is worked out. A line that says
 - [ ] A simulation that never ends names its seed and fails within
   minutes (the owner, 2026-12-26): #131 hung once on GitHub's ARM
   machine and left nothing to run again. #131 waits for the cause.
+- [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
+  steps, after #131.
 - [ ] The two measurements before `pack` is built (`pack.md`).
 - [ ] A request no longer pays for live pages when none is open: written
   and reviewed, waits for #130 and #131.
@@ -42,8 +44,13 @@ Each line points to where the thing is worked out. A line that says
    up the rest. The Rust work was stopped by the owner on 2026-12-26;
    when it starts again it follows the two decisions named there.
 5. Proof: an agent builds a small application from the documents alone,
-   in isolation, when the owner says so; the owner builds a real one;
-   someone else runs it.
+   in isolation. The owner, 2026-12-26: a booking application, begun
+   when the written tests, their guide page and the one call shape are
+   merged. Rules first: before any code it lists each business rule,
+   where the rule lives and the test that proves it. Then a second agent
+   plants faults and tries to break the rules, and what gets through is
+   counted against a list neither was shown. After that the owner builds
+   a real one, and someone else runs it.
 
 ## Pages tested without a browser
 
