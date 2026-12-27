@@ -19,8 +19,12 @@ Each line points to where the thing is worked out. A line that says
 - [ ] Handlers and workers are not given `SECRET_KEY`, which signs the
   login cookies: found 2026-12-26 that they inherit it.
 - [ ] The two measurements before `pack` is built (`pack.md`).
-- [ ] Why every request pays for live pages when none is open. Reported
-  as about 14,000 of some 110,000 instructions; being checked.
+- [ ] A request no longer pays for live pages when none is open: written
+  and reviewed, waits for #130 and #131.
+- [ ] The server remembers prepared SQL for writes too, and two reads no
+  longer push each other out (approved by the owner, 2026-12-26). In a
+  trial an accepted order cost half the instructions; throughput is not
+  measured yet.
 
 ## The order after that (owner)
 
@@ -76,6 +80,9 @@ From `syntax-audit.md` unless said otherwise.
 
 In the server and the build:
 
+- [ ] `integration_tests.zig` picks a free port, closes it and starts a
+  server on it, so another test can take it first: the likely cause of
+  one failed run on 2026-12-26, whose log did not show the server's error.
 - [ ] `<button id="insert">` in a render is refused by the build, which
   takes the word for SQL (seen in the trial of `page-tests.md`).
 - [ ] SQL's `'localtime'` and `'utc'`, and `total_changes()`, are not
