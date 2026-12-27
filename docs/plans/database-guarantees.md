@@ -30,7 +30,8 @@ day after it was written.
   today, so that whoever repairs it must change the list.
 - An open claim does not stop a commit. An open claim of the floor stops
   the release to somebody else's computer.
-- **No code moves for this and there is no interface.** Two facts are kept
+- **No interface, and no code moves only to be together.** One thing is
+  parted because it is wrong today: who reads SQL (5b). Two facts are kept
   twice and will be kept once, after the branches that change those files:
   what an error of SQLite's means, and how a connection is opened.
 - Not in the list, since a list holds only what was thought of: a
@@ -46,6 +47,11 @@ day after it was written.
 - [ ] 4. SQL in a helper that is given `db`: tried first, then refused by
   the build or read by it. The owner sees it before it is built.
 - [ ] 5. `ON CONFLICT REPLACE` in `schema.sql` refused.
+- [ ] 5b. One reader of SQL, the database's, asked by the build, `check`
+  and the server ("Who reads SQL", `../internal/decision-database-adapter.md`).
+  Reading a handler's strings stays with its language. The same statements,
+  good and bad, are given to the build and to the server, and both must
+  say the same.
 - [ ] 6. A query that does not end is stopped, its cost measured first.
 - [ ] 7. With the branches that own them: one server by any name, the
   causes, backup and restore, what the log proved.

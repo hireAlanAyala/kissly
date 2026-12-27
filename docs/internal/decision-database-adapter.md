@@ -76,6 +76,34 @@ extra    statement-time-limit a query that runs longer than 2 s is stopped
 4. **What rests on a skipped one says so.** It is refused at the build or
    does the safe, slow thing. It never goes on as if it were held.
 
+## Who reads SQL
+
+The database's adapter, and nobody else (owner, 2026-12-27). Three parts,
+and each knows one thing:
+
+| | Knows | Asked by the build |
+|---|---|---|
+| The language's adapter | where a handler's SQL is written, and its exact bytes | "Which SQL does this call send, and from which line?" |
+| The database's adapter | what a statement is and does | "Does it write? Which tables? How many values? Is there a limit, an order? May it replace a row?" |
+| The framework | what must be true | "A prefetch may not write", and the error |
+
+So a rule never looks for a word of SQL, and an adapter never decides
+which phase may do what. A new language brings no reader of SQL, and a new
+database none of TypeScript.
+
+**The adapter asks its database before it reads by itself.** SQLite says
+whether a statement writes, which tables it touches and how many values it
+takes. Words are read only for what it does not tell: a list's limit and
+order, a conflict clause, the rows an INSERT gives. **The build and the
+server ask the same reader**, so that what one passes the other does not
+refuse.
+
+Not so yet: `annotation_sql.zig` reads TypeScript's strings and SQL's
+words in one file; the scanner has a reader of its own beside it
+(`sql_starts_with_select`), and `check` a third for a test's `expect`; the
+server runs a `REPLACE` that the build refuses. It is parted when the
+branches that change these files are in (`../plans/database-guarantees.md`).
+
 ## 1. Saves
 
 | # | Guarantee | SQLite, today | Take care elsewhere |
