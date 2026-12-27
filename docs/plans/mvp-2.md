@@ -18,8 +18,8 @@ Each line points to where the thing is worked out. A line that says
   2026-12-26.
 - [ ] Every call takes the same arguments, in every language
   (`../internal/decision-one-call-shape.md`).
-- [ ] TypeScript refuses a whole number it cannot hold
-  (`../internal/decision-adapter-core.md`): #137.
+- [x] TypeScript refuses a whole number it cannot hold
+  (`../internal/decision-adapter-core.md`): #137, merged 2026-12-26.
 - [x] Handlers and workers are not given `SECRET_KEY`, which signs the
   login cookies: #132, merged 2026-12-26.
 - [x] A test program that never ends names its seed and fails within
@@ -28,7 +28,7 @@ Each line points to where the thing is worked out. A line that says
   program can loop for ever while it prints its trace. Not the server.
   Merged: #134.
 - [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
-  steps. Steps 1 and 5 are #138; 2 to 4 follow when it is merged.
+  steps. Steps 1 and 5 are merged (#138); 2 to 4 are next.
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Being fixed, one at a time,
   each checked against how it behaves now: the frame checksum, reading a
