@@ -90,6 +90,7 @@ const sdk_imports_check = body_checks.sdk_imports_check;
 // how), and the phases an operation needs.
 const annotation_binding = @import("annotation_binding.zig");
 const annotation_call_shape = @import("annotation_call_shape.zig");
+const annotation_database_use = @import("annotation_database_use.zig");
 const annotation_get_writes = @import("annotation_get_writes.zig");
 const annotation_size = @import("annotation_size.zig");
 const annotation_statuses = @import("annotation_statuses.zig");
@@ -2625,6 +2626,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         }
     }
     mistakes.check(&diagnostics, annotations.items, files.items);
+    try annotation_database_use.check(allocator, &diagnostics, annotations.items, files.items);
     // What the server can run of a cron's prefetch: known only once
     // the queries are extracted, above.
     cron_prefetch_check(&diagnostics, annotations.items);

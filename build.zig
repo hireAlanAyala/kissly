@@ -1725,6 +1725,7 @@ fn build_unit_tests(
         "src/annotation_binding.zig",
         "src/annotation_binding_test.zig",
         "src/annotation_call_shape_test.zig",
+        "src/annotation_database_use_test.zig",
         "src/annotation_client.zig",
         "src/tree_sitter.zig",
         "src/client_literals.zig",
