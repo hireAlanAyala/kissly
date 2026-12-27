@@ -6,6 +6,15 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#TBD](https://github.com/hireAlanAyala/tiger_web/pull/TBD)
+
+  An error says nothing false, and its reason is where the error is.
+
+  - `schema reset` that cannot delete a file says first that the database is already emptied. It
+    said only that a file could not be deleted.
+  - `tiger-web dev` ends quietly when its server is stopped with it (a closed terminal, a service
+    manager). It printed a stack trace of our own code.
+
 - [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
 
   A running application never loses what it said was saved.

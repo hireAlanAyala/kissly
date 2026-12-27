@@ -45,8 +45,6 @@ Later, if it is asked for: a page's failing script reported in production.
 What is left of the 114, 2026-12-27. A line goes when its test is there.
 
 With step 1:
-- `schema reset` that cannot delete a file does not say that the log is
-  already emptied. It is about data, so it goes first.
 - "Its route returned null", one text for three causes, with no line.
 - A worker's failed query: the reason is in another line of the log.
 - A save that breaks a rule of a table: no line of the `db.execute`

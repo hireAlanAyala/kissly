@@ -807,6 +807,7 @@ comptime {
     _ = @import("project_tests_sql_effects.zig");
     _ = @import("project_tests_client.zig");
     _ = @import("project_tests_dev_refusal.zig");
+    _ = @import("project_tests_dev_end.zig");
     _ = @import("project_tests_accounts.zig");
     _ = @import("project_tests_handle_answers.zig");
     _ = @import("project_tests_first_app.zig");
@@ -4614,7 +4615,7 @@ pub const ProjectServer = struct {
 
     /// The server `dev` runs: the CLI's child that runs `start`. Null
     /// while there is none (a rebuild between two).
-    fn dev_server_pid(dev: *const ProjectServer) !?std.posix.pid_t {
+    pub fn dev_server_pid(dev: *const ProjectServer) !?std.posix.pid_t {
         const arena = dev.shell.arena.allocator();
         const pid = dev.child.?.id;
         const path = try dev.shell.fmt("/proc/{d}/task/{d}/children", .{ pid, pid });

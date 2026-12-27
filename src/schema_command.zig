@@ -19,6 +19,7 @@
 //! back, so it is read before anything beside it is made or cut.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const assert = std.debug.assert;
 
 const data_folder = @import("data_folder.zig");
@@ -87,7 +88,7 @@ pub fn reset(
         std.fs.cwd().deleteFile(path) catch |err| switch (err) {
             error.FileNotFound => continue,
             else => {
-                try errors.print("error: {s} could not be deleted: {}\n", .{ path, err });
+                try half_done_write(errors, data, db, path, err);
                 return error.Refused;
             },
         };
@@ -98,6 +99,28 @@ pub fn reset(
         "The failure record ({s}.failures) and logs set aside are kept\n", .{
         data_folder.folder_name(data), db,
     });
+}
+
+/// A file that could not be deleted, once the database was cut to nothing:
+/// said first, as "could not be deleted" alone reads as if the rows were
+/// still there.
+fn half_done_write(
+    errors: std.io.AnyWriter,
+    data: []const u8,
+    db: []const u8,
+    path: []const u8,
+    err: std.fs.Dir.DeleteFileError,
+) Error!void {
+    assert(path.len > db.len or std.mem.eql(u8, path, db));
+    try errors.print(
+        "error: the database {s} is emptied, and one of its files could not be deleted\n" ++
+            " --> {s}\n" ++
+            "  = saved: nothing: every row of the database is gone\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: make {s} a folder this user may delete files in, then end the reset: " ++
+            "`tiger-web schema --data={s} reset`\n",
+        .{ db, path, @errorName(err), data_folder.folder_name(data), data },
+    );
 }
 
 const folder_help = "  = help: give the folder the server was started on (`.` for dev's): " ++
@@ -204,6 +227,49 @@ test "schema reset: a file that is no database, or is not there, is refused and 
     var count: u32 = 0;
     while (try entries.next()) |_| count += 1;
     try std.testing.expectEqual(@as(u32, 1), count);
+}
+
+test "schema reset: a file that cannot be deleted, and the rows are gone already" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    // Root may delete a file in any folder.
+    if (std.os.linux.geteuid() == 0) return error.SkipZigTest;
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+
+    const dir = try tmp.dir.realpathAlloc(arena, ".");
+    const database = sqlite_header ++ "the pages";
+    try tmp.dir.writeFile(.{ .sub_path = "tiger_web.db", .data = database });
+    try tmp.dir.writeFile(.{ .sub_path = "tiger_web.db.wal", .data = "the log" });
+    try tmp.dir.chmod(0o500);
+    var out = std.ArrayList(u8).init(arena);
+    var errors = std.ArrayList(u8).init(arena);
+    const refused = reset(arena, out.writer().any(), errors.writer().any(), dir);
+    try tmp.dir.chmod(0o700);
+    try std.testing.expectError(error.Refused, refused);
+    try std.testing.expectEqualStrings("", out.items);
+
+    // What is said of the rows is what the disk holds.
+    const kept = try tmp.dir.readFileAlloc(arena, "tiger_web.db", 64);
+    try std.testing.expectEqualStrings("", kept);
+    const said = try std.fmt.allocPrint(arena, "error: the database {0s}/tiger_web.db is " ++
+        "emptied, and one of its files could not be deleted\n" ++
+        " --> {0s}/tiger_web.db.wal\n" ++
+        "  = saved: nothing: every row of the database is gone\n" ++
+        "  = cause: AccessDenied\n" ++
+        "  = help: make {0s} a folder this user may delete files in, then end the reset: " ++
+        "`tiger-web schema --data={0s} reset`\n", .{dir});
+    try std.testing.expectEqualStrings(said, errors.items);
+
+    // Given again, as it says, it ends.
+    errors.clearRetainingCapacity();
+    try reset(arena, out.writer().any(), errors.writer().any(), dir);
+    try std.testing.expectEqualStrings("", errors.items);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile("tiger_web.db"));
 }
 
 test "schema reset: a link to a database is refused, and its file kept" {

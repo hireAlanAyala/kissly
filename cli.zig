@@ -806,8 +806,26 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
     };
     defer dev.stop();
 
+    dev_run(gpa, path, deadline, &dev, &watcher) catch |err| {
+        // Ending: a Ctrl-C at a terminal, and a service manager's stop,
+        // reach the server and a compiler too. What fails because they
+        // ended is no error of anyone's.
+        if (!shutdown_requested.load(.acquire)) return err;
+    };
+    if (shutdown_requested.load(.acquire)) {
+        try stdout.print("\n[dev]     shutting down...\n", .{});
+    }
+}
+
+fn dev_run(
+    gpa: std.mem.Allocator,
+    path: []const u8,
+    deadline: ?i128,
+    dev: *DevProcesses,
+    watcher: *FileWatcher,
+) !void {
     try dev.start_or_wait(null);
-    try dev_watch_loop(gpa, path, deadline, &dev, &watcher);
+    try dev_watch_loop(gpa, path, deadline, dev, watcher);
 }
 
 /// Whether `dev` cannot work on this machine or in this folder
@@ -944,9 +962,10 @@ const DevProcesses = struct {
         dev.starting = null;
         dev.start() catch |err| switch (err) {
             error.ServerExitedBeforeReady => {
+                assert(dev.server == null);
+                if (shutdown_requested.load(.acquire)) return;
                 stderr.print("[server]  did not start, for what is said above. " ++
                     "Waiting for the next save of a file of the project\n", .{}) catch {};
-                assert(dev.server == null);
                 return;
             },
             else => return err,
@@ -955,26 +974,41 @@ const DevProcesses = struct {
     }
 
     /// A server that stopped on its own has found something wrong, and
-    /// the reason is on stderr above. It is not restarted: `dev` ends;
-    /// but for an assertion (`failure_record.assertion_stop_exit_code`,
+    /// the reason is on stderr above. It is not restarted: `dev` ends,
+    /// with that said and no more (`error.CommandFailed`). One that a
+    /// person or a service manager stopped (SIGTERM, SIGINT: `stopped`)
+    /// has found nothing wrong: `dev` ends as if it had been told itself,
+    /// which it is, a moment later, when both are told. Neither is for an
+    /// assertion (`failure_record.assertion_stop_exit_code`,
     /// piece 9.5): its record says where it is, and the server starts
     /// again at the next save (`dev_reload` with no server).
     fn server_check(dev: *DevProcesses) !void {
         if (dev.server == null) return; // `start_or_wait`.
-        const exit_code = dev.server.?.check_exited() orelse return;
+        const ended = dev.server.?.check_exited() orelse return;
         dev.server.?.remove_leftovers();
         dev.server = null;
         dev.starting = null;
+        const exit_code = switch (ended) {
+            .exit_code => |code| code,
+            .signal => |signal| {
+                if (signal == std.posix.SIG.TERM or signal == std.posix.SIG.INT) {
+                    shutdown_requested.store(true, .release);
+                    return;
+                }
+                stderr.print("[server]  ended by signal {d}, for what is said above, so dev " ++
+                    "ends. Everything answered as saved is saved\n", .{signal}) catch {};
+                return error.CommandFailed;
+            },
+        };
         if (exit_code == failure_record.assertion_stop_exit_code) {
             assertion_say(dev.gpa, dev.data);
             stderr.print("[server]  stopped at an assertion. Waiting for the next " ++
                 "save\n", .{}) catch {};
             return;
         }
-        stderr.print("[server]  exited (code {d})\n", .{
-            exit_code,
-        }) catch {};
-        return error.ServerExited;
+        stderr.print("[server]  exited (code {d}), for what is said above, so dev ends. " ++
+            "Everything answered as saved is saved\n", .{exit_code}) catch {};
+        return error.CommandFailed;
     }
 
     /// Have the server replace its sidecar and its worker processes: a
@@ -1251,14 +1285,16 @@ const ServerChild = struct {
         return server.sock_path_buf[0..server.sock_path_len];
     }
 
-    /// Non-blocking: the exit code if the server has exited on its own.
-    fn check_exited(server: *ServerChild) ?u32 {
+    const Ended = union(enum) { exit_code: u32, signal: u32 };
+
+    /// Non-blocking: how the server ended, if it has, on its own.
+    fn check_exited(server: *ServerChild) ?Ended {
         const result = std.posix.waitpid(server.child.id, std.c.W.NOHANG);
         if (result.pid == 0) return null;
         return if (std.c.W.IFEXITED(result.status))
-            std.c.W.EXITSTATUS(result.status)
+            .{ .exit_code = std.c.W.EXITSTATUS(result.status) }
         else
-            128 + @as(u32, std.c.W.TERMSIG(result.status));
+            .{ .signal = std.c.W.TERMSIG(result.status) };
     }
 
     /// Stop the server and remove what it leaves behind when stopped by
@@ -1292,13 +1328,7 @@ fn dev_watch_loop(
     const stdout = std.io.getStdOut().writer();
 
     while (true) {
-        if (shutdown_requested.load(.acquire)) {
-            try stdout.print(
-                "\n[dev]     shutting down...\n",
-                .{},
-            );
-            return;
-        }
+        if (shutdown_requested.load(.acquire)) return; // Said by `cmd_dev`.
 
         try dev.server_check();
         try dev.ready_check(path);
@@ -1327,6 +1357,7 @@ fn dev_watch_loop(
         // The wait can be a second long: a server that died during it
         // is not reloaded into.
         try dev.server_check();
+        if (shutdown_requested.load(.acquire)) return;
 
         try stdout.print(
             "[watch]   change detected, rebuilding...\n",
