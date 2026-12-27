@@ -16,8 +16,28 @@ Each line points to where the thing is worked out. A line that says
   (`../internal/decision-one-call-shape.md`).
 - [ ] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`).
-- [ ] Why every request pays for live pages when none is open. Reported
-  as about 14,000 of some 110,000 instructions; being checked.
+- [ ] Handlers and workers are not given `SECRET_KEY`, which signs the
+  login cookies: found 2026-12-26 that they inherit it.
+- [ ] A simulation that never ends names its seed and fails within
+  minutes (the owner, 2026-12-26): #131 hung once on GitHub's ARM
+  machine and left nothing to run again. #131 waits for the cause.
+- [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
+  steps, after #131.
+- [ ] What one request costs, by an audit of the code on 2026-12-26 (the
+  owner: measure first, fix only what is confirmed, one at a time). To
+  measure: the frame checksum, one byte at a time and so growing with
+  the page; signing, which prepares its key again each time; and the
+  TypeScript side, never measured. After those: `BEGIN` and `COMMIT`
+  prepared on every write (with the statement cache), the walk of the
+  workers' places on every pass, the route table searched 2 to 4 times a
+  request, SQLite's locks for threads it does not have.
+- [ ] The two measurements before `pack` is built (`pack.md`).
+- [ ] A request no longer pays for live pages when none is open: written
+  and reviewed, waits for #130 and #131.
+- [ ] The server remembers prepared SQL for writes too, and two reads no
+  longer push each other out (approved by the owner, 2026-12-26). In a
+  trial an accepted order cost half the instructions; throughput is not
+  measured yet.
 
 ## The order after that (owner)
 
@@ -32,26 +52,29 @@ Each line points to where the thing is worked out. A line that says
    up the rest. The Rust work was stopped by the owner on 2026-12-26;
    when it starts again it follows the two decisions named there.
 5. Proof: an agent builds a small application from the documents alone,
-   in isolation, when the owner says so; the owner builds a real one;
-   someone else runs it.
+   in isolation. The owner, 2026-12-26: a booking application, begun
+   when the written tests, their guide page and the one call shape are
+   merged. Rules first: before any code it lists each business rule,
+   where the rule lives and the test that proves it. Then a second agent
+   plants faults and tries to break the rules, and what gets through is
+   counted against a list neither was shown. After that the owner builds
+   a real one, and someone else runs it.
+
+## Pages tested without a browser
+
+Approved by the owner on 2026-12-26, with its trial: `page-tests.md`.
+After the written tests of actions.
 
 ## Files: `pack` and `unpack`
 
 In MVP 2.0 (the owner, 2026-12-26). How a page sends something too large
 for a request, a photo: the bytes go to a store, the action carries a
 reference, a worker reads them. What the owner decided and what was never
-settled: `client-light-state.md`, "Large data". Being designed.
+settled before: `client-light-state.md`, "Large data".
 
-The owner's direction for the store (2026-12-26): the bytes go to cloud
-storage, sent by the browser, and perhaps which store is used should be
-a setting. The proposal being designed, not ruled: the application's code
-is the same for every store; a folder beside the database unless the
-server is started with another; cloud storage designed from the start,
-not added later.
-
-Both reviews of the first design refuse one thing in it: finding unused
-files by searching the database for their names. A wrong guess loses a
-person's file.
+Approved by the owner on 2026-12-26 and written out in `pack.md`: the
+store is a setting, a folder beside the database or cloud storage, with
+the same application code. Two measurements are being made first.
 
 ## Ruled, not built
 
@@ -75,6 +98,17 @@ From `syntax-audit.md` unless said otherwise.
 
 In the server and the build:
 
+- [ ] Section T of the browser test failed once in Firefox: a broken
+  image's own handler never showed its result. Not seen again in 660
+  loads, so not known whether the browser or the engine lost the event.
+- An aborted live stream may keep its place for up to 5 seconds: Chromium
+  sometimes keeps the connection to use it again. A page that opens the
+  stream again replaces it sooner.
+- [ ] `integration_tests.zig` picks a free port, closes it and starts a
+  server on it, so another test can take it first: the likely cause of
+  one failed run on 2026-12-26, whose log did not show the server's error.
+- [ ] `<button id="insert">` in a render is refused by the build, which
+  takes the word for SQL (seen in the trial of `page-tests.md`).
 - [ ] SQL's `'localtime'` and `'utc'`, and `total_changes()`, are not
   refused, though their answers do not come from what the handler was
   given (`syntax-audit.md`, `decision-database.md`).

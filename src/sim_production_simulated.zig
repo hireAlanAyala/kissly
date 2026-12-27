@@ -72,6 +72,9 @@ pub const Plant = union(enum) {
     outcome,
     /// The last step's clock is a millisecond ahead.
     clock,
+    /// Each commit's clock that production left (`Draw.commit_us`) is a
+    /// millisecond behind.
+    commit_clock,
     /// The last step's reference has another low bit.
     reference,
     /// The database is changed once the server is stopped.
@@ -143,6 +146,9 @@ pub const Simulated = struct {
     /// The random source as it was set for the next draw: changed, the
     /// draw was made.
     prng_set: ?[4]u64,
+    /// The clock for the server's next tick, when that takes an answer
+    /// whose commit production's clock stamped (`Draw.commit_us`).
+    commit_us: ?i64,
     outcomes_given: usize,
     step_last: bool,
 
@@ -191,6 +197,7 @@ pub const Simulated = struct {
         sim.script = try Script.init(sim.arena, recorded);
         sim.draws_given = 0;
         sim.prng_set = null;
+        sim.commit_us = null;
         sim.outcomes_given = 0;
         var response: Response = .{};
         switch (recorded.input) {
@@ -411,6 +418,8 @@ pub const Simulated = struct {
     fn tick(sim: *Simulated) !void {
         sim.draw_give();
         sim.crons_hold();
+        if (sim.commit_us) |commit_us| sim.clock.now_us = commit_us;
+        sim.commit_us = null;
         sim.server.tick();
         sim.draw_give();
         try sim.kills_take();
@@ -448,6 +457,19 @@ pub const Simulated = struct {
         }
         sim.sm.prng.s = prng_state(value);
         sim.prng_set = sim.sm.prng.s;
+    }
+
+    /// An answer is given: the server takes it in its next tick, by the
+    /// clock production took it by. Of two trips, both are taken by the
+    /// clock of the second, which commits: the first is stamped nowhere.
+    fn commit_give(sim: *Simulated) void {
+        // A request `route` declined: it leaves no record, so no draw.
+        if (sim.draws_given == 0) return;
+        // The operation's reference was the last draw made: a run it
+        // dispatches draws its own once this has committed.
+        const draw = &sim.script.draws[sim.draws_given - 1];
+        sim.commit_us = draw.commit_us orelse return;
+        if (sim.plant == .commit_clock) sim.commit_us.? -= std.time.us_per_ms;
     }
 
     fn crons(sim: *Simulated) []cron.Schedule.Entry {
@@ -493,6 +515,7 @@ pub const Simulated = struct {
                     sim.plant = .none;
                 }
             }
+            sim.commit_give();
             const process = sim.requests.id;
             shm_process.call_answer(slot, call.assignment, process, @intCast(answer.len));
         }

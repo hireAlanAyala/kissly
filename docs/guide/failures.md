@@ -532,7 +532,7 @@ Run it, and it fails again, with the stack:
 --- the handlers' output ---
 [route] .create_product: Expected ',' or '}' after property value in JSON at position 87 (line 1 column 88)
     at JSON.parse (<anonymous>)
-    at route (handlers/create_product.ts:7:23)
+    at route (handlers/create_product.ts:8:23)
     ...
 --- end of the handlers' output ---
 answer flag       failure
