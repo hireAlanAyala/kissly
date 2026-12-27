@@ -335,4 +335,5 @@ html{scroll-padding-top:100px}
 /* Centered hero. */
 .hero{text-align:center}
 .hero p{margin-left:auto;margin-right:auto}
+.hero p.mission{color:var(--ink);margin-bottom:16px}
 #kissly-fast-comparison .fc-note{color:#8f8e8a;font-size:11px;margin-top:2px}

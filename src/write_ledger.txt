@@ -29,8 +29,8 @@
 76304 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 67504 memcpy x1 framework.server.ServerType.init  # startup: the crons' schedule
 65552 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
-44660 memset x1 framework.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
-44183 memset x1 framework.server.ServerType.failure_respond  # failure: the record on a failure page, with --failures-on-page only
+47708 memset x1 framework.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
+47231 memset x1 framework.server.ServerType.failure_respond  # failure: the record on a failure page, with --failures-on-page only
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 15296 memcpy x1 main.server_run  # startup: the storage, returned by `open`

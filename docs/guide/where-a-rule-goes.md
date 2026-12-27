@@ -536,6 +536,23 @@ writes the price and stock the user typed, as they typed them: that is
 the point of an edit. It refuses an edit made on an older page by its
 version (`version_conflict`).
 
+## An id that the page chose
+
+`genId()` makes a new id, but a request can be written by hand, and then
+the id is whatever its sender wants: one of another row, or one they used
+before for something else.
+
+- **It may be somebody else's row.** An action that makes a row looks for
+  one with that id first, and answers with a status when it is not the
+  asker's.
+- **It is the id of one row, in one table.** Where the same action also
+  writes a second row (a mail beside the booking), give that row an id
+  of its own, `ctx.random.id("mail")`. With the page's id used for both,
+  somebody who sends an id that is already in the second table gets a
+  first row that later actions cannot finish: each tries to write the
+  second one, the database refuses it as a duplicate, and nothing is
+  saved.
+
 ## Two calls from one page that may cross
 
 A page sends a call when it is made, and does not wait for the one

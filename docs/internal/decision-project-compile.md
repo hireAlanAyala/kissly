@@ -165,8 +165,9 @@ is checked in and:
 - Only grows. A number is never reused; an operation whose handlers are
   deleted stays in the registry and the enum, with no route and no
   handler, so it can never be dispatched. A rename is a new operation.
-- New operations are numbered in name order. A number is two bytes
-  (65,535 operations); one more is an error.
+- New operations are numbered in name order, up to 1,000
+  (`operations_max` in `src/framework/protocol.zig`, which says why). One
+  more is refused by the build, at the action.
 - A registry that cannot be read or is inconsistent is an error. Only a
   file that does not exist means "new project".
 - `tiger-web build --check` fails if a build would change it.

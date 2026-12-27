@@ -34,6 +34,36 @@ SELECT a.id FROM before.orders b JOIN orders a USING (id)
 WHERE b.payment_status = 'paid' AND a.payment_status != 'paid';
 ```
 
+## What belongs in it
+
+The owner, 2026-12-27: yes to all of this section.
+
+**One command, seconds by default, deeper when it is left running.** All
+of it answers one question: do my rules hold, and would we notice if they
+did not? What does not help to answer that goes somewhere else.
+
+| | What it does | How long |
+|---|---|---|
+| `tiger-web check` | Plays the written tests, and a small number of random requests | Seconds, after every change |
+| The same, left running (ruling 5) | More random requests with new seeds; then breaks the project's rules, one at a time, and names each that no test noticed | Until it is stopped |
+
+- **Breaking rules is not in the short run.** It plays the tests once for
+  each rule it breaks: for the 88 planted by hand in the booking
+  application, at 25 seconds each, over half an hour one after another.
+  It is there because repeating a check in every action is safe only if
+  each copy has a test (`../internal/decision-repeat-checks.md`): of those
+  88, 16 passed because nobody had written the test.
+- **What is broken**: a refusal that never happens, an `assert` or a
+  constraint that is not there. More kinds (a comparison off by one, a
+  condition left out of an `UPDATE`) are to be settled when it is built.
+- **The list an auditor reads is not another job.** It is what `check`
+  writes down after a run.
+- **Kept out**: running the real workers (they talk to services, so a run
+  would not repeat; `check` can show what a worker was told), measuring
+  speed, and advice about style. Errors in the code are the build's.
+
+Not ruled: how it is asked to keep going.
+
 ## The design the reviews left
 
 - The simulated server, with the project's real handlers behind it on
@@ -80,7 +110,7 @@ one action should do is that handler written twice, and its place is an
 primitives can hold (a total across rows, a step from one state to
 another). Rulings 2 and 3 say what they are when that day comes.
 
-## The page an auditor reads
+## The list an auditor reads
 
 The owner, 2026-12-26: yes to all three parts below. Of the mission's
 writing, testing and auditing (`../internal/mission.md`), auditing had no
@@ -97,20 +127,34 @@ cancel_order                      src/cancel_order.ts
   not_found         NOT TESTED
   assert line 34    NEVER RUN
 
-orders.payment_status             changed by 5 handlers
-  payment_charged   charging -> paid, unknown -> paid
-  payment_declined  charging -> declined
-  retry_payment     declined -> charging, unknown -> charging
+orders.payment_status             steps seen; 5 handlers write it
+  create_order      (new) -> charging      order_paid.test
+  payment_charged   charging -> paid       order_paid.test
+  payment_charged   unknown -> paid        late_answer.test
+  payment_declined  charging -> declined   card_declined.test
   mark_paid         NO TEST REACHED IT
+```
+
+**It is a text file, committed, one fact on a line** (2026-12-27,
+`../internal/decision-plain-text.md`), not the headings sketched above:
+each line has its action or column in it, so that `grep cancel_order` and
+`grep "NOT TESTED"` give whole answers and git shows what changed.
+
+```
+rule   cancel_order order_paid              tested by cancel_charged.test
+rule   cancel_order not_found               NOT TESTED
+writes orders.payment_status cancel_order   src/cancel_order.ts
+step   orders.payment_status charging -> paid   payment_charged   order_paid.test
 ```
 
 1. **The rules, and what tested each**: every status an action can
    answer, every `assert`, every constraint of the schema, with its place
    and the tests that reached it. Those none reached are named.
-2. **The steps**: for a column whose `CHECK` lists its values, each change
-   from one value to another that was seen at a commit, and the action
-   that made it. It is the application's state machine, drawn from what
-   the code did.
+2. **The steps seen**: for a column whose `CHECK` lists its values, each
+   change from one value to another that was seen at a commit, the action
+   that made it, and the test that proves it. A row made or deleted is a
+   step too. It is the application's state machine, drawn from what the
+   code did.
 3. **Who changes what**: the handlers that write a column, from the SQL
    the build reads, so also those no test ran.
 
@@ -118,6 +162,35 @@ Three is known from the code and is whole; one and two say what was seen,
 and are as good as the tests and the random requests. Neither knows that
 a step is wrong: a person does. A rule nobody wrote is not in it, and
 "tested" means that a test got there, not that the rule is right.
+
+**Five rules for it** (the advisers', approved by the owner, 2026-12-27):
+
+1. **"Steps seen", never "allowed steps".** The list says what the code
+   did. Read as what it may do, a wrong step becomes accepted history.
+   A handler that writes the column and was never seen to, and a value
+   never entered or left, are named, so that a missing step does not read
+   as an impossible one. What migrations and database tools do is not
+   seen, and the page says so.
+2. **A new step fails `check` until a person accepts it**, as a changed
+   snapshot does. This is stricter than ruling 4, under which what is new
+   never fails: that stays so for statuses and for `maybe`.
+3. **Only written tests write the list.** They repeat exactly. A random
+   run that finds a step not in it fails, with its seed and the step; the
+   developer fixes the handler, or saves the run as a test, which adds
+   the line.
+4. **Each step names the test that proves it.** `unknown -> paid` alone
+   hides who, how much and on what evidence.
+5. **The rules and the writers are built first**, the steps after them:
+   the list of who writes a column comes from the code and is complete,
+   and what was seen never is.
+
+Its known weakness: if accepting becomes a habit, the list is decoration.
+And numbers (stock, balances, refunds) matter more than states, and it
+does not show them. The first thing to look at after the booking
+application is therefore `rules.sql` (above): a query that must return no
+rows, such as "paid orders equal charges". An idea for later: compare the
+steps in production's log with the list. One that no test took is the best
+find of all; whether the log holds enough is not checked.
 
 **No state machine to declare.** Refused before
 (`developer-primitives.md`) and again: it would be a second place for a
@@ -136,8 +209,8 @@ To settle when it is built: SQL whose column the build cannot tell; how an
 condition); a column changed twice in one commit; what is left out so that
 the page stays short.
 
-Later, not ruled: switch off each `assert` and constraint in turn and see
-whether a test notices.
+Whether a test would notice each rule broken is found by the run that is
+left going ("What belongs in it").
 
 ## `maybe`: what must be tried
 

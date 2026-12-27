@@ -32,6 +32,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
+const project_shapes = @import("project.zig");
 const http = @import("http.zig");
 const parse = @import("parse.zig");
 const marks = @import("marks.zig");
@@ -149,6 +150,7 @@ pub fn ServerMutationsType(comptime App: type, comptime Server: type) type {
         /// costs nothing here.
         fn path_may_write(method: http.Method, path: []const u8) bool {
             const query_at = std.mem.indexOfScalar(u8, path, '?') orelse path.len;
+            @setEvalBranchQuota(project_shapes.branches_max);
             switch (method) {
                 inline else => |method_request| {
                     inline for (App.routes) |route| {

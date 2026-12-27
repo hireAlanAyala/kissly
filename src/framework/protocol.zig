@@ -295,6 +295,94 @@ comptime {
     assert(crons_max <= std.math.maxInt(u8));
 }
 
+// =====================================================================
+// A project's size
+//
+// What a project may have of each thing it is made of. The build
+// refuses one more at the developer's line, before the server is
+// compiled (`annotation_size.zig`); the server's build holds the
+// generated tables to the same numbers (`framework/project.zig`), and
+// what the compiler is allowed for them follows from them
+// (`project.branches_max`). A project at every one of them at once is
+// built, started and asked by the gates (`project_tests_size.zig`),
+// whose head has what it costs.
+//
+// Routes, live pages, workers, failure actions and crons are actions,
+// and count among them: an action has at most one route.
+// =====================================================================
+
+/// The most actions a project may have, `root` (value 0, which stands
+/// for none) not counted. The numbers of `operations.json` are counted,
+/// so an action that was deleted or renamed is too: its number is in the
+/// logs of the project's databases and is never given to another. What
+/// it bounds: every table by operation value (a server's are a few
+/// hundred KiB in all), the routes a request is matched against, one
+/// after another, and above all the time to compile the server. Why
+/// 1,000: an application of 250 actions is past what one person holds
+/// in their head, and this is that four times over, so it leaves room
+/// for the names a project drops on the way. A number is two bytes on
+/// the wire and in the log, which would allow 65,535. What one more
+/// gets: `actions_too_many`, at the action.
+pub const operations_max = 1_000;
+
+/// The most different statuses the actions of a project may return
+/// together, `ok` among them. What it bounds: the server's enum of them
+/// and its counter of each (`requests_by_status`). Why 1,000: as many as
+/// the actions, so that a project whose every action had a refusal of
+/// its own would fit. Nothing on the wire or on a disk holds a status's
+/// number, only its name, so the number costs nothing there. (It was
+/// 255, for an enum of one byte, until 2026-12-27.) What one more gets:
+/// `statuses_too_many`, at the `return`.
+pub const statuses_max = 1_000;
+
+/// The most statuses one action may return, `ok` among them. What it
+/// bounds: the build's sets of them, on its stack, and the list a
+/// sidecar's answer is looked for in, one after another. Why 64: each is
+/// an outcome its `[render]` has to put in words, and an action of
+/// twenty exists (a booking with every rule of its shop, 2026-12-27);
+/// three times that is no longer one action. (It was 16, and the build
+/// crashed on the 17th.) What one more gets: `action_statuses_too_many`,
+/// at the `return`.
+pub const operation_statuses_max = 64;
+
+/// The most workers a project may have. Each is an action and brings
+/// others: the one that records its failure, which several may share,
+/// and those it names. What it bounds: what the build and the compiler
+/// check of each pair of a worker and an action it names. Why 256: a
+/// quarter of the actions, and the server runs at most 16 at once
+/// (`in_flight_workers_max`). What one more gets: `workers_too_many`, at
+/// its `// [worker]`.
+pub const workers_max = 256;
+
+/// The most different actions one worker may name, `action.<name>(...)`,
+/// its failure action not among them. What it bounds: the list an
+/// answer's action is looked for in (`App.worker_names`), and with
+/// `workers_max` the pairs checked. Why 32: a run ends by naming one, so
+/// each is a way the work can turn out; a provider's reply has a few.
+/// What one more gets: `worker_actions_too_many`, at the call.
+pub const worker_operations_max = 32;
+
+/// The most bytes of a route's pattern, the path of its `// match`. What
+/// it bounds: a pattern is taken apart by the compiler, a byte at a
+/// time, and matched part by part. Why 256: the most a file's address
+/// may be (`files.path_size_max`), and longer than an address a person
+/// reads. What a longer one gets: `route_pattern_too_long`, at it.
+pub const route_pattern_max = 256;
+
+/// The most bytes of the name a prefetch gives one of its queries, the
+/// key it is returned under. What it bounds: the name's length is one
+/// byte in a route result (`declarations_max`, the layout above it). What
+/// a longer one gets: `prefetch_name_too_long`, at the prefetch.
+pub const prefetch_key_max = std.math.maxInt(u8);
+
+comptime {
+    assert(operations_max <= std.math.maxInt(OperationValue));
+    assert(workers_max < operations_max);
+    assert(worker_operations_max < operations_max);
+    assert(operation_statuses_max <= statuses_max);
+    assert(crons_max <= operations_max);
+}
+
 /// The most queries one prefetch may declare, on every path: a native
 /// handler's, a one-trip prefetch the server runs ahead, a two-trip
 /// prefetch a sidecar declares. What it bounds: the query count, one
@@ -315,6 +403,15 @@ comptime {
 ///   refuses it whole when it reads the RESULT, before any query runs
 ///   (`declarations_check` in `sidecar_answer.zig`).
 pub const queries_max = 16;
+
+/// The most queries of one prefetch the server runs itself, before it
+/// calls the sidecar. What it bounds: the table of them the server is
+/// compiled with, for each action. Why 4: what most pages read; an
+/// action that asks for more takes a second call, in which the sidecar
+/// names its queries, and works the same (the build lists it, and why).
+/// A cron has no second call: one that asks for more is refused by the
+/// build (`cron_queries_too_many`), at its prefetch.
+pub const queries_ahead_max = 4;
 
 /// The most bytes of a two-trip prefetch's declarations, encoded:
 ///   [query_count:1] then per query

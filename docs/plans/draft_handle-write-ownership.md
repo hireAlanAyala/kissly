@@ -5,7 +5,7 @@ on `[handle]` only — no other handler types, no extension to reads.
 
 **Before it, a part of it with no syntax** (owner, 2026-12-26):
 `check`'s report lists the handlers that write each column, and the steps
-each was seen to take (`check.md`, "The page an auditor reads"). It shows;
+each was seen to take (`check.md`, "The list an auditor reads"). It shows;
 this refuses.
 
 ## Use case

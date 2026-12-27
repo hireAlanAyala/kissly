@@ -41,6 +41,8 @@ expect SELECT inventory FROM products WHERE id = $lamp
   database can be right and the page wrong.
 - **`<worker> <id> ends <action> {...}`**, or `ends threw`, `ends timed
   out`, `ends no answer`.
+- **`given {...}`** what the worker was told. Under a worker's end, before
+  the `->`, and never required (owner, 2026-12-27; not built).
 - **`expect SELECT ...`** for what no page shows.
 - **`let code = SELECT ...`** a value to use later.
 - **`at 2026-12-26 10:00`, `after 10m`** the clock, which stands still
@@ -109,6 +111,11 @@ each can be widened later without breaking a test.
 - A worker's end gives the action it names the id the worker was asked
   for with. The step fails when that worker does not run for that id,
   or runs twice for it, and says which do run.
+- `given` is one line, the whole of the data the action passed: a field
+  too many, one missing or another value fails the step, which shows both.
+  The order of fields does not matter. A `$name` in it must be known
+  already. It states what the application asked for, not what the worker
+  then did with it: a worker's own code does not run in a test.
 - A worker still running after the last step fails its test at the step
   that asked for it, with the lines that would end it.
 - `shows` and `hides` take their text as it is: one with a known `$name`
@@ -133,8 +140,18 @@ each can be widened later without breaking a test.
   and `en_US`. What a failed test left stays in `tigerweb/check/runs/`,
   where `replay` and `failures` read it.
 
+The owner, 2026-12-27, after the booking application's 71 tests: the
+format stays as it is, with `given` added. TigerBeetle's reader had asked
+for it before any of this was built ("which worker was started, and with
+what data"); the first half was built and the second left out. It is
+optional, and the auditor's page says "not tested" of a worker that no
+test gives one for.
+
 ## Order
 
+- [ ] `given`: parser, printer, checks before the run, runner, notes, the
+      round-trip fuzzer, the guide, and the shop's tests that start a
+      worker.
 - [x] The simulated server for any project, carried by the CLI
       (`src/sim_project.zig`, `src/check_main.zig`): a program of its
       own beside the project's server, which does not change. Debug,
