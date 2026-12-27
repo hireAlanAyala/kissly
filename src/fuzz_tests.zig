@@ -145,6 +145,21 @@ comptime {
     }
 }
 
+/// Every smoke run's seed: the run is a check of the fuzzers, the same
+/// each time, not a search.
+const smoke_seed = 123;
+
+/// How long one fuzzer of the smoke run may take, in seconds. Each is
+/// given under ten (`smoke_events_max`): a bound for what does not end,
+/// on a machine that is slow and busy, and still minutes.
+const smoke_time_limit_s = 5 * 60;
+
+/// How long a fuzzer may take over its default number of events, in
+/// seconds. The slowest takes 20 in Debug on a busy workstation. Under
+/// the 30 minutes after which the CFO kills it (`scripts/cfo.zig`,
+/// `timeout`): stopped here, it says where it was.
+const single_time_limit_s = 10 * 60;
+
 const FuzzersEnum = std.meta.FieldEnum(@TypeOf(Fuzzers));
 
 const CLIArgs = struct {
@@ -156,10 +171,10 @@ const CLIArgs = struct {
 };
 
 /// A fuzzer that finds something stops, on aarch64 too.
-pub const panic = @import("framework/panic.zig").panic;
+pub const panic = stdx.panic_bounded.panic;
 
 pub fn main() !void {
-    @import("framework/panic.zig").faults_install();
+    stdx.panic_bounded.faults_install();
     fuzz.limit_ram();
 
     var gpa_allocator: std.heap.GeneralPurposeAllocator(.{}) = .{};
@@ -217,9 +232,18 @@ fn main_smoke(gpa: std.mem.Allocator) !void {
         if (comptime std.mem.eql(u8, name, "canary")) continue;
         const events_max: ?usize = @field(smoke_events_max, name);
 
+        // Before it starts: a run that is killed has said which it was in.
+        log.info("smoke: {s}, seed {d}", .{ name, smoke_seed });
+        stdx.panic_bounded.doing_set(
+            "in the fuzzer {s}, seed {d}; again: ./zig/zig build fuzz -- --events-max={d} {s} {d}",
+            .{ name, smoke_seed, events_max.?, name, smoke_seed },
+        );
+        stdx.panic_bounded.limit_start(smoke_time_limit_s);
+        defer stdx.panic_bounded.limit_stop();
+
         var timer_single = try std.time.Timer.start();
         try @field(Fuzzers, @tagName(fuzzer)).main(gpa, .{
-            .seed = 123,
+            .seed = smoke_seed,
             .events_max = events_max,
         });
         const fuzz_duration = timer_single.lap();
@@ -238,6 +262,23 @@ fn main_single(gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
 
     const seed = cli_args.seed orelse std.crypto.random.int(u64);
     log.info("Fuzz seed = {}", .{seed});
+    var events_buffer: [40]u8 = undefined;
+    const doing = "in the fuzzer {s}, seed {d}; again: ./zig/zig build fuzz --{s} {s} {d}";
+    stdx.panic_bounded.doing_set(doing, .{
+        @tagName(cli_args.fuzzer), seed,
+        if (cli_args.events_max) |events|
+            std.fmt.bufPrint(&events_buffer, " --events-max={d}", .{events}) catch unreachable
+        else
+            "",
+        @tagName(cli_args.fuzzer),
+        seed,
+    });
+    // Asked for its own number of events, it may take as long as they do.
+    if (cli_args.events_max) |events| {
+        @import("sim_io.zig").events_max_set(events);
+    } else {
+        stdx.panic_bounded.limit_start(single_time_limit_s);
+    }
 
     var timer = try std.time.Timer.start();
     switch (cli_args.fuzzer) {

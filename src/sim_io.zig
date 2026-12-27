@@ -18,6 +18,34 @@ const App = @import("app.zig");
 const auth = @import("framework/auth.zig");
 const PRNG = @import("stdx").PRNG;
 
+/// The most ticks one simulation runs (`run_for_ns`), and an assertion
+/// past it that names what still waits. A test bounds its own waits and
+/// fails sooner; this is for the one that does not: a loop until an
+/// answer that never comes ends here, at the same tick on every machine,
+/// where a time limit (`src/test_runner.zig`) ends it somewhere. As
+/// TigerBeetle's VOPR has `ticks_max_requests` and
+/// `ticks_max_convergence`. A loop that never comes back to `run_for_ns`
+/// is the time limit's.
+///
+/// 5.5 hours of a server's time, at 10 ms a tick. The most a test needs
+/// is about 400,000 (`run_fuzz` in sim.zig, 2,000 events), the next
+/// 45,000; the fuzzers' defaults and smoke, 100,000 (2026-12-26). It is
+/// reached in under a minute in Debug.
+pub const ticks_max_default = 2_000_000;
+
+/// `ticks_max_default`, or more for a fuzzer asked for more events
+/// (`events_max_set`).
+var ticks_max: u64 = ticks_max_default;
+
+/// An event takes about 200 ticks at most, on average over a run.
+const ticks_per_event_max = 1_000;
+
+/// A fuzzer asked for this many events may take the ticks they need.
+pub fn events_max_set(events_max: usize) void {
+    ticks_max = @max(ticks_max_default, @as(u64, events_max) *| ticks_per_event_max);
+    assert(ticks_max >= ticks_max_default);
+}
+
 pub const SimIO = struct {
     pub const fd_t = i32;
 
@@ -914,6 +942,7 @@ pub const SimIO = struct {
     /// timestamps, step() only delivers packets where ready_at <= now.
     pub fn run_for_ns(self: *SimIO, _: u64) void {
         self.current_tick += 1;
+        if (self.current_tick > ticks_max) self.ticks_max_passed();
 
         while (true) {
             var to_process: [max_pending]*Completion = undefined;
@@ -933,6 +962,31 @@ pub const SimIO = struct {
                 self.complete(completion);
             }
         }
+    }
+
+    /// The simulation does not end. Its operations in flight and its
+    /// clients are what it waits for; the panic says the test and its
+    /// seed (`stdx.panic_bounded.doing_set`).
+    fn ticks_max_passed(self: *const SimIO) noreturn {
+        @branchHint(.cold);
+        std.debug.print("simulation: {d} ticks, and {d} operations wait:\n", .{
+            self.current_tick, self.pending_count,
+        });
+        for (&self.pending) |*p| {
+            if (!p.active) continue;
+            std.debug.print("  {s} on fd {d}, ready at tick {d}\n", .{
+                @tagName(p.completion.operation), p.completion.fd, p.ready_at,
+            });
+        }
+        for (&self.clients, 0..) |*client, index| {
+            if (!client.connected) continue;
+            std.debug.print("  client {d} on fd {d}: accepted {}, sent {d} of {d} bytes, " ++
+                "has {d} of its answer, stalled {}, closed by the server {}\n", .{
+                index,           client.fd,       client.accepted, client.send_pos,
+                client.send_len, client.recv_len, client.stalled,  client.server_closed,
+            });
+        }
+        @panic("the simulation has not ended after the most ticks one may run (sim_io.zig)");
     }
 
     fn enqueue(self: *SimIO, completion: *Completion) void {
