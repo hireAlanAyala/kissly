@@ -22,7 +22,6 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const Crc32 = std.hash.crc.Crc32;
 
 /// RegionHeader — 64-byte capacity metadata at the start of every SHM
 /// region. Identical layout for every transport. Readers (including the
@@ -63,19 +62,50 @@ pub const RegionHeader = extern struct {
 /// crc_convention). A corrupted length produces a CRC mismatch rather
 /// than a garbage read — matches TB's convention for disk writes.
 ///
-/// `inline` because this is called on every CALL write, every RESULT
-/// read, and every worker dispatch — the function body is ~5 instructions
-/// plus the Crc32 loop and inlining lets the compiler fold the `len`
-/// bytes into the CRC state directly.
-pub inline fn crc_frame(len: u32, payload: []const u8) u32 {
+/// Every byte of a CALL and of its answer passes through here, a page's
+/// too, so it reads eight at a step (`crc_update`); the standard library's
+/// `Crc32`, which reads one, took four times as long.
+pub fn crc_frame(len: u32, payload: []const u8) u32 {
     // The caller's buffer must hold at least `len` bytes — otherwise
     // we'd CRC garbage beyond the declared frame.
     assert(payload.len >= len);
 
-    var crc = Crc32.init();
-    crc.update(std.mem.asBytes(&len));
-    crc.update(payload[0..len]);
-    return crc.final();
+    const crc = crc_update(0xffff_ffff, std.mem.asBytes(&len));
+    return ~crc_update(crc, payload[0..len]);
+}
+
+/// `tables[k][n]`: what the byte `n` leaves in the CRC once `k` more
+/// bytes have followed it. A CRC is linear, so eight bytes are read at
+/// once, each in the table for the bytes after it, and the results
+/// combined. `tables[0]` alone is the byte-at-a-time table. Made here by
+/// the polynomial of zlib's CRC-32 (ISO-HDLC), never typed; the test
+/// "crc_update" compares every entry with the standard library's loop.
+const crc_tables: [8][256]u32 = tables: {
+    @setEvalBranchQuota(20_000);
+    var tables: [8][256]u32 = undefined;
+    for (&tables[0], 0..) |*entry, n| {
+        var crc: u32 = n;
+        for (0..8) |_| crc = (crc >> 1) ^ (0xedb8_8320 * (crc & 1));
+        entry.* = crc;
+    }
+    for (1..8) |k| {
+        for (&tables[k], tables[k - 1]) |*entry, before| {
+            entry.* = (before >> 8) ^ tables[0][before & 0xff];
+        }
+    }
+    break :tables tables;
+};
+
+fn crc_update(crc_before: u32, bytes: []const u8) u32 {
+    var crc = crc_before;
+    var rest = bytes;
+    while (rest.len >= 8) : (rest = rest[8..]) {
+        const block: [8]u8 = @bitCast(std.mem.readInt(u64, rest[0..8], .little) ^ crc);
+        crc = 0;
+        inline for (block, 0..) |byte, i| crc ^= crc_tables[7 - i][byte];
+    }
+    for (rest) |byte| crc = (crc >> 8) ^ crc_tables[0][@as(u8, @truncate(crc)) ^ byte];
+    return crc;
 }
 
 // =====================================================================
@@ -283,10 +313,31 @@ comptime {
 // Tests
 // =====================================================================
 
+const Crc32 = std.hash.crc.Crc32;
+
 test "RegionHeader size and offsets" {
     try std.testing.expectEqual(@as(usize, 64), @sizeOf(RegionHeader));
     try std.testing.expectEqual(@as(usize, 0), @offsetOf(RegionHeader, "slot_count"));
     try std.testing.expectEqual(@as(usize, 4), @offsetOf(RegionHeader, "frame_max"));
+}
+
+test "crc_update: the standard library's CRC, for every table entry, length and alignment" {
+    // Each byte value at each place of a block reads each entry once.
+    for (0..8) |place| for (0..256) |value| {
+        var block: [8]u8 = @splat(0);
+        block[place] = @intCast(value);
+        try std.testing.expectEqual(Crc32.hash(&block), ~crc_update(0xffff_ffff, &block));
+    };
+
+    // Blocks, then the bytes left over: every length to past eight
+    // blocks, from every alignment.
+    var prng = @import("stdx").PRNG.from_seed_testing();
+    var buffer: [8 + 80]u8 = undefined;
+    prng.fill(&buffer);
+    for (0..8) |start| for (0..buffer.len - start + 1) |len| {
+        const bytes = buffer[start..][0..len];
+        try std.testing.expectEqual(Crc32.hash(bytes), ~crc_update(0xffff_ffff, bytes));
+    };
 }
 
 test "crc_frame is a deterministic LE-len ++ payload CRC" {

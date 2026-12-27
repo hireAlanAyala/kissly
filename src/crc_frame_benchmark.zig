@@ -29,10 +29,9 @@
 //!
 //! **Actionability:** if ns/call drops >10% on one payload size but
 //! not others, cache behavior changed (e.g., 64 KiB case spilling
-//! L1 differently). If it drops uniformly, verify SIMD kernel
-//! engagement and the `inline` annotation on `crc_frame` survived
-//! optimization. If the positive pair-assertion fires, the Zig
-//! CRC drifted from C/TS — cross-language frames will misalign.
+//! L1 differently). If it drops uniformly, `crc_update` no longer
+//! reads eight bytes a step. If the positive pair-assertion fires, the
+//! Zig CRC drifted from C/TS — cross-language frames will misalign.
 //! If either negative pair-assertion fires, the CRC is no longer
 //! length-aware or content-aware — data corruption will go
 //! undetected.

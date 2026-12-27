@@ -14,6 +14,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
   - A request whose JSON body begins with a byte order mark is now refused by
     `JSON.parse(req.body)`. No browser sends one.
+  - The server and a TypeScript sidecar check what they send each other in a quarter of the time:
+    for a page of 130 KB, 261,000 cycles of the server instead of 1,042,000.
 
 - [#130](https://github.com/hireAlanAyala/tiger_web/pull/130)
 
