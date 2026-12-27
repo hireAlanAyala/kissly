@@ -902,8 +902,8 @@ test "scaffolded project: its own operations are executed and recorded" {
     try refused.expect_ok();
     try dev.wait_until_body(.GET, "/", "failed:threw:fail");
     try dev.wait_until_log_count("worker failed: .stamp_item (dispatch op=", 1);
-    try dev.wait_until_log_count("it threw: stamp refused. Its failure action " ++
-        ".stamp_failed is submitted", 1);
+    try dev.wait_until_log_count("it threw: stamp refused (at src/stamp_item.ts:12:39). " ++
+        "Its failure action .stamp_failed is submitted", 1);
 
     // A worker past its own timeout (2 s; its function takes 6): its
     // failure operation is told no answer came when the 2 seconds are
@@ -1391,7 +1391,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
             "failed at handle_pending: sidecar_failed (application)",
             "failure text      [handle] .request_stamp: handle failed after its dispatch",
             "same: it fails as it did when recorded, with the same text.",
-            "handle failed after its dispatch\n    at handle (",
+            "\n    at handle (src/request_stamp.ts:",
             // The `throw` of the fixture's handle.
             "src/request_stamp.ts:24:",
         }, &.{});

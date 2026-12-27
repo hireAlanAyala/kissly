@@ -27,9 +27,10 @@
 // columns: its place is said without it.
 
 import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { importPattern, importResolve } from "./fingerprint.js";
+import { ownPaths, pathOf, projectPath } from "./place.js";
 
 /** The most bytes of a failure's text. The server reads as many
  *  (`size_max`, src/framework/start_failure.zig) to say it once. The parts
@@ -380,25 +381,6 @@ function frames(error: unknown, project: string): Found[] {
     found.push({ path, line: Number(match[2]), column: Number(match[3]), length: 1 });
   }
   return found;
-}
-
-function pathOf(text: string): string {
-  const path = text.startsWith("file://") ? fileURLToPath(text) : text;
-  return path.split("?")[0];
-}
-
-/** `path` from the project's directory, the copy's as the file it is a
- *  copy of. Null for a file that is not the project's. */
-function projectPath(path: string, project: string): string | null {
-  const inside = relative(project, path).split(sep);
-  if (inside[0] === ".." || inside.includes("node_modules")) return null;
-  if (inside[0] === "tigerweb" && inside[1] === "run") inside.splice(0, 2);
-  return inside.join("/");
-}
-
-/** `text` with the copy's paths as the project's own. */
-function ownPaths(text: string, project: string): string {
-  return text.replaceAll(join(project, "tigerweb/run") + sep, "").replaceAll(project + sep, "");
 }
 
 function packageOf(specifier: string): string {

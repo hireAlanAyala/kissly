@@ -268,8 +268,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 
 A failed assertion throws. The request fails as any handler that throws
 does: nothing saved, the failure page, and a record whose text names the
-line, `[handle] .create_order: assertion failed (at handle
-(/app/src/create_order.ts:84:3))`. Replay throws it again, with the
+line, `[handle] .create_order: assertion failed
+(at src/create_order.ts:84:3)`. Replay throws it again, with the
 stack. Under `tiger-web dev` the server stops at it, so that it is not
 missed, and starts again at the next save ([failures](failures.md)).
 

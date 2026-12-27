@@ -2542,6 +2542,10 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         fn exec(db: *c.sqlite3, stmt_sql: [*:0]const u8) void {
             assert(capture == null);
             const rc = c.sqlite3_exec(db, stmt_sql, null, null, null);
+            if (rc == c.SQLITE_FULL) {
+                @panic("the disk has no room left for the database, so the server stops. " ++
+                    "Free space and start it again: what was answered as saved is saved");
+            }
             if (rc != c.SQLITE_OK) {
                 std.debug.panic("sqlite3_exec failed: {s}", .{c.sqlite3_errmsg(db)});
             }

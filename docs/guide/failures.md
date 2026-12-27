@@ -43,7 +43,7 @@ stage      handle_pending
 cause      sidecar_failed (application)
 applied    nothing
 call took  under 10 ms
-error      [handle] .create_order: card number missing
+error      [handle] .create_order: card number missing (at src/pay.ts:31:11)
 
 Read it in full, then run it again, from the directory the server was
 started in:
@@ -61,7 +61,11 @@ What the page says beside the record:
 
 - A request that failed before it held a place in the server (no
   sidecar was ready, or every place was busy) has no record and no
-  reference. The page says so.
+  reference. The page says so, and where to look: the terminal that
+  runs the server.
+- A handler that gave no answer in 5 seconds, and a process that ended
+  before it answered, say what that most often is: a loop that does not
+  end, a callback that threw.
 - A record that could not be kept says why: more than 8 failures in
   one tick, a write that failed, or no room on the disk when the server
   started.
@@ -239,11 +243,11 @@ more digits:
 tiger-web failures app.db 3f9a0c51
 ```
 
-You get every field the server knows (`call took` among them), what
-your handler threw, and,
-when the record kept them, the request your handler was given (its
-action, id, time, visitor, user, the request's body or the
-action's data, and the rows of each query)
+First comes what your handler threw, at its line in `src/`. Then every
+field the server knows (`call took` among them) and, when the record
+kept them, the request your handler was given (its action, id, time,
+visitor, user, the request's body or the action's data, and for each
+query its name and its first rows: `item: no row` is often the answer)
 and the size of what came back. The kept request holds the action's
 random seed too, so it gives back every value `ctx.random` drew: keep
 these files as you would those values.
@@ -428,7 +432,8 @@ process could not start or answer. A script or a test can rely on it.
 
    Node waits for a debugger before it runs anything: open
    `chrome://inspect`, or attach your editor's, and set a breakpoint in
-   the handler. Replay waits as long as the debugger holds it.
+   the handler. Replay waits as long as the debugger holds it; without
+   a debugger, a handler that does not answer in 10 seconds is stopped.
 6. Fix the handler and replay: the verdict is now `different`, which is
    what you want. The new page or status is shown beside the old.
 

@@ -256,6 +256,21 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             };
         }
 
+        /// What the line of a failure adds where its cause's name does not
+        /// say what to look for: the handlers were killed or are gone, and
+        /// no text of theirs is there.
+        fn cause_note(cause: failure_record.Cause) []const u8 {
+            return switch (cause) {
+                .time_limit => std.fmt.comptimePrint(". The handlers gave no answer in " ++
+                    "{d} s: a loop that does not end, or work for a [worker]", .{
+                    @divExact(protocol.sidecar_response_timeout_ms, std.time.ms_per_s),
+                }),
+                .sidecar_closed => ". The handlers' process ended before it answered: what " ++
+                    "it said last is above",
+                else => "",
+            };
+        }
+
         /// A slot given up on, before its client is answered and the
         /// slot reset: the one line every failure gets, with its
         /// reference, and a failed request's record. `unmapped` is not
@@ -286,7 +301,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 slot,
                 if (failure.cause.answered_by_sidecar()) failure.text else "",
             );
-            log.mark.warn("ref={x:0>32}: given up: {s} .{s} at {s}: {s} ({s}), {s}", .{
+            log.mark.warn("ref={x:0>32}: given up: {s} .{s} at {s}: {s} ({s}), {s}{s}", .{
                 slot.reference,
                 @tagName(slot.kind),
                 @tagName(operation),
@@ -294,6 +309,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 @tagName(failure.cause),
                 @tagName(failure_record.kind_of(failure.cause)),
                 @tagName(outcome),
+                cause_note(failure.cause),
             });
             // An assertion stops a development server, once its record
             // is written and its page sent (piece 9.5).
@@ -337,6 +353,12 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             reference: ?u128,
         ) u32 {
             if (retry_ms != null) assert(client == .engine_stream);
+            // A request with no slot is told whether the handlers run.
+            if (server.failure_development) |development| {
+                development.handlers_ready = for (&server.sidecar_channels) |*channel| {
+                    if (channel.ready) break true;
+                } else false;
+            }
             // Only a navigation's page says more than its outcome.
             if (words != .outcome) assert(client == .navigation);
             switch (client) {

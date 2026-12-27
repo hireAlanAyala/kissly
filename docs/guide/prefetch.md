@@ -67,7 +67,7 @@ that line, and the request fails as if your function had thrown:
 
 ```
 [handle] .create_order: uses `Date.now()`, which reads the machine's
-clock: use `ctx.now`, the action's time (at stampedAt (src/util.ts:4:10))
+clock: use `ctx.now`, the action's time (at src/util.ts:4:10)
 ```
 
 `node:crypto`'s `randomBytes`, `randomInt`, `randomUUID`,

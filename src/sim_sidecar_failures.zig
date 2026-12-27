@@ -1072,8 +1072,8 @@ test "failures: the development page of a request with no slot says it has no re
         const outcome: ?failure_page.Outcome = .nothing_applied;
         try std.testing.expectEqual(outcome, response.failure());
         try std.testing.expectEqual(@as(?u128, null), response.reference());
-        try expect_contains(response.body, "No record: this request was answered before it " ++
-            "held a slot");
+        try expect_contains(response.body, "Your handlers are not running, so nothing ran " ++
+            "for this request and nothing was recorded.");
         try std.testing.expect(std.mem.indexOf(u8, response.body, "tiger-web failures") == null);
         try std.testing.expectEqual(@as(u64, 0), h.failures.?.written);
     }

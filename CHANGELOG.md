@@ -13,6 +13,21 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Fixed: `tiger-web schema --db=<file> reset` deleted any file it was given. It refuses one that
     is not an SQLite database, and one that is not there, and changes nothing. What it refuses goes
     to stderr.
+  - What a handler or a worker throws is shown at the line of your own file, on the failure page, in
+    the log, and by `failures`, `replay` and `check`. It was the line of a copy, or of the SDK. A
+    `fetch` that fails says why, and an error in a page's script says the line of its handler file.
+  - `tiger-web failures` shows the rows a handler was given.
+  - A promise that fails and that nobody waits for is said to be your code's, with its line and the
+    action it was started in, and `check` fails the test. `replay` stops a handler that does not
+    answer in 10 seconds, unless a debugger holds it. The failure page says what to look for when a
+    handler never answered and when its process ended.
+  - `tiger-web <command> --help` prints the command's usage. A command, flag or folder that is
+    mistyped is answered with the ones there are.
+  - `tiger-web check tests/one.test` runs that test. A test that is refused no longer keeps the
+    others from running; the exit code is 2 as before. `check` says which `.test.ts` files it leaves
+    out.
+  - `tiger-web start` and `dev` say what to do when the port is taken, the database's folder is not
+    there, or the disk is full.
 
 - [#143](https://github.com/hireAlanAyala/tiger_web/pull/143)
 

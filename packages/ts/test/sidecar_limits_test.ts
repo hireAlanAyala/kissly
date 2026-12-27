@@ -1184,7 +1184,7 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
   check("a helper of a handle that reads the clock fails the request",
     handled.startsWith(`[handle] .ambient_handle: uses \`Date.now()\`, ${clock} \`ctx.now\``),
     handled);
-  check("from the helper's line", handled.includes("stampedAt") && handled.includes(thisFile),
+  check("from the helper's line", handled.includes(` (at packages/ts/test/${thisFile}:`),
     handled);
   const caught = failure(await handle("ambient_caught"));
   check("a refusal the handle caught still fails the request, its write not sent",

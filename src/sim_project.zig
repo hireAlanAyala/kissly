@@ -28,6 +28,7 @@ const stdx = @import("stdx");
 const App = @import("app.zig");
 const auth = @import("framework/auth.zig");
 const constants = @import("framework/constants.zig");
+const command = @import("failures_command.zig");
 const cron = @import("framework/cron.zig");
 const failure_record = @import("framework/failure_record.zig");
 const pending_dispatch = @import("framework/pending_dispatch.zig");
@@ -186,6 +187,10 @@ pub fn SimulationType(comptime Driver: type) type {
         /// The runs the worker processes have, by the entry of each.
         worker_runs: [constants.in_flight_workers_max]?Run,
         call_buf: [protocol.frame_max]u8,
+        /// The action of the CALL the handlers have, when it says one: what
+        /// ran when they gave no answer (`error.HandlersNeverAnswered`,
+        /// `error.HandlersEnded`).
+        call_operation: ?App.Operation,
 
         const Run = struct { assignment: u64, request_id: u64 };
 
@@ -209,6 +214,7 @@ pub fn SimulationType(comptime Driver: type) type {
             sim.running = false;
             sim.processes_started = 0;
             sim.handlers_started = null;
+            sim.call_operation = null;
         }
 
         pub fn path(sim: *const Simulation, suffix: []const u8) ![:0]const u8 {
@@ -548,6 +554,7 @@ pub fn SimulationType(comptime Driver: type) type {
                     .call => |call| call,
                     .none, .other, .finished => continue,
                 };
+                sim.call_operation = operation_of(call.frame);
                 var deadline = try replay.Deadline.start(call_timeout_ms);
                 const sent = try sim.handlers.call_send(call.frame, &deadline);
                 if (sent == .late) return error.HandlersNeverAnswered;
@@ -561,6 +568,22 @@ pub fn SimulationType(comptime Driver: type) type {
                 const process = sim.requests.id;
                 shm_process.call_answer(slot, call.assignment, process, @intCast(answer.len));
             }
+        }
+
+        /// The action a CALL names: every CALL but a `route_prefetch`,
+        /// whose route is still to say it (`sidecar_dispatch.zig`).
+        fn operation_of(frame: []const u8) ?App.Operation {
+            const function = command.call_function(frame);
+            assert(function.len > 0);
+            if (std.mem.eql(u8, function, "route_prefetch")) return null;
+            const args = frame[11 + function.len ..];
+            const size = @sizeOf(protocol.OperationValue);
+            const value = std.mem.readInt(
+                protocol.OperationValue,
+                args[protocol.operation_context_size..][0..size],
+                .big,
+            );
+            return @enumFromInt(value);
         }
 
         /// The worker processes: each takes the run it is sent, and the

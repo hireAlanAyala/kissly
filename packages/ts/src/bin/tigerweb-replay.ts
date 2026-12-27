@@ -13,7 +13,9 @@
 import { resolve } from "node:path";
 import { ambientInstall } from "../ambient.js";
 import { generatedLoad, sidecarDispatch, type SidecarRegistry } from "../dispatch.js";
-import { replayHello, replayReport, replayServe, replay_fd_variable } from "../replay.js";
+import {
+  left_fails_variable, replayHello, replayReport, replayServe, replay_fd_variable,
+} from "../replay.js";
 import { handlersFingerprint } from "../fingerprint.js";
 
 const fdText = process.env[replay_fd_variable] ?? "";
@@ -54,6 +56,7 @@ try {
 }
 
 const answer = sidecarDispatch(registry, replayReport);
-replayServe(
-  answer, replayHello(registry.OperationValues, registry.buildDigest, fingerprint), 0, fd);
+await replayServe(
+  answer, replayHello(registry.OperationValues, registry.buildDigest, fingerprint), 0, fd,
+  process.env[left_fails_variable] === "1");
 process.exit(0);

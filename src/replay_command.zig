@@ -29,8 +29,9 @@
 //! its answers to the descriptor `TIGER_WEB_REPLAY_FD` names, each frame
 //! `[len: u32 LE][frame]`, a READY first (`packages/ts/src/replay.ts`).
 //! Its standard output and error are this process's: what the handlers
-//! print appears between the lines this command writes. Nothing bounds
-//! how long a handler takes: a debugger may hold it.
+//! print appears between the lines this command writes. A handler that
+//! gives no answer in time is stopped (`all_call_timeout_ms`), but with a
+//! debugger, which may hold it as long as it likes (`debugger_asked`).
 //!
 //! Exit code: 0 when every CALL replayed gave its recorded answer, 1
 //! when one did not (or its record holds no answer to compare with), 2
@@ -142,12 +143,13 @@ pub fn run(
     };
     defer handlers_process.stop(out);
 
+    var ready_by = try handlers_process.deadline_start();
     const handlers_now = try ready_check(
         out,
         &handlers_process,
         records[0].header.registry_checksum,
         "its output is above",
-        null,
+        if (ready_by) |*by| by else null,
     ) orelse return .refused;
 
     var exit: Exit = .same;
@@ -234,29 +236,35 @@ pub fn run_text(
     };
     defer handlers_process.stop(out);
 
+    var ready_by = try handlers_process.deadline_start();
     _ = try ready_check(
         out,
         &handlers_process,
         names.registry_checksum,
         "its output is above",
-        null,
+        if (ready_by) |*by| by else null,
     ) orelse return .refused;
     try command.call_write(out, call, names, names.registry_checksum);
     try out.writeAll("--- the handlers' output ---\n");
-    // No deadline: a debugger may hold the handlers (`all_call_timeout_ms`).
+    var answer_by = try handlers_process.deadline_start();
     const sent = handlers_process.call_send(call, null) catch |err| {
         try out.print("error: the CALL could not be sent ({}): the handlers' process " ++
             "ended\n", .{err});
         return .refused;
     };
     assert(sent == .sent);
-    const answer = switch (try handlers_process.frame_receive(null)) {
+    const answer = switch (try handlers_process.frame_receive(
+        if (answer_by) |*by| by else null,
+    )) {
         .frame => |frame| frame,
         .ended => {
             try out.writeAll("--- the handlers' process ended without answering ---\n");
             return .refused;
         },
-        .late => unreachable,
+        .late => {
+            try out.writeAll(no_answer_text);
+            return .refused;
+        },
     };
     try out.writeAll("--- end of the handlers' output ---\n");
     const decoded = try command.answer_decode(
@@ -319,14 +327,37 @@ const all_differences_shown_max = 16;
 /// the run goes on to the next. A READY not given by then refuses the
 /// run, as a process that ends before it does.
 ///
-/// The single replay has no bound: a debugger may hold it
-/// (`NODE_OPTIONS=--inspect-brk`), and its user is watching it.
+/// The single replay gives its READY this long, and each answer. With a
+/// debugger it has no bound: the debugger holds it, and its user is
+/// watching (`debugger_asked`).
 const all_call_timeout_ms = protocol.sidecar_response_timeout_ms + 5_000;
 
 comptime {
     assert(all_call_timeout_ms > protocol.sidecar_response_timeout_ms);
     assert(all_call_timeout_ms % 1_000 == 0);
     assert(all_call_timeout_ms <= std.math.maxInt(i32));
+}
+
+/// What one replay says of a handler that gave no answer: what it most
+/// often is, and how to see the line.
+const no_answer_text = std.fmt.comptimePrint(
+    \\--- the handlers gave no answer in {d} seconds, and were stopped ---
+    \\The server gives an action {d} seconds. Most often this is a loop that does not end.
+    \\To see its line, replay it with a debugger, attach (chrome://inspect), let it run,
+    \\and pause it: NODE_OPTIONS=--inspect-brk tiger-web replay ...
+    \\
+, .{
+    @divExact(all_call_timeout_ms, 1_000),
+    @divExact(protocol.sidecar_response_timeout_ms, 1_000),
+});
+
+/// Whether the handlers run with node's debugger: asked for in node's
+/// own variable, or in the command itself.
+fn debugger_asked(handlers: []const u8) bool {
+    const flag = "--inspect";
+    if (std.mem.indexOf(u8, handlers, flag) != null) return true;
+    const options = std.posix.getenv("NODE_OPTIONS") orelse return false;
+    return std.mem.indexOf(u8, options, flag) != null;
 }
 
 /// Whether the handlers that answer a CALL now are the ones that
@@ -837,6 +868,10 @@ pub const HandlersProcess = struct {
     /// One frame read at a time: the answer in hand.
     frame: *[protocol.frame_max]u8,
     output: Output,
+    /// A debugger may hold it: nothing it does is given a time.
+    debugged: bool,
+    /// Its time passed, and it was killed: how it ended is no news.
+    late: bool = false,
 
     /// What the handlers print: the terminal's (one replay), or held
     /// back (`--all`: `run_all` says why). Held back, the process leads
@@ -851,7 +886,7 @@ pub const HandlersProcess = struct {
         frame: []const u8,
         /// The process ended before it.
         ended,
-        /// Its deadline passed first (`--all` only).
+        /// Its deadline passed first.
         late,
     };
 
@@ -906,7 +941,16 @@ pub const HandlersProcess = struct {
             .answers = .{ .handle = fds[0] },
             .frame = frame,
             .output = output,
+            .debugged = debugger_asked(handlers),
         };
+    }
+
+    /// The time one replay gives what comes next: its READY, or its
+    /// answer. Null with a debugger.
+    fn deadline_start(process: *const HandlersProcess) !?Deadline {
+        assert(process.output == .shown);
+        if (process.debugged) return null;
+        return try Deadline.start(all_call_timeout_ms);
     }
 
     /// Its input closed, it ends. Held back, its group is killed first:
@@ -917,6 +961,11 @@ pub const HandlersProcess = struct {
     pub fn end(process: *HandlersProcess) !std.process.Child.Term {
         const leader = process.child.id;
         if (process.output == .held_back) group_kill(leader);
+        // Shown, it is in replay's own group: the process alone. It is the
+        // handlers' node itself (the CLI's command execs it).
+        if (process.late and process.output == .shown) {
+            std.posix.kill(leader, std.posix.SIG.KILL) catch {};
+        }
         process.allocator.destroy(process.frame);
         if (process.child.stdin) |stdin| {
             stdin.close();
@@ -1013,7 +1062,7 @@ pub const HandlersProcess = struct {
             }) catch {};
             return;
         };
-        term_write(out, term) catch {};
+        if (!process.late) term_write(out, term) catch {};
     }
 
     /// The CALL written to the process's input, by `deadline` when one
@@ -1051,18 +1100,25 @@ pub const HandlersProcess = struct {
 
     /// The next frame, by `deadline` when one is given.
     pub fn frame_receive(process: *HandlersProcess, deadline: ?*Deadline) !Received {
+        assert(!process.late);
         var length: [4]u8 = undefined;
         switch (try process.bytes_receive(&length, deadline)) {
             .received => {},
             .ended => return .ended,
-            .late => return .late,
+            .late => {
+                process.late = true;
+                return .late;
+            },
         }
         const len = std.mem.readInt(u32, &length, .little);
         if (len > protocol.frame_max) return error.FrameTooLong;
         switch (try process.bytes_receive(process.frame[0..len], deadline)) {
             .received => {},
             .ended => return .ended,
-            .late => return .late,
+            .late => {
+                process.late = true;
+                return .late;
+            },
         }
         return .{ .frame = process.frame[0..len] };
     }
@@ -1198,20 +1254,23 @@ fn call_replay(
     const code = Code.of(header.handlers_fingerprint, handlers_now);
     try record_describe(out, header, names, record.call, handlers_now);
     try out.writeAll("--- the handlers' output ---\n");
-    // No deadline: a debugger may hold the handlers (`all_call_timeout_ms`).
+    var answer_by = try process.deadline_start();
     const sent = process.call_send(record.call, null) catch |err| {
         try out.print("error: the CALL could not be sent ({}): the handlers' process " ++
             "ended\n", .{err});
         return .refused;
     };
     assert(sent == .sent);
-    const now = switch (try process.frame_receive(null)) {
+    const now = switch (try process.frame_receive(if (answer_by) |*by| by else null)) {
         .frame => |frame| frame,
         .ended => {
             try out.writeAll("--- the handlers' process ended without answering ---\n");
             return .refused;
         },
-        .late => unreachable,
+        .late => {
+            try out.writeAll(no_answer_text);
+            return .refused;
+        },
     };
     try out.writeAll("--- end of the handlers' output ---\n");
     const function = command.call_function(record.call);
@@ -1579,4 +1638,27 @@ fn held_back_reaped() bool {
         return false;
     }
     return true;
+}
+
+test "replay: a handler that gives no answer in time is stopped, and its process with it" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const allocator = std.testing.allocator;
+
+    // Nothing is said on its pipe: a loop, seen from here.
+    var process = try HandlersProcess.start(allocator, "exec sleep 20", .shown);
+    try std.testing.expect(!process.debugged);
+    var deadline = try Deadline.start(50);
+    try std.testing.expect(try process.frame_receive(&deadline) == .late);
+    try std.testing.expect(process.late);
+    const term = try process.end();
+    try std.testing.expectEqual(
+        std.process.Child.Term{ .Signal = std.posix.SIG.KILL },
+        term,
+    );
+
+    // With a debugger there is no deadline to give.
+    var held = try HandlersProcess.start(allocator, "exec true --inspect-brk", .shown);
+    try std.testing.expect(held.debugged);
+    try std.testing.expect(try held.deadline_start() == null);
+    _ = try held.end();
 }

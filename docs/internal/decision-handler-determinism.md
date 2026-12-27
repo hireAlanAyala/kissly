@@ -28,7 +28,7 @@ through, except while a phase is being called, when it throws:
 
 ```
 [handle] .create_order: uses `Date.now()`, which reads the machine's
-clock: use `ctx.now`, the operation's time (at stampedAt (src/util.ts:4:10))
+clock: use `ctx.now`, the operation's time (at src/util.ts:4:10)
 ```
 
 The words are the build's (`nondeterministic_message`), and the request

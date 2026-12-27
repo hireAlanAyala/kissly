@@ -366,8 +366,12 @@ mistakes are in what it was given, and in who was asked.
 A run gives the same output each time for the same code and tests: the
 clock and the ids are the test's, and so is `ctx.random`. Each test has
 a database and a process for your handlers of its own, so their order
-does not matter. One test that fails does not stop the others. When all
-pass, a run prints one line, and its notes.
+does not matter. One test that fails, or is refused, does not stop the
+others. When all pass, a run prints one line on stdout; its notes, and
+all that is wrong, go to stderr.
+
+To run one test, or a few, name the files:
+`tiger-web check tests/one_vote.test`.
 
 Your handlers may be in `src/` or `handlers/`. In another folder, name
 it: `tiger-web check actions/`. What your handlers print is not shown

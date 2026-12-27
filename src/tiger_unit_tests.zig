@@ -80,6 +80,8 @@ comptime {
     _ = @import("client_assets_test.zig");
     _ = @import("copyhound.zig");
     _ = @import("dev_machine.zig");
+    _ = @import("project_tools.zig");
+    _ = @import("start_refusal.zig");
     _ = @import("write_ledger.zig");
     _ = @import("css_tokenizer.zig");
     _ = @import("build_diagnostic.zig");

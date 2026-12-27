@@ -13,6 +13,8 @@ import { params_max } from "./answer.js";
 import { cell_value_max } from "./protocol_generated.js";
 import { notAsync, settleIgnored, thenable } from "./synchronous.js";
 import { phaseRun } from "./ambient.js";
+import { phaseError } from "./failure.js";
+import { actionRuns } from "./left.js";
 import { invariant as assert, type DispatchOrder, type Random } from "./types.js";
 
 export interface RouteEntry {
@@ -102,10 +104,11 @@ export function runRoute(
   const values = queryValues(path, entry.query_params);
   for (const name in values) params[name] = values[name];
   // A `route` that throws fails the request as any phase does, its
-  // message naming the operation (`[phase] .operation: why`, as
-  // sidecar.ts's phaseError): on two round trips it is the only place
-  // the server learns which operation failed.
+  // message naming the operation (`[phase] .operation: why`): on two
+  // round trips it is the only place the server learns which operation
+  // failed.
   let outcome: RouteOutcome | null | undefined;
+  actionRuns(entry.operation);
   try {
     outcome = phaseRun("route", routeFn, {
       method, path, body, params, now: context.now, now_us: context.now_us,
@@ -113,9 +116,7 @@ export function runRoute(
       random: context.random, dispatch: context.dispatch,
     });
   } catch (e: any) {
-    const error = new Error(`[route] .${entry.operation}: ${e?.message ?? e}`);
-    if (e?.stack) error.stack = `${error.message}\n${String(e.stack).split("\n").slice(1).join("\n")}`;
-    throw error;
+    throw phaseError("route", entry.operation, e);
   }
   if (thenable(outcome)) {
     settleIgnored(outcome);

@@ -168,6 +168,20 @@ pub const in_flight_workers_max = 16;
 /// `worker_processes_default`).
 pub const worker_processes_max: u8 = in_flight_workers_max;
 
+/// How many worker processes the supervisor starts by default (`start
+/// --workers`; `dev` starts 2). What it bounds: the runs in progress at
+/// once, one per process (`docs/internal/decision-worker-architecture.md`:
+/// the server stops a run by killing its process, so a process runs one
+/// run). Why 4: a project's workers mostly wait on an outside service,
+/// so a few cover ordinary traffic, and each process is a Node
+/// runtime's memory. What going over gets: a dispatch with no idle
+/// process waits in the pending index, its timeout not yet counting;
+/// when the index is full, a handle that dispatches is refused with
+/// nothing applied. What it costs: a process's memory each, about the
+/// request sidecar's. Who checks: `start` refuses a count over
+/// `worker_processes_max`; a project with no worker starts none.
+pub const worker_processes_default: u8 = 4;
+
 /// How long a stopped run's worker process has to give its place back
 /// once the server has stopped the run (its timeout passed): from the
 /// stop (`cancel = g`, `WorkerDispatch.stop`) until the process

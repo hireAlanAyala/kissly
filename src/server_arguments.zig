@@ -5,12 +5,15 @@
 //! docs/guide/reference-cli.md) is made from these definitions and
 //! not from a copy of them.
 //!
+//! Each command holds its own part of the help, printed by itself for
+//! `tiger-web <command> --help`, and the whole is those parts.
+//!
 //! The help is written by hand, as TigerBeetle's is (`stdx/flags.zig`
 //! says why). `reference.zig` checks, when it is compiled, that every
 //! flag of every command is named in the help and that the help names
 //! no flag that does not exist.
 
-const constants = @import("framework/constants.zig");
+const protocol = @import("framework/protocol.zig");
 const failure_record = @import("framework/failure_record.zig");
 
 pub const Command = union(enum) {
@@ -21,20 +24,19 @@ pub const Command = union(enum) {
     replay: ReplayArgs,
     benchmark: BenchmarkArgs,
 
-    pub const help =
-        \\Usage:
+    pub const help = "Usage:\n" ++
+        StartArgs.usage ++ TraceArgs.usage ++ SchemaArgs.usage ++ FailuresArgs.usage ++
+        ReplayArgs.usage ++ BenchmarkArgs.usage ++ "\n" ++
+        StartArgs.about ++ TraceArgs.about ++ SchemaArgs.about ++ FailuresArgs.about ++
+        ReplayArgs.about ++ BenchmarkArgs.about;
+};
+
+pub const StartArgs = struct {
+    const usage =
         \\  tiger-web start     [options] [-- sidecar-command...]
-        \\  tiger-web trace     --max=<size> :<port>
-        \\  tiger-web schema    --db=<path> reset
-        \\  tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
-        \\                      <db> [<reference>]
-        \\  tiger-web replay    --handlers=<command> [--call=<n>]
-        \\                      <db or record file> [<reference>]
-        \\  tiger-web replay    --handlers=<command> --all <db or record file>
-        \\  tiger-web replay    --handlers=<command> <file>.json
-        \\  tiger-web benchmark [options]
         \\
-        \\Runtime commands:
+    ;
+    const about =
         \\  start      Run the server. The command after -- is the sidecar's: the
         \\             server starts it, supervises it and starts it again
         \\    --port=<n>           The port to listen on (3000)
@@ -60,65 +62,10 @@ pub const Command = union(enum) {
         \\                         file named as the trace command's is (below)
         \\    --trace-max=<size>   The trace file's bound, needed with --trace
         \\                         and only with it, as the trace command's --max
-        \\  trace      Attach to a running server, capture a Chrome Tracing file
-        \\             of at most --max=<size> (50mb, 1gb; at least 1kb): the
-        \\             server writes trace-YYYY-MM-DD-HHMMSS.json, the time it
-        \\             began, in its working directory, never over another,
-        \\             and stops at the bound
-        \\  schema     reset: delete the database --db names, every row of it, and
-        \\             what its log holds. The next start makes a new one. Its
-        \\             tables are made and changed by start, from the migrations
-        \\             the server was built with
-        \\  failures   The failure record beside <db> (<db>.failures; a path with
-        \\             .failures in it, one moved aside too, is read as given):
-        \\             every failure, newest first, and with --calls every call
-        \\             recorded too (--failures-calls); with a reference (8 to 32
-        \\             of its hex digits), its records in full, one per CALL
-        \\             (--call=<n>: CALL n's only); --raw writes one record's
-        \\             CALL then its answer to stdout (--call=<n> picks it when
-        \\             there are several); --export=<file> copies its records to
-        \\             a new file of the same format, which failures and replay
-        \\             read as given; --export=<file>.json writes one record's
-        \\             CALL as text to read and edit (--call=<n> when there are
-        \\             several). Only reads: safe beside a running server
-        \\  replay     The project's handlers, as they are now, given a record's
-        \\             CALLs again (every CALL of the reference, or --call=<n>):
-        \\             what they print, then whether they answer as recorded,
-        \\             and what differs. Opens no database, applies nothing,
-        \\             runs no worker. --handlers is the shell command that runs
-        \\             them (tiger-web replay gives the TypeScript SDK's). Exit
-        \\             0: every answer the recorded one; 1: one differs; 2:
-        \\             refused, or the handlers could not answer. --all: every
-        \\             record that can be replayed, oldest first, each CALL in
-        \\             a process of its own, the handlers' output held back;
-        \\             a line for each CALL that differs or is not answered
-        \\             in 10 s (its process killed), then the counts
-        \\             (replayed, same, different, skipped and why). Exit 2
-        \\             also when nothing could be replayed. <file>.json: the
-        \\             CALL a text says (failures --export=<file>.json, edited
-        \\             or not), checked as outside input, encoded and given to
-        \\             the handlers: what they print, then their answer
-        \\             decoded. Exit 0: they answered; 1: they refused it (a
-        \\             handler threw, or the SDK's limits); 2: the file was
-        \\             refused, or the handlers could not answer
-        \\  benchmark  Closed-loop HTTP load test; emits latency percentiles + throughput
-        \\    --port=<n>           The port of the server to load (3000)
-        \\    --connections=<n>    Connections held open (128)
-        \\    --requests=<n>       Requests sent in all (100000)
-        \\    --ops=<mix>          The actions and their weights
-        \\                         (create_product:80,list_products:20)
-        \\
-        \\Development commands (via zig build):
-        \\  zig build test       Simulation tests (correctness)
-        \\  zig build unit-test  Unit tests
-        \\  zig build bench      Primitive + pipeline benchmarks
-        \\  zig build scan       Validate handler annotations
-        \\  zig build fuzz       Fuzz testing
         \\
     ;
-};
+    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
-pub const StartArgs = struct {
     port: u16 = 3000,
     log_debug: bool = false,
     log_trace: bool = false,
@@ -157,12 +104,26 @@ pub const StartArgs = struct {
     /// started for a project with no worker, whatever this says. Without
     /// `--` the server starts no process, and the worker processes are
     /// whichever connect with `TIGERWEB_ROLE=worker` (`tiger-web dev` starts two).
-    workers: u8 = constants.worker_processes_default,
+    workers: u8 = protocol.worker_processes_default,
     /// Extended args after `--` are the sidecar command argv.
     @"--": void,
 };
 
 pub const TraceArgs = struct {
+    const usage =
+        \\  tiger-web trace     --max=<size> :<port>
+        \\
+    ;
+    const about =
+        \\  trace      Attach to a running server, capture a Chrome Tracing file
+        \\             of at most --max=<size> (50mb, 1gb; at least 1kb): the
+        \\             server writes trace-YYYY-MM-DD-HHMMSS.json, the time it
+        \\             began, in its working directory, never over another,
+        \\             and stops at the bound
+        \\
+    ;
+    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
+
     max: []const u8,
     /// Positional args follow @"--" sentinel.
     @"--": void,
@@ -189,6 +150,22 @@ pub const TraceArgs = struct {
 /// requirements": if a future workload reveals the need, add it back
 /// then with observed data.
 pub const BenchmarkArgs = struct {
+    const usage =
+        \\  tiger-web benchmark [options]
+        \\
+    ;
+    const about =
+        \\  benchmark  Closed-loop HTTP load test: throughput and latencies. Its requests
+        \\             are the framework's own shop's: another project has none
+        \\    --port=<n>           The port of the server to load (3000)
+        \\    --connections=<n>    Connections held open (128)
+        \\    --requests=<n>       Requests sent in all (100000)
+        \\    --ops=<mix>          The actions and their weights
+        \\                         (create_product:80,list_products:20)
+        \\
+    ;
+    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
+
     port: u16 = 3000,
     connections: u16 = 128,
     requests: u32 = 100_000,
@@ -200,6 +177,28 @@ pub const BenchmarkArgs = struct {
 
 /// `tiger-web failures`: reads the failure record (`failures_command.zig`).
 pub const FailuresArgs = struct {
+    const usage =
+        \\  tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
+        \\                      <db> [<reference>]
+        \\
+    ;
+    const about =
+        \\  failures   The failure record beside <db> (<db>.failures; a path with
+        \\             .failures in it, one moved aside too, is read as given):
+        \\             every failure, newest first, and with --calls every call
+        \\             recorded too (--failures-calls); with a reference (8 to 32
+        \\             of its hex digits), its records in full, one per CALL
+        \\             (--call=<n>: CALL n's only); --raw writes one record's
+        \\             CALL then its answer to stdout (--call=<n> picks it when
+        \\             there are several); --export=<file> copies its records to
+        \\             a new file of the same format, which failures and replay
+        \\             read as given; --export=<file>.json writes one record's
+        \\             CALL as text to read and edit (--call=<n> when there are
+        \\             several). Only reads: safe beside a running server
+        \\
+    ;
+    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
+
     /// Write the record's CALL and answer, as bytes, to stdout.
     raw: bool = false,
     /// List the call records too, not only failures.
@@ -221,6 +220,38 @@ pub const FailuresArgs = struct {
 /// `tiger-web replay`: a record's CALLs given to the project's handlers
 /// again (`replay_command.zig`).
 pub const ReplayArgs = struct {
+    const usage =
+        \\  tiger-web replay    --handlers=<command> [--call=<n>]
+        \\                      <db or record file> [<reference>]
+        \\  tiger-web replay    --handlers=<command> --all <db or record file>
+        \\  tiger-web replay    --handlers=<command> <file>.json
+        \\
+    ;
+    const about =
+        \\  replay     The project's handlers, as they are now, given a record's
+        \\             CALLs again (every CALL of the reference, or --call=<n>):
+        \\             what they print, then whether they answer as recorded,
+        \\             and what differs. Opens no database, applies nothing,
+        \\             runs no worker. --handlers is the shell command that runs
+        \\             them (tiger-web replay gives the TypeScript SDK's). Exit
+        \\             0: every answer the recorded one; 1: one differs; 2:
+        \\             refused, or the handlers could not answer. --all: every
+        \\             record that can be replayed, oldest first, each CALL in
+        \\             a process of its own, the handlers' output held back;
+        \\             a line for each CALL that differs or is not answered
+        \\             in 10 s (its process killed), then the counts
+        \\             (replayed, same, different, skipped and why). Exit 2
+        \\             also when nothing could be replayed. <file>.json: the
+        \\             CALL a text says (failures --export=<file>.json, edited
+        \\             or not), checked as outside input, encoded and given to
+        \\             the handlers: what they print, then their answer
+        \\             decoded. Exit 0: they answered; 1: they refused it (a
+        \\             handler threw, or the SDK's limits); 2: the file was
+        \\             refused, or the handlers could not answer
+        \\
+    ;
+    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
+
     /// The shell command that runs the project's handlers for replay,
     /// from the project's directory. The CLI gives the TypeScript SDK's.
     handlers: ?[]const u8 = null,
@@ -241,6 +272,19 @@ pub const ReplayArgs = struct {
 };
 
 pub const SchemaArgs = struct {
+    const usage =
+        \\  tiger-web schema    --db=<path> reset
+        \\
+    ;
+    const about =
+        \\  schema     reset: delete the database --db names, every row of it, and
+        \\             what its log holds. The next start makes a new one. Its
+        \\             tables are made and changed by start, from the migrations
+        \\             the server was built with
+        \\
+    ;
+    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
+
     db: [:0]const u8,
     /// Positional: what to do, `reset`.
     @"--": void,

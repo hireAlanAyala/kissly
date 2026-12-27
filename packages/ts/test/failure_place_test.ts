@@ -1,0 +1,171 @@
+// What a handler's failure is said to be, and where: the words and the
+// developer's own line (src/place.ts), and a promise a handler left that
+// fails (src/left.ts).
+//
+// The real bin answers the CALLs (`tiger-web replay` and `check` start
+// it) in a project of its own, as a build leaves one: the handlers' file,
+// its copy in tigerweb/run/, and the generated module over the copy.
+//
+// Run: npx tsx packages/ts/test/failure_place_test.ts
+
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { left_fails_variable, replay_fd_variable } from "../src/replay.ts";
+import {
+  buildCallFrame, failure_text_max, operation_context_size, ResultFlag,
+} from "../src/protocol_generated.ts";
+
+let failed = 0;
+function check(name: string, ok: boolean, detail = ""): void {
+  console.log(`  ${name}: ${ok ? "OK" : `FAILED\n${detail}`}`);
+  if (!ok) failed += 1;
+}
+
+// Line 1 is the first of this text: each handle is on the line its
+// number says.
+const source = `export const throws = () => { helper(undefined); };
+function helper(card: any) { return card.number; }
+export const throws_text = () => { throw "no card"; };
+export const throws_object = () => { throw { code: 4 }; };
+export const throws_cause = () => { throw new Error("fetch failed", { cause: new Error("connect ECONNREFUSED 127.0.0.1:9") }); };
+export const throws_causes = () => { throw new Error("fetch failed", { cause: new AggregateError([new Error("no ::1"), new Error("no 127.0.0.1")]) }); };
+export const address = () => { throw new Error("Failed to parse URL from undefined/charge"); };
+export const long = () => { throw new Error("é".repeat(5000)); };
+export const row = (ctx: any) => { ctx.prefetched.item.name; };
+export const sdk = (_ctx: any, db: any) => { db.execute("DELETE FROM t WHERE id = ?1", [undefined]); };
+export const returns = () => ({ stat: "ok" });
+export const leaves = () => { later(); return "ok"; };
+async function later() { throw new Error("late"); }
+export const fine = () => "ok";
+`;
+const names = [...source.matchAll(/^export const (\w+)/gm)].map((match) => match[1]);
+const OperationValues = Object.fromEntries(names.map((name, index) => [name, index + 1]));
+
+/** A handle_render CALL frame, its route already run, with one row set of
+ *  no rows: the prefetch's `item`. */
+function callFrame(requestId: bigint, operation: string): Buffer {
+  const args = Buffer.alloc(operation_context_size + 2 + 16 + 2 + 2 + 2 + 1 + 2 + 2 + 4 + 1 + 4);
+  args.writeBigUInt64BE(1_765_000_000_123_456n, 0);
+  args[8] = 0xab; // a visitor
+  args.fill(0x5e, 40, 72); // the seed
+  let pos = operation_context_size;
+  pos = args.writeUInt16BE(OperationValues[operation], pos);
+  pos += 16 + 2 + 2 + 2;
+  args[pos] = 1; pos += 1;
+  pos = args.writeUInt16BE(1, pos);
+  pos = args.writeUInt16BE(4, pos);
+  args.write("name", pos);
+  const frame = new Uint8Array(11 + 13 + args.length);
+  return Buffer.from(frame.subarray(0, buildCallFrame(frame, requestId, "handle_render", args)));
+}
+
+/** What the bin answers to a CALL of each of `operations`, and prints. */
+function answers(
+  operations: string[], environment: Record<string, string>,
+): { texts: string[]; flags: number[]; stderr: string } {
+  const project = mkdtempSync(join(tmpdir(), "tigerweb-place-test-"));
+  try {
+    for (const directory of ["src", "tigerweb/run/src"]) {
+      mkdirSync(join(project, directory), { recursive: true });
+      writeFileSync(join(project, directory, "a.ts"), source);
+    }
+    const table = "const table = (e: any) => Object.freeze(Object.assign(Object.create(null), e));";
+    const here = "." + "/";
+    writeFileSync(join(project, "tigerweb/handlers.generated.ts"), `${table}
+import * as a from "${here}run/src/a.ts";
+const names = ${JSON.stringify(names)};
+const each = (of: (name: string) => unknown) => table(Object.fromEntries(names.map((n) => [n, of(n)])));
+export const routeTable = [], crons = table({}), workerFunctions = table({}), prefetchParams = table({});
+export const prefetchKeyMap = each(() => [{ key: "item", mode: "query" }]);
+export const OperationValues = table(${JSON.stringify(OperationValues)});
+export const statuses = each(() => ["ok"]);
+export const buildDigest = 1n;
+export const phases = each((name) => ({
+  route: () => null, prefetch: () => ({}), handle: (a as any)[name],
+  render: (_ctx: any, page: any) => page.html("<p>ok</p>", {}),
+}));
+`);
+    const input = Buffer.concat(operations.flatMap((operation, index) => {
+      const frame = callFrame(BigInt(index + 1), operation);
+      const length = Buffer.alloc(4);
+      length.writeUInt32LE(frame.length);
+      return [length, frame];
+    }));
+    const bin = fileURLToPath(new URL("../src/bin/tigerweb-replay.ts", import.meta.url));
+    const run = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), bin], {
+      cwd: project, input, stdio: ["pipe", "pipe", "pipe", "pipe"],
+      env: { ...process.env, [replay_fd_variable]: "3", ...environment },
+    });
+    const output = run.output[3] as unknown as Buffer;
+    const found = { texts: [] as string[], flags: [] as number[], stderr: String(run.stderr) };
+    for (let pos = 4 + output.readUInt32LE(0); pos + 4 <= output.length;) {
+      const length = output.readUInt32LE(pos);
+      const frame = output.subarray(pos + 4, pos + 4 + length);
+      found.flags.push(frame[9]);
+      found.texts.push(frame[9] === ResultFlag.failure ? String(frame.subarray(11)) : "");
+      pos += 4 + length;
+    }
+    return found;
+  } finally {
+    rmSync(project, { recursive: true });
+  }
+}
+
+console.log("a handler that threw:");
+{
+  const throwing: Array<[string, string, string]> = [
+    ["throws", "the first of the project's lines, in its own file",
+      "Cannot read properties of undefined (reading 'number') (at src/a.ts:2:42)"],
+    ["throws_text", "a value that is no Error", "threw a value that is not an Error, \"no card\": " +
+      "`throw new Error(\"...\")` says where"],
+    ["throws_object", "an object that is no Error", "threw a value that is not an Error, " +
+      "{\"code\":4}: `throw new Error(\"...\")` says where"],
+    ["throws_cause", "the cause, where Node keeps why",
+      "fetch failed: connect ECONNREFUSED 127.0.0.1:9 (at src/a.ts:5:43)"],
+    ["throws_causes", "a cause of several", "fetch failed: no ::1, no 127.0.0.1 (at src/a.ts:6:44)"],
+    ["address", "an address with undefined in it", "Failed to parse URL from undefined/charge. A " +
+      "part of the address is undefined: is an environment variable not set? (at src/a.ts:7:38)"],
+    ["row", "a row that is not there: the query that found none",
+      "Cannot read properties of null (reading 'name'). Found no row: `item` (at src/a.ts:9:56)"],
+  ];
+  const { texts, stderr } = answers(
+    [...throwing.map(([operation]) => operation), "long", "sdk", "returns"], {});
+  throwing.forEach(([operation, name, words], index) => {
+    check(name, texts[index] === `[handle] .${operation}: ${words}`, texts[index]);
+  });
+  const [long, sdk, returns] = texts.slice(throwing.length);
+  check("a long message is cut before its place",
+    long.endsWith("é (at src/a.ts:8:35)") && Buffer.byteLength(long) <= failure_text_max &&
+      Buffer.byteLength(long) > failure_text_max - 2, long.slice(-60));
+  check("what the SDK refuses is at the line that called it",
+    sdk.startsWith("[handle] .sdk: db.execute: ?1 is undefined") &&
+      sdk.endsWith(" (at src/a.ts:10:49)"), sdk);
+  check("what is refused after the handler returned has no place, and names no line of ours",
+    returns.startsWith("[handle] .returns: ") && !returns.includes(" (at "), returns);
+  check("the stack printed names the project's own files",
+    stderr.includes("at helper (src/a.ts:2:42)") && !stderr.includes("tigerweb/run"), stderr);
+}
+
+console.log("a promise a handler left:");
+{
+  const failing = answers(["fine", "leaves", "fine"], { [left_fails_variable]: "1" });
+  check("under `check` it fails the action that ran, and no other",
+    failing.texts.join("|") === "|[action] .leaves: a promise failed that nobody waits for: late " +
+      "(at src/a.ts:13:32)|", failing.texts.join("|"));
+  const live = answers(["leaves", "fine"], {});
+  check("else the answer is the handler's, and the next CALL is answered",
+    live.flags.length === 2 && live.flags.every((flag) => flag === ResultFlag.success),
+    live.flags.join());
+  check("and it is said, with its line, the action and what to do",
+    live.stderr.includes("error: a promise that a handler left failed: late (at src/a.ts:13:32)\n" +
+      "  = after: .leaves, the last to run\n") && live.stderr.includes("[worker]"), live.stderr);
+}
+
+if (failed > 0) {
+  console.error(`\n${failed} failure place test(s) failed.`);
+  process.exit(1);
+}
+console.log("\nAll failure place tests passed.");

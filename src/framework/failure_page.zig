@@ -401,6 +401,10 @@ pub const Development = struct {
     /// in the same call (`cancel_slot`).
     shown: ?Shown,
     shown_text_buf: [protocol.failure_text_max]u8,
+    /// Whether a process runs the handlers now: why a request with no
+    /// slot, and so no record, was answered (`section_write`). Set as its
+    /// page is written (`Failures.page_write`).
+    handlers_ready: bool,
 
     /// `db_path` as the server was given it: the commands are run
     /// from the directory the server was started in.
@@ -412,6 +416,7 @@ pub const Development = struct {
             .db_path_len = @intCast(path.len),
             .shown = null,
             .shown_text_buf = undefined,
+            .handlers_ready = true,
         };
         stdx.copy_disjoint(.exact, u8, development.db_path_buf[0..path.len], path);
         return development;
@@ -462,7 +467,7 @@ pub fn write_development(
 
     var section_buffer: [section_size_max]u8 = undefined;
     var section_out = Out{ .buffer = &section_buffer };
-    section_write(&section_out, outcome, shown, development.db_path());
+    section_write(&section_out, outcome, shown, development);
     const section = section_out.written();
     // One line: every value was escaped (`Out.escaped`). On a failure,
     // in development only.
@@ -660,14 +665,12 @@ fn section_write(
     out: *Out,
     outcome: Outcome,
     shown_maybe: ?*const Shown,
-    db_path: []const u8,
+    development: *const Development,
 ) void {
     out.raw(section_open);
     out.raw(section_preface);
     const shown = shown_maybe orelse {
-        out.raw("<p>No record: this request was answered before it held a slot (no " ++
-            "sidecar was ready, or every slot was busy). It has no reference and " ++
-            "nothing was recorded. Start or fix the sidecar, then ask again.</p>");
+        out.raw(if (development.handlers_ready) unplaced_help else handlers_down_help);
         out.raw("</section>");
         return;
     };
@@ -701,6 +704,8 @@ fn section_write(
     out.raw("</pre>");
     if (shown.cause == .items_undeliverable) out.raw(items_undeliverable_help);
     if (shown.cause == .items_unplaceable) out.raw(items_unplaceable_help);
+    if (shown.cause == .time_limit) out.raw(time_limit_help);
+    if (shown.cause == .sidecar_closed) out.raw(sidecar_closed_help);
     const written = shown.written orelse {
         out.raw("<p>Not recorded: this server keeps no failure record (there was no room " ++
             "for it when it started; its log says so).</p></section>");
@@ -723,7 +728,7 @@ fn section_write(
         "started in:</p>");
     inline for (.{ "failures", "replay" }) |command| {
         out.raw(pre_open ++ "tiger-web " ++ command ++ " ");
-        shell_word_write(out, db_path);
+        shell_word_write(out, development.db_path());
         out.print(" {x:0>32}</pre>", .{shown.reference});
     }
     if (!shown.frames_kept) {
@@ -736,6 +741,31 @@ fn section_write(
     }
     out.raw("</section>");
 }
+
+/// Why a request with no slot was answered while no process runs the
+/// handlers: under `tiger-web dev`, most often a file that does not load.
+const handlers_down_help = "<p>Your handlers are not running, so nothing ran for this " ++
+    "request and nothing was recorded. The terminal that runs the server says why: a file " ++
+    "that does not load, with its line, or a process that is still starting. Fix it there, " ++
+    "then ask again.</p>";
+
+/// The same while one runs: the request waited its time for a place.
+const unplaced_help = "<p>More requests came at once than the handlers could take, and this " ++
+    "one had waited its time, so nothing ran for it and nothing was recorded. If only a few " ++
+    "were sent, an action that takes seconds keeps the others waiting.</p>";
+
+/// What a CALL that was not answered in time most often is. One process
+/// answers one CALL at a time, so the loop may be another action's.
+const time_limit_help = std.fmt.comptimePrint("<p>It gave no answer in {d} seconds, and the " ++
+    "process that ran it was stopped. Most often that is a loop that does not end, or work " ++
+    "that belongs in a <code>[worker]</code>. The process runs one action at a time: if " ++
+    "others were asked for at once, it may have been one of those.</p>", .{
+    @divExact(protocol.sidecar_response_timeout_ms, std.time.ms_per_s),
+});
+
+const sidecar_closed_help = "<p>The process that runs the handlers ended before it answered. " ++
+    "What it said last is in the terminal that runs the server: a callback that threw, " ++
+    "<code>process.exit</code>, or no memory left.</p>";
 
 /// What a developer can do about `items_undeliverable`: what happened,
 /// why nothing was saved, and the two ways on. Words alone, so that the
@@ -1131,7 +1161,7 @@ fn engine_event_write(
                 assert(shown.reference == reference_value);
                 break :shown shown;
             } else null;
-            section_write(&element, outcome, shown, value.db_path());
+            section_write(&element, outcome, shown, value);
         },
         .refused => |refused| {
             assert(notice == .failed);
@@ -1553,11 +1583,44 @@ test "failure page: in development, a request with no slot is told it has no rec
     var development = Development.init("tiger_web.db");
     const len = write_development(&buffer, .nothing_applied, .outcome, null, null, &development);
     const body = body_of(buffer[0..len]);
-    try testing.expect(std.mem.indexOf(u8, body, "No record: this request was answered " ++
-        "before it held a slot") != null);
+    try testing.expect(std.mem.indexOf(u8, body, unplaced_help) != null);
+    try testing.expect(std.mem.indexOf(u8, body, handlers_down_help) == null);
     try testing.expect(std.mem.indexOf(u8, body, "tiger-web failures") == null);
     try testing.expectEqual(@as(?u128, null), reference_of(body));
     try testing.expectEqual(@as(?Outcome, .nothing_applied), outcome_of(body));
+    // No process runs the handlers: that is why, and where to look.
+    development.handlers_ready = false;
+    const down_len =
+        write_development(&buffer, .nothing_applied, .outcome, null, null, &development);
+    const down = body_of(buffer[0..down_len]);
+    try testing.expect(std.mem.indexOf(u8, down, handlers_down_help) != null);
+    try testing.expect(std.mem.indexOf(u8, down, unplaced_help) == null);
+}
+
+test "failure page: in development, what to look for after no answer and an ended process" {
+    var buffer: [development_response_size_max]u8 = undefined;
+    var development = Development.init("tiger_web.db");
+    var shown = test_shown("");
+    for (
+        [_]failure_record.Cause{ .time_limit, .sidecar_closed, .no_room },
+        [_][2]bool{ .{ true, false }, .{ false, true }, .{ false, false } },
+    ) |cause, says| {
+        shown.cause = cause;
+        development.shown_set(shown);
+        const len = write_development(
+            &buffer,
+            .nothing_applied,
+            .outcome,
+            null,
+            shown.reference,
+            &development,
+        );
+        const body = body_of(buffer[0..len]);
+        const helps = [_][]const u8{ time_limit_help, sidecar_closed_help };
+        for (helps, says) |help, said| {
+            try testing.expectEqual(said, std.mem.indexOf(u8, body, help) != null);
+        }
+    }
 }
 
 test "failure page: in development, what is not recorded says so, and replay's refusals" {
@@ -1652,19 +1715,26 @@ test "failure page: the record's section: the worst case fits" {
     development.shown_set(least);
     var section_buffer: [section_size_max]u8 = undefined;
     var words = Out{ .buffer = &section_buffer };
-    section_write(&words, .saved_not_shown, &development.shown.?, development.db_path());
+    section_write(&words, .saved_not_shown, &development.shown.?, &development);
     try testing.expect(words.written().len <= section_words_max);
     // The cause with words of its own (`items_undeliverable_help`).
     least.cause = .items_undeliverable;
     development.shown_set(least);
     words = Out{ .buffer = &section_buffer };
-    section_write(&words, .failed, &development.shown.?, development.db_path());
+    section_write(&words, .failed, &development.shown.?, &development);
     try testing.expect(std.mem.indexOf(u8, words.written(), items_undeliverable_help) != null);
     try testing.expect(words.written().len <= section_words_max);
+    for ([_]failure_record.Cause{ .time_limit, .sidecar_closed }) |cause| {
+        least.cause = cause;
+        development.shown_set(least);
+        words = Out{ .buffer = &section_buffer };
+        section_write(&words, .nothing_applied, &development.shown.?, &development);
+        try testing.expect(words.written().len <= section_words_max);
+    }
     least.cause = .items_unplaceable;
     development.shown_set(least);
     words = Out{ .buffer = &section_buffer };
-    section_write(&words, .failed, &development.shown.?, development.db_path());
+    section_write(&words, .failed, &development.shown.?, &development);
     try testing.expect(std.mem.indexOf(u8, words.written(), items_unplaceable_help) != null);
     try testing.expect(words.written().len <= section_words_max);
 
@@ -1681,7 +1751,7 @@ test "failure page: the record's section: the worst case fits" {
     most.call_duration = .{ .ticks = std.math.maxInt(u32), .tick_ms = std.math.maxInt(u16) };
     development.shown_set(most);
     var longest = Out{ .buffer = &section_buffer };
-    section_write(&longest, .saved_not_shown, &development.shown.?, development.db_path());
+    section_write(&longest, .saved_not_shown, &development.shown.?, &development);
     try testing.expect(longest.written().len <= section_size_max);
     const cookie = "Set-Cookie: __Host-tiger_id=" ++ "a" ** auth.cookie_value_max ++
         "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=31536000\r\n";
@@ -1868,7 +1938,7 @@ test "failure page: the engine's notice in development holds its record, on one 
                 try testing.expect(std.mem.indexOf(u8, body, "<p>owned") == null);
             } else {
                 try testing.expectEqual(@as(?u128, null), reference_of(body));
-                try testing.expect(std.mem.indexOf(u8, body, "<p>No record: ") != null);
+                try testing.expect(std.mem.indexOf(u8, body, unplaced_help) != null);
             }
             // A live call's chunk is the same event.
             const event_len =

@@ -23,11 +23,12 @@ Usage:
                                                  Scan, generate, compile the server
   tiger-web dev [--port=N] [--timeout=N] [<path>]
                                                  Build + server + sidecar + watch + reload
-  tiger-web check [<path>]                       Play the project's tests, tests/*.test,
-                                                 against its handlers and a database,
-                                                 in the simulated server. Exit 0: all
-                                                 passed; 1: one failed; 2: one was
-                                                 refused, or there is none
+  tiger-web check [<path>] [tests/<name>.test ...]
+                                                 Play the project's tests, tests/*.test,
+                                                 or the ones named, against its handlers
+                                                 and a database, in the simulated server.
+                                                 Exit 0: all passed; 1: one failed; 2:
+                                                 one was refused, or there is none
   <path> is the folder of the project's actions: when not given, src/ or
   handlers/, whichever the project has.
 
@@ -37,8 +38,10 @@ Usage:
                                                  [their own arguments]
   `failures` and `replay` only read: with no build, they go to the server
   `dev` runs, and those of a failed test's record (tigerweb/check/runs/) to
-  the program that ran it. `replay` runs the handlers with the TypeScript SDK's command
-  unless given --handlers=<command>.
+  the program that ran it. `replay` runs the handlers with the TypeScript SDK's
+  command unless given --handlers=<command>.
+
+  tiger-web <command> --help says more of one command.
 ```
 
 ### `tiger-web new`
@@ -71,7 +74,7 @@ Arguments, in order: `<path>` (optional).
 
 No flags.
 
-Arguments, in order: `<path>` (optional).
+Arguments, in order: `<path>` (optional) `<tests>` (optional).
 
 ## The project's server
 
@@ -88,7 +91,6 @@ Usage:
   tiger-web replay    --handlers=<command> <file>.json
   tiger-web benchmark [options]
 
-Runtime commands:
   start      Run the server. The command after -- is the sidecar's: the
              server starts it, supervises it and starts it again
     --port=<n>           The port to listen on (3000)
@@ -155,19 +157,13 @@ Runtime commands:
              decoded. Exit 0: they answered; 1: they refused it (a
              handler threw, or the SDK's limits); 2: the file was
              refused, or the handlers could not answer
-  benchmark  Closed-loop HTTP load test; emits latency percentiles + throughput
+  benchmark  Closed-loop HTTP load test: throughput and latencies. Its requests
+             are the framework's own shop's: another project has none
     --port=<n>           The port of the server to load (3000)
     --connections=<n>    Connections held open (128)
     --requests=<n>       Requests sent in all (100000)
     --ops=<mix>          The actions and their weights
                          (create_product:80,list_products:20)
-
-Development commands (via zig build):
-  zig build test       Simulation tests (correctness)
-  zig build unit-test  Unit tests
-  zig build bench      Primitive + pipeline benchmarks
-  zig build scan       Validate handler annotations
-  zig build fuzz       Fuzz testing
 ```
 
 ### `tiger-web start`

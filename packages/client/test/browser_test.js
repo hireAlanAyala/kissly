@@ -779,12 +779,18 @@ async function sectionR() {
   await js(`document.getElementById('later').click()`)
   await until(`${record}.errors.length > ${errors0 + 1}`, 'the awaiting handler\'s failure')
   check('a handler that awaits and then throws is reported the same way', [await js(`${record}.errors.slice(${errors0 + 1})`), (await seen()).includes('later')], [['later threw'], true])
+  check('development says both on the page, at the place the build gave the handler', (await reports()).filter((r) => r.startsWith('a handler threw')), ['a handler threw (at pages/form.js:50:20): Error: plain threw', 'a handler threw: Error: later threw'])
+  await js(`document.getElementById('plain').click()`)
+  check('... the same words once, whatever the clicks', (await reports()).filter((r) => r.startsWith('a handler threw')).length, 2)
+  await js(`void Promise.reject(new Error('left alone'))`)
+  await until(`document.getElementById('kissly-development').textContent.includes('left alone')`, 'the report of a promise nobody waits for')
+  check('a promise that nobody waits for is said too', (await reports()).at(-1), 'a promise that nobody waits for failed (`await` it, or catch it): Error: left alone')
   const location0 = await js('location.href')
   await js(`document.getElementById('stay').click()`)
   await sleep(100)
   check('a plain handler\'s `return false` stops the link', [await js('location.href'), (await seen()).includes('stay')], [location0, true])
-  // The two failures above are the test's own.
-  for (let i = logs.length - 1; i >= 0; i--) if (/a handler threw/.test(logs[i])) logs.splice(i, 1)
+  // The failures above are the test's own.
+  for (let i = logs.length - 1; i >= 0; i--) if (/a handler threw|left alone/.test(logs[i])) logs.splice(i, 1)
 }
 
 async function sectionS() {

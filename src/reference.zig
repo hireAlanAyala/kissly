@@ -148,8 +148,10 @@ fn help_check(
 }
 
 comptime {
-    help_check("cli_arguments.zig", cli_arguments.CLIArgs, server_flags);
-    help_check("server_arguments.zig", server_arguments.Command, &.{});
+    // `--help` is every command's (`stdx/flags.zig`).
+    const help_flag: []const []const u8 = &.{"--help"};
+    help_check("cli_arguments.zig", cli_arguments.CLIArgs, server_flags ++ help_flag);
+    help_check("server_arguments.zig", server_arguments.Command, help_flag);
 
     // The commands the CLI passes on are the server's, all of them.
     const server_commands = @typeInfo(server_arguments.Command).@"union".fields;

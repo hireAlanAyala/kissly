@@ -62,7 +62,8 @@ test "scaffolded project: under dev a failure's page shows its record, and its c
         "action     .request_stamp&#10;stage      handle_pending&#10;" ++
             "cause      sidecar_failed (application)&#10;applied    nothing&#10;call took  ",
         // The SDK's text names where it threw after it.
-        "&#10;error      [handle] .request_stamp: handle failed after its dispatch (at handle (",
+        "&#10;error      [handle] .request_stamp: handle failed after its dispatch " ++
+            "(at src/request_stamp.ts:24:",
     }) |part| try page_expect(page, part);
 
     const failures_command = try command_of(shell, page, "tiger-web failures ");
@@ -100,7 +101,7 @@ test "scaffolded project: under dev a failure's page shows its record, and its c
         const replayed = try shell.exec_raw("sh -c {command}", .{ .command = replay_command });
         try project_tests.replay_expect(replayed, 0, &.{
             "failed at handle_pending: sidecar_failed (application)",
-            "handle failed after its dispatch\n    at handle (",
+            "\n    at handle (src/request_stamp.ts:",
             "same: it fails as it did when recorded, with the same text.",
         }, &.{});
     }

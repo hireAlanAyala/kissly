@@ -18,12 +18,28 @@ pub fn check_expect(
     shell: *Shell,
     project: []const u8,
     exit: u8,
-    expected: struct { stdout: []const u8 = "", stderr: []const u8 = "" },
+    expected: Expected,
+) !void {
+    try check_tests_expect(shell, project, &.{}, exit, expected);
+}
+
+const Expected = struct { stdout: []const u8 = "", stderr: []const u8 = "" };
+
+/// The same of the tests named, or of all of them.
+fn check_tests_expect(
+    shell: *Shell,
+    project: []const u8,
+    tests: []const []const u8,
+    exit: u8,
+    expected: Expected,
 ) !void {
     try shell.pushd(project);
     defer shell.popd();
 
-    const result = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
+    const result = try shell.exec_raw("{cli} check {tests}", .{
+        .cli = project_tests.cli_exe,
+        .tests = tests,
+    });
     errdefer std.debug.print("exit: {}\nstdout: {s}\nstderr: {s}\n", .{
         result.term,
         result.stdout,
@@ -36,7 +52,7 @@ pub fn check_expect(
         try std.testing.expectEqualStrings("", result.stderr);
         return;
     }
-    try std.testing.expectEqualStrings("", result.stdout);
+    try std.testing.expectEqualStrings(expected.stdout, result.stdout);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, expected.stderr) != null);
 }
 
@@ -143,7 +159,7 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
         \\6 |     -> list_items ok
         \\  |                   ^^ `list_items` gave no status: it threw
         \\  |
-        \\  = list_items: [handle] .list_items: planted (at handle (tigerweb/run/src/list_items.ts:23:27))
+        \\  = list_items: [handle] .list_items: planted (at src/list_items.ts:23:27)
         \\
         \\1 of 1 test failed
         \\
@@ -202,7 +218,12 @@ test "example shop: its rules, as its own tests state them" {
     const expected = try shell.fmt("{d} tests passed, ", .{steps_tests});
     errdefer std.debug.print("{s}\n{s}\n", .{ passed.stdout, passed.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, passed.term);
-    try std.testing.expectEqualStrings("", passed.stderr);
+    // The shop's test of functions is said not to be one of them.
+    try std.testing.expect(std.mem.startsWith(
+        u8,
+        passed.stderr,
+        "note: not played: tests/money.test.ts\n",
+    ));
     try std.testing.expect(std.mem.startsWith(u8, passed.stdout, expected));
 
     // The functions' own, in the language's tool (docs/guide/testing.md).
@@ -235,8 +256,8 @@ const keep_item =
     \\// [route] .keep_item
     \\// match POST /kept/:id
     \\export function route(req: RouteRequest) {
-    \\  const { sure, exit } = JSON.parse(req.body);
-    \\  return sure === true ? { id: req.params.id, data: { exit } } : null;
+    \\  const { sure, exit, left } = JSON.parse(req.body);
+    \\  return sure === true ? { id: req.params.id, data: { exit, left } } : null;
     \\}
     \\
     \\// [prefetch] .keep_item
@@ -247,6 +268,7 @@ const keep_item =
     \\// [handle] .keep_item
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  if (ctx.data.exit) process.kill(process.pid, "SIGKILL");
+    \\  if (ctx.data.left) void Promise.reject(new Error("no card"));
     \\  db.execute(
     \\    "INSERT INTO items (id, name, created_at) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, ctx.now],
     \\  ).expectRows(1);
@@ -873,6 +895,30 @@ const failing = [_]Failing{
         \\
         ,
     },
+    // The handler answered `ok`; a promise it left failed.
+    .{
+        .written =
+        \\test: a promise nobody waits for
+        \\
+        \\ann POST /kept/$item {"sure": true, "left": true}
+        \\    -> keep_item ok
+        \\
+        ,
+        .shown = 
+        \\failed: a promise nobody waits for
+        \\ --> {file}:4:18
+        \\  |
+        \\3 | ann POST /kept/$item {"sure": true, "left": true}
+        \\4 |     -> keep_item ok
+        \\  |                  ^^ `keep_item` gave no status: it threw
+        \\  |
+        \\
+    ++
+        "  = keep_item: [action] .keep_item: a promise failed that nobody waits for: no card " ++
+        "(at src/keep_item.ts:18:42)\n" ++
+        \\
+        ,
+    },
     .{
         .written =
         \\test: a handler that ends its process
@@ -883,7 +929,7 @@ const failing = [_]Failing{
         \\    -> 2
         \\
         ,
-        .shown =
+        .shown = 
         \\failed: a handler that ends its process
         \\ --> {file}:4:8
         \\  |
@@ -891,7 +937,10 @@ const failing = [_]Failing{
         \\4 |     -> keep_item ok
         \\  |        ^^^^^^^^^ a handler ended the process it runs in
         \\  |
-        \\  = note: what the handlers print is not shown here: `tiger-web dev` shows it
+        \\
+    ++
+        "  = note: `keep_item` ran: `process.exit`, or a callback of its own that threw; " ++
+        "what the handlers print is not shown here, and `tiger-web dev` shows it\n" ++
         \\
         ,
     },
@@ -1273,7 +1322,7 @@ const failing_workers = [_]Failing{
         \\6 |     -> ok
         \\  |        ^^ `answered` gave no status: it threw
         \\  |
-        \\  = answered: [handle] .answered: boom (at answered (tigerweb/run/src/answer.ts:18:39))
+        \\  = answered: [handle] .answered: boom (at src/answer.ts:18:39)
         \\  = this step wrote:
         \\      UPDATE items SET name = 'operation_failed' WHERE id = $one
         \\  = ran: answered (it threw), then answer_failed (ok)
@@ -1316,7 +1365,7 @@ const failing_workers = [_]Failing{
         \\4 | after 10m
         \\  | ^^^^^^^^^ `count` gave no status: it threw
         \\  |
-        \\  = count: [handle] .count: not at one (at count (tigerweb/run/src/count.ts:13:53))
+        \\  = count: [handle] .count: not at one (at src/count.ts:13:53)
         \\  = this step wrote:
         \\
     ++
@@ -1382,7 +1431,8 @@ const failing_workers = [_]Failing{
     },
 };
 
-/// Tests refused before a run, each file's mistakes, and nothing is run.
+/// Tests refused before a run, each file's mistakes, and the others are
+/// played; and the tests that are played when some are named.
 fn tests_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     const wrong =
         \\test: what the project does not have
@@ -1402,6 +1452,40 @@ fn tests_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         "`create_item` does not answer `made`",
         " --> tests/wrong.test:5:15\n",
         "no such column: nmae",
-        "1 of 2 tests refused, nothing run\n",
-    }) |text| try check_expect(shell, project, 2, .{ .stderr = text });
+    }) |text| try check_expect(shell, project, 2, .{
+        .stdout = "1 of 2 tests refused, 1 passed\n",
+        .stderr = text,
+    });
+
+    // Named, a test is played alone, one in a folder of tests/ too. All of
+    // them asked for, what is left out is said.
+    try dir.makeDir("tests/later");
+    defer dir.deleteTree("tests/later") catch {};
+
+    const home =
+        \\test: the home page opens
+        \\
+        \\ann GET /
+        \\    -> list_items ok
+        \\
+    ;
+    try dir.writeFile(.{ .sub_path = "tests/later/home.test", .data = home });
+    try dir.writeFile(.{ .sub_path = "tests/later/sum.test.ts", .data = "" });
+    try check_tests_expect(shell, project, &.{"tests/wrong.test"}, 2, .{
+        .stdout = "1 of 1 test refused, nothing run\n",
+        .stderr = "error[status_never]",
+    });
+    try check_tests_expect(shell, project, &.{"./tests/later/home.test"}, 0, .{
+        .stdout = "1 test passed, 1 step\n",
+    });
+    try check_tests_expect(shell, project, &.{ "src/", "tests/hoem.test" }, 2, .{
+        .stderr = "error: tests/hoem.test: there is no such test here\n",
+    });
+    for ([_][]const u8{
+        "note: not played: tests/later/home.test\n",
+        "note: not played: tests/later/sum.test.ts\n",
+    }) |text| try check_expect(shell, project, 2, .{
+        .stdout = "1 of 2 tests refused, 1 passed\n",
+        .stderr = text,
+    });
 }

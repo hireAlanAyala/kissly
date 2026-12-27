@@ -28,6 +28,7 @@ const protocol = @import("framework/protocol.zig");
 const secrets = @import("framework/secrets.zig");
 const call_text = @import("call_text.zig");
 const schema_command = @import("schema_command.zig");
+const start_refusal = @import("start_refusal.zig");
 /// The commands and their flags (`server_arguments.zig`, which the
 /// reference page of the command line is written from).
 const arguments = @import("server_arguments.zig");
@@ -122,7 +123,7 @@ pub fn cmd_start(cli: StartArgs, args: *std.process.ArgIterator) void {
     }) catch |err| {
         // Said whole already, and the last line should be what to do.
         switch (err) {
-            error.StartRefused => {},
+            error.StartRefused, error.InvalidConfig => {},
             else => log.err("server failed: {}", .{err}),
         }
         std.process.exit(1);
@@ -200,10 +201,12 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     // written; the port, so that a taken one changes nothing; the log
     // against the database; the tables; then the statements and the
     // workers, which are the new schema's.
+    const stderr = std.io.getStdErr().writer();
+    if (start_refusal.database_refused(stderr, opts.db) catch false) return error.StartRefused;
     const lock = database_lock.acquire(wal_path) catch |err| {
         switch (err) {
             error.DatabaseInUse => {
-                schema_command.in_use_write(std.io.getStdErr().writer(), opts.db) catch {};
+                schema_command.in_use_write(stderr, opts.db) catch {};
             },
             error.LogUnopenable => {}, // Said by `acquire`.
         }
@@ -217,7 +220,12 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     if (storage.check()) |refusal| return database_refused(&refusal, opts.db);
 
     const listen_addr = std.net.Address.parseIp4("0.0.0.0", opts.port) catch unreachable;
-    const listen_fd = try io.open_listener(listen_addr);
+    const listen_fd = io.open_listener(listen_addr) catch |err| {
+        if (start_refusal.port_write(stderr, err, opts.port) catch false) {
+            return error.StartRefused;
+        }
+        return err;
+    };
     const actual_port = resolve_port(listen_fd, opts.port);
 
     if (storage.settings_begin()) |refusal| return database_refused(&refusal, opts.db);
@@ -377,6 +385,11 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
 
         try trace_from_start(&state, trace_max_bytes);
         log_startup_opts(opts, actual_port);
+        if (sidecar_path == null and App.handler_dispatch.has_sidecar_handlers) {
+            log.warn("no command was given to run the project's handlers, so every page of " ++
+                "theirs fails: give the `start` line of .tigerweb after --, as in " ++
+                "tiger-web start --port=3000 -- sh -c '...'", .{});
+        }
         emit_readiness_signal(actual_port);
         run_loop(&state);
     }
@@ -565,6 +578,12 @@ fn operation_name(operation: u16) ?[]const u8 {
     return @tagName(value);
 }
 
+/// The names of an action's queries, for the same commands.
+fn operation_keys(operation: u16) []const []const u8 {
+    if (operation >= App.prefetch_keys.len) return &.{};
+    return App.prefetch_keys[operation];
+}
+
 /// The failure record a command reads: the path as given when it names
 /// a record itself (`.failures` in its name, as one moved aside has, or
 /// a file whose first page is a record's: an export), else the record
@@ -580,13 +599,31 @@ fn record_path(allocator: std.mem.Allocator, given: []const u8) ![]const u8 {
     return std.fmt.allocPrint(allocator, "{s}" ++ failures_suffix, .{given});
 }
 
+/// No failure record at `path`, the one of `db`: a wrong name, or a
+/// server that kept none.
+fn record_missing_write(stderr: anytype, db: []const u8, path: []const u8) !void {
+    if (std.mem.eql(u8, db, path)) return stderr.print("error: {s} is not there\n", .{path});
+    std.fs.cwd().access(db, .{}) catch {
+        return stderr.print("error: {s} is not there, nor a failure record beside it\n" ++
+            "  = help: name the database the server runs with: tiger_web.db, when it was " ++
+            "given no other\n", .{db});
+    };
+    try stderr.print("error: {s} has no failure record beside it ({s})\n" ++
+        "  = why: a server makes one as it starts, unless it is given --failures=0\n", .{
+        db, path,
+    });
+}
+
 fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
     const command = @import("failures_command.zig");
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
     const path = try record_path(allocator, cli.db);
     const file = std.fs.cwd().openFile(path, .{}) catch |err| {
-        try stderr.print("error: {s}: {}\n", .{ path, err });
+        switch (err) {
+            error.FileNotFound => try record_missing_write(stderr, cli.db, path),
+            else => try stderr.print("error: {s}: {}\n", .{ path, err }),
+        }
         std.process.exit(1);
     };
     defer file.close();
@@ -596,6 +633,7 @@ fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
     const names = command.Names{
         .registry_checksum = comptime protocol.registry_checksum(App.Operation),
         .name_of = &operation_name,
+        .keys_of = &operation_keys,
     };
     const prefix = cli.reference orelse {
         if (cli.raw or cli.call != null or cli.@"export" != null) {
@@ -788,6 +826,7 @@ fn replay_project() @import("replay_command.zig").Project {
         .names = .{
             .registry_checksum = comptime protocol.registry_checksum(App.Operation),
             .name_of = &operation_name,
+            .keys_of = &operation_keys,
         },
         .native = &operation_native,
     };
@@ -1310,8 +1349,8 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
     };
     if (secret_env.len != auth.key_length) {
         log.err(
-            "SECRET_KEY must be exactly {d} bytes, got {d}",
-            .{ auth.key_length, secret_env.len },
+            "SECRET_KEY must be exactly {d} bytes, got {d}. Make one with: openssl rand -hex {d}",
+            .{ auth.key_length, secret_env.len, @divExact(auth.key_length, 2) },
         );
         return error.InvalidConfig;
     }

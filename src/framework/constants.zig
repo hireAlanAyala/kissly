@@ -881,19 +881,9 @@ pub const submitted_dispatches_max: u8 = protocol.submitted_dispatches_max;
 /// Maximum queries one worker may make.
 pub const worker_queries_max: u8 = protocol.worker_queries_max;
 
-/// How many worker processes the supervisor starts by default (`start
-/// --workers`; `dev` starts 2). What it bounds: the runs in progress at
-/// once, one per process (`docs/internal/decision-worker-architecture.md`:
-/// the server stops a run by killing its process, so a process runs one
-/// run). Why 4: a project's workers mostly wait on an outside service,
-/// so a few cover ordinary traffic, and each process is a Node
-/// runtime's memory. What going over gets: a dispatch with no idle
-/// process waits in the pending index, its timeout not yet counting;
-/// when the index is full, a handle that dispatches is refused with
-/// nothing applied. What it costs: a process's memory each, about the
-/// request sidecar's. Who checks: `start` refuses a count over
-/// `worker_processes_max`; a project with no worker starts none.
-pub const worker_processes_default: u8 = 4;
+/// How many worker processes the supervisor starts by default:
+/// `protocol.zig` holds it and says why (the CLI's help reads it).
+pub const worker_processes_default: u8 = protocol.worker_processes_default;
 
 /// The most worker processes: `protocol.zig` holds it and says what it
 /// bounds (the build and the SDK name it).

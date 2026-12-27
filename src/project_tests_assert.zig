@@ -119,14 +119,14 @@ test "scaffolded project: a failed assertion names its line, caught or not, and 
     // nothing the handle wrote is saved.
     const failed = try dev.request(.POST, "/weigh/" ++ item_id, "{\"grams\":0}");
     try failed.expect_failure(.failed);
-    try contains(failed.body, "error      [handle] .weigh: assertion failed (at handle (");
+    try contains(failed.body, "error      [handle] .weigh: assertion failed (at src/weigh.ts:");
     try contains(failed.body, handle_place);
     const reference = failure_page.reference_of(failed.body) orelse
         return error.TestUnexpectedResult;
     // The server stops at it, and `dev` says where it is.
     try dev.wait_until_log_count(stopped_said, 1);
     const log_failed = try dev.log_read();
-    try contains(log_failed, "[handle] .weigh: assertion failed (at handle (");
+    try contains(log_failed, "[handle] .weigh: assertion failed (at src/weigh.ts:");
     try contains(log_failed, handle_place);
     try contains(log_failed, "[server]  assertion failed: [handle] .weigh: assertion failed (at ");
     // A save starts it again.
@@ -150,7 +150,7 @@ test "scaffolded project: a failed assertion names its line, caught or not, and 
     const dispatched = try dev.request(.POST, "/weigh/" ++ heavy, "{\"grams\":500}");
     try dispatched.expect_ok();
     try dev.wait_until_log_count(stopped_said, 2);
-    try contains(try dev.log_read(), "an assertion failed: assertion failed (at weigh_again (");
+    try contains(try dev.log_read(), "an assertion failed: assertion failed (at src/weigh.ts:");
     try contains(try dev.log_read(), worker_place);
     try save(project);
     try dev.wait_until_body(.GET, "/", "weighed:threw");
@@ -178,7 +178,7 @@ test "scaffolded project: a failed assertion names its line, caught or not, and 
         .reference = try shell.fmt("{x:0>32}", .{reference}),
     });
     try project_tests.replay_expect(replayed, 0, &.{
-        "assertion failed\n    at handle (",
+        "\n    at handle (src/weigh.ts:",
         handle_place,
         "same: it fails as it did when recorded, with the same text.",
     }, &.{});

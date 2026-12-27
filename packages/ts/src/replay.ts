@@ -30,12 +30,20 @@
 
 import { readSync, writeSync } from "node:fs";
 import {
-  buildReadyFrame, frame_max, ProcessRole, ready_frame_size, registryChecksum,
+  buildReadyFrame, failure_text_max, frame_max, ProcessRole, ready_frame_size, registryChecksum,
+  ResultFlag,
 } from "./protocol_generated.js";
 import { callFunctions, type AnswerCall } from "./dispatch.js";
+import { failureDataWrite } from "./failure.js";
+import { leftInRequests, leftWords } from "./left.js";
+import { ownPaths, projectDirectory } from "./place.js";
 
 /** The environment variable that names the descriptor answers go to. */
 export const replay_fd_variable = "TIGER_WEB_REPLAY_FD";
+
+/** Set to 1 by `tiger-web check`, and by `replay` of a record it left
+ *  (cli.zig): `replayServe`, `leftFails`. */
+export const left_fails_variable = "TIGERWEB_LEFT_PROMISE_FAILS";
 
 /** The process a READY names. Replay's is never a live sidecar's: no
  *  server gives it work by this number. */
@@ -97,20 +105,46 @@ export function replayAnswer(answer: AnswerCall, frame: Uint8Array): Uint8Array 
   return answer(call.funcIndex, call.requestId, call.args);
 }
 
-/** What replay prints when a CALL fails: the whole stack of what was
- *  thrown, which points at the handler's lines, or the reason when
- *  nothing was thrown (a CALL the SDK refused). The live sidecar prints
- *  one line, for a log. */
+/** What replay prints when a CALL fails: the reason, which names the
+ *  handler's line, then the stack of what was thrown, when something was,
+ *  its files named as the project's own. The live sidecar prints the
+ *  reason alone, for a log. */
 export function replayReport(reason: string, error: unknown): void {
+  console.error(reason);
   const stack = (error as any)?.stack;
-  console.error(typeof stack === "string" && stack.length > 0 ? stack : reason);
+  if (typeof stack !== "string") return;
+  const frames = stack.split("\n").filter((line) => /^\s+at /.test(line)).join("\n");
+  if (frames !== "") console.error(ownPaths(frames, projectDirectory()));
+}
+
+/** A RESULT before its data: [tag][request_id: u64 BE][flag]. */
+const result_prefix_size = 1 + 8 + 1;
+
+/** The answer in place of one whose handler left a promise that failed
+ *  (left.ts): a failure of the action's, as a throw is. */
+function leftAnswer(answer: Uint8Array, reason: unknown): Uint8Array {
+  const result = new Uint8Array(result_prefix_size + 1 + failure_text_max);
+  // The tag and the request's id are the answer's own.
+  result.set(answer.subarray(0, result_prefix_size - 1));
+  result[result_prefix_size - 1] = ResultFlag.failure;
+  const text = new TextEncoder().encode(leftWords(reason));
+  return result.subarray(0, failureDataWrite(result, result_prefix_size, "threw", text));
 }
 
 /** Write the READY, then answer every CALL read from `input` on
- *  `output`, until `input` ends. */
-export function replayServe(
-  answer: AnswerCall, hello: Uint8Array, input: number, output: number,
-): void {
+ *  `output`, until `input` ends. `leftFails`: a CALL whose handler left a
+ *  promise that failed is answered as one that threw (`tiger-web check`,
+ *  where a test is to fail); else it is said, and the answer is the
+ *  handler's, as the live sidecar does. */
+export async function replayServe(
+  answer: AnswerCall, hello: Uint8Array, input: number, output: number, leftFails: boolean,
+): Promise<void> {
+  let left: { reason: unknown } | null = null;
+  if (leftFails) {
+    process.on("unhandledRejection", (reason) => { left ??= { reason }; });
+  } else {
+    leftInRequests();
+  }
   frameWrite(output, hello);
   const lengthBytes = new Uint8Array(4);
   const frame = new Uint8Array(frame_max);
@@ -121,7 +155,13 @@ export function replayServe(
     if (!readFull(input, frame.subarray(0, length))) {
       throw new Error(`the input ended inside a frame of ${length} bytes`);
     }
-    frameWrite(output, replayAnswer(answer, frame.subarray(0, length)));
+    left = null;
+    const answered = replayAnswer(answer, frame.subarray(0, length));
+    // A turn of the loop: what the handler left runs on, and Node tells
+    // of a promise that failed before the answer goes.
+    await new Promise((resolve) => setImmediate(resolve));
+    const found = left as { reason: unknown } | null;
+    frameWrite(output, found === null ? answered : leftAnswer(answered, found.reason));
   }
 }
 

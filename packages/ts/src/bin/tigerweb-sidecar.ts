@@ -26,6 +26,7 @@ import { createWorkerHost } from "../worker_host.js";
 import { generatedLoad } from "../dispatch.js";
 import { ambientInstall } from "../ambient.js";
 import { handlersFingerprint } from "../fingerprint.js";
+import { leftInRequests, leftInWorker } from "../left.js";
 import { startFailureSay } from "../load_failure.js";
 
 const shmName = process.argv[2];
@@ -91,8 +92,13 @@ try {
   // again, and why is said once (load_failure.ts).
   console.log(`[shm] handlers ${(fingerprint >> 80n).toString(16).padStart(12, "0")} ` +
     `(fingerprint in ${fingerprint_ms} ms)`);
-  if (role === "worker") createWorkerHost(shmName, sockPath, registry, fingerprint, processId);
-  else createSidecar(shmName, sockPath, registry, fingerprint, processId);
+  if (role === "worker") {
+    leftInWorker();
+    createWorkerHost(shmName, sockPath, registry, fingerprint, processId);
+  } else {
+    leftInRequests();
+    createSidecar(shmName, sockPath, registry, fingerprint, processId);
+  }
 } catch (e: any) {
   const message = String(e?.message ?? e);
   startFailureSay(
