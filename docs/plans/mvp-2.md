@@ -56,7 +56,8 @@ Each line points to where the thing is worked out. A line that says
 
 ## The order after that (owner)
 
-1. `tiger-web check`'s own random requests, its report, a failing run
+1. `tiger-web check`'s own random requests, its report (with the page an
+   auditor reads: the rules, the steps, who changes what), a failing run
    made short and kept; then workers' ends; then `maybe` (`check.md`,
    all ruled).
 2. A crash, the same request sent again. Runs that keep going until
@@ -211,12 +212,6 @@ developer writes (`assert`, constraints, `.expectRows`, `maybe`).
 Not covered by any of them. Proposed, none ruled; each is an ability of
 a command there is, not a new one:
 
-- **Reading an application's rules in one place.** Of the mission's three
-  parts, writing, testing and auditing, the last has no tool. A rule is a
-  constraint, an `assert` or a status, in three places, and nothing says
-  which test exercised it. `check`'s planned report of what was reached
-  could list every one of them with its file and line and the tests that
-  reached it, and name those nothing did. No new syntax.
 - **Slow as tables grow.** SQLite can count the rows a query walks
   through. That is the same on every machine, so `check` could compare
   it where a time could not be compared.
