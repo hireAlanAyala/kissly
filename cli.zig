@@ -182,14 +182,14 @@ fn server_forward(gpa: std.mem.Allocator) !void {
                 stderr.print(
                     "error: no server at {s} or {s}: '{s}' is a command of this project's " ++
                         "server.\nBuild it or run it first, from the project's directory: " ++
-                        "tiger-web build <handlers path>, or tiger-web dev <handlers path>\n",
+                        "tiger-web build, or tiger-web dev\n",
                     .{ server_release_path, server_dev_path, argv[1] },
                 ) catch {};
             } else {
                 stderr.print(
                     "error: no server at {s}: '{s}' is a command of this project's server.\n" ++
                         "Build it first, from the project's directory: " ++
-                        "tiger-web build <handlers path>\n",
+                        "tiger-web build\n",
                     .{ server_release_path, argv[1] },
                 ) catch {};
             }
@@ -333,8 +333,9 @@ const server_release_path = "tigerweb/bin/tiger-web";
 const server_dev_path = "tigerweb/dev/bin/tiger-web";
 
 fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
+    const path = args.path orelse handlers_dir_find("build") orelse return error.ProjectRefused;
     const stdout = std.io.getStdOut().writer();
-    try project_generate(gpa, args.path, .{
+    try project_generate(gpa, path, .{
         .registry_check = args.check,
         .development = false,
     });
@@ -456,7 +457,7 @@ const check_runs_path = check_dir ++ "/runs";
 /// Build the project's simulated server and become it (`exec`), so that
 /// its exit code is this command's.
 fn cmd_check(gpa: std.mem.Allocator, args: CheckArgs) !void {
-    const path = args.path orelse handlers_dir_find() orelse return error.ProjectRefused;
+    const path = args.path orelse handlers_dir_find("check") orelse return error.ProjectRefused;
     {
         // What a build says of a project it accepts is not said: `check`
         // is run again and again, and its output is its tests'. What it
@@ -486,23 +487,24 @@ fn cmd_check(gpa: std.mem.Allocator, args: CheckArgs) !void {
     return error.CommandFailed;
 }
 
-/// The folder of the project's handlers, for a `check` that was not told
-/// it: the scaffold's `src/`, or `handlers/`. Null, and said on standard
-/// error, when the project has neither or both: nothing states which.
-fn handlers_dir_find() ?[]const u8 {
+/// The folder of the project's handlers, for a `build`, `dev` or `check`
+/// that was not told it: the scaffold's `src/`, or `handlers/`. Null, and
+/// said on standard error, when the project has neither or both: nothing
+/// states which.
+fn handlers_dir_find(comptime command: []const u8) ?[]const u8 {
     var found: ?[]const u8 = null;
-    for ([_][]const u8{ "src", "handlers" }) |name| {
+    for ([_][]const u8{ "src/", "handlers/" }) |name| {
         const stat = std.fs.cwd().statFile(name) catch continue;
         if (stat.kind != .directory) continue;
         if (found != null) {
             stderr.writeAll("error: both src/ and handlers/ are here: say which holds the " ++
-                "project's actions, as in `tiger-web check src/`\n") catch {};
+                "project's actions, as in `tiger-web " ++ command ++ " src/`\n") catch {};
             return null;
         }
         found = name;
     }
     if (found == null) stderr.writeAll("error: no src/ or handlers/ is here. In the project's " ++
-        "folder, say where its actions are, as in `tiger-web check src/`\n") catch {};
+        "folder, say where its actions are, as in `tiger-web " ++ command ++ " src/`\n") catch {};
     return found;
 }
 
@@ -526,7 +528,7 @@ fn client_development(gpa: std.mem.Allocator) bool {
 // =============================================================
 
 fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
-    const path = args.path;
+    const path = args.path orelse handlers_dir_find("dev") orelse return error.ProjectRefused;
     const stdout = std.io.getStdOut().writer();
 
     // Deadline: if --timeout=N, exit after N seconds (for CI/testing).

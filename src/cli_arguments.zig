@@ -17,15 +17,17 @@ pub const CLIArgs = union(enum) {
     pub const help =
         \\Usage:
         \\  tiger-web new --ts <name>                      Scaffold a TypeScript project
-        \\  tiger-web build [--check] [--cpu=native] <path>
+        \\  tiger-web build [--check] [--cpu=native] [<path>]
         \\                                                 Scan, generate, compile the server
-        \\  tiger-web dev [--port=N] [--timeout=N] <path>  Build + server + sidecar + watch + reload
+        \\  tiger-web dev [--port=N] [--timeout=N] [<path>]
+        \\                                                 Build + server + sidecar + watch + reload
         \\  tiger-web check [<path>]                       Play the project's tests, tests/*.test,
-        \\                                                 against its handlers (in src/ or
-        \\                                                 handlers/, or <path>) and a database,
+        \\                                                 against its handlers and a database,
         \\                                                 in the simulated server. Exit 0: all
         \\                                                 passed; 1: one failed; 2: one was
         \\                                                 refused, or there is none
+        \\  <path> is the folder of the project's actions: when not given, src/ or
+        \\  handlers/, whichever the project has.
         \\
         \\  In a project that has been built, the commands of its server
         \\  (tigerweb/bin/tiger-web), which this program passes on to it:
@@ -58,9 +60,9 @@ pub const BuildArgs = struct {
     /// this architecture runs it. `native`: this machine's CPU, for a
     /// server built where it runs.
     cpu: toolchain.Cpu = .baseline,
-    /// Positional: handler source path
+    /// Positional: handler source path, optional (`CheckArgs`).
     @"--": void,
-    path: []const u8,
+    path: ?[]const u8 = null,
 };
 
 pub const DevArgs = struct {
@@ -68,14 +70,14 @@ pub const DevArgs = struct {
     port: u16 = 0,
     /// Exit after this many seconds (for CI/testing). 0 = run forever.
     timeout: u32 = 0,
-    /// Positional: handler source path
+    /// Positional: handler source path, optional (`CheckArgs`).
     @"--": void,
-    path: []const u8,
+    path: ?[]const u8 = null,
 };
 
 pub const CheckArgs = struct {
     /// Positional: handler source path; when not given, `src/` or
-    /// `handlers/`, whichever the project has.
+    /// `handlers/`, whichever the project has (`build` and `dev` too).
     @"--": void,
     path: ?[]const u8 = null,
 };

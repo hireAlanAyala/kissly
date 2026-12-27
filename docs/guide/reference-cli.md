@@ -19,15 +19,17 @@ command's flags as the program parses them. A flag is written
 ```text
 Usage:
   tiger-web new --ts <name>                      Scaffold a TypeScript project
-  tiger-web build [--check] [--cpu=native] <path>
+  tiger-web build [--check] [--cpu=native] [<path>]
                                                  Scan, generate, compile the server
-  tiger-web dev [--port=N] [--timeout=N] <path>  Build + server + sidecar + watch + reload
+  tiger-web dev [--port=N] [--timeout=N] [<path>]
+                                                 Build + server + sidecar + watch + reload
   tiger-web check [<path>]                       Play the project's tests, tests/*.test,
-                                                 against its handlers (in src/ or
-                                                 handlers/, or <path>) and a database,
+                                                 against its handlers and a database,
                                                  in the simulated server. Exit 0: all
                                                  passed; 1: one failed; 2: one was
                                                  refused, or there is none
+  <path> is the folder of the project's actions: when not given, src/ or
+  handlers/, whichever the project has.
 
   In a project that has been built, the commands of its server
   (tigerweb/bin/tiger-web), which this program passes on to it:
@@ -54,7 +56,7 @@ Arguments, in order: `<name>`.
 | `--check` | nothing | off |
 | `--cpu` | `baseline` or `native` | `baseline` |
 
-Arguments, in order: `<path>`.
+Arguments, in order: `<path>` (optional).
 
 ### `tiger-web dev`
 
@@ -63,7 +65,7 @@ Arguments, in order: `<path>`.
 | `--port` | a number | 0 |
 | `--timeout` | a number | 0 |
 
-Arguments, in order: `<path>`.
+Arguments, in order: `<path>` (optional).
 
 ### `tiger-web check`
 

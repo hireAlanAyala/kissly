@@ -94,6 +94,7 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
         0,
         .{ .stdout = "1 test passed, 5 steps\n" },
     );
+    try rule_broken(shell, project, dir);
 
     var dev = try ProjectServer.start(shell, project);
     defer dev.stop();
@@ -103,6 +104,44 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
     try dev.wait_until_log_count("tiger_web.db: migration 3 applied in ", 1);
     try browse(shell, dev.port, "first-app");
     try project_tests_types.check(shell, project);
+}
+
+/// The two ways the guide breaks its rule ("Watch the rule hold"): the
+/// build refuses the first, and the database the second. The action is
+/// left as it was.
+fn rule_broken(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const path = "src/add_vote.ts";
+    const source = try dir.readFileAlloc(shell.arena.allocator(), path, 64 * 1024);
+
+    try project_tests.handler_edit(
+        shell,
+        dir,
+        path,
+        "  if (ctx.prefetched.vote) return \"already_voted\";\n",
+        "",
+    );
+    try project_tests_check.check_expect(shell, project, 1, .{
+        .stderr = "error[render_status_unreturned]: a [render] tests for a status its " ++
+            "[handle] does not return\n  --> src/add_vote.ts:30:10\n",
+    });
+
+    try dir.writeFile(.{ .sub_path = path, .data = source });
+    try project_tests.handler_edit(
+        shell,
+        dir,
+        path,
+        "ctx.id, ctx.visitor),",
+        "ctx.visitor, ctx.id),",
+    );
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const failed = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
+    errdefer std.debug.print("{s}\n{s}\n", .{ failed.stdout, failed.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, failed.term);
+    try std.testing.expect(std.mem.indexOf(u8, failed.stdout, "UNIQUE constraint failed: " ++
+        "votes.item_id, votes.visitor, in write 1: INSERT INTO votes") != null);
+    try dir.writeFile(.{ .sub_path = path, .data = source });
 }
 
 fn browse(shell: *Shell, port: u16, page: []const u8) !void {

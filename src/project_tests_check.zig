@@ -40,6 +40,29 @@ pub fn check_expect(
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, expected.stderr) != null);
 }
 
+/// `command` without a folder of actions, run in `cwd`, is refused with
+/// `reason` and the whole line to type instead.
+fn command_refused(
+    shell: *Shell,
+    cwd: []const u8,
+    command: []const u8,
+    reason: []const u8,
+) !void {
+    try shell.pushd(cwd);
+    defer shell.popd();
+
+    const result = try shell.exec_raw("{cli} {command}", .{
+        .cli = project_tests.cli_exe,
+        .command = command,
+    });
+    errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
+    try std.testing.expectEqualStrings("", result.stdout);
+    const line = try shell.fmt("`tiger-web {s} src/`\n", .{command});
+    try std.testing.expect(std.mem.indexOf(u8, result.stderr, reason) != null);
+    try std.testing.expect(std.mem.endsWith(u8, result.stderr, line));
+}
+
 /// The output of `check` without the commands that run a call again: a
 /// reference in one is made of everything the simulated server drew from
 /// its random source before. `tests_failing` runs one.
@@ -84,8 +107,12 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     // The folder is found when there is one it may be, and asked for when
     // there are two.
     try dir.makeDir("handlers");
-    try check_expect(shell, project, 1, .{ .stderr = "both src/ and handlers/ are here" });
+    try command_refused(shell, project, "check", "both src/ and handlers/ are here");
+    try command_refused(shell, project, "build", "both src/ and handlers/ are here");
+    try command_refused(shell, project, "dev", "both src/ and handlers/ are here");
     try dir.deleteDir("handlers");
+    const elsewhere = try shell.fmt("{s}/migrations", .{project});
+    try command_refused(shell, elsewhere, "build", "no src/ or handlers/ is here");
 
     // Nothing but the scaffold and its packages: no build came before.
     try check_expect(shell, project, 2, .{ .stderr = "nothing checked: the project has no tests" });

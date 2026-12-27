@@ -66,8 +66,12 @@ machine yet. Five rules:
 ## Develop: `tiger-web dev`
 
 ```
-tiger-web dev [--port=N] src/
+tiger-web dev [--port=N]
 ```
+
+`dev`, `build` and `check` find your actions in `src/`, or in
+`handlers/`. If they are in another folder, name it last:
+`tiger-web dev actions/`.
 
 Builds the server, starts it, and watches `src/`, `assets/`,
 `schema.sql` and `migrations/`. The server makes the database's tables

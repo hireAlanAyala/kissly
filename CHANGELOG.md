@@ -6,6 +6,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  `tiger-web check` plays your business rules as written tests: what each person does, and what they
+  should see. Your own handlers run against a real database made from your migrations, in the
+  simulated server, in seconds: 0.8 s for one test, 7 s for 100. A test says how a worker ends, and
+  lets hours pass, without a card charged or a minute waited. A failure names the line, what
+  happened instead, and the command that runs that call again. `docs/guide/testing.md` is the page
+  to read.
+
+  - The example shop's 23 rules are tests in `examples/ecommerce-ts/tests`.
+  - `build`, `dev` and `check` find your actions in `src/` or `handlers/` without being told.
+
 - [#130](https://github.com/hireAlanAyala/tiger_web/pull/130)
 
   The example shop says what is wrong when what a person typed is refused: a message beside each
