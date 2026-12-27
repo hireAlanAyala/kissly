@@ -31,12 +31,22 @@ const second = 1_000 / constants.tick_ms;
 /// The ticks in which a client is accepted and its request answered.
 const answer_ticks_max = 60;
 
+/// How often a client asks that is to keep its place. The rule
+/// (`Bounds.idle_longest`): a connection idle for
+/// `constants.connection_idle_min_ticks` gives its place up when every one
+/// is taken and a client waits. From one answer to the first byte of the
+/// next request is this and the ticks that byte takes, less those the
+/// answer took: half the rule's time leaves the other half for them. To
+/// ask once in the rule's own time is to be let go for some seeds.
+const honest_ask_ticks = constants.connection_idle_min_ticks / 2;
+
 const path = "/products";
 const request_whole = "GET " ++ path ++ " HTTP/1.1\r\n\r\n";
 
 comptime {
     assert(hostile_end <= SimIO.max_clients);
     assert(honest_other < hostile_first);
+    assert(second % honest_ask_ticks == 0);
 }
 
 const Harness = struct {
@@ -164,6 +174,8 @@ test "bounds: 128 idle connections: a new client is served at once in the place 
     try std.testing.expectEqual(@as(u32, hostile_count), h.hostile_open());
 
     const mark = marks.check("bound: let go: for a client that waits");
+    errdefer mark.clear();
+
     h.io.connect_client(honest, h.server.listen_fd);
     // Two ticks before it is accepted: its request takes no more than on
     // an empty server.
@@ -261,7 +273,10 @@ fn dribble(head: []const u8, rest: []const u8) !void {
     const h = try Harness.create();
     defer h.destroy();
 
-    // One that was there before them, and keeps being served.
+    // One that was there before them, and keeps being served: it asks
+    // again well before its connection is idle for as long as gives a
+    // place up (`honest_ask_ticks`), for every place is taken and a client
+    // waits throughout.
     try h.connect(honest_other);
     for (hostile_first..hostile_end) |client| {
         h.io.connect_client(client, h.server.listen_fd);
@@ -274,14 +289,18 @@ fn dribble(head: []const u8, rest: []const u8) !void {
     h.io.inject_get(honest, path);
 
     const mark = marks.check("bound: let go: its request did not arrive whole in time");
+    errdefer mark.clear();
+
     const bound = constants.request_arrival_max_ticks / second;
     for (0..bound + 2) |sent| {
         for (hostile_first..hostile_end) |client| {
             if (h.io.clients[client].server_closed) continue;
             h.io.inject_bytes(client, rest[sent..][0..1]);
         }
-        const answered = try h.ask(honest_other, answer_ticks_max);
-        h.ticks(second - answered);
+        for (0..second / honest_ask_ticks) |_| {
+            const answered = try h.ask(honest_other, honest_ask_ticks);
+            h.ticks(honest_ask_ticks - answered);
+        }
         // Not before its time, however little arrives.
         if (sent + 2 < bound) try std.testing.expect(!h.io.clients[honest].accepted);
     }
@@ -331,6 +350,8 @@ test "bounds: an idle connection is closed after its time, and one that asks bef
     _ = try h.ask(honest, answer_ticks_max);
 
     const mark = marks.check("bound: let go: idle for its time");
+    errdefer mark.clear();
+
     h.ticks(4 * second);
     try mark.expect_hit();
     try std.testing.expect(h.connection_of(honest_other) == null);
@@ -413,6 +434,8 @@ test "bounds: 128 clients that read a few bytes a second are cut, and who waits 
     h.io.inject_get(honest, path);
 
     const mark = marks.check("bound: cut: its answer is read too slowly");
+    errdefer mark.clear();
+
     const seconds = constants.send_progress_window_ticks / second;
     for (0..seconds + 4) |elapsed| {
         for (hostile_first..hostile_end) |client| h.read(client, 7);
