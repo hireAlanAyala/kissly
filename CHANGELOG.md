@@ -21,6 +21,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     frees (Linux with glibc). A large DISTINCT and a value of 100 KB gain as well.
   - Fixed: after a column was added to a table from outside the server, the first `SELECT *` of it
     had the old columns.
+  - Requests a second of the example with 64 clients, before and now, on a rented 8-thread AMD
+    machine (medians). The product page's difference is within what the same server differs from
+    itself by:
+
+    |                | before |    now |
+    | -------------- | ------ | ------ |
+    | accepted order |  5,050 | 11,080 |
+    | refused order  | 19,290 | 25,960 |
+    | stock transfer | 13,700 | 16,540 |
+    | product page   | 40,850 | 41,900 |
 
 - [#108](https://github.com/hireAlanAyala/tiger_web/pull/108)
 
