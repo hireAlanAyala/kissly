@@ -41,6 +41,26 @@ off, it loses its end in a power cut, it stops at every migration.
 - **What failed**: the failure record, as today. It names the request's
   reference, and no longer an entry of the log.
 
+## Another database than SQLite
+
+The owner, 2026-12-27: do not lean on SQLite too much, since an adapter
+will let an application use another database; perhaps the framework's own
+facts go into a SQLite of its own, apart from the application's.
+
+The rule: **a fact that must be true together with a save is in the
+application's database, in that save's transaction. Everything else the
+framework keeps is its own, in a file of its own.**
+
+- Together with a save: a worker asked for, a session revoked, the bound
+  of time. An order in one database and the asking for its payment in
+  another is what the log is today: a crash between the two keeps one.
+- Its own: the failure record, which is apart already.
+
+So an adapter owes a transaction that takes the application's writes and a
+few small tables of ours, in plain SQL and no feature of SQLite's. The
+rescue copy, `backup`, the lock on a file and the floor of free space are
+the SQLite adapter's; another database answers those its own way.
+
 ## What is lost, and accepted
 
 - A server killed between a worker's answer and its action's commit: the
