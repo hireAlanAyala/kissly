@@ -1,11 +1,11 @@
 //! The first control byte (under 0x20, or DEL) of some bytes, a block at
 //! a time.
 //!
-//! Every byte of a request header's value is checked for one, and almost
-//! none is found: whole blocks are looked at first, and the bytes one by
-//! one only in the block that holds one and in what is left past the last
-//! whole block. So the place found is the first's, and what is refused,
-//! and where, is what a walk over the bytes says.
+//! Every byte of a page and of a request header's value is checked for
+//! one, and almost none is found: whole blocks are looked at first, and
+//! the bytes one by one only in the block that holds one and in what is
+//! left past the last whole block. So the place found is the first's, and
+//! what is refused, and where, is what a walk over the bytes says.
 
 const std = @import("std");
 const assert = std.debug.assert;

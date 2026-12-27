@@ -18,6 +18,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     for a page of 130 KB, 261,000 cycles of the server instead of 1,042,000.
   - A browser's request headers take 11,900 instructions to read instead of 54,600. What is refused
     is as before.
+  - What a handler answers is checked for control bytes in a twentieth of the work: for a page of
+    130 KB, 110,000 instructions instead of 2,210,000. That was most of what such a page cost the
+    server. What is refused, and the log's words for it, are as before.
 
 - [#130](https://github.com/hireAlanAyala/tiger_web/pull/130)
 
