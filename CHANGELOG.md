@@ -6,6 +6,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#156](https://github.com/hireAlanAyala/tiger_web/pull/156)
+
+  The server's one thread no longer takes SQLite's lock at every call into it. A small write costs
+  6% fewer instructions; measured over HTTP, about 1% more requests a second.
+
 - [#155](https://github.com/hireAlanAyala/tiger_web/pull/155)
 
   What the tools say when something is wrong now leads to the place and the cure.
