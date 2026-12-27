@@ -126,6 +126,33 @@ an id the page chose is the id of one row in one table; all workers share
 the places, and what to do meanwhile; crash recovery is not tested. The
 last two are to be taken out again when 3 and `check`'s crashes are done.
 
+**The order from here** (the owner, 2026-12-27): the fixes under way;
+then the tool that breaks each rule in turn, since repeating a check only
+pays when something notices that two copies disagree; then one design for
+workers, of 3 and of picking up work whose answer was lost, which each
+application now writes for itself (a scheduled job that asks again); then
+the remeasurement.
+
+**The remeasurement.** What it asks: does the agent spend its effort on
+the business? The first run, by the agent's own estimate: rules and tests
+35%, business code 20%, pages 15%, how Kissly wants things done 30%, over
+half of it on the size limit and the crash of the build. An estimate is
+not a measurement, so the second run is counted from the session's record,
+and the first is counted again in the same way, by the same reader.
+
+- The same brief to a new agent, with the documents and tool of that day.
+  Only this can be compared with the first run.
+- Then another application, so that Kissly is not fitted to bookings.
+- If it is to say that Kissly made the difference and not the model: the
+  same brief on another framework.
+- Counted: the share of effort on Kissly itself (aim: under 10%); designs
+  changed to suit Kissly (first run: 5 failure actions made one, 3 crons
+  one, 2 staff actions one, some 20 refusals folded; aim: none); questions
+  the guide did not answer; decisions about architecture the agent still
+  took; rules on the hidden list; faults an attacker finds (14); planted
+  faults that get through (24 of 88).
+- One run is one run: differences of a few points say nothing.
+
 **The planted faults are the measure of `check`.** The 88 edits are kept,
 with the application, its tests and the 14 failing ones. After each new
 tool (`given`, the auditor's page, random requests, breaking each rule,
