@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+- [#139](https://github.com/hireAlanAyala/tiger_web/pull/139)
 
   Actions that write do less work: the server keeps the prepared statement of every write, as it
   did of reads. Before, SQLite prepared each `INSERT`, `UPDATE` and `DELETE` again at every run.
