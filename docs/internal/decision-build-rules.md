@@ -149,8 +149,17 @@ memory at build time, table changes inside a transaction, an
 authorizer. The adapter will be a contract of guarantees, not of
 functions: an adapter gives every one or is refused, with no weaker
 mode, so that what an application may rely on does not depend on its
-database. One server per database stays a rule: the mutation turn, live
-pages and the log rest on it. The contract is written before a second
+database. One server per database stays a rule, and that server is the
+only one that writes to it, whichever database it is (owner,
+2026-12-27): the mutation turn, live pages and the time of a save rest on
+it. Other programs may read. An adapter keeps the rule by the means its
+database has, so that a second writer is refused and not only advised
+against. The SQL is the application's: moving to another database may
+mean writing some of it again, and the framework translates none. Not
+known yet, and to be measured before the contract is written: a database
+over a network answers in a fraction of a millisecond and not in
+microseconds, and the server waits for each answer and takes one save at
+a time. The contract is written before a second
 database is; no code moves for it until there is one, because a seam
 drawn from one example is a guess.
 
