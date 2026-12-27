@@ -251,6 +251,30 @@ fn two_trip_mutation_waits_in_its_slot(h: *TestHarness, first_slot: u8) !void {
     try std.testing.expect(h.server.pipeline_slots[other_slot].stage == .execute_route_prefetch);
 }
 
+test "mutation turn: one whose write fails gives the turn on in the same poll" {
+    // It ends inside its dispatch, not between two: the drain that
+    // follows a dispatch wakes the one that waits, not the next tick.
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try two_trip_mutation_waits_in_its_slot(&h, 0);
+    h.sidecar.write_sql = "UPDATE no_such_table SET a = 1";
+    call_passed_over(&h, 0, false);
+    h.sidecar.enabled = true;
+    h.sidecar.tick();
+    try std.testing.expectEqual(@as(?u8, 0), h.server.mutation_turn);
+    h.server.poll();
+    try std.testing.expectEqual(@as(?u8, 1), h.server.mutation_turn);
+    try std.testing.expectEqual(CommitStage.idle, h.server.pipeline_slots[0].stage);
+    try std.testing.expectEqual(CommitStage.handle_pending, h.server.pipeline_slots[1].stage);
+
+    h.sidecar.write_sql = null;
+    const resps = h.wait_both_responses() orelse return error.TestUnexpectedResult;
+    try resps.a.expect_failure(.failed);
+    try resps.b.expect_ok();
+}
+
 fn expect_both_nothing_applied(h: *TestHarness) !void {
     const resps = h.wait_both_responses() orelse return error.TestUnexpectedResult;
     try resps.a.expect_failure(.nothing_applied);

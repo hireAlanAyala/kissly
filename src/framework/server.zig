@@ -10,6 +10,10 @@
 //! name, from tidy's limit on a file's size (`src/tidy.zig`, "tidy no
 //! large blobs"), as TigerBeetle's `replica.zig` is.
 //!
+//! Only this file moves a slot on. No other writes a slot's stage or
+//! says that a dispatch finished its slot (`dispatch_complete`): a
+//! subject the stages ask answers them, and the stage goes on here.
+//!
 //! What leaves it leaves for what it owns, never to make room: a part
 //! with state of its own that this file drives (`live.zig`, `cron.zig`,
 //! `pending_dispatch.zig`), or a subject the stages ask
@@ -124,7 +128,7 @@ pub const SidecarChannel = struct {
 /// idle. Sidecar additions (`docs/internal/decision-runtime-topology.md`):
 /// - `mutation_wait`: a mutation that needs the turn before it reads
 ///   anything, with its time and its place, waiting for it
-///   (`Mutations.turn_given`); a Zig handler's too
+///   (`turn_given`); a Zig handler's too
 /// - `route_prefetch_pending`: 2-RT slot awaiting sidecar's
 ///   route+prefetch RESULT
 /// - `handle_pending`: slot awaiting sidecar's handle RESULT
@@ -682,7 +686,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// model. See substep 2.3b-2 commit message for the audit.
         commit_dispatch_entered: bool = false,
         /// True if this dispatch finished a request (rendered response
-        /// or unmapped error). Set by completion paths; cleared in
+        /// or unmapped error). Set by `dispatch_complete`; cleared in
         /// `commit_dispatch`'s defer after the eager-drain decision
         /// is made. Busy/error resets must NOT set this — the just-
         /// suspended connection would be drained back in and recurse
@@ -691,7 +695,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Symmetric with `commit_dispatch_entered`: set at the
         /// completion site, cleared in defer. The defer asserts the
         /// slot reached idle when it was set, providing the pair
-        /// invariant against the set sites.
+        /// invariant against the set site.
         ///
         /// One server-level flag for N slots is safe because
         /// `commit_dispatch_entered` guarantees non-re-entrancy — at
@@ -1396,7 +1400,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     Mutations.join(server, slot);
                     if (!Mutations.turn_take(server, slot)) {
                         slot.sidecar.operation = route.operation;
-                        return Mutations.turn_wait(server, slot);
+                        return server.turn_wait(slot);
                     }
                 },
             }
@@ -1405,7 +1409,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// The first CALL of the request on `slot`, or the request put
         /// back to wait when it cannot be sent.
-        pub fn first_call(
+        fn first_call(
             server: *Server,
             slot: *PipelineSlot,
             conn: *Connection,
@@ -1425,6 +1429,61 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 // Answered, and the slot reset (`one_trip_failed`).
                 .failed => {},
             }
+        }
+
+        /// A barrier with its place in the queue, and others before it:
+        /// it waits in its slot, on no sidecar's channel, for none of it
+        /// has run or been sent but a Zig handler's `route`.
+        fn turn_wait(server: *Server, slot: *PipelineSlot) void {
+            assert(slot.kind == .request);
+            assert(slot.call_number == 0);
+            assert(Mutations.queued(server, slot));
+            assert(!Mutations.turn_held(server, slot));
+            // Pair: who is let in behind others (`Mutations.waiting_may_start`).
+            assert(server.mutation_queue.count > 1);
+            slot.channel = null;
+            slot.stage = .mutation_wait;
+            log.mark.debug("mutation turn: a barrier waits in slot={d}", .{
+                server.slot_index(slot),
+            });
+        }
+
+        /// It is the turn of a slot that waited for it
+        /// (`Mutations.turn_awaited`), between dispatches: go on. One
+        /// with its queries declared runs them. A barrier reads its rows
+        /// and goes on as one that found the queue empty.
+        pub fn turn_given(server: *Server, slot: *PipelineSlot) void {
+            assert(!server.commit_dispatch_entered);
+            assert(Mutations.turn_awaited(slot));
+            if (slot.stage == .execute_route_prefetch) {
+                assert(slot.sidecar.is_mutation);
+                return server.commit_dispatch_resume(slot);
+            }
+            assert(slot.stage == .mutation_wait);
+            assert(slot.kind == .request);
+            const taken = Mutations.turn_take(server, slot);
+            assert(taken);
+            // A Zig handler's `route` has run, and gave the message.
+            if (slot.msg_set) {
+                slot.stage = .prefetch;
+                return server.commit_dispatch_resume(slot);
+            }
+            const conn = slot.connection.?;
+            assert(conn.state == .ready);
+            const channel = server.ready_channel() orelse {
+                // Its sidecars went while it waited. Nothing was sent:
+                // it waits for one as a request that comes now does.
+                server.pipeline_reset(slot);
+                return server.suspend_connection(conn);
+            };
+            const request = &conn.request.?;
+            const route = native_route(request.method, request.path).?;
+            assert(route.operation == slot.sidecar.operation);
+            slot.sidecar.operation = .root;
+            slot.channel = channel;
+            slot.pending_since = server.tick_count;
+            slot.stage = .idle;
+            server.first_call(slot, conn, &route, request);
         }
 
         const SidecarSend = enum { sent, not_sent, failed };
@@ -1728,6 +1787,44 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             slot.sidecar.request_id = request_id;
             Failures.call_sent(slot, .route_prefetch_pending);
             return true;
+        }
+
+        /// Build and send a submitted operation's first CALL,
+        /// `submitted_prefetch`, whose RESULT is its prefetch's
+        /// declarations, and wait for it. The slot is taken for the
+        /// operation and the bus has room for it
+        /// (`Workers.submitted_send`): the CALL goes out.
+        pub fn send_submitted_prefetch_for_slot(server: *Server, slot: *PipelineSlot) void {
+            assert(server.sidecar_bus_wired);
+            assert(slot.stage == .idle);
+            assert(slot.kind == .submitted);
+            assert(slot.sidecar.is_mutation);
+            const msg = slot.msg();
+            const sd = @import("sidecar_dispatch.zig");
+            // The largest CALL fits the bus's frame.
+            comptime assert(sd.call_header_size(sd.submitted_prefetch_name) +
+                sd.submitted_prefetch_args_max(App.body_max) <= proto_limits.frame_max);
+            const request_id = server.sidecar_next_request_id;
+            server.sidecar_next_request_id +%= 1;
+            const slot_idx = server.slot_index(slot);
+            // The bus is ready (the caller): its slot has a request area.
+            const bus = &server.shm_bus;
+            const slot_buf = bus.get_slot_request_buf(slot_idx).?;
+            const frame_len = sd.build_submitted_prefetch_frame(slot_buf, request_id, &.{
+                .context = operation_context(slot),
+                .operation = @intFromEnum(msg.operation),
+                .id = msg.id,
+                .body = msg.body[0..slot.sidecar.body_len],
+            });
+            bus.finalize_slot_send(slot_idx, @intCast(frame_len), slot.channel.?.process);
+            slot.sidecar.request_id = request_id;
+            Failures.call_sent(slot, .route_prefetch_pending);
+            slot.stage = .route_prefetch_pending;
+            server.tracer.start(.{ .pipeline_stage = .{
+                .stage = .route_prefetch_pending,
+                .slot = slot_idx,
+                .op = null,
+            } });
         }
 
         /// What a request matched in the project's route table.
@@ -2619,10 +2716,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         ///
         /// `commit_dispatch_completed` is symmetric with `_entered`:
         /// asserted false at entry (prior dispatch must have consumed
-        /// and cleared it), set true at completion sites, cleared in
+        /// and cleared it), set true by `dispatch_complete`, cleared in
         /// defer after the eager-drain decision is made. The defer
         /// pair-asserts `slot.stage == .idle` — pair invariant against
-        /// the set sites which call `pipeline_reset`.
+        /// the set site, which calls `pipeline_reset`.
         fn commit_dispatch(server: *Server, slot: *PipelineSlot) void {
             assert(!server.commit_dispatch_entered);
             assert(!server.commit_dispatch_completed);
@@ -2684,7 +2781,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// holds it across the async interval because commits are
         /// serial). Tiger-web's `_entered` is per-stack-frame, so
         /// nothing to clear here.
-        pub fn commit_dispatch_resume(server: *Server, slot: *PipelineSlot) void {
+        fn commit_dispatch_resume(server: *Server, slot: *PipelineSlot) void {
             assert(slot.stage != .idle);
             server.commit_dispatch(slot);
         }
@@ -2780,13 +2877,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     "unmapped request: {s} {s} fd={d}",
                     .{ @tagName(request.method), request.path, conn.fd },
                 );
-                // Pair assertion: completion sites must be inside a
-                // dispatch (the defer reads commit_dispatch_completed).
-                assert(server.commit_dispatch_entered);
-                server.commit_dispatch_completed = true;
-                // The slot is let go before its answer is sent
-                // (`slot_done_respond`'s rule, at every site).
-                server.pipeline_reset(slot);
+                // The slot is let go before its answer is sent, at every
+                // site (`encode_and_respond`).
+                server.dispatch_complete(slot);
                 server.unmapped_respond(conn);
                 return false;
             };
@@ -2831,7 +2924,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 // `route`, which has run, is not given the time.
                 Mutations.join(server, slot);
                 if (!Mutations.turn_take(server, slot)) {
-                    Mutations.turn_wait(server, slot);
+                    server.turn_wait(slot);
                     return false;
                 }
             }
@@ -3294,9 +3387,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         .slot = server.slot_index(slot),
                         .op = @intFromEnum(msg.operation),
                     } });
-                    assert(server.commit_dispatch_entered);
-                    server.commit_dispatch_completed = true;
-                    server.pipeline_reset(slot);
+                    server.dispatch_complete(slot);
                     server.respond(conn, response.offset, response.len, response.after);
                     return;
                 },
@@ -3320,15 +3411,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 } },
             );
 
-            // Pair assertion: completion sites must be inside a dispatch
-            // (the defer reads commit_dispatch_completed).
-            assert(server.commit_dispatch_entered);
-            server.commit_dispatch_completed = true;
             // The slot is let go before its answer is sent: the answer
             // is whole in the connection's buffer, and a send that ends
             // at once (the connection closed, or its next request
             // found) finds no slot that names the connection.
-            server.pipeline_reset(slot);
+            server.dispatch_complete(slot);
             const response = commit_result.response;
             server.respond(conn, response.offset, response.len, response.after);
         }
@@ -4049,7 +4136,13 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.tracer.cancel_slot(server.slot_index(slot));
             // The slot is let go before its client is answered: the
             // answer's send may end at once, and close the connection.
-            server.pipeline_reset(slot);
+            // Whoever is out of a dispatch drains below, or its caller.
+            switch (ctx) {
+                .in_dispatch => server.dispatch_complete(slot),
+                .out_of_dispatch,
+                .out_of_dispatch_caller_drains,
+                => server.pipeline_reset(slot),
+            }
             if (answer) |told| {
                 assert(told.conn.state == .ready);
                 const page_outcome: ?failure_page.Outcome = switch (outcome) {
@@ -4094,7 +4187,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Before the drain: no waiting request is given to it.
             if (violated) |index| Processes.terminate_sidecar_connection(server, index);
             switch (ctx) {
-                .in_dispatch => server.commit_dispatch_completed = true,
+                // Drained by the dispatch, as it returns.
+                .in_dispatch => {},
                 .out_of_dispatch => server.drain_after_dispatch(),
                 .out_of_dispatch_caller_drains => {},
             }
@@ -4129,16 +4223,24 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 // (the .render start emitted in commit_execute_writes
                 // would otherwise leak).
                 server.tracer.cancel_slot(server.slot_index(slot));
-                assert(server.commit_dispatch_entered);
-                server.commit_dispatch_completed = true;
-                server.pipeline_reset(slot);
+                server.dispatch_complete(slot);
                 return false;
             }
             const conn = conn_opt.?;
-            if (slot.kind == .stream) return StreamRenders.stream_rerender_end(server, slot, conn);
+            // A stream's: its page is written, the slot let go, and only
+            // then is anything sent, as below.
+            if (slot.kind == .stream) {
+                const ended = StreamRenders.stream_rerender_end(server, slot, conn);
+                server.dispatch_complete(slot);
+                StreamRenders.stream_rerender_send(server, conn, ended);
+                return false;
+            }
             assert(slot.kind == .request);
             if (slot.stream != null) {
-                return StreamRenders.stream_first_render_end(server, slot, conn);
+                const ended = StreamRenders.stream_first_render_end(server, slot, conn);
+                server.dispatch_complete(slot);
+                StreamRenders.stream_first_render_send(server, conn, &ended);
+                return false;
             }
             const sm = server.state_machine;
             const msg = slot.msg();
@@ -4183,9 +4285,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             slot.response_large = null;
             // The slot is let go before its answer is sent, as a
             // native page's (`encode_and_respond`).
-            assert(server.commit_dispatch_entered);
-            server.commit_dispatch_completed = true;
-            server.pipeline_reset(slot);
+            server.dispatch_complete(slot);
             if (constants.verify) assert(!server.connection_dispatched(conn));
             if (buffer) |large| {
                 server.responded(conn, conn.set_response_large(
@@ -4198,6 +4298,18 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 server.respond(conn, response.offset, response.len, response.after);
             }
             return false;
+        }
+
+        /// The dispatch running now finished its slot, with an answer or
+        /// without one: let the slot go, and have the drain follow the
+        /// dispatch (`commit_dispatch`'s defer). The one place that says
+        /// so. A slot given back to wait again (`commit_prefetch`) is
+        /// only reset: the drain would take it straight back.
+        fn dispatch_complete(server: *Server, slot: *PipelineSlot) void {
+            assert(server.commit_dispatch_entered);
+            assert(!server.commit_dispatch_completed);
+            server.commit_dispatch_completed = true;
+            server.pipeline_reset(slot);
         }
 
         /// Reset the pipeline to idle. Called on completion, busy, or failure.
@@ -4214,6 +4326,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // `commit_dispatch_entered` guard (Decision A) held. Also
             // called from `on_connection_close` for slots whose connection
             // died mid-flight, where no dispatch is in progress.
+            //
+            // A slot ends once: one let go already runs nothing.
+            assert(slot.kind != .none);
             const idx = server.slot_index(slot);
             // Pair: `init` gave each slot its own memory, and nothing moves it.
             const memory = &server.pipeline_slot_memory[idx];

@@ -1078,34 +1078,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!slot.msg_set);
             const body_len = submitted_message(dispatch, slot.msg_memory);
             submitted_slot_take(server, slot, channel, dispatch, body_len);
-            const msg = slot.msg();
             assert(dispatch.in_slot);
-
-            const sd = @import("sidecar_dispatch.zig");
-            // The largest CALL fits the bus's frame.
-            comptime assert(sd.call_header_size(sd.submitted_prefetch_name) +
-                sd.submitted_prefetch_args_max(App.body_max) <= protocol.frame_max);
-            const request_id = server.sidecar_next_request_id;
-            server.sidecar_next_request_id +%= 1;
-            const slot_index = server.slot_index(slot);
             // The bus was ready and had room (above, and nothing has
-            // sent since), so its slot has a request area.
-            const slot_buf = bus.get_slot_request_buf(slot_index).?;
-            const frame_len = sd.build_submitted_prefetch_frame(slot_buf, request_id, &.{
-                .context = Server.operation_context(slot),
-                .operation = @intFromEnum(msg.operation),
-                .id = msg.id,
-                .body = msg.body[0..body_len],
-            });
-            bus.finalize_slot_send(slot_index, @intCast(frame_len), channel.process);
-            slot.sidecar.request_id = request_id;
-            Server.Failures.call_sent(slot, .route_prefetch_pending);
-            slot.stage = .route_prefetch_pending;
-            server.tracer.start(.{ .pipeline_stage = .{
-                .stage = .route_prefetch_pending,
-                .slot = slot_index,
-                .op = null,
-            } });
+            // sent since).
+            server.send_submitted_prefetch_for_slot(slot);
             return true;
         }
 

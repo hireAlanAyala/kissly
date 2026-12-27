@@ -4,8 +4,10 @@
 //! A stream's place is taken at a request's first dispatch
 //! (`stream_open`), its render started when its CALL is sent
 //! (`stream_render_start`), and its end, with a page or not, sent or
-//! told to ask again (`stream_first_render_end`, `stream_rerender_end`,
-//! `stream_release`); a stream due again is dispatched from its
+//! told to ask again (`stream_first_render_end` and
+//! `stream_first_render_send`, `stream_rerender_end` and
+//! `stream_rerender_send`, with the pipeline letting go of the slot
+//! between the two; `stream_release`); a stream due again is dispatched from its
 //! connection (`stream_rerender_try`). It owns what a render's end means
 //! for its stream and its client; the render itself is the pipeline's,
 //! as any slot's (`server.zig`). Functions that take the server
@@ -379,15 +381,30 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
             } };
         }
 
+        /// How a stream's first render ended, kept past its slot: what
+        /// `stream_first_render_send` sends once the pipeline let the
+        /// slot go.
+        pub const FirstRenderEnded = struct {
+            stream: u8,
+            ended: Streams.RenderEnd,
+            /// Of the event written, when it is sent.
+            event_len: usize,
+            cookie_header: http_response.CookieHeader,
+            /// The request held a slot and made its CALLs under it, and
+            /// the notice of an engine's call names it, as any call's
+            /// does.
+            reference: u128,
+        };
+
         /// A stream's first render ended with a page, accepted: it is
-        /// the stream's first event, or, when the stream was ended while
-        /// the render ran, the request is told to ask again
-        /// (`stream_first_render_failed`).
+        /// the stream's first event, written here and sent by
+        /// `stream_first_render_send`, or the stream was ended while the
+        /// render ran.
         pub fn stream_first_render_end(
             server: *Server,
             slot: *PipelineSlot,
             conn: *Connection,
-        ) bool {
+        ) FirstRenderEnded {
             assert(slot.kind == .request);
             const page = stream_page(server, slot);
             const stream = slot.stream.?;
@@ -411,21 +428,31 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
                 Server.Answers.stream_event_write(slot, conn)
             else
                 0;
-            // Kept before the slot is let go: the request held a slot and
-            // made its CALLs under it, and the notice of an engine's call
-            // names it, as any call's does.
-            const reference = slot.reference;
-            assert(reference != 0);
-            assert(server.commit_dispatch_entered);
-            server.commit_dispatch_completed = true;
-            server.pipeline_reset(slot);
-            switch (ended) {
+            assert(slot.reference != 0);
+            return .{
+                .stream = stream,
+                .ended = ended,
+                .event_len = event_len,
+                .cookie_header = cookie_header,
+                .reference = slot.reference,
+            };
+        }
+
+        /// The slot is let go: send the stream's first event, or tell
+        /// the request to ask again (`stream_first_render_failed`).
+        pub fn stream_first_render_send(
+            server: *Server,
+            conn: *Connection,
+            render: *const FirstRenderEnded,
+        ) void {
+            switch (render.ended) {
                 .send => {
+                    const cookie_header = &render.cookie_header;
                     const cookie = if (cookie_header.len > 0) cookie_header.slice() else null;
                     // Its first page goes out now: the stream of its key
                     // it replaces ends.
-                    server.live.replaced_end(server.connections, stream, server.tick_count);
-                    const sent = conn.stream_open_written(event_len, cookie);
+                    server.live.replaced_end(server.connections, render.stream, server.tick_count);
+                    const sent = conn.stream_open_written(render.event_len, cookie);
                     if (sent == .sent) server.stream_sent(conn);
                 },
                 .closed => {
@@ -433,17 +460,26 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
                         .{ .requests_by_failure = .{ .outcome = .nothing_applied } },
                         1,
                     );
-                    stream_first_render_failed(server, conn, .nothing_applied, reference);
+                    stream_first_render_failed(server, conn, .nothing_applied, render.reference);
                 },
                 .unchanged, .failed, .ended => unreachable,
             }
-            return false;
         }
 
-        /// A re-render ended with a page: sent as the stream's next
+        /// How a re-render ended (`stream_rerender_send`).
+        pub const RerenderEnded = struct {
+            ended: Streams.RenderEnd,
+            event_len: usize,
+        };
+
+        /// A re-render ended with a page: written as the stream's next
         /// event, unless it is the page sent last, or the stream ended
         /// while the render ran. Never a failure page.
-        pub fn stream_rerender_end(server: *Server, slot: *PipelineSlot, conn: *Connection) bool {
+        pub fn stream_rerender_end(
+            server: *Server,
+            slot: *PipelineSlot,
+            conn: *Connection,
+        ) RerenderEnded {
             assert(slot.kind == .stream);
             const page = stream_page(server, slot);
             const stream = slot.stream.?;
@@ -460,19 +496,26 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
                 Server.Answers.stream_event_write(slot, conn)
             else
                 0;
-            assert(server.commit_dispatch_entered);
-            server.commit_dispatch_completed = true;
-            server.pipeline_reset(slot);
-            switch (ended) {
+            return .{ .ended = ended, .event_len = event_len };
+        }
+
+        /// The slot is let go: send the event the re-render ended with,
+        /// if it ended with one.
+        pub fn stream_rerender_send(
+            server: *Server,
+            conn: *Connection,
+            render: RerenderEnded,
+        ) void {
+            switch (render.ended) {
                 .send => {
                     server.tracer.count(.stream_rerenders_sent, 1);
-                    if (conn.stream_event_written(event_len) == .sent) server.stream_sent(conn);
+                    const sent = conn.stream_event_written(render.event_len);
+                    if (sent == .sent) server.stream_sent(conn);
                 },
                 .unchanged => server.tracer.count(.stream_rerenders_unchanged, 1),
                 .closed => {},
                 .failed, .ended => unreachable,
             }
-            return false;
         }
 
         /// After worker completions and crons: the stream `Streams.next`
