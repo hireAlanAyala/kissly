@@ -154,9 +154,22 @@ and the first is counted again in the same way, by the same reader.
 
 - The same brief to a new agent, with the documents and tool of that day.
   Only this can be compared with the first run.
-- Then another application, so that Kissly is not fitted to bookings.
-- If it is to say that Kissly made the difference and not the model: the
-  same brief on another framework.
+- **Then another application, heavy on its interface, on Kissly and on
+  Next.js.** The owner, 2026-12-27: interface-heavy full-stack
+  applications on Next.js were a bad time, "which is what inspired
+  Kissly". Bookings do not test that claim: their pages are plain. A
+  dispatcher's board does: jobs dragged between people and hours, several
+  dispatchers on one board at once, filters, editing in place, a form of
+  several steps, a refused move put back with its reason.
+  The same brief, model and time for both, each with its own current
+  guide. What counts as better is written down before the first run.
+  Counted beside the list below: screens that show something the database
+  does not say (after a refused change, after somebody else's change,
+  after going back, after a lost connection); what is lost while someone
+  is typing; the time from a click to its result on a slow connection;
+  code for state and for keeping copies equal. And how many of the
+  agent's decisions were about the framework. Where Kissly's page is the
+  worse of the two, that is written down as it is.
 - Counted: the share of effort on Kissly itself (aim: under 10%); designs
   changed to suit Kissly (first run: 5 failure actions made one, 3 crons
   one, 2 staff actions one, some 20 refusals folded; aim: none); questions
@@ -255,6 +268,62 @@ From `syntax-audit.md` unless said otherwise.
 - [ ] `// writes:` on a handle (`draft_handle-write-ownership.md`): after
   the MVP.
 
+## Errors, and the untried parts of running an application
+
+The owner, 2026-12-27. What an error owes its reader:
+`../internal/decision-error-messages.md`.
+
+- [ ] The 114 bad errors of the build and of everyday development: being
+  fixed.
+- [ ] **What running an application does to its data.** Tried on a clean
+  machine with the guide alone, 2026-12-27: 38 stages, 16 never tried
+  before; 28 finds. Eight kills and stops and a reboot under load lost
+  nothing, and a migration of 400,000 rows went well. What loses saves
+  comes before new features:
+  1. A deployment that replaces the project's folder took the database
+     with it: 150 of 150 saves, without a word. The guide's own command
+     led there. The guide is corrected; the server does not notice yet.
+  2. With less than 130 MB free the failure record fills the disk; the
+     next start calls a sound database damaged, and following its advice
+     loses saves.
+  3. A backup copied over a running database, or beside the old `-wal`,
+     damages it, sometimes in silence.
+  4. A database under a second name (a link) gets a second server.
+  5. One save while the clock is years ahead dates every later one so.
+  Decided: `keep-the-data.md`, six steps.
+- [ ] **The server's own log goes**: one durable thing, the database.
+  Decided: `one-durable-thing.md`. After the first four steps above, with
+  the workers' rows.
+- [ ] Three things nobody holds with SQLite, found by listing what a
+  database's adapter owes (`../internal/decision-database-adapter.md`):
+  another program can write to the database of a running server; a query
+  that does not end stops everyone; nothing tells a developer that rows
+  without ORDER BY have no order.
+- [ ] An audit trail: who changed what, on the tables a developer names.
+  To be designed.
+- [ ] The rest of that trial: every failure is answered 200, so a monitor
+  sees a working site, and there is no address that says ready; a build,
+  or `npm ci`, in the folder of a running server; a service without a
+  working folder; the first start as root; Docker's option for io_uring;
+  a build with 512 MB of memory; Node 18 let through; the log grows for
+  ever; no page of the guide for a server on the internet (a unit file, a
+  proxy, and that five node processes take about 380 MB). The database
+  file can be read by every user of the machine; the site listens on every
+  address, with no option; `scaling.md` has a command and a proxy
+  configuration that do not work; a proxy that rewrites `Host` has every
+  button refused, and the log does not name it; log lines carry no time,
+  and nothing says which request was slow; a network folder is accepted
+  though the guide says it is refused.
+- [ ] Not tried yet: WSL, ARM, companies that run containers, months of
+  uptime, a database of many GB, a deployment in the middle of a cron.
+- [ ] Every text that can reach a developer from the running server, the
+  commands, the browser and `check` is caused by a test and committed, as
+  the build's are. After the 114, which change the same texts.
+- [ ] `tiger-web dev` says how long it has been compiling. A large
+  project takes half a minute, and "building..." alone looks stuck.
+- [ ] A query that the server runs ahead of a one-trip call does not
+  appear in a trace, so a slow one cannot be seen there.
+
 ## Found, not acted on
 
 In the server and the build:
@@ -295,10 +364,6 @@ In the server and the build:
   leaves it for the state it owns, not for room.
 - [ ] Several older `decision-*.md` files contradict later rulings
   (`../internal/lifecycles.md`, its end).
-- [ ] `CLAUDE.md`'s file tables miss files added since
-  (`server_mutations.zig`, `connection_refusal.zig`,
-  `connection_bounds.zig` and their tests, once merged). Left for the
-  owner, whose instructions they are.
 
 In the example shop:
 

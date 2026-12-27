@@ -10,6 +10,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
   Fixed: the address that `tiger-web dev` prints when it is ready could come out in two pieces, with
   a line of your handlers' process between `http://localhost:` and the port.
+- [#153](https://github.com/hireAlanAyala/tiger_web/pull/153)
+
+  Fixed: with two projects on one machine, building one made the next build of the other compile
+  its whole server again, though nothing in it had changed, and two builds at once ran one after
+  the other. Each project now keeps its own compiled server, and they build side by side.
 
 - [#148](https://github.com/hireAlanAyala/tiger_web/pull/148)
 

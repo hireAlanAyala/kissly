@@ -59,10 +59,10 @@ when the real design is measured.
 - **The row**: a number, the token of the asking action (128 random bits)
   and the index among its asks, the worker, its failure action, whose
   place it counts against, the time, and the data whole.
-- **The answer is in the log only**, with token and index. A process
-  crash keeps it; after a power cut "no answer" is true. The architecture
-  chat would keep it in the row; it costs every worker for a case where
-  the money may have moved either way and the application must ask.
+- **The answer is in memory until its action commits**, and is written to
+  the row only when that action does not. The log goes
+  (`one-durable-thing.md`), so a process killed in that moment ends the
+  worker with "no answer". The architecture chat, asked again, agrees.
 - **The disk has the asking commit before its worker starts.** Today
   neither SQLite's setting nor the log promises that, so a power cut can
   take the order after the card was charged and leave no trace. Many asks
@@ -80,7 +80,7 @@ test, and a fault planted in the recovery fuzzer:
 2. After a power cut a named action runs again and asks again: closed by
    the sync. After an older backup it can still happen; the guide says so.
 3. Up to four asks share a token: match token and index, everywhere.
-4. A run that named nothing says so in the log before its row is deleted.
+4. A run that named nothing has its row deleted at once.
 5. An answer is matched against every row, not only those with a place.
 6. A full disk is not the application's fault: the ending action is tried
    again when there is room. Wrong today too.
@@ -89,11 +89,7 @@ test, and a fault planted in the recovery fuzzer:
 8. A row deleted by hand while its worker runs is a cancelled ask: it is
    dropped, not held for ever.
 9. A row added by hand with the next number: the number is read again.
-10. An ask or an answer in the log with no row and no end is reported at
-    the start. It may be the only trace of a charge.
-
-And: the log's place is recorded in the database at each start, so that
-two futures after a restore are seen by `replay`.
+10. (Was: an ask in the log without a row. There is no log to disagree.)
 
 Either way in `check`: a worker's code run twice for one request, what it
 sends compared, which finds a key made anew at each try (fault 42). In the
@@ -102,7 +98,8 @@ happened. No cron and no guess.
 
 ## Order of building
 
-After `server.zig`'s split. Each a commit or a few, and each measured:
+After `server.zig`'s split and `keep-the-data.md`'s first four steps. Each
+a commit or a few, and each measured:
 places per worker; the table beside the marker, held equal to the log's
 index by the start and the fuzzer; the switch; the marker and its recovery
 deleted; the sync; the guide.

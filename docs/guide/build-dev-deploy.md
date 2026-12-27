@@ -152,8 +152,15 @@ and a build with nothing changed takes none.
 In the project directory:
 
 ```
-tiger-web start --port=3000 --db=app.db -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
+tiger-web start --port=3000 --db=/var/lib/myapp/app.db -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
 ```
+
+**Keep the database in a folder of its own, outside the project.** Make
+`/var/lib/myapp` once, owned by the user the server runs as. A
+deployment replaces the project's folder, and a database inside it goes
+with it. The running server does not notice: it still holds the old
+file open, answers every request as saved, and loses all of it when it
+stops. Below, `app.db` is that file.
 
 A new database is made from `schema.sql`; an older one is given the
 migrations it lacks, each said as it is applied
@@ -243,6 +250,32 @@ it started, each with everything its command started. Killed with
 SIGKILL it cannot: they notice their socket close and exit, all but
 one stuck in a handler that never returns.
 
+**A new version, and going back.** Keep a folder for each version, and
+none of them holds the database:
+
+1. Copy the project to a new folder. There run `npm ci`, and after it
+   `tiger-web build src/`: the build puts the framework's own package
+   into `node_modules`, and `npm ci` takes it out again.
+2. If the version has a new migration, make a backup (below).
+3. Stop the old server and start the new one from the new folder, on the
+   same database.
+
+To go back, start the old version from its own folder. The old program
+in the new folder does not do: it and the handlers beside it are from
+different builds, and every page fails. If the new version changed the
+tables, put the backup back first.
+
+Do not build in the folder a running server was started from. It goes on
+until one of its processes has to be replaced, and then every page fails
+until you restart it.
+
+**Room on the disk.** With its failure record the server needs about 130
+MB free the first time it starts. If a start says that the database
+cannot be read (`disk I/O error`), look at the free space before
+anything else (`df -h`). A full disk alone does no harm to the
+database. Make room and start again, and delete no file beside it:
+`app.db-wal` holds what was saved last.
+
 **Backups.** The database and the log are one thing in two files.
 
 - Copy both, and put both back. Never put back one of them beside
@@ -256,7 +289,8 @@ one stuck in a handler that never returns.
   is two files that change together), then copy `app.db.wal`. In that
   order the log holds everything the database copy does. If the
   machine went down between the two, make the pair again.
-- **To put a copy back:** stop the server, delete `app.db-wal` and
+- **To put a copy back:** first stop the server: a copy put over the
+  database of one that runs damages it. Then delete `app.db-wal` and
   `app.db-shm`, then put back everything that was copied together:
   `app.db`, `app.db.wal` and, when they were copied, their own `-wal`
   and `-shm`. SQLite reads whatever `-wal` it finds beside a database: one
