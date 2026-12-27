@@ -202,7 +202,8 @@ a server that is not of the files beside it.
 - Options come before the other arguments, in every command:
   `failures --calls /var/lib/shop`, not the other way round.
 - One server runs on a database. A second is refused while the first
-  runs, so stop the old one before you start the new one.
+  runs, by a link, another mount or another container on the same volume
+  too, so stop the old one before you start the new one.
 - What follows `--` is the command that runs your sidecar. The server
   starts it, starts it again if it dies, and tells it where to attach
   through two environment variables, `SHM` and `SOCK`: the same two
@@ -320,6 +321,8 @@ to it is to delete a file.
 | this user may not write it | The files are another user's, or the disk is read-only |
 | the database is damaged | The disk changed a part of the file, or a program wrote over it. Start on your last backup |
 | the file is not a database | Another file is in its place, or its beginning was written over |
+| the database is in use by another server | It names the server's process. Stop that one first |
+| the database has another name too | The file has a second hard link. A program that opens the other name does not see every saved row |
 | the disk failed | The system could not read or write the file, which says nothing of the rows in it |
 
 It starts only on a database that has the tables it was built for
@@ -490,6 +493,6 @@ docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 |---|---|
 | `tiger-web failures /var/lib/shop [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
 | `tiger-web create /var/lib/shop` | Make a site's database, once ([Run the built server](#run-the-built-server)) |
-| `tiger-web schema --data=. reset` | Delete the database of a folder (`.`: the one `dev` made), every row of it, and empty its log. `dev` makes a new one, and so does `create`. Refused while a server runs on it, and for a file that is not a database or is not there |
+| `tiger-web schema --data=. reset` | Delete the database of a folder (`.`: the one `dev` made), every row of it, and its log. `dev` makes a new one, and so does `create`. Refused while a server runs on it, and for a file that is not a database or is not there |
 | `tiger-web trace --max=50mb :3000` | Capture a Chrome Tracing file from the running server on port 3000 |
 | `tiger-web start --log-debug ...` | Debug log output |

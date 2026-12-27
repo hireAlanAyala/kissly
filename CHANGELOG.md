@@ -29,6 +29,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     memory, on a network file system, in a container's own files, or that this user may not write
     in, and database files that are another user's.
   - The files of a database can be read by its user alone.
+  - One server runs on a database by whatever name it is reached: a link, a second mount and another
+    container on the volume are refused as the plain name is, and the message names the server. A
+    database's file with a second hard link is refused.
 
 - [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
 

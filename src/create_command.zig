@@ -106,11 +106,15 @@ fn database_make(
 ) Error!void {
     assert(std.mem.endsWith(u8, db, data_folder.database_name));
     const path = try std.mem.concatWithSentinel(arena, u8, &.{ db, name_suffix }, 0);
-    const lock = database_lock.acquire(path) catch |err| {
+    const lock = database_lock.acquire(path, .create) catch |err| {
         switch (err) {
             error.DatabaseInUse => errors.print("error: another `create` is at work on {s}\n" ++
                 "  = help: wait for it to end\n", .{db}) catch {},
-            error.LogUnopenable => {}, // Said by `acquire`.
+            // A name that is not a database's yet, so nobody's rows.
+            error.DatabaseLinked => errors.print("error: {s} is a hard link, and what is " ++
+                "made in it would be made in another file too\n" ++
+                "  = help: take another folder\n", .{path}) catch {},
+            error.DatabaseUnopenable => {}, // Said by `acquire`.
         }
         return error.Refused;
     };

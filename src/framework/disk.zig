@@ -77,16 +77,20 @@ pub const Holder = struct {
 /// busy machine has a few thousand locks. A lock past it is not named.
 const locks_size_max = 256 * 1024;
 
+/// Whose lock: SQLite's are fcntl(2)'s, and a server's is flock(2)'s
+/// (`database_lock.zig`).
+pub const LockKind = enum { sqlite, server };
+
 /// A program other than this one that has a lock on one of `files`. Null
 /// when none is found, which is not that there is none: a program in
 /// another container, or of a kernel that does not say, is not seen.
 /// Opens none of the files: closing one would drop SQLite's locks.
-pub fn holder_find(files: []const std.posix.Stat) ?Holder {
+pub fn holder_find(files: []const std.posix.Stat, kind: LockKind) ?Holder {
     if (builtin.os.tag != .linux) return null;
     var buffer: [locks_size_max]u8 = undefined;
     const locks = std.fs.cwd().readFile("/proc/locks", &buffer) catch return null;
     const self: u32 = @intCast(std.os.linux.getpid());
-    const pid = holder_pid(locks, files, self) orelse return null;
+    const pid = holder_pid(locks, files, kind, self) orelse return null;
 
     var holder: Holder = .{ .pid = pid };
     var path_buffer: [32]u8 = undefined;
@@ -104,13 +108,22 @@ pub fn holder_find(files: []const std.posix.Stat) ?Holder {
 /// A line is `1: POSIX  ADVISORY  WRITE 1234 08:02:1311 0 EOF`
 /// (proc_locks(5)): the process, and the file by its device, in
 /// hexadecimal, and its inode. One that waits for a lock has `->` second.
-fn holder_pid(locks: []const u8, files: []const std.posix.Stat, self: u32) ?u32 {
+fn holder_pid(
+    locks: []const u8,
+    files: []const std.posix.Stat,
+    kind_wanted: LockKind,
+    self: u32,
+) ?u32 {
+    const word = switch (kind_wanted) {
+        .sqlite => "POSIX",
+        .server => "FLOCK",
+    };
     var lines = std.mem.splitScalar(u8, locks, '\n');
     while (lines.next()) |line| {
         var fields = std.mem.tokenizeScalar(u8, line, ' ');
         _ = fields.next() orelse continue;
         const kind = fields.next() orelse continue;
-        if (std.mem.eql(u8, kind, "->")) continue;
+        if (!std.mem.eql(u8, kind, word)) continue;
         _ = fields.next() orelse continue;
         _ = fields.next() orelse continue;
         const pid = std.fmt.parseInt(u32, fields.next() orelse continue, 10) catch continue;
@@ -154,18 +167,20 @@ test "disk: who holds a lock, from /proc/locks" {
         \\2: FLOCK  ADVISORY  WRITE 73 103:02:1312 0 EOF
         \\3: OFDLCK ADVISORY  READ -1 08:02:1312 0 0
         \\4: FLOCK  ADVISORY  WRITE 74 08:02:1312 0 EOF
+        \\5: POSIX  ADVISORY  READ 75 08:02:1312 1073741826 1073742335
         \\broken
         \\
     ;
     var file = std.mem.zeroes(std.posix.Stat);
     file.dev = 0x802;
     file.ino = 1312;
-    try std.testing.expectEqual(@as(?u32, 74), holder_pid(locks, &.{file}, 1));
+    try std.testing.expectEqual(@as(?u32, 74), holder_pid(locks, &.{file}, .server, 1));
+    try std.testing.expectEqual(@as(?u32, 75), holder_pid(locks, &.{file}, .sqlite, 1));
     // This process's own locks name nobody else.
-    try std.testing.expectEqual(@as(?u32, null), holder_pid(locks, &.{file}, 74));
+    try std.testing.expectEqual(@as(?u32, null), holder_pid(locks, &.{file}, .server, 74));
     file.dev = 0x10302;
-    try std.testing.expectEqual(@as(?u32, 73), holder_pid(locks, &.{file}, 1));
+    try std.testing.expectEqual(@as(?u32, 73), holder_pid(locks, &.{file}, .server, 1));
     file.ino = 1311;
-    try std.testing.expectEqual(@as(?u32, null), holder_pid(locks, &.{file}, 1));
-    try std.testing.expectEqual(@as(?u32, null), holder_pid("", &.{file}, 1));
+    try std.testing.expectEqual(@as(?u32, null), holder_pid(locks, &.{file}, .server, 1));
+    try std.testing.expectEqual(@as(?u32, null), holder_pid("", &.{file}, .server, 1));
 }

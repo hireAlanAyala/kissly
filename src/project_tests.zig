@@ -3764,7 +3764,6 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     try std.testing.expectError(error.FileNotFound, shell.cwd.access(forwarded, .{}));
 
     // Not a database: the file is kept, and nothing is left beside it.
-    try shell.cwd.deleteFile(forwarded ++ ".wal");
     try shell.cwd.writeFile(.{ .sub_path = forwarded, .data = "{}\n" });
     const wrong = try shell.exec_raw(schema_command, .{ .cli = cli_exe });
     try std.testing.expectEqual(@as(u8, 1), wrong.term.Exited);

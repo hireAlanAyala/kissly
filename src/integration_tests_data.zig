@@ -155,6 +155,24 @@ const Site = struct {
         return said;
     }
 
+    /// `expect_run` of a command that refuses, with the site's folder
+    /// mounted at `mount` as well, for this command alone.
+    fn expect_run_mounted(site: *Site, arguments: []const []const u8, mount: []const u8) ![]u8 {
+        const script = "mount --bind \"$0\" \"$1\" && shift && exec timeout 20 \"$@\"";
+        const result = try std.process.Child.run(.{
+            .allocator = site.arena(),
+            .argv = try std.mem.concat(site.arena(), []const u8, &.{
+                &.{ "unshare", "-Urm", "sh", "-c", script, site.folder, mount },
+                try site.command(arguments),
+            }),
+            .env_map = &site.env,
+        });
+        if (std.mem.startsWith(u8, result.stderr, "unshare:")) return error.SkipZigTest;
+        errdefer std.debug.print("{s}{s}\n", .{ result.stdout, result.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
+        return result.stderr;
+    }
+
     /// `expect_run` of a command that refuses with exactly `words`, and
     /// leaves the folder as it was.
     fn expect_refused(site: *Site, arguments: []const []const u8, words: []const u8) !void {
@@ -806,4 +824,73 @@ test "start: a container's own files are refused, and dev's database may be ther
     // The port of the one that serves, killed by its time, and no error.
     try testing.expect(std.mem.startsWith(u8, result.stdout, "exit 1\nexit 1\n0\n"));
     try testing.expect(std.mem.indexOf(u8, result.stdout, "tiger_web.db\n") != null);
+}
+
+/// Whether the process has a lock of `kind` on the file, by /proc/locks.
+fn lock_held(arena: std.mem.Allocator, kind: []const u8, pid: i32, path: []const u8) !bool {
+    const inode = (try std.fs.cwd().statFile(path)).inode;
+    const holder = try std.fmt.allocPrint(arena, " {d} ", .{pid});
+    const file = try std.fmt.allocPrint(arena, ":{d} ", .{inode});
+    const locks = try std.fs.cwd().readFileAlloc(arena, "/proc/locks", MiB);
+    var lines = std.mem.splitScalar(u8, locks, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.indexOf(u8, line, kind) == null) continue;
+        if (std.mem.indexOf(u8, line, holder) == null) continue;
+        if (std.mem.indexOf(u8, line, file) != null) return true;
+    }
+    return false;
+}
+
+test "start: one server on a database, by whatever name it is reached" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init_empty(null);
+    defer site.deinit();
+
+    const root = site.folder;
+    site.folder = try std.fs.path.join(site.arena(), &.{ root, "shop" });
+    _ = try site.expect_run(&.{ "create", site.folder }, 0);
+    try site.start(&.{});
+    try site.save_many(5);
+
+    // A link to the folder, the same file by a hard link in another, and
+    // the folder mounted at another place, as two containers have it.
+    const link = try std.fs.path.join(site.arena(), &.{ root, "link" });
+    const hard = try std.fs.path.join(site.arena(), &.{ root, "hard" });
+    const mount = try std.fs.path.join(site.arena(), &.{ root, "mount" });
+    const db = try site.path("tiger_web.db");
+    const hard_db = try std.fs.path.join(site.arena(), &.{ hard, "tiger_web.db" });
+    try std.posix.symlink(site.folder, link);
+    try std.posix.mkdir(hard, 0o700);
+    try std.posix.mkdir(mount, 0o700);
+    try std.posix.link(db, hard_db);
+    for ([_][]const u8{ site.folder, link, hard, mount }) |name| {
+        const data = try std.fmt.allocPrint(site.arena(), "--data={s}", .{name});
+        const said = try site.expect_run_mounted(&.{ "start", "--port=0", data }, mount);
+        const words = try std.fmt.allocPrint(site.arena(), "error: {s}/tiger_web.db is in " ++
+            "use by another server: tiger-web (process {d})\n" ++
+            "  = why: two servers would write one database and one log\n" ++
+            "  = help: stop the other one first. Nothing was changed\n", .{
+            name, site.server.?.id,
+        });
+        try testing.expectEqualStrings(words, said);
+        const said_reset = try site.expect_run_mounted(&.{ "schema", data, "reset" }, mount);
+        try testing.expectEqualStrings(words, said_reset);
+    }
+    // SQLite's own locks are the server's still: nothing of it opened the
+    // file and closed it, which would have dropped them.
+    const pid = site.server.?.id;
+    try testing.expect(try site.save());
+    try testing.expect(try lock_held(site.arena(), "FLOCK", pid, db));
+    try testing.expect(try lock_held(site.arena(), "POSIX", pid, db));
+    try site.saved_check();
+    try site.kill();
+
+    // No server on it, and two names still.
+    const said = try site.start_said(&.{}) orelse return error.TestUnexpectedResult;
+    try testing.expect(std.mem.indexOf(u8, said, "has another name too: a hard link") != null);
+    try std.posix.unlink(hard_db);
+    try site.start(&.{});
+    try site.saved_check();
 }

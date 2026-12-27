@@ -897,7 +897,7 @@ fn holder_find(db: *c.sqlite3) ?disk.Holder {
         files[files_count] = std.posix.fstatat(std.posix.AT.FDCWD, name, 0) catch continue;
         files_count += 1;
     }
-    return disk.holder_find(files[0..files_count]);
+    return disk.holder_find(files[0..files_count], .sqlite);
 }
 
 fn record_unreadable(comptime format: []const u8, arguments: anytype) State {

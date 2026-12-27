@@ -34,7 +34,7 @@ database to it when it starts. The code: `src/framework/migrations.zig`
 | The tables are as the last migration left them | the copy of them, `tiger_web_schema` | every start |
 | Each foreign key names a row | `PRAGMA foreign_key_check` | in each migration's transaction, and at every start |
 | Each write's foreign keys | `PRAGMA foreign_keys` on the server's one connection | every write |
-| One server per database | a lock on `<db>.wal` | for as long as the server runs |
+| One server per database | a lock on the database's own file (`database_lock.zig`) | for as long as the server runs |
 
 A migration that a real row refuses (a new `CHECK`, a new `UNIQUE`) can
 only be found on the real database: it is rolled back whole and the
@@ -94,8 +94,15 @@ deleted file into a new, empty site that answered every request
 The order in `server_run` (`src/main.zig`), and what a crash at each
 step leaves:
 
-1. **The lock**, on the log file, made empty when absent (an empty log
-   is no log). Close-on-exec, or a sidecar would keep it after the
+1. **The lock**, `flock` on the database's own file: a link, a second
+   mount and two containers on one volume reach the one file, and meet
+   there. SQLite's locks are of another kind (`fcntl`) and do not meet
+   it, so the `sqlite3` tool reads beside a server. Closing any
+   descriptor of a file drops SQLite's locks on it, so this one is
+   opened before SQLite opens the file and closed after it, and no other
+   code of the server opens the file (`tidy_database_opens`). A file
+   with a second hard link is refused: each name would have a `-wal` of
+   its own. Close-on-exec, or a sidecar would keep it after the
    server's death; tried for a second, because io_uring keeps a killed
    process's files open for a moment.
 2. **The database is opened and checked**: the record, the tables, and

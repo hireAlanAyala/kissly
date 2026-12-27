@@ -245,13 +245,10 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     else
         data_folder.start_refused(arena, stderr, opts.data);
     if (refused catch true) return error.StartRefused;
-    const lock = database_lock.acquire(wal_path) catch |err| {
-        switch (err) {
-            error.DatabaseInUse => {
-                schema_command.in_use_write(stderr, db) catch {};
-            },
-            error.LogUnopenable => {}, // Said by `acquire`.
-        }
+    // Before SQLite opens the file, and until after it has closed it:
+    // closing any descriptor of it drops SQLite's own locks.
+    const lock = database_lock.acquire(db, .existing) catch |err| {
+        database_lock.refusal_write(stderr, err, db) catch {};
         return error.StartRefused;
     };
     defer std.posix.close(lock);
@@ -435,7 +432,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         if (sidecar_path == null and App.handler_dispatch.has_sidecar_handlers) {
             log.warn("no command was given to run the project's handlers, so every page of " ++
                 "theirs fails: give the `start` line of .tigerweb after --, as in " ++
-                "tiger-web start --port=3000 -- sh -c '...'", .{});
+                "tiger-web start --port=3000 --data={s} -- sh -c '...'", .{opts.data});
         }
         emit_readiness_signal(actual_port);
         run_loop(&state);

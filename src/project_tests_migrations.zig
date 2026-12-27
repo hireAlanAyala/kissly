@@ -185,11 +185,15 @@ test "scaffolded project: one server per database, and one killed leaves it free
     try server.wait_until_serving();
     const second = try built.start_ends();
     try std.testing.expectEqual(exited_1, second.term);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        second.stderr,
+        "error: built/tiger_web.db is in use by another server: tiger-web (process ",
+    ) != null);
     try std.testing.expect(std.mem.endsWith(
         u8,
         second.stderr,
-        "error: built/tiger_web.db is in use by another server\n" ++
-            "  = why: two servers would write one database and one log\n" ++
+        "  = why: two servers would write one database and one log\n" ++
             "  = help: stop the other one first. Nothing was changed\n",
     ));
     {

@@ -5,14 +5,11 @@
 //! project's migrations is `start`'s, and only its
 //! (`framework/migrations.zig`).
 //!
-//! What goes, in this order: the entries of the write-ahead log, the
-//! database, SQLite's own two files beside it. The log is cut to nothing
-//! and not deleted, because its lock is what keeps servers off
-//! (`framework/database_lock.zig`): a server that waited for it would
-//! come to hold a file no later server can find. Stopped after any of
-//! the steps, what is left is a database a server starts on (it warns
-//! that the log lost its entries), or none; SQLite drops a -wal beside a
-//! database that is not there.
+//! What goes, in this order: what the database holds (it is cut to
+//! nothing), the write-ahead log, SQLite's own two files, the database.
+//! Cut first, so that one stopped after any of the steps leaves no
+//! database that half works: an empty one is refused by a start, and the
+//! command can be given again.
 //!
 //! What stays: the failure record and logs a start set aside. They are
 //! evidence of what went wrong, and do not say what a database holds.
@@ -50,29 +47,42 @@ pub fn reset(
         return error.Refused;
     }
     const db = try data_folder.database_path(arena, data);
-    // Before the lock: taking it makes the log.
-    try database_file_check(errors, db);
-
-    const wal_path = try std.fmt.allocPrintZ(arena, "{s}" ++ wal_suffix, .{db});
-    const lock = database_lock.acquire(wal_path) catch |err| {
-        switch (err) {
-            error.DatabaseInUse => try in_use_write(errors, db),
-            error.LogUnopenable => try errors.print("error: {s} cannot be opened or locked\n", .{
-                wal_path,
-            }),
+    if (std.posix.fstatat(std.posix.AT.FDCWD, db, std.posix.AT.SYMLINK_NOFOLLOW)) |stat| {
+        if (std.posix.S.ISLNK(stat.mode)) {
+            try errors.print("error: {s} is a link to another file, so nothing was deleted\n" ++
+                folder_help, .{db});
+            return error.Refused;
         }
+        if (!std.posix.S.ISREG(stat.mode)) return not_database_write(errors, db);
+    } else |err| switch (err) {
+        error.FileNotFound => {
+            try errors.print("error: there is no database {s}, so nothing was deleted\n" ++
+                folder_help, .{db});
+            return error.Refused;
+        },
+        else => {}, // Said by `acquire`.
+    }
+    // The lock a server holds. Nothing is made for it.
+    const lock = database_lock.acquire(db, .existing) catch |err| {
+        try database_lock.refusal_write(errors, err, db);
         return error.Refused;
     };
     defer std.posix.close(lock);
 
-    std.posix.ftruncate(lock, 0) catch |err| {
-        try errors.print("error: {s} could not be cut: {}. Nothing was deleted\n", .{
-            wal_path,
-            err,
-        });
+    // An empty file is a reset that was stopped.
+    var header: [sqlite_header.len]u8 = undefined;
+    const header_len = std.posix.pread(lock, &header, 0) catch |err| {
+        try errors.print("error: {s} cannot be read: {}. Nothing was deleted\n", .{ db, err });
         return error.Refused;
     };
-    for ([_][]const u8{ "", "-wal", "-shm" }) |suffix| {
+    if (header_len > 0 and !std.mem.eql(u8, header[0..header_len], sqlite_header)) {
+        return not_database_write(errors, db);
+    }
+    std.posix.ftruncate(lock, 0) catch |err| {
+        try errors.print("error: {s} could not be cut: {}. Nothing was deleted\n", .{ db, err });
+        return error.Refused;
+    };
+    for ([_][]const u8{ wal_suffix, "-wal", "-shm", "" }) |suffix| {
         const path = try std.mem.concat(arena, u8, &.{ db, suffix });
         std.fs.cwd().deleteFile(path) catch |err| switch (err) {
             error.FileNotFound => continue,
@@ -83,67 +93,27 @@ pub fn reset(
         };
         try out.print("deleted {s}\n", .{path});
     }
-    try out.print("{s} is empty. `tiger-web create {s}` makes a new database, and so does " ++
+    try out.print("`tiger-web create {s}` makes a new database, and so does " ++
         "`tiger-web dev`: one that waits, when a file of the project is saved. " ++
         "The failure record ({s}.failures) and logs set aside are kept\n", .{
-        wal_path, data_folder.folder_name(data), db,
+        data_folder.folder_name(data), db,
     });
 }
 
-/// Refuse a file that is not a database, and one that is not there. An
-/// empty file is a database: SQLite makes one so, and writes its header
-/// with the first table.
-fn database_file_check(errors: std.io.AnyWriter, db: []const u8) Error!void {
-    const file = std.fs.cwd().openFile(db, .{}) catch |err| switch (err) {
-        error.FileNotFound => {
-            try errors.print(
-                "error: there is no database {s}, so nothing was deleted\n" ++
-                    "  = help: give the folder the server was started on (`.` for dev's): " ++
-                    "`tiger-web schema --data=<folder> reset`\n",
-                .{db},
-            );
-            return error.Refused;
-        },
-        else => {
-            try errors.print("error: {s} cannot be read ({s}), so it was not deleted\n", .{
-                db,
-                @errorName(err),
-            });
-            return error.Refused;
-        },
-    };
-    defer file.close();
+const folder_help = "  = help: give the folder the server was started on (`.` for dev's): " ++
+    "`tiger-web schema --data=<folder> reset`\n";
 
-    // A folder opens and does not read: no header, as a text has none.
-    var header: [sqlite_header.len]u8 = undefined;
-    const header_len: ?usize = file.readAll(&header) catch null;
-    if (header_len) |len| {
-        assert(len <= header.len);
-        if (len == 0) return;
-        if (std.mem.eql(u8, header[0..len], sqlite_header)) return;
-    }
-    try errors.print(
+fn not_database_write(errors: std.io.AnyWriter, db: []const u8) Error {
+    errors.print(
         "error: {s} is not a database, so it was not deleted\n" ++
             "  = why: a reset deletes the file it is given, and this one does not begin as " ++
-            "an SQLite database does\n" ++
-            "  = help: give the folder the server was started on (`.` for dev's): " ++
-            "`tiger-web schema --data=<folder> reset`\n",
+            "an SQLite database does\n" ++ folder_help,
         .{db},
-    );
+    ) catch |err| return err;
     return error.Refused;
 }
 
-/// Why a start, or a reset, is refused while a server runs.
-pub fn in_use_write(w: anytype, db: []const u8) !void {
-    try w.print(
-        "error: {s} is in use by another server\n" ++
-            "  = why: two servers would write one database and one log\n" ++
-            "  = help: stop the other one first. Nothing was changed\n",
-        .{db},
-    );
-}
-
-test "schema reset: refused while a server holds the lock, then deletes and keeps the log's file" {
+test "schema reset: refused while a server holds the lock, then deletes" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
 
@@ -159,11 +129,9 @@ test "schema reset: refused while a server holds the lock, then deletes and keep
     };
     const database = sqlite_header ++ "the pages";
     for (files ++ kept) |name| try tmp.dir.writeFile(.{ .sub_path = name, .data = database });
-    const inode = (try tmp.dir.statFile("tiger_web.db.wal")).inode;
 
     var said = std.ArrayList(u8).init(arena);
-    const wal_path = try arena.dupeZ(u8, try std.mem.concat(arena, u8, &.{ db, wal_suffix }));
-    const server = try database_lock.acquire(wal_path);
+    const server = try database_lock.acquire(try arena.dupeZ(u8, db), .existing);
     var refused = std.ArrayList(u8).init(arena);
     try std.testing.expectError(
         error.Refused,
@@ -180,12 +148,9 @@ test "schema reset: refused while a server holds the lock, then deletes and keep
     refused.clearRetainingCapacity();
     try reset(arena, said.writer().any(), refused.writer().any(), dir);
     try std.testing.expectEqualStrings("", refused.items);
-    for (files[0..3]) |name| {
+    for (files) |name| {
         try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(name));
     }
-    const log_after = try tmp.dir.statFile("tiger_web.db.wal");
-    try std.testing.expectEqual(@as(u64, 0), log_after.size);
-    try std.testing.expectEqual(inode, log_after.inode);
     for (kept) |name| _ = try tmp.dir.statFile(name);
 }
 
@@ -241,7 +206,29 @@ test "schema reset: a file that is no database, or is not there, is refused and 
     try std.testing.expectEqual(@as(u32, 1), count);
 }
 
-test "schema reset: an empty file is a database that has no table yet" {
+test "schema reset: a link to a database is refused, and its file kept" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const dir = try tmp.dir.realpathAlloc(arena, ".");
+    try tmp.dir.writeFile(.{ .sub_path = "rows.db", .data = sqlite_header });
+    try tmp.dir.symLink("rows.db", "tiger_web.db", .{});
+    var out = std.ArrayList(u8).init(arena);
+    var errors = std.ArrayList(u8).init(arena);
+    try std.testing.expectError(
+        error.Refused,
+        reset(arena, out.writer().any(), errors.writer().any(), dir),
+    );
+    try std.testing.expect(std.mem.indexOf(u8, errors.items, "is a link to another file") != null);
+    const kept = try tmp.dir.readFileAlloc(arena, "rows.db", 64);
+    try std.testing.expectEqualStrings(sqlite_header, kept);
+}
+
+test "schema reset: an empty file is a reset that was stopped, and it ends" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
 
