@@ -191,4 +191,6 @@ has a deadline on a send, and the count is decided with that
 (`send-stall-findings.md`): the deadline is the kernel's, the 90 s
 `TCP_USER_TIMEOUT` set on every connection, which aborts a response
 that makes no progress and so gives its buffer back; the count stays 8.
-A client that keeps reading slowly is not bounded by it.
+A client that keeps reading slowly was not bounded by it; since
+2026-12-26 the server cuts one that takes less than 16 KiB in 30 s
+(`src/framework/connection_bounds.zig`).

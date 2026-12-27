@@ -8,6 +8,7 @@ const constants = @import("constants.zig");
 const ResponsePool = @import("response_pool.zig").ResponsePool;
 const Identity = @import("message.zig").Identity;
 const connection_refusal = @import("connection_refusal.zig");
+const connection_bounds = @import("connection_bounds.zig");
 const marks = @import("marks.zig");
 const log = marks.wrap_log(std.log.scoped(.connection));
 
@@ -207,9 +208,13 @@ pub fn ConnectionType(
 
         /// The refusal in progress. Of no meaning outside `.refusing`.
         refusal: connection_refusal.Refusal,
-        /// The server's count of the refusals in progress. Given at
-        /// init, at a stable address.
-        refusals: *connection_refusal.Refusals,
+        /// What the server's connections share: its tick, and the count
+        /// of the refusals in progress. Given at init, at a stable
+        /// address.
+        bounds: *connection_bounds.Bounds,
+        /// Where the connection stands against its bounds in time
+        /// (`connection_bounds.zig`).
+        bound: connection_bounds.Bound,
 
         // How many bytes the parsed HTTP request consumed from recv_buf.
         // Used to shift leftover bytes for keep-alive pipelining.
@@ -251,7 +256,7 @@ pub fn ConnectionType(
             on_close_fn: *const fn (*anyopaque, *Connection) void,
             on_stream_sent_fn: *const fn (*anyopaque, *Connection) void,
             response_pool: *ResponsePool,
-            refusals: *connection_refusal.Refusals,
+            bounds: *connection_bounds.Bounds,
         ) Connection {
             return .{
                 .state = .free,
@@ -273,7 +278,8 @@ pub fn ConnectionType(
                 .send_pos = 0,
                 .send_completion = .{},
                 .refusal = undefined,
-                .refusals = refusals,
+                .bounds = bounds,
+                .bound = .{},
                 .request_consumed = 0,
                 .response_after = .close,
                 .request = null,
@@ -293,6 +299,7 @@ pub fn ConnectionType(
             conn.fd = fd;
             conn.state = .receiving;
             conn.recv_pos = 0;
+            conn.bound = .{ .since_tick = conn.bounds.tick };
             // The buffer is empty: it cannot be full, so nothing closes.
             conn.submit_recv(.callback);
             assert(conn.state == .receiving);
@@ -447,6 +454,7 @@ pub fn ConnectionType(
                 return;
             }
 
+            const idle = conn.recv_pos == 0;
             conn.recv_pos += @intCast(result);
             assert(conn.recv_pos <= conn.recv_buf.len);
 
@@ -455,8 +463,14 @@ pub fn ConnectionType(
             // TB pattern: if request is ready, dispatch immediately.
             // Don't wait for the tick — the callback drives work.
             if (conn.state == .ready) {
+                // It arrived as its connection was let go: it is
+                // answered, and its answer says the connection ends.
+                if (conn.bound.ending != .none) conn.request.?.close = true;
                 conn.on_ready_fn(conn.context, conn);
             } else if (conn.state == .receiving) {
+                // Its first bytes: the whole of it is due from now, and
+                // no byte after them moves that.
+                if (idle) conn.bound.since_tick = conn.bounds.tick;
                 // Need more bytes — re-submit recv immediately.
                 conn.submit_recv(.callback);
             }
@@ -692,6 +706,7 @@ pub fn ConnectionType(
             conn.request = null;
             conn.identity = null;
             conn.state = .receiving;
+            conn.bound.since_tick = conn.bounds.tick;
 
             // Check for pipelined request before submitting recv.
             if (conn.recv_pos > 0) conn.try_parse_request(told);
@@ -1026,7 +1041,9 @@ pub fn ConnectionType(
         /// would be reused with a completion it cannot account for. A
         /// connection that is not streaming has none here: every exit
         /// but a completed send ends here from the callback of its one
-        /// operation (a send error, a peer that closed, invalid HTTP),
+        /// operation (a send error, a peer that closed, invalid HTTP, a
+        /// bound passed: `connection_bounds.zig` shuts the socket down,
+        /// and the operation comes back as if its client had),
         /// or with none submitted (a full receive buffer, a response
         /// whose request asked for the close). A stream ends through
         /// `terminate`, which waits for both of its own, and a refusal
@@ -1075,6 +1092,7 @@ pub fn ConnectionType(
             conn.request = null;
             conn.ending_chunk_pending = false;
             conn.identity = null;
+            conn.bound = .{};
             if (told == .callback) conn.on_close_fn(conn.context, conn);
         }
     };
