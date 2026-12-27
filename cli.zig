@@ -35,6 +35,7 @@ const http = @import("src/framework/http.zig");
 const failure_record = @import("src/framework/failure_record.zig");
 const protocol = @import("src/framework/protocol.zig");
 const admin = @import("src/framework/admin.zig");
+const secrets = @import("src/framework/secrets.zig");
 const toolchain = @import("src/toolchain.zig");
 const dev_machine = @import("src/dev_machine.zig");
 
@@ -84,10 +85,10 @@ fn color(code: []const u8) []const u8 {
     return if (use_color) code else "";
 }
 
-pub const panic = @import("src/framework/panic.zig").panic;
+pub const panic = stdx.panic_bounded.panic;
 
 pub fn main() !u8 {
-    @import("src/framework/panic.zig").faults_install();
+    stdx.panic_bounded.faults_install();
     init_color();
 
     var gpa_allocator = std.heap.GeneralPurposeAllocator(.{}){};
@@ -390,7 +391,7 @@ fn project_generate(
     });
 
     // Step 2: Run the user's build hook (from .tigerweb file).
-    try run_cmd(allocator, &.{ "sh", "-c", build_hook });
+    try hook_run(allocator, build_hook);
 
     // Step 3: the copy of the handlers the scan made, put in place of
     // the one that ran, now that the module importing it is written.
@@ -1557,10 +1558,16 @@ fn ensure_package() void {
 // Process helpers
 // =============================================================
 
-/// Run a command, wait for exit. One that fails is said and returned:
-/// `dev` runs the build hook with its server and sidecar up.
-fn run_cmd(allocator: std.mem.Allocator, argv: []const []const u8) !void {
-    var child = std.process.Child.init(argv, allocator);
+/// Run a hook of the project's, through a shell, and wait for its exit:
+/// the project's code, so without the server's secrets. One that fails
+/// is said and returned: `dev` runs the build hook with its server and
+/// sidecar up.
+fn hook_run(allocator: std.mem.Allocator, hook: []const u8) !void {
+    var environment = try secrets.project_environment(allocator);
+    defer environment.deinit();
+
+    var child = std.process.Child.init(&.{ "sh", "-c", hook }, allocator);
+    child.env_map = &environment;
     child.stderr_behavior = .Inherit;
     child.stdout_behavior = .Inherit;
     try child.spawn();

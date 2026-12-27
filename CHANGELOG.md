@@ -18,6 +18,31 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The example shop's 23 rules are tests in `examples/ecommerce-ts/tests`.
   - `build`, `dev` and `check` find your actions in `src/` or `handlers/` without being told.
 
+- [#131](https://github.com/hireAlanAyala/tiger_web/pull/131)
+
+  Nobody can shut everyone else out by holding the server's 128 connections. Before, one person who
+  opened 128 and left them open, or sent half a request on each, did: nothing ended a connection
+  whose client was alive.
+
+  - When all are taken and a new client waits, the connection idle longest, for a second at least,
+    is closed for it. A request that is arriving or being answered, and a live page, never are.
+  - A request has 20 seconds to arrive whole, from its first byte. A client that reads less than
+    16 KiB of its answer in 30 seconds is cut off. A connection with no request on it is closed
+    after 620 seconds: longer than Caddy, nginx and Google's load balancer keep one, so that a proxy
+    never sends on a connection that is closing.
+  - The metrics count them: `connections_ended_idle`, `connections_ended_room`,
+    `connections_ended_request_late` and `connections_ended_send_slow`.
+
+- [#132](https://github.com/hireAlanAyala/tiger_web/pull/132)
+
+  Handlers, workers and the build hook are no longer given `SECRET_KEY`. Before, any package an
+  application used could read the key the server signs logins with, and sign in as anyone.
+
+  - Breaking: `process.env.SECRET_KEY` is `undefined` in your code, under `start`, `dev` and
+    `replay`. If your application used it as a key of its own, give that key another name. Every
+    other variable still arrives.
+  - If you ran a package you do not trust, set a new `SECRET_KEY`. That signs everyone out.
+
 - [#130](https://github.com/hireAlanAyala/tiger_web/pull/130)
 
   The example shop says what is wrong when what a person typed is refused: a message beside each

@@ -1,6 +1,6 @@
 //! A program that panics stops. A root file that says
 //!
-//!     pub const panic = @import("framework/panic.zig").panic;
+//!     pub const panic = stdx.panic_bounded.panic;
 //!
 //! and calls `faults_install` first thing in `main` writes a panic, or a
 //! fault (SIGSEGV and its kind), and aborts, whatever its stack holds
@@ -32,6 +32,11 @@
 //! `stop_signals_install`). The bound ends all of it, so nothing here
 //! answers the signal. The measurements, and what goes when Zig is
 //! upgraded: docs/internal/decision-panic-stops.md.
+//!
+//! The test runner (`src/test_runner.zig`) and the fuzzers have two
+//! things more from here: a line that says what was running and from
+//! which seed (`doing_set`), and a limit on how long it may
+//! (`limit_start`), kept by the same signal.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -60,7 +65,25 @@ pub const frames_max = 64;
 const linux_handled = builtin.os.tag == .linux and
     (builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64);
 
-extern "c" fn alarm(seconds: c_uint) c_uint;
+/// alarm(2). On Linux the system call under it, which aarch64 has by
+/// this name only: a program without libc, as some test programs are, is
+/// bounded too.
+fn alarm(seconds: u32) void {
+    if (builtin.os.tag == .linux) {
+        const linux = std.os.linux;
+        const once: linux.itimerspec = .{
+            .it_interval = .{ .sec = 0, .nsec = 0 },
+            .it_value = .{ .sec = seconds, .nsec = 0 },
+        };
+        const result = linux.setitimer(@intFromEnum(linux.ITIMER.REAL), &once, null);
+        assert(linux.E.init(result) == .SUCCESS);
+    } else {
+        const c = struct {
+            extern "c" fn alarm(seconds: c_uint) c_uint;
+        };
+        _ = c.alarm(seconds);
+    }
+}
 
 pub const panic = std.debug.FullPanic(panicked);
 
@@ -70,6 +93,7 @@ fn panicked(message: []const u8, first_address: ?usize) noreturn {
     const stderr = std.io.getStdErr().writer();
     stderr.print("thread {d} panic: {s}\n", .{ std.Thread.getCurrentId(), message }) catch
         posix.abort();
+    doing_write();
     if (@errorReturnTrace()) |trace| std.debug.dumpStackTrace(trace.*);
 
     var stack: Stack = .{};
@@ -92,11 +116,15 @@ pub fn write_start(message: []const u8) void {
         }
         posix.abort();
     }
-    const action: posix.Sigaction = .{
+    alarm_start(.{
         .handler = .{ .handler = write_ended },
         .mask = posix.empty_sigset,
         .flags = 0,
-    };
+    }, if (builtin.is_test) write_max_tests_s else write_max_s);
+}
+
+fn alarm_start(action: posix.Sigaction, seconds: u32) void {
+    assert(seconds > 0);
     posix.sigaction(posix.SIG.ALRM, &action, null);
     // A program is started with the signals blocked that were blocked
     // in what started it.
@@ -105,13 +133,82 @@ pub fn write_start(message: []const u8) void {
         std.os.linux.sigaddset(&mask, posix.SIG.ALRM);
         posix.sigprocmask(posix.SIG.UNBLOCK, &mask, null);
     }
-    _ = alarm(if (builtin.is_test) write_max_tests_s else write_max_s);
+    alarm(seconds);
 }
 
 /// Not the signal's default action: that would end the program as if by
 /// a stranger's SIGALRM, and not at all as process 1 of a container.
 fn write_ended(signal: i32) callconv(.c) void {
     assert(signal == posix.SIG.ALRM);
+    posix.abort();
+}
+
+/// What the program is doing, a line that is written under a panic's
+/// words, a fault's and a passed limit's: the test or the fuzzer, its
+/// seed, and the command that runs it again. A test program's output is
+/// held until it ends and its seed is a number nobody chose, so without
+/// it a failure that ends the program cannot be run again. A server
+/// never sets it, and its panics are what they were.
+pub fn doing_set(comptime format: []const u8, args: anytype) void {
+    // Empty while it is written: a fault then says nothing, not half.
+    doing_len = 0;
+    const line = std.fmt.bufPrint(&doing_buffer, format, args) catch &doing_buffer;
+    doing_len = line.len;
+}
+
+/// Longer than a test's name and its command; what is longer is cut.
+var doing_buffer: [1024]u8 = undefined;
+var doing_len: usize = 0;
+
+/// With write(2) alone: a limit may pass while this thread holds the
+/// lock of standard error, or any other.
+fn doing_write() void {
+    if (doing_len == 0) return;
+    for ([_][]const u8{ doing_buffer[0..doing_len], "\n" }) |part| {
+        _ = posix.write(posix.STDERR_FILENO, part) catch {};
+    }
+}
+
+/// End the program when `seconds` pass before the next `limit_start` or
+/// `limit_stop`, with what it was doing and where it was. The kernel
+/// keeps the time, so it holds for a loop that never comes back as for a
+/// wait that never ends; a bound in steps, which gives one answer on
+/// every machine, holds only for a loop that counts them.
+pub fn limit_start(seconds: u32) void {
+    assert(!writing.load(.seq_cst));
+    limit_s = seconds;
+    alarm_start(.{
+        .handler = .{ .sigaction = limit_passed },
+        .mask = posix.empty_sigset,
+        .flags = posix.SA.SIGINFO,
+    }, seconds);
+}
+
+pub fn limit_stop() void {
+    assert(limit_s > 0);
+    alarm(0);
+    limit_s = 0;
+}
+
+var limit_s: u32 = 0;
+
+fn limit_passed(
+    signal: i32,
+    _: *const posix.siginfo_t,
+    context_unaligned: ?*anyopaque,
+) callconv(.c) noreturn {
+    assert(signal == posix.SIG.ALRM);
+    write_start("the time limit passed");
+    var buffer: [64]u8 = undefined;
+    const words = std.fmt.bufPrint(&buffer, "it has not ended after {d} s\n", .{
+        limit_s,
+    }) catch unreachable;
+    _ = posix.write(posix.STDERR_FILENO, words) catch {};
+    doing_write();
+    if (linux_handled) {
+        const stack = stack_of_context(context_unaligned);
+        stack.write_or_say(std.io.getStdErr().writer());
+    }
     posix.abort();
 }
 
@@ -212,6 +309,14 @@ fn faulted(
         at,
     }) catch posix.abort();
 
+    doing_write();
+    const stack = stack_of_context(context_unaligned);
+    stack.write_or_say(stderr);
+    posix.abort();
+}
+
+/// Where the thread was that a signal stopped, and what called it.
+fn stack_of_context(context_unaligned: ?*anyopaque) Stack {
     // "Some kernels don't align `ctx_ptr` properly" (std/debug.zig).
     const context: *align(1) const posix.ucontext_t = @ptrCast(context_unaligned.?);
     var stack: Stack = .{};
@@ -231,6 +336,6 @@ fn faulted(
         else => comptime unreachable,
     };
     stack.walk(frame);
-    stack.write_or_say(stderr);
-    posix.abort();
+    assert(stack.count > 0);
+    return stack;
 }

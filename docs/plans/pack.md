@@ -6,10 +6,33 @@ names an unfinished upload is refused whole; only uploads no commit named
 are deleted, after two hours; one address; both stores in MVP 2.0, the
 folder first and the cloud last.
 
+**Changed by the owner, later the same day** (from the review in
+`pack-text-review.md`; where the design below says otherwise, this holds):
+
+1. **The mac decides what is a file's name.** Text whose mac does not
+   hold is text: stored as written, nothing refused, one log line under
+   `dev`. An unfinished upload never has a mac, so it cannot be named.
+   Refused is only a real name whose upload is over an hour old and that
+   no commit named: the person is told to add the file again.
+2. **Names are signed with a random key kept in the server's own table**,
+   not one derived from `SECRET_KEY`. Without it a changed `SECRET_KEY`
+   would turn fresh uploads into text and delete their files. Rule 1 does
+   not ship without this.
+3. **A private name works for an hour after its upload began, and after
+   that only when the rows given to this handle already held it.** As
+   first designed, anyone who saw another person's private name could put
+   it in a file field of their own and be shown the file. The price: an
+   old private address pasted into a comment is refused, and the page
+   says why. Workers' ends and crons are exempt.
+
+To build with it: find a name written with escaped slashes in JSON (PHP's
+default); measure the search at its worst, an answer full of look-alikes.
+Said in the guide: a name the developer's code damages is stored as text,
+and its file is deleted after two hours; a name built into the SQL text
+is not seen.
+
 Two measurements come before any of it is built (section 11), and may
-change who moves the bytes, or put the cloud after the MVP. One point is
-open: as designed, a person who types text that looks like a file's
-address into an ordinary field has the whole action refused.
+change who moves the bytes, or put the cloud after the MVP.
 
 What follows is the design as approved. Two reviews of its first version,
 one in TigerBeetle's manner and one by GPT, are answered in section 9.

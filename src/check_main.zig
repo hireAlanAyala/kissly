@@ -37,14 +37,13 @@ const check_refusal = @import("check_refusal.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
 const failure_record = @import("framework/failure_record.zig");
-const panic_bounded = @import("framework/panic.zig");
 const replay = @import("replay_command.zig");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
 pub const tiger_web = @import("tiger_web.zig");
 
-pub const panic = panic_bounded.panic;
+pub const panic = stdx.panic_bounded.panic;
 
 /// What the simulated server logs is not shown: a refused request or a
 /// handler that throws may be what a test is about. Errors are.
@@ -89,7 +88,7 @@ const processes_ahead_max = 8;
 const handlers_environment = "export TZ=UTC LC_ALL=en_US.UTF-8; ";
 
 pub fn main() !u8 {
-    panic_bounded.faults_install();
+    stdx.panic_bounded.faults_install();
     var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
     defer switch (gpa.deinit()) {
         .ok => {},

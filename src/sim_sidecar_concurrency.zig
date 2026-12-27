@@ -416,6 +416,61 @@ fn barrier_under_load(barrier_path: []const u8) !void {
     try std.testing.expect(load_answers <= sidecar_harness.Server.pipeline_slots_max);
 }
 
+test "mutation turn: every place taken: a connection that waits for the turn keeps its own" {
+    // It sends nothing and is sent nothing, for longer than an idle one
+    // keeps its place from a client that waits (`connection_bounds.zig`).
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    // The first is in flight, the second waits for it, the third for the
+    // second.
+    const clients = [_]usize{ 1, 3, 4 };
+    const paths = [_][]const u8{ "/products", "/products", two_trips_path };
+    for (clients) |client| h.io.connect_client(client, TestHarness.http_listen_fd);
+    h.tick_all();
+    for (clients, paths, 1..) |client, path, begun| {
+        h.io.inject_post(client, path, "{\"name\":\"A\"}");
+        for (0..TestHarness.max_wait_ticks) |_| {
+            if (h.server.mutation_queue.count + waiting_count(&h) == begun) break;
+            h.tick_server();
+        } else return error.TestUnexpectedResult;
+    }
+    try std.testing.expect(barrier_waiting(&h));
+    try std.testing.expectEqual(@as(u32, 2), waiting_count(&h));
+
+    // The other places are held by idle clients, and one more waits.
+    const idle_first = SimIO.client_small_first;
+    const idle_count = constants.connections_max - clients.len;
+    for (idle_first..idle_first + idle_count) |client| {
+        h.io.connect_client(client, TestHarness.http_listen_fd);
+    }
+    run_server_ticks(&h, 20);
+    try std.testing.expectEqual(constants.connections_max, h.server.connections_used);
+    const more = idle_first + idle_count;
+    h.io.connect_client(more, TestHarness.http_listen_fd);
+    run_server_ticks(&h, 2 * constants.connection_idle_min_ticks);
+
+    // An idle one gave way, though those that wait came before it.
+    try std.testing.expect(h.io.clients[more].accepted);
+    try std.testing.expectEqual(@as(u32, 2), waiting_count(&h));
+    for (clients) |client| {
+        try std.testing.expect(!h.io.clients[client].server_received_end);
+        try std.testing.expect(!h.io.clients[client].server_closed);
+    }
+    for (0..TestHarness.max_wait_ticks) |_| {
+        for (clients) |client| {
+            if (h.io.read_response(client) == null) break;
+        } else break;
+        h.tick_all();
+    }
+    for (clients) |client| {
+        const answer = h.io.read_response(client) orelse return error.TestUnexpectedResult;
+        try answer.expect_ok();
+    }
+}
+
 fn barrier_waiting(h: *TestHarness) bool {
     const conn = h.server.mutation_waiting_head orelse return false;
     return conn.waiting_barrier;

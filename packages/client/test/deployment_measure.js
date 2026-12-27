@@ -46,12 +46,6 @@ const insecure = {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const trace = (...args) => { if (process.env.KISSLY_TRACE) console.error(...args) }
 const within = (promise, ms, otherwise) => Promise.race([promise, sleep(ms).then(() => otherwise)])
-function portFree() {
-  return new Promise((resolve) => {
-    const server = net.createServer()
-    server.listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => resolve(port)) })
-  })
-}
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'kissly-measure-'))
 const engineFile = path.join(scratch, 'kissly.js')
@@ -80,9 +74,9 @@ async function caddyStart() {
   let text = `{\n\tadmin off\n\tpersist_config off\n\tskip_install_trust\n\tauto_https disable_redirects\n` +
     `\tstorage file_system ${path.join(scratch, 'caddy')}\n\tservers {\n\t\tprotocols h1 h2\n\t}\n}\n`
   for (const proxy of proxies) {
-    proxy.port = await portFree()
-    proxy.base = `${proxy.scheme}://127.0.0.1:${proxy.port}`
-    text += `${proxy.base} {\n\tbind 127.0.0.1\n${proxy.beside === '' ? '' : '\t' + proxy.beside + '\n'}` +
+    Object.assign(proxy, webkit.addressOwn())
+    proxy.base = `${proxy.scheme}://${proxy.host}:${proxy.port}`
+    text += `${proxy.base} {\n\tbind ${proxy.host}\n${proxy.beside === '' ? '' : '\t' + proxy.beside + '\n'}` +
       `\treverse_proxy 127.0.0.1:${upstream}${proxy.inside === '' ? '' : ' {\n\t\t' + proxy.inside + '\n\t}'}\n}\n`
   }
   const file = path.join(scratch, 'Caddyfile')
@@ -94,7 +88,7 @@ async function caddyStart() {
   for (const proxy of proxies) {
     for (let waited = 0; ; waited += 100) {
       const up = await new Promise((resolve) => {
-        const socket = net.connect(proxy.port, '127.0.0.1', () => { socket.destroy(); resolve(true) })
+        const socket = net.connect(proxy.port, proxy.host, () => { socket.destroy(); resolve(true) })
         socket.on('error', () => resolve(false))
       })
       if (up) break

@@ -222,6 +222,12 @@ it keeps the visitor, which outlives any session.
   before a revoke does not have it. `tiger-web replay` does apply them.
 - **No `Secure` attribute.** The server does not know whether a proxy
   in front of it speaks TLS.
+- **The key is not hidden from the server's own user.** The processes
+  that run the project's code are started without `SECRET_KEY`
+  (`src/framework/secrets.zig`: a list of the server's secrets, which is
+  also the only way one is read). A process of the same user can still
+  read the server's environment from the system (`/proc/<pid>/environ`
+  on Linux), and a native Zig handler is in the server's process.
 - **No rotation** of the visitor id or of the key. A new key makes every
   browser a new visitor and signs everyone out.
 - **No cookie on an unmapped answer.** A request no route takes is

@@ -78,7 +78,9 @@ returns an outcome of its domain, a status such as `ok`, `not_found` or
 `insufficient_inventory`, and its render turns that outcome into the
 page. The build checks that every status a handler returns is one its
 render shows. There is no API for setting an HTTP status, and none is
-to be added.
+to be added. (Changed by the owner, 2026-12-26: still no API a
+handler calls, but a route may give one status an HTTP code with an
+`// http` line and its reason, `decision-opt-out.md`.)
 
 **The developer never learns of a failure from a status either.** The
 framework owns execution: IO, ordering, transactions, the log, the

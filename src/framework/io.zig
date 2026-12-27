@@ -144,24 +144,24 @@ pub const IO = struct {
     /// (KEEPIDLE, KEEPINTVL, KEEPCNT, USER_TIMEOUT, NODELAY) are
     /// guarded — macOS doesn't expose the same TCP constants.
     ///
-    /// These are the only timeouts an HTTP connection has; what each
-    /// bounds was measured (`docs/internal/send-stall-findings.md`):
+    /// They find a peer that is gone; a peer that lives and does
+    /// nothing is the server's to end (`connection_bounds.zig`). What
+    /// each bounds was measured (`docs/internal/send-stall-findings.md`):
     /// - USER_TIMEOUT, 90 s: how long sent data may stay unacknowledged,
     ///   or wait untransmitted behind a zero receive window. A client
     ///   that stops reading, or vanishes, is aborted after it (92.5 to
     ///   94 s measured); the pending send fails and the connection
     ///   closes, giving back a borrowed large buffer. Progress, a byte
-    ///   taken, starts it again: a client that trickles is not closed.
+    ///   taken, starts it again: a client that trickles is not closed by it.
     ///   90 s is TigerBeetle's formula over our keepalive values
     ///   (`tcp_user_timeout_ms = (keepidle + keepintvl * keepcnt)` in
     ///   TB's `constants.zig`): 60 + 10 × 3. TB's own, 5 + 4 × 3 = 17 s,
     ///   are for replicas on one network; a browser's link stalls
-    ///   longer. It is also how long a stalled client holds a large
-    ///   response buffer (`constants.response_large_buffers_max`).
+    ///   longer. A client that stops reading is cut sooner by the server
+    ///   (`constants.send_progress_window_ms`).
     /// - KEEPALIVE after 60 s idle, every 10 s, 3 probes: finds a peer
     ///   that vanished while nothing was being sent (USER_TIMEOUT
-    ///   decides when it is given up). A live peer answers them, so an
-    ///   idle connection, or one that sent half a request, stays open.
+    ///   decides when it is given up). A live peer answers them.
     /// A failure to set one is ignored: the connection works without.
     pub fn set_tcp_options(fd: fd_t) void {
         posix.setsockopt(
@@ -219,6 +219,58 @@ pub const IO = struct {
             posix.SOCK.NONBLOCK | posix.SOCK.CLOEXEC,
         ) catch return null;
         return fd;
+    }
+
+    /// How many clients the kernel has connected on the TCP listener and
+    /// nobody has accepted: Linux says it of a listener where it says the
+    /// segments in flight of a connection (`tcpi_unacked`, `tcp(7)`).
+    /// Elsewhere whether there is one. **Principled addition to TB's IO
+    /// surface:** its server never makes room for one client by ending
+    /// another (`connection_bounds.zig`).
+    pub fn accept_waiting(_: *IO, listen_fd: fd_t) u32 {
+        assert(listen_fd > 0);
+        if (is_linux) {
+            const info = tcp_info(listen_fd) orelse return 0;
+            return std.mem.bytesToValue(u32, info[tcp_info_unacked..][0..4]);
+        }
+        var polled = [1]posix.pollfd{.{
+            .fd = listen_fd,
+            .events = posix.POLL.IN,
+            .revents = 0,
+        }};
+        const ready = posix.poll(&polled, 0) catch return 0;
+        assert(ready <= 1);
+        return @intCast(ready);
+    }
+
+    /// The bytes the peer of a TCP connection has acknowledged of all it
+    /// was ever sent, or null where the kernel does not say (not Linux,
+    /// or older than 4.1). Not what `send` took: the kernel holds up to
+    /// megabytes of it, and takes more only when a third of that is gone.
+    pub fn delivered(_: *IO, fd: fd_t) ?u64 {
+        assert(fd > 0);
+        if (!is_linux) return null;
+        const info = tcp_info(fd) orelse return null;
+        return std.mem.bytesToValue(u64, info[tcp_info_bytes_acked..][0..8]);
+    }
+
+    // `struct tcp_info` (linux/tcp.h) up to `tcpi_bytes_acked`: eight
+    // bytes of flags, 24 `u32`, of which `tcpi_unacked` is the fifth, and
+    // three `u64`. The tests below hold both to a real socket.
+    const tcp_info_unacked = 8 + 4 * 4;
+    const tcp_info_bytes_acked = 8 + 24 * 4 + 2 * 8;
+    const tcp_info_size = tcp_info_bytes_acked + 8;
+
+    fn tcp_info(fd: fd_t) ?[tcp_info_size]u8 {
+        comptime assert(is_linux);
+        var info: [tcp_info_size]u8 align(8) = undefined;
+        var size: posix.socklen_t = info.len;
+        const linux = std.os.linux;
+        const result = linux.getsockopt(fd, linux.IPPROTO.TCP, linux.TCP.INFO, &info, &size);
+        if (linux.E.init(result) != .SUCCESS) return null;
+        assert(size <= info.len);
+        if (size < info.len) return null;
+        return info;
     }
 
     /// The process group of the process on the other end of a connected
@@ -616,6 +668,105 @@ test "io: a shutdown completes a receive and a send in flight" {
     // End of file, and the send refused (EPIPE): neither waits on.
     try std.testing.expectEqual(@as(?i32, 0), receive.result);
     try std.testing.expectEqual(@as(?i32, -1), send.result);
+}
+
+test "io: the receiving side shut down: a receive in flight ends, and the peer is still sent to" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    // Nothing had arrived: the end. A request had: the request, then the
+    // end (`connection_bounds.zig`).
+    for ([_]bool{ false, true }) |arrived| {
+        var test_case: InFlightTest = undefined;
+        try test_case.init();
+        defer test_case.io.deinit();
+        defer posix.close(test_case.client);
+        defer posix.close(test_case.server);
+
+        const callback = InFlightTest.Result.callback;
+        var bytes: [16]u8 = undefined;
+        var receive: InFlightTest.Result = .{};
+        test_case.io.recv(test_case.server, &bytes, &receive.completion, &receive, callback);
+        test_case.io.run_for_ns(10 * std.time.ns_per_ms);
+        try std.testing.expectEqual(@as(?i32, null), receive.result);
+        // In the socket, and its completion not taken yet.
+        if (arrived) {
+            const sent = try posix.sendto(test_case.client, "ping", 0, null, 0);
+            try std.testing.expectEqual(4, sent);
+        }
+        test_case.io.shutdown(test_case.server, .recv);
+        try test_case.run_until_done(&.{&receive});
+        try std.testing.expectEqual(@as(?i32, if (arrived) 4 else 0), receive.result);
+
+        var last: InFlightTest.Result = .{};
+        test_case.io.recv(test_case.server, &bytes, &last.completion, &last, callback);
+        try test_case.run_until_done(&.{&last});
+        try std.testing.expectEqual(@as(?i32, 0), last.result);
+
+        const answered = test_case.io.send_now(test_case.server, "pong");
+        try std.testing.expectEqual(@as(?usize, 4), answered);
+        try std.testing.expectEqual(4, try posix.recv(test_case.client, &bytes, 0));
+        try std.testing.expectEqualStrings("pong", bytes[0..4]);
+    }
+}
+
+test "io: what a client's machine took of what it was sent, not what the kernel holds" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    const before = test_case.io.delivered(test_case.server).?;
+    var sent: u64 = 0;
+    const bytes = [_]u8{'x'} ** 4096;
+    for (0..1_000) |_| {
+        if (test_case.io.send_now(test_case.server, &bytes)) |count| {
+            sent += count;
+        } else {
+            std.time.sleep(std.time.ns_per_ms);
+        }
+    }
+    // The client reads nothing: its machine took a part, and no more.
+    const held = test_case.io.delivered(test_case.server).? - before;
+    try std.testing.expect(held > 0);
+    try std.testing.expect(held < sent);
+    // It reads all of it: all of it is delivered.
+    var buffer: [4096]u8 = undefined;
+    var read: u64 = 0;
+    while (read < sent) read += try posix.recv(test_case.client, &buffer, 0);
+    for (0..200) |_| {
+        if (test_case.io.delivered(test_case.server).? - before == sent) break;
+        std.time.sleep(std.time.ns_per_ms);
+    } else return error.TestUnexpectedResult;
+}
+
+test "io: how many clients wait to be accepted" {
+    var io = try IO.init();
+    defer io.deinit();
+
+    const listener = try io.open_listener(try std.net.Address.parseIp4("127.0.0.1", 0));
+    defer posix.close(listener);
+
+    var address: std.net.Address = undefined;
+    var address_size: posix.socklen_t = @sizeOf(std.net.Address);
+    try posix.getsockname(listener, &address.any, &address_size);
+    try std.testing.expectEqual(@as(u32, 0), io.accept_waiting(listener));
+    var clients: [3]posix.socket_t = undefined;
+    for (&clients, 1..) |*client, count| {
+        client.* = try posix.socket(posix.AF.INET, posix.SOCK.STREAM, 0);
+        try posix.connect(client.*, &address.any, address.getOsSockLen());
+        const waiting = io.accept_waiting(listener);
+        if (builtin.target.os.tag == .linux) {
+            try std.testing.expectEqual(@as(u32, @intCast(count)), waiting);
+        } else {
+            try std.testing.expectEqual(@as(u32, 1), waiting);
+        }
+    }
+    for (clients) |client| {
+        posix.close(io.try_accept(listener).?);
+        posix.close(client);
+    }
+    try std.testing.expectEqual(@as(u32, 0), io.accept_waiting(listener));
 }
 
 test "io: a close leaves a receive in flight, and the socket open, until the peer ends it" {

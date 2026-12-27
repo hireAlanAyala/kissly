@@ -1,6 +1,7 @@
 # Decision: a program that panics stops, within five seconds
 
-2026-12-25. Built: `src/framework/panic.zig`.
+2026-12-25. Built: `src/framework/stdx/panic.zig`. Test programs,
+2026-12-26: `src/test_runner.zig`.
 
 ## What goes wrong without it
 
@@ -95,10 +96,9 @@ connects and gets no answer. A second start is refused after a second,
 
 ## What has it
 
-The server, the CLI, the fuzzers and `tiger-replay`. A test binary's root
-file is Zig's test runner, so its panics are Zig's: on arm64 a failing
-assertion in a test can still write without end. CI's `test-arm64` has a
-time limit for that. A test whose child is to stop bounds its wait.
+The server, the CLI, the fuzzers, `tiger-replay`, and since 2026-12-26
+every test program ("Test programs", below). A test whose child is to
+stop bounds its wait.
 
 `tiger-web dev` reads a server that ended by SIGABRT as exit code 134. The
 exit code by which a development server says that it stopped at an
@@ -117,6 +117,41 @@ until it is written: 4 to 5 s on a workstation, where the trace takes
 0.05 s, and longer on CI. The integration test, of a real server with
 the real bound, asks for the addresses and not for the functions.
 
+## Test programs
+
+A test program's root file is its runner, and Zig's has Zig's handler. On
+2026-12-26 that held CI's arm64 job for 45 minutes a second time: a test
+failed for one seed in seven and left its coverage mark set, the next
+test asserted that none was, and that panic never ended. The job was
+cancelled, and its log had neither the failure nor the seed: `zig build`
+gives each run a new seed and holds back what a test program writes until
+it ends.
+
+So the runner is ours (`src/test_runner.zig`, Zig's file with marked
+edits), and every test program has it (`test_add`, `build.zig`):
+
+- **The seed is said first**, by the build and not by the program
+  (`seed_say`): it is in the log of a job that is cancelled. The fuzzers'
+  smoke run names each fuzzer before it starts.
+- **A panic stops**, by this file's handler, and says the test, its seed
+  and the command that runs it again. It is given 60 s and not five: a
+  test program holds nothing anybody waits for.
+- **A test has a time limit**, five minutes (ten for one that builds a
+  project), kept by the same signal as the panic's bound. Past it the program says the same line and where it
+  was. It holds for a loop that never comes back and for a wait nothing
+  answers. The fuzzers have it too, except one asked for its own number
+  of events.
+- **A simulation has a limit in ticks** (`ticks_max_default`,
+  `src/sim_io.zig`), which ends a wait at the same tick on every machine
+  and says what still waits, as TigerBeetle's VOPR does. The time limit
+  is for the loop that never counts one.
+- **A failed test's mark is cleared**, so that its failure is what is
+  read.
+
+TigerBeetle's test programs have Zig's runner, and its CI runs them on
+arm64 too. Its VOPR is a program of its own: it prints its seed as it
+starts, and counts its ticks.
+
 ## When Zig is upgraded
 
 To a version whose `remember_state` keeps the CFA:
@@ -126,4 +161,6 @@ To a version whose `remember_state` keeps the CFA:
   follows frame pointers where a register rule is one it does not know.
 - **The bound stays.** So do `faults_install`, which arms it, and the
   tests.
+- `src/test_runner.zig` is a copy of the runner of the version it was
+  taken from: take the new one, and put back what is marked "(ours)".
 - `timeout-minutes` of `test-arm64` stays.
