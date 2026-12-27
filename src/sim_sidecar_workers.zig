@@ -564,12 +564,21 @@ test "worker: a marker the database refuses fails the request, and nothing is di
     h.storage.script_execute_framework("CREATE TRIGGER refuse BEFORE UPDATE ON tiger_web_log " ++
         "BEGIN SELECT RAISE(FAIL, 'no room'); END;");
     const op_before = h.wal.?.op;
+    try h.failures_record(8, false);
     const mark = marks.check("log marker: write refused");
     h.sidecar.dispatch_worker_name = worker_name;
     h.inject_post();
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_hit();
     try resp.expect_failure(.failed);
+    // Its reason is on the request's own record, not in another line.
+    const record = h.failure_newest().?;
+    const cause: @import("framework/failure_record.zig").Cause = .commit_failed;
+    try std.testing.expectEqual(@intFromEnum(cause), record.cause);
+    try std.testing.expectEqualStrings(
+        "no room, in the server's own write of the log's place",
+        record.text(),
+    );
     h.sidecar.dispatch_worker_name = null;
     try std.testing.expectEqual(op_before, h.wal.?.op);
     try std.testing.expectEqual(@as(u8, 0), h.server.pending_index.len);

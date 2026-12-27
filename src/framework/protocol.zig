@@ -944,6 +944,34 @@ pub const ResultFlag = enum(u8) {
     rerouted = 0x03,
 };
 
+/// Why a statement of the project's did not run: a handler's query or
+/// write, or a worker's `db.query`. Told by SQLite's own code
+/// (`sqlite.sql_fault_of`) or by the server's check that refused it. Each is
+/// another thing to do, so each is told apart
+/// (`failure_record.Cause.of_query`, `of_write`).
+pub const SqlFault = enum {
+    /// The SQL cannot be run as it is written: a name the database does
+    /// not have, a mistake in it, not a read (or not a write), its
+    /// parameters, or something only the server may do.
+    sql,
+    /// A rule of the table refused the row: CHECK, UNIQUE, NOT NULL, a
+    /// foreign key, a trigger's RAISE, a value of another type.
+    constraint,
+    /// A query for one row found a second.
+    several_rows,
+    /// A write changed another number of rows than it said.
+    rows_unexpected,
+    /// What a query found is more than the row format or its room holds.
+    limit,
+    /// Another connection holds the lock the statement needs, and held
+    /// it for as long as SQLite waited.
+    locked,
+    /// The disk, or the database's own limit of pages, is full.
+    disk_full,
+    /// The file, the disk or the memory, and not the statement.
+    database,
+};
+
 /// Why a phase, or a worker's run, failed, in every language: the first
 /// byte of a failure's data (protocol 26), the reason's text after it.
 /// The values start at 1 so that a zeroed byte is no class.

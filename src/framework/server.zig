@@ -1470,14 +1470,16 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             /// long, a query that failed on predicted parameters): the
             /// caller falls back to 2-RT.
             two_trips,
-            /// A query for one row found a second. The request failed:
-            /// it was answered, and the slot is idle.
+            /// A query for one row found a second, or the database
+            /// failed. The request failed: it was answered, and the slot
+            /// is idle.
             failed,
         };
 
-        /// A one-trip prefetch's query for one row found a second: the
-        /// request, or the stream's re-render, fails here and is not
-        /// tried over two trips, which would run the same query again.
+        /// A one-trip prefetch's query failed for something no guess of
+        /// its parameters did (`Prefetch.Failure`): the request, or the
+        /// stream's re-render, fails here and is not tried over two
+        /// trips, which would run the same query again.
         /// No CALL went out and nothing was held that another waits for.
         fn one_trip_failed(
             server: *Server,
@@ -1487,12 +1489,17 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         ) void {
             assert(slot.stage == .idle);
             assert(slot.kind == .request or slot.kind == .stream);
-            assert(failure.cause == .query_several_rows);
+            assert(failure.cause.of_statement());
             slot.stage = .prefetch;
             slot.sidecar.operation = operation;
             // The stream it is for learns how its render ended.
             StreamRenders.stream_render_start(server, slot, slot.connection.?);
-            server.cancel_slot(slot, .out_of_dispatch_caller_drains, .failed, failure.told());
+            server.cancel_slot(
+                slot,
+                .out_of_dispatch_caller_drains,
+                transaction_outcome(failure.cause),
+                failure.told(),
+            );
             assert(slot.stage == .idle);
         }
 
@@ -1556,7 +1563,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             );
             StreamRenders.slot_reads_end(server, slot);
             const prefetch_result = prefetched orelse {
-                if (failure.cause == .query_several_rows) {
+                if (failure.cause != .query_failed) {
                     one_trip_failed(server, slot, route_result.operation, &failure);
                     return .failed;
                 }
@@ -1866,21 +1873,25 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// violation of the protocol (its process is given up on, and
         /// the slot held for it until its reap: `cancel_slot`). The
         /// pipeline slot is the bus slot's own index, and waits on it.
-        fn shm_on_broken(ctx: *anyopaque, bus_index: u8) void {
+        fn shm_on_broken(ctx: *anyopaque, bus_index: u8, why: []const u8) void {
             const server: *Server = @ptrCast(@alignCast(ctx));
             assert(server.sidecar_bus_wired);
-            server.answer_broken(bus_index);
+            server.answer_broken(bus_index, why);
         }
 
-        fn answer_broken(server: *Server, bus_index: u8) void {
+        fn answer_broken(server: *Server, bus_index: u8, why: []const u8) void {
             assert(bus_index < pipeline_slots_max);
+            assert(why.len > 0);
             const slot = &server.pipeline_slots[bus_index];
             // Pair: a bus slot whose answer the server waits for is its
             // pipeline slot's CALL, published from one of these stages.
             assert(slot.stage == .handle_pending or slot.stage == .route_prefetch_pending);
             assert(slot.sidecar.request_id == server.shm_bus.sent_request_ids[bus_index]);
-            log.warn("ref={x:0>32}: sidecar: slot {d}: its process finished with no whole " ++
-                "answer, .{s}", .{ slot.reference, bus_index, @tagName(slot.sidecar.operation) });
+            log.mark.warn("ref={x:0>32}: .{s}: its answer is not one ({s})", .{
+                slot.reference,
+                @tagName(slot.sidecar.operation),
+                why,
+            });
             Failures.call_answered(server, slot);
             server.cancel_slot(slot, .out_of_dispatch, .violation, .{
                 .cause = .answer_violation,
@@ -1898,24 +1909,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const proto = @import("protocol.zig");
             const parsed: ?proto.SidecarFrame =
                 if (frame.len < 5) null else proto.parse_sidecar_frame(frame);
-            const result = result: {
-                const frame_parsed = parsed orelse {
-                    log.warn("dispatch: invalid frame ({d} bytes)", .{frame.len});
-                    break :result null;
-                };
-                if (frame_parsed.tag != .result) {
-                    log.warn("dispatch: unexpected tag {s}", .{@tagName(frame_parsed.tag)});
-                    break :result null;
-                }
-                break :result proto.parse_result_payload(frame_parsed.payload) orelse {
-                    log.warn("dispatch: invalid RESULT payload", .{});
-                    break :result null;
-                };
-            } orelse {
-                server.answer_broken(bus_index);
-                return;
-            };
-            const request_id = parsed.?.request_id;
+            const frame_parsed = parsed orelse
+                return server.answer_broken(bus_index, "not a frame");
+            if (frame_parsed.tag != .result) {
+                return server.answer_broken(bus_index, "not a RESULT");
+            }
+            const result = proto.parse_result_payload(frame_parsed.payload) orelse
+                return server.answer_broken(bus_index, "a RESULT of no known flag");
+            const request_id = frame_parsed.request_id;
             // The slot is known: the bus hands on an answer only to a
             // CALL it still waits on, and checked its request id against
             // the one it sent; a pipeline slot that ends gives its CALL
@@ -2025,9 +2026,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             };
             if (!route_requested) {
                 log.warn(
-                    "ref={x:0>32}: sidecar: rerouted a CALL that carried no route, " ++
-                        "slot={d} stage={s}",
-                    .{ slot.reference, server.slot_index(slot), @tagName(slot.stage) },
+                    "ref={x:0>32}: .{s}: sidecar: rerouted a CALL that carried no route, at {s}",
+                    .{ slot.reference, @tagName(slot.sidecar.operation), @tagName(slot.stage) },
                 );
                 // An answer the CALL did not allow: the SDK sends one
                 // only for a CALL that carried a route.
@@ -2969,6 +2969,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 })) |cause| {
                     server.cancel_slot(slot, .in_dispatch, transaction_outcome(cause), .{
                         .cause = cause,
+                        .text = if (cause.of_statement())
+                            server.state_machine.storage.write_failure()
+                        else
+                            "",
                     });
                     return false;
                 }
@@ -3160,7 +3164,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         ///
         /// Null when it committed. Otherwise the cause, with everything
         /// rolled back: the revoke or the marker could not be written
-        /// (`.commit_failed`), or the log could not take the entry of a
+        /// (`Cause.of_own_write`), or the log could not take the entry of a
         /// worker (`.no_log`).
         fn transaction_end(
             server: *Server,
@@ -3227,7 +3231,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const now_s = operation_time_s(slot);
             const revoke = sm.revoke_cutoff(done.session, sm.now_ms);
             if (revoke) |cutoff| {
-                if (!sm.revoke_write(cutoff, now_s)) return .commit_failed;
+                if (!sm.revoke_write(cutoff, now_s)) {
+                    return FailureCause.of_own_write(sm.storage.raw_fault);
+                }
             }
             const wal = server.wal orelse return null;
             if (!done.logged()) return null;
@@ -3278,19 +3284,25 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (!done.worker()) assert(committed == .written);
             return switch (committed) {
                 .written => null,
-                .marker_refused => .commit_failed,
+                .marker_refused => FailureCause.of_own_write(sm.storage.raw_fault),
                 // Its dispatches would be recorded nowhere: refused
                 // whole, as with the log off before the handle.
                 .log_off => .no_log,
             };
         }
 
-        /// What a client is told of a transaction that was rolled back.
+        /// What a client is told of a statement that did not run, or of
+        /// a transaction that was rolled back.
         fn transaction_outcome(cause: FailureCause) CancelOutcome {
             return switch (cause) {
                 .no_log => .no_log,
-                .write_failed, .commit_failed => .failed,
-                else => unreachable,
+                // Another program's lock: trying again can work.
+                .database_locked => .nothing_applied,
+                .query_failed => .failed,
+                else => {
+                    assert(cause.of_statement());
+                    return .failed;
+                },
             };
         }
 
@@ -3661,7 +3673,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     server.cancel_slot(slot, .in_dispatch, transaction_outcome(cause), .{
                         .cause = cause,
                         // What SQLite said of the write, which, and its SQL.
-                        .text = if (cause == .write_failed)
+                        .text = if (cause.of_statement())
                             server.state_machine.storage.write_failure()
                         else
                             "",
@@ -3697,7 +3709,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         }
 
         /// Run the writes of a sidecar's mutation in its transaction and
-        /// end it. The cause when a write failed (`.write_failed`) or
+        /// end it. The cause when a write failed (`Cause.of_write`) or
         /// the end did, with everything rolled back; null when it
         /// committed.
         fn sidecar_transaction(server: *Server, slot: *PipelineSlot) ?FailureCause {
@@ -3712,7 +3724,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 !SidecarAnswer.writes_execute(&write_view, &slot.sidecar, slot.reference))
             {
                 server.transaction_undo(slot);
-                return .write_failed;
+                return FailureCause.of_write(sm.storage.raw_fault);
             }
             // Pair: every write the parser let through was run, and
             // recorded whole when there is a log.
@@ -3792,7 +3804,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 )) {
                     // The handler is not called with rows that
                     // are not its queries' answers.
-                    server.cancel_slot(slot, .in_dispatch, .failed, failure.told());
+                    server.cancel_slot(
+                        slot,
+                        .in_dispatch,
+                        transaction_outcome(failure.cause),
+                        failure.told(),
+                    );
                     return false;
                 }
             }

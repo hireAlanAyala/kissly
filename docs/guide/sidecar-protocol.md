@@ -726,7 +726,7 @@ and the count, kind 2 for `"any"`, kind 0 when it said nothing (a plain
 `INSERT`). The server compares a count of kind 1 with SQLite's count of
 the rows the statement changed, in the transaction; a difference fails
 the operation, nothing applied, like a write SQLite refuses (cause
-`write_failed`, its text the count expected and the count found). A
+`write_rows_unexpected`, its text the count expected and the count found). A
 kind past 2, or a count beside kind 0 or 2, breaks the protocol.
 
 A status other than `ok` is a refusal, and a refusal changes nothing:

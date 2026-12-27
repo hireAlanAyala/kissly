@@ -130,8 +130,20 @@ is) and starts the server again when you next save a file. A worker's
 assertion stops it too. A server you deploy never stops for one: the
 request fails, as for a throw.
 
-A write the database refused (a `CHECK` or `UNIQUE` constraint, SQL it
-cannot run) is `write_failed`, the application's. Its record says what
+A write that did not run is told by what the database said of it, and
+each is another thing to do. Nothing of the action is saved, whichever
+it is:
+
+| Cause | What the database said | What to do |
+|---|---|---|
+| `write_constraint` | a rule of the table refused the row (`CHECK`, `UNIQUE`, `NOT NULL`, a foreign key) | refuse it in the handle first ([Where a rule goes](where-a-rule-goes.md)), or change the rule in a migration |
+| `write_refused` | it cannot run this SQL: a table or column it does not have, a mistake in it | compare the names with your migrations |
+| `write_rows_unexpected` | it changed another number of rows than `.expectRows` said | read the rows first, and refuse |
+| `database_locked` | another program held the database for longer than the server waits (1 second) | end what that program does there. The browser is told that trying again can work |
+| `disk_full` | there is no room left on the disk | free some |
+| `database_fault` | the file or the disk failed | look at the disk: your code is not at fault |
+
+A query of a prefetch gets the last three as well. The record says what
 the database said, which write it was and its SQL:
 
 ```
@@ -141,7 +153,7 @@ CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE prod
 A `db.query` that finds a second row is `query_several_rows`, the
 application's too: its record names the query and its SQL
 ([Prefetch](prefetch.md)). SQL that asks for the current time is
-`query_failed` or `write_failed`, and its record says to pass `ctx.now`.
+`query_failed` or `write_refused`, and its record says to pass `ctx.now`.
 
 So are the answers a handle may not give. The build refuses each where
 it can read it in your code, and the server refuses it when it comes all

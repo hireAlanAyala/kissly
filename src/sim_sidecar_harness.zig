@@ -1831,13 +1831,18 @@ pub const TestHarness = struct {
 
     pub fn init_options(
         h: *TestHarness,
-        options: struct { wal: bool, supervised: bool = true },
+        options: struct {
+            wal: bool,
+            supervised: bool = true,
+            database: [:0]const u8 = ":memory:",
+        },
     ) !void {
         try h.init_with(std.testing.allocator, .{
             .wal = options.wal,
             .wal_path = wal_path_test(),
             .seed = std.testing.random_seed,
             .supervised = options.supervised,
+            .database = options.database,
         });
     }
 
@@ -1852,6 +1857,8 @@ pub const TestHarness = struct {
             wal_path: [:0]const u8,
             seed: u64,
             supervised: bool = true,
+            /// A file, for a test that opens it beside the server.
+            database: [:0]const u8 = ":memory:",
         },
     ) !void {
         h.allocator = allocator;
@@ -1860,7 +1867,7 @@ pub const TestHarness = struct {
         h.seed = options.seed;
         h.tick_observer = null;
         h.kills_observer = null;
-        h.storage = try Storage.init(":memory:");
+        h.storage = try Storage.init(options.database);
         h.os = SimOS.init(options.seed ^ 0x05);
         h.env_requests = std.process.EnvMap.init(allocator);
         h.env_workers = std.process.EnvMap.init(allocator);

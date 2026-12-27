@@ -78,7 +78,7 @@ database said, which write it was and its SQL:
 ```
 action     .create_order
 stage      execute_writes
-cause      write_failed (application)
+cause      write_constraint (application)
 applied    nothing
 call took  under 10 ms
 error      CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1

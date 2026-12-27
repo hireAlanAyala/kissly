@@ -12,6 +12,8 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const paths = @import("framework/testing/paths.zig");
+const sqlite = @import("framework/sqlite.zig").c;
 const marks = @import("framework/marks.zig");
 const failure_record = @import("framework/failure_record.zig");
 const failure_page = @import("framework/failure_page.zig");
@@ -253,7 +255,7 @@ test "failures: a write that fails is recorded with the CALL the sidecar was sen
 
     const header = try expect_recorded(&h, try page_reference(response), line_kept, .{
         .operation = .create_product,
-        .cause = .write_failed,
+        .cause = .write_constraint,
         .outcome = .failed,
         .stage = .execute_writes,
         // What SQLite said, which write, and its SQL.
@@ -463,10 +465,10 @@ test "failures: a request whose write breaks a CHECK: nothing applied, the const
     try std.testing.expectEqual(@as(?CookieIdentity, null), try response.cookie());
 
     // The record: the application's, naming the constraint and the write.
-    comptime assert(failure_record.kind_of(.write_failed) == .application);
+    comptime assert(failure_record.kind_of(.write_constraint) == .application);
     _ = try expect_recorded(&h, try page_reference(response), line, .{
         .operation = .create_product,
-        .cause = .write_failed,
+        .cause = .write_constraint,
         .outcome = .failed,
         .stage = .execute_writes,
         .text = sidecar_harness.lamp_oversell_refused ++ ", in write 2: " ++ lamp_oversell,
@@ -483,6 +485,191 @@ test "failures: a request whose write breaks a CHECK: nothing applied, the const
 
     try expect_serving(&h);
     try std.testing.expectEqual(wal_op_before + 1, h.wal.?.op);
+}
+
+/// A save that cannot be made, for a reason of SQLite's: what stands in
+/// its way (`before`, undone by `after`), and what is said of it.
+const SaveRefused = struct {
+    before: ?[*:0]const u8 = null,
+    after: ?[*:0]const u8 = null,
+    /// `before` and `after` are another program's, on a connection of its
+    /// own.
+    outside: bool = false,
+    sql: []const u8 = lamp_version_bump,
+    cause: failure_record.Cause,
+    outcome: failure_record.Outcome = .failed,
+    said: []const u8,
+    /// What the line says there is to do. Only a rule of the table gets
+    /// the advice about one.
+    advice: []const u8,
+};
+
+const saves_refused = [_]SaveRefused{
+    .{
+        .sql = lamp_oversell,
+        .cause = .write_constraint,
+        .said = sidecar_harness.lamp_oversell_refused,
+        .advice = "A rule of the table refused the row",
+    },
+    .{
+        .sql = "UPDATE product SET version = 2 WHERE id = 'lamp';",
+        .cause = .write_refused,
+        .said = "no such table: product",
+        .advice = "compare its names with the migrations",
+    },
+    .{
+        .sql = "UPDATE products SET colour = 2 WHERE id = 'lamp';",
+        .cause = .write_refused,
+        .said = "no such column: colour",
+        .advice = "compare its names with the migrations",
+    },
+    .{
+        .before = "BEGIN IMMEDIATE;",
+        .after = "ROLLBACK;",
+        .outside = true,
+        .cause = .database_locked,
+        .outcome = .nothing_applied,
+        .said = "database is locked",
+        .advice = "Another program held the database's lock",
+    },
+    .{
+        // Its size as it is, which the server's own pages fill.
+        .before = "PRAGMA max_page_count = 1;",
+        .after = "PRAGMA max_page_count = 1000000;",
+        .sql = "INSERT INTO login_codes (email, code, expires_at) " ++
+            "VALUES (printf('%.*c', 60000, 'x'), 'b', 1);",
+        .cause = .disk_full,
+        .said = "database or disk is full",
+        .advice = "free some on its disk",
+    },
+    .{
+        .before = "PRAGMA query_only = 1;",
+        .after = "PRAGMA query_only = 0;",
+        .cause = .database_fault,
+        .said = "attempt to write a readonly database",
+        .advice = "look at the disk",
+    },
+};
+
+test "failures: a save that cannot be made is told by SQLite's own code, and nothing remains" {
+    for (&saves_refused) |*refused| {
+        errdefer std.debug.print("refused: {s}\n", .{refused.said});
+        try expect_save_refused(refused);
+    }
+}
+
+fn expect_save_refused(refused: *const SaveRefused) !void {
+    var path_buffer: [paths.path_max]u8 = undefined;
+    const path = paths.temporary(&path_buffer, "sim_sidecar_saves_refused", ".db");
+    const files = [_][]const u8{ "", "-wal", "-shm" };
+    var file_buffer: [paths.path_max + 4]u8 = undefined;
+    defer for (files) |suffix| {
+        const file = std.fmt.bufPrint(&file_buffer, "{s}{s}", .{ path, suffix }) catch unreachable;
+        std.fs.cwd().deleteFile(file) catch {};
+    };
+
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true, .database = path });
+    defer h.deinit();
+
+    // The wait for a lock is the server's to choose (`Storage.init`): a
+    // test needs none.
+    assert(sqlite.sqlite3_busy_timeout(h.storage.db, 1) == sqlite.SQLITE_OK);
+    var outside: ?*sqlite.sqlite3 = null;
+    assert(sqlite.sqlite3_open(path.ptr, &outside) == sqlite.SQLITE_OK);
+    defer assert(sqlite.sqlite3_close(outside.?) == sqlite.SQLITE_OK);
+
+    h.connect_sidecar();
+    h.connect_http();
+    try std.testing.expect(h.storage.execute(lamp_insert, .{}));
+    try h.failures_record(slot_count, true);
+    const beside = if (refused.outside) outside else null;
+    if (refused.before) |sql| script_run(&h, beside, sql);
+    h.sidecar.write_sql = refused.sql;
+    const wal_op_before = h.wal.?.op;
+    const mark = marks.check("given up:");
+    h.inject_post();
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    var line_buffer: [1024]u8 = undefined;
+    const line = line_copy(mark, &line_buffer);
+    try mark.expect_hit();
+    if (refused.after) |sql| script_run(&h, beside, sql);
+    try response.expect_failure(switch (refused.outcome) {
+        .nothing_applied => .nothing_applied,
+        .failed => .failed,
+        else => unreachable,
+    });
+    var text_buffer: [1024]u8 = undefined;
+    _ = try expect_recorded(&h, try page_reference(response), line, .{
+        .operation = .create_product,
+        .cause = refused.cause,
+        .outcome = refused.outcome,
+        .stage = .execute_writes,
+        .text = try std.fmt.bufPrint(&text_buffer, "{s}, in write 1: {s}", .{
+            refused.said,
+            refused.sql,
+        }),
+    });
+    for (saves_refused) |other| {
+        const same = std.mem.eql(u8, other.advice, refused.advice);
+        const there = std.mem.indexOf(u8, line, other.advice) != null;
+        try std.testing.expectEqual(same, there);
+    }
+    try expect_lamp_untouched(&h);
+    try std.testing.expectEqual(wal_op_before, h.wal.?.op);
+    try std.testing.expect(!h.storage.in_transaction());
+    try expect_serving(&h);
+}
+
+test "failures: a named operation that meets a locked database is sent again, and commits" {
+    var path_buffer: [paths.path_max]u8 = undefined;
+    const path = paths.temporary(&path_buffer, "sim_sidecar_locked_named", ".db");
+    const files = [_][]const u8{ "", "-wal", "-shm" };
+    var file_buffer: [paths.path_max + 4]u8 = undefined;
+    defer for (files) |suffix| {
+        const file = std.fmt.bufPrint(&file_buffer, "{s}{s}", .{ path, suffix }) catch unreachable;
+        std.fs.cwd().deleteFile(file) catch {};
+    };
+
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true, .database = path });
+    defer h.deinit();
+
+    // The wait for a lock is the server's to choose (`Storage.init`): a
+    // test needs none.
+    assert(sqlite.sqlite3_busy_timeout(h.storage.db, 1) == sqlite.SQLITE_OK);
+    var outside: ?*sqlite.sqlite3 = null;
+    assert(sqlite.sqlite3_open(path.ptr, &outside) == sqlite.SQLITE_OK);
+    defer assert(sqlite.sqlite3_close(outside.?) == sqlite.SQLITE_OK);
+
+    try h.failures_record(slot_count, false);
+    h.connect_sidecar();
+    h.connect_http();
+    try std.testing.expect(h.storage.execute(lamp_insert, .{}));
+    _ = try h.dispatch_worker();
+    h.sidecar.write_sql = lamp_version_bump;
+    script_run(&h, outside, "BEGIN IMMEDIATE;");
+    h.worker_answer(answer_named);
+    for (0..TestHarness.max_wait_ticks) |_| {
+        if (h.failures_count() == 1) break;
+        h.tick_all();
+    } else return error.TestUnexpectedResult;
+    script_run(&h, outside, "ROLLBACK;");
+    try std.testing.expect(h.worker_lifecycle_settles());
+
+    // Not the worker's fault, nor its operation's: no failure action.
+    const cause: failure_record.Cause = .database_locked;
+    try std.testing.expectEqual(@intFromEnum(cause), h.failure_newest().?.cause);
+    try std.testing.expectEqual(@as(u32, 1), h.failures_count());
+    try std.testing.expectEqual(@as(u32, 2), h.sidecar.submitted_handle_calls);
+    try std.testing.expectEqual(worker_named, h.sidecar.submitted_handle_last.?.operation);
+    try std.testing.expectEqual(@as(i64, 2), lamp_read(&h).version);
+}
+
+/// Another program's script (`outside`), or one of the server's own.
+fn script_run(h: *TestHarness, outside: ?*sqlite.sqlite3, sql: [*:0]const u8) void {
+    const db = outside orelse return h.storage.script_execute_framework(sql);
+    assert(sqlite.sqlite3_exec(db, sql, null, null, null) == sqlite.SQLITE_OK);
 }
 
 test "failures: a write whose conflict clause is ROLLBACK ends the transaction; nothing remains" {
@@ -507,7 +694,7 @@ test "failures: a write whose conflict clause is ROLLBACK ends the transaction; 
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try response.expect_failure(.failed);
     const header = h.failure_newest().?;
-    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_failed), header.cause);
+    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_constraint), header.cause);
     try std.testing.expectEqualStrings(
         sidecar_harness.lamp_oversell_refused ++ ", in write 2: " ++ oversell_rolling_back,
         header.text(),
@@ -544,7 +731,7 @@ test "failures: a named operation whose write breaks a CHECK: nothing applied, n
     const header = h.failure_newest().?;
     const slot_kind: u8 = @intFromEnum(failure_record.SlotKind.submitted);
     try std.testing.expectEqual(slot_kind, header.slot_kind);
-    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_failed), header.cause);
+    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_constraint), header.cause);
     try std.testing.expectEqual(@intFromEnum(failure_record.Kind.application), header.kind);
     try std.testing.expectEqual(dispatch_op, header.dispatch_op);
     try std.testing.expectEqual(@as(u32, 1), header.attempt);
@@ -761,7 +948,7 @@ test "failures: an operation a run named that does not commit is recorded with i
     const slot_kind: u8 = @intFromEnum(failure_record.SlotKind.submitted);
     try std.testing.expectEqual(slot_kind, header.slot_kind);
     try std.testing.expectEqual(@intFromEnum(worker_named), header.operation);
-    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_failed), header.cause);
+    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_constraint), header.cause);
     try std.testing.expectEqual(dispatch_op, header.dispatch_op);
     try std.testing.expectEqual(@as(u32, 1), header.attempt);
     // Inputs kept: the named operation's handle CALL.

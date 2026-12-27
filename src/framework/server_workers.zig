@@ -923,10 +923,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // The run's end is its deadline, or a query cut short;
                 // the words are the deadline's, which
                 // `project_tests.zig` waits for.
-                log.mark.warn("ref={x:0>32}: worker process {d}: did not stop within {d} ms " ++
-                    "of its run's deadline: it is killed", .{
+                log.mark.warn("ref={x:0>32}: worker .{s}: its process did not stop within " ++
+                    "{d} ms of its run's deadline: it is killed", .{
                     entry.reference,
-                    entry.owner,
+                    entry.name(),
                     @as(u64, constants.worker_stop_grace_ticks) * constants.tick_ms,
                 });
                 Server.Processes.sidecar_kill_ask(server, entry.owner);
@@ -1285,9 +1285,12 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             cause: failure_record.Cause,
         ) void {
             // A slot's causes of this kind: a CALL not sent, its process
-            // closed or past the time limit, the marker not written.
+            // closed or past the time limit, the marker not written, the
+            // database locked, full or failing.
             assert(cause == .send_failed or cause == .sidecar_closed or
-                cause == .time_limit or cause == .commit_failed);
+                cause == .time_limit or cause == .commit_failed or
+                cause == .database_locked or cause == .disk_full or
+                cause == .database_fault);
             assert(dispatch.lost < constants.submitted_lost_max);
             dispatch.lost += 1;
             if (dispatch.lost < constants.submitted_lost_max) {
@@ -1553,7 +1556,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(server.cron_schedule.running == null);
             const wait_ms = @as(u64, finished.wait_ticks) * constants.tick_ms;
             switch (outcome) {
-                .applied => log.debug("cron .{s}: {s}, {d} ticks", .{
+                .applied => log.debug("ref={x:0>32}: cron .{s}: {s}, {d} ticks", .{
+                    slot.reference,
                     name,
                     @tagName(slot.sidecar.handle_status),
                     finished.duration_ticks,

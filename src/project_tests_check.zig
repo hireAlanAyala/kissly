@@ -916,8 +916,8 @@ const failing = [_]Failing{
         \\6 |     -> keep_item ok
         \\
     ++
-        "  |                  ^^ `keep_item` gave no status: the database refus" ++
-        "ed a write, and nothing of it is saved\n" ++
+        "  |                  ^^ `keep_item` gave no status: a rule of the " ++
+        "table refused a write, and nothing of it is saved\n" ++
         \\  |
         \\
     ++

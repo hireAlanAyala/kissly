@@ -14,6 +14,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     said only that a file could not be deleted.
   - `tiger-web dev` ends quietly when its server is stopped with it (a closed terminal, a service
     manager). It printed a stack trace of our own code.
+  - A save that fails says which of six things stopped it: a rule of the table, SQL the database
+    cannot run, another number of rows, a locked database, a full disk, a disk that fails. Every
+    one had the advice about constraints and column types, and the cause `write_failed`.
+  - A failed query, of a prefetch or a worker, has its reason in its own line and record. It was
+    in the line before, which named no request.
+  - Every line of the log about a request or a worker begins with its reference and names the
+    action.
 
 - [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
 

@@ -254,18 +254,26 @@ test "worker: a query whose SQL cannot be run as given is answered as a failed q
     _ = try h.dispatch_worker();
 
     var over_buf: [protocol.sql_max + 1]u8 = undefined;
-    const no_statement = "prepare_raw: the SQL holds no statement";
-    const cases = [_]struct { sql: []const u8, mark: []const u8 }{
-        .{ .sql = sql_spaces, .mark = no_statement },
-        .{ .sql = sql_comment, .mark = no_statement },
-        .{ .sql = sql_placeholder_300, .mark = "the SQL names {d} parameters" },
-        .{ .sql = sql_one_placeholder, .mark = "bind_raw_params: count mismatch" },
-        .{ .sql = sql_over_limit(&over_buf), .mark = "QUERY with SQL of {d} bytes" },
-        .{ .sql = "", .mark = "QUERY with no SQL" },
+    const no_statement = "the SQL holds no statement";
+    const cases = [_]struct { sql: []const u8, said: []const u8 }{
+        .{ .sql = sql_spaces, .said = no_statement },
+        .{ .sql = sql_comment, .said = no_statement },
+        .{ .sql = sql_placeholder_300, .said = "the SQL names 300 parameters, the limit is 255" },
+        .{ .sql = sql_one_placeholder, .said = "the SQL has 1 placeholders and was given 0" },
+        .{ .sql = sql_over_limit(&over_buf), .said = "its SQL is 4097 bytes, the limit is 4096" },
+        .{ .sql = "", .said = "it has no SQL" },
+        .{ .sql = "SELECT email FROM login_code", .said = "no such table: login_code: SELECT" },
     };
     for (cases, 0..) |case, query_id| {
-        const mark = marks.check(case.mark);
+        const mark = marks.check("query failed");
+        errdefer mark.clear();
         try std.testing.expect(!worker_query(&h, @intCast(query_id), case.sql));
+        // The one line says which run, whose, and why.
+        const line = mark.message();
+        try std.testing.expect(std.mem.startsWith(u8, line, "ref="));
+        const who = ": worker ." ++ sidecar_harness.worker_name ++ ": query failed: ";
+        try std.testing.expect(std.mem.indexOf(u8, line, who) != null);
+        try std.testing.expect(std.mem.indexOf(u8, line, case.said) != null);
         try mark.expect_hit();
         try std.testing.expect(h.worker_in_flight());
     }
@@ -310,7 +318,7 @@ const sql_columns_over = "SELECT " ++ ("1, " ** protocol.columns_max) ++ "1";
 /// A column's name of 129 bytes.
 const sql_name_over = "SELECT 1 AS " ++ ("n" ** (protocol.column_name_max + 1));
 
-const mark_value_over = "query_raw: column \"{s}\": a value of {d} bytes";
+const mark_value_over = "query_raw: a value of {d} bytes";
 const mark_rows_over = "query_raw: rows do not fit in {d} bytes: {d} at least";
 const mark_columns_over = "query_raw: {d} columns, the limit is {d}";
 const mark_name_over = "query_raw: a column's name of {d} bytes";

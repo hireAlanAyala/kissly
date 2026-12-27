@@ -55,11 +55,12 @@ format version 4). A
 worker's run or a submitted operation adds its dispatch (log entry and
 index) and attempt: 1 for a run and for the named operation, 2 for the
 failure operation that followed a named one. The failure text follows, at most 1,024 bytes: the sidecar's
-(what a handler threw), or, for `write_failed`, the database's
+(what a handler threw), or, for a statement that did not run
+(`Cause.of_statement`, and `query_failed`), the database's
 (`Storage.write_failure`: SQLite's message, which write, its SQL, never
-its parameters; added 2026-12-13, `decision-application-rules.md`),
-or the server's: for `query_several_rows` (which query, its SQL;
-`server_prefetch.zig`), and for `status_unknown` and `get_writes` (what
+its parameters; added 2026-12-13, `decision-application-rules.md`; for a
+query, which by its key, `server_prefetch.zig`), or the server's: for
+`status_unknown` and `get_writes` (what
 the handle answered; `refusal_told` in `sidecar_answer.zig`). Two
 checksums: one of the header (which covers the second), one of the
 frames.
@@ -209,9 +210,12 @@ gives up names a cause; `kind_of` maps each to its kind.
 |---|---|---|
 | `sidecar_failed` | application | the sidecar answered with the failure flag, class `threw` (a handler threw); before protocol 26, any failure it answered |
 | `sidecar_assertion` | application | the sidecar answered with the failure flag, class `assertion` (the SDK's `assert` not given true, caught or not), for a phase or a worker's run; it stops a server started with `--failures-on-page` once recorded (added 2026-12-25, protocol 26) |
-| `query_failed` | application | a prefetch query failed; its text says so when the SQL asked for the clock or for randomness (2026-12-25) |
+| `query_failed` | application | a prefetch query failed: SQL the database cannot run, or rows over a limit; its text has the reason (2026-12-27) |
 | `query_several_rows` | application | a prefetch's query for one row (`db.query`) found a second; its text names the query's key and its SQL (added 2026-12-25) |
-| `write_failed` | application | a handler's write failed (a constraint, SQL SQLite cannot run); rolled back; its text names the constraint |
+| `write_constraint` | application | a rule of the table refused a handler's write; its text has SQLite's words, which name the rule (added 2026-12-27) |
+| `write_refused` | application | SQL of a handler's write the database cannot run (added 2026-12-27) |
+| `write_rows_unexpected` | application | a handler's write changed another number of rows than it said (added 2026-12-27) |
+| `write_failed` | application | any of a handler's writes that failed, written by servers before the three above and the three of the database below |
 | `worker_failed` | application | a worker's run threw (class `threw`; before protocol 26, any failure it answered) |
 | `refusal_unkept` | application | a handle refused (a status not `ok`) with writes or dispatches and no `keep: true`; none applied (added 2026-12-22) |
 | `status_unknown` | application | a handle returned a status the build did not read in it (`App.operation_statuses`); none of its answer applied, its render not run; its text names the status (added 2026-12-25) |
@@ -226,7 +230,10 @@ gives up names a cause; `kind_of` maps each to its kind.
 | `items_undeliverable` | limit | a render's list held a js or signals item, to a request that came without the page's script (a Datastar request, or a navigation of a page that is not the engine's: a form or a link with no script, another program), which cannot carry one; refused before the commit, nothing applied; a navigation's page says it needs its script (added 2026-12-23) |
 | `answer_violation` | protocol | an answer that breaks the protocol (since protocol 26, a failure with no class among them) |
 | `sidecar_call_unreadable` | protocol | the sidecar answered with the failure flag, class `call_unreadable` (its SDK could not read the CALL, and ran no handler), for a phase or a worker's run (added 2026-12-25, protocol 26) |
-| `commit_failed` | infrastructure | a revocation or the log's marker not written |
+| `commit_failed` | infrastructure | a revocation or the log's marker not written, for a reason that is not one of the next three |
+| `database_locked` | infrastructure | another program held the database's lock for as long as SQLite waits, so a query or a write did not run; trying again can work, and the page says so (added 2026-12-27) |
+| `disk_full` | infrastructure | no room for a write (added 2026-12-27) |
+| `database_fault` | infrastructure | the database's file, its disk or the memory failed a query or a write (added 2026-12-27) |
 | `no_room` | infrastructure | no room now (pending index, large response buffers) |
 | `no_log` | infrastructure | a dispatch with no log to record it |
 | `send_failed` | infrastructure | the CALL not sent |
@@ -234,6 +241,12 @@ gives up names a cause; `kind_of` maps each to its kind.
 | `time_limit` | infrastructure | no answer in time; the process killed |
 | `worker_process_ended` | infrastructure | a worker's run cut off by its process ending |
 | `worker_server_restarted` | infrastructure | a dispatch the log held unresolved at start, ended `no_answer` without its worker running (added 2026-12-17) |
+
+A write's cause, and a query's, is SQLite's own code
+(`sqlite.sql_fault_of`, `Cause.of_write`, `of_query`), never its words.
+The kind decides what follows: a submitted operation that met a locked,
+full or failing database was lost, not by its doing, and is sent again
+once, as one whose process closed; one whose write broke a rule is not.
 
 A RESULT that names an operation that does not exist, or one the
 worker's source does not name, is `answer_violation`, the run's

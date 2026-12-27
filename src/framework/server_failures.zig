@@ -189,8 +189,13 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         /// that cannot vouch for its own state ends itself.
         pub fn answered_failure(slot: *const PipelineSlot, data: []const u8) Failure {
             const failure = protocol.parse_failure(data) orelse {
-                log.mark.warn("ref={x:0>32}: sidecar: a failure with no class of protocol {d} " ++
-                    "({d} bytes)", .{ slot.reference, protocol.protocol_version, data.len });
+                log.mark.warn("ref={x:0>32}: .{s}: sidecar: a failure with no class of " ++
+                    "protocol {d} ({d} bytes)", .{
+                    slot.reference,
+                    @tagName(slot.sidecar.operation),
+                    protocol.protocol_version,
+                    data.len,
+                });
                 return .{ .cause = .answer_violation };
             };
             sidecar_failed_log(slot, failure.text);
@@ -248,19 +253,19 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             Server.Processes.stop_ask(server, .assertion);
         }
 
-        /// The causes whose record always says more in its text: the write
-        /// that failed, the query that found a second row, or what a
-        /// handle returned.
+        /// The causes whose record always says more in its text: the
+        /// statement that did not run, or what a handle returned.
         fn text_required(cause: failure_record.Cause) bool {
             return switch (cause) {
-                .write_failed, .query_several_rows, .status_unknown, .get_writes => true,
-                else => false,
+                .status_unknown, .get_writes => true,
+                else => cause.of_statement(),
             };
         }
 
         /// What the line of a failure adds where its cause's name does not
         /// say what to look for: the handlers were killed or are gone, and
-        /// no text of theirs is there.
+        /// no text of theirs is there; or a write did not run, and what
+        /// there is to do is another thing for each cause.
         fn cause_note(cause: failure_record.Cause) []const u8 {
             return switch (cause) {
                 .time_limit => std.fmt.comptimePrint(". The handlers gave no answer in " ++
@@ -269,6 +274,17 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 }),
                 .sidecar_closed => ". The handlers' process ended before it answered: what " ++
                     "it said last is above",
+                .write_constraint => ". A rule of the table refused the row: the handle can " ++
+                    "refuse it first, or a migration change the rule",
+                .write_refused => ". The database cannot run this SQL: compare its names with " ++
+                    "the migrations",
+                .write_rows_unexpected => ". The rows the write needs are not as it says: the " ++
+                    "handle can read them first and refuse",
+                .database_locked => ". Another program held the database's lock: end what it " ++
+                    "does there, and try again",
+                .disk_full => ". There is no room for the database: free some on its disk",
+                .database_fault => ". The database's file or its disk failed, not the SQL: " ++
+                    "look at the disk",
                 else => "",
             };
         }
@@ -289,9 +305,8 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             assert((outcome == .unmapped) == (failure_maybe == null));
             const failure = failure_maybe orelse return;
             // The text is the sidecar's (what a handler threw), the
-            // database's (why it refused a write: `Storage.write_failure`)
-            // or the server's (`text_required`; and `query_failed`, for a
-            // query that asked for the clock or for randomness).
+            // database's (why it ran no statement: `Storage.raw_error`)
+            // or the server's (`text_required`).
             if (failure.text.len > 0) {
                 assert(failure.cause.answered_by_sidecar() or failure.cause == .query_failed or
                     text_required(failure.cause));
@@ -645,15 +660,16 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             assert(slot.stage == .idle);
             assert(slot.reference != 0);
             const cause = failure.cause;
-            assert(cause == .query_failed or cause == .query_several_rows or
-                cause == .send_failed);
-            if (cause == .query_several_rows) assert(failure.text.len > 0);
+            assert(cause == .query_failed or cause.of_statement() or cause == .send_failed);
+            if (cause.of_statement()) assert(failure.text.len > 0);
             if (cause == .send_failed) assert(failure.text.len == 0);
-            log.mark.warn("ref={x:0>32}: given up: cron .{s} at prefetch: {s} ({s}), failed", .{
+            log.mark.warn("ref={x:0>32}: given up: cron .{s} at prefetch: {s} ({s}), " ++
+                "failed{s}", .{
                 slot.reference,
                 @tagName(operation),
                 @tagName(cause),
                 @tagName(failure_record.kind_of(cause)),
+                cause_note(cause),
             });
             _ = record_write(server, &.{
                 .reference = slot.reference,
