@@ -85,6 +85,8 @@ the same application code. Two measurements are being made first.
 
 From `syntax-audit.md` unless said otherwise.
 
+- [ ] Webhooks, `// signed`, and an HTTP code chosen now and then,
+  `// http` (`webhooks.md`), after the syntax items here.
 - [ ] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
   build refuses it.
 - [ ] Two routes that match one address: fixed text wins over a
@@ -207,21 +209,9 @@ Counted 2026-12-26 for the owner; not ruled unless said.
   request".
 - An answer is HTML and nothing else: no CSV, no PDF. Asked in the
   design of `pack`.
-- A call from another service (a payment's webhook) lacks two things,
-  looked at 2026-12-26 and designed together:
-  - A route is not given the request's headers, so an application cannot
-    check who signed the call.
-  - When the server could not carry the call out, it still answers 200
-    (`../internal/decision-always-200.md`), which the service reads as
-    delivered: it does not send it again, and the payment is lost.
-    Ruled by the owner, 2026-12-26: one narrow exception. When a call
-    marked as another service's fails inside the framework, the server
-    answers an error status by itself. A person's page stays 200, and a
-    handler still sets no status. The syntax is being designed.
-
-  The rest exists by reading, not by a trial: the exact body, the
-  action's time, a call with no `Origin` is let in, and a `UNIQUE` event
-  id for one that is sent twice.
+- A call from another service (a payment's webhook) cannot be checked, and
+  one the server failed to carry out is answered 200, so it is not sent
+  again. Designed and approved (`webhooks.md`).
 - Text search is `LIKE`: SQLite's search index is not built in.
 
 ## Decided against, or as it is
