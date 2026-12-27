@@ -295,13 +295,13 @@ design:
   compiler picks when no C library is named; its allocator costs a
   write 80 percent, hence the glibc pin.
 
-  What would close the 0.4 µs without `native`, not built: the cookie
-  check computes HMAC from the key every time, four SHA-256 blocks of
-  which two depend only on the key. Keeping those two states from
-  startup halves it in either build (569 to 300 ns baseline, 121 to
-  79 ns native, the HMAC alone). Choosing the SHA instructions at
-  run time would close the rest, and is a second code path that
-  tests on this machine never take on the baseline side.
+  Since 2026-12-26 the server keeps the two SHA-256 states that depend
+  only on the key (`auth.Key`), of the four blocks an HMAC hashed each
+  time. That halves it in either build (569 to 300 ns baseline, 121 to
+  79 ns native, the HMAC alone), and the table above is from before.
+  What would close the rest, not built: choosing the SHA instructions
+  at run time, a second code path that tests on this machine never
+  take on the baseline side.
 - **`dev` loses requests in flight on a rebuild,** and the port is
   closed for a moment between the two servers.
 - **A migration saved under `dev` is applied at once,** as soon as it

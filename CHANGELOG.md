@@ -21,6 +21,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - What a handler answers is checked for control bytes in a twentieth of the work: for a page of
     130 KB, 110,000 instructions instead of 2,210,000. That was most of what such a page cost the
     server. What is refused, and the log's words for it, are as before.
+  - Checking a visitor's cookie and making a request's random seed take half the work. Cookies and
+    seeds are the same.
 
 - [#130](https://github.com/hireAlanAyala/tiger_web/pull/130)
 

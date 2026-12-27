@@ -51,7 +51,7 @@ pub fn main(_: std.mem.Allocator, args: FuzzArgs) !void {
     // sidecar's page borrows. Encoded into a slice of the size rolled.
     var send_buf: [http.response_large_max]u8 = undefined;
     var html_buf: [http.response_large_max]u8 = undefined;
-    var key: [auth.key_length]u8 = undefined;
+    var key: auth.Key = undefined;
     var counters: Counters = .{};
 
     for (0..events_max) |_| {
@@ -84,7 +84,7 @@ const Input = struct {
 /// html_len within the buffer's budget).
 fn generate_input(
     prng: *PRNG,
-    key: *[auth.key_length]u8,
+    key: *auth.Key,
     html_buf: []u8,
     send_buf_len: usize,
 ) Input {
@@ -99,7 +99,9 @@ fn generate_input(
     else
         prng.range_inclusive(usize, 0, max_html_len);
     prng.fill(html_buf[0..html_len]);
-    for (key) |*b| b.* = prng.int(u8);
+    var secret: [auth.key_length]u8 = undefined;
+    prng.fill(&secret);
+    key.* = auth.Key.init(&secret);
     return .{
         .status = random_status(prng),
         .session = random_session(prng),
@@ -114,7 +116,7 @@ fn iteration(
     prng: *PRNG,
     send_buf_large: *[http.response_large_max]u8,
     html_buf: *[http.response_large_max]u8,
-    key: *[auth.key_length]u8,
+    key: *auth.Key,
     counters: *Counters,
 ) void {
     // A large buffer one time in four: what a sidecar's page over a

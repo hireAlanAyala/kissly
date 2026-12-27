@@ -22,7 +22,7 @@ const FuzzArgs = fuzz_lib.FuzzArgs;
 const StateMachine = App.SM;
 const PRNG = @import("stdx").PRNG;
 
-const fuzz_test_key: *const [auth.key_length]u8 = "tiger-web-test-key-0123456789ab!";
+const fuzz_test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
 
 const log = std.log.scoped(.fuzz);
 

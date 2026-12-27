@@ -4,8 +4,58 @@ const assert = std.debug.assert;
 const maybe = stdx.maybe;
 
 const HmacSha256 = std.crypto.auth.hmac.sha2.HmacSha256;
+const Sha256 = std.crypto.hash.sha2.Sha256;
 
 pub const key_length = HmacSha256.key_length;
+
+/// The server's secret key, ready for HMAC-SHA256. HMAC hashes two
+/// 64-byte blocks made of the key alone before it reaches a message;
+/// they are hashed once, at the start, and every request's two HMACs (its
+/// cookie's and its seed's) begin from the states kept here, in half the
+/// work.
+///
+/// It is as secret as the key: whoever reads it can sign. The key itself
+/// is not in it and does not follow from it, and the blocks, from which
+/// it would, are wiped; before, each request left them on the stack. The
+/// server makes one and passes it by pointer: never copy it into a slot,
+/// a record or a log line.
+pub const Key = struct {
+    /// SHA-256 with the key's inner block hashed, and its outer one.
+    inner: Sha256,
+    outer: Sha256,
+
+    pub fn init(secret: *const [key_length]u8) Key {
+        // For a test's key, made at compile time.
+        @setEvalBranchQuota(10_000);
+        return .{ .inner = block_hashed(secret, 0x36), .outer = block_hashed(secret, 0x5c) };
+    }
+
+    /// The hash of the key, zeros to a block's length, each byte XORed
+    /// with `pad` (RFC 2104).
+    fn block_hashed(secret: *const [key_length]u8, pad: u8) Sha256 {
+        comptime assert(key_length < Sha256.block_length);
+        var block: [Sha256.block_length]u8 = @splat(pad);
+        defer if (!@inComptime()) std.crypto.utils.secureZero(u8, &block);
+
+        for (block[0..key_length], secret) |*byte, secret_byte| byte.* ^= secret_byte;
+
+        var hash = Sha256.init(.{});
+        hash.update(&block);
+        // A whole block: hashed, and none of it kept for the next.
+        assert(hash.buf_len == 0);
+        assert(hash.total_len == Sha256.block_length);
+        return hash;
+    }
+
+    /// HMAC-SHA256 of `message`.
+    pub fn sign(key: *const Key, message: []const u8) [HmacSha256.mac_length]u8 {
+        var inner = key.inner;
+        inner.update(message);
+        var outer = key.outer;
+        outer.update(&inner.finalResult());
+        return outer.finalResult();
+    }
+};
 
 // --- Cookie-based identity ---
 //
@@ -82,7 +132,7 @@ pub const CookieIdentity = struct {
 pub fn sign_cookie(
     buf: *[cookie_value_max]u8,
     identity: CookieIdentity,
-    key: *const [key_length]u8,
+    key: *const Key,
 ) []const u8 {
     assert(identity.visitor != 0);
     assert(identity.issued_ms > 0);
@@ -95,9 +145,7 @@ pub fn sign_cookie(
     buf[65] = cookie_separator;
     write_hex(buf[66..82], signed[32..40]);
     buf[82] = cookie_separator;
-    var mac: [HmacSha256.mac_length]u8 = undefined;
-    HmacSha256.create(&mac, &signed, key);
-    write_hex(buf[83..147], &mac);
+    write_hex(buf[83..147], &key.sign(&signed));
 
     return buf[0..cookie_value_max];
 }
@@ -108,7 +156,7 @@ pub fn sign_cookie(
 /// zero, an issue time of zero or less, or a signature that does not
 /// match. Whether the session it names is still valid is not asked
 /// here (`StateMachine.resolve_identity`).
-pub fn verify_cookie(value: []const u8, key: *const [key_length]u8) ?CookieIdentity {
+pub fn verify_cookie(value: []const u8, key: *const Key) ?CookieIdentity {
     if (value.len != cookie_value_max) return null;
     if (value[32] != cookie_separator) return null;
     if (value[65] != cookie_separator) return null;
@@ -120,8 +168,7 @@ pub fn verify_cookie(value: []const u8, key: *const [key_length]u8) ?CookieIdent
     signed[32..40].* = parse_hex(8, value[66..82]) orelse return null;
     const claimed_mac = parse_hex(HmacSha256.mac_length, value[83..147]) orelse return null;
 
-    var expected_mac: [HmacSha256.mac_length]u8 = undefined;
-    HmacSha256.create(&expected_mac, &signed, key);
+    const expected_mac = key.sign(&signed);
     if (!std.crypto.utils.timingSafeEql([HmacSha256.mac_length]u8, expected_mac, claimed_mac)) {
         return null;
     }
@@ -152,7 +199,7 @@ fn signed_bytes(identity: CookieIdentity) [signed_size]u8 {
 pub fn format_set_cookie_header(
     buf: *[set_cookie_header_max]u8,
     identity: CookieIdentity,
-    key: *const [key_length]u8,
+    key: *const Key,
 ) []const u8 {
     var pos: usize = 0;
 
@@ -207,7 +254,37 @@ fn hex_digit(c: u8) ?u8 {
 // Tests
 // =====================================================================
 
-const test_key: *const [key_length]u8 = "tiger-web-test-key-0123456789ab!";
+const test_secret = "tiger-web-test-key-0123456789ab!";
+const test_key: *const Key = &Key.init(test_secret);
+
+test "Key: the standard library's HMAC, for any key and length of message" {
+    var prng = stdx.PRNG.from_seed_testing();
+    var message: [200]u8 = undefined;
+    prng.fill(&message);
+    for (0..message.len + 1) |len| {
+        var secret: [key_length]u8 = undefined;
+        prng.fill(&secret);
+        const key = Key.init(&secret);
+        var expected: [HmacSha256.mac_length]u8 = undefined;
+        HmacSha256.create(&expected, message[0..len], &secret);
+        // Twice: a signature leaves the key as it was.
+        for (0..2) |_| try std.testing.expectEqual(expected, key.sign(message[0..len]));
+    }
+}
+
+test "Key: the secret is not in it, nor the blocks it would follow from" {
+    var key: Key = undefined;
+    @memset(std.mem.asBytes(&key), 0);
+    key = Key.init(test_secret);
+    for ([_]u8{ 0, 0x36, 0x5c }) |pad| {
+        // Any eight bytes of it in a row.
+        for (0..key_length - 8 + 1) |start| {
+            var part = test_secret[start..][0..8].*;
+            for (&part) |*byte| byte.* ^= pad;
+            try std.testing.expectEqual(null, std.mem.indexOf(u8, std.mem.asBytes(&key), &part));
+        }
+    }
+}
 
 test "cookie: round trip, signed out and signed in" {
     var buf: [cookie_value_max]u8 = undefined;
@@ -252,7 +329,7 @@ test "cookie: each byte changed, in any of its bits, is refused" {
 test "cookie: another key, another length, uppercase, a visitor or a time of zero are refused" {
     var buf: [cookie_value_max]u8 = undefined;
     _ = sign_cookie(&buf, .{ .visitor = 0xabcdef, .user = 0xfe, .issued_ms = 0xabc }, test_key);
-    const other_key: *const [key_length]u8 = "tiger-web-test-key-0123456789ab?";
+    const other_key = &Key.init("tiger-web-test-key-0123456789ab?");
     try std.testing.expect(verify_cookie(&buf, other_key) == null);
     try std.testing.expect(verify_cookie(buf[0 .. cookie_value_max - 1], test_key) == null);
     try std.testing.expect(verify_cookie("", test_key) == null);
@@ -291,7 +368,7 @@ test "cookie: the formats before (97 bytes, one id; 130 bytes, no issue time) ar
     std.mem.writeInt(u128, ids[0..16], 42, .big);
     std.mem.writeInt(u128, ids[16..32], 7, .big);
     var mac: [HmacSha256.mac_length]u8 = undefined;
-    HmacSha256.create(&mac, &ids, test_key);
+    HmacSha256.create(&mac, &ids, test_secret);
     var before: [130]u8 = undefined;
     write_hex(before[0..32], ids[0..16]);
     before[32] = '.';
@@ -330,7 +407,7 @@ fn test_sign_unchecked(identity: CookieIdentity) [cookie_value_max]u8 {
     write_hex(value[66..82], signed[32..40]);
     value[82] = cookie_separator;
     var mac: [HmacSha256.mac_length]u8 = undefined;
-    HmacSha256.create(&mac, &signed, test_key);
+    HmacSha256.create(&mac, &signed, test_secret);
     write_hex(value[83..147], &mac);
     return value;
 }

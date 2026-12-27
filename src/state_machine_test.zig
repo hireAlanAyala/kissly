@@ -44,7 +44,7 @@ fn make_test_product(id: u128, name: []const u8, price: u32) message.Product {
 
 // Test types — lazily evaluated. Only compiled when a test block
 // references them. Keeps the SM module light for importers.
-const sm_test_key: *const [auth.key_length]u8 = "tiger-web-test-key-0123456789ab!";
+const sm_test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
 
 fn list_params(active_filter: message.ListParams.ActiveFilter) message.ListParams {
     var params = std.mem.zeroes(message.ListParams);

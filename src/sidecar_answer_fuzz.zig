@@ -147,7 +147,7 @@ const route_valid_only = fuzz_answers.route_valid_only;
 const script_shape = fuzz_answers.script_shape;
 const scripts_check = fuzz_answers.scripts_check;
 
-pub const test_key: *const [auth.key_length]u8 = "tiger-web-fuzz-key-0123456789ab!";
+pub const test_key: *const auth.Key = &auth.Key.init("tiger-web-fuzz-key-0123456789ab!");
 
 /// Comptime: the checksum walks the operations' names.
 const registry_checksum = protocol.registry_checksum(App.Operation);
