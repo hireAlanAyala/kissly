@@ -35,11 +35,51 @@ page.html(`<button onclick="action.make_report(id, {})">Make the report</button>
   whose answer holds the live element. `live="action.order_count(id, {})"`
   would say that in one place. Not added until a real page needs it.
 
-## The cost
+## For and against
 
-The page's whole read and render run for each change of a table it reads,
-for one small element too. Twenty slow queries and one live number is the
-case against, and the small action above is its answer.
+The word says what stays current, and what an update may touch in the
+browser. It does not make the queries fewer: the page's whole read and
+render run each time a table it reads was written. Making that cheap is
+the framework's work, out of the developer's sight.
+
+**For**
+
+- One word in place of a second action, its route, `// live` and a script
+  that calls it when the page loads.
+- The element is right in the first document. Today's piece is empty until
+  its first answer.
+- What an action may draw is seen in the markup: anywhere but the live
+  element. A message is written once, not once as markup and again as a
+  signal.
+- The easy form is the good form. A whole live page is still possible, by
+  the word on its outer element, and is seen to be a choice.
+- One stream for a page, however many live elements it has.
+- An open page costs almost nothing while no table it read is written.
+- The application's code does not say how updates travel, so that can
+  change later.
+
+**Against**
+
+- It can cost more than today's piece, whose small action runs its own
+  small query. Twenty slow queries and one live number run all twenty. The
+  way out is that small action, with the live element in its answer.
+- A write to any table the page reads runs it again, a table that only the
+  rest of the page uses too.
+- The rest of the page grows old beside the live element: a total outside
+  it, or "Someone took that one first".
+- An action still cannot draw inside a live element. It is easier to see,
+  and not gone.
+- It shows state and not events, and says nothing of a change that is not
+  in the database.
+- `live` looks like plain HTML and starts something. That it does so is
+  the framework's to teach.
+- The 64 streams of a server and the two updates a second stay, as long as
+  updates travel by streams.
+
+**Not measured:** what the whole page's run costs on a real page beside the
+small action's. The shop's order page is to be measured both ways. The
+first saving to try: run the queries, and when the rows are the last ones,
+skip the render and send nothing.
 
 ## How it is carried is another decision
 
