@@ -19,7 +19,10 @@ What the numbers say, largest first:
 - Signing prepares its key again each time: small, on every request.
 - A list of 50 rows is limited by the TypeScript process, not the server.
 
-What is being done about each is in `../plans/mvp-2.md`.
+Fixed since, both merged 2026-12-27: the prepared SQL (#139), and the
+checksum, the headers, the control characters and the signing key (#141).
+The figures here are from before them. What is left, in the TypeScript
+process, is in `../plans/mvp-2.md`.
 
 "i" is user instructions, "c" is user cycles, B is a byte. Work is what a
 request costs above idle polling. "Audit" is a reading of the code and one
