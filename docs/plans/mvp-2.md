@@ -294,6 +294,11 @@ The owner, 2026-12-27. What an error owes its reader:
 - [ ] **The server's own log goes**: one durable thing, the database.
   Decided: `one-durable-thing.md`. After the first four steps above, with
   the workers' rows.
+- [ ] Three things nobody holds with SQLite, found by listing what a
+  database's adapter owes (`../internal/decision-database-adapter.md`):
+  another program can write to the database of a running server; a query
+  that does not end stops everyone; nothing tells a developer that rows
+  without ORDER BY have no order.
 - [ ] An audit trail: who changed what, on the tables a developer names.
   To be designed.
 - [ ] The rest of that trial: every failure is answered 200, so a monitor
