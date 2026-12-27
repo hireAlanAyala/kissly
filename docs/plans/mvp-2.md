@@ -9,7 +9,8 @@ Each line points to where the thing is worked out. A line that says
 
 - [x] Writes commit in the order of their times, and `ctx.now_us`: #108,
   merged 2026-12-26.
-- [ ] The example shop says what is wrong beside the field: #130.
+- [x] The example shop says what is wrong beside the field: #130,
+  merged 2026-12-26.
 - [ ] Nobody holds a connection without making progress: #131.
 - [ ] Written tests, `tests/*.test` (`action-tests.md`).
 - [ ] Every call takes the same arguments, in every language
@@ -17,10 +18,11 @@ Each line points to where the thing is worked out. A line that says
 - [ ] TypeScript refuses a whole number it cannot hold
   (`../internal/decision-adapter-core.md`).
 - [ ] Handlers and workers are not given `SECRET_KEY`, which signs the
-  login cookies: found 2026-12-26 that they inherit it.
-- [ ] A simulation that never ends names its seed and fails within
-  minutes (the owner, 2026-12-26): #131 hung once on GitHub's ARM
-  machine and left nothing to run again. #131 waits for the cause.
+  login cookies: found 2026-12-26 that they inherit it: #132.
+- [ ] A test program that never ends names its seed and fails within
+  minutes (the owner, 2026-12-26). #131 hung once on GitHub's ARM
+  machine: a flaky test of its own failed, and on ARM a failing test
+  program can loop for ever while it prints its trace. Not the server.
 - [ ] What belongs in `server.zig` (`server-split.md`): approved, in five
   steps, after #131.
 - [ ] What one request costs, by an audit of the code on 2026-12-26 (the
