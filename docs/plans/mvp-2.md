@@ -107,6 +107,10 @@ From `syntax-audit.md` unless said otherwise.
   parameter; where that does not decide, a build error.
 - [ ] `ctx.id` is `null` when there is none.
 - [ ] The locale handlers see is `en_US`.
+- [ ] The shop follows "the handler decides, the database is thin"
+  (`../internal/decision-application-rules.md`): the few constraints that
+  are decisions (a paid order names its charge, a line's total, an order
+  has items) become `assert`s in the handlers that write them.
 - [ ] A cron's prefetch may use a computed parameter.
 - [ ] The command line and the project's files (pieces 14 and 15), and a
   CALL as text (piece 16).
