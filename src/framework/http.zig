@@ -2,6 +2,7 @@ const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
 const auth = @import("auth.zig");
+const control_bytes = @import("control_bytes.zig");
 
 /// Maximum HTTP header size: the request line, the header lines and
 /// the blank line that ends them. Requests with longer headers are
@@ -378,11 +379,7 @@ fn header_line_valid(line: []const u8) bool {
     for (line[0..colon]) |byte| {
         if (!token_bytes[byte]) return false;
     }
-    for (line[colon + 1 ..]) |byte| {
-        if (byte == 0x7f) return false;
-        if (byte < 0x20 and byte != '\t') return false;
-    }
-    return true;
+    return control_bytes.find(line[colon + 1 ..], .{ .allowed = "\t" }) == null;
 }
 
 /// The bytes of a token, a header's name (RFC 9110, 5.6.2): `tchar`,
@@ -465,7 +462,7 @@ fn content_length_huge(value: []const u8) ?u32 {
 fn headers_too_large(window: []const u8) ParseResult {
     assert(window.len == max_header_size);
     assert(find_header_end(window) == null);
-    const line_end = std.mem.indexOf(u8, window, "\r\n");
+    const line_end = crlf_find(window);
     const line = window[0 .. line_end orelse window.len];
 
     const method_end = std.mem.indexOfScalar(u8, line, ' ') orelse return .invalid;
@@ -498,7 +495,7 @@ fn headers_too_large(window: []const u8) ParseResult {
     }
     // Bounded by the window: each pass takes a line of it.
     var rest = window[line_end.? + 2 ..];
-    while (std.mem.indexOf(u8, rest, "\r\n")) |header_end| {
+    while (crlf_find(rest)) |header_end| {
         const header = rest[0..header_end];
         assert(header.len > 0); // Else the headers ended in the window.
         rest = rest[header_end + 2 ..];
@@ -546,7 +543,7 @@ pub fn parse_request(buf: []const u8, request_body_max: u32) ParseResult {
     const headers = buf[0 .. header_end + 2];
 
     // Parse request line: "METHOD /path HTTP/1.1\r\n"
-    const request_line_end = std.mem.indexOf(u8, headers, "\r\n") orelse return .invalid;
+    const request_line_end = crlf_find(headers) orelse return .invalid;
     const request_line = headers[0..request_line_end];
 
     // Extract method.
@@ -615,7 +612,7 @@ pub fn parse_request(buf: []const u8, request_body_max: u32) ParseResult {
         var pos: usize = request_line_end + 2;
         while (pos < headers.len) {
             const rest = headers[pos..];
-            const line_end = std.mem.indexOf(u8, rest, "\r\n") orelse break;
+            const line_end = crlf_find(rest) orelse break;
             if (line_end == 0) break; // empty line — defensive; trailing \r\n
             const line = rest[0..line_end];
             pos += line_end + 2;
@@ -878,12 +875,44 @@ fn cookie_pairs_scan(header_value: []const u8, found: *HeaderValue) void {
 
 // --- Internal helpers ---
 
+/// Where the first blank line begins: the index of the first CR LF CR LF.
 fn find_header_end(buf: []const u8) ?usize {
-    if (buf.len < 4) return null;
-    for (0..buf.len - 3) |i| {
-        if (buf[i] == '\r' and buf[i + 1] == '\n' and buf[i + 2] == '\r' and buf[i + 3] == '\n') {
-            return i;
+    return find_sequence(buf, "\r\n\r\n");
+}
+
+/// Where the first line ends: the index of the first CR LF. A lone CR or
+/// LF ends no line; it is the line's own, for `header_line_valid` to
+/// refuse.
+fn crlf_find(bytes: []const u8) ?usize {
+    return find_sequence(bytes, "\r\n");
+}
+
+/// The first place `sequence` begins in `bytes`, looked for at 32 places
+/// at once: a browser's 900 bytes of headers were once compared one
+/// place at a time. A search's work follows the bytes it passes, whatever
+/// they are: to look for line feeds and check what is before each is as
+/// little for a browser's headers, and twenty times more for a head made
+/// of line feeds, which anyone can send. (A parse searches once for the
+/// blank line, then once for each line's end.)
+fn find_sequence(bytes: []const u8, comptime sequence: []const u8) ?usize {
+    const block_size = 32;
+    const Block = @Vector(block_size, u8);
+    comptime assert(sequence.len > 0);
+    comptime assert(sequence.len <= block_size);
+
+    var start: usize = 0;
+    // The last place of a block needs the bytes that follow it.
+    while (bytes.len - start >= block_size + sequence.len - 1) : (start += block_size) {
+        var begins: @Vector(block_size, u1) = @splat(1);
+        inline for (sequence, 0..) |byte, offset| {
+            const block: Block = bytes[start + offset ..][0..block_size].*;
+            begins &= @intFromBool(block == @as(Block, @splat(byte)));
         }
+        const places: u32 = @bitCast(begins);
+        if (places != 0) return start + @ctz(places);
+    }
+    while (bytes.len - start >= sequence.len) : (start += 1) {
+        if (std.mem.eql(u8, bytes[start..][0..sequence.len], sequence)) return start;
     }
     return null;
 }
@@ -1233,6 +1262,48 @@ test "Connection: a list of tokens on every line, and close anywhere wins" {
     }
 }
 
+test "line ends: the first CR LF, and the first blank line, as a plain search finds them" {
+    // Bytes of which most are a line end's, so that lone ones, and ends
+    // that overlap, fall at every place of a block and of what is left.
+    var prng = stdx.PRNG.from_seed_testing();
+    for (0..20_000) |_| {
+        var buffer: [150]u8 = undefined;
+        const bytes = buffer[0..prng.int_inclusive(usize, buffer.len)];
+        const noise = prng.range_inclusive(u8, 2, 60);
+        for (bytes) |*byte| {
+            const choice = prng.int_inclusive(u8, noise);
+            byte.* = if (choice < 2) "\r\n"[choice] else 'a';
+        }
+        if (bytes.len >= 4) {
+            const end_len = prng.int_inclusive(usize, 4);
+            const at = prng.int_inclusive(usize, bytes.len - end_len);
+            stdx.copy_disjoint(.exact, u8, bytes[at..][0..end_len], "\r\n\r\n"[0..end_len]);
+        }
+        try std.testing.expectEqual(std.mem.indexOf(u8, bytes, "\r\n"), crlf_find(bytes));
+        try std.testing.expectEqual(
+            std.mem.indexOf(u8, bytes, "\r\n\r\n"),
+            find_header_end(bytes),
+        );
+    }
+
+    // Few of them, so that the first is as often far into a head of the
+    // largest size as near its beginning.
+    for (0..2_000) |_| {
+        var buffer: [max_header_size]u8 = @splat('a');
+        const bytes = buffer[0..prng.range_inclusive(usize, 4, buffer.len)];
+        for (0..prng.int_inclusive(usize, 3)) |_| {
+            const end = "\r\n\r\n"[0..prng.range_inclusive(usize, 1, 4)];
+            const at = prng.int_inclusive(usize, bytes.len - end.len);
+            stdx.copy_disjoint(.exact, u8, bytes[at..][0..end.len], end);
+        }
+        try std.testing.expectEqual(std.mem.indexOf(u8, bytes, "\r\n"), crlf_find(bytes));
+        try std.testing.expectEqual(
+            std.mem.indexOf(u8, bytes, "\r\n\r\n"),
+            find_header_end(bytes),
+        );
+    }
+}
+
 test "header names are tokens, and values hold no control byte but a tab" {
     const refused = [_][]const u8{
         "Hos\x84: x\r\n",
@@ -1264,6 +1335,29 @@ test "header names are tokens, and values hold no control byte but a tab" {
         const request = std.fmt.bufPrint(&buffer, "GET / HTTP/1.1\r\n{s}\r\n", .{header}) catch
             unreachable;
         try std.testing.expect(parse_request(request, body_max_floor) == .complete);
+    }
+}
+
+test "a header's value: each control byte is refused at every place, the first and the last too" {
+    // Longer than two of the blocks the value is looked at in. A line feed
+    // let through at the first place would hide the line after it from
+    // this parser, and not from a proxy that ends a line there.
+    const before = "GET / HTTP/1.1\r\nX:";
+    const value_size = 70;
+    var request = (before ++ "a" ** value_size ++ "\r\n\r\n").*;
+    try std.testing.expect(parse_request(&request, body_max_floor) == .complete);
+    for (0..value_size) |place| {
+        for (0..0x80) |value| {
+            const byte: u8 = @intCast(value);
+            request[before.len + place] = byte;
+            const result = parse_request(&request, body_max_floor);
+            if ((byte < 0x20 and byte != '\t') or byte == 0x7f) {
+                try std.testing.expect(result == .invalid);
+            } else {
+                try std.testing.expect(result == .complete);
+            }
+        }
+        request[before.len + place] = 'a';
     }
 }
 
