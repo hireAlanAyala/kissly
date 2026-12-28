@@ -112,6 +112,19 @@ a line that names one is no base for the next comparison. So:
 - on a branch, before the merge: `--base=<commit of main>`, and the line
   it adds is not committed.
 
+### Our own machine, or a rented one
+
+| Work | Where |
+|---|---|
+| Building, gates and tests | our own; at most four full runs of the gates at once, which `gates.sh` holds to by itself |
+| Counting instructions | our own; other work on the machine barely changes the count |
+| "Is it roughly faster?" | our own, when nothing else runs |
+| A speed we act on or publish | rented, with processors of its own; one question for each machine, an hour unless more is needed |
+| Full gates when the four places are taken and the queue is long | rented, the shared kind |
+
+No key and nothing personal goes to a rented machine. It is taken down
+when its question is answered, not when its time is up.
+
 ### On a rented machine
 
 **A speed is compared only with another speed of the same machine, taken

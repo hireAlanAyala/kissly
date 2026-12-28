@@ -507,6 +507,43 @@ The owner, 2026-12-27. What an error owes its reader:
 - [ ] A query that the server runs ahead of a one-trip call does not
   appear in a trace, so a slow one cannot be seen there.
 
+## The guide, in sections that are read one at a time
+
+Asked for by the owner, 2026-12-28: "Add the guide as a todo and let's also
+add a break up into sections that can be consumed at the time".
+
+The guide is about 58,000 words, before 30,000 more of build errors. Its
+longest pages are read whole by nobody: `sidecar-protocol.md` 10,700,
+`build-dev-deploy.md` 6,800, `failures.md` 6,300, `workers.md` 5,900. An
+agent pays for each page it opens, needed or not.
+
+- [ ] **One page to begin with**: enough to build a first feature, and
+  nothing else. It names the page to open for each thing that comes after.
+- [ ] **Sections**, in the order a developer meets them:
+
+  | Section | What it answers | Pages today |
+  |---|---|---|
+  | Start | how do I build my first feature? | your-first-app, what-is-taken-care-of |
+  | Actions | how do I read, decide and save? | prefetch, where-a-rule-goes, pagination, sessions |
+  | The page | what does the person see, and when? | after-a-write, action-order, live-partial-updates, assets |
+  | Outside a request | how do I call a service, or run on a schedule? | workers, cron |
+  | Is it right? | how do I test it, and find a fault? | testing, failures |
+  | Running a site | how do I put it online and keep it there? | build-dev-deploy, on-the-internet, scaling |
+  | Look it up | reference, never read through | build-errors, reference-cli, reference-limits |
+
+- [ ] **Each page is read alone, in one sitting**: about 1,500 words at
+  most, one question, the answer first. A longer one is split where its
+  question changes. A side subject is a link, not a paragraph.
+- [ ] **The list of pages says when to open each one**, and how long it is.
+- [ ] `sidecar-protocol.md` is for whoever writes a language adapter, not
+  for an application's developer: it moves out of the guide.
+- [ ] The three pages about workers become one ("One set of worker pages
+  out of three", above).
+
+When: after experiment 1. It shows which pages an agent opens, and in what
+order; the first page is written from that and not from a guess. Done when
+a new agent builds a first feature from the first page and what it links.
+
 ## Found, not acted on
 
 In the server and the build:

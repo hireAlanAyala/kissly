@@ -40,6 +40,10 @@ agent. Is Kissly under 10% of the effort now?
 Then **clear errors** (`errors.md`, step 1 of 6 built), the ones that cost
 that agent the most first.
 
+And **the guide in sections** (`mvp-2.md`): one page to begin with, then
+pages that are each read alone. The experiment shows which pages an agent
+opens.
+
 ## Stage 2. What a real application needs
 
 | Name | What it gives | State |
