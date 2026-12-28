@@ -55,8 +55,8 @@ code: who mends it needs the cause, not the search.
 
 ## What to build, in order
 
-- [ ] The correctness agent's brief: about 350 words, drafted. Tried once on
-  the finished booking application before it is compared.
+- [x] The correctness agent's brief: about 350 words. Tried once on the
+  finished booking application, 2026-12-28 ("The first trial", below).
 - [ ] **The comparison**, after the first four requests of experiment 1b,
   which run as designed. Two of them, a rule added and a rule changed, are
   done again from the same commit with the correctness agent. Twice each,
@@ -68,6 +68,29 @@ code: who mends it needs the cause, not the search.
 - [ ] The debugger's brief, tried with today's tools, and again with the REPL.
 - [ ] The guide's sections follow the agents: one section for each. The
   sections in `mvp-2.md` nearly do.
+
+## The first trial
+
+The correctness agent was given the finished booking application, its 74
+rules and its 127 tests, and nothing about what we wanted to know. That
+application had been through several rounds of attack and mending.
+
+- **It found three rules the application breaks**, and a test fails for
+  each. We read the code and the rules ourselves: all three are real. Somebody
+  who never heard of an offer is refused the waiting list as if they had
+  let it go; when five payments have no answer, one waits a minute longer than
+  the rule says; staff are told to ring a customer one try too early.
+- **Six rules we had broken beforehand**, unknown to it: its 45 tests notice
+  all six, each with the test of that rule. The old tests notice none.
+- **278 breaks of its own**, one at a time. Of the 228 for which the old tests
+  were run in full, those missed 69, and it closed 57 of these. The 228
+  lean towards booking, charging and the waiting list.
+- **Cost:** 171,000 tokens and just under two hours, 85 minutes of them
+  playing broken copies. Beside a change of one rule that is far too much:
+  the comparison has to hold it to the rules the change touches.
+
+What it does not show: that the main agent, given the same time and told to
+do the same, would do worse. The comparison is for that.
 
 ## What decides
 
