@@ -133,6 +133,10 @@ hold up in real use?
 
 **Someone else** runs it on their own computer.
 
+Before that, **problem reports by hand** (`problem-reports.md`; owner,
+2026-12-28): one command shows what a failure would send us, and sends it after
+a yes.
+
 ## After the first outside person
 
 Moved here by the owner, 2026-12-27: the experiments may change the
@@ -140,6 +144,7 @@ syntax, and each change would have to be made in every language.
 
 | Name | What it gives | State |
 |---|---|---|
+| Problem reports, streamed | Where people get stuck, in development and on live sites, with their consent and never their data (`problem-reports.md`) | planned |
 | One durable thing | The database is all there is to keep; the server's own log goes (`one-durable-thing.md`) | designed |
 | Lost answers | Work that was sent and never heard of again. Until then an application needs a cron that asks again, as "Ask, don't trust" has | designed |
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | designed |
