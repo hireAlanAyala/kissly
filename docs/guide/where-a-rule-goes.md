@@ -602,7 +602,7 @@ It holds for one tab. Another tab, or another device, is another page:
 only the first two designs hold across them.
 
 When an older save must not replace a newer one, see
-[saves that arrive out of order](saves-out-of-order.md).
+[action order](action-order.md).
 
 ## A rule over time
 

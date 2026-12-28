@@ -1,4 +1,7 @@
-# Saves that arrive out of order
+# Action order
+
+The network can reorder what a person did. Kissly tells you the real
+order.
 
 You drag a card to Review, and at once to Done. That is two saves. If
 the first is held up on the way, it arrives last, and the card ends in
@@ -46,6 +49,7 @@ is no second save to arrive early.
 ## What it does not do
 
 The order is of one page. Two people who move the same card are two
-pages, and which of them wins is your rule. And it is what the browser
+pages: keep a version on the row, and refuse a change to one that has
+moved on. And it is what the browser
 says: drop a stale save with it, never decide with it what someone may
 do.
