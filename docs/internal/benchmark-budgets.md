@@ -136,6 +136,23 @@ pass over the 5-probe fixed set × ~24 routes.
 | 10× | 64 850 ns |
 | **budget** | **70 000 ns** |
 
+### pack_name_benchmark.zig
+
+Kernel: `framework/pack_name.zig:Finder` over a whole text, as every
+answer of a project that uses `pack` is searched. Smoke and benchmark
+modes see the same texts.
+
+| Text | Run 1 | Run 2 | Run 3 | max | 10× | budget |
+|---|---|---|---|---|---|---|
+| ordinary, 60 KiB, 15 names | 59 205 | 59 253 | 59 309 | 59 309 | 593 090 | 600 000 |
+| lookalikes, 256 KiB, 2 497 forged names | 9 072 918 | 8 887 503 | 8 906 214 | 9 072 918 | 90 729 180 | 100 000 000 |
+| near, 256 KiB of the word alone | 687 401 | 741 527 | 705 589 | 741 527 | 7 415 270 | 8 000 000 |
+
+All in ns, 2026-12-27, on a machine that others were using. ReleaseSafe,
+what a server is, two runs: ordinary 10 618 and 10 982; lookalikes
+867 643 and 862 962; near 104 822 and 101 053. So the dearest answer a
+visitor can have searched holds the server for 0.9 ms.
+
 ### state_machine_benchmark.zig (pipeline-tier)
 
 Pipeline-tier. Exercises the state machine's prefetch + commit path

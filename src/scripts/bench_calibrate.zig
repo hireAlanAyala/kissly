@@ -48,7 +48,7 @@ const Config = struct {
 
 const configs = [_]Config{
     .{
-        .name = "default (crc_frame, hmac_session, wal_parse, route_match)",
+        .name = "default (crc_frame, hmac_session, wal_parse, route_match, pack_name)",
         .env = &.{},
         .measurement_lines = &.{
             "crc_frame_64 = ",
@@ -59,6 +59,9 @@ const configs = [_]Config{
             "hmac_session = ",
             "wal_parse = ",
             "route_match = ",
+            "pack_name ordinary = ",
+            "pack_name lookalikes = ",
+            "pack_name near = ",
         },
     },
     .{

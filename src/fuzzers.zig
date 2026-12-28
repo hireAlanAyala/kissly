@@ -41,6 +41,8 @@ pub const names = [_][]const u8{
     "prefetch_params",
     "migrations",
     "check_steps",
+    "pack_name",
+    "pack_store",
 };
 
 /// Run by `tiger-fuzz-sidecar`, compiled with the sidecar simulation's
