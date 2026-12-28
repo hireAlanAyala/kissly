@@ -131,7 +131,7 @@ And one thing known already: **the rows and the files compared**
 (`files-for-good.md`, step 4): `tiger-web pack verify` says which rows name a file
 that is gone, and which files no row names. Before experiment 4.
 
-Two things come before the first real server (owner, 2026-12-28):
+Three things come before the first real server (owner, 2026-12-28):
 
 - **The name.** Everything called Tiger Web becomes Kissly: the command, the
   package, a project's folder, the tables, the cookie, the documents. One
@@ -148,6 +148,13 @@ Two things come before the first real server (owner, 2026-12-28):
   new machine. The first round is done, and what it found is being mended
   (`fresh-machines.md`); the last one has to pass with nothing asked, before
   experiment 4.
+
+- **The command line and its help.** Someone who has never seen Kissly knows
+  what to type next: few commands, names a person guesses, a help that fits one
+  screen and is ordered by what they are doing, an example for each command.
+  Being designed; what a developer types is the owner's to choose. Built after
+  the rename, which touches the same lines, and tried in the last round on
+  fresh machines.
 
 **Experiment 4: the owner's own application**, on a real server. Does it
 hold up in real use?
