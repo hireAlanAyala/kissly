@@ -20,12 +20,8 @@ that thing and the last value after it, about three lines on the element
 (the trial's `/pattern`), or does not let the thing be changed until its
 save is answered. A recipe teaches it.
 
-Look at this again when a real application is hurt by it, and then first
-at something smaller that makes nobody wait: the server refusing a save of
-a thing when it already has a later one of it from the same page.
-
-Rule 7 below, the server refusing a request it already has, is a question
-of its own (a request the network delivers twice) and is parked with it.
+Rule 7 below, the server refusing a request it already has, was turned down
+too: `../internal/decision-order-and-repeats.md`.
 
 What follows is the design as it was.
 
