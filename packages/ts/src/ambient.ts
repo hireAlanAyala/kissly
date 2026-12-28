@@ -23,18 +23,20 @@
 // returned or threw. A failed `assert` (assert.ts) is kept the same way
 // (`phaseFail`). A worker is exempt; it is never run in a phase.
 //
-// The machine's time zone is not given either: `ambientInstall` sets the
-// process to UTC, for a phase and a worker alike.
+// The machine's time zone and locale are not given either:
+// `ambientInstall` sets the process to UTC and to American English
+// (locale.ts), for a phase and a worker alike.
 //
 // What this does not catch (the decision lists them): state kept at the
 // top of a module, synchronous system calls (a file read), the
-// environment (`process.env`, and with it the machine's locale), clocks
+// environment (`process.env`), clocks
 // reached another way (`Intl.DateTimeFormat().format()`, `performance.mark()`,
 // `process.uptime()`), `process.nextTick` (Node's own streams call it
 // when a handler writes to the console), and a handler that sets out to
 // get around it (`node:vm`, `process.binding`).
 
 import { createRequire, syncBuiltinESMExports } from "node:module";
+import { localeInstall } from "./locale.js";
 
 /** The phases that are run with the ambient sources withheld. */
 export type Phase = "route" | "prefetch" | "handle" | "render";
@@ -201,6 +203,7 @@ export function ambientInstall(): void {
   process.env.TZ = "UTC";
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (zone !== "UTC") throw new Error(`ambient: the time zone is ${zone}, not UTC`);
+  localeInstall();
 
   state.installed = true;
 }

@@ -57,6 +57,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const parse = @import("framework/parse.zig");
+const route_table = @import("framework/route_table.zig");
 const protocol = @import("framework/protocol.zig");
 const served_files = @import("framework/files.zig");
 
@@ -92,6 +93,7 @@ const annotation_binding = @import("annotation_binding.zig");
 const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_database_use = @import("annotation_database_use.zig");
 const annotation_get_writes = @import("annotation_get_writes.zig");
+const annotation_query_limit = @import("annotation_query_limit.zig");
 const annotation_size = @import("annotation_size.zig");
 const annotation_audit = @import("annotation_audit.zig");
 const annotation_statuses = @import("annotation_statuses.zig");
@@ -129,7 +131,7 @@ pub const Phase = enum {
 
 /// Parsed route match directive — `// match GET /products/:id`.
 /// Optional query param names — `// query q` extracts ?q= into params.
-const RouteMatch = struct {
+pub const RouteMatch = struct {
     method: Method,
     pattern: []const u8,
     /// The `// match` comment, in its annotation's file.
@@ -1892,6 +1894,44 @@ pub fn duplicate_check(diagnostics: *Diagnostics, annotations: []const Annotatio
     }
 }
 
+/// Two operations whose routes match one address (`route_table.zig`):
+/// refused when they match all of the same ones, for one method and path
+/// is one operation, whose `route` reads what tells requests apart (a
+/// query parameter, the body); and when they match one that neither
+/// wins, each with fixed text where the other has a parameter.
+fn routes_overlap_check(
+    allocator: std.mem.Allocator,
+    diagnostics: *Diagnostics,
+    annotations: []const Annotation,
+) !void {
+    for (annotations, 0..) |a, i| {
+        const a_match = a.route_match orelse continue;
+        for (annotations[i + 1 ..]) |b| {
+            const b_match = b.route_match orelse continue;
+            if (a_match.method != b_match.method) continue;
+            // One action written twice is said as that (`duplicate_check`).
+            if (std.mem.eql(u8, a.operation, b.operation)) continue;
+            const kind: Kind = switch (route_table.overlap(a_match.pattern, b_match.pattern)) {
+                .apart, .first, .second => continue,
+                .same => .route_shared,
+                .neither => .route_ambiguous,
+            };
+            var address = std.ArrayList(u8).init(allocator);
+            if (kind == .route_ambiguous) {
+                const w = address.writer();
+                try w.writeAll("`");
+                try route_table.address_shared(w, b_match.pattern, a_match.pattern);
+                try w.print("` is matched by `.{s}` too", .{a.operation});
+            }
+            diagnostics.add(diagnostic.make(kind, b.file_index, b_match.span, .{
+                .annotation = b.span,
+                .name = if (kind == .route_ambiguous) address.items else a.operation,
+                .related = .{ .file = a.file_index, .span = a_match.span },
+            }));
+        }
+    }
+}
+
 /// What the walk's annotations may not be, across files and
 /// operations, once every file is read: a phase written twice, an
 /// operation in two languages, a method and path two operations share,
@@ -1935,30 +1975,7 @@ pub fn operations_check(
         }
     }
 
-    // Two operations on one method and path: refused. One method and
-    // path is one operation, whose `route` reads what tells requests
-    // apart (a query parameter, the body). Two patterns that differ can
-    // still both match a request (`/products/new`, `/products/:id`):
-    // the server's guess, the sidecar's reroute and, in a Zig project,
-    // `handler_route`'s assertion under `constants.verify` stay for
-    // those.
-    for (annotations, 0..) |a, i| {
-        const a_match = a.route_match orelse continue;
-        for (annotations[i + 1 ..]) |b| {
-            const b_match = b.route_match orelse continue;
-            const same_method = a_match.method == b_match.method;
-            const same_pattern = mistakes.patterns_same(a_match.pattern, b_match.pattern);
-            // One action written twice is said as that (`duplicate_check`).
-            if (std.mem.eql(u8, a.operation, b.operation)) continue;
-            if (same_method and same_pattern) {
-                diagnostics.add(diagnostic.make(.route_shared, b.file_index, b_match.span, .{
-                    .annotation = b.span,
-                    .name = a.operation,
-                    .related = .{ .file = a.file_index, .span = a_match.span },
-                }));
-            }
-        }
-    }
+    try routes_overlap_check(allocator, diagnostics, annotations);
 
     // What the workers name: each one's `// failed`, and each
     // `action.<name>(` of its body. An operation a worker names that
@@ -2633,6 +2650,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     }
     mistakes.check(&diagnostics, annotations.items, files.items);
     try annotation_database_use.check(allocator, &diagnostics, annotations.items, files.items);
+    annotation_query_limit.check(&diagnostics, annotations.items, files.items);
     // What the server can run of a cron's prefetch: known only once
     // the queries are extracted, above.
     cron_prefetch_check(&diagnostics, annotations.items);
@@ -2931,8 +2949,8 @@ fn sql_check(
 
 /// Says which operations are a little slower than they could be: those
 /// of two round trips (`TwoTrips`), by name, with why. Nothing is wrong
-/// with them, and the words say so. An operation a worker names is left
-/// out: it has no `route` to change. Nothing when there is none.
+/// with them, and the words say so. An operation a worker names and a cron
+/// are left out: nobody waits for their rows. Nothing when there is none.
 pub fn two_trips_report(
     allocator: std.mem.Allocator,
     writer: anytype,
@@ -3132,8 +3150,6 @@ const Absent = enum {
     null_value,
     /// `String(parsed.field || "")`.
     empty,
-    /// `String(parsed.field || "0".repeat(32))`: the zero id.
-    zeros,
     /// `req.params.name ?? "text"`: the text when it is absent.
     fallback,
     /// `req.params.name || "text"`: the text when it is absent or
@@ -3160,8 +3176,8 @@ const RouteValue = union(enum) {
     body_field: struct { field: []const u8, absent: Absent },
     /// `req.params.name`, where `name` is a `// query` of the route.
     query_param: QueryValue,
-    /// `"0".repeat(32)`, or no value at all where an id is expected.
-    zero_id,
+    /// `null`, or no value at all, where an id is expected.
+    no_id,
 };
 
 pub const RouteTrace = struct {
@@ -3203,14 +3219,15 @@ pub const RouteTrace = struct {
 /// request, which is all the server has.
 pub const ServerParam = union(enum) {
     /// The path's `:id`, as 32 hex digits. A path whose `:id` is not an
-    /// id matches no route (`parse.route_params_id`): never zero.
+    /// id matches no route (`parse.route_params_id`).
     path_id,
     path_param: []const u8,
     body_field: struct { field: []const u8, absent: Absent },
     /// Read from the request's query as the sidecar reads it
     /// (`framework/query_string.zig`).
     query_param: QueryValue,
-    zero_id,
+    /// NULL: the action is given no id.
+    no_id,
     literal_int: i64,
     body_json_array: struct { field: []const u8, subfield: []const u8 },
     /// The operation's time: not the request's, and not `route`'s to
@@ -3243,7 +3260,7 @@ fn server_param(spec: ParamSpec, trace: *const RouteTrace) ?ServerParam {
     }
     return switch (value) {
         .unknown => null,
-        .zero_id => .zero_id,
+        .no_id => .no_id,
         .body_field => |body_field| .{ .body_field = .{
             .field = body_field.field,
             .absent = body_field.absent,
@@ -3284,9 +3301,8 @@ pub fn server_queries(
 /// its pattern, `query_params` its `// query` names.
 ///
 /// Followed: one `return { id, data: { ... } }` (any other return must
-/// be `null`), whose values are `req.params.name`, `"0".repeat(32)`,
-/// `parsed.field`, `String(parsed.field || "")`,
-/// `String(parsed.field || "0".repeat(32))`, a query parameter as
+/// be `null`), whose values are `req.params.name`, `parsed.field`,
+/// `String(parsed.field || "")`, a query parameter as
 /// `req.params.name`, `req.params.name || "text"` or
 /// `req.params.name ?? "text"` (any one string literal), or a `const`
 /// bound to one of those, where `parsed` is a `const` bound to
@@ -3310,12 +3326,16 @@ pub fn route_trace_ts(
 
     // No `data` returned: the handlers' `ctx.data` is `{}`, never the
     // request's body, so no field of it comes from the request.
-    var trace: RouteTrace = .{ .id = .zero_id, .body = .{ .fields = &.{} } };
+    var trace: RouteTrace = .{ .id = .no_id, .body = .{ .fields = &.{} } };
     var entries = JsEntryIterator{ .text = object };
     while (entries.next()) |entry| {
         const property = js_property(entry) orelse return RouteTrace.unknown;
         if (std.mem.eql(u8, property.key, "id")) {
-            trace.id = follow.value(property.value, 0);
+            const written = std.mem.trim(u8, property.value, " \t\r\n");
+            trace.id = if (std.mem.eql(u8, written, "null"))
+                .no_id
+            else
+                follow.value(property.value, 0);
         } else if (std.mem.eql(u8, property.key, "data")) {
             trace.body = follow.body_fields(allocator, property.value);
         }
@@ -3378,7 +3398,6 @@ const RouteFollow = struct {
     fn value(follow: *const RouteFollow, expression: []const u8, depth: u32) RouteValue {
         if (depth >= depth_max) return .unknown;
         var text = std.mem.trim(u8, expression, " \t\r\n");
-        if (js_squeezed_equal(text, "\"0\".repeat(32)")) return .zero_id;
 
         // String( ... ) around the whole expression.
         var stringified = false;
@@ -3422,7 +3441,7 @@ const RouteFollow = struct {
         // name would stack on the binding's own: not followed.
         if (fallback != null or stringified) return .unknown;
         if (!js_is_identifier(text)) return .unknown;
-        const initializer = follow.const_initializer(text) orelse return .unknown;
+        const initializer = js_const_initializer(follow.body, text) orelse return .unknown;
         return follow.value(initializer, depth + 1);
     }
 
@@ -3479,7 +3498,7 @@ const RouteFollow = struct {
         if (!js_is_identifier(name)) return false;
         const initializer = std.mem.trim(
             u8,
-            follow.const_initializer(name) orelse return false,
+            js_const_initializer(follow.body, name) orelse return false,
             " \t\r\n",
         );
         if (!std.mem.startsWith(u8, initializer, "JSON.parse(")) return false;
@@ -3491,26 +3510,6 @@ const RouteFollow = struct {
             argument = std.mem.trim(u8, argument[0..index], " \t\r\n");
         }
         return follow.is_request_member(argument, "body");
-    }
-
-    /// The expression a `const name = ...;` in the function binds. Null
-    /// if there is not exactly one such binding.
-    fn const_initializer(follow: *const RouteFollow, name: []const u8) ?[]const u8 {
-        const body = follow.body;
-        var found: ?[]const u8 = null;
-        var tokens = CodeTokenIterator{ .body = body, .line_comment = "//" };
-        while (tokens.next()) |token| {
-            if (!std.mem.eql(u8, body[token.start..token.end], "const")) continue;
-            const declared = tokens.next() orelse return null;
-            if (!std.mem.eql(u8, body[declared.start..declared.end], name)) continue;
-            const after = std.mem.trimLeft(u8, body[declared.end..], " \t");
-            if (!std.mem.startsWith(u8, after, "=")) return null;
-            if (found != null) return null;
-            const start = body.len - after.len + 1;
-            const end = js_index_top_level(body[start..], ";") orelse return null;
-            found = body[start..][0..end];
-        }
-        return found;
     }
 };
 
@@ -3543,14 +3542,32 @@ const Fallback = struct {
     }
 
     /// What a body field (or a path parameter, always there) takes
-    /// from it: `|| ""` or `|| "0".repeat(32)`, nothing else.
+    /// from it: `|| ""`, nothing else.
     fn body_absent(fallback: Fallback) ?Absent {
         if (fallback.operator != .or_else) return null;
         if (js_squeezed_equal(fallback.text, "\"\"")) return .empty;
-        if (js_squeezed_equal(fallback.text, "\"0\".repeat(32)")) return .zeros;
         return null;
     }
 };
+
+/// The expression a `const name = ...;` in `body` binds. Null
+/// if there is not exactly one such binding.
+fn js_const_initializer(body: []const u8, name: []const u8) ?[]const u8 {
+    var found: ?[]const u8 = null;
+    var tokens = CodeTokenIterator{ .body = body, .line_comment = "//" };
+    while (tokens.next()) |token| {
+        if (!std.mem.eql(u8, body[token.start..token.end], "const")) continue;
+        const declared = tokens.next() orelse return null;
+        if (!std.mem.eql(u8, body[declared.start..declared.end], name)) continue;
+        const after = std.mem.trimLeft(u8, body[declared.end..], " \t");
+        if (!std.mem.startsWith(u8, after, "=")) return null;
+        if (found != null) return null;
+        const start = body.len - after.len + 1;
+        const end = js_index_top_level(body[start..], ";") orelse return null;
+        found = body[start..][0..end];
+    }
+    return found;
+}
 
 /// True if every JavaScript object has `name` (`Object.prototype`'s
 /// members): `req.params.name` is then never undefined.
@@ -3712,6 +3729,9 @@ pub fn route_body_returned_check(
                 const property = js_property(entry) orelse continue;
                 const kind: Kind = if (std.mem.eql(u8, property.key, "body"))
                     .route_returns_body
+                else if (std.mem.eql(u8, property.key, "id") and
+                    route_id_zeros(body, property.value))
+                    .route_id_zeros
                 else if (std.mem.eql(u8, property.key, "params"))
                     .route_params_returned
                 else if (std.mem.eql(u8, property.key, "id") or
@@ -3732,6 +3752,22 @@ pub fn route_body_returned_check(
             }
         }
     }
+}
+
+/// Whether the id a `route` returns is written as 32 zeros, in the
+/// object or in the `const` it names: `"0".repeat(32)`, alone or as a
+/// fallback. Handlers wrote so when no id was those zeros. One made in
+/// another way is refused when the route runs (`idParse`).
+fn route_id_zeros(body: []const u8, value: []const u8) bool {
+    const written = std.mem.trim(u8, value, " \t\r\n");
+    const text = if (js_is_identifier(written))
+        js_const_initializer(body, written) orelse return false
+    else
+        written;
+    for ([_][]const u8{ "\"0\".repeat(32)", "'0'.repeat(32)", "0" ** 32 }) |zeros| {
+        if (std.mem.indexOf(u8, text, zeros) != null) return true;
+    }
+    return false;
 }
 
 /// The name a route function gives its request parameter: the first
@@ -4547,34 +4583,28 @@ pub fn cron_check(diagnostics: *Diagnostics, annotations: []const Annotation) vo
     }
 }
 
-/// A cron's prefetch is run by the server, always: the sidecar is called
-/// once, for the handle. So its queries must be ones the build extracted
-/// (`prefetch_plan`, one trip), and each parameter one the server has
-/// with no request: the operation's time, `ctx.now` as it is, or a
-/// number. Run after the queries are extracted. Each error is added to
-/// `diagnostics`, at the prefetch's annotation.
+/// A cron's prefetch follows a request's rules (owner, 2026-12-16): the
+/// server runs it when it can (`prefetch_plan`), and the sidecar when a
+/// parameter is computed. But a parameter that is what only a request
+/// has, as it is (its id, its data, who is asking), is nothing in any
+/// cron's run: refused, at the prefetch's annotation. Run after the
+/// queries are extracted.
 pub fn cron_prefetch_check(diagnostics: *Diagnostics, annotations: []const Annotation) void {
     for (annotations) |prefetch| {
         if (prefetch.phase != .prefetch) continue;
         if (!cron_declared(annotations, prefetch.operation)) continue;
-        const runnable = if (prefetch.two_trips != null) false else for (
-            prefetch.prefetch_queries,
-        ) |query| {
-            const params_known = for (query.params) |param| {
+        if (prefetch.two_trips != null) continue;
+        const known = for (prefetch.prefetch_queries) |query| {
+            for (query.params) |param| {
                 switch (param.source) {
                     .now, .literal_int => {},
-                    // A cron has no browser: no visitor, no user.
-                    .id, .body_field, .body_json_array, .visitor, .user => break false,
+                    .id, .body_field, .body_json_array, .visitor, .user => break,
                 }
-            } else true;
-            if (!params_known) break false;
+            } else continue;
+            break false;
         } else true;
-        if (runnable) continue;
-        const kind: Kind = if (prefetch.two_trips == .queries_many)
-            .cron_queries_too_many
-        else
-            .cron_prefetch_needs_request;
-        diagnostics.add(annotation_diagnostic(kind, prefetch, ""));
+        if (known) continue;
+        diagnostics.add(annotation_diagnostic(.cron_prefetch_needs_request, prefetch, ""));
     }
 }
 
@@ -5065,7 +5095,7 @@ pub fn emit_manifest_cron(w: anytype, ann: Annotation) !void {
 fn emit_server_param(w: anytype, param: ServerParam) !void {
     switch (param) {
         .path_id => try w.writeAll(".{ .source = .id, .field = \"\", .int_val = 0 }"),
-        .zero_id => try w.writeAll(".{ .source = .zero_id, .field = \"\", .int_val = 0 }"),
+        .no_id => try w.writeAll(".{ .source = .no_id, .field = \"\", .int_val = 0 }"),
         .path_param => |name| try w.print(
             ".{{ .source = .path_param, .field = \"{s}\", .int_val = 0 }}",
             .{name},
@@ -5126,10 +5156,9 @@ pub fn emit_manifest_queries(w: anytype, queries: []const PrefetchQuery) !void {
     try w.writeAll("]");
 }
 
-/// The project's route table, from the `// match` directives. Sorted by
-/// specificity: literal segments before parameters, longer patterns
-/// before shorter. It is the single source of truth for routing in
-/// every language.
+/// The project's route table, from the `// match` directives, the winner
+/// of two that match one address first (`route_table.zig`). It is the
+/// single source of truth for routing in every language.
 pub fn emit_routes_section(
     allocator: std.mem.Allocator,
     w: anytype,
@@ -5159,33 +5188,16 @@ pub fn emit_routes_section(
         });
     }
 
-    // Sort by specificity: more specific patterns first.
-    // Within same specificity, sort by operation name for determinism.
-    const SortCtx = struct {
-        fn specificity(pattern: []const u8) u32 {
-            // Count literal segments (non-param). More literals = more specific.
-            if (std.mem.eql(u8, pattern, "/")) return 0;
-            var score: u32 = 0;
-            const has_leading_slash = pattern.len > 0 and pattern[0] == '/';
-            var rest: []const u8 = if (has_leading_slash) pattern[1..] else pattern;
-            while (rest.len > 0) {
-                const slash = std.mem.indexOfScalar(u8, rest, '/');
-                const seg = if (slash) |s| rest[0..s] else rest;
-                if (seg.len > 0 and seg[0] != ':') score += 1;
-                score += 1; // total segment count for tiebreaking
-                rest = if (slash) |s| rest[s + 1 ..] else "";
-            }
-            return score;
-        }
-
+    // Of two that match one address, the one that wins it first
+    // (`route_table.zig`); then by name, for one order everywhere.
+    const Order = struct {
         fn less_than(_: void, a: RouteEntry, b: RouteEntry) bool {
-            const sa = specificity(a.pattern);
-            const sb = specificity(b.pattern);
-            if (sa != sb) return sa > sb; // more specific first
+            const order = route_table.before(a.pattern, b.pattern);
+            if (order != .eq) return order == .lt;
             return std.mem.order(u8, a.operation, b.operation) == .lt;
         }
     };
-    std.mem.sort(RouteEntry, routes.items, {}, SortCtx.less_than);
+    std.mem.sort(RouteEntry, routes.items, {}, Order.less_than);
 
     try w.writeAll(
         \\/// The routes, from the handlers' `// match` directives, most specific

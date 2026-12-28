@@ -42,6 +42,8 @@ pub const names = [_][]const u8{
     "migrations",
     "check_steps",
     "check_random",
+    "pack_name",
+    "pack_store",
 };
 
 /// Run by `tiger-fuzz-sidecar`, compiled with the sidecar simulation's

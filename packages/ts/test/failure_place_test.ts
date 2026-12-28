@@ -8,6 +8,7 @@
 //
 // Run: npx tsx packages/ts/test/failure_place_test.ts
 
+import { failureSaid } from "./failure_data.ts";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -106,7 +107,7 @@ export const phases = each((name) => ({
       const length = output.readUInt32LE(pos);
       const frame = output.subarray(pos + 4, pos + 4 + length);
       found.flags.push(frame[9]);
-      found.texts.push(frame[9] === ResultFlag.failure ? String(frame.subarray(11)) : "");
+      found.texts.push(frame[9] === ResultFlag.failure ? failureSaid(frame.subarray(10)) : "");
       pos += 4 + length;
     }
     return found;
@@ -138,9 +139,10 @@ console.log("a handler that threw:");
     check(name, texts[index] === `[handle] .${operation}: ${words}`, texts[index]);
   });
   const [long, sdk, returns] = texts.slice(throwing.length);
-  check("a long message is cut before its place",
-    long.endsWith("é (at src/a.ts:8:35)") && Buffer.byteLength(long) <= failure_text_max &&
-      Buffer.byteLength(long) > failure_text_max - 2, long.slice(-60));
+  const longText = Buffer.byteLength(long) - Buffer.byteLength(" (at src/a.ts:8:35)");
+  check("a long message is cut, on a character, and its place is not",
+    long.endsWith("é (at src/a.ts:8:35)") && longText <= failure_text_max &&
+      longText > failure_text_max - 2, long.slice(-60));
   check("what the SDK refuses is at the line that called it",
     sdk.startsWith("[handle] .sdk: db.execute: ?1 is undefined") &&
       sdk.endsWith(" (at src/a.ts:10:49)"), sdk);
@@ -199,9 +201,9 @@ export function route(req: any) {
 `);
     process.chdir(project);
     const one = routeIdPlace("one");
-    check("the one it returns", one === " (at src/one.ts:10:5)", one);
+    check("the one it returns", one === "src/one.ts:10:5", one);
     const several = routeIdPlace("several");
-    check("of several, the function", several === " (at src/several.ts:2:1)", several);
+    check("of several, the function", several === "src/several.ts:2:1", several);
     check("a file that is gone says none", routeIdPlace("gone") === "", routeIdPlace("gone"));
     check("an action that is not there says none", routeIdPlace("nosuch") === "");
   } finally {

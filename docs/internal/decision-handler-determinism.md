@@ -78,6 +78,19 @@ the same one on every machine and when replayed. It is set in the
 process, not in the environment the server gives it, because a project's
 `start` line is the project's and may set its own.
 
+## The locale is `en_US`
+
+Owner, 2026-12-26: whatever the machine has. `ambientInstall` calls
+`localeInstall` (`packages/ts/src/locale.ts`), which wraps every function
+of JavaScript's that falls back to the machine's locale, so that it is
+given `en-US`: the constructors of `Intl`, the numbers', dates' and
+texts' `toLocale...` methods, `localeCompare` and `navigator.language`.
+Wrapped, and not set once as the zone is, because Node reads the locale
+when it starts and cannot be told another; and a project's `start` line
+may set its own environment. A locale the code names is kept, and one
+Node does not have falls back to `en-US`. Rust's standard library has no
+locale, and neither have the Zig handlers.
+
 ## The build's check stays
 
 `nondeterminism_check` (`src/annotation_body_checks.zig`) refuses the same
@@ -113,9 +126,7 @@ SQL asks for no time and no randomness".
   read what an earlier one left. The largest hole for replay.
 - Synchronous system calls: `fs.readFileSync`, `child_process.execSync`
   and the like.
-- The environment: `process.env`, and the machine's locale
-  (`toLocaleString`). Node reads the locale from the environment when it
-  starts, so unlike the time zone it cannot be set from inside.
+- The environment: `process.env`.
 - Clocks reached another way: `Intl.DateTimeFormat().format()` with no
   date, `performance.mark()`, `process.uptime()`, an event's
   `timeStamp`.

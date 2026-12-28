@@ -118,6 +118,7 @@
 //! root entry. A start on two files that do not share it is refused.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
 const cs = @import("checksum.zig");
@@ -226,13 +227,18 @@ pub const DispatchEnd = enum(u8) {
 ///   named:  [u16 operation][u128 id][u16 data_len][data]
 ///   failed: [u8 WorkerEnded]
 ///           with operation_failed: [u16 operation][u128 id][u16 data_len][data]
+///           with any other: [u16 reason_len][reason], since version 7
 ///
+/// The reason is what the failure operation is told of why the run
+/// failed (`protocol.worker_failure_envelope`): a restart submits that
+/// operation again, and tells it the same.
 /// A lost one degrades to `no_answer` at the next start; it never makes
 /// a second record.
 pub const RunEnded = struct {
     reference: u128,
     end: pd.PendingDispatch.End,
-    /// The named operation's data, or empty.
+    /// The named operation's data, or why the run failed (empty only
+    /// when read from an entry before `format_version_reason`).
     data: []const u8,
 
     const end_named: u8 = 1;
@@ -245,6 +251,8 @@ pub const RunEnded = struct {
 
     comptime {
         assert(size_max == 4_134);
+        // A failure with its reason is shorter.
+        assert(1 + 16 + 1 + 2 + protocol.failure_text_max < size_max);
     }
 
     /// Write the body into `buf`, and return its length.
@@ -274,15 +282,20 @@ pub const RunEnded = struct {
             stdx.copy_disjoint(.exact, u8, buf[pos..][0..run_ended.data.len], run_ended.data);
             pos += run_ended.data.len;
         } else {
-            assert(run_ended.data.len == 0);
+            assert(run_ended.data.len <= protocol.failure_text_max);
+            std.mem.writeInt(u16, buf[pos..][0..2], @intCast(run_ended.data.len), .little);
+            pos += 2;
+            stdx.copy_disjoint(.exact, u8, buf[pos..][0..run_ended.data.len], run_ended.data);
+            pos += run_ended.data.len;
         }
         assert(pos <= size_max);
         return pos;
     }
 
-    /// The body read back, or null when it is not one: read from disk,
-    /// so checked. `data` is a slice of `body`.
-    pub fn read(body: []const u8) ?RunEnded {
+    /// The body of an entry of `version` read back, or null when it is
+    /// not one: read from disk, so checked. `data` is a slice of `body`.
+    pub fn read(version: u8, body: []const u8) ?RunEnded {
+        assert(version_read(version));
         if (body.len < 1 + 16) return null;
         const kind = body[0];
         const reference = std.mem.readInt(u128, body[1..17], .little);
@@ -296,9 +309,17 @@ pub const RunEnded = struct {
                 ended = std.meta.intToEnum(protocol.WorkerEnded, body[pos]) catch return null;
                 pos += 1;
                 if (ended.? != .operation_failed) {
-                    if (body.len != pos) return null;
                     const end: pd.PendingDispatch.End = .{ .failed = .{ .ended = ended.? } };
-                    return .{ .reference = reference, .end = end, .data = "" };
+                    if (version < format_version_reason) {
+                        if (body.len != pos) return null;
+                        return .{ .reference = reference, .end = end, .data = "" };
+                    }
+                    if (body.len < pos + 2) return null;
+                    const reason_len = std.mem.readInt(u16, body[pos..][0..2], .little);
+                    if (body.len != pos + 2 + reason_len) return null;
+                    const reason = body[pos + 2 ..];
+                    if (!pd.PendingDispatch.end_valid(end, reason)) return null;
+                    return .{ .reference = reference, .end = end, .data = reason };
                 }
             },
             else => return null,
@@ -343,7 +364,9 @@ pub const RunEnded = struct {
 /// downgrade is not supported. Version 6: the `migration` field, of
 /// bytes that were zero until then. A start reads it and does nothing
 /// with it: `tiger-replay` stops where it changes (`replay.zig`),
-/// because the SQL after it was written for other tables.
+/// because the SQL after it was written for other tables. Version 7: a
+/// `run_ended` entry of a run that failed holds why (`RunEnded`); an
+/// entry of 5 or 6 is read without.
 ///
 /// Entries are written in this version. A log is read when its root
 /// and each of its entries are of a version from
@@ -359,7 +382,7 @@ pub const RunEnded = struct {
 /// first entry of version 4, which it does not take for an entry, and
 /// sets that entry and all after it aside: a downgrade on such a log
 /// is not supported.
-pub const format_version: u8 = 6;
+pub const format_version: u8 = 7;
 
 /// The oldest version a log is read in: 3, the version of the logs
 /// written before the entry kinds of 4 (`format_version`), which a
@@ -369,6 +392,9 @@ pub const format_version_oldest_read: u8 = 3;
 
 /// The first version whose entries say the migration of their tables.
 pub const format_version_migration: u8 = 6;
+
+/// The first version whose entries say why a run failed (`RunEnded`).
+pub const format_version_reason: u8 = 7;
 
 /// A log, or an entry, of `version` is read.
 pub fn version_read(version: u8) bool {
@@ -383,7 +409,7 @@ pub fn entry_kind_known(version: u8, flags: u8) bool {
     const last: EntryFlags = switch (version) {
         3 => .dead_dispatch,
         4 => .completion_failure,
-        5, 6 => .run_ended,
+        5, 6, 7 => .run_ended,
         else => unreachable,
     };
     return flags <= @intFromEnum(last);
@@ -652,6 +678,9 @@ pub fn WalType(comptime Operation: type) type {
         op_unwritten_first: u64,
         /// How many entries took a place and were not written.
         entries_unwritten: u64,
+        /// The bytes of the file's whole entries: where it is cut when
+        /// the disk had no room for the next (`entry_room_refused`).
+        file_size: u64,
 
         /// What this start found in the file (`Recovery`).
         recovery: Recovery,
@@ -667,13 +696,26 @@ pub fn WalType(comptime Operation: type) type {
         /// its COMMIT has not returned. 0 when there is none. No other
         /// entry is appended until it has (`transaction_committed`).
         op_uncommitted: u64,
+        /// What the log was before that entry, for a COMMIT that failed
+        /// with nothing saved (`transaction_commit_failed`).
+        uncommitted_before: Before,
 
-        /// The latest timestamp of a mutation's entry (`of_mutation`):
+        /// The timestamp of the last mutation's entry (`of_mutation`):
         /// in the file at the start, among the entries kept, and since
         /// then of the transactions that commit, their entry written or
         /// not (`disabled`). Seconds; 0 when there is none. No later
-        /// mutation's entry is before it.
+        /// mutation's entry is before it, but when a person said that
+        /// the clock is right and it is not (`clock_is_right`).
         mutation_timestamp_s: i64,
+
+        /// Test only: the next write of an entry finds no room.
+        test_room_none: bool = false,
+
+        pub const Before = struct {
+            parent: u128,
+            file_size: u64,
+            mutation_timestamp_s: i64,
+        };
 
         /// An assembled entry: its place, and the checksum the marker
         /// is given (0 while the log takes no writes).
@@ -749,6 +791,7 @@ pub fn WalType(comptime Operation: type) type {
             parent: u128,
             recovery: Recovery,
             mutation_timestamp_s: i64,
+            file_size: u64,
         };
 
         /// Nothing was changed by a start that ends in one of these.
@@ -923,9 +966,11 @@ pub fn WalType(comptime Operation: type) type {
                 .disabled = false,
                 .op_unwritten_first = 0,
                 .entries_unwritten = 0,
+                .file_size = result.file_size,
                 .recovery = result.recovery,
                 .prepared = null,
                 .op_uncommitted = 0,
+                .uncommitted_before = undefined,
                 .migration = 0,
                 .mutation_timestamp_s = result.mutation_timestamp_s,
             };
@@ -1029,6 +1074,7 @@ pub fn WalType(comptime Operation: type) type {
                 .parent = root.header.checksum,
                 .recovery = recovery,
                 .mutation_timestamp_s = 0,
+                .file_size = @sizeOf(RootEntry),
             };
         }
 
@@ -1063,8 +1109,10 @@ pub fn WalType(comptime Operation: type) type {
         /// its transaction's SQL and marker succeeded, and no other
         /// until its COMMIT has returned (`commit_prepared`,
         /// `op_uncommitted`); a COMMIT that fails stops the process
-        /// (`Storage.commit`); and SQLite and this file each keep a
-        /// prefix of what they were given.
+        /// (`Storage.commit`), or saved nothing for want of room, and
+        /// then its entry is cut from the file before another is written
+        /// (`transaction_commit_failed`); and SQLite and this file each
+        /// keep a prefix of what they were given.
         fn recover(
             path: [:0]const u8,
             fd: std.posix.fd_t,
@@ -1161,6 +1209,7 @@ pub fn WalType(comptime Operation: type) type {
                 .parent = scan.checksum_last,
                 .recovery = recovery,
                 .mutation_timestamp_s = scan.mutation_timestamp_s,
+                .file_size = scan.end,
             };
         }
 
@@ -1312,12 +1361,10 @@ pub fn WalType(comptime Operation: type) type {
                     }
                 }
 
-                // The latest, and not the last: a log written before
-                // mutations' times only went forward may hold an earlier
-                // one after it.
-                if (hdr.of_mutation()) {
-                    scan.mutation_timestamp_s = @max(scan.mutation_timestamp_s, hdr.timestamp);
-                }
+                // The last, and not the latest: an earlier one after a
+                // later is a clock that was ahead, and a person's word
+                // that it is right since (`clock_is_right`).
+                if (hdr.of_mutation()) scan.mutation_timestamp_s = hdr.timestamp;
                 scan.checksum_last = hdr.checksum;
                 scan.op_last = hdr.op;
                 scan.entries += 1;
@@ -1587,7 +1634,7 @@ pub fn WalType(comptime Operation: type) type {
             assert(completes.op < hdr.op);
             const body = hdr.body_sections(entry_data[0..hdr.entry_len]) orelse return false;
             const run_ended = if (hdr.write_count == 0 and hdr.dispatch_count == 0)
-                RunEnded.read(body)
+                RunEnded.read(hdr.version, body)
             else
                 null;
             if (run_ended) |ended| {
@@ -1835,7 +1882,12 @@ pub fn WalType(comptime Operation: type) type {
                     return .marker_refused;
                 }
             }
-            wal.entry_write(buf);
+            const before: Before = .{
+                .parent = wal.parent,
+                .file_size = wal.file_size,
+                .mutation_timestamp_s = wal.mutation_timestamp_s,
+            };
+            if (!wal.entry_write(buf)) return .no_room;
             if (prepared.worker and wal.disabled) {
                 // Its own write failed: it took its place unwritten, and
                 // the marker moved with the transaction that rolls back.
@@ -1843,14 +1895,66 @@ pub fn WalType(comptime Operation: type) type {
                 return .log_off;
             }
             wal.op_uncommitted = prepared.op;
-            // Only its COMMIT is left, and one that fails stops the
-            // process. An entry refused above leaves this as it was.
+            wal.uncommitted_before = before;
+            // Only its COMMIT is left. An entry refused above leaves
+            // this as it was.
             assert(prepared.timestamp >= wal.mutation_timestamp_s);
             wal.mutation_timestamp_s = prepared.timestamp;
             return .written;
         }
 
-        pub const CommitPrepared = enum { written, marker_refused, log_off };
+        /// `no_room`: the disk is full, and the file is as it was: the
+        /// entry has no place in it.
+        pub const CommitPrepared = enum { written, marker_refused, log_off, no_room };
+
+        /// The COMMIT of the open transaction failed, with nothing of it
+        /// saved (`Storage.commit_or_full`): its entry, if it has one, is
+        /// cut from the file, and its place is given to the next. On the
+        /// disk before anything else is written: a machine that stopped
+        /// with the old entry in the file, and the next at its place in
+        /// the database, would leave two histories (`HistoryMismatch`).
+        ///
+        /// A file that cannot be cut stops the process, as a COMMIT that
+        /// fails in any other way does: recovery finds the entry last.
+        pub fn transaction_commit_failed(wal: *Wal) void {
+            assert(wal.prepared == null);
+            if (wal.op_uncommitted == 0) return;
+            assert(wal.op_uncommitted == wal.op - 1);
+            const before = &wal.uncommitted_before;
+            wal.mutation_timestamp_s = before.mutation_timestamp_s;
+            if (wal.disabled) {
+                // Not in the file. Its place stays taken, as any other's
+                // that was not written.
+                assert(wal.file_size == before.file_size);
+                wal.op_uncommitted = 0;
+                return;
+            }
+            assert(before.file_size < wal.file_size);
+            if (!file_cut(wal.fd, before.file_size)) {
+                @panic("wal: the entry of a save that failed cannot be taken out of the log");
+            }
+            std.posix.fsync(wal.fd) catch
+                @panic("wal: the log without the entry of a save that failed cannot be synced");
+            wal.file_size = before.file_size;
+            wal.parent = before.parent;
+            wal.op = wal.op_uncommitted;
+            wal.op_uncommitted = 0;
+            if (constants.verify) wal.invariants();
+        }
+
+        /// A person said that the clock is right and that the last save's
+        /// time, ahead of it, is not (`start --clock-is-right`): the next
+        /// mutation has the clock's time, `now_s`. Before anything is
+        /// written, and before the server reads the time from here.
+        pub fn clock_is_right(wal: *Wal, now_s: i64) void {
+            assert(now_s > 0);
+            assert(wal.mutation_timestamp_s > now_s);
+            assert(wal.prepared == null);
+            assert(wal.op_uncommitted == 0);
+            // One second less: `StateMachine.mutations_resume` takes the
+            // end of the second it is given.
+            wal.mutation_timestamp_s = now_s - 1;
+        }
 
         /// The transaction of the entry last written has committed.
         /// A mutation that logged nothing (no writes, no workers)
@@ -1864,7 +1968,8 @@ pub fn WalType(comptime Operation: type) type {
 
         /// A transaction is rolled back only before its entry is
         /// written: afterwards there is the COMMIT and nothing else,
-        /// and a COMMIT that fails stops the process.
+        /// and one that fails stops the process or has its entry taken
+        /// back first (`transaction_commit_failed`).
         pub fn transaction_rolled_back(wal: *const Wal) void {
             assert(wal.prepared == null);
             assert(wal.op_uncommitted == 0);
@@ -1873,7 +1978,8 @@ pub fn WalType(comptime Operation: type) type {
         /// Append the entry that ends a dispatch outside a transaction:
         /// its run named no operation (`run_named_none`). It belongs to
         /// no transaction and does not move the marker: the database
-        /// knows nothing of it.
+        /// knows nothing of it. False when the disk has no room for it:
+        /// it is nowhere.
         pub fn append_dispatch_end(
             wal: *Wal,
             operation: Operation,
@@ -1881,7 +1987,7 @@ pub fn WalType(comptime Operation: type) type {
             completes: pd.DispatchId,
             end: DispatchEnd,
             buf: []u8,
-        ) void {
+        ) bool {
             const flags = end.flags();
             assert(flags == .run_named_none);
             assert(!flags.in_transaction());
@@ -1902,15 +2008,16 @@ pub fn WalType(comptime Operation: type) type {
             };
             wal.entry_prepare(&hdr, "", "", null, buf);
             assert(!wal.prepared.?.worker);
-            wal.entry_write(buf);
+            return wal.entry_write(buf);
         }
 
         /// Append the entry that says how the run of a dispatch ended
         /// (`run_ended`), outside any transaction: it moves no marker
         /// and resolves nothing. Written where the end is set, so that
         /// a restart submits what the run came to. Not written while the
-        /// file takes no writes (it takes its place, as any entry): the
-        /// end is then in memory only, and `no_answer` after a restart.
+        /// file takes no writes (it takes its place, as any entry), or
+        /// when the disk has no room (false: it takes none): the end is
+        /// then in memory only, and `no_answer` after a restart.
         pub fn append_run_ended(
             wal: *Wal,
             operation: Operation,
@@ -1918,7 +2025,7 @@ pub fn WalType(comptime Operation: type) type {
             completes: pd.DispatchId,
             run_ended: RunEnded,
             buf: []u8,
-        ) void {
+        ) bool {
             assert(operation.is_worker());
             assert(completes.valid());
             assert(completes.op < wal.op);
@@ -1940,7 +2047,7 @@ pub fn WalType(comptime Operation: type) type {
             const body_len = run_ended.write(&body);
             wal.entry_prepare(&hdr, body[0..body_len], "", null, buf);
             assert(!wal.prepared.?.worker);
-            wal.entry_write(buf);
+            return wal.entry_write(buf);
         }
 
         /// Shared entry assembly: header + body sections → checksum.
@@ -2042,8 +2149,9 @@ pub fn WalType(comptime Operation: type) type {
         }
 
         /// Write the prepared entry to the file, or count it when the
-        /// file takes no writes.
-        fn entry_write(wal: *Wal, buf: []const u8) void {
+        /// file takes no writes. False when the disk has no room for it:
+        /// the file is as it was, and the entry took no place.
+        fn entry_write(wal: *Wal, buf: []const u8) bool {
             defer if (constants.verify) wal.invariants();
 
             const prepared = wal.prepared.?;
@@ -2052,12 +2160,13 @@ pub fn WalType(comptime Operation: type) type {
 
             if (wal.disabled) {
                 wal.entry_unwritten();
-                return;
+                return true;
             }
             assert(prepared.checksum != 0);
             assert(prepared.entry_len <= buf.len);
 
-            write_all(wal.fd, buf[0..prepared.entry_len]) catch |err| {
+            wal.entry_bytes_write(buf[0..prepared.entry_len]) catch |err| {
+                if (wal.entry_room_refused(err)) return false;
                 log.mark.warn("write failed ({}) at op {d}: the server keeps running without " ++
                     "its log, and nothing more is written to it until the server is " ++
                     "started again. Until then: a request whose handler dispatches a " ++
@@ -2073,11 +2182,46 @@ pub fn WalType(comptime Operation: type) type {
                 wal.disabled = true;
                 wal.op_unwritten_first = wal.op;
                 wal.entry_unwritten();
-                return;
+                return true;
             };
 
             wal.parent = prepared.checksum;
+            wal.file_size += prepared.entry_len;
             wal.op += 1;
+            return true;
+        }
+
+        fn entry_bytes_write(wal: *Wal, bytes: []const u8) !void {
+            if (builtin.is_test and wal.test_room_none) {
+                wal.test_room_none = false;
+                // A part of it, as a disk that fills in the middle does.
+                try write_all(wal.fd, bytes[0..@divFloor(bytes.len, 2)]);
+                return error.NoSpaceLeft;
+            }
+            try write_all(wal.fd, bytes);
+        }
+
+        /// Whether a write that failed did so for want of room, with what
+        /// was written of the entry cut away again: the log goes on when
+        /// there is room, where any other error is its end (`disabled`).
+        fn entry_room_refused(wal: *const Wal, err: anyerror) bool {
+            switch (err) {
+                error.NoSpaceLeft, error.DiskQuota => {},
+                else => return false,
+            }
+            return file_cut(wal.fd, wal.file_size);
+        }
+
+        /// The file is `size` bytes long, cut to that when it was longer.
+        /// False when it cannot be: it is no file that has a length
+        /// (/dev/full in the tests), or the disk failed.
+        fn file_cut(fd: std.posix.fd_t, size: u64) bool {
+            assert(size >= @sizeOf(RootEntry));
+            const stat = std.posix.fstat(fd) catch return false;
+            // Cutting never makes a file longer.
+            if (stat.size < size) return false;
+            std.posix.ftruncate(fd, size) catch return false;
+            return true;
         }
 
         /// An entry that is not written takes its place all the same.
@@ -2093,6 +2237,7 @@ pub fn WalType(comptime Operation: type) type {
             assert(wal.fd > 0);
             assert(wal.op > 0);
             assert(wal.parent != 0);
+            assert(wal.file_size >= @sizeOf(RootEntry));
             if (wal.prepared) |prepared| assert(prepared.op == wal.op);
             if (wal.op_uncommitted != 0) assert(wal.op_uncommitted == wal.op - 1);
             if (wal.disabled) {

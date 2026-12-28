@@ -202,8 +202,9 @@ pub const Simulated = struct {
     /// clock production took it by. Of two trips, both are taken by the
     /// clock of the second, which commits: the first is stamped nowhere.
     fn commit_give(driver: *Simulated) void {
-        // A request `route` declined: it leaves no record, so no draw.
-        if (driver.draws_given == 0) return;
+        // Every CALL answered left a record in production, one of a
+        // request `route` turned away too, and each draws its reference.
+        assert(driver.draws_given > 0);
         // The operation's reference was the last draw made: a run it
         // dispatches draws its own once this has committed.
         const draw = &driver.script.draws[driver.draws_given - 1];

@@ -614,7 +614,7 @@ const TestServer = struct {
         }
     }
 
-    fn on_broken(context: *anyopaque, _: u8) void {
+    fn on_broken(context: *anyopaque, _: u8, _: []const u8) void {
         const server: *TestServer = @ptrCast(@alignCast(context));
         server.broken += 1;
     }
@@ -970,6 +970,12 @@ const test_worker_grace_ticks: u32 = 500;
 /// read.
 const TestNoStorage = struct {
     pub const QueryMode = enum { query, query_all };
+    raw_fault: protocol.SqlFault = .sql,
+
+    pub fn raw_error(_: anytype) []const u8 {
+        return "the test storage refused it";
+    }
+
     pub fn query_raw_worker(
         _: *const TestNoStorage,
         _: []const u8,
@@ -985,7 +991,12 @@ const TestNoStorage = struct {
 /// Answers each query with no columns and no rows.
 const TestEmptyStorage = struct {
     pub const QueryMode = enum { query, query_all };
+    raw_fault: protocol.SqlFault = .sql,
     queries: *u32,
+    pub fn raw_error(_: anytype) []const u8 {
+        return "the test storage refused it";
+    }
+
     pub fn query_raw_worker(
         storage: *const TestEmptyStorage,
         _: []const u8,

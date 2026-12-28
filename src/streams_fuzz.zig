@@ -2462,9 +2462,15 @@ fn call_answer(env: *Env, slot_index: usize, assignment: u64) void {
     switch (call.function) {
         .handle_render => handle_render_answer(env, call),
         // A transfer and a stream's page both run their queries on one
-        // trip; nothing this fuzzer answers dispatches a worker, so no
-        // operation is ever submitted.
-        .route_prefetch, .submitted_prefetch => unreachable,
+        // trip.
+        .route_prefetch => unreachable,
+        // A cron's first trip: it declares nothing. Nothing this fuzzer
+        // answers dispatches a worker, so no operation is ever submitted.
+        .submitted_prefetch => {
+            const operation = std.mem.readInt(u16, call.args[0..2], .big);
+            assert(App.is_cron(@enumFromInt(operation)));
+            result_write(env, call, .success, "\x00\x00");
+        },
     }
 }
 
@@ -2606,7 +2612,8 @@ fn row_version(rows: []const u8) i64 {
 /// A cron's run: nothing to do, nothing written.
 fn cron_answer(env: *Env, call: Call, seen: HandleRender) void {
     assert(seen.path.len == 0);
-    assert(seen.body.len == 0);
+    const one_trip = App.prefetch_specs[@intFromEnum(seen.operation)] != null;
+    assert(std.mem.eql(u8, seen.body, if (one_trip) "" else "{}"));
     var encoder: Encoder = .{ .buffer = env.answer };
     answer_head_encode(&encoder, .none, 0);
     answer_tail_encode(&encoder, null);

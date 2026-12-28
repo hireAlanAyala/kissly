@@ -70,8 +70,8 @@ export function assert(condition: boolean): asserts condition {
 }
 
 function seenAdd(places: Set<string>): void {
-  const place = /^ \(at (.*)\)$/.exec(thrownPlace(new Error()));
-  if (place !== null) places.add(place[1]);
+  const place = thrownPlace(new Error());
+  if (place !== "") places.add(place);
 }
 
 function kindOf(value: unknown): string {

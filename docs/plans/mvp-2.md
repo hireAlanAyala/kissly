@@ -1,5 +1,8 @@
 # MVP 2.0: what is in progress, next, loose and put off
 
+**The map, in order and under simple names: `mvp-map.md`.** This page is
+the detail behind it.
+
 2026-12-26. The one list of what is left before someone else runs Kissly
 on their own computer, with tools that show their application is right.
 What it is all for: `../internal/mission.md`.
@@ -35,10 +38,13 @@ Each line points to where the thing is worked out. A line that says
 - [x] `tiger-web trace` says in the terminal where the time went: #149,
   merged 2026-12-27.
 - [x] The errors that leave a developer stuck: #155.
-- [x] Recipes in the docs, and the first: #157.
+- [x] Recipes in the docs, and the first: #157, made "Chaining actions"
+  in #161.
 - [x] Every SQL statement checked, and the database's promises listed: #158.
 - [x] A site's data in a folder, one server on it by any name: #159.
-- [x] The list an auditor reads, `audit.txt` (`check.md`).
+- [x] The list an auditor reads, `audit.txt` (`check.md`): #162.
+- [x] Backup, restore, and saves rescued when the database's file is
+  replaced or deleted (`keep-the-data.md`, step 4): #163.
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Merged 2026-12-27 in #141: the
   frame checksum, reading a browser's headers, the check of a page for
@@ -110,7 +116,12 @@ What it asks of Kissly, most important first:
    worker that used a new key for each try of a refund, which pays twice.
    Ruled by the owner, 2026-12-27: `given {...}` under the worker's end
    (`action-tests.md`). Merged: #150.
-   The worker's own code needs an answer too.
+   - [ ] **The worker's own code runs in no test**, so the second of the
+     two is still unseen. No design yet; it needs one of its own.
+     `given` states what a worker was asked for, `check`'s workers' ends
+     state how it ended, and neither runs what is between. To settle:
+     what stands in for the outside service, and how a test says that a
+     second try must not do the thing twice.
 2. [ ] **Nothing says which rules have no test that would notice.** This
    is what pays for repeating checks (`decision-repeat-checks.md`). The
    auditor's page names a refusal no test reached. `check`, left running,
@@ -209,6 +220,57 @@ clocks change, a refund the company refuses for good.
   built. The same again after it: the difference is what the tool is
   worth.
 
+**Turn 1** (2026-12-27): 14 complaints in customers' words, 14 fixed, each
+with a test seen to fail without its fix, in 31 minutes. One fix broke
+another rule, and `check` said so. By the agent's own estimate 15% of the
+effort went to Kissly (30% in the first run); to be counted from the
+records. What it asks of Kissly:
+
+- [ ] An apostrophe in the text of a template inside a template stops the
+  build with "render has no body here": a wrong reason, and a wrong refusal.
+- [ ] Sign-in mails took every worker's place, and refunds waited behind
+  them: fair workers (`workers-places-and-lost-work.md`), two complaints.
+- [ ] `check` passed the application with all 14 faults in it, and
+  `audit.txt` pointed to none.
+- [ ] A test cannot take a value out of a page and send it back.
+- [ ] When a cron runs within a test has to be worked out by hand; it caused
+  most first failures of new tests.
+- [ ] The guide has no page about moving to a newer Kissly, and nothing says
+  that a Dockerfile still starts the server with an option that is gone.
+- [ ] Notes that say nothing is wrong bury the lines that matter in what
+  `check` prints.
+
+**Turn 2** (2026-12-27): 9 complaints, all fixed by the agent's word; by the
+attacker's own tests 8 are, and the ninth rule is kept in two of the three
+actions it holds for. `check` passed with that. Framework: 13% of the
+effort, by the agent's estimate. What it asks of Kissly beside turn 1's:
+
+- [ ] **A rule kept in some of the actions that write the same thing.**
+  `audit.txt` names every action that ends a hold, and nothing points at
+  the one a new rule left out. Both turns had one.
+- [ ] Fair workers again, the worst find of the turn: one person whose bank
+  is silent takes all 16 places, and nobody can book or sign in. The
+  application now counts for itself, which it should not have to.
+- [ ] The step of a test that ends in `no_room` does not say what that is.
+- [ ] A test that names a new status is refused by the build on the code
+  before the fix, so it cannot be seen to fail there.
+- [ ] The note "written once, a letter from" was shown 18 times and was
+  never right.
+
+**The interface trial** (asked for by the owner, 2026-12-27, running): the
+browser's side was tried with drag and drop once, before its engine was
+built, and never with a table or a drawing. Three pages in a real browser,
+on the default primitives and without live pages, which are for later.
+The owner's rules for them:
+
+- What the browser holds is signals.
+- What signals cannot carry is broken into smaller pieces, or makes a trip
+  to the server: that is the way out.
+- For quick feedback, or a loading state while the server answers, the
+  browser sets a signal and the server's answer resets it.
+
+It goes before the comparison with Next.js.
+
 **The planted faults are the measure of `check`.** The 88 edits are kept,
 with the application, its tests and the 14 failing ones. After each new
 tool (`given`, the auditor's page, random requests, breaking each rule,
@@ -261,17 +323,40 @@ From `syntax-audit.md` unless said otherwise.
 
 - [ ] Webhooks, `// signed`, and an HTTP code chosen now and then,
   `// http` (`webhooks.md`), after the syntax items here.
-- [ ] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
+- [ ] **A command that prints an action as a raw HTTP request** (the owner,
+  2026-12-27), for a caller that is not a browser, such as another service.
+  The build knows the method, the address and its parameters; a call kept
+  by `dev` can give a real body. Printed as a `curl` line, plain text. The
+  command's name is not ruled. To settle with it, since such a caller meets
+  each of them:
+  - the answer is HTML or page events, made for a page, not data;
+  - a request that failed is answered 200 with a page, so the caller cannot
+    tell (`webhooks.md`, `// http`, is part of an answer);
+  - who the caller is: only the cookie names a user (`// signed` covers a
+    service that signs);
+  - the names of the body's fields are only as sure as the calls seen, until
+    an action's input is declared (`developer-primitives.md`).
+- [ ] **`status`: what the server is doing now** (proposed). Requests,
+  workers, crons, live pages, processes; the health address uses the same
+  facts. First of the three: the server guide needs it. The split between
+  these and the records: `repl-and-status.md`.
+- [ ] **`repl`: what an action would do** (the owner's goal of April 2026).
+  Run by name, address or reference, on given, made-up or recorded data, one
+  phase or all, nothing saved. The raw HTTP request above is one of its
+  options. After `check`'s random requests.
+- [ ] **Each phase's and query's time in the records the server keeps**, so
+  that a slow request can be explained afterwards. No new command.
+- [x] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
   build refuses it.
-- [ ] Two routes that match one address: fixed text wins over a
+- [x] Two routes that match one address: fixed text wins over a
   parameter; where that does not decide, a build error.
-- [ ] `ctx.id` is `null` when there is none.
-- [ ] The locale handlers see is `en_US`.
+- [x] `ctx.id` is `null` when there is none.
+- [x] The locale handlers see is `en_US`.
 - [ ] The shop follows "the handler decides, the database is thin"
   (`../internal/decision-application-rules.md`): the few constraints that
   are decisions (a paid order names its charge, a line's total, an order
   has items) become `assert`s in the handlers that write them.
-- [ ] A cron's prefetch may use a computed parameter.
+- [x] A cron's prefetch may use a computed parameter.
 - [ ] The command line and the project's files (pieces 14 and 15), and a
   CALL as text (piece 16).
 - [ ] A route's `null` only for a request no page sends: the shop does
@@ -313,8 +398,8 @@ The owner, 2026-12-27. What an error owes its reader:
 - [ ] **The database's guarantees, each with its proof**: 8 of 35 are
   proved today and none of the floor's nine whole. Decided:
   `database-guarantees.md`.
-- [ ] The page's side in the same form: what an answer on the page
-  promises, each with its test. After the database's. Why, and what a
+- [ ] MVP 3.0 (the owner, 2026-12-27): the page's side in the same form,
+  what an answer on the page promises, each with its test. Why, and what a
   runner that is not a browser would need:
   `../internal/decision-page-runner.md`.
 - [ ] Three things nobody holds with SQLite, found by listing what a

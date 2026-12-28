@@ -310,9 +310,8 @@ fn moved(call: &mut Call) {
     );
 }
 
-// `quote`: its route shares place_order's pattern and declines but for
-// `?quote`, so a one-trip CALL the server named it for goes to
-// place_order's.
+// `quote`: an address `moved`'s pattern matches too, and a route that
+// declines but for `?quote`.
 
 fn quote_route(req: &Request) -> Option<NoData> {
     req.param("quote").map(|_| NoData)
@@ -482,9 +481,9 @@ pub static TABLE: Table = Table {
         operation("moved", MOVED_VALUE, Kind::Request, moved),
     ],
     routes: &[
-        route("quote", Method::Post, "/orders"),
+        route("quote", Method::Post, "/orders/quote"),
+        route("moved", Method::Post, "/orders/:part"),
         route("place_order", Method::Post, "/orders"),
-        route("moved", Method::Post, "/moved"),
     ],
     body_max: 4_096,
     assertions: ASSERTIONS,

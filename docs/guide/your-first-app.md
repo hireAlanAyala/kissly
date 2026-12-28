@@ -83,7 +83,8 @@ export function handle(_ctx: HandleContext): string {
 }
 ```
 
-- `// match GET /` is the address it answers.
+- `// match GET /` is the address it answers. Where two match one
+  address, fixed text wins: `/items/new` over `/items/:name`.
 - `// live` keeps open pages current. When any action writes to a table
   this one read, the server renders the page again and sends it to
   every browser that has it open. That is how the second window got its
@@ -429,6 +430,8 @@ and the handler makes it polite. Put `[ctx.id, ctx.visitor]` back.
 
 - [Test your rules](testing.md): the rule above as a test, which you run
   each time you change something.
+- [What you do not have to think about](what-is-taken-care-of.md): races,
+  crashes, architecture, and where each of those ends.
 - [Where a rule goes](where-a-rule-goes.md): the schema, a handler, or
   the page.
 - [After a write](after-a-write.md): everything `page` can do, and how

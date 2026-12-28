@@ -196,21 +196,6 @@ pub fn pattern_refused(pattern: []const u8) ?PatternRefused {
     return null;
 }
 
-/// Whether two patterns match the same paths: the same parts, whatever
-/// their parameters are called.
-pub fn patterns_same(a: []const u8, b: []const u8) bool {
-    var a_parts = std.mem.splitScalar(u8, a, '/');
-    var b_parts = std.mem.splitScalar(u8, b, '/');
-    while (a_parts.next()) |a_part| {
-        const b_part = b_parts.next() orelse return false;
-        const a_varies = a_part.len > 0 and a_part[0] == ':';
-        const b_varies = b_part.len > 0 and b_part[0] == ':';
-        if (a_varies and b_varies) continue;
-        if (!std.mem.eql(u8, a_part, b_part)) return false;
-    }
-    return b_parts.next() == null;
-}
-
 /// Whether the action of `a` and `b`, one phase of it in two files, is
 /// in both whole: a file copied and kept beside the first. The phases
 /// the file of `a` has are the phases the file of `b` has, a [route]

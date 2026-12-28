@@ -163,7 +163,7 @@ its own entry states, and both sides busy-poll the slots' words.
 **A run's end is submitted as an ordinary operation, in two trips.**
 When a run has ended (`runs_take`), the server takes a pipeline slot
 of kind `.submitted` for the named operation, or for the failure
-operation with `{ worker, ended, data }` as its body
+operation with `{ worker, ended, reason, data }` as its body
 (`submitted_start`). It sends a request sidecar `submitted_prefetch`
 (the context, the operation, the id and the data); the sidecar runs
 the operation's `prefetch` and answers with its query declarations;

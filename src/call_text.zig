@@ -77,7 +77,8 @@ pub const Kind = enum {
     handle_render,
     /// The first trip of an operation a worker submitted: its
     /// `prefetch`, given the id and the data the server submits it
-    /// with, which declares its queries. No route, no visitor.
+    /// with, which declares its queries. No route, no visitor. And the
+    /// first trip of a cron whose prefetch the server cannot run itself.
     submitted_prefetch,
 };
 
@@ -93,7 +94,8 @@ pub const Role = enum {
     /// is given no CALL of these kinds; what it names, or its failure
     /// operation, is submitted as an operation of its own.
     worker,
-    /// A cron's: `handle_render` with no request and no visitor.
+    /// A cron's: `handle_render` with no request and no visitor, after a
+    /// `submitted_prefetch` when it takes two trips.
     cron,
     /// A Zig handler's: the server calls it with no CALL.
     native,
@@ -331,10 +333,7 @@ pub fn CallTextType(comptime Project: type) type {
                     "runs in a worker process, which is given no CALL; the action it " ++
                     "names, or its failure action, has CALLs of its own", .{name}),
                 .cron => {
-                    if (call.kind != .handle_render) {
-                        return refuse(arena, d, "kind: .{s} is a cron: its run is a " ++
-                            "handle_render", .{name});
-                    }
+                    assert(call.kind != .route_prefetch);
                     if (call.route != null) {
                         return refuse(arena, d, "route: .{s} is a cron, and a cron's run has " ++
                             "no request", .{name});
@@ -470,8 +469,8 @@ pub fn CallTextType(comptime Project: type) type {
                 else
                     .{ Project.body_max, "body_max" },
                 // The data a worker named, or its failure's
-                // `{worker, ended, data, named}`: the framework sizes
-                // `body_max` for both (`protocol.worker_failure_body_max`).
+                // `{worker, ended, reason, data, named}`: the framework
+                // sizes `body_max` for both (`worker_failure_body_max`).
                 .submitted_prefetch => .{ Project.body_max, "body_max" },
             };
             if (call.body.len > max) {
@@ -1049,7 +1048,7 @@ pub fn CallTextType(comptime Project: type) type {
                     "operation: \"{s}\": no action of this build has that name",
                     .{name},
                 );
-                call.id = try id_of(arena, d, top.get("id").?, "id");
+                call.id = try id_or_null_of(arena, d, top.get("id").?, "id");
             }
             switch (kind) {
                 .route_prefetch, .handle_render => {
@@ -1499,7 +1498,7 @@ pub fn CallTextType(comptime Project: type) type {
             if (value == .null) return 0;
             const id = try id_of(arena, d, value, field);
             if (id == 0) {
-                return refuse(arena, d, "{s}: nobody is written null, not zeros", .{field});
+                return refuse(arena, d, "{s}: none is written null, not zeros", .{field});
             }
             return id;
         }
@@ -1516,7 +1515,11 @@ pub fn CallTextType(comptime Project: type) type {
             try w.print("  \"request_id\": {d},\n", .{call.request_id});
             if (call.operation) |operation| {
                 try w.print("  \"operation\": \"{s}\",\n", .{@tagName(operation)});
-                try w.print("  \"id\": \"{x:0>32}\",\n", .{call.id});
+                if (call.id == 0) {
+                    try w.writeAll("  \"id\": null,\n");
+                } else {
+                    try w.print("  \"id\": \"{x:0>32}\",\n", .{call.id});
+                }
             }
             try context_write(w, &call.context);
             switch (call.kind) {
@@ -2019,7 +2022,7 @@ test "call text: an edited text is encoded as edited" {
         \\  "tiger_web_call": 3,
         \\  "kind": "handle_render",
         \\  "operation": "list_things",
-        \\  "id": "00000000000000000000000000000000",
+        \\  "id": null,
         \\  "context": {"time": "2026-12-12T07:29:47.123Z",
         \\    "visitor": "00000000000000000000000000000001", "user": null,
         \\    "seed": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
@@ -2084,7 +2087,12 @@ test "call text: what is not a CALL is refused, naming the field" {
         .{
             "\"user\": null",
             "\"user\": \"00000000000000000000000000000000\"",
-            "context.user: nobody",
+            "context.user: none is written null",
+        },
+        .{
+            "\"id\": null",
+            "\"id\": \"00000000000000000000000000000000\"",
+            "id: none is written null",
         },
         .{ "\"user\": null", "\"user\": null, \"who\": 1", "context.who: not a field" },
         .{
@@ -2207,7 +2215,10 @@ test "call text: a submitted operation has no visitor; with one, it is a request
     const visitor = test_visitor;
 
     // Accepted: each road an operation is given, by its visitor.
-    var accepted: [5]TestText.Call = .{ named, calls[5], named_handle, calls[1], calls[0] };
+    var accepted: [6]TestText.Call = .{
+        named, calls[5], named_handle, calls[1], calls[0], named,
+    };
+    accepted[5].operation = .sweep; // The first of a cron's two trips.
     accepted[3].operation = .add_thing; // A request's two trips, with a visitor.
     accepted[3].rows = &.{};
     for (accepted) |call| try TestText.call_check(arena, &call, &diagnostic);
@@ -2239,7 +2250,8 @@ test "call text: a submitted operation has no visitor; with one, it is a request
     cases[5].call.rows = &.{};
     cases[5].message = "operation: .make_thing is a worker";
     cases[6].call.operation = .sweep;
-    cases[6].message = "kind: .sweep is a cron";
+    cases[6].call.context.visitor = visitor;
+    cases[6].message = "context.visitor: .sweep is a cron";
     cases[7].call.operation = .native_thing;
     cases[7].message = "native Zig handler";
     cases[8].call.operation = .root;

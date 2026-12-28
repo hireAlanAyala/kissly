@@ -130,18 +130,64 @@ is) and starts the server again when you next save a file. A worker's
 assertion stops it too. A server you deploy never stops for one: the
 request fails, as for a throw.
 
-A write the database refused (a `CHECK` or `UNIQUE` constraint, SQL it
-cannot run) is `write_failed`, the application's. Its record says what
+A write that did not run is told by what the database said of it, and
+each is another thing to do. Nothing of the action is saved, whichever
+it is:
+
+| Cause | What the database said | What to do |
+|---|---|---|
+| `write_constraint` | a rule of the table refused the row (`CHECK`, `UNIQUE`, `NOT NULL`, a foreign key) | refuse it in the handle first ([Where a rule goes](where-a-rule-goes.md)), or change the rule in a migration |
+| `write_refused` | it cannot run this SQL: a table or column it does not have, a mistake in it | compare the names with your migrations |
+| `write_rows_unexpected` | it changed another number of rows than `.expectRows` said | read the rows first, and refuse |
+| `database_locked` | another program held the database for longer than the server waits (1 second) | end what that program does there. The browser is told that trying again can work |
+| `disk_full` | there is no room left on the disk, or under 64 MB of it | free some. The browser is told that trying again can work, and it does once 128 MB are free |
+| `database_not_writable` | the server may not write the file | its files are another user's, or its disk is read-only |
+| `database_damaged` | a part of the file was changed by something else | restore your last backup |
+| `not_a_database` | the file is not a database any more | restore your last backup |
+| `database_fault` | the disk failed | look at the disk (`dmesg`): your code is not at fault |
+| `clock_behind` | nothing: the last save is more than an hour ahead of the clock, and none is tried | [When the clock is wrong](build-dev-deploy.md#when-the-clock-is-wrong) |
+
+While the server takes no save, for a full disk, a lock or the clock, the
+first refused has its line and its record. The others are counted, in one
+line a minute, so that they do not push your real failures out of the
+record ([When it stops saving](build-dev-deploy.md#when-it-stops-saving)).
+
+A query of a prefetch gets those of the database's file as well: `database_locked` and
+the four after it. The record says what
 the database said, which write it was and its SQL:
 
 ```
 CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE products SET inventory = inventory - ?2 WHERE id = ?1
 ```
 
+A `route` that ran and did not accept the request has a cause too. The
+browser gets the answer of an address that does not exist, and under
+`dev` the page says which of the three it was:
+
+| Cause | What your `route` did | What to do |
+|---|---|---|
+| `route_null` | returned `null` | nothing, if you meant to refuse it: no other route is tried. Otherwise the page sent another shape than the route reads |
+| `route_nothing` | ended without a `return` | return an object to run the action, or `null` to turn the request away |
+| `route_id_malformed` | returned an id that is none: not 32 lowercase hex digits, or 32 zeros; the log and the record show it | look at where the page gets the id |
+
+`dev` records all three. On a server you deploy only `route_nothing` is
+recorded: any visitor can cause the other two as often as they like, and
+would push your real failures out of the record. The log says them, and
+is not filled either: in a minute, the first of each action and cause has
+its own line, and the rest are counted in one:
+
+```
+ref=5be1...: .create_order: turned away: its route returned null: the page sent the wrong shape, or a rule about typed input belongs in the handle
+.create_order: turned away 41 more in a minute: its route returned null: the page sent the wrong shape, or a rule about typed input belongs in the handle
+```
+
+Requests to addresses that are no route's are said the same way: the
+first in a minute with its address, then how many more there were.
+
 A `db.query` that finds a second row is `query_several_rows`, the
 application's too: its record names the query and its SQL
 ([Prefetch](prefetch.md)). SQL that asks for the current time is
-`query_failed` or `write_failed`, and its record says to pass `ctx.now`.
+`query_failed` or `write_refused`, and its record says to pass `ctx.now`.
 
 So are the answers a handle may not give. The build refuses each where
 it can read it in your code, and the server refuses it when it comes all
@@ -506,7 +552,7 @@ tiger-web failures --export=lamp.json . b629f562
   "kind": "handle_render",
   "request_id": 2,
   "operation": "create_product",
-  "id": "00000000000000000000000000000000",
+  "id": null,
   "context": {
     "time_us": 1797120180077123,
     "time": "2026-12-13T00:03:00.077Z",

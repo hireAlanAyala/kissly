@@ -117,7 +117,7 @@ const Writer = struct {
             "(ctx: PrefetchContext, db: PrefetchDb) {{\n  return {{\n", .{ name, index });
         for (0..count) |query| {
             const key = try name_of(writer.arena, "rows", query, protocol.prefetch_key_max);
-            const sql = "SELECT id, name FROM items WHERE created_at < 0 OR id = ?1";
+            const sql = "SELECT id, name FROM items WHERE created_at < 0 OR id=?1 LIMIT 5";
             assert(sql.len <= sql_size);
             const pad = try writer.arena.alloc(u8, sql_size - sql.len);
             @memset(pad, ' ');

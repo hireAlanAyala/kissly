@@ -19,6 +19,7 @@ const Storage = App.Storage;
 const StateMachine = App.SM;
 const ServerType = @import("framework/server.zig").ServerType;
 const marks = @import("framework/marks.zig");
+const declines = @import("framework/declines.zig");
 const PRNG = @import("stdx").PRNG;
 const time_mod = @import("framework/time.zig");
 const tick_ms = @import("framework/constants.zig").tick_ms;
@@ -838,6 +839,84 @@ test "mark: unknown route triggers unmapped request" {
     io.inject_bytes(0, req_buf[0..pos]);
     run_ticks(&server, &io, 50);
     try mark.expect_hit();
+}
+
+test "unmapped: requests no route takes do not fill the log, whatever addresses they ask" {
+    var seed_prng = PRNG.from_seed_testing();
+    var io = SimIO.init(seed_prng.int(u64));
+    var storage = try App.Storage.init(":memory:");
+    defer storage.deinit();
+
+    var sm = StateMachine.init(&storage, 0, test_key);
+    var time_sim = init_time(.{});
+    var tracer = try Trace.Tracer.init(std.testing.allocator, time_sim.time(), .{});
+    defer tracer.deinit(std.testing.allocator);
+
+    var server = try Server.init(
+        std.testing.allocator,
+        &io,
+        &sm,
+        &tracer,
+        1,
+        time_sim.time(),
+        null,
+        .{},
+    );
+    server.wire_connections();
+    defer server.deinit(std.testing.allocator);
+
+    io.connect_client(0, server.listen_fd);
+    run_ticks(&server, &io, 10);
+
+    const more = 6;
+    const Kind = struct { first: []const u8, rest: []const u8 };
+    const kinds = [_]Kind{
+        .{
+            .first = "unmapped request: get /unknown-0 fd=",
+            .rest = "turned away 6 more in a minute: no route of the handlers",
+        },
+        // A Zig action's route, which returns null for this body.
+        .{
+            .first = "unmapped request: post /products fd=",
+            .rest = ".create_product: turned away 6 more in a minute: its route returned null",
+        },
+    };
+    for (&kinds, 0..) |*kind, kind_index| {
+        const first = marks.check("unmapped request");
+        try unmapped_ask(&server, &io, kind_index, 0);
+        try std.testing.expectStringStartsWith(first.message(), kind.first);
+        try first.expect_hit();
+        const quiet = marks.check("unmapped request");
+        for (1..more + 1) |index| try unmapped_ask(&server, &io, kind_index, index);
+        try quiet.expect_not_hit();
+
+        const rest = marks.check("turned away {d} more");
+        server.declines.window_start.? -%= declines.window_ticks;
+        run_ticks(&server, &io, 1);
+        try std.testing.expectStringStartsWith(rest.message(), kind.rest);
+        try rest.expect_hit();
+    }
+}
+
+/// A request no route takes, at another address each time, or one that a
+/// Zig action's route turns away; answered the same.
+fn unmapped_ask(server: *Server, io: *SimIO, kind: usize, index: usize) !void {
+    clear_and_reconnect(io, server, 0);
+    switch (kind) {
+        0 => {
+            var buffer: [64]u8 = undefined;
+            io.inject_bytes(0, try std.fmt.bufPrint(
+                &buffer,
+                "GET /unknown-{d} HTTP/1.1\r\n\r\n",
+                .{index},
+            ));
+        },
+        1 => io.inject_post(0, "/products", "{}"),
+        else => unreachable,
+    }
+    const response = run_until_response(server, io, 0, 500) orelse
+        return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("invalid request\n", response.body);
 }
 
 test "first request without cookie gets identity + Set-Cookie" {

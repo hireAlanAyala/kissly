@@ -12,6 +12,7 @@ const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const streams = @import("sim_sidecar_streams.zig");
 const App = @import("app.zig");
+const project = @import("project");
 const marks = @import("framework/marks.zig");
 const failure_record = @import("framework/failure_record.zig");
 const checksum = @import("framework/checksum.zig").checksum;
@@ -290,10 +291,13 @@ test "calls: a cron's run is recorded" {
     // Begun before the sidecar is ready: every cron runs then.
     try h.failures_record_calls(slot_count);
     h.connect_sidecar();
-    const runs = h.sidecar.cron_calls_processed;
-    try std.testing.expect(runs > 0);
-    try std.testing.expectEqual(runs, h.failures_count());
-    try std.testing.expectEqual(runs, h.sidecar.frames_seen_count);
+    try std.testing.expect(h.sidecar.cron_calls_processed > 0);
+    // One of the two takes two trips, both under its run's reference.
+    try std.testing.expectEqual(@as(u32, 1), h.sidecar.cron_prefetches_processed);
+    const calls = h.sidecar.cron_calls_processed + 1;
+    try std.testing.expectEqual(calls, h.failures_count());
+    try std.testing.expectEqual(calls, h.sidecar.frames_seen_count);
+    var trips_of_two: u8 = 0;
     const writer = &h.failures.?;
     var header: SlotHeader = undefined;
     for (0..writer.slot_count) |index| {
@@ -305,14 +309,20 @@ test "calls: a cron's run is recorded" {
         );
         if (read != .valid) continue;
         // The records are in the order the CALLs ran.
+        const two_trips = header.operation == @intFromEnum(project.cron_second);
+        trips_of_two += @intFromBool(two_trips);
         try expect_call(&h, &header, .{
             .slot_kind = .cron,
-            .stage = .handle_pending,
-            .call_number = 1,
+            .stage = if (trips_of_two == 1 and two_trips)
+                .route_prefetch_pending
+            else
+                .handle_pending,
+            .call_number = if (two_trips) trips_of_two else 1,
             .seen = @intCast(header.sequence),
         });
         try std.testing.expect(App.is_cron(@enumFromInt(header.operation)));
     }
+    try std.testing.expectEqual(@as(u8, 2), trips_of_two);
 }
 
 test "calls: a stream's re-render is recorded under a reference of its own" {
@@ -436,7 +446,7 @@ test "calls: an answer taken whose writes fail leaves the failure's record alone
     try response.expect_failure(.failed);
     try std.testing.expectEqual(@as(u32, 1), h.failures_count());
     const header = h.failure_newest().?;
-    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_failed), header.cause);
+    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_constraint), header.cause);
     try std.testing.expectEqual(@intFromEnum(failure_record.Stage.execute_writes), header.stage);
     try std.testing.expectEqual(@as(u8, 1), header.call_number);
     try expect_frames(&h, &header, seen_last(&h));

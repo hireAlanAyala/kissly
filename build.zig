@@ -1721,6 +1721,7 @@ fn build_unit_tests(
         "src/annotation_render_checks.zig",
         "src/annotation_render_checks_test.zig",
         "src/annotation_get_writes.zig",
+        "src/annotation_query_limit.zig",
         "src/annotation_sql.zig",
         "src/annotation_binding.zig",
         "src/annotation_binding_test.zig",
@@ -1748,6 +1749,7 @@ fn build_unit_tests(
         "src/framework/checksum.zig",
         "src/framework/secrets.zig",
         "src/framework/parse.zig",
+        "src/framework/route_table.zig",
     });
 
     // libc-only modules (Linux-only: io/linux.zig, message_bus.zig,
@@ -2073,6 +2075,7 @@ fn build_adapter_tests(
         "packages/ts/test/route_request_test.ts",
         "packages/ts/test/random_test.ts",
         "packages/ts/test/ambient_test.ts",
+        "packages/ts/test/locale_test.ts",
         "packages/ts/test/assert_test.ts",
         "packages/ts/test/items_test.ts",
         "packages/ts/test/prefetch_capture_test.ts",
@@ -2523,6 +2526,7 @@ fn build_bench(
         "src/hmac_session_benchmark.zig",
         "src/wal_parse_benchmark.zig",
         "src/route_match_benchmark.zig",
+        "src/pack_name_benchmark.zig",
     };
 
     const bench_smoke_options = b.addOptions();

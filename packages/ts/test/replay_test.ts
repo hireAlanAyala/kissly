@@ -15,6 +15,7 @@
 //
 // Run: npx tsx packages/ts/test/replay_test.ts
 
+import { failureSaid } from "./failure_data.ts";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -162,7 +163,7 @@ const report = (reason: string, error: unknown) => { reports.push({ reason, erro
   reports.length = 0;
   const answer = sidecarDispatch(registry, report);
   const result = replayAnswer(answer, callFrame(9n, "thrower", ""));
-  const text = decoder.decode(result.subarray(11));
+  const text = failureSaid(result.subarray(10));
   check("a throw is answered with the failure flag, class threw",
     result[9] === ResultFlag.failure && result[10] === FailureClass.threw);
   check("its text names the phase and the operation", text.startsWith("[handle] .thrower: boom"), text);
@@ -174,7 +175,7 @@ const report = (reason: string, error: unknown) => { reports.push({ reason, erro
   })());
   check("a function no sidecar answers is refused, as the live sidecar refuses it",
     unknown[9] === ResultFlag.failure && unknown[10] === FailureClass.call_unreadable &&
-    decoder.decode(unknown.subarray(11)) === "unknown function index -1");
+    failureSaid(unknown.subarray(10)) === "unknown function index -1");
 }
 
 // --- An operation a worker submitted is replayed as the server ran it:

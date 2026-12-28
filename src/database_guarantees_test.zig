@@ -174,21 +174,57 @@ test "guarantees: a save that was committed is there when its process is killed"
 // 7. The true cause
 // =====================================================================
 
-test "guarantees: a write the full disk refuses is told apart by its words alone" {
+/// A write that did not run, and what kind of failure it was; a mistake
+/// of the application's beside it is told as its own.
+fn expect_write_fault(storage: *Storage, sql: []const u8, fault: proto.SqlFault) !void {
+    storage.begin();
+    try testing.expect(!write(storage, sql, &.{}, null));
+    try testing.expectEqual(fault, storage.raw_fault);
+    storage.rollback();
+}
+
+const write_null = "INSERT INTO entry VALUES (1, NULL);";
+
+test "guarantees: a write the full disk refuses is the disk's, not the application's" {
     var storage = try opened(":memory:", entries);
     defer storage.deinit();
 
     // A database that may not grow past this is a disk that is full.
     storage.script_execute_framework("PRAGMA max_page_count = 40;");
-    storage.begin();
-    try testing.expect(!write(&storage, write_large, &.{}, null));
+    try expect_write_fault(&storage, write_large, .disk_full);
     const words = "database or disk is full, in write 1: " ++ write_large;
     try testing.expectEqualStrings(words, storage.write_failure());
-    storage.rollback();
-    // What a mistake of the application's leaves is of the same kind.
-    storage.begin();
-    try testing.expect(!write(&storage, "INSERT INTO entry VALUES (1, NULL);", &.{}, null));
-    storage.rollback();
+    try expect_write_fault(&storage, write_null, .constraint);
+}
+
+test "guarantees: a damaged file is the database's fault, in a query and in a write" {
+    var file: File = undefined;
+    try file.init();
+    defer file.deinit();
+
+    var made = try opened(file.path, entries ++ write_large);
+    made.deinit();
+    {
+        // Every page but the first, which holds the schema.
+        const database = try file.tmp.dir.openFile("app.db", .{ .mode = .read_write });
+        defer database.close();
+
+        const page_size = 4096;
+        const pages = @divExact(try database.getEndPos(), page_size);
+        try testing.expect(pages > 100);
+        const damage: [page_size]u8 = @splat(0xff);
+        for (1..pages) |page| try database.pwriteAll(&damage, page * page_size);
+    }
+    var storage = try Storage.init(file.path);
+    defer storage.deinit();
+
+    const list = "SELECT id FROM entry ORDER BY id LIMIT 10";
+    try testing.expectError(error.QueryFailed, expect_read(&storage, list, &.{}, &.{}));
+    try testing.expectEqual(proto.SqlFault.database, storage.raw_fault);
+    try testing.expectStringStartsWith(storage.raw_error(), "database disk image is malformed");
+    try expect_write_fault(&storage, write_small, .database);
+    // The same connection tells a mistake of the application's.
+    try expect_write_fault(&storage, "INSERT INTO entries VALUES (1);", .sql);
 }
 
 // =====================================================================

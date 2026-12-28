@@ -33,6 +33,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import {
   invariant as assert, phaseList, phaseNames, phasesRequired, type OperationKind, type PhaseName,
 } from "./types.js";
+import { routeOrder } from "./routing.js";
 
 export interface CodegenArgs {
   manifestPath: string;
@@ -545,24 +546,8 @@ for (const ann of sidecarAnnotations) {
   }
 }
 
-// Sort routes by specificity.
-function routeSpecificity(pattern: string): number[] {
-  if (pattern === "/") return [0];
-  return pattern.slice(1).split("/").map(seg =>
-    seg.startsWith(":") ? 0 : 1
-  );
-}
-
-routeTable.sort((a, b) => {
-  if (a.method !== b.method) return a.method < b.method ? -1 : 1;
-  const specA = routeSpecificity(a.pattern);
-  const specB = routeSpecificity(b.pattern);
-  if (specA.length !== specB.length) return specB.length - specA.length;
-  for (let i = 0; i < specA.length; i++) {
-    if (specA[i] !== specB[i]) return specB[i] - specA[i];
-  }
-  return a.operation < b.operation ? -1 : 1;
-});
+// The winner of two that match one address first (routing.ts).
+routeTable.sort(routeOrder);
 
 // Generate output. Every string the manifest gives is written as
 // JSON.stringify writes it: a quote or a backslash in a pattern is the

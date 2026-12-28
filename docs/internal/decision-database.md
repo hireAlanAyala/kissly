@@ -135,6 +135,68 @@ of 5 trials it served, with old rows among the new, and 2 of the 5
 databases were malformed after. The database being newer than its `-wal`
 is no sign of it: a checkpoint leaves that too.
 
+## A server that takes no saves
+
+Built 2026-12-27 (`docs/plans/keep-the-data.md`, steps 5 and 6). Before,
+a disk that was full stopped the server at each save, and it was started
+again to be stopped by the next.
+
+A running server takes saves or does not. `saves.zig` decides which, as a
+pure state machine; `server_saves.zig` tells it what the disk, the clock
+and the lock are. While it does not, pages are answered, an action that
+writes nothing is too, and a save is refused before it is tried (a Zig
+handler's before its handle runs), with nothing changed. It ends by
+itself.
+
+| Why | Until |
+|---|---|
+| Under 64 MB free (`disk.free_min`), asked once a second | 128 MB are (`disk.free_resume`) |
+| A save found no room though 64 MB are free: a quota, a limit of the database's own | One is tried after 1 s, then 2, 4, up to 60 |
+| The last save is more than an hour ahead of the clock (`saves.clock_ahead_max_ms`) | It is not |
+| Another program held the lock for a second | It lets go: asked once a tick |
+
+**What it costs a save that goes in**: four tests of a boolean. The disk
+is one `fstatfs` a second, the clock two reads that the tick makes anyway.
+
+**The first refusal is said and recorded; the rest are counted**, one line
+a minute, so that a busy site does not fill the log and the failure
+record with one fact.
+
+**Nothing a worker or a cron came to is lost.** The dispatch stays in the
+pending index, which has room for each, and the action its run ended with
+is submitted when saves are taken again; a cron stays due. Neither counts
+as a failure or as a loss. No run is started whose end could not be
+saved. In memory only: a server that is stopped before there is room ends
+the run `no_answer` at the next start, as for any run it did not hear of
+(`workers-places-and-lost-work.md` has the rest).
+
+**The wait for another program's lock stays one second.** The plan said
+two ticks, since the whole site stands behind it. Measured (2026-12-27, an
+SSD, the sqlite3 tool writing beside a server that saves without pause):
+two ticks refuse 19 of 147 saves during honest writes of 1 to 200,000
+rows, and one second refuses none, the longest taking 504 ms. What was
+wrong was not the second but that every save waited it. Now only the first
+does; the later ones are refused at once, and the tick asks for the lock
+without waiting. With the lock held for ten seconds, pages took 1.0 s at
+the worst and stood still for 1.0 s in all, where they had for 9.8 s.
+
+What that costs: when honest writes hold the lock past the second, a save
+that would have waited again, and might have got in, is refused. Measured
+on a machine with twice the work it has cores for, where a second is
+passed now and then: in 40 s of the same writes without a pause, saves
+were refused in 5 to 7 stretches of 1.0 to 3.3 s, where waiting each time
+gave 6 to 8 of 1.0 to 2.1 s. As many stretches, some a little longer.
+More saves are refused in each, since each is told at once.
+
+**The clock.** `start --clock-is-right=<day>` puts the last save's time at
+the clock's, on that day (UTC) only (`main.clock_said_right`). What was
+saved since is then the log's last entry, and the next start takes that
+one's time and not the latest. A clock that jumps ahead of the machine's
+counter (`CLOCK_BOOTTIME`) by more than an hour is said in the log and
+taken: a machine that was paused does that. What this does not mend: rows
+saved with the wrong time, and a user revoked while the clock was ahead,
+who is signed out until the clock reaches the time of it.
+
 ## Backup and restore
 
 `src/backup_command.zig`, `src/restore_command.zig`, and what the two and
@@ -224,8 +286,8 @@ newer than itself. Ship a risky one alone.
   is putting back the copy made before (`decision-production.md`).
 - **`DEFERRABLE INITIALLY DEFERRED`.** A deferred violation fails the
   COMMIT and not its statement, after the operation is in the log, and a
-  COMMIT that fails stops the server by design: one bad request would
-  bring it down.
+  COMMIT that fails for anything but a full disk stops the server by
+  design: one bad request would bring it down.
 - **A file system or a file SQLite's write-ahead log does not work on**
   (a network's, one the server may not write): the start would have gone
   on in another mode, and said nothing (until 2026-12-25).
@@ -282,7 +344,7 @@ statement and do what SQLite's do for a worker's.
 
 **What a refusal gets**: the operation fails, nothing committed, and its
 record says what to write (`SideEffect.words`): cause `query_failed` or
-`write_failed`. A Zig handler's SQL stops the server, as its failed write
+`write_refused`. A Zig handler's SQL stops the server, as its failed write
 does: its `query` answers null for a row that is not there, and that may
 not also mean this.
 

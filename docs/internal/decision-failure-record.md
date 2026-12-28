@@ -14,10 +14,13 @@ users: `docs/guide/failures.md`. Code: `src/framework/failure_record.zig`
 ## Why
 
 The failure page tells a user nothing on purpose (`decision-teapot.md`),
-and a worker's failure operation is told only how its worker ended
-(`ended`: `threw`, `no_answer`, `operation_failed`), never why. Both are sound only if the why is kept for
-the developer. Before this, it was one line in the server's log and one
-in the sidecar's output, kept as long as the operator kept them.
+which is sound only if the why is kept for the developer. Before this,
+it was one line in the server's log and one in the sidecar's output,
+kept as long as the operator kept them. (A worker's failure operation
+was told only how its worker ended, never why, for the same reason;
+since protocol 28 its data carries the `reason` too, for a person to
+read, `ended` staying the one word to decide by: 2026-12-27,
+`decision-error-messages.md`, facts travel with the failure.)
 
 ## Where
 
@@ -55,11 +58,12 @@ format version 4). A
 worker's run or a submitted operation adds its dispatch (log entry and
 index) and attempt: 1 for a run and for the named operation, 2 for the
 failure operation that followed a named one. The failure text follows, at most 1,024 bytes: the sidecar's
-(what a handler threw), or, for `write_failed`, the database's
+(what a handler threw), or, for a statement that did not run
+(`Cause.of_statement`, and `query_failed`), the database's
 (`Storage.write_failure`: SQLite's message, which write, its SQL, never
-its parameters; added 2026-12-13, `decision-application-rules.md`),
-or the server's: for `query_several_rows` (which query, its SQL;
-`server_prefetch.zig`), and for `status_unknown` and `get_writes` (what
+its parameters; added 2026-12-13, `decision-application-rules.md`; for a
+query, which by its key, `server_prefetch.zig`), or the server's: for
+`status_unknown` and `get_writes` (what
 the handle answered; `refusal_told` in `sidecar_answer.zig`). Two
 checksums: one of the header (which covers the second), one of the
 frames.
@@ -209,9 +213,15 @@ gives up names a cause; `kind_of` maps each to its kind.
 |---|---|---|
 | `sidecar_failed` | application | the sidecar answered with the failure flag, class `threw` (a handler threw); before protocol 26, any failure it answered |
 | `sidecar_assertion` | application | the sidecar answered with the failure flag, class `assertion` (the SDK's `assert` not given true, caught or not), for a phase or a worker's run; it stops a server started with `--failures-on-page` once recorded (added 2026-12-25, protocol 26) |
-| `query_failed` | application | a prefetch query failed; its text says so when the SQL asked for the clock or for randomness (2026-12-25) |
+| `query_failed` | application | a prefetch query failed: SQL the database cannot run, or rows over a limit; its text has the reason (2026-12-27) |
 | `query_several_rows` | application | a prefetch's query for one row (`db.query`) found a second; its text names the query's key and its SQL (added 2026-12-25) |
-| `write_failed` | application | a handler's write failed (a constraint, SQL SQLite cannot run); rolled back; its text names the constraint |
+| `write_constraint` | application | a rule of the table refused a handler's write; its text has SQLite's words, which name the rule (added 2026-12-27) |
+| `write_refused` | application | SQL of a handler's write the database cannot run (added 2026-12-27) |
+| `write_rows_unexpected` | application | a handler's write changed another number of rows than it said (added 2026-12-27) |
+| `write_failed` | application | any of a handler's writes that failed, written by servers before the three above and the three of the database below |
+| `route_null` | application | a route ran and returned null for a request to its address, which was answered as one no route takes; a route may mean it, so this is the one cause that may be no mistake (added 2026-12-27, protocol 28) |
+| `route_nothing` | application | a route ran and returned nothing: a path with no `return` (added 2026-12-27, protocol 28) |
+| `route_id_malformed` | application | a route returned an id that is none (one is 32 lowercase hex digits, not all zero), which its text shows (added 2026-12-27, protocol 28) |
 | `worker_failed` | application | a worker's run threw (class `threw`; before protocol 26, any failure it answered) |
 | `refusal_unkept` | application | a handle refused (a status not `ok`) with writes or dispatches and no `keep: true`; none applied (added 2026-12-22) |
 | `status_unknown` | application | a handle returned a status the build did not read in it (`App.operation_statuses`); none of its answer applied, its render not run; its text names the status (added 2026-12-25) |
@@ -226,7 +236,14 @@ gives up names a cause; `kind_of` maps each to its kind.
 | `items_undeliverable` | limit | a render's list held a js or signals item, to a request that came without the page's script (a Datastar request, or a navigation of a page that is not the engine's: a form or a link with no script, another program), which cannot carry one; refused before the commit, nothing applied; a navigation's page says it needs its script (added 2026-12-23) |
 | `answer_violation` | protocol | an answer that breaks the protocol (since protocol 26, a failure with no class among them) |
 | `sidecar_call_unreadable` | protocol | the sidecar answered with the failure flag, class `call_unreadable` (its SDK could not read the CALL, and ran no handler), for a phase or a worker's run (added 2026-12-25, protocol 26) |
-| `commit_failed` | infrastructure | a revocation or the log's marker not written |
+| `commit_failed` | infrastructure | a revocation or the log's marker not written, for a reason that is not one of the next three |
+| `database_locked` | infrastructure | another program held the database's lock for as long as SQLite waits, so a query or a write did not run; trying again can work, and the page says so (added 2026-12-27) |
+| `disk_full` | infrastructure | no room for a write, the COMMIT or the log's entry among them, or a save not tried for want of it (added 2026-12-27) |
+| `database_not_writable` | infrastructure | the server may not write the database (`SQLITE_READONLY`; `database_fault` before, added 2026-12-27) |
+| `database_damaged` | infrastructure | a page of the database is not what SQLite wrote (`SQLITE_CORRUPT`; as above) |
+| `not_a_database` | infrastructure | the database's first page is no database's (`SQLITE_NOTADB`; as above) |
+| `database_fault` | infrastructure | the database's disk or the memory failed a query or a write, in any other way (added 2026-12-27) |
+| `clock_behind` | infrastructure | a save not tried: the last one is more than an hour ahead of the clock (added 2026-12-27) |
 | `no_room` | infrastructure | no room now (pending index, large response buffers) |
 | `no_log` | infrastructure | a dispatch with no log to record it |
 | `send_failed` | infrastructure | the CALL not sent |
@@ -235,6 +252,31 @@ gives up names a cause; `kind_of` maps each to its kind.
 | `worker_process_ended` | infrastructure | a worker's run cut off by its process ending |
 | `worker_server_restarted` | infrastructure | a dispatch the log held unresolved at start, ended `no_answer` without its worker running (added 2026-12-17) |
 
+A write's cause, and a query's, is SQLite's own code
+(`sqlite.sql_fault_of`, `Cause.of_write`, `of_query`), never its words.
+The kind decides what follows: a submitted operation that met a locked,
+full or failing database was lost, not by its doing, and is sent again
+once, as one whose process closed; one whose write broke a rule is not.
+
+A route's cause is the byte its answer carries
+(`protocol.RouteDecline`, `Cause.of_decline`). The browser is told the
+same as for an address no route takes, and a development server says on
+the page which it was. An address no route takes leaves a line and no
+record: nobody's code ran.
+
+`route_null` and `route_id_malformed` take no place in the record on a
+server users reach, only where every CALL is kept (`--failures-calls`,
+`dev`): `Cause.of_visitor`, `record_wanted`. Null is the documented way
+to refuse a request, and an id that is none is what the visitor wrote in
+the address or the body, so either comes as often as a visitor likes,
+and 256 of them pushed every real failure out of the ring. `route_nothing`
+is recorded everywhere: a path with no `return` is a mistake whoever
+finds it. The log says them all, bounded for the same reason
+(`declines.zig`): in a minute, a line for the first of each action and
+way, and one with the count of the rest. The server's own `unmapped
+request` lines are in the same count: an address its table does not hold,
+a HEAD of what is no file, and a Zig action's route that returned null.
+
 A RESULT that names an operation that does not exist, or one the
 worker's source does not name, is `answer_violation`, the run's
 failure: no cause of its own was needed.
@@ -242,13 +284,17 @@ failure: no cause of its own was needed.
 A failure the sidecar answered carries its class since protocol 26
 (`protocol.FailureClass`): the record keeps it as the cause
 (`Cause.of_class`; a throw keeps `sidecar_failed` and `worker_failed`),
-so the slot header's format did not change. The failure text is the
-text after the class byte, at most `failure_text_max`. The answer frame
+so the slot header's format did not change. Since protocol 28 the
+place travels beside the text (`protocol.Failure`), each with its size,
+and the record's text is the two together, `text (at place)`
+(`Failure.said`), at most `failure_text_max`. The answer frame
 a record keeps is read by the record's own `protocol_version`
 (`failures_command.answer_decode`): a record of protocol 25 or before
-has no class byte, and its first byte is its text's. A worker's failure
+has no class byte, and its first byte is its text's; one of 26 or 27
+has no sizes. A worker's failure
 operation is told `ended: "threw"` for every class: the class is the
-record's alone, so the log's format did not change either. No class
+record's alone. Its `reason` is kept in the run's end entry (WAL format
+7), so a server that restarts before the operation ran gives it the same. No class
 costs its process: a request process takes its next CALL, and a worker
 process its next run; only a run the server stopped, or whose answer
 broke the protocol, has its process replaced
@@ -718,7 +764,7 @@ is `docs/guide/failures.md`, "Editing a request and running it").
   2^53, no user without a visitor, a seed not all zeros). An operation
   of another build, root, a native one, a kind its role is not given
   (a worker's operation never: it runs in a worker process; a cron's
-  run with no request and no browser; a submitted operation with no
+  run with no request and no browser; a submitted operation, or a cron asked for its queries, with no
   visitor, by `submitted_prefetch` or a `handle_render` with no route;
   a request with a visitor), a field that does not
   belong and a field given twice are refused. A text is at most

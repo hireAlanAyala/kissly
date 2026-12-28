@@ -16,11 +16,14 @@ use kissly::answer::{
     self, Declarations, Declared, Dispatch, Dispatches, Handle, Ready, Routed, Rows, Session,
     Write, Writes,
 };
-use kissly::call::{self, Call};
+use kissly::call::{self, Call, QueryAnswered};
 use kissly::failure::Refusal;
 use kissly::html::Html;
 use kissly::items::{Js, Page, Place, Signals};
-use kissly::protocol_generated::{FailureClass, ItemKind, ProcessRole, QueryMode, ResultFlag};
+use kissly::protocol_generated::{
+    FAILURE_PLACE_MAX, FAILURE_TEXT_MAX, FailureClass, ItemKind, ProcessRole, QueryMode,
+    ResultFlag, RouteDecline,
+};
 use kissly::rows::{Cell, CellType};
 use kissly::value::Value;
 use kissly::{Id, Method};
@@ -109,7 +112,7 @@ impl Fields {
 
 fn frames() -> Vec<Fields> {
     let frames = vector("frames.json");
-    assert!(frames.get("protocol_version").u128() == 27);
+    assert!(frames.get("protocol_version").u128() == 28);
     frames
         .get("frames")
         .items()
@@ -142,7 +145,7 @@ fn every_frame_is_checked() {
         checked += 1;
     }
     assert!(checked == frames.len());
-    assert!(checked == 26);
+    assert!(checked == 30);
 }
 
 fn context_check(frame: &Fields, prefix: &str, context: &call::Context) {
@@ -243,10 +246,18 @@ fn server_worker(frame: &Fields) {
         let result = call::query_result_read(&frame.bytes).expect("a QUERY_RESULT");
         assert!(u128::from(result.request_id) == frame.int("request_id"));
         assert!(u128::from(result.query_id) == frame.int("query_result.query_id"));
-        rows_check(frame, "query_result", &result.rows);
-        let again = wire::query_result_encode(result.request_id, result.query_id, &result.rows);
+        let again = wire::query_result_encode(&result);
         assert!(again == frame.bytes);
-        let mut cells = result.rows.one().unwrap().unwrap();
+        let rows = match &result.answered {
+            QueryAnswered::Rows(rows) => rows,
+            QueryAnswered::Failed(fault, text) => {
+                assert!(*fault as u128 == frame.int("query_result.outcome"));
+                assert!(*text == frame.text("query_result.text"));
+                return;
+            }
+        };
+        rows_check(frame, "query_result", rows);
+        let mut cells = rows.one().unwrap().unwrap();
         assert!(cells.cell::<i64>("inventory").unwrap() == 7);
         assert!(cells.cell::<Id>("id").unwrap().to_string() == "8f2c1b0a99e14d3f8a7b6c5d4e3f2a1b");
         cells.finish().unwrap();
@@ -306,14 +317,28 @@ fn result_frame(frame: &Fields) {
             let refusal = Refusal {
                 class: FailureClass::from_value(class).unwrap(),
                 text: frame.text("failure.text"),
+                place: frame.text("failure.place"),
             };
-            if workers {
-                answer::worker_failure(&mut out, request_id, &refusal);
-            } else {
-                answer::failure(&mut out, request_id, &refusal);
-            }
+            answer::failure(&mut out, request_id, &refusal);
         }
-        ResultFlag::RouteDeclined => answer::route_declined(&mut out, request_id),
+        ResultFlag::RouteDeclined => {
+            let decline = u8::try_from(frame.int("route_declined.decline")).unwrap();
+            let operation = u16::try_from(frame.int("route_declined.operation")).unwrap();
+            let declined = match RouteDecline::from_value(decline).unwrap() {
+                RouteDecline::ReturnedNull => Some(operation),
+                RouteDecline::NoMatch => None,
+                // What a Rust route's type cannot return, so what this
+                // SDK never writes: read by the server's rules alone.
+                RouteDecline::ReturnedNothing | RouteDecline::IdMalformed => {
+                    let (_, _, data) = wire::result_read(&frame.bytes).unwrap();
+                    let (read, whose, id) = wire::route_declined_read(data).unwrap();
+                    assert!(read as u8 == decline && whose == operation);
+                    assert!(id == frame.text("route_declined.id"));
+                    return;
+                }
+            };
+            answer::route_declined(&mut out, request_id, declined);
+        }
         ResultFlag::Success | ResultFlag::Rerouted if workers => {
             worker_result(frame, &mut out, request_id);
         }
@@ -546,7 +571,7 @@ fn answer_read_back(frame: &Fields, out: &[u8], workers: bool) {
     }
     let read = match flag {
         ResultFlag::Failure => wire::failure_read(data).is_some(),
-        ResultFlag::RouteDeclined => data.is_empty(),
+        ResultFlag::RouteDeclined => wire::route_declined_read(data).is_some(),
         _ if frame.has("handle.status") => wire::handle_read(data).is_some(),
         _ if frame.has("route_result.operation") => wire::route_result_read(data).is_some(),
         _ => {
@@ -562,10 +587,12 @@ fn row_sets_bin() {
     let path = format!("{}/../../vectors/row_sets.bin", env!("CARGO_MANIFEST_DIR"));
     let bytes = std::fs::read(&path).expect("row_sets.bin");
     // As a QUERY_RESULT carries it.
-    let mut frame = vec![19, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0];
+    let mut frame = vec![19, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
     frame.extend_from_slice(&bytes);
     let result = call::query_result_read(&frame).expect("read to its end");
-    let rows = &result.rows;
+    let QueryAnswered::Rows(rows) = &result.answered else {
+        panic!("rows")
+    };
     assert!(rows.columns() == ["id", "name", "price", "data", "score", "note"]);
     assert!(rows.len() == 4);
     assert!(
@@ -639,29 +666,24 @@ fn row_sets_bin() {
     assert!(i64::from_cell(rows.row(0)[2]).unwrap() == -1);
     assert!(i64::from_cell(rows.row(2)[2]).is_err());
     assert!(rows.one().is_err()); // Four rows for a query of one.
-    assert!(wire_again(&result) == frame);
-}
-
-fn wire_again(result: &call::QueryResult<'_>) -> Vec<u8> {
-    wire::query_result_encode(result.request_id, result.query_id, &result.rows)
+    assert!(wire::query_result_encode(&result) == frame);
 }
 
 #[test]
 fn the_cut_of_a_failure() {
     let mut out = Vec::new();
-    let text = format!(
-        "{}é",
-        "x".repeat(kissly::protocol_generated::FAILURE_TEXT_MAX - 1)
-    );
-    answer::failure(&mut out, 1, &Refusal::threw(text));
-    // The é does not fit whole: cut before it.
-    assert!(out.len() == 10 + 1 + kissly::protocol_generated::FAILURE_TEXT_MAX - 1);
+    let mut refusal = Refusal::threw(format!("{}é", "x".repeat(FAILURE_TEXT_MAX - 1)));
+    // One character more than the place's limit, at its start.
+    refusal.place = format!("é{}/a.rs:7", "d".repeat(FAILURE_PLACE_MAX - 8));
+    assert!(refusal.place.len() == FAILURE_PLACE_MAX + 1);
+    answer::failure(&mut out, 1, &refusal);
     let (_, flag, data) = wire::result_read(&out).unwrap();
     assert!(flag == ResultFlag::Failure);
-    assert!(wire::failure_read(data).unwrap().0 == FailureClass::Threw);
-    let worker = "w".repeat(5_000);
-    answer::worker_failure(&mut out, 1, &Refusal::limit(worker));
-    let (_, flag, data) = wire::result_read(&out).unwrap();
-    assert!(wire::worker_result_read(flag, data).is_some());
-    assert!(data.len() == 1 + kissly::protocol_generated::WORKER_RESULT_MAX);
+    let read = wire::failure_read(data).unwrap();
+    assert!(read.class == FailureClass::Threw);
+    // An é that does not fit whole is dropped whole: the text's end, the
+    // place's start.
+    assert!(read.text == "x".repeat(FAILURE_TEXT_MAX - 1));
+    assert!(read.place == refusal.place["é".len()..]);
+    assert!(data.len() == 1 + 2 + FAILURE_PLACE_MAX - 1 + 2 + FAILURE_TEXT_MAX - 1);
 }

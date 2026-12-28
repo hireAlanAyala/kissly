@@ -8,12 +8,14 @@
 
 #![allow(dead_code)] // Each test crate that holds this module uses a part.
 
-use kissly::call::{Call, Context, HandleRender, RoutePrefetch, SubmittedPrefetch};
+use kissly::call::{
+    Call, Context, HandleRender, QueryAnswered, QueryResult, RoutePrefetch, SubmittedPrefetch,
+};
 use kissly::json::{self, Place, Shape};
 use kissly::protocol_generated::{
-    CallTag, FAILURE_TEXT_MAX, FailureClass, ITEMS_MAX, ItemKind, PAGE_MAX, QUERIES_MAX, QueryMode,
-    ResultFlag, SELECTOR_MAX, SQL_MAX, TypeTag, WORKER_ARGS_MAX, WORKER_NAME_MAX,
-    WORKER_RESULT_MAX, WRITES_MAX,
+    CallTag, DECLINED_ID_MAX, FAILURE_PLACE_MAX, FAILURE_TEXT_MAX, FailureClass, ITEMS_MAX,
+    ItemKind, PAGE_MAX, QUERIES_MAX, QueryMode, ResultFlag, RouteDecline, SELECTOR_MAX, SQL_MAX,
+    TypeTag, WORKER_ARGS_MAX, WORKER_NAME_MAX, WORKER_RESULT_MAX, WRITES_MAX,
 };
 use kissly::rows::{Cell, RowSet};
 use kissly::{Id, Method};
@@ -140,11 +142,21 @@ pub fn worker_call_encode(request_id: u64, worker: &str, id: Option<Id>, body: &
     out
 }
 
-pub fn query_result_encode(request_id: u64, query_id: u16, rows: &RowSet<'_>) -> Vec<u8> {
+pub fn query_result_encode(result: &QueryResult<'_>) -> Vec<u8> {
     let mut out = Vec::new();
-    header(&mut out, CallTag::QueryResult, request_id);
-    out.extend_from_slice(&query_id.to_be_bytes());
-    row_set_encode(&mut out, rows);
+    header(&mut out, CallTag::QueryResult, result.request_id);
+    out.extend_from_slice(&result.query_id.to_be_bytes());
+    match &result.answered {
+        QueryAnswered::Rows(rows) => {
+            out.push(0);
+            row_set_encode(&mut out, rows);
+        }
+        QueryAnswered::Failed(fault, text) => {
+            out.push(*fault as u8);
+            out.extend_from_slice(&u16::try_from(text.len()).unwrap().to_be_bytes());
+            out.extend_from_slice(text.as_bytes());
+        }
+    }
     out
 }
 
@@ -487,24 +499,14 @@ pub enum WorkerResultRead {
         id: u128,
         data: Vec<u8>,
     },
-    Failed {
-        class: FailureClass,
-        text: Vec<u8>,
-    },
+    Failed(FailureRead),
 }
 
 /// `parse_worker_result`.
 pub fn worker_result_read(flag: ResultFlag, data: &[u8]) -> Option<WorkerResultRead> {
     let mut bytes = Bytes::new(data);
     match flag {
-        ResultFlag::Failure => {
-            let class = FailureClass::from_value(bytes.u8()?)?;
-            let text = &data[1..];
-            (text.len() <= WORKER_RESULT_MAX).then(|| WorkerResultRead::Failed {
-                class,
-                text: text.to_vec(),
-            })
-        }
+        ResultFlag::Failure => failure_read(data).map(WorkerResultRead::Failed),
         ResultFlag::Success => {
             let operation = bytes.u16()?;
             if operation == 0 {
@@ -523,11 +525,47 @@ pub fn worker_result_read(flag: ResultFlag, data: &[u8]) -> Option<WorkerResultR
     }
 }
 
-/// `parse_failure`: the class, and the text, of which the server reads
-/// `FAILURE_TEXT_MAX` bytes.
-pub fn failure_read(data: &[u8]) -> Option<(FailureClass, &[u8])> {
-    let class = FailureClass::from_value(*data.first()?)?;
-    Some((class, &data[1..]))
+/// A failure, of a request or of a worker's run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailureRead {
+    pub class: FailureClass,
+    pub place: String,
+    pub text: String,
 }
 
-pub const FAILURE_TEXT_READ: usize = FAILURE_TEXT_MAX;
+impl FailureRead {
+    /// As the server says it: `text (at place)`.
+    pub fn said(&self) -> String {
+        if self.place.is_empty() {
+            return self.text.clone();
+        }
+        format!("{} (at {})", self.text, self.place)
+    }
+}
+
+/// `parse_failure`: the class, the place and the text, read to its end.
+pub fn failure_read(data: &[u8]) -> Option<FailureRead> {
+    let mut bytes = Bytes::new(data);
+    let class = FailureClass::from_value(bytes.u8()?)?;
+    let place = text16_read(&mut bytes, FAILURE_PLACE_MAX)?;
+    let text = text16_read(&mut bytes, FAILURE_TEXT_MAX)?;
+    bytes.done().then_some(FailureRead { class, place, text })
+}
+
+/// `parse_route_declined`: how, whose route, and the id it gave.
+pub fn route_declined_read(data: &[u8]) -> Option<(RouteDecline, u16, String)> {
+    let mut bytes = Bytes::new(data);
+    let decline = RouteDecline::from_value(bytes.u8()?)?;
+    let operation = bytes.u16()?;
+    let id = text16_read(&mut bytes, DECLINED_ID_MAX)?;
+    let valid = bytes.done()
+        && (operation == 0) == (decline == RouteDecline::NoMatch)
+        && id.is_empty() == (decline != RouteDecline::IdMalformed);
+    valid.then_some((decline, operation, id))
+}
+
+fn text16_read(bytes: &mut Bytes<'_>, max: usize) -> Option<String> {
+    let len = usize::from(bytes.u16()?);
+    let text = std::str::from_utf8(bytes.take(len)?).ok()?;
+    (len <= max).then(|| text.to_owned())
+}

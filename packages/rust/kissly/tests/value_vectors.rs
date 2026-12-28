@@ -2,7 +2,8 @@
 //! `param_vectors.json` (every value's bytes; every source of a one-trip
 //! parameter, taken from the request as a handler's prefetch takes it;
 //! every list as one JSON parameter), `method_vectors.json`,
-//! `route_match_vectors.json` and `query_param_vectors.json`.
+//! `route_match_vectors.json`, `route_table_vectors.json` and
+//! `query_param_vectors.json`.
 
 mod json;
 
@@ -11,7 +12,7 @@ use kissly::Id;
 use kissly::Method;
 use kissly::call;
 use kissly::json::{Place, read};
-use kissly::route::{Route, query_value, route_match};
+use kissly::route::{Route, query_value, route_find, route_match};
 use kissly::value::{ToValue, Value, list};
 
 fn encoded(value: &Value<'_>) -> Vec<u8> {
@@ -82,9 +83,7 @@ fn source_value(request: Json, source: Json) -> Value<'static> {
     let text = |value: Option<&str>| value.map(str::to_owned).to_value().into_owned();
     match source.get("source").str() {
         "id" => id(request.get("id").str()).to_value().into_owned(),
-        // `ctx.id` is `Option<Id>`: zero is none, which is NULL. The 32
-        // zeros a TypeScript handler gives are written out here.
-        "zero_id" => Value::Text("0".repeat(32).into()),
+        "no_id" => None::<Id>.to_value().into_owned(),
         "path_param" => {
             let params = request.get("path_params");
             text(params.has(field).then(|| params.get(field).str()))
@@ -94,12 +93,6 @@ fn source_value(request: Json, source: Json) -> Value<'static> {
             match absent {
                 "null_value" => text(found),
                 "empty" => text(Some(found.unwrap_or(""))),
-                "zeros" => {
-                    let zeros = "0".repeat(32);
-                    text(Some(
-                        found.filter(|found| !found.is_empty()).unwrap_or(&zeros),
-                    ))
-                }
                 other => panic!("{other}"),
             }
         }
@@ -141,7 +134,7 @@ fn sources() {
     let vectors = vector("param_vectors.json");
     let request = vectors.get("request");
     let sources = vectors.get("sources").items();
-    assert!(sources.len() == 16);
+    assert!(sources.len() == 15);
     for source in sources {
         let value = source_value(request, source);
         assert!(
@@ -243,6 +236,31 @@ fn route_matches() {
             "{}",
             each.get("_reason").str()
         );
+    }
+}
+
+#[test]
+fn a_request_has_one_route() {
+    let vectors = vector("route_table_vectors.json");
+    let method = |each: &Json| {
+        let name = each.get("method");
+        *Method::ALL.iter().find(|m| m.name() == name.str()).unwrap()
+    };
+    let named = vectors.get("routes").items();
+    let route = |each: &Json| Route {
+        method: method(each),
+        pattern: each.get("pattern").str(),
+        query: &[],
+    };
+    let routes: Vec<Route> = named.iter().map(route).collect();
+    let requests = vectors.get("requests").items();
+    assert!(!routes.is_empty() && !requests.is_empty());
+    for each in requests {
+        let found = route_find(&routes, method(&each), each.get("target").str());
+        let action = found.map(|index| named[index].get("action").str());
+        let expected = each.get("action");
+        let expected = (!expected.value().is_null()).then(|| expected.str());
+        assert!(action == expected, "{}", each.get("target").str());
     }
 }
 

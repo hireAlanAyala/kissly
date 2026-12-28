@@ -4,19 +4,20 @@
 //! (`boundary.rs`). The transport (`shm.rs`) and replay (`replay.rs`)
 //! hand it frames; it holds no transport, no database and no worker.
 //!
-//! - `route_prefetch`: each route of the table in order, until one's
-//!   `route` accepts, and that action's prefetch as a capture; the route
-//!   result and its declarations, or `route_declined`.
-//! - `handle_render` with a route section (one trip): the named action's
-//!   routes and its capture, and the parameters the capture calls for
-//!   compared byte for byte with the server's. Equal: its handle and
-//!   render on the rows given. Otherwise `rerouted` and its route
-//!   result; when its routes decline, as `route_prefetch` over the
-//!   table's other routes.
+//! - `route_prefetch`: the one route the request's address is for
+//!   (`route.rs`, `route_find`), and, when its `route` accepts, that
+//!   action's prefetch as a capture; the route result and its
+//!   declarations, or `route_declined`, which names the action whose
+//!   route returned `None`. No other route is tried.
+//! - `handle_render` with a route section (one trip): the same, for the
+//!   action the CALL names, which must be the one the address is for;
+//!   and the parameters the capture calls for compared byte for byte
+//!   with the server's. Equal: its handle and render on the rows given.
+//!   Otherwise `rerouted` and its route result.
 //! - `handle_render` with none: its handle, and its render when the
 //!   CALL has a visitor; the handle's answer.
-//! - `submitted_prefetch`: the capture of an action a worker names; its
-//!   declarations.
+//! - `submitted_prefetch`: the capture of an action a worker names, or
+//!   of a cron that takes two trips; its declarations.
 //!
 //! A failed CALL fails that CALL, and the next is answered as if it had
 //! not been (decision 60): what a CALL uses is made at its start
@@ -34,7 +35,7 @@ use crate::glue::{self, Handled, Plan, RequestPhases, RouteData, Runner, handle_
 use crate::id::Id;
 use crate::items::Page;
 use crate::protocol_generated::{FRAME_MAX, ItemKind};
-use crate::route::Route;
+use crate::route::{Route, route_find};
 use crate::rows::RowSet;
 use crate::worker::WorkerRun;
 
@@ -82,7 +83,7 @@ pub struct TableRoute {
 #[derive(Debug)]
 pub struct Table {
     pub operations: &'static [Operation],
-    /// In the order a request tries them.
+    /// The winner of two that match one address first (`route_find`).
     pub routes: &'static [TableRoute],
     /// The project's `body_max`: the most bytes of JSON a route returns.
     pub body_max: usize,
@@ -91,6 +92,19 @@ pub struct Table {
     /// The project lists dependencies (`rust_dependencies`): the panic
     /// hook, put back before every phase, is also checked after it.
     pub dependencies: bool,
+}
+
+impl Table {
+    /// The route the request's address is for, or none.
+    fn route_of(&self, request: &RoutePrefetch<'_>) -> Option<&'static TableRoute> {
+        let routes: &'static [TableRoute] = self.routes;
+        let found = route_find(
+            routes.iter().map(|entry| &entry.route),
+            request.method,
+            request.target,
+        );
+        found.map(|index| &routes[index])
+    }
 }
 
 /// A `Runner` that hands the phases it is given to one function.
@@ -203,6 +217,7 @@ struct Accepted {
 
 /// A one-trip CALL, once its action's route has run.
 enum Trip {
+    /// Its route returned `None`.
     Declined,
     Rerouted(Accepted),
     Handled(Handled, Handle<'static>),
@@ -256,7 +271,7 @@ impl Process {
 
     fn call(&mut self, request_id: u64, call: &Call<'_>) -> Result<(), Refusal> {
         match call {
-            Call::RoutePrefetch(call) => self.route_prefetch(request_id, call, None),
+            Call::RoutePrefetch(call) => self.route_prefetch(request_id, call),
             Call::HandleRender(call) => self.handle_render(request_id, call),
             Call::SubmittedPrefetch(call) => self.submitted_prefetch(request_id, call),
         }
@@ -270,43 +285,35 @@ impl Process {
         })
     }
 
-    /// Tries the table's routes in order, but `skip`'s, which declined
-    /// already (a one-trip CALL's): the first whose `route` accepts
-    /// answers with its route result, `rerouted` when `skip` is some.
-    fn route_prefetch(
-        &mut self,
-        request_id: u64,
-        call: &RoutePrefetch<'_>,
-        skip: Option<u16>,
-    ) -> Result<(), Refusal> {
+    /// The one route the request is for, and, when it accepts, its route
+    /// result; `route_declined` when there is none or it does not.
+    fn route_prefetch(&mut self, request_id: u64, call: &RoutePrefetch<'_>) -> Result<(), Refusal> {
         let table: &'static Table = self.table;
-        for entry in table.routes {
-            let operation = table.operations.iter().find(|o| o.name == entry.action);
-            let operation = operation.expect("checked at start");
-            if skip == Some(operation.value) {
-                continue;
-            }
-            let accepted =
-                with_phases(operation, |phases| self.accepts(phases, &entry.route, call))?;
-            if let Some(accepted) = accepted {
-                return self.route_result(request_id, operation, &accepted, skip.is_some());
-            }
-        }
-        answer::route_declined(&mut self.out, request_id);
-        Ok(())
+        let Some(entry) = table.route_of(call) else {
+            answer::route_declined(&mut self.out, request_id, None);
+            return Ok(());
+        };
+        let operation = table.operations.iter().find(|o| o.name == entry.action);
+        let operation = operation.expect("checked at start");
+        let accepted = with_phases(operation, |phases| self.accepts(phases, &entry.route, call))?;
+        let Some(accepted) = accepted else {
+            answer::route_declined(&mut self.out, request_id, Some(operation.value));
+            return Ok(());
+        };
+        self.route_result(request_id, operation, &accepted, false)
     }
 
-    /// The route of `phases` on the request, when `route` matches it, and
-    /// then, when it accepts, its prefetch's capture.
+    /// The route of `phases` on the request, whose address is `route`'s
+    /// (`Table::route_of`), and, when it accepts, its prefetch's capture.
+    /// None: it returned `None`.
     fn accepts(
         &self,
         phases: &dyn RequestPhases,
         route: &Route,
         call: &RoutePrefetch<'_>,
     ) -> Result<Option<Accepted>, Refusal> {
-        let Some(request) = route.request(call.method, call.target, call.body) else {
-            return Ok(None);
-        };
+        let request = route.request(call.method, call.target, call.body);
+        let request = request.expect("found by its address");
         let action = phases.plan().action;
         let routed = self
             .boundary
@@ -370,7 +377,7 @@ impl Process {
         call: &SubmittedPrefetch<'_>,
     ) -> Result<(), Refusal> {
         let operation = self.operation(call.operation, "submitted_prefetch")?;
-        if !operation.named {
+        if !operation.named && operation.kind != Kind::Cron {
             return Err(Refusal::unreadable(format!(
                 "submitted_prefetch: no worker names {}",
                 operation.name
@@ -404,11 +411,26 @@ impl Process {
             target: section.target,
             body: call.body,
         };
+        // The server found the action by the address. This table must
+        // give the same one: another is a server and handlers that do
+        // not agree.
+        let entry = self.table.route_of(&request);
+        let Some(entry) = entry.filter(|entry| entry.action == operation.name) else {
+            let whose = entry.map_or("no action".to_owned(), |entry| entry.action.to_owned());
+            return Err(Refusal::unreadable(format!(
+                "{}: the server sent it a request that is {whose}'s",
+                operation.name
+            )));
+        };
         let trip = with_phases(operation, |phases| {
-            self.one_trip(phases, &request, section.parameters, &call.row_sets)
+            let route = &entry.route;
+            self.one_trip(phases, route, &request, section.parameters, &call.row_sets)
         })?;
         match trip {
-            Trip::Declined => self.route_prefetch(request_id, &request, Some(operation.value)),
+            Trip::Declined => {
+                answer::route_declined(&mut self.out, request_id, Some(operation.value));
+                Ok(())
+            }
             Trip::Rerouted(accepted) => self.route_result(request_id, operation, &accepted, true),
             Trip::Handled(handled, handle) => {
                 self.handle_result(request_id, operation, &handled, &handle)
@@ -416,7 +438,7 @@ impl Process {
         }
     }
 
-    /// One trip: the action's own routes, its capture, and, when the
+    /// One trip: the action's route, its capture, and, when the
     /// parameters it calls for are the server's, byte for byte, its
     /// handle and render on the rows the server read with them.
     /// Otherwise the server's rows are not this request's: the route
@@ -424,20 +446,13 @@ impl Process {
     fn one_trip(
         &mut self,
         phases: &dyn RequestPhases,
+        route: &Route,
         request: &RoutePrefetch<'_>,
         server: &[u8],
         sets: &[RowSet<'_>],
     ) -> Result<Trip, Refusal> {
         let action = phases.plan().action;
-        let routes = self.table.routes.iter().filter(|r| r.action == action);
-        let mut found = None;
-        for route in routes {
-            found = self.accepts(phases, &route.route, request)?;
-            if found.is_some() {
-                break;
-            }
-        }
-        let Some(accepted) = found else {
+        let Some(accepted) = self.accepts(phases, route, request)? else {
             return Ok(Trip::Declined);
         };
         parameters_write(&accepted.declarations, &mut self.parameters);

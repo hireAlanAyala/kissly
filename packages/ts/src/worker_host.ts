@@ -12,7 +12,7 @@
 //
 //   success  [flag 0x00][operation: u16 BE]           operation 0: none
 //            [id: 16 LE][data: JSON]                  when operation != 0
-//   failure  [flag 0x01][class: u8][text]             class: failure.ts
+//   failure  [flag 0x01][class][place][text]          failure.ts
 //
 // One run per process is what lets the server stop exactly one run: it
 // kills the process (docs/internal/lifecycles.md). Before it does, it
@@ -47,28 +47,29 @@
 // the server killed.
 
 import {
-  ResultFlag, failure_text_max, worker_queries_max, worker_result_max, ProcessRole,
+  ResultFlag, failure_text_max, query_failure_text_max, worker_queries_max, worker_result_max, ProcessRole,
 } from "./protocol_generated.js";
 import { readRowSet, writeParams } from "./serde.js";
 import { sqlShown, statementRefusal, statementRefused, thrownAt } from "./answer.js";
 import { idle_after_ms } from "./shm_client.js";
 import { workerSlotsOpen, type WorkerCall, type WorkerSlots } from "./worker_slot.js";
 import { actionRuns } from "./left.js";
-import { thrownPlace, thrownWords } from "./place.js";
+import { placeSaid, thrownPlace, thrownWords } from "./place.js";
 import { runWorker, RunScope } from "./action.js";
 import { controlConnect, readyPayload } from "./sidecar.js";
 import type { SidecarRegistry } from "./dispatch.js";
 import { invariant as assert, type ReadDb } from "./types.js";
 import { parametersRefusal } from "./arguments.js";
 import {
-  failureClassOf, failureDataWrite, limitError, textCut, unreadableError, type FailureClassName,
+  failure_data_max, failureClassOf, failureDataWrite, limitError, textCut, unreadableError,
+  type FailureClassName,
 } from "./failure.js";
 
 /** What a run did, as its RESULT says it. */
 export type WorkerResult =
   | { kind: "none" }
   | { kind: "named"; operation: number; id: Uint8Array; data: Uint8Array }
-  | { kind: "failed"; failureClass: FailureClassName; text: Uint8Array };
+  | { kind: "failed"; failureClass: FailureClassName; place: string; text: string };
 
 /**
  * Write a worker's RESULT payload, from its flag on, at `start` in
@@ -96,9 +97,7 @@ export function workerResultEncode(buf: Uint8Array, start: number, result: Worke
       return pos;
     case "failed":
       dv.setUint8(pos, ResultFlag.failure); pos += 1;
-      // Cut, on a character, to what a RESULT carries: the class byte is
-      // not counted.
-      return failureDataWrite(buf, pos, result.failureClass, result.text, worker_result_max);
+      return failureDataWrite(buf, pos, result.failureClass, result.place, result.text);
   }
 }
 
@@ -109,15 +108,17 @@ function runEnded(worker: string): string {
 }
 
 /** Frames: [tag:1][request_id:8 BE], then for a QUERY or QUERY_RESULT
- *  [query_id:2 BE]. */
+ *  [query_id:2 BE], and for a QUERY_RESULT whether it ran (0) or why it
+ *  did not (`SqlFault`, protocol 28). */
 const result_tag = 0x11;
 const query_tag = 0x12;
-const query_result_header = 1 + 8 + 2;
+const query_result_header = 1 + 8 + 2 + 1;
 /** A worker's CALL args: [id:16 LE][data JSON]. */
 const id_size = 16;
 /** The largest RESULT: [tag][request_id], the flag, an operation, an id
  *  and data of `worker_result_max`. A slot's area holds it. */
 const result_frame_max = 1 + 8 + 1 + 2 + id_size + worker_result_max;
+assert(failure_data_max < worker_result_max, "a failure is no larger");
 
 /** The run this process is on. */
 interface Run {
@@ -264,14 +265,11 @@ export class WorkerHost {
         : { kind: "named", operation: call.operation, id: call.id, data: call.data };
     } catch (e: any) {
       const failureClass = failureClassOf(e);
-      // The place is what says which of a worker's lines it was, and is
-      // never cut: the record holds `failure_text_max` of the text.
       const place = thrownPlace(e);
-      const words = textCut(encoder.encode(thrownWords(e)), failure_text_max - Buffer.byteLength(place));
-      const text = `${decoder.decode(words)}${place}`;
-      this.report(`[worker] .${run.worker} failed (${failureClass}): ${text}`);
-      // For the server's log and the failure record, with its class.
-      result = { kind: "failed", failureClass, text: encoder.encode(text) };
+      const text = decoder.decode(textCut(encoder.encode(thrownWords(e)), failure_text_max));
+      this.report(`[worker] .${run.worker} failed (${failureClass}): ${text}${placeSaid(place)}`);
+      // For the server's log, the failure record and the failure action.
+      result = { kind: "failed", failureClass, place, text };
     }
     // A query the function did not wait for may stand: the slot's answer
     // area is the server's until its reply (or the stop), and the RESULT
@@ -473,13 +471,15 @@ export class WorkerHost {
 
   /** A QUERY_RESULT, the native code's copy, checked there (length, CRC,
    *  tag, request id, query id):
-   *  [tag:0x13][request_id:8 BE][query_id:2 BE][row_set...]. */
+   *  [tag:0x13][request_id:8 BE][query_id:2 BE], then [0][row_set...], or
+   *  [why: SqlFault][text_len:2 BE][text] when it could not run (SQL it
+   *  refuses, a write, a second row for `query`). */
   private queryResultRead(frame: Uint8Array, mode: "query" | "queryAll", sql: string): any {
-    // No row set at all: the server could not run the query (SQL it
-    // refuses, a write, a second row for `query`). An answer with no
-    // rows still has its columns.
-    if (frame.length === query_result_header) {
-      throw new Error(`db.${mode} failed (the server's log says why): ${sql}`);
+    // The database's own words, or the server's: the worker's to catch,
+    // and, uncaught, its run's.
+    const why = frame[query_result_header - 1];
+    if (why !== 0) {
+      throw new Error(`db.${mode}: ${queryFailureRead(frame)}: ${sqlShown(sql)}`);
     }
     const rowSet = frame.subarray(query_result_header);
     let rows: any[];
@@ -496,6 +496,17 @@ export class WorkerHost {
     }
     return mode === "queryAll" ? rows : (rows.length > 0 ? rows[0] : null);
   }
+}
+
+/** Why a query did not run, from its QUERY_RESULT. */
+function queryFailureRead(frame: Uint8Array): string {
+  const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+  const start = query_result_header + 2;
+  const length = frame.length < start ? 0 : dv.getUint16(query_result_header, false);
+  if (length === 0 || length > query_failure_text_max || frame.length !== start + length) {
+    throw unreadableError(new Error("the server's answer to a query could not be read"));
+  }
+  return decoder.decode(frame.subarray(start));
 }
 
 /** The context of a run, from its CALL's args: [id:16 LE][data JSON].

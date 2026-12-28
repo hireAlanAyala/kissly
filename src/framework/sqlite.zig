@@ -7,6 +7,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 
+const protocol = @import("protocol.zig");
+
 pub const c = @cImport({
     @cInclude("sqlite3.h");
     // Zig shim: wraps SQLITE_TRANSIENT calls in C inline functions.
@@ -51,6 +53,21 @@ pub const Fault = enum {
     /// Any other fault of the disk or the system.
     disk_error,
 };
+
+/// The fault of the connection's last call, which failed. Called before
+/// anything else is asked of the connection.
+pub fn sql_fault_of(db: *c.sqlite3) protocol.SqlFault {
+    if (fault_of(db)) |fault| return switch (fault) {
+        .locked => .locked,
+        .disk_full => .disk_full,
+        .not_writable, .damaged, .not_a_database, .disk_error => .database,
+    };
+    return switch (c.sqlite3_extended_errcode(db) & 0xff) {
+        c.SQLITE_CONSTRAINT, c.SQLITE_MISMATCH => .constraint,
+        c.SQLITE_NOMEM => .database,
+        else => .sql,
+    };
+}
 
 /// The fault of the connection's last call, or null when it failed for
 /// something else (the SQL, a constraint, memory) or did not fail.

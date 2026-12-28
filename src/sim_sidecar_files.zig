@@ -502,11 +502,14 @@ test "files: HEAD of anything else is the unmapped answer's headers, and closes"
     h.connect_sidecar();
     for ([_][]const u8{ "/", "/products", "/assets/app.css", "/kissly-00.js" }) |path| {
         h.connect_http();
-        const mark = marks.check("unmapped request: HEAD");
+        // Its own line, as the first of a minute has (`declines.zig`).
+        h.server.declines = .{};
+        const mark = marks.check("unmapped request");
         h.io.inject_bytes(client, "HEAD ");
         h.io.inject_bytes(client, path);
         h.io.inject_bytes(client, " HTTP/1.1\r\n\r\n");
         h.run_until(closed);
+        try std.testing.expectStringStartsWith(mark.message(), "unmapped request: HEAD /");
         try mark.expect_hit();
         const sim_client = &h.io.clients[client];
         try std.testing.expectEqualStrings(
@@ -543,6 +546,8 @@ test "files: an address that is no file's gets what an unmapped address gets" {
     };
     for (paths) |path| {
         h.connect_http();
+        // Its own line, as the first of a minute has (`declines.zig`).
+        h.server.declines = .{};
         const mark = marks.check("unmapped request");
         h.io.inject_get(client, path);
         const response = h.wait_response() orelse return error.TestUnexpectedResult;
@@ -552,6 +557,7 @@ test "files: an address that is no file's gets what an unmapped address gets" {
     }
     // A POST to a file's address is no file's request.
     h.connect_http();
+    h.server.declines = .{};
     const mark = marks.check("unmapped request");
     h.io.inject_post(client, file_small.path, "{}");
     const response = h.wait_response() orelse return error.TestUnexpectedResult;

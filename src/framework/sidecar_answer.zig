@@ -528,8 +528,12 @@ pub fn SidecarAnswerType(comptime App: type) type {
             const header_end = header catch |err| {
                 switch (err) {
                     error.Short => log.mark.warn("ref={x:0>32}: " ++
-                        "sidecar: handle RESULT refused: {d} bytes " ++
-                        "do not hold a status, session and write count", .{ reference, data.len }),
+                        "sidecar: handle RESULT refused: the {d} bytes " ++
+                        "of .{s} do not hold a status, session and write count", .{
+                        reference,
+                        data.len,
+                        @tagName(slot.operation),
+                    }),
                     // Logged where it was read.
                     error.Session, error.Keep => {},
                 }
@@ -1240,12 +1244,12 @@ pub fn SidecarAnswerType(comptime App: type) type {
                     .unstated, .any => null,
                 };
                 if (!write_view.execute_raw(sql, params, param_count, expected)) {
-                    log.mark.warn("ref={x:0>32}: handler write failed: {s} " ++
-                        "(params={d}). The request is rolled back. Check table names, " ++
-                        "column types, constraints and the rows the write expects.", .{
+                    // What to do about it is on the line of the failure
+                    // (`Failures.slot_failed`), by its cause.
+                    log.mark.warn("ref={x:0>32}: .{s}: handler write failed: {s}", .{
                         reference,
+                        @tagName(slot.operation),
                         write_view.storage.write_failure(),
-                        param_count,
                     });
                     return false;
                 }
@@ -1470,7 +1474,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             return null;
         }
 
-        /// A submitted operation's prefetch RESULT (the
+        /// A submitted operation's or a cron's prefetch RESULT (the
         /// `submitted_prefetch` CALL's): its declarations, whole, in
         /// the layout a route result's have after the body. Null when
         /// taken (`declarations_buf`, `declarations_len` set); the
@@ -1478,9 +1482,10 @@ pub fn SidecarAnswerType(comptime App: type) type {
         /// sent the CALL (`Workers.submitted_start`).
         pub fn parse_submitted_prefetch(slot: *Slot, data: []const u8, reference: u128) ?Refusal {
             assert(reference != 0);
-            assert(slot.worker_completes_op != 0);
-            assert(slot.is_mutation);
+            assert(slot.is_mutation == slot.operation.is_mutation());
             assert(slot.operation != .root);
+            // Pair: whose first CALL it is (`send_submitted_prefetch_for_slot`).
+            if (slot.worker_completes_op == 0) assert(App.is_cron(slot.operation));
             if (!declarations_take(slot, slot.operation, data, reference, "submitted_prefetch")) {
                 return .violation;
             }

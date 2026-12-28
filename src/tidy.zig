@@ -256,6 +256,13 @@ const Errors = struct {
         );
     }
 
+    pub fn add_log_reference(errors: *Errors, file: SourceFile, offset: usize) void {
+        errors.emit(
+            "{s}:{d}: error: a line of a request or worker begins with its ref\n",
+            .{ file.path, file.line_number(offset) },
+        );
+    }
+
     pub fn add_vector_write(errors: *Errors, file: SourceFile, offset: usize) void {
         errors.emit(
             "{s}:{d}: error: writes a vector file; use framework/vectors.zig\n",
@@ -334,6 +341,7 @@ fn tidy_file(
         tidy_shared_paths(file, errors);
         tidy_vector_writes(file, errors);
         tidy_database_opens(file, errors);
+        tidy_log_references(file, errors);
         tidy_assert_cost(file, errors);
 
         var tree = try std.zig.Ast.parse(gpa, file.text, .zig);
@@ -888,6 +896,60 @@ test tidy_database_opens {
     ));
     // Another process than the server.
     try check_tidy_file("src/integration_tests_data.zig", text, snap(@src(),
+        \\
+    ));
+}
+
+/// Tiger-web addition (no TB analog): what the server says of a request
+/// or a worker is found by its reference, which its page and its record
+/// show too. These files speak of nothing else at `warn` and above, but
+/// for the lines named here, which are the region's or the site's.
+fn tidy_log_references(file: SourceFile, errors: *Errors) void {
+    const files = [_][]const u8{
+        "src/framework/server_answers.zig",
+        "src/framework/server_prefetch.zig",
+        "src/framework/server_workers.zig",
+        "src/framework/sidecar_answer.zig",
+        "src/framework/worker_dispatch.zig",
+    };
+    for (files) |path| {
+        if (std.mem.eql(u8, path, file.path)) break;
+    } else return;
+
+    const others = [_][]const u8{
+        "worker shm: {s}: a word of the region",
+        "running without the log since op",
+        "{d} worker dispatches held",
+    };
+    for ([_][]const u8{ "log.warn(", "log.err(", "log.mark.warn(", "log.mark.err(" }) |call| {
+        var offset: usize = 0;
+        while (std.mem.indexOfPos(u8, file.text, offset, call)) |found| {
+            offset = found + call.len;
+            const said = std.mem.trimLeft(u8, file.text[offset..], " \n");
+            const other = for (others) |other| {
+                if (std.mem.startsWith(u8, said, "\"") and
+                    std.mem.startsWith(u8, said[1..], other)) break true;
+            } else false;
+            if (other or std.mem.startsWith(u8, said, "\"ref={x:0>32}: ")) continue;
+            errors.add_log_reference(file, found);
+        }
+    }
+}
+
+test tidy_log_references {
+    const text =
+        "pub fn a() void {\n" ++
+        "    log.warn(\"ref={x:0>32}: worker .{s}: x\", .{ 1, \"a\" });\n" ++
+        "    log.mark.warn(\n        \"ref={x:0>32}: x\",\n        .{1},\n    );\n" ++
+        "    log.mark.warn(\"worker slot {d}: x\", .{1});\n" ++
+        "    log.warn(\"{d} worker dispatches held (\", .{1});\n" ++
+        "}\n";
+    try check_tidy_file("src/framework/worker_dispatch.zig", text, snap(@src(),
+        \\src/framework/worker_dispatch.zig:7: error: a line of a request or worker begins with its ref
+        \\
+    ));
+    // Another file speaks of other things too.
+    try check_tidy_file("src/framework/server_files.zig", text, snap(@src(),
         \\
     ));
 }
@@ -2087,6 +2149,7 @@ const DeadFilesDetector = struct {
             "aegis_checksum_benchmark.zig",
             "crc_frame_benchmark.zig",
             "hmac_session_benchmark.zig",
+            "pack_name_benchmark.zig",
             "route_match_benchmark.zig",
             "state_machine_benchmark.zig",
             "wal_parse_benchmark.zig",

@@ -26,16 +26,13 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
-const project_shapes = @import("project.zig");
 const failure_page = @import("failure_page.zig");
 const http = @import("http.zig");
 const http_response = @import("http_response.zig");
 const kissly = @import("kissly.zig");
 const protocol = @import("protocol.zig");
 const sse = @import("sse.zig");
-const stdx = @import("stdx");
 const marks = @import("marks.zig");
-const parse = @import("parse.zig");
 const server_file = @import("server.zig");
 // The server's scope: these lines are the server's, wherever they are.
 const log = marks.wrap_log(std.log.scoped(.server));
@@ -353,16 +350,28 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         }
 
         /// In development, answer a request whose address is an action's
-        /// and whose every route turned it away: `unmapped_respond`'s
-        /// answer, naming the actions and what a null means
-        /// (`failure_page.declined_words`). False, and nothing done, in
+        /// and whose route turned it away: `unmapped_respond`'s
+        /// answer, naming the action and how its route did
+        /// (`failure_page.declined_words`): `declined` as the handlers'
+        /// process said it, or null for a route the server runs itself (a
+        /// Zig handler's), which returned null. False, and nothing done, in
         /// production and for an address that is no action's.
-        pub fn declined_respond(server: *Server, conn: *Connection) bool {
+        pub fn declined_respond(
+            server: *Server,
+            conn: *Connection,
+            declined: ?Declined,
+        ) bool {
             if (server.failure_development == null) return false;
             assert(conn.state == .ready);
-            var names_buffer: [failure_page.declined_actions_max]u8 = undefined;
-            const names = declined_actions(&names_buffer, &conn.request.?);
-            if (names.len == 0) return false;
+            const request = &conn.request.?;
+            const one = declined orelse native: {
+                const match = Server.native_route(request.method, request.path) orelse
+                    return false;
+                break :native Declined{
+                    .action = @tagName(match.operation),
+                    .words = failure_page.declined_words(.returned_null),
+                };
+            };
 
             if (conn.client().engine() != null) {
                 const cookie_header = http_response.format_cookie_header(
@@ -375,51 +384,30 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                     App.engine_build,
                     if (cookie_header.len > 0) cookie_header.slice() else null,
                     Server.StreamRenders.poll_retry(server, conn),
-                    names,
+                    one.action,
+                    one.words,
                 );
                 server.respond(conn, 0, len, .close);
                 return true;
             }
             // Not a hot path: a developer's own request, turned away.
             const first = "invalid request\n";
-            const rest = ": " ++ failure_page.declined_words ++ "\n";
             const response = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 200 OK\r\n" ++
                 "Content-Type: text/plain\r\n" ++
                 "Content-Length: {d}\r\n" ++
                 "Connection: close\r\n" ++
                 "\r\n" ++
-                "{s}{s}{s}", .{
-                first.len + names.len + rest.len, first, names, rest,
-            }) catch unreachable; // The names are at most `declined_actions_max`.
+                "{s}{s}: {s}\n", .{
+                first.len + one.action.len + ": \n".len + one.words.len,
+                first,
+                one.action,
+                one.words,
+            }) catch unreachable; // A name is at most `name_max`, the words `declined_words_max`.
             server.respond(conn, 0, @intCast(response.len), .close);
             return true;
         }
 
-        /// The actions whose method and pattern `request` matches, as
-        /// `Server.native_route` matches them, each once, separated by
-        /// commas: as many as fit.
-        fn declined_actions(buffer: []u8, request: *const http.Request) []const u8 {
-            const path = request.path[0 .. std.mem.indexOfScalar(u8, request.path, '?') orelse
-                request.path.len];
-            var len: usize = 0;
-            @setEvalBranchQuota(project_shapes.branches_max);
-            inline for (App.routes) |route| {
-                if (request.method == route.method) {
-                    if (parse.match_route(path, route.pattern)) |path_params| {
-                        const name = @tagName(route.operation);
-                        const separator = if (len == 0) "" else ", ";
-                        if (parse.route_params_id(&path_params) != null and
-                            len + separator.len + name.len <= buffer.len)
-                        {
-                            for ([_][]const u8{ separator, name }) |part| {
-                                stdx.copy_disjoint(.exact, u8, buffer[len..][0..part.len], part);
-                                len += part.len;
-                            }
-                        }
-                    }
-                }
-            }
-            return buffer[0..len];
-        }
+        /// The action whose route turned a request away, and how.
+        pub const Declined = struct { action: []const u8, words: []const u8 };
     };
 }

@@ -283,7 +283,7 @@ test "worker lifecycle: dispatch → deadline → stopped → its failure operat
     try testing.expect(worker_dispatch.expire_past_deadline(100 + timeout_ticks - 1) == null);
     const expired = worker_dispatch.expire_past_deadline(100 + timeout_ticks).?;
     try testing.expect(dispatch_id.eql(expired.dispatch_id()));
-    pd_mut.end_set(.{ .failed = .{ .ended = .no_answer } }, "");
+    pd_mut.end_set(.{ .failed = .{ .ended = .no_answer } }, "its process ended while it ran");
     const grace_ticks: u32 = 500;
     worker_dispatch.stop(expired, 100 + timeout_ticks, grace_ticks);
     try testing.expectEqual(WorkerDispatch.Entry.State.stopping, expired.state);

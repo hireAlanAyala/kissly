@@ -157,7 +157,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
         /// answer to its CALL: none, a length past the area, a CRC that
         /// does not match, another request's id. The CALL failed, now:
         /// there is nothing to wait for.
-        on_broken_fn: ?*const fn (*anyopaque, u8) void = null,
+        on_broken_fn: ?*const fn (*anyopaque, u8, []const u8) void = null,
         context: ?*anyopaque = null,
 
         shm_name: [64]u8 = undefined,
@@ -171,7 +171,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
             self: *SharedMemoryBus,
             name: []const u8,
             on_frame_fn: *const fn (*anyopaque, u8, []const u8) void,
-            on_broken_fn: *const fn (*anyopaque, u8) void,
+            on_broken_fn: *const fn (*anyopaque, u8, []const u8) void,
             context: *anyopaque,
         ) !void {
             // Double-init catches the "create on a live bus" bug — would
@@ -278,7 +278,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
         pub fn create_test(
             self: *SharedMemoryBus,
             on_frame_fn: *const fn (*anyopaque, u8, []const u8) void,
-            on_broken_fn: *const fn (*anyopaque, u8) void,
+            on_broken_fn: *const fn (*anyopaque, u8, []const u8) void,
             context: *anyopaque,
         ) void {
             assert(self.region == null);
@@ -455,7 +455,8 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
                 self.reclaim(slot_index);
                 return;
             }
-            const answer = self.answer_copy(slot, slot_index);
+            var why: []const u8 = "";
+            const answer = self.answer_copy(slot, slot_index, &why);
             // Free the slot BEFORE the callback — the callback may send
             // a new CALL on this same slot.
             self.reclaim(slot_index);
@@ -465,7 +466,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
                 // memory: what it parses is what was checked.
                 if (self.on_frame_fn) |callback| callback(self.context.?, slot_index, frame);
             } else {
-                if (self.on_broken_fn) |callback| callback(self.context.?, slot_index);
+                if (self.on_broken_fn) |callback| callback(self.context.?, slot_index, why);
             }
         }
 
@@ -473,44 +474,44 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
         /// into the server's own buffer (`answers`) and checked there:
         /// its length within the area, its CRC, and its request id the
         /// CALL's. Null when it is not whole: a length of 0 (the process
-        /// finished with nothing), or any check that fails. The process
+        /// finished with nothing), or any check that fails; `why` then
+        /// says which, for the line of the request, whose reference the
+        /// bus does not know (`Server.answer_broken`). The process
         /// stores nothing more after `done`, so the length and CRC are
         /// loaded once and are what it stored.
-        fn answer_copy(self: *SharedMemoryBus, slot: *const SlotPair, slot_index: u8) ?[]const u8 {
+        fn answer_copy(
+            self: *SharedMemoryBus,
+            slot: *const SlotPair,
+            slot_index: u8,
+            why: *[]const u8,
+        ) ?[]const u8 {
             assert(slot_index < slot_count);
             assert(self.call_outstanding[slot_index]);
             const answers = self.answers.?;
             const response_len = slot.header.response_len;
             const response_crc = slot.header.response_crc;
             if (response_len == 0) {
-                log.mark.warn("shm: slot {d}: its process finished with no answer", .{slot_index});
+                why.* = "it finished with no answer";
                 return null;
             }
             if (response_len > slot_data_size) {
-                log.mark.warn("shm: slot {d}: an answer of {d} bytes, past the area", .{
-                    slot_index, response_len,
-                });
+                why.* = "a length past the area";
                 return null;
             }
             const answer = answers[slot_index][0..response_len];
             stdx.copy_disjoint(.exact, u8, answer, slot.response[0..response_len]);
             if (shm_layout.crc_frame(response_len, answer) != response_crc) {
-                log.mark.warn("shm: slot {d}: CRC mismatch", .{slot_index});
+                why.* = "a CRC that does not match";
                 return null;
             }
             // RESULT frame layout: [tag:1][request_id:8 BE][flag:1][payload].
             if (answer.len < 9) {
-                log.mark.warn(
-                    "shm: slot {d}: an answer of {d} bytes, too short for a request id",
-                    .{ slot_index, answer.len },
-                );
+                why.* = "too short for a request id";
                 return null;
             }
             const request_id = std.mem.readInt(u64, answer[1..9], .big);
             if (request_id != self.sent_request_ids[slot_index]) {
-                log.mark.warn("shm: slot {d}: request_id mismatch: sent {d}, got {d}", .{
-                    slot_index, self.sent_request_ids[slot_index], request_id,
-                });
+                why.* = "another request's";
                 return null;
             }
             return answer;
@@ -821,7 +822,7 @@ const TestSeen = struct {
         }
     }
 
-    fn on_broken(context: *anyopaque, _: u8) void {
+    fn on_broken(context: *anyopaque, _: u8, _: []const u8) void {
         const seen: *TestSeen = @ptrCast(@alignCast(context));
         seen.broken += 1;
     }

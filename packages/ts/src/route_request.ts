@@ -2,19 +2,19 @@
 // what `prefetch`, `handle` and `render` see.
 //
 // The sidecar reaches `route` two ways: a route_prefetch CALL (2-RT),
-// where it tries every route in the table, and a handle_render CALL
-// that carries the request (1-RT), where the server already matched
-// the pattern. Both go through this file, so a request produces the
-// same handler input whichever way it arrived.
+// and a handle_render CALL that carries the request (1-RT) and names
+// its action. The address decides which action a request is for
+// (routing.ts, `routeFind`). Both go through this file, so a request
+// produces the same handler input whichever way it arrived.
 
-import { matchRoute } from "./routing.js";
+import { idParse, matchRoute } from "./routing.js";
 import { valueRefusal, writeTypedParam } from "./serde.js";
 import { params_max } from "./answer.js";
-import { cell_value_max } from "./protocol_generated.js";
+import { cell_value_max, declined_id_max, type RouteDecline } from "./protocol_generated.js";
 import { notAsync, settleIgnored, thenable } from "./synchronous.js";
 import { phaseRun } from "./ambient.js";
-import { phaseError } from "./failure.js";
-import { routeIdPlace } from "./place.js";
+import { phaseError, textCut } from "./failure.js";
+import { placeSet, routeIdPlace } from "./place.js";
 import { actionRuns } from "./left.js";
 import { invariant as assert, type DispatchOrder, type Random } from "./types.js";
 
@@ -57,6 +57,18 @@ export interface RequestContext {
   dispatch: DispatchOrder | null;
 }
 
+/** How the `route` of `operation` turned a request away: it returned
+ *  null, or nothing at all (a path through it with no `return`), or an id
+ *  that is not one, `id`, as it was written, cut to `declined_id_max`
+ *  bytes. The server's log and record say which (protocol 28). */
+export interface RouteDeclined {
+  decline: Exclude<keyof typeof RouteDecline, "no_match">;
+  operation: string;
+  id: Uint8Array;
+}
+
+const noId = new Uint8Array(0);
+
 /** Method names by wire value. Order is http.Method's (method_vectors.json). */
 export const methodNames = ["get", "put", "post", "delete"] as const;
 
@@ -82,9 +94,12 @@ export function queryValues(path: string, names: readonly string[]): Record<stri
 
 /**
  * Run one route on a request. Null when the entry's method or pattern
- * does not match, or when the handler's `route` declines. Throws when
- * `route` returns a promise: a promise is not an answer, and would be
- * read as one that accepts with no id and no data (synchronous.ts).
+ * does not match, or when the handler's `route` declines, which is added
+ * to `declines` with how. Throws when `route` returns a promise: a
+ * promise is not an answer, and would be read as one that accepts with
+ * no id and no data (synchronous.ts); and when it returns any other
+ * thing that is nothing (`0`, `""`, `false`), which none of the three
+ * ways to decline is.
  *
  * `path` is the request target, query string included. `context` is
  * the operation's (answer.ts, operationContextRead): its time, who is
@@ -98,6 +113,7 @@ export function runRoute(
   path: string,
   body: string,
   context: RequestContext,
+  declines: RouteDeclined[],
 ): RouteOutcome | null {
   if (entry.method !== method) return null;
   const params = matchRoute(path, entry.pattern);
@@ -123,25 +139,48 @@ export function runRoute(
     settleIgnored(outcome);
     throw new Error(`[route] .${entry.operation}: route returned a promise; ${notAsync}`);
   }
-  if (!outcome) return null;
+  if (outcome === null || outcome === undefined) {
+    const decline = outcome === null ? "returned_null" : "returned_nothing";
+    declines.push({ decline, operation: entry.operation, id: noId });
+    return null;
+  }
+  if (!outcome) {
+    throw new Error(`[route] .${entry.operation}: route returned ${JSON.stringify(outcome)}: a ` +
+      "route returns an object to run the action, or null to turn the request away");
+  }
   outcomeKeysCheck(entry.operation, outcome);
   // Written, and undefined, "", 0, false or NaN: a parameter's name
   // misspelt, or a field the body did not hold. Read as no id, the action
-  // would run on id zero, the same row for every such request, and say
-  // nothing. None is an id left out, or null.
+  // would run on none and say nothing. None is an id left out, or null.
   if (Object.hasOwn(outcome, "id") && outcome.id !== null && !outcome.id) {
-    throw new Error(idEmptyWords(entry, params, outcome.id));
+    throw placeSet(
+      new Error(idEmptyWords(entry, params, outcome.id)), routeIdPlace(entry.operation));
   }
   // An id that is not one names nothing: the client's, most likely (a
   // path or body it wrote). The route does not match, as if `route`
   // had declined, and the request is answered as one no route matches.
   // Never read as another id, and not the sidecar's failure.
-  if (idPresent(outcome) && idParse(outcome.id) === null) return null;
+  if (idPresent(outcome) && idParse(outcome.id) === null) {
+    declines.push({
+      decline: "id_malformed", operation: entry.operation, id: idWritten(outcome.id),
+    });
+    return null;
+  }
   return outcome;
 }
 
+/** An id that is none, as it is said: a string as it is, any other value
+ *  as JSON, cut to `declined_id_max` bytes. Never empty: `""` and every
+ *  other value that is nothing were refused before. */
+function idWritten(id: unknown): Uint8Array {
+  const text = typeof id === "string" ? id : JSON.stringify(id) ?? String(id);
+  const written = textCut(new TextEncoder().encode(text), declined_id_max);
+  assert(written.length > 0, "an id that is nothing is refused before");
+  return written;
+}
+
 /** What a route is told whose id is written and is nothing: the names
- *  there were to take it from, and the line. */
+ *  there were to take it from. */
 function idEmptyWords(entry: RouteEntry, params: Record<string, string>, id: unknown): string {
   const names = [...new Set([...Object.keys(params), ...entry.query_params])]
     .map((name) => `\`${name}\``).join(", ");
@@ -151,7 +190,7 @@ function idEmptyWords(entry: RouteEntry, params: Record<string, string>, id: unk
     : "an id is 32 lowercase hex digits";
   return `[route] .${entry.operation}: id is ${id === "" ? '""' : String(id)}: ${given}, and ` +
     `${cause}; the action did not run. Leave id out if the action has ` +
-    `none${routeIdPlace(entry.operation)}`;
+    "none";
 }
 
 /** A route's `data` is a plain object (`{ ... }`), or left out: what
@@ -197,37 +236,21 @@ function outcomeKeysCheck(operation: string, outcome: object): void {
   }
 }
 
-const idZero = "0".repeat(32);
-const idPattern = /^[0-9a-f]{32}$/;
-
 /** Whether `route` returned an id. Left out or null, it returned none,
- *  which is the zero id. `runRoute` refused the other values that are
+ *  and the handlers' `ctx.id` is null. `runRoute` refused the other values that are
  *  nothing. */
 function idPresent(outcome: RouteOutcome): boolean {
   return outcome.id !== undefined && outcome.id !== null;
 }
 
 /**
- * An id as `route` returns it, as a handler sees it: 32 lowercase hex
- * digits once its dashes are removed. Lowercase only, as the server
- * reads a path's `:id` (`id_parse`, src/framework/parse.zig). Null for
- * anything else, a value that is not a string included: no padding, no
- * digits dropped.
- */
-export function idParse(id: unknown): string | null {
-  if (typeof id !== "string") return null;
-  const digits = id.replace(/-/g, "");
-  return idPattern.test(digits) ? digits : null;
-}
-
-/**
- * The id a handler sees: 32 lowercase hex digits, no dashes, zero when
+ * The id a handler sees: 32 lowercase hex digits, no dashes, or null when
  * `route` returned none. The same string the id's 16 wire bytes decode
  * to. Only for an outcome `runRoute` accepted, which refused any other
  * id.
  */
-export function routedId(outcome: RouteOutcome): string {
-  if (!idPresent(outcome)) return idZero;
+export function routedId(outcome: RouteOutcome): string | null {
+  if (!idPresent(outcome)) return null;
   const id = idParse(outcome.id);
   assert(id !== null, "an id runRoute accepted");
   return id;
@@ -319,7 +342,7 @@ export function paramSize(value: unknown): number {
 /** The message a handler's own `prefetch` would be given: what `route`
  *  returned, and the operation's time and who is asking. */
 export interface RoutedMessage {
-  id: string;
+  id: string | null;
   data: unknown;
   now: number;
   visitor: string | null;
@@ -331,6 +354,7 @@ function paramValue(spec: PrefetchParamSpec, msg: RoutedMessage): unknown {
   const id = msg.id;
   const data: any = msg.data;
   switch (spec.source) {
+    // Null for none, which the server writes as NULL.
     case "id": return id;
     // The number itself, as `ctx.now`: the server wrote the same time
     // as an integer, so the bytes agree.

@@ -88,12 +88,14 @@ function thrownBy(f: () => unknown): string {
   return "";
 }
 
+// The query ran (outcome 0), and `rows` stand for its row set: the
+// slots look at no more than the header.
 function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer {
-  const frame = Buffer.alloc(11 + rows.length);
+  const frame = Buffer.alloc(12 + rows.length);
   frame[0] = 0x13;
   frame.writeBigUInt64BE(requestId, 1);
   frame.writeUInt16BE(queryId, 9);
-  Buffer.from(rows).copy(frame, 11);
+  Buffer.from(rows).copy(frame, 12);
   return frame;
 }
 
@@ -237,7 +239,8 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   for (const [what, frame, spoil] of [
     ["another query's id", queryResult(20n, 7, []), () => {}],
     ["another request's id", queryResult(21n, 0, []), () => {}],
-    ["another tag", Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0]), () => {}],
+    ["another tag", Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0]), () => {}],
+    ["no outcome (protocol 27)", queryResult(20n, 0, []).subarray(0, 11), () => {}],
     ["a CRC that does not match", queryResult(20n, 0, []), () =>
       region.buf.writeUInt32LE(0, headerOf(0) + HandoffRegion.requestCrc)],
   ] as Array<[string, Buffer, () => void]>) {

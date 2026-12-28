@@ -183,8 +183,8 @@ fn answer(table: &'static Table, frame: &[u8]) -> Vec<u8> {
 fn failure(answer: &[u8]) -> (FailureClass, String) {
     let (_, flag, data) = wire::result_read(answer).expect("a RESULT");
     assert!(flag == ResultFlag::Failure, "not a failure: {flag:?}");
-    let (class, text) = wire::failure_read(data).unwrap();
-    (class, String::from_utf8(text.to_vec()).unwrap())
+    let read = wire::failure_read(data).unwrap();
+    (read.class, read.said())
 }
 
 fn handled(answer: &[u8]) -> wire::HandleRead {
@@ -202,16 +202,42 @@ fn the_vectors_request_answered_as_the_vectors() {
     let call = vector_frame("route_prefetch: a request of two trips, its first");
     let routed = vector_frame("route_prefetch's answer: the route result and declarations");
     assert!(answer(&project::TABLE, &call) == routed);
-    // Named for `quote`, whose route declines: rerouted to place_order's.
+    // One trip, on rows its prefetch does not ask for.
     let (_, _, body) = request();
-    let quoted = one_trip(project::QUOTE_VALUE, &body, &[0], &[]);
-    let rerouted =
-        vector_frame("handle_render's answer, rerouted: another action's route accepted");
-    assert!(answer(&project::TABLE, &quoted) == rerouted);
-    let declined = vector_frame("route_declined: no route accepted the request");
-    assert!(answer(&project::TABLE, &route_prefetch(1, "/nowhere", "")) == declined);
-    // A route of the pattern that declines its body: the next is tried.
+    let trip = one_trip(project::PLACE_ORDER_VALUE, &body, &[0], &[]);
+    let rerouted = vector_frame("handle_render's answer, rerouted: its prefetch asks for others");
+    assert!(answer(&project::TABLE, &trip) == rerouted);
+    let nowhere = vector_frame("route_declined: no route takes the request");
+    assert!(answer(&project::TABLE, &route_prefetch(1, "/nowhere", "")) == nowhere);
+    let declined = vector_frame("route_declined: the action's route returned null");
+    // The address is place_order's, whose route refuses this body: the
+    // request is no other route's.
     assert!(answer(&project::TABLE, &route_prefetch(1, "/orders", "{}")) == declined);
+}
+
+#[test]
+fn a_request_is_one_actions_by_its_address() {
+    // `/orders/quote` matches `/orders/:part` too, `moved`'s: the fixed
+    // text wins, and when its route declines, `moved` is not tried.
+    let routed = |target: &str, body: &str| {
+        let answer = answer(&project::TABLE, &route_prefetch(1, target, body));
+        let (_, flag, data) = wire::result_read(&answer).unwrap();
+        (flag == ResultFlag::Success).then(|| wire::route_result_read(data).unwrap().operation)
+    };
+    let body = body(case::OK);
+    assert!(routed("/orders/quote?quote", &body) == Some(project::QUOTE_VALUE));
+    assert!(routed("/orders/quote", &body).is_none());
+    // `moved`'s, whose prefetch the build's plan does not name.
+    let moved = answer(&project::TABLE, &route_prefetch(1, "/orders/moved", &body));
+    assert!(failure(&moved).1.starts_with("[prefetch] .moved: "));
+    // One trip for an action the address is not: refused, not run.
+    let trip = one_trip(project::QUOTE_VALUE, &body, &[0], &[]);
+    let (class, text) = failure(&answer(&project::TABLE, &trip));
+    assert!(class == FailureClass::CallUnreadable);
+    assert!(
+        text == "quote: the server sent it a request that is place_order's",
+        "{text}"
+    );
 }
 
 #[test]
@@ -267,9 +293,10 @@ fn two_trips_and_one_answer_alike() {
     let trip = one_trip(project::PLACE_ORDER_VALUE, &body(case::OK), &counted, sets);
     let (_, flag, _) = wire::result_read(process.answer(&trip)).unwrap();
     assert!(flag == ResultFlag::Rerouted);
-    // A route that declines on one trip: the other routes of the table.
+    // A route that declines on one trip: the request is refused.
     let trip = one_trip(project::PLACE_ORDER_VALUE, "{}", &parameters, sets);
-    assert!(process.answer(&trip) == vector_frame("route_declined: no route accepted the request"));
+    let declined = vector_frame("route_declined: the action's route returned null");
+    assert!(process.answer(&trip) == declined);
 }
 
 fn data_bytes() -> Vec<u8> {
@@ -347,7 +374,7 @@ fn failing() -> Vec<(Vec<u8>, FailureClass, &'static str)> {
             "[handle] .place_order: an unwind with no panic",
         ),
         (
-            route_prefetch(5, "/moved", &body(case::OK)),
+            route_prefetch(5, "/orders/moved", &body(case::OK)),
             FailureClass::Threw,
             "[prefetch] .moved: query 1 (order) is not the one the build read: on line",
         ),
@@ -432,7 +459,7 @@ fn a_failed_call_of_each_class_then_one_answered_as_the_first() {
     }
     // An assertion's place is its file and line, and its message, none.
     let (_, text) = failure(&answer(&project::TABLE, &failing()[1].0));
-    let place = format!("({}:{})", project::FILE, project::ASSERT_LINE + 1);
+    let place = format!("(at {}:{})", project::FILE, project::ASSERT_LINE + 1);
     assert!(
         text == format!("[handle] .place_order: assertion failed {place}"),
         "{text}"
@@ -444,20 +471,20 @@ fn a_failed_call_of_each_class_then_one_answered_as_the_first() {
     );
     // A panic on a line another file has an `assert!` on is threw.
     let (_, text) = failure(&answer(&project::TABLE, &failing()[0].0));
-    let place = format!("({}:{}:", project::FILE, project::THREW_LINE);
+    let place = format!("(at {}:{}:", project::FILE, project::THREW_LINE);
     assert!(text.contains(&place), "{text}");
 }
 
-/// A message longer than a failure's text: cut on a character, so that
-/// the place still fits, and read no further than that.
+/// A message longer than a failure's text: cut on a character, its place
+/// whole beside it, and read no further than that.
 #[test]
-fn a_long_message_is_cut_before_its_place() {
+fn a_long_message_is_cut_and_its_place_is_whole() {
     let (order, products) = place_rows();
     let sets: &[&[u8]] = &[&order, &products];
     let long = handle_render(1, project::PLACE_ORDER_VALUE, true, &body(case::LONG), sets);
     let mut process = process(&project::TABLE);
     let (class, text) = failure(process.answer(&long));
-    let (message, place) = text.rsplit_once(" (").unwrap();
+    let (message, place) = text.rsplit_once(" (at ").unwrap();
     let message = message.strip_prefix("[handle] .place_order: ").unwrap();
     assert!(class == FailureClass::Threw && message.chars().all(|c| c == 'é'));
     assert!(
@@ -465,8 +492,10 @@ fn a_long_message_is_cut_before_its_place() {
         "{place}"
     );
     // The last character that fits: one more é would not.
-    assert!(text.len() <= FAILURE_TEXT_MAX && text.len() + 2 > FAILURE_TEXT_MAX);
-    assert!(process.failed().is_some_and(|refusal| refusal.text == text));
+    let cut = "[handle] .place_order: ".len() + message.len();
+    assert!(cut <= FAILURE_TEXT_MAX && cut + 2 > FAILURE_TEXT_MAX);
+    let failed = process.failed().unwrap();
+    assert!(failed.text.len() == cut && place == format!("{})", failed.place));
 }
 
 #[test]
@@ -531,6 +560,10 @@ fn crons_and_actions_a_worker_names() {
         &project::TABLE,
         &submitted(project::REFUNDED_VALUE, "{\"amount\":1}"),
     );
+    let (_, flag, data) = wire::result_read(&first).unwrap();
+    assert!(flag == ResultFlag::Success && data == [0, 0]);
+    // A cron of two trips is sent its first the same way.
+    let first = answer(&project::TABLE, &submitted(project::SWEEP_VALUE, "{}"));
     let (_, flag, data) = wire::result_read(&first).unwrap();
     assert!(flag == ResultFlag::Success && data == [0, 0]);
     let named = answer(

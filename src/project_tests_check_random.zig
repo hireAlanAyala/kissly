@@ -103,6 +103,35 @@ const close_shop =
     \\
 ;
 
+/// Its route refuses what no page sends, which is no mistake of its.
+const ring_bell =
+    \\import type { RouteRequest, RenderContext, Page } from "tigerweb-node";
+    \\
+    \\// [route] .ring_bell
+    \\// match POST /bell
+    \\export function route(req: RouteRequest) {
+    \\  if (JSON.parse(req.body).loud === true) return null;
+    \\  return {};
+    \\}
+    \\
+    \\// [prefetch] .ring_bell
+    \\export function prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .ring_bell
+    \\export function handle(): string {
+    \\  return "ok";
+    \\}
+    \\
+    \\// [render] .ring_bell
+    \\export function render(_ctx: RenderContext, page: Page): void {
+    \\  page.sig({ message: "Rung." });
+    \\}
+    \\
+;
+const ring_bell_path = "src/ring_bell.ts";
+
 const day_test =
     \\test: a day in the shop
     \\
@@ -114,6 +143,8 @@ const day_test =
     \\    -> take_item not_found
     \\ann POST /close {"at_once": false}
     \\    -> close_shop ok
+    \\ann POST /bell {"loud": false}
+    \\    -> ring_bell ok
     \\
 ;
 
@@ -182,6 +213,9 @@ pub fn check(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         .data = mistake.source,
     });
     defer for (&mistakes) |*mistake| dir.deleteFile(mistake.path) catch {};
+
+    try dir.writeFile(.{ .sub_path = ring_bell_path, .data = ring_bell });
+    defer dir.deleteFile(ring_bell_path) catch {};
 
     const day_path = "tests/day.test";
     try dir.writeFile(.{ .sub_path = day_path, .data = day_test });

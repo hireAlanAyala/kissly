@@ -102,7 +102,7 @@ const Harness = struct {
         }
     }
 
-    fn on_broken(context: *anyopaque, _: u8) void {
+    fn on_broken(context: *anyopaque, _: u8, _: []const u8) void {
         const harness: *Harness = @ptrCast(@alignCast(context));
         harness.broken += 1;
     }
@@ -311,7 +311,12 @@ const WorkerHarness = struct {
 /// server copied out of the answer area.
 const WorkerStorage = struct {
     pub const QueryMode = enum { query, query_all };
+    raw_fault: protocol.SqlFault = .sql,
     harness: *WorkerHarness,
+
+    pub fn raw_error(_: anytype) []const u8 {
+        return "the test storage refused it";
+    }
 
     pub fn query_raw_worker(
         storage: *const WorkerStorage,

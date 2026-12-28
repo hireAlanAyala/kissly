@@ -98,9 +98,9 @@ test "memory snapshot" {
         try stream.writer().writeByte('\n');
     }
     try snap(@src(),
-        \\   1254832 a slot
+        \\   1255872 a slot
         \\       992   its struct, written for every request (slot_size_max)
-        \\      8656   its message (body_max)
+        \\      9696   its message (body_max)
         \\    131072   its declarations (declarations_max)
         \\    262134   its handle answer (frame_max)
         \\    589824   its shared memory, both ways (frame_max)
@@ -108,15 +108,15 @@ test "memory snapshot" {
         \\     82848 a connection (request_body_max, send_buf_max)
         \\    131072 a large response buffer (response_large_max)
         \\    262152 a message of the control socket (frame_max)
-        \\    904960 the server's struct (wal entry_max, pending_dispatches_max)
+        \\    906784 the server's struct (wal entry_max, pending_dispatches_max)
         \\  10604544 the connections (connections_max)
         \\   1048576 the large response buffers (response_large_buffers_max)
         \\  13631904 the control socket (sidecar_count, worker_processes_max)
         \\   9764864 the workers' shared memory (in_flight_workers_max, frame_max)
-        \\    244170 the rows of the CALL being built (frame_max)
-        \\  41283882 in all, 4 slots (pipeline_slots_max)
-        \\  46303210 in all, 8 slots (pipeline_slots_max)
-        \\  76419178 in all, 32 slots (pipeline_slots_max)
+        \\    243134 the rows of the CALL being built (frame_max)
+        \\  41288830 in all, 4 slots (pipeline_slots_max)
+        \\  46312318 in all, 8 slots (pipeline_slots_max)
+        \\  76453246 in all, 32 slots (pipeline_slots_max)
         \\
     ).diff(stream.getWritten());
 }

@@ -12,9 +12,12 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const paths = @import("framework/testing/paths.zig");
+const sqlite = @import("framework/sqlite.zig").c;
 const marks = @import("framework/marks.zig");
 const failure_record = @import("framework/failure_record.zig");
 const failure_page = @import("framework/failure_page.zig");
+const declines = @import("framework/declines.zig");
 const checksum = @import("framework/checksum.zig").checksum;
 const TestHarness = sidecar_harness.TestHarness;
 const Answer = sidecar_harness.Answer;
@@ -139,6 +142,214 @@ test "failures: an engine's call's failure notice carries the reference too" {
     try std.testing.expect(h.failure_find(reference) != null);
 }
 
+/// A route that turns a request away: how, as the sidecar says it, and
+/// what its line, its record and nothing else say of it.
+const Declined = struct {
+    decline: protocol.RouteDecline,
+    id: []const u8 = "",
+    cause: failure_record.Cause,
+    text: []const u8,
+};
+
+const declined_cases = [_]Declined{
+    .{
+        .decline = .returned_null,
+        .cause = .route_null,
+        .text = "its route returned null: the page sent the wrong shape, or a rule about " ++
+            "typed input belongs in the handle",
+    },
+    .{
+        .decline = .returned_nothing,
+        .cause = .route_nothing,
+        .text = "its route returned nothing: a path through it ends with no `return`. " ++
+            "Return an object to run the action, or null to turn the request away",
+    },
+    .{
+        .decline = .id_malformed,
+        .id = "B3\n",
+        .cause = .route_id_malformed,
+        .text = "its route returned an id that is none (one is 32 lowercase hex digits, not all " ++
+            "zero), so the action did not run: B3\\n",
+    },
+};
+
+test "failures: a route that gives nothing usable is recorded, its three causes apart" {
+    for (&declined_cases) |*case| {
+        for ([_]bool{ false, true }) |two_trips| try expect_declined(case, two_trips);
+    }
+}
+
+fn expect_declined(case: *const Declined, two_trips: bool) !void {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    // Where every CALL is kept, as `dev` keeps them; from here on, as
+    // the crons' first runs come with the sidecar.
+    try h.failures_record_calls(slot_count);
+    h.sidecar.route_decline = .routed;
+    h.sidecar.decline = case.decline;
+    h.sidecar.decline_id = case.id;
+    if (two_trips) h.sidecar.route_operation = .create_product;
+    const mark = marks.check("turned away");
+    if (two_trips) {
+        h.io.inject_post(TestHarness.http_slot, two_trips_path, "{\"q\":\"anything\"}");
+    } else h.inject_post();
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    var line_buffer: [1024]u8 = undefined;
+    const line_kept = line_copy(mark, &line_buffer);
+    try mark.expect_hit();
+    // The client is told what it was before: this is not its page's
+    // reader's to know.
+    try std.testing.expectEqualStrings("invalid request\n", response.body);
+    try std.testing.expect(std.mem.endsWith(u8, line_kept, case.text));
+
+    const reference = h.failure_newest().?.reference;
+    const header = try expect_recorded(&h, reference, line_kept, .{
+        .operation = .create_product,
+        .cause = case.cause,
+        .outcome = .nothing_applied,
+        .stage = if (two_trips) .route_prefetch_pending else .handle_pending,
+        .text = case.text,
+    });
+    try std.testing.expectEqual(failure_record.Kind.application, failure_record.kind_of(
+        case.cause,
+    ));
+    try expect_frames(&h, &header);
+    // The next one its route takes is served.
+    h.sidecar.route_decline = .never;
+    h.prepare_next_request();
+    h.inject_post();
+    const next = h.wait_response() orelse return error.TestUnexpectedResult;
+    try next.expect_ok();
+}
+
+/// Post a request that the sidecar answers as its `route_decline` says,
+/// and give its body.
+fn post(h: *TestHarness) ![]const u8 {
+    h.prepare_next_request();
+    h.inject_post();
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    return response.body;
+}
+
+test "failures: requests a route turns away do not push a real failure out of the record" {
+    for (&declined_cases) |*case| {
+        // A route with no `return` is a mistake of the route's.
+        if (case.cause == .route_nothing) continue;
+        var h: TestHarness = undefined;
+        try h.init();
+        defer h.deinit();
+
+        try h.failures_record(slot_count, true);
+        h.connect_sidecar();
+        h.connect_http();
+        h.sidecar.handle_fails = true;
+        _ = try post(&h);
+        h.sidecar.handle_fails = false;
+        const real = h.failure_newest().?.reference;
+
+        h.sidecar.route_decline = .routed;
+        h.sidecar.decline = case.decline;
+        h.sidecar.decline_id = case.id;
+        const first = marks.check("turned away");
+        try std.testing.expectEqualStrings("invalid request\n", try post(&h));
+        try std.testing.expectStringStartsWith(first.message(), "ref=");
+        try first.expect_hit();
+        const more = 2 * slot_count;
+        const quiet = marks.check("turned away");
+        for (0..more) |_| {
+            try std.testing.expectEqualStrings("invalid request\n", try post(&h));
+        }
+        try quiet.expect_not_hit();
+        try std.testing.expectEqual(1, h.failures_count());
+        try std.testing.expect(h.failure_find(real) != null);
+
+        // The rest are said in one line, with how many they were.
+        const rest = marks.check("turned away {d} more in a minute");
+        h.server.declines.window_start.? -%= declines.window_ticks;
+        h.tick_server();
+        const said = std.fmt.comptimePrint(".create_product: turned away {d} more ", .{more});
+        try std.testing.expectStringStartsWith(rest.message(), said);
+        try rest.expect_hit();
+    }
+}
+
+test "failures: a route that returned nothing is recorded on a server users reach" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try h.failures_record(slot_count, false);
+    h.connect_sidecar();
+    h.connect_http();
+    h.sidecar.route_decline = .routed;
+    h.sidecar.decline = .returned_nothing;
+    for (1..3) |count| {
+        const mark = marks.check("turned away");
+        _ = try post(&h);
+        try std.testing.expect(std.mem.indexOf(u8, mark.message(), "returned nothing") != null);
+        try mark.expect_hit();
+        try std.testing.expectEqual(@as(u32, @intCast(count)), h.failures_count());
+    }
+    const cause: failure_record.Cause = @enumFromInt(h.failure_newest().?.cause);
+    try std.testing.expectEqual(failure_record.Cause.route_nothing, cause);
+}
+
+test "failures: an address no route takes has a line with its reference, and no record" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try h.failures_record(slot_count, false);
+    h.connect_sidecar();
+    h.connect_http();
+    h.sidecar.route_decline = .routed;
+    h.sidecar.decline = .no_match;
+    const mark = marks.check("turned away");
+    h.io.inject_post(TestHarness.http_slot, two_trips_path, "{}");
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectStringStartsWith(mark.message(), "ref=");
+    const said = ": turned away: no route of the handlers takes this address";
+    try std.testing.expectStringEndsWith(mark.message(), said);
+    try mark.expect_hit();
+    try std.testing.expectEqualStrings("invalid request\n", response.body);
+    try std.testing.expectEqual(null, h.failure_newest());
+}
+
+test "failures: a declined route that does not say which action's and how breaks the protocol" {
+    const worker: u16 = @intFromEnum(sidecar_harness.worker_operation);
+    const refused = [_][]const u8{
+        "", // as before protocol 28
+        "\x01\x00",
+        "\x05\x00\x01\x00\x00", // no such decline
+        "\x01\xff\xff\x00\x00", // no such action
+        "\x01\x00\x00\x00\x00", // the root, which has no route
+        "\x03\x00\x01\x00\x00", // an id that is none, not said
+        "\x01" ++ std.mem.toBytes(std.mem.nativeToBig(u16, worker)) ++ "\x00\x00",
+    };
+    for (refused) |data| {
+        var h: TestHarness = undefined;
+        try h.init();
+        defer h.deinit();
+
+        try h.failures_record(slot_count, false);
+        h.connect_sidecar();
+        h.connect_http();
+        h.sidecar.route_decline = .routed;
+        h.sidecar.decline_raw = data;
+        const mark = marks.check("do not say which action's and how");
+        h.inject_post();
+        const response = h.wait_response() orelse return error.TestUnexpectedResult;
+        try mark.expect_hit();
+        try response.expect_failure(.failed);
+        const violation = @intFromEnum(failure_record.Cause.answer_violation);
+        try std.testing.expectEqual(violation, h.failure_newest().?.cause);
+    }
+}
+
 test "failures: a route that threw on two round trips is named by its text" {
     var h: TestHarness = undefined;
     try h.init();
@@ -253,7 +464,7 @@ test "failures: a write that fails is recorded with the CALL the sidecar was sen
 
     const header = try expect_recorded(&h, try page_reference(response), line_kept, .{
         .operation = .create_product,
-        .cause = .write_failed,
+        .cause = .write_constraint,
         .outcome = .failed,
         .stage = .execute_writes,
         // What SQLite said, which write, and its SQL.
@@ -463,10 +674,10 @@ test "failures: a request whose write breaks a CHECK: nothing applied, the const
     try std.testing.expectEqual(@as(?CookieIdentity, null), try response.cookie());
 
     // The record: the application's, naming the constraint and the write.
-    comptime assert(failure_record.kind_of(.write_failed) == .application);
+    comptime assert(failure_record.kind_of(.write_constraint) == .application);
     _ = try expect_recorded(&h, try page_reference(response), line, .{
         .operation = .create_product,
-        .cause = .write_failed,
+        .cause = .write_constraint,
         .outcome = .failed,
         .stage = .execute_writes,
         .text = sidecar_harness.lamp_oversell_refused ++ ", in write 2: " ++ lamp_oversell,
@@ -483,6 +694,198 @@ test "failures: a request whose write breaks a CHECK: nothing applied, the const
 
     try expect_serving(&h);
     try std.testing.expectEqual(wal_op_before + 1, h.wal.?.op);
+}
+
+/// A save that cannot be made, for a reason of SQLite's: what stands in
+/// its way (`before`, undone by `after`), and what is said of it.
+const SaveRefused = struct {
+    before: ?[*:0]const u8 = null,
+    after: ?[*:0]const u8 = null,
+    /// `before` and `after` are another program's, on a connection of its
+    /// own.
+    outside: bool = false,
+    sql: []const u8 = lamp_version_bump,
+    cause: failure_record.Cause,
+    outcome: failure_record.Outcome = .failed,
+    said: []const u8,
+    /// What the line says there is to do. Only a rule of the table gets
+    /// the advice about one.
+    advice: []const u8,
+};
+
+const saves_refused = [_]SaveRefused{
+    .{
+        .sql = lamp_oversell,
+        .cause = .write_constraint,
+        .said = sidecar_harness.lamp_oversell_refused,
+        .advice = "A rule of the table refused the row",
+    },
+    .{
+        .sql = "UPDATE product SET version = 2 WHERE id = 'lamp';",
+        .cause = .write_refused,
+        .said = "no such table: product",
+        .advice = "compare its names with the migrations",
+    },
+    .{
+        .sql = "UPDATE products SET colour = 2 WHERE id = 'lamp';",
+        .cause = .write_refused,
+        .said = "no such column: colour",
+        .advice = "compare its names with the migrations",
+    },
+    .{
+        .before = "BEGIN IMMEDIATE;",
+        .after = "ROLLBACK;",
+        .outside = true,
+        .cause = .database_locked,
+        .outcome = .nothing_applied,
+        .said = "database is locked",
+        .advice = "Another program held the database's lock",
+    },
+    .{
+        // Its size as it is, which the server's own pages fill.
+        .before = "PRAGMA max_page_count = 1;",
+        .after = "PRAGMA max_page_count = 1000000;",
+        .sql = "INSERT INTO login_codes (email, code, expires_at) " ++
+            "VALUES (printf('%.*c', 60000, 'x'), 'b', 1);",
+        .cause = .disk_full,
+        .outcome = .nothing_applied,
+        .said = "database or disk is full",
+        .advice = "free some on its disk",
+    },
+    .{
+        .before = "PRAGMA query_only = 1;",
+        .after = "PRAGMA query_only = 0;",
+        .cause = .database_not_writable,
+        .said = "attempt to write a readonly database",
+        .advice = "its files are another user's",
+    },
+};
+
+test "failures: a save that cannot be made is told by SQLite's own code, and nothing remains" {
+    for (&saves_refused) |*refused| {
+        errdefer std.debug.print("refused: {s}\n", .{refused.said});
+        try expect_save_refused(refused);
+    }
+}
+
+fn expect_save_refused(refused: *const SaveRefused) !void {
+    var path_buffer: [paths.path_max]u8 = undefined;
+    const path = paths.temporary(&path_buffer, "sim_sidecar_saves_refused", ".db");
+    const files = [_][]const u8{ "", "-wal", "-shm" };
+    var file_buffer: [paths.path_max + 4]u8 = undefined;
+    defer for (files) |suffix| {
+        const file = std.fmt.bufPrint(&file_buffer, "{s}{s}", .{ path, suffix }) catch unreachable;
+        std.fs.cwd().deleteFile(file) catch {};
+    };
+
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true, .database = path });
+    defer h.deinit();
+
+    // The wait for a lock is the server's to choose (`Storage.init`): a
+    // test needs none.
+    assert(sqlite.sqlite3_busy_timeout(h.storage.db, 1) == sqlite.SQLITE_OK);
+    var outside: ?*sqlite.sqlite3 = null;
+    assert(sqlite.sqlite3_open(path.ptr, &outside) == sqlite.SQLITE_OK);
+    defer assert(sqlite.sqlite3_close(outside.?) == sqlite.SQLITE_OK);
+
+    h.connect_sidecar();
+    h.connect_http();
+    try std.testing.expect(h.storage.execute(lamp_insert, .{}));
+    try h.failures_record(slot_count, true);
+    const beside = if (refused.outside) outside else null;
+    if (refused.before) |sql| script_run(&h, beside, sql);
+    h.sidecar.write_sql = refused.sql;
+    const wal_op_before = h.wal.?.op;
+    const mark = marks.check("given up:");
+    h.inject_post();
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    var line_buffer: [1024]u8 = undefined;
+    const line = line_copy(mark, &line_buffer);
+    try mark.expect_hit();
+    if (refused.after) |sql| script_run(&h, beside, sql);
+    try response.expect_failure(switch (refused.outcome) {
+        .nothing_applied => .nothing_applied,
+        .failed => .failed,
+        else => unreachable,
+    });
+    var text_buffer: [1024]u8 = undefined;
+    _ = try expect_recorded(&h, try page_reference(response), line, .{
+        .operation = .create_product,
+        .cause = refused.cause,
+        .outcome = refused.outcome,
+        .stage = .execute_writes,
+        .text = try std.fmt.bufPrint(&text_buffer, "{s}, in write 1: {s}", .{
+            refused.said,
+            refused.sql,
+        }),
+    });
+    for (saves_refused) |other| {
+        const same = std.mem.eql(u8, other.advice, refused.advice);
+        const there = std.mem.indexOf(u8, line, other.advice) != null;
+        try std.testing.expectEqual(same, there);
+    }
+    try expect_lamp_untouched(&h);
+    try std.testing.expectEqual(wal_op_before, h.wal.?.op);
+    try std.testing.expect(!h.storage.in_transaction());
+    // Refused for a full disk or a lock, saves are taken again when it is
+    // over (`sim_sidecar_saves.zig`).
+    for (0..TestHarness.max_wait_ticks) |_| {
+        if (h.server.saves.refusal() == null) break;
+        h.tick_all();
+    }
+    try expect_serving(&h);
+}
+
+test "failures: a named operation that meets a locked database is sent again, and commits" {
+    var path_buffer: [paths.path_max]u8 = undefined;
+    const path = paths.temporary(&path_buffer, "sim_sidecar_locked_named", ".db");
+    const files = [_][]const u8{ "", "-wal", "-shm" };
+    var file_buffer: [paths.path_max + 4]u8 = undefined;
+    defer for (files) |suffix| {
+        const file = std.fmt.bufPrint(&file_buffer, "{s}{s}", .{ path, suffix }) catch unreachable;
+        std.fs.cwd().deleteFile(file) catch {};
+    };
+
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true, .database = path });
+    defer h.deinit();
+
+    // The wait for a lock is the server's to choose (`Storage.init`): a
+    // test needs none.
+    assert(sqlite.sqlite3_busy_timeout(h.storage.db, 1) == sqlite.SQLITE_OK);
+    var outside: ?*sqlite.sqlite3 = null;
+    assert(sqlite.sqlite3_open(path.ptr, &outside) == sqlite.SQLITE_OK);
+    defer assert(sqlite.sqlite3_close(outside.?) == sqlite.SQLITE_OK);
+
+    try h.failures_record(slot_count, false);
+    h.connect_sidecar();
+    h.connect_http();
+    try std.testing.expect(h.storage.execute(lamp_insert, .{}));
+    _ = try h.dispatch_worker();
+    h.sidecar.write_sql = lamp_version_bump;
+    script_run(&h, outside, "BEGIN IMMEDIATE;");
+    h.worker_answer(answer_named);
+    for (0..TestHarness.max_wait_ticks) |_| {
+        if (h.failures_count() == 1) break;
+        h.tick_all();
+    } else return error.TestUnexpectedResult;
+    script_run(&h, outside, "ROLLBACK;");
+    try std.testing.expect(h.worker_lifecycle_settles());
+
+    // Not the worker's fault, nor its operation's: no failure action.
+    const cause: failure_record.Cause = .database_locked;
+    try std.testing.expectEqual(@intFromEnum(cause), h.failure_newest().?.cause);
+    try std.testing.expectEqual(@as(u32, 1), h.failures_count());
+    try std.testing.expectEqual(@as(u32, 2), h.sidecar.submitted_handle_calls);
+    try std.testing.expectEqual(worker_named, h.sidecar.submitted_handle_last.?.operation);
+    try std.testing.expectEqual(@as(i64, 2), lamp_read(&h).version);
+}
+
+/// Another program's script (`outside`), or one of the server's own.
+fn script_run(h: *TestHarness, outside: ?*sqlite.sqlite3, sql: [*:0]const u8) void {
+    const db = outside orelse return h.storage.script_execute_framework(sql);
+    assert(sqlite.sqlite3_exec(db, sql, null, null, null) == sqlite.SQLITE_OK);
 }
 
 test "failures: a write whose conflict clause is ROLLBACK ends the transaction; nothing remains" {
@@ -507,7 +910,7 @@ test "failures: a write whose conflict clause is ROLLBACK ends the transaction; 
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try response.expect_failure(.failed);
     const header = h.failure_newest().?;
-    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_failed), header.cause);
+    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_constraint), header.cause);
     try std.testing.expectEqualStrings(
         sidecar_harness.lamp_oversell_refused ++ ", in write 2: " ++ oversell_rolling_back,
         header.text(),
@@ -544,7 +947,7 @@ test "failures: a named operation whose write breaks a CHECK: nothing applied, n
     const header = h.failure_newest().?;
     const slot_kind: u8 = @intFromEnum(failure_record.SlotKind.submitted);
     try std.testing.expectEqual(slot_kind, header.slot_kind);
-    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_failed), header.cause);
+    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_constraint), header.cause);
     try std.testing.expectEqual(@intFromEnum(failure_record.Kind.application), header.kind);
     try std.testing.expectEqual(dispatch_op, header.dispatch_op);
     try std.testing.expectEqual(@as(u32, 1), header.attempt);
@@ -670,7 +1073,11 @@ fn worker_run_fault(fault: RunFault) !void {
         .result_too_large => .answer_violation,
         .queries_too_many => .worker_queries_too_many,
         .deadline => .worker_deadline,
-    }, if (fault == .threw) "card declined" else "", dispatch_op, 1);
+    }, switch (fault) {
+        .threw => "card declined",
+        .deadline => "it did not end within its `// timeout`, 30000 ms",
+        .result_too_large, .queries_too_many => "",
+    }, dispatch_op, 1);
     try std.testing.expectEqual(@as(u32, 1), h.sidecar.submitted_handle_calls);
     // Timed from its CALL: a deadline to its timeout exactly, an answer
     // to when it arrived, within the timeout.
@@ -761,7 +1168,7 @@ test "failures: an operation a run named that does not commit is recorded with i
     const slot_kind: u8 = @intFromEnum(failure_record.SlotKind.submitted);
     try std.testing.expectEqual(slot_kind, header.slot_kind);
     try std.testing.expectEqual(@intFromEnum(worker_named), header.operation);
-    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_failed), header.cause);
+    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_constraint), header.cause);
     try std.testing.expectEqual(dispatch_op, header.dispatch_op);
     try std.testing.expectEqual(@as(u32, 1), header.attempt);
     // Inputs kept: the named operation's handle CALL.
@@ -1223,8 +1630,16 @@ test "failures: a failure of each class fails its CALL, and its process answers 
     }
 }
 
-test "failures: a failure with no class, or a byte that is no class, breaks the protocol" {
-    for ([_]?[]const u8{ null, "\x00why", "\x05why" }) |data| {
+test "failures: a failure that is not one of this protocol's breaks the protocol" {
+    const refused = [_][]const u8{
+        "",
+        "\x00\x00\x00\x00\x03why", // no such class
+        "\x05\x00\x00\x00\x03why",
+        "\x01why", // as in protocol 26: a class, then the text
+        "\x01\x00\x00\x00\x04why", // a text cut short
+        "\x01\x00\x00\x00\x02why", // bytes after it
+    };
+    for (refused) |data| {
         var h: TestHarness = undefined;
         try h.init();
         defer h.deinit();
@@ -1235,8 +1650,8 @@ test "failures: a failure with no class, or a byte that is no class, breaks the 
         h.sidecar.handle_fails = true;
         // None at all: an empty failure; or the bytes given, as they are.
         h.sidecar.fail_class = null;
-        h.sidecar.fail_text = data orelse "";
-        const mark = marks.check("a failure with no class of protocol");
+        h.sidecar.fail_text = data;
+        const mark = marks.check("bytes are not one of protocol");
         h.inject_post();
         const response = h.wait_response() orelse return error.TestUnexpectedResult;
         try mark.expect_hit();

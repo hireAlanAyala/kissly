@@ -25,13 +25,14 @@ export function route(req: RouteRequest): RouteResult | null {
 
 // Only whoever placed the order may act on it: the same browser, or
 // the same user signed in on another (get_order.ts). Anyone else is
-// told it does not exist, as for an id no order has.
+// told it does not exist, as for an id no order has. An order holds at
+// most ten products (create_order.ts), so all of its lines are read.
 
 // [prefetch] .complete_order
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
     order: db.query("SELECT id, total_cents, status, payment_status FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)", [ctx.id, ctx.visitor, ctx.user]),
-    items: db.queryAll("SELECT product_id, quantity FROM order_items WHERE order_id = ?1", [ctx.id]),
+    items: db.queryAll("SELECT product_id, quantity FROM order_items WHERE order_id = ?1 LIMIT 10", [ctx.id]),
   };
 }
 

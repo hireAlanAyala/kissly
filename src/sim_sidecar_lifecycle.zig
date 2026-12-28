@@ -426,7 +426,7 @@ test "sidecar: a finished answer for another request fails its CALL at once" {
     const assignment = @atomicLoad(u64, &shm_slot.header.assignment, .seq_cst);
     shm_process.call_answer(shm_slot, assignment, h.sidecar.process, response_len);
 
-    const mark = marks.check("shm: slot");
+    const mark = marks.check("its answer is not one");
     const ticks_before = h.server.tick_count;
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_hit();
@@ -831,7 +831,7 @@ test "sidecar: a finished answer whose CRC does not match fails its request, no 
     const assignment = @atomicLoad(u64, &shm_slot.header.assignment, .seq_cst);
     @atomicStore(u64, &shm_slot.header.done, assignment, .seq_cst);
 
-    const mark = marks.check("shm: slot");
+    const mark = marks.check("its answer is not one");
     for (0..10) |_| h.tick_server();
     try mark.expect_hit();
     const resp = h.io.read_close_response(TestHarness.http_slot) orelse

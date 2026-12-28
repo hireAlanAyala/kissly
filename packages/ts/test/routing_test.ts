@@ -5,7 +5,7 @@
 //
 // If this fails, the TypeScript matchRoute() diverges from Zig's match_route().
 
-import { matchRoute } from "../src/routing.ts";
+import { matchRoute, routeFind, routeOrder } from "../src/routing.ts";
 import { readFileSync } from "fs";
 
 const vectors = JSON.parse(
@@ -56,6 +56,28 @@ for (const v of vectors.no_match) {
     result === null,
     `expected no match: path=${v.path} pattern=${v.pattern} reason=${v._reason}`,
   );
+}
+
+// A table of routes and the one each request is for, as the server
+// answers (src/framework/route_table.zig), and the build's order of the
+// table, whatever order the routes come in.
+{
+  const table = JSON.parse(
+    readFileSync(new URL("../../vectors/route_table_vectors.json", import.meta.url), "utf-8"),
+  );
+  const routes: { operation: string; method: string; pattern: string }[] = table.routes.map(
+    (route: any) => ({ operation: route.action, method: route.method, pattern: route.pattern }));
+  const names = (list: { operation: string }[]) => list.map((route) => route.operation).join(" ");
+  for (let turn = 0; turn < routes.length; turn++) {
+    const turned = [...routes.slice(turn), ...routes.slice(0, turn)].reverse().sort(routeOrder);
+    assert(names(turned) === names(routes), `order: ${names(turned)}`);
+  }
+  assert(table.requests.length > 0, "requests");
+  for (const request of table.requests) {
+    const found = routeFind(routes, request.method, request.target)?.operation ?? null;
+    assert(found === request.action,
+      `${request.method} ${request.target}: ${found}, not ${request.action}`);
+  }
 }
 
 // Query string stripping: path with ?key=value should match pattern without it.

@@ -3,7 +3,9 @@
 //! slot, and what a run that fails or is refused does to the next.
 //!
 //! The project has two crons: the example's `purge_login_codes`, every
-//! minute, and `list_items`, every two minutes (`sim_sidecar_project.zig`).
+//! minute, whose prefetch the server runs itself, and `list_items`, every
+//! two minutes, whose prefetch the sidecar runs, on a trip of its own
+//! (`sim_sidecar_project.zig`).
 //! The schedule's own rules, each alone, are tested in `cron.zig`; here
 //! they are held to through the server.
 
@@ -150,7 +152,8 @@ test "cron: intervals missed while no sidecar is ready are not made up" {
     const ended = h.server.tick_count;
     const next = try cron_run_next(&h, purge);
     try std.testing.expectEqual(@as(u32, 5), h.sidecar.cron_calls_processed);
-    try std.testing.expect(next - ended >= purge_interval_ticks - 1);
+    // The other's run, of two trips, ended a few ticks after this one's.
+    try std.testing.expect(next - ended >= purge_interval_ticks - 5);
 }
 
 test "cron: a run is given the time, no request, and the rows its prefetch read with it" {
@@ -403,7 +406,122 @@ test "cron: a run does not disturb a request on another slot" {
     try std.testing.expectEqual(@as(u32, 1), entry(&h, purge_index).failures);
 }
 
-test "cron: a query for one row that finds two fails the run before any CALL, and backs off" {
+test "cron: a prefetch the server cannot run takes the sidecar's trip, then the handle's" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    try std.testing.expect(App.prefetch_specs[@intFromEnum(second)] == null);
+    try std.testing.expect(App.prefetch_specs[@intFromEnum(purge)] != null);
+    // The query leaves out the row its parameter names.
+    try std.testing.expect(h.storage.execute(
+        "INSERT INTO collections (id, name) VALUES ('kept', 'A'), ('computed', 'B');",
+        .{},
+    ));
+    h.sidecar.cron_operation = second;
+    h.sidecar.cron_write_sql = "UPDATE collections SET name = 'run' WHERE id = 'kept';";
+    const op_before = h.wal.?.op;
+    h.connect_sidecar_unsettled();
+    h.run_until(TestHarness.crons_settled);
+
+    // One first trip, and one handle for each cron.
+    try std.testing.expectEqual(@as(u32, 1), h.sidecar.cron_prefetches_processed);
+    try std.testing.expectEqual(@as(u32, 2), h.sidecar.cron_calls_processed);
+    const seen = &h.sidecar.cron_seen[0];
+    try std.testing.expectEqual(second, seen.operation);
+    try std.testing.expect(!seen.routed);
+    try std.testing.expectEqual(@as(u128, 0), seen.id);
+    try std.testing.expectEqual(@as(u8, 1), seen.row_set_count);
+    try std.testing.expect(std.mem.indexOf(u8, seen.rows(), "kept") != null);
+    try std.testing.expect(std.mem.indexOf(u8, seen.rows(), "computed") == null);
+    // Its writes are committed as any cron's.
+    try std.testing.expectEqual(op_before + 1, h.wal.?.op);
+    const header = try h.wal_entry_last();
+    try std.testing.expectEqual(@intFromEnum(second), header.operation);
+    try std.testing.expectEqual(@as(?u8, null), h.server.mutation_turn);
+}
+
+test "cron: of two trips, starts beside a mutation in flight and reads its rows after it" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_http();
+    h.connect_sidecar();
+    // Its interval is twice the other's, which would come due with it:
+    // shortened, so that it comes due alone.
+    try std.testing.expect(entry(&h, second_index).state == .waiting);
+    h.server.cron_schedule.entries[second_index].wait_ticks = 20;
+    // A mutation holds the turn, unanswered, while the cron comes due.
+    h.inject_post();
+    h.run_server_until(one_slot_handle_pending);
+    run_server_ticks(&h, 30);
+    try std.testing.expectEqual(@as(?u8, second_index), h.server.cron_schedule.running);
+    try std.testing.expectEqual(@as(u32, 1), slots_in_stage(&h, .route_prefetch_pending));
+    const crons_before = h.sidecar.cron_calls_processed;
+    const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+    try resp.expect_ok();
+    _ = try cron_run_ended(&h, second_index);
+    try std.testing.expect(h.sidecar.cron_calls_processed > crons_before);
+    try std.testing.expectEqual(@as(u32, 0), entry(&h, second_index).failures);
+}
+
+test "cron: a first trip that fails, breaks the protocol or is not answered is a failed run" {
+    for ([_]sidecar_harness.CronAnswer{ .fails, .violation, .silent }) |how| {
+        errdefer std.debug.print("{s}\n", .{@tagName(how)});
+        var h: TestHarness = undefined;
+        try h.init();
+        defer h.deinit();
+
+        try h.failures_record(8, false);
+        h.sidecar.cron_prefetch_answer = how;
+        h.connect_sidecar_unsettled();
+        for (0..cron_wait_ticks_max) |_| {
+            if (entry(&h, second_index).failures > 0) break;
+            h.tick_all();
+        } else return error.TestUnexpectedResult;
+        try std.testing.expect(h.server.cron_schedule.running != second_index);
+        try std.testing.expectEqual(@as(u32, 1), h.sidecar.cron_prefetches_processed);
+        const record = h.failure_newest().?;
+        const cron_kind: u8 = @intFromEnum(failure_record.SlotKind.cron);
+        try std.testing.expectEqual(cron_kind, record.slot_kind);
+        try std.testing.expectEqual(@intFromEnum(second), record.operation);
+        const cause: failure_record.Cause = switch (how) {
+            .ok => unreachable,
+            .fails => .sidecar_failed,
+            .violation => .answer_violation,
+            .silent => .time_limit,
+        };
+        try std.testing.expectEqual(@intFromEnum(cause), record.cause);
+    }
+}
+
+test "cron: a query that fails, run by the server, fails the run before any CALL" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try h.failures_record(8, false);
+    // An email of more bytes than a CALL's row holds.
+    try std.testing.expect(h.storage.execute(
+        "INSERT INTO login_codes (email, code, expires_at) VALUES " ++
+            "(printf('%.70000c', 'a'), '1', 1);",
+        .{},
+    ));
+    h.connect_sidecar_unsettled();
+    for (0..TestHarness.max_wait_ticks) |_| {
+        if (entry(&h, purge_index).failures > 0) break;
+        h.tick_all();
+    } else return error.TestUnexpectedResult;
+    h.run_until(TestHarness.crons_settled);
+    // The sidecar was given the other cron's run only.
+    try std.testing.expectEqual(@as(u32, 1), h.sidecar.cron_calls_processed);
+    try std.testing.expectEqual(second, h.sidecar.cron_last.?.operation);
+    const cause: failure_record.Cause = .query_failed;
+    try std.testing.expectEqual(@intFromEnum(cause), h.failure_newest().?.cause);
+}
+
+test "cron: a query for one row that finds two fails the run before its handle, and backs off" {
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -504,7 +622,7 @@ fn backoff_check(h: *TestHarness, failure: Failure) !void {
             .violation => .answer_violation,
             .timeout => .time_limit,
             .closed => .sidecar_closed,
-            .write => .write_failed,
+            .write => .write_constraint,
         };
         try std.testing.expectEqual(@intFromEnum(cause), record.cause);
         const wait_expected = purge_interval_ticks << @intCast(failures - 1);
@@ -604,7 +722,7 @@ test "cron: a run whose write breaks a CHECK applies nothing, its record names t
     const record = h.failure_newest().?;
     try std.testing.expectEqual(@intFromEnum(failure_record.SlotKind.cron), record.slot_kind);
     try std.testing.expectEqual(@intFromEnum(purge), record.operation);
-    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_failed), record.cause);
+    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_constraint), record.cause);
     try std.testing.expectEqual(@intFromEnum(failure_record.Kind.application), record.kind);
     try std.testing.expectEqualStrings(
         sidecar_harness.lamp_oversell_refused ++ ", in write 1: " ++ sidecar_harness.lamp_oversell,

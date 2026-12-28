@@ -39,7 +39,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 
 - `// [cron] .name` and, directly under it, `// every <number><unit>`.
   The unit is `s`, `m` or `h`, with no space: `30s`, `5m`, `1h`. From
-  one second to 24 hours. Nothing else goes between them, or under
+  one second to 24 hours. It says how often the cron looks, not a
+  schedule kept across a restart. Nothing else goes between them, or under
   `// every` before the next annotation or code: a comment there is
   refused (write it above `// [cron]`).
 - The `[prefetch]` and `[handle]` of the action, in the same file,
@@ -54,22 +55,19 @@ The build stops and says what is wrong for each of these.
 
 ## What a cron's prefetch may read
 
-The server runs a cron's prefetch itself; the sidecar is called once,
-for the handle. So each query's parameters must be values the server
-has without a request: `ctx.now` exactly as it is, or a number.
-
-Arithmetic on the time goes in the SQL, not in the parameter:
+What any prefetch may, by the same rules: `ctx.now`, a number, or a
+value it computes.
 
 ```ts
-// Refused for a cron: the server cannot compute ctx.now - 86400000.
-db.queryAll("SELECT id FROM orders WHERE created_at < ?1", [ctx.now - 86_400_000])
-
-// Accepted: the same, with the subtraction done by SQLite.
-db.queryAll("SELECT id FROM orders WHERE created_at < ?1 - 86400000", [ctx.now])
+db.queryAll("SELECT id FROM orders WHERE created_at < ?1 LIMIT 100", [ctx.now - 86_400_000])
 ```
 
-The prefetch's `ctx` has the action, an id of zeros, empty `data`
-and `now`. The handle's `ctx` is the same, with `prefetched`. `now` is the run's time
+What only a request has is not there: nobody asked, so there is no
+address, no data, no visitor and no user. The build refuses a query that
+is given one of them (`cron_prefetch_needs_request`).
+
+The prefetch's `ctx` has the action, no `id` (it is null), empty
+`data` and `now`. The handle's `ctx` is the same, with `prefetched`. `now` is the run's time
 in milliseconds, the same in both.
 
 ## What it promises, and what it does not
@@ -144,6 +142,11 @@ Rows the run did not take stay due, and the next run takes them.
   workers it dispatched. Nothing is saved, a warning is logged, and the
   next run comes after the interval. This is not counted as a failure:
   the cron did nothing wrong.
+
+- **The server takes no save now**: the disk is full, another program has
+  the database locked, or the clock is wrong. The run is not started, or
+  nothing of it is saved, and it comes as soon as saves are taken again.
+  This is not a failure either.
 
 The status a handle returns is only logged: there is no page to show
 it on.

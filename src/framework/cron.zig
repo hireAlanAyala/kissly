@@ -24,7 +24,10 @@
 //!   and `protocol.cron_backoff_max_ms`; refused for want of room (the
 //!   server had no place for the workers it dispatched, or no log to
 //!   record them in), the interval, and the failures in a row are left
-//!   as they were.
+//!   as they were; its save not taken now (a full disk, another
+//!   program's lock, a wrong clock: `server_saves.zig`), none: it is due
+//!   at once, and the server asks for no cron that writes until it takes
+//!   saves again.
 //!
 //! The contract is "at least the interval apart": it counts ticks, as
 //! every other timeout of the server does, and a tick that lags under
@@ -49,6 +52,9 @@ pub const Outcome = enum {
     /// write to it failed, until the server is restarted). Not the
     /// cron's fault: no backoff, and the failures in a row are left.
     no_room,
+    /// The server takes no saves now, and nothing of the run is kept. Not
+    /// the cron's fault: it runs again as soon as saves are taken.
+    unsaved,
 };
 
 pub const Schedule = struct {
@@ -198,11 +204,13 @@ pub const Schedule = struct {
             .failed => entry.failures +|= 1,
             // Not counted either way: the cron did nothing wrong, and
             // it has not shown it would now succeed.
-            .no_room => {},
+            .no_room, .unsaved => {},
         }
+        if (outcome == .unsaved) return schedule.finish_due(entry, tick);
         const wait = switch (outcome) {
             .applied, .no_room => entry.interval_ticks,
             .failed => wait_ticks(entry.interval_ticks, entry.failures),
+            .unsaved => unreachable,
         };
         assert(wait >= entry.interval_ticks);
         entry.state = .waiting;
@@ -212,6 +220,21 @@ pub const Schedule = struct {
         if (constants.verify) schedule.invariants();
         return .{
             .wait_ticks = wait,
+            .failures = entry.failures,
+            .duration_ticks = tick -% entry.started_tick,
+        };
+    }
+
+    /// The run is over and is owed again, now.
+    fn finish_due(schedule: *Schedule, entry: *Entry, tick: u32) Finished {
+        assert(entry.state == .running);
+        assert(entry.wait_ticks == 0);
+        assert(entry.late_ticks == 0);
+        entry.state = .due;
+        schedule.running = null;
+        if (constants.verify) schedule.invariants();
+        return .{
+            .wait_ticks = 0,
             .failures = entry.failures,
             .duration_ticks = tick -% entry.started_tick,
         };
@@ -300,6 +323,19 @@ test "cron: the interval counts from the end of a run" {
     try testing.expectEqual(3 * second_ticks, finished.duration_ticks);
     try testing.expectEqual(@as(?u8, null), schedule.next(4 * second_ticks - 1));
     try testing.expectEqual(@as(?u8, 0), schedule.next(4 * second_ticks));
+}
+
+test "cron: a run whose save was not taken is due at once, and no failure of its own" {
+    var schedule = Schedule.init(&.{minute_ticks}, 0);
+    schedule.start(schedule.next(0).?, 0);
+    _ = schedule.finish(0, 10, .failed);
+    try testing.expectEqual(@as(?u8, 0), schedule.next(10 + minute_ticks));
+    schedule.start(0, 10 + minute_ticks);
+    const finished = schedule.finish(0, 20 + minute_ticks, .unsaved);
+    try testing.expectEqual(@as(u32, 0), finished.wait_ticks);
+    try testing.expectEqual(@as(u32, 10), finished.duration_ticks);
+    try testing.expectEqual(@as(u32, 1), finished.failures);
+    try testing.expectEqual(@as(?u8, 0), schedule.next(20 + minute_ticks));
 }
 
 test "cron: missed intervals are not made up" {

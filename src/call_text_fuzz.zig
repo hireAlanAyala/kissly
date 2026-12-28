@@ -233,9 +233,11 @@ fn call_random(arena: std.mem.Allocator, prng: *PRNG) !Call {
             call.rows = try rows_random(arena, prng, keys);
         },
         .submitted_prefetch => {
-            // The operation a worker named, or its failure operation.
-            call.operation = if (prng.boolean()) .thing_made else .add_thing;
-            assert(Project.submitted(call.operation.?));
+            // The operation a worker named, or its failure operation; or
+            // a cron of two trips.
+            const operations = [_]Project.Operation{ .thing_made, .add_thing, .sweep };
+            call.operation = operations[prng.index(&operations)];
+            assert(Project.submitted(call.operation.?) or call.operation.? == .sweep);
             call.id = prng.int(u128);
             call.context.visitor = 0;
             call.context.user = 0;

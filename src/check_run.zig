@@ -437,7 +437,7 @@ pub const Runner = struct {
         if (!runner.expects) {
             // It is left out of what is kept of the run, so that it must
             // leave nothing.
-            if (answer == null) person.cookie = cookie_before;
+            if (answer == null or answer.?.refused()) person.cookie = cookie_before;
             return null;
         }
         if (answer != null and before != null) {
@@ -518,18 +518,21 @@ pub const Runner = struct {
                 "the data, misspelt, or not what it takes", .{expected.action.text});
             return failure;
         };
+        // Its route turned the request away: which way is said below,
+        // in the words its record holds.
+        if (operation.answer == .failed and operation.answer.failed.cause.declined()) {
+            return try runner.fail(index, expected.action, "no action took it", .{});
+        }
         const same_action = std.mem.eql(u8, operation.action, expected.action.text);
         if (!same_action) {
             var failure = try runner.fail(index, expected.action, "`{s}` answered: {s}", .{
                 operation.action,
                 operation.answer_words(),
             });
-            failure.note = try std.fmt.allocPrint(runner.arena, "`{s}` and `{s}` share this " ++
-                "path, and their `route` functions chose `{s}`", .{
-                expected.action.text,
-                operation.action,
-                operation.action,
-            });
+            // Checked before the run with an id for each `$name`; a text
+            // may be another route's fixed text.
+            failure.note = try std.fmt.allocPrint(runner.arena, "with the values of its " ++
+                "`$names`, this address is `{s}`'s", .{operation.action});
             return failure;
         }
         switch (operation.answer) {
@@ -596,7 +599,6 @@ pub const Runner = struct {
                 added.* = .{ .kind = record.kind(), .action = "", .reference = reference };
                 break :known added;
             };
-            // A `route` may choose another action between two CALLs.
             const action: App.Operation = @enumFromInt(record.header.operation);
             known.action = @tagName(action);
             known.dispatch = .{

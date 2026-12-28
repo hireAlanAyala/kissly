@@ -377,7 +377,7 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
 }
 
 /// Three actions beside the scaffold's: an item that is its maker's, by
-/// the cookie; its end, whose path matches too; and the page that lists
+/// the cookie; its end, on any other shelf; and the page that lists
 /// only a person's own.
 const keep_item =
     \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
@@ -448,7 +448,7 @@ const list_kept =
     \\
     \\// [prefetch] .list_kept
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { kept: db.queryAll("SELECT id FROM items WHERE name = ?1", [ctx.visitor]) };
+    \\  return { kept: db.queryAll("SELECT id FROM items WHERE name = ?1 LIMIT 5", [ctx.visitor]) };
     \\}
     \\
     \\// [handle] .list_kept
@@ -507,7 +507,7 @@ fn tests_passing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         \\cat GET /kept
         \\    -> list_kept ok
         \\    shows "You keep 0"
-        \\cat POST /kept/$other {"drop": true}
+        \\cat POST /shelf/$other {"drop": true}
         \\    -> drop_item ok
         \\bob GET /kept
         \\    -> list_kept ok
@@ -991,9 +991,8 @@ const failing = [_]Failing{
         \\  |
         \\
     ++
-        "  = note: the `route` of `keep_item` refused the request (it returned " ++
-        "null, or threw): a field it needs is missing from the data, misspelt, " ++
-        "or not what it takes\n" ++
+        "  = keep_item: its route returned null: the page sent the wrong shape, or a rule " ++
+        "about typed input belongs in the handle\n" ++
         \\
         ,
     },
@@ -1015,8 +1014,8 @@ const failing = [_]Failing{
         \\6 |     -> keep_item ok
         \\
     ++
-        "  |                  ^^ `keep_item` gave no status: the database refus" ++
-        "ed a write, and nothing of it is saved\n" ++
+        "  |                  ^^ `keep_item` gave no status: a rule of the " ++
+        "table refused a write, and nothing of it is saved\n" ++
         \\  |
         \\
     ++
@@ -1119,22 +1118,23 @@ const failing = [_]Failing{
         .written =
         \\test: another action on the path
         \\
-        \\ann POST /kept/$item {"sure": true}
+        \\let shelf = SELECT 'kept'
+        \\ann POST /$shelf/$item {"sure": true}
         \\    -> drop_item ok
         \\
         ,
         .shown = 
         \\failed: another action on the path
-        \\ --> {file}:4:8
+        \\ --> {file}:5:8
         \\  |
-        \\3 | ann POST /kept/$item {"sure": true}
-        \\4 |     -> drop_item ok
+        \\4 | ann POST /$shelf/$item {"sure": true}
+        \\5 |     -> drop_item ok
         \\  |        ^^^^^^^^^ `keep_item` answered: ok
         \\  |
         \\
     ++
-        "  = note: `drop_item` and `keep_item` share this path, and their `rout" ++
-        "e` functions chose `keep_item`\n" ++
+        "  = note: with the values of its `$names`, this address is `keep_item`" ++
+        "'s\n" ++
         \\  = page: Kept at 1/1/2026, 12:00:00 AM
         \\  = this step wrote:
         \\

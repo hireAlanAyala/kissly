@@ -76,6 +76,8 @@ test "native ids: a path whose :id is not an id is unmapped, and nothing runs" {
     const op_before = h.wal.?.op;
     for (paths, 0..) |path, index| {
         if (index > 0) h.prepare_next_request();
+        // Its own line, as the first of a minute has (`declines.zig`).
+        h.server.declines = .{};
         const mark = marks.check("unmapped request");
         h.io.inject_post(TestHarness.http_slot, path, "");
         const resp = h.wait_response() orelse return error.TestUnexpectedResult;

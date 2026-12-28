@@ -31,6 +31,7 @@ const marks = @import("marks.zig");
 const migrations = @import("migrations.zig");
 const authorizer = @import("authorizer.zig");
 const database_files = @import("database_files.zig");
+const disk = @import("disk.zig");
 const statement_cache = @import("statement_cache.zig");
 const sqlite = @import("sqlite.zig");
 const sqlite_memory = @import("sqlite_memory.zig");
@@ -490,6 +491,10 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             /// writes with it.
             refused_write: u8 = 0,
             refused_size: usize = 0,
+            /// A write met a fault of the database or its disk
+            /// (`Storage.write_failure` says which): no write after it is
+            /// run, and nothing of the handle is kept.
+            failed: bool = false,
 
             pub fn init(storage: *Storage) WriteView {
                 return .{ .storage = storage };
@@ -509,17 +514,28 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
             /// Execute a write statement. Asserts success — if prefetch
             /// validated the data, the write must succeed. A failure here
-            /// means the handler's precondition check was wrong.
+            /// means the handler's precondition check was wrong, unless it
+            /// is the disk's, or another program's lock (`failed`).
             /// If recording is enabled, also records SQL + params for the WAL.
             /// A write over a limit, or after one, is not run (`refused`).
             pub fn execute(self: *WriteView, comptime sql_str: [*:0]const u8, args: anytype) void {
                 const sql = comptime sql_checked(sql_str, @TypeOf(args));
-                if (self.refused != null) return;
+                if (self.refused != null or self.failed) return;
                 const size = self.write_admit(sql.len, args) orelse return;
                 assert(size > 2 + sql.len);
 
-                const ok = self.storage.execute(sql_str, args);
-                assert(ok);
+                const in_transaction_before = self.storage.in_transaction();
+                if (!self.storage.execute(sql_str, args)) {
+                    assert(sqlite.fault_of(self.storage.db) != null);
+                    self.storage.raw_failed_sqlite("execute: step failed");
+                    self.storage.write_failure_set(self.record_count + 1, sql);
+                    // A full disk can end the transaction itself.
+                    if (in_transaction_before and !self.storage.in_transaction()) {
+                        self.storage.raw_rolled_back = true;
+                    }
+                    self.failed = true;
+                    return;
+                }
 
                 if (self.record_buf) |buf| {
                     record_write(buf[self.record_pos..][0..size], sql, args);
@@ -633,11 +649,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                     const changed = c.sqlite3_changes64(self.storage.db);
                     assert(changed >= 0);
                     if (changed != expected) {
-                        var reason: [raw_error_max]u8 = undefined;
-                        const said = std.fmt.bufPrint(&reason, "expected {d} rows " ++
-                            "(.expectRows) and changed {d}", .{ expected, changed }) catch
-                            unreachable;
-                        _ = self.storage.raw_failed(said);
+                        self.storage.raw_failed(.rows_unexpected, "execute_raw", "expected " ++
+                            "{d} rows (.expectRows) and changed {d}", .{ expected, changed });
                         self.storage.write_failure_set(self.record_count + 1, sql);
                         return false;
                     }
@@ -786,6 +799,11 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         files: ?database_files.Watch = null,
         /// Test only: what `files_trouble` finds, without a file.
         test_files_trouble: ?database_files.Trouble = null,
+        /// Test only: the next COMMIT finds the disk full, as SQLite then
+        /// leaves it: rolled back.
+        test_commit_full: bool = false,
+        /// Test only: what `free_bytes` finds, without a disk.
+        test_free_bytes: ?u64 = null,
 
         /// The statement that moves the marker (`log_marker_advance`),
         /// prepared when the row is first read or created.
@@ -793,6 +811,9 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// The marker as the database holds it, to assert that it only
         /// ever moves forward.
         log_marker_op: u64 = 0,
+        /// What it was before the open transaction moved it, for one that
+        /// is rolled back; null when that one has not.
+        log_marker_op_before: ?u64 = null,
 
         /// The revocations' statements (`revoke_write`, `revoked_read`),
         /// prepared at `ready`, when the table is made.
@@ -800,23 +821,30 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         revoke_prune_stmt: *c.sqlite3_stmt = undefined,
         revoked_read_stmt: *c.sqlite3_stmt = undefined,
 
-        /// Why the last `execute_raw` that failed did not run: SQLite's
-        /// message, read before its statement is finalized ("CHECK
-        /// constraint failed: inventory_not_negative"), or the
-        /// framework's own reason. Cut to its buffer.
+        /// Why the last `query_raw` or `execute_raw` that failed did not
+        /// run: what it is (`raw_fault`), and SQLite's message, read
+        /// before its statement is let go ("CHECK constraint failed:
+        /// inventory_not_negative"), or the framework's own reason
+        /// (`raw_error`). Cut to its buffer. The storage does not know
+        /// what the statement was run for, so it says nothing in the log
+        /// but at debug: its caller says it, with the reference and the
+        /// action (`server_prefetch.zig`, `sidecar_answer.zig`,
+        /// `worker_dispatch.zig`).
         raw_error_buf: [raw_error_max]u8 = undefined,
         raw_error_len: u16 = 0,
+        raw_fault: proto.SqlFault = .sql,
+        /// Which fault of the database's file or its disk it was, when it
+        /// was one: `raw_fault` has one word for four of the six, since
+        /// that is the wire's (`protocol.SqlFault`).
+        raw_disk: ?sqlite.Fault = null,
         /// A handler's write that failed, as its failure record and the
         /// server's log say it (`write_failure`): the reason above,
-        /// which write it was, and its SQL. Set by `WriteView.execute_raw`.
+        /// which write it was, and its SQL. Set by `WriteView.execute_raw`,
+        /// and for a write of the framework's own by `own_write_failed`.
         write_failure_buf: [proto.failure_text_max]u8 = undefined,
         write_failure_len: u16 = 0,
-        /// The last `query_raw` failed because a query for one row
-        /// (`.query`) found a second: its caller says so of the operation
-        /// it ran for (`server_prefetch.zig`).
-        raw_several_rows: bool = false,
         /// The last `query_raw` failed because its SQL asked for the clock
-        /// or for randomness: said as `raw_several_rows` is.
+        /// or for randomness.
         raw_refused: ?authorizer.SideEffect = null,
         /// A write that failed ended the transaction itself: its conflict
         /// clause was ROLLBACK (`UPDATE OR ROLLBACK`, or `ON CONFLICT
@@ -894,10 +922,51 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             // server refuses. `ready` takes it back.
             checkpoint_on_close_set(real_db, false);
 
-            // Busy timeout: 1 second.
-            const timeout_code = c.sqlite3_busy_timeout(real_db, 1000);
+            const timeout_code = c.sqlite3_busy_timeout(real_db, busy_timeout_ms);
             assert(timeout_code == c.SQLITE_OK);
             return .{ .db = real_db, .stmt_cache = .{null} ** stmt_cache_size };
+        }
+
+        /// How long a statement waits for another program's lock. What it
+        /// bounds: how long the site stands still, since one thread
+        /// serves everybody. Why this number: the sqlite3 tool, writing
+        /// 1 to 200,000 rows beside a server without pause, held no save
+        /// back longer than 504 ms (2026-12-27, an SSD); with two ticks,
+        /// 19 of 147 honest saves were refused. What is over it is
+        /// refused, and until the lock is free the saves after it are
+        /// refused without a wait (`server_saves.zig`): so a program that
+        /// keeps the lock stops the site for this long once, and not at
+        /// each save. Who checks: SQLite.
+        pub const busy_timeout_ms = 1000;
+
+        /// Whether no other program holds the database's lock for
+        /// writing now. Waits for nothing. Once a tick, while saves are
+        /// refused for that lock.
+        pub fn write_lock_free(self: *Storage) bool {
+            assert(!self.in_transaction());
+            const none_code = c.sqlite3_busy_timeout(self.db, 0);
+            assert(none_code == c.SQLITE_OK);
+            defer {
+                const code = c.sqlite3_busy_timeout(self.db, busy_timeout_ms);
+                assert(code == c.SQLITE_OK);
+            }
+
+            const code = c.sqlite3_exec(self.db, "BEGIN IMMEDIATE;", null, null, null);
+            if (code == c.SQLITE_OK) {
+                exec(self.db, "ROLLBACK;");
+                return true;
+            }
+            assert(!self.in_transaction());
+            // Any other fault is for the next save to meet, and to say.
+            return sqlite.fault_of(self.db) != .locked;
+        }
+
+        /// The bytes left on the disk the database is on; null for one in
+        /// memory, and where the system does not say.
+        pub fn free_bytes(self: *const Storage) ?u64 {
+            if (test_hooks) if (self.test_free_bytes) |bytes| return bytes;
+            const files = if (self.files) |*files| files else return null;
+            return disk.free_bytes(files.wal_fd);
         }
 
         fn checkpoint_on_close_set(db: *c.sqlite3, on: bool) void {
@@ -1175,13 +1244,38 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             exec(self.db, "BEGIN;");
         }
 
-        /// A COMMIT that fails stops the process (`exec`). Recovery
-        /// rests on it: an entry that is in the log while its
-        /// transaction is not in the database must be the last thing
-        /// that process logged (`wal.zig`, "What recovery rests on").
+        /// `commit_or_full`, where a full disk stops the process too: a
+        /// test, a tool, a benchmark.
+        pub fn commit(self: *Storage) void {
+            if (self.commit_or_full() == .saved) return;
+            std.debug.panic("sqlite3_exec failed: {s}", .{self.raw_error()});
+        }
+
+        pub const Commit = enum {
+            saved,
+            /// The disk had no room, and nothing of the transaction is
+            /// saved: it is the caller's to roll back.
+            full,
+        };
+
+        /// End the transaction with its writes in the database.
+        ///
+        /// A full disk is told, since nothing is saved then for certain:
+        /// SQLite says it of a write to its -wal, and the last write there
+        /// is of the frame that ends the transaction. Nothing after that
+        /// one is written to a disk that says so but the -shm, whose
+        /// failure has a code of its own and stops the process.
+        ///
+        /// A COMMIT that fails in any other way stops the process
+        /// (`exec`): whether it saved is not known, and nobody is told
+        /// that it did or did not. Recovery rests on both: an entry that
+        /// is in the log while its transaction is not in the database is
+        /// the last thing that process logged, or is taken out of it
+        /// (`wal.zig`, "What recovery rests on").
+        ///
         /// The tables the transaction wrote are marked after the COMMIT
         /// returned, so only once they are in the database.
-        pub fn commit(self: *Storage) void {
+        pub fn commit_or_full(self: *Storage) Commit {
             assert(self.in_transaction());
             const written = self.tables_written_take();
             if (test_hooks and (self.test_die_at_commit or self.test_died)) {
@@ -1191,11 +1285,37 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                     if (self.test_log_fd) |fd| test_log_end(fd);
                 }
                 exec(self.db, "ROLLBACK;");
-                return;
+                self.log_marker_op_before = null;
+                return .saved;
             }
-            exec(self.db, "COMMIT;");
+            if (test_hooks and self.test_commit_full) {
+                self.test_commit_full = false;
+                exec(self.db, "ROLLBACK;");
+                self.raw_rolled_back = true;
+                self.write_failure_say("the test's disk is full", .{});
+                return .full;
+            }
+            const code = c.sqlite3_exec(self.db, "COMMIT;", null, null, null);
+            if (code != c.SQLITE_OK) {
+                if (commit_found_full(self.db)) {
+                    self.own_write_failed("commit: no room", "the end of the save");
+                    return .full;
+                }
+                std.debug.panic("sqlite3_exec failed: {s}", .{c.sqlite3_errmsg(self.db)});
+            }
             assert(!self.in_transaction());
+            self.log_marker_op_before = null;
             if (written != 0) self.commits.commit(written);
+            return .saved;
+        }
+
+        fn commit_found_full(db: *c.sqlite3) bool {
+            return switch (c.sqlite3_extended_errcode(db)) {
+                c.SQLITE_FULL => true,
+                // A quota spent is told as a failed write.
+                c.SQLITE_IOERR_WRITE => sqlite.fault_of(db) == .disk_full,
+                else => false,
+            };
         }
 
         fn test_log_end(fd: std.posix.fd_t) void {
@@ -1357,13 +1477,10 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             const checksum_bytes = std.mem.toBytes(checksum);
             bind_ok(c.sqlite3_bind_int64(stmt, 1, @intCast(op)));
             bind_ok(c.sqlite3_bind_blob(stmt, 2, &checksum_bytes, 16, null));
-            const rc = c.sqlite3_step(stmt);
-            _ = c.sqlite3_reset(stmt);
-            if (rc != c.SQLITE_DONE) {
-                log.mark.warn("log marker: write refused at op {d}: {s}", .{
-                    op,
-                    c.sqlite3_errmsg(self.db),
-                });
+            defer _ = c.sqlite3_reset(stmt);
+
+            if (c.sqlite3_step(stmt) != c.SQLITE_DONE) {
+                self.own_write_failed("log marker: write refused", "the log's place");
                 return false;
             }
             // The row was read at startup and only this function
@@ -1373,6 +1490,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             if (c.sqlite3_changes(self.db) != 1) {
                 @panic("storage: the log marker row is missing or was changed from outside");
             }
+            assert(self.log_marker_op_before == null);
+            self.log_marker_op_before = self.log_marker_op;
             self.log_marker_op = op;
             return true;
         }
@@ -1442,19 +1561,44 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             _ = c.sqlite3_reset(upsert);
             bind_ok(c.sqlite3_bind_blob(upsert, 1, &user_bytes, 16, null));
             bind_ok(c.sqlite3_bind_int64(upsert, 2, before_ms));
-            const upsert_rc = c.sqlite3_step(upsert);
-            _ = c.sqlite3_reset(upsert);
+            defer _ = c.sqlite3_reset(upsert);
+
+            if (c.sqlite3_step(upsert) != c.SQLITE_DONE) {
+                self.own_write_failed("revoke: write refused", "a user's sign-out everywhere");
+                return false;
+            }
 
             const prune = self.revoke_prune_stmt;
             _ = c.sqlite3_reset(prune);
             bind_ok(c.sqlite3_bind_int64(prune, 1, prune_below_ms));
-            const prune_rc = if (upsert_rc == c.SQLITE_DONE) c.sqlite3_step(prune) else upsert_rc;
-            _ = c.sqlite3_reset(prune);
-            if (prune_rc != c.SQLITE_DONE) {
-                log.mark.warn("revoke: write refused: {s}", .{c.sqlite3_errmsg(self.db)});
+            defer _ = c.sqlite3_reset(prune);
+
+            if (c.sqlite3_step(prune) != c.SQLITE_DONE) {
+                self.own_write_failed("revoke: write refused", "the end of old sign-outs");
                 return false;
             }
             return true;
+        }
+
+        /// One of the framework's own writes, `what`, in the transaction
+        /// of a handle, was refused at its step, which was the last call
+        /// on the connection: kept as a handler's write that failed is
+        /// (`write_failure`), for the caller to say with its reference.
+        fn own_write_failed(
+            self: *Storage,
+            comptime site: []const u8,
+            comptime what: []const u8,
+        ) void {
+            assert(!self.raw_rolled_back);
+            self.raw_failed_sqlite(site);
+            // A full disk can end the transaction itself.
+            if (!self.in_transaction()) self.raw_rolled_back = true;
+            const words = ", in the server's own write of " ++ what;
+            comptime assert(raw_error_max + words.len <= proto.failure_text_max);
+            const said = std.fmt.bufPrint(&self.write_failure_buf, "{s}" ++ words, .{
+                self.raw_error(),
+            }) catch unreachable;
+            self.write_failure_len = @intCast(said.len);
         }
 
         /// `user`'s cutoff, or null when it has none: one point read,
@@ -1562,8 +1706,13 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         }
 
         /// Nothing of the transaction is in the database: no table it
-        /// wrote is marked.
+        /// wrote is marked, and the log's marker is where it was.
         pub fn rollback(self: *Storage) void {
+            if (self.log_marker_op_before) |op| {
+                assert(op < self.log_marker_op);
+                self.log_marker_op = op;
+                self.log_marker_op_before = null;
+            }
             if (self.raw_rolled_back) {
                 // A failed write's ROLLBACK conflict clause ended the
                 // transaction already: a ROLLBACK now would fail, as
@@ -1688,7 +1837,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             var result = BoundedListType(T, max){};
             var mapping_built = false;
             var mapping: ColumnMappingType(T) = undefined;
-            while (step_native(stmt) == .row) {
+            var step = step_native(stmt);
+            while (step == .row) : (step = step_native(stmt)) {
                 if (!mapping_built) {
                     mapping = build_column_mapping(T, stmt);
                     mapping_built = true;
@@ -1700,6 +1850,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 read_row_mapped_into(T, stmt, mapping, &result.items[result.len]);
                 result.len += 1;
             }
+            // As a write that failed (`execute`).
+            if (step != .done) _ = c.sqlite3_reset(stmt);
             return result;
         }
 
@@ -1710,7 +1862,13 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             defer self.run_end();
 
             assert(c.sqlite3_stmt_readonly(stmt) == 0);
-            return step_native(stmt) == .done;
+            if (step_native(stmt) == .done) return true;
+            // Now, and not at its next use: one that met a lock is not
+            // over, and would hold the connection to the rows of this
+            // moment. The lock would never be seen free
+            // (`write_lock_free`). What SQLite says of it stays said.
+            _ = c.sqlite3_reset(stmt);
+            return false;
         }
 
         // =================================================================
@@ -1718,13 +1876,9 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         // format without knowing domain types. Runtime SQL (validated by
         // scanner at build time, but untrusted at the wire level).
         //
-        // Error paths use log.mark.warn, not log.mark.err. These are err-
-        // severity conditions in production (sidecar bug or corruption),
-        // but Zig's test runner fails on any err-level log output. The
-        // marks system can't override the test runner. Using warn lets
-        // tests assert the error path fires via mark.expect_hit() without
-        // the test runner treating the log as a failure. Production
-        // severity is sacrificed for testability — the mark fires either way.
+        // Every way one fails is said by `raw_failed`: kept for the caller,
+        // which knows the request or the worker it was run for and says it
+        // with its reference, and a mark for the tests.
         // =================================================================
 
         /// Execute a runtime SQL query and write results into the binary
@@ -1739,7 +1893,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         ///
         /// SQL is `[]const u8` (length-prefixed from wire), not null-terminated.
         /// `mode`: `.query` is for one row, or none: a second row fails
-        /// the query (`raw_several_rows` then says so); `.query_all`
+        /// the query (`protocol.SqlFault.several_rows`); `.query_all`
         /// takes every row.
         /// `params_buf`: binary params from the sidecar wire format.
         /// `params_count`: number of params in params_buf.
@@ -1781,7 +1935,6 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             out_buf: []u8,
         ) ?[]const u8 {
             assert(by != .script);
-            self.raw_several_rows = false;
             self.raw_refused = null;
             const statement = self.raw_begin(sql, by) orelse {
                 self.raw_refused = authorizer.refused();
@@ -1799,15 +1952,15 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             // Belt-and-suspenders: scanner validates SELECT at build time,
             // runtime validates here. Catches sidecar bugs.
             if (c.sqlite3_stmt_readonly(real_stmt) == 0) {
-                log.mark.warn("query_raw: statement is not read-only", .{});
+                self.raw_failed(.sql, "query_raw", "statement is not read-only: it writes", .{});
                 return null;
             }
 
-            if (!bind_raw_params(real_stmt, params_buf, params_count)) return null;
+            if (!self.bind_raw_params(real_stmt, params_buf, params_count)) return null;
             // Before a step: a statement that reads and has no column is
             // no query (BEGIN, COMMIT), and is not to run.
             if (c.sqlite3_column_count(real_stmt) == 0) {
-                log.mark.warn("query_raw: the statement returns no columns", .{});
+                self.raw_failed(.sql, "query_raw", "the statement returns no columns", .{});
                 return null;
             }
             self.run_begin(&statement.sets, by);
@@ -1818,16 +1971,15 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             // step, and `SELECT *` has the new ones.
             const step_first = step_result(real_stmt);
             var columns: [proto.columns_max]proto.Column = undefined;
-            const col_count = query_raw_columns(real_stmt, &columns) orelse return null;
+            const col_count = self.query_raw_columns(real_stmt, &columns) orelse return null;
 
             // Write header + placeholder row count.
             // A header that does not fit leaves no room for the count.
             const row_count_pos =
                 proto.write_row_set_header(out_buf, columns[0..col_count]) orelse out_buf.len;
             var pos = proto.write_row_count(out_buf, row_count_pos, 0) orelse {
-                log.mark.warn("query_raw: rows do not fit in {d} bytes: the columns alone", .{
-                    out_buf.len,
-                });
+                self.raw_failed(.limit, "query_raw", "rows do not fit in {d} bytes: the " ++
+                    "columns alone", .{out_buf.len});
                 return null;
             };
 
@@ -1846,12 +1998,13 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         }
 
         /// The statement's columns, by name, into `columns`, and their
-        /// count; null, with a warning, when the row format cannot
+        /// count; null, with the reason kept, when the row format cannot
         /// carry them: more than `protocol.columns_max`, or a name over
         /// `protocol.column_name_max`. The SQL is the sidecar's: both
         /// are what it asked for, checked, never asserted
         /// (`write_row_set_header` asserts them, behind this).
         fn query_raw_columns(
+            self: *Storage,
             stmt: *c.sqlite3_stmt,
             columns: *[proto.columns_max]proto.Column,
         ) ?u16 {
@@ -1860,7 +2013,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             // the same text prepared again is a query again.
             assert(col_count_raw > 0);
             if (col_count_raw > proto.columns_max) {
-                log.mark.warn("query_raw: {d} columns, the limit is {d}", .{
+                self.raw_failed(.limit, "query_raw", "{d} columns, the limit is {d}", .{
                     col_count_raw,
                     proto.columns_max,
                 });
@@ -1871,13 +2024,13 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 const name_ptr = c.sqlite3_column_name(stmt, @intCast(i));
                 if (name_ptr == null) {
                     // Only when SQLite has no memory for the name.
-                    log.mark.warn("query_raw: column {d} has no name", .{i});
+                    self.raw_failed(.database, "query_raw", "column {d} has no name", .{i});
                     return null;
                 }
                 const name = std.mem.sliceTo(name_ptr, 0);
                 if (name.len > proto.column_name_max) {
-                    log.mark.warn("query_raw: a column's name of {d} bytes, the limit is " ++
-                        "{d}: \"{s}...\"", .{
+                    self.raw_failed(.limit, "query_raw", "a column's name of {d} bytes, the " ++
+                        "limit is {d}: \"{s}...\"", .{
                         name.len,
                         proto.column_name_max,
                         name[0..32],
@@ -1893,7 +2046,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
         /// Write each row's values at `pos`, stepping the statement after
         /// its first step, which was taken (`step_first`):
-        /// the number of rows, or null, with a warning, when a step
+        /// the number of rows, or null, with the reason kept, when a step
         /// fails, a value is over `protocol.cell_value_max`, or a value
         /// does not fit `out_buf`. `query` is for one row: the statement
         /// is stepped once more after it, and a second row fails the
@@ -1920,30 +2073,28 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             while (row_count < std.math.maxInt(u32)) : (step = step_result(stmt)) {
                 switch (step) {
                     .row => if (mode == .query and row_count == 1) {
-                        self.raw_several_rows = true;
-                        log.mark.warn("query_raw: a query for one row found a second", .{});
+                        self.raw_failed(.several_rows, "query_raw", "a query for one row, " ++
+                            "found a second (read a list with queryAll)", .{});
                         return null;
                     },
                     .done => break,
                     // Its rows are made of a clock that told no time.
                     .refused => |effect| {
                         self.raw_refused = effect;
-                        log.mark.warn("query_raw: refused: {s}", .{effect.words()});
+                        self.raw_failed(.sql, "query_raw: refused", "{s}", .{effect.words()});
                         return null;
                     },
                     // Not the end of the rows: the rows so far are
                     // not the query's answer.
                     .busy, .err, .corruption => {
-                        log.mark.warn("query_raw: step failed: {s}", .{
-                            c.sqlite3_errmsg(self.db),
-                        });
+                        self.raw_failed_sqlite("query_raw: step failed");
                         return null;
                     },
                 }
                 for (columns, 0..) |column, i| {
                     const ci: c_int = @intCast(i);
                     const value = read_sqlite_value(stmt, ci, c.sqlite3_column_type(stmt, ci));
-                    pos.* = query_raw_value(out_buf, pos.*, column, value) orelse return null;
+                    pos.* = self.query_raw_value(out_buf, pos.*, column, value) orelse return null;
                 }
                 row_count += 1;
             }
@@ -1952,10 +2103,11 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         }
 
         /// Write one value read from the database at `pos`: the
-        /// position after it, or null, with a warning, when it is over
+        /// position after it, or null, with the reason kept, when it is over
         /// `protocol.cell_value_max` (the query fails: a value is never
         /// cut) or does not fit `out_buf`.
         fn query_raw_value(
+            self: *Storage,
             out_buf: []u8,
             pos: usize,
             column: proto.Column,
@@ -1965,8 +2117,13 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 .integer, .float => 1 + 8,
                 .text, .blob => |bytes| blk: {
                     if (bytes.len > proto.cell_value_max) {
-                        log.mark.warn("query_raw: column \"{s}\": a value of {d} bytes, " ++
-                            "the limit is {d}", .{ column.name, bytes.len, proto.cell_value_max });
+                        // The name is last: cut, the sizes are still there.
+                        self.raw_failed(.limit, "query_raw", "a value of {d} bytes, the limit " ++
+                            "is {d}: column \"{s}\"", .{
+                            bytes.len,
+                            proto.cell_value_max,
+                            column.name,
+                        });
                         return null;
                     }
                     break :blk 1 + 2 + bytes.len;
@@ -1974,7 +2131,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 .null => 1,
             };
             const end = proto.write_value(out_buf, pos, value) orelse {
-                log.mark.warn("query_raw: rows do not fit in {d} bytes: {d} at least", .{
+                self.raw_failed(.limit, "query_raw", "rows do not fit in {d} bytes: {d} at " ++
+                    "least", .{
                     out_buf.len,
                     pos + size,
                 });
@@ -1994,16 +2152,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         ) bool {
             assert(!self.raw_rolled_back);
             const in_transaction_before = self.in_transaction();
-            const statement = self.raw_begin(sql, .handler) orelse {
-                if (authorizer.refused()) |effect| return self.raw_failed(effect.words());
-                // SQL SQLite refuses has its message; text that holds
-                // no statement has none (`prepare_raw`).
-                const said = c.sqlite3_errcode(self.db) != c.SQLITE_OK;
-                return self.raw_failed(if (said)
-                    std.mem.sliceTo(c.sqlite3_errmsg(self.db), 0)
-                else
-                    "the SQL holds no statement");
-            };
+            const statement = self.raw_begin(sql, .handler) orelse return false;
             // However it ends: a write stopped by a constraint, or at a
             // row, would hold the transaction open.
             defer self.statements.end(statement);
@@ -2011,27 +2160,34 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             const real_stmt = statement.stmt;
             // Belt-and-suspenders: scanner validates write-only at build time.
             if (c.sqlite3_stmt_readonly(real_stmt) != 0) {
-                log.mark.warn("execute_raw: statement is read-only", .{});
-                return self.raw_failed("the statement writes nothing");
+                self.raw_failed(.sql, "execute_raw", "statement is read-only: it writes " ++
+                    "nothing", .{});
+                return false;
             }
 
-            if (!bind_raw_params(real_stmt, params_buf, params_count)) {
-                return self.raw_failed("its parameters do not fit its placeholders");
-            }
+            if (!self.bind_raw_params(real_stmt, params_buf, params_count)) return false;
             self.run_begin(&statement.sets, .handler);
             defer self.run_end();
 
             const result = step_result(real_stmt);
             switch (result) {
                 .done => return true,
-                .row => return self.raw_failed("the statement returned rows"),
+                .row => {
+                    self.raw_failed(.sql, "execute_raw", "the statement returned rows", .{});
+                    return false;
+                },
                 .refused, .busy, .err, .corruption => {
-                    // Read now: the message is the step's until the next
-                    // call on the connection.
-                    const message = switch (result) {
-                        .refused => |effect| effect.words(),
-                        else => std.mem.sliceTo(c.sqlite3_errmsg(self.db), 0),
-                    };
+                    // Kept now: the code and the message are the step's
+                    // until the next call on the connection.
+                    switch (result) {
+                        .refused => |effect| self.raw_failed(
+                            .sql,
+                            "execute_raw: refused",
+                            "{s}",
+                            .{effect.words()},
+                        ),
+                        else => self.raw_failed_sqlite("execute_raw: step failed"),
+                    }
                     // A statement refused may have written, with no time in
                     // the place of the time: the transaction is the
                     // caller's to roll back, and outside one it is too late.
@@ -2039,24 +2195,54 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                     if (in_transaction_before and !self.in_transaction()) {
                         self.raw_rolled_back = true;
                     }
-                    return self.raw_failed(message);
+                    return false;
                 },
             }
         }
 
-        /// The most bytes of SQLite's message kept for a write that
+        /// The most bytes of the reason kept for a statement that
         /// failed: a constraint's is its kind and name ("CHECK
         /// constraint failed: " and the name, or the table and column
         /// of a UNIQUE one), well under this. A longer one is cut.
         const raw_error_max = 256;
 
-        /// Keep why `execute_raw` failed, for `WriteView` to say; false.
-        fn raw_failed(self: *Storage, reason: []const u8) bool {
-            assert(reason.len > 0);
-            const kept = reason[0..@min(reason.len, raw_error_max)];
-            stdx.copy_disjoint(.exact, u8, self.raw_error_buf[0..kept.len], kept);
-            self.raw_error_len = @intCast(kept.len);
-            return false;
+        /// Keep why a statement failed, for its caller to say with what it
+        /// was run for. `site` is where in the storage, for the marks of
+        /// the tests and the debug log, and no part of the reason.
+        fn raw_failed(
+            self: *Storage,
+            fault: proto.SqlFault,
+            comptime site: []const u8,
+            comptime reason: []const u8,
+            args: anytype,
+        ) void {
+            log.mark.debug(site ++ ": " ++ reason, args);
+            var stream = std.io.fixedBufferStream(&self.raw_error_buf);
+            // A full buffer cuts the reason: the rest is not written.
+            stream.writer().print(reason, args) catch {};
+            self.raw_error_len = @intCast(stream.pos);
+            self.raw_fault = fault;
+            self.raw_disk = null;
+            assert(self.raw_error_len > 0);
+        }
+
+        /// As `raw_failed`, for a call SQLite refused: its own code and
+        /// its own words, read before anything else is asked of the
+        /// connection.
+        fn raw_failed_sqlite(self: *Storage, comptime site: []const u8) void {
+            assert(c.sqlite3_errcode(self.db) != c.SQLITE_OK);
+            const fault = sqlite.sql_fault_of(self.db);
+            self.raw_failed(fault, site, "{s}", .{c.sqlite3_errmsg(self.db)});
+            // After it: whatever the framework itself says has none.
+            self.raw_disk = sqlite.fault_of(self.db);
+        }
+
+        /// Why the last statement that failed did (`raw_fault` says which
+        /// kind): SQLite's words or the framework's.
+        pub fn raw_error(self: *const Storage) []const u8 {
+            assert(self.raw_error_len > 0);
+            assert(self.raw_error_len <= raw_error_max);
+            return self.raw_error_buf[0..self.raw_error_len];
         }
 
         /// The last handler write that failed, as `WriteView.execute_raw`
@@ -2069,6 +2255,16 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             return self.write_failure_buf[0..self.write_failure_len];
         }
 
+        /// Set `write_failure` for a save that was not tried, or to say
+        /// more than SQLite does of one that was.
+        pub fn write_failure_say(self: *Storage, comptime words: []const u8, args: anytype) void {
+            var stream = std.io.fixedBufferStream(&self.write_failure_buf);
+            // A full buffer cuts the text: the rest is not written.
+            stream.writer().print(words, args) catch {};
+            self.write_failure_len = @intCast(stream.pos);
+            assert(self.write_failure_len > 0);
+        }
+
         /// Set `write_failure` for write `write_number` (from 1), whose
         /// `execute_raw` just failed: the reason first, so that a cut
         /// never loses it, then the write and its SQL. Its parameters
@@ -2079,7 +2275,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             var stream = std.io.fixedBufferStream(&self.write_failure_buf);
             // A full buffer cuts the text: the rest is not written.
             stream.writer().print("{s}, in write {d}: {s}", .{
-                self.raw_error_buf[0..self.raw_error_len],
+                self.raw_error(),
                 write_number,
                 sql,
             }) catch {};
@@ -2109,32 +2305,24 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             if (rc != c.SQLITE_OK) {
                 if (stmt) |s| _ = c.sqlite3_finalize(s);
                 if (authorizer.refused()) |effect| {
-                    log.mark.warn("prepare_raw: refused: {s}: \"{s}\"", .{
-                        effect.words(),
-                        sql[0..@min(sql.len, 64)],
-                    });
+                    self.raw_failed(.sql, "prepare_raw: refused", "{s}", .{effect.words()});
                     return null;
                 }
                 if (rc == c.SQLITE_AUTH) {
                     // Nothing is cached: the caller has no statement.
-                    log.mark.warn("prepare_raw: refused: the SQL makes, changes or drops " ++
-                        "a table (a migration does), names one of the framework's own (" ++
-                        reserved_prefix ++ "), attaches a database, or runs a PRAGMA: " ++
-                        "{s}: \"{s}\"", .{
-                        c.sqlite3_errmsg(self.db),
-                        sql[0..@min(sql.len, 64)],
-                    });
+                    self.raw_failed(.sql, "prepare_raw: refused", "the SQL makes, changes or " ++
+                        "drops a table (a migration does), names one of the framework's own " ++
+                        "(" ++ reserved_prefix ++ "), attaches a database, or runs a PRAGMA: " ++
+                        "{s}", .{c.sqlite3_errmsg(self.db)});
                     return null;
                 }
-                log.mark.warn("prepare_raw: failed: {s}", .{c.sqlite3_errmsg(self.db)});
+                self.raw_failed_sqlite("prepare_raw: failed");
                 return null;
             }
             // Text of only spaces, comments or semicolons is SQL SQLite
             // takes, and prepares no statement from: OK with null.
             return stmt orelse {
-                log.mark.warn("prepare_raw: the SQL holds no statement: \"{s}\"", .{
-                    sql[0..@min(sql.len, 64)],
-                });
+                self.raw_failed(.sql, "prepare_raw", "the SQL holds no statement", .{});
                 return null;
             };
         }
@@ -2157,19 +2345,17 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             return self.statements.begin_prepared(text, by, stmt, sets);
         }
 
-        /// The parameters the statement's SQL names, or null, with a
-        /// warning, when that is more than `protocol.parameters_max`:
+        /// The parameters the statement's SQL names, or null, with the
+        /// reason kept, when that is more than `protocol.parameters_max`:
         /// SQLite counts up to the highest placeholder (`?300` is 300),
         /// which the wire's one byte could not send. Checked before the
         /// count is narrowed to that byte.
-        fn placeholder_count(stmt: *c.sqlite3_stmt) ?u8 {
+        fn placeholder_count(self: *Storage, stmt: *c.sqlite3_stmt) ?u8 {
             const count = c.sqlite3_bind_parameter_count(stmt);
             assert(count >= 0);
             if (count > proto.parameters_max) {
-                log.mark.warn(
-                    "bind_raw_params: the SQL names {d} parameters, the limit is {d}",
-                    .{ count, proto.parameters_max },
-                );
+                self.raw_failed(.limit, "bind_raw_params", "the SQL names {d} parameters, " ++
+                    "the limit is {d}", .{ count, proto.parameters_max });
                 return null;
             }
             return @intCast(count);
@@ -2177,17 +2363,30 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
         /// Bind parameters from the binary wire format to a prepared statement.
         /// Validates param count against SQL placeholder count (pair assertion).
-        fn bind_raw_params(stmt: *c.sqlite3_stmt, params_buf: []const u8, params_count: u8) bool {
+        fn bind_raw_params(
+            self: *Storage,
+            stmt: *c.sqlite3_stmt,
+            params_buf: []const u8,
+            params_count: u8,
+        ) bool {
             // Pair: param count from wire must match SQL placeholder count.
-            const sql_param_count = placeholder_count(stmt) orelse return false;
+            const sql_param_count = self.placeholder_count(stmt) orelse return false;
             if (params_count != sql_param_count) {
-                log.mark.warn(
-                    "bind_raw_params: count mismatch: wire={d} sql={d}",
-                    .{ params_count, sql_param_count },
-                );
+                self.raw_failed(.sql, "bind_raw_params: count mismatch", "the SQL has {d} " ++
+                    "placeholders and was given {d} parameters", .{
+                    sql_param_count,
+                    params_count,
+                });
                 return false;
             }
+            if (bind_raw_values(stmt, params_buf, params_count)) return true;
+            self.raw_failed(.sql, "bind_raw_params", "its parameters cannot be read", .{});
+            return false;
+        }
 
+        /// The values of `bind_raw_params`; false when the bytes are not
+        /// `params_count` whole ones.
+        fn bind_raw_values(stmt: *c.sqlite3_stmt, params_buf: []const u8, params_count: u8) bool {
             var buf_pos: usize = 0;
             for (0..params_count) |i| {
                 const col: c_int = @intCast(i + 1);
@@ -3542,7 +3741,7 @@ test "query_raw: a value of cell_value_max is read whole; one byte more fails th
         "SELECT zeroblob(65536) AS v;",
     };
     for (over) |sql| {
-        const mark = marks.check("query_raw: column \"{s}\": a value of {d} bytes");
+        const mark = marks.check("query_raw: a value of {d} bytes");
         try std.testing.expect(s.query_raw(sql, &[_]u8{}, 0, .query, out_buf) == null);
         try mark.expect_hit();
     }
@@ -3842,6 +4041,40 @@ test "log marker: moves with the transaction that moves it, and not without" {
     identity = (try s.log_identity_read()).?;
     try std.testing.expectEqual(@as(u64, 12), identity.marker_op);
     try std.testing.expectEqual(@as(u128, 0), identity.marker_checksum);
+}
+
+test "lock: a write another program held back leaves nothing open, and its commit is seen" {
+    const Storage = SqliteStorageType(null);
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = try tmp.dir.realpath(".", &buffer);
+    const path = try std.fmt.allocPrintZ(std.testing.allocator, "{s}/app.db", .{folder});
+    defer std.testing.allocator.free(path);
+
+    var s = try Storage.init(path);
+    defer s.deinit();
+
+    s.script_execute("CREATE TABLE a (n INTEGER); CREATE TABLE b (n INTEGER);");
+    var other = try Storage.init(path);
+    defer other.deinit();
+
+    assert(c.sqlite3_busy_timeout(s.db, 1) == c.SQLITE_OK);
+    other.begin();
+    try std.testing.expect(other.execute("INSERT INTO b (n) VALUES (1);", .{}));
+    s.begin();
+    var view = Storage.WriteView.init(&s);
+    view.execute("INSERT INTO a (n) VALUES (1);", .{});
+    try std.testing.expect(view.failed);
+    try std.testing.expectStringStartsWith(s.write_failure(), "database is locked, in write 1");
+    s.rollback();
+    try std.testing.expect(!s.write_lock_free());
+    other.commit();
+    try std.testing.expect(s.write_lock_free());
+    s.begin();
+    try std.testing.expect(s.execute("INSERT INTO a (n) SELECT n + 41 FROM b;", .{}));
+    s.commit();
 }
 
 test "log identity: a row this server did not write is refused, not read" {
@@ -4486,7 +4719,7 @@ test "commits: data_version sees another connection's commit after a query of on
             3 => {
                 const sql = "SELECT x FROM a ORDER BY x;";
                 try std.testing.expect(s.query_raw(sql, &.{}, 0, .query, &out_buf) == null);
-                try std.testing.expect(s.raw_several_rows);
+                try std.testing.expect(s.raw_fault == .several_rows);
             },
             else => unreachable,
         }

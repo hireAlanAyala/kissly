@@ -184,7 +184,7 @@ test "statement cache: a run is ended however it goes" {
         try testing.expect(storage.query_raw(none, text, 1, .query, &out) != null);
         const several = "SELECT x FROM a WHERE x != ?1";
         try testing.expect(storage.query_raw(several, text, 1, .query, &out) == null);
-        try testing.expect(storage.raw_several_rows);
+        try testing.expect(storage.raw_fault == .several_rows);
         const list = "SELECT x, ?1 FROM a";
         try testing.expect(storage.query_raw(list, text, 1, .query_all, out[0..24]) == null);
         const clock = "SELECT datetime('now'), ?1";

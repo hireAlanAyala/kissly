@@ -796,7 +796,9 @@ pub const Random = struct {
 /// The operation that answered a request; null when no action took it.
 fn request_answer(run: *const StepRun) ?*const check_failure.Operation {
     return for (run.operations) |*operation| {
-        if (operation.kind == .request) break operation;
+        if (operation.kind != .request) continue;
+        // Turned away by its route: nothing of it is left.
+        break if (operation.refused()) null else operation;
     } else null;
 }
 
@@ -951,6 +953,9 @@ const Run = struct {
 /// What is wrong with an operation, when that is the application's.
 fn mistake_of(arena: std.mem.Allocator, operation: *const check_failure.Operation) !?Mistake {
     if (operation.answer != .failed) return null;
+    // Most of what is made up is what no page sends: a `route` that
+    // refuses it does right. One that returns nothing is a mistake.
+    if (operation.refused()) return null;
     const failed = &operation.answer.failed;
     // The server had no room, or the simulation no time: production's to
     // hold, and nothing of the code's.
@@ -1211,7 +1216,7 @@ test "random: a mistake is known again by its words, whatever its ids" {
     try testing.expect(!std.mem.eql(u8, unique, check));
 }
 
-test "random: what the server had no room or time for is no mistake" {
+test "random: what the server had no room or time for, or a route refused, is no mistake" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
@@ -1225,7 +1230,7 @@ test "random: what the server had no room or time for is no mistake" {
             .answer = .{ .failed = .{ .cause = cause, .text = "said\nat x.ts:1" } },
         };
         const mistake = try mistake_of(arena, &operation);
-        const known = failure_record.kind_of(cause) != .infrastructure;
+        const known = failure_record.kind_of(cause) != .infrastructure and !cause.of_visitor();
         try testing.expectEqual(known, mistake != null);
         if (mistake) |found| {
             mistakes += 1;
@@ -1234,4 +1239,22 @@ test "random: what the server had no room or time for is no mistake" {
         }
     }
     try testing.expect(mistakes > 0);
+
+    // A route that refused it is no action's answer; one that returned
+    // nothing is.
+    for ([_]failure_record.Cause{ .route_null, .route_id_malformed, .route_nothing }) |cause| {
+        const operations = [_]check_failure.Operation{.{
+            .kind = .request,
+            .action = "buy",
+            .reference = 1,
+            .answer = .{ .failed = .{ .cause = cause, .text = "said" } },
+        }};
+        const answered = request_answer(&.{
+            .operations = &operations,
+            .log_end = 0,
+            .log_op_next = 0,
+            .commits_end = 0,
+        });
+        try testing.expectEqual(cause == .route_nothing, answered != null);
+    }
 }

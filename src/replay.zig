@@ -461,13 +461,18 @@ fn entries_replay(
             }
             const n = std.posix.pread(fd, buf[0..hdr.entry_len], offset) catch break;
             if (n != hdr.entry_len) break;
+            // Its reason, if it fails, and no earlier entry's.
+            storage.raw_error_len = 0;
             if (replay_entry(storage, buf[0..hdr.entry_len])) {
                 result.applied += 1;
                 log.debug("op={d} {s} writes={d} revoke={d}, applied", .{
                     hdr.op, op_name_or_unknown(hdr.operation), hdr.write_count, hdr.revoke,
                 });
             } else {
-                writer.print("warning: op={d} write failed, rolled back\n", .{hdr.op}) catch {};
+                writer.print("warning: op={d}: a write failed, all of it rolled back: {s}\n", .{
+                    hdr.op,
+                    if (storage.raw_error_len > 0) storage.raw_error() else "not readable",
+                }) catch {};
             }
         }
         offset += hdr.entry_len;
@@ -636,7 +641,7 @@ fn query(args: QueryArgs) void {
             stdout.print("\n", .{}) catch {};
         }
     } else {
-        stdout.print("(query failed)\n", .{}) catch {};
+        stdout.print("(query failed: {s})\n", .{storage.raw_error()}) catch {};
     }
 }
 

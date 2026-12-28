@@ -31,10 +31,12 @@ const ResponsePool = @import("response_pool.zig").ResponsePool;
 const Time = @import("time.zig").Time;
 const constants = @import("constants.zig");
 const project_shapes = @import("project.zig");
+const route_table = @import("route_table.zig");
 const marks = @import("marks.zig");
 const fw_worker = @import("worker.zig");
 const cron = @import("cron.zig");
 const database_files = @import("database_files.zig");
+const protocol = @import("protocol.zig");
 const revocations = @import("revocations.zig");
 const ServerStreamsType = @import("server_streams.zig").ServerStreamsType;
 const ServerMutationsType = @import("server_mutations.zig").ServerMutationsType;
@@ -243,6 +245,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         pub const Prefetch = ServerPrefetchType(App, Server);
         /// Its failures' references, lines and records (`server_failures.zig`).
         pub const Failures = ServerFailuresType(App, Server);
+        /// Whether it takes saves, told and asked (`server_saves.zig`).
+        pub const Saving = @import("server_saves.zig").ServerSavingType(Server);
         /// Its live pages' renders (`server_stream_renders.zig`).
         pub const StreamRenders = ServerStreamRendersType(App, Server);
         /// The engine's answers (`server_answers.zig`).
@@ -553,8 +557,19 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         failures: ?*FailureWriter = null,
         /// Failure pages show their record (`--failures-on-page`).
         failure_development: ?*failure_page.Development = null,
+        /// The words of the failure being told, where they are made of
+        /// more than one part (`Failures.answered_failure`,
+        /// `route_declined`): written, logged, recorded and answered
+        /// with before the next failure is read.
+        failure_text_buf: [protocol.failure_text_max]u8 = undefined,
+        /// Whether saves are taken (`saves.zig`), and the two clocks at the
+        /// last look at them (`server_saves.zig`).
+        saves: @import("saves.zig").Saves = .{},
+        clocks: ?@import("server_saves.zig").Clocks = null,
         /// Cross-site writes refused: their warnings (`cross_site.zig`).
         cross_site_refusals: cross_site.Refusals = .{},
+        /// Requests a route turned away: their lines (`declines.zig`).
+        declines: @import("declines.zig").DeclinesType(App.Operation) = .{},
         /// The connections' bounds in time, and refusals in progress.
         bounds: @import("connection_bounds.zig").Bounds = .{},
         /// Assembly scratch — used by wal.append_writes to build the entry
@@ -1179,11 +1194,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
             // The project's route table is the source of truth and
             // didn't match. The URL is genuinely unmapped.
-            log.mark.warn(
-                "unmapped request: {s} {s} fd={d}",
-                .{ @tagName(request.method), request.path, conn.fd },
-            );
-            server.unmapped_respond(conn);
+            Failures.request_unmapped(server, conn, .root);
+            server.unmapped_respond(conn, null);
         }
 
         /// Native dispatch: acquire an idle pipeline slot, set
@@ -1470,14 +1482,16 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             /// long, a query that failed on predicted parameters): the
             /// caller falls back to 2-RT.
             two_trips,
-            /// A query for one row found a second. The request failed:
-            /// it was answered, and the slot is idle.
+            /// A query for one row found a second, or the database
+            /// failed. The request failed: it was answered, and the slot
+            /// is idle.
             failed,
         };
 
-        /// A one-trip prefetch's query for one row found a second: the
-        /// request, or the stream's re-render, fails here and is not
-        /// tried over two trips, which would run the same query again.
+        /// A one-trip prefetch's query failed for something no guess of
+        /// its parameters did (`Prefetch.Failure`): the request, or the
+        /// stream's re-render, fails here and is not tried over two
+        /// trips, which would run the same query again.
         /// No CALL went out and nothing was held that another waits for.
         fn one_trip_failed(
             server: *Server,
@@ -1487,12 +1501,17 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         ) void {
             assert(slot.stage == .idle);
             assert(slot.kind == .request or slot.kind == .stream);
-            assert(failure.cause == .query_several_rows);
+            assert(failure.cause.of_statement());
             slot.stage = .prefetch;
             slot.sidecar.operation = operation;
             // The stream it is for learns how its render ended.
             StreamRenders.stream_render_start(server, slot, slot.connection.?);
-            server.cancel_slot(slot, .out_of_dispatch_caller_drains, .failed, failure.told());
+            server.cancel_slot(
+                slot,
+                .out_of_dispatch_caller_drains,
+                transaction_outcome(failure.cause),
+                failure.told(),
+            );
             assert(slot.stage == .idle);
         }
 
@@ -1556,7 +1575,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             );
             StreamRenders.slot_reads_end(server, slot);
             const prefetch_result = prefetched orelse {
-                if (failure.cause == .query_several_rows) {
+                if (failure.cause != .query_failed) {
                     one_trip_failed(server, slot, route_result.operation, &failure);
                     return .failed;
                 }
@@ -1714,13 +1733,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// `submitted_prefetch`, whose RESULT is its prefetch's
         /// declarations, and wait for it. The slot is taken for the
         /// operation and the bus has room for it
-        /// (`Workers.submitted_send`): the CALL goes out.
+        /// (`Workers.submitted_send`): the CALL goes out. The same CALL
+        /// for a cron whose prefetch the sidecar runs
+        /// (`Workers.cron_run_declare`).
         pub fn send_submitted_prefetch_for_slot(server: *Server, slot: *PipelineSlot) void {
             assert(server.sidecar_bus_wired);
             assert(slot.stage == .idle);
-            assert(slot.kind == .submitted);
-            assert(slot.sidecar.is_mutation);
+            assert(slot.kind == .submitted or slot.kind == .cron);
             const msg = slot.msg();
+            assert(slot.sidecar.is_mutation == msg.operation.is_mutation());
             const sd = @import("sidecar_dispatch.zig");
             // The largest CALL fits the bus's frame.
             comptime assert(sd.call_header_size(sd.submitted_prefetch_name) +
@@ -1756,42 +1777,27 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             path_params: @import("parse.zig").RouteParams,
         };
 
-        /// Match HTTP method + path → operation using the compiled route
-        /// table. Pure pattern matching — no handler logic. A path whose
-        /// `:id` is not an id (`parse.route_params_id`) does not match
-        /// its pattern: the client's id names nothing, and is never
-        /// read as another id, so the request is unmapped unless a
-        /// later route matches it. A pattern with no `:id` gives the
-        /// zero id.
+        /// The operation a request is for, by its method and path alone
+        /// (`route_table.zig`): no handler runs. Null when no route
+        /// matches. A pattern with no `:id` gives zero, no id.
         pub fn native_route(method: http.Method, path: []const u8) ?RouteMatch {
             assert(path.len > 0);
             assert(path[0] == '/');
-            const parse = @import("parse.zig");
             const query_sep = std.mem.indexOfScalar(u8, path, '?');
             const clean_path = if (query_sep) |q| path[0..q] else path;
 
             @setEvalBranchQuota(project_shapes.branches_max);
-            inline for (App.routes) |route| {
-                if (method == route.method) {
-                    if (parse.match_route(clean_path, route.pattern)) |path_params| {
-                        if (parse.route_params_id(&path_params)) |matched_id| {
-                            return .{
-                                .operation = route.operation,
-                                .id = matched_id,
-                                .path_params = path_params,
-                            };
-                        }
-                    }
-                }
-            }
-            return null;
+            const found = route_table.find(App.routes, method, clean_path) orelse return null;
+            return .{
+                .operation = App.routes[found.index].operation,
+                .id = found.id,
+                .path_params = found.params,
+            };
         }
 
-        // Routes may share a method and pattern (GET /products: list
-        // or search, told apart by the handlers' `route` functions).
-        // `native_route` returns the first, and `try_dispatch` picks
-        // native or sidecar dispatch from it, so all of them must run
-        // in the same place.
+        // The build refuses two routes of one method and pattern
+        // (`route_shared`). A project file with a Zig handler and a
+        // sidecar's on one is refused here too.
         comptime {
             const handlers_gen = App.handler_dispatch;
             const route_pattern_max = @import("protocol.zig").route_pattern_max;
@@ -1866,21 +1872,25 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// violation of the protocol (its process is given up on, and
         /// the slot held for it until its reap: `cancel_slot`). The
         /// pipeline slot is the bus slot's own index, and waits on it.
-        fn shm_on_broken(ctx: *anyopaque, bus_index: u8) void {
+        fn shm_on_broken(ctx: *anyopaque, bus_index: u8, why: []const u8) void {
             const server: *Server = @ptrCast(@alignCast(ctx));
             assert(server.sidecar_bus_wired);
-            server.answer_broken(bus_index);
+            server.answer_broken(bus_index, why);
         }
 
-        fn answer_broken(server: *Server, bus_index: u8) void {
+        fn answer_broken(server: *Server, bus_index: u8, why: []const u8) void {
             assert(bus_index < pipeline_slots_max);
+            assert(why.len > 0);
             const slot = &server.pipeline_slots[bus_index];
             // Pair: a bus slot whose answer the server waits for is its
             // pipeline slot's CALL, published from one of these stages.
             assert(slot.stage == .handle_pending or slot.stage == .route_prefetch_pending);
             assert(slot.sidecar.request_id == server.shm_bus.sent_request_ids[bus_index]);
-            log.warn("ref={x:0>32}: sidecar: slot {d}: its process finished with no whole " ++
-                "answer, .{s}", .{ slot.reference, bus_index, @tagName(slot.sidecar.operation) });
+            log.mark.warn("ref={x:0>32}: .{s}: its answer is not one ({s})", .{
+                slot.reference,
+                @tagName(slot.sidecar.operation),
+                why,
+            });
             Failures.call_answered(server, slot);
             server.cancel_slot(slot, .out_of_dispatch, .violation, .{
                 .cause = .answer_violation,
@@ -1898,24 +1908,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const proto = @import("protocol.zig");
             const parsed: ?proto.SidecarFrame =
                 if (frame.len < 5) null else proto.parse_sidecar_frame(frame);
-            const result = result: {
-                const frame_parsed = parsed orelse {
-                    log.warn("dispatch: invalid frame ({d} bytes)", .{frame.len});
-                    break :result null;
-                };
-                if (frame_parsed.tag != .result) {
-                    log.warn("dispatch: unexpected tag {s}", .{@tagName(frame_parsed.tag)});
-                    break :result null;
-                }
-                break :result proto.parse_result_payload(frame_parsed.payload) orelse {
-                    log.warn("dispatch: invalid RESULT payload", .{});
-                    break :result null;
-                };
-            } orelse {
-                server.answer_broken(bus_index);
-                return;
-            };
-            const request_id = parsed.?.request_id;
+            const frame_parsed = parsed orelse
+                return server.answer_broken(bus_index, "not a frame");
+            if (frame_parsed.tag != .result) {
+                return server.answer_broken(bus_index, "not a RESULT");
+            }
+            const result = proto.parse_result_payload(frame_parsed.payload) orelse
+                return server.answer_broken(bus_index, "a RESULT of no known flag");
+            const request_id = frame_parsed.request_id;
             // The slot is known: the bus hands on an answer only to a
             // CALL it still waits on, and checked its request id against
             // the one it sent; a pipeline slot that ends gives its CALL
@@ -1931,12 +1931,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             switch (result.flag) {
                 .success => server.shm_on_success(slot, result.data),
                 .failure => {
-                    const failure = Failures.answered_failure(slot, result.data);
+                    const failure = Failures.answered_failure(server, slot, result.data);
                     const outcome: CancelOutcome =
                         if (failure.cause == .answer_violation) .violation else .failed;
                     server.cancel_slot(slot, .out_of_dispatch, outcome, failure);
                 },
-                .route_declined => server.shm_on_route_declined(slot),
+                .route_declined => server.shm_on_route_declined(slot, result.data),
                 .rerouted => server.shm_on_rerouted(slot, result.data),
             }
         }
@@ -1978,17 +1978,21 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// A route result arrived: the operation whose `route` accepted
         /// the request, its id and body, and the queries its prefetch
-        /// declared. Or, for a submitted operation, its prefetch's
-        /// declarations alone: the server chose the operation, id and
-        /// body (`Workers.submitted_start`). Run them and send the
+        /// declared. Or, for a submitted operation or a cron, its
+        /// prefetch's declarations alone: the server chose the
+        /// operation, id and body (`Workers.submitted_start`,
+        /// `Workers.cron_run_declare`). Run them and send the
         /// handle_render CALL.
         fn shm_route_result(server: *Server, slot: *PipelineSlot, data: []const u8) void {
             assert(slot.stage == .route_prefetch_pending);
             assert(!slot.sidecar.route_requested);
             // A submitted operation writes, and is known to from the
-            // start; a request's operation is known from its route.
-            assert(slot.sidecar.is_mutation == (slot.kind == .submitted));
-            const refused = if (slot.kind == .submitted)
+            // start, as what a cron does is; a request's operation is
+            // known from its route.
+            const chosen = slot.kind == .submitted or slot.kind == .cron;
+            if (slot.kind == .submitted) assert(slot.sidecar.is_mutation);
+            if (!chosen) assert(!slot.sidecar.is_mutation);
+            const refused = if (chosen)
                 Workers.submitted_prefetch_result(server, slot, data)
             else
                 server.parse_route_prefetch_result_into_slot(slot, data);
@@ -1997,8 +2001,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 server.cancel_slot(slot, .out_of_dispatch, refused_outcome, failure);
                 return;
             }
-            // Routed to a read that shares its path with a mutation: the
-            // mutations after it do not wait for it.
+            // Routed to a read whose address a mutation's path matches
+            // too: the mutations after it do not wait for it.
             const left = !slot.sidecar.is_mutation and Mutations.leave(server, slot);
             slot.stage = .execute_route_prefetch;
             server.tracer.start(.{ .pipeline_stage = .{
@@ -2010,11 +2014,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (left) Mutations.resume_waiting(server);
         }
 
-        /// The server guessed the operation from the route pattern and
-        /// sent a 1-RT CALL; that operation's `route` declined and
-        /// another's accepted (two routes can share a pattern). The
-        /// rows the server prefetched were for the wrong operation:
-        /// drop them and carry on as after a route_prefetch CALL.
+        /// The server sent a 1-RT CALL with the rows it prefetched from
+        /// the address, and the operation's `route` gave its `prefetch`
+        /// something else to ask with. Drop those rows and carry on as
+        /// after a route_prefetch CALL.
         fn shm_on_rerouted(server: *Server, slot: *PipelineSlot, data: []const u8) void {
             const route_requested = switch (slot.stage) {
                 .handle_pending => slot.sidecar.route_requested,
@@ -2025,9 +2028,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             };
             if (!route_requested) {
                 log.warn(
-                    "ref={x:0>32}: sidecar: rerouted a CALL that carried no route, " ++
-                        "slot={d} stage={s}",
-                    .{ slot.reference, server.slot_index(slot), @tagName(slot.stage) },
+                    "ref={x:0>32}: .{s}: sidecar: rerouted a CALL that carried no route, at {s}",
+                    .{ slot.reference, @tagName(slot.sidecar.operation), @tagName(slot.stage) },
                 );
                 // An answer the CALL did not allow: the SDK sends one
                 // only for a CALL that carried a route.
@@ -2063,14 +2065,21 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.shm_route_result(slot, data);
         }
 
-        /// The sidecar ran the handler's `route` and it returned null.
-        /// That is the handler's answer, not a fault: respond as for a
-        /// request no pattern matches. A sidecar that declines a route
-        /// it was never given breaks the protocol (`.violation`).
-        fn shm_on_route_declined(server: *Server, slot: *PipelineSlot) void {
+        /// The sidecar ran the handler's `route` and it turned the
+        /// request away: it returned null, or nothing, or an id that is
+        /// none (`protocol.RouteDeclined`). Respond as for a request no
+        /// pattern matches, and record which action's it was and how. A
+        /// sidecar that declines a route it was never given breaks the
+        /// protocol (`.violation`), as one whose answer does not say.
+        fn shm_on_route_declined(
+            server: *Server,
+            slot: *PipelineSlot,
+            data: []const u8,
+        ) void {
             const route_requested = switch (slot.stage) {
-                // A submitted operation's first CALL carries no route.
-                .route_prefetch_pending => slot.kind != .submitted,
+                // A submitted operation's first CALL carries no route,
+                // and neither does a cron's.
+                .route_prefetch_pending => slot.kind != .submitted and slot.kind != .cron,
                 .handle_pending => slot.sidecar.route_requested,
                 else => unreachable, // answer_frame asserts one of those two
             };
@@ -2084,14 +2093,37 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 });
                 return;
             }
-            // A submitted operation is never routed.
+            // Neither a submitted operation nor a cron is ever routed.
             assert(slot.connection != null);
-            log.mark.warn(
-                "sidecar: route declined, slot={d} stage={s}",
-                .{ server.slot_index(slot), @tagName(slot.stage) },
-            );
-            // Not a failure: no cause, no line, no record.
-            server.cancel_slot(slot, .out_of_dispatch, .unmapped, null);
+            const declined = protocol.parse_route_declined(data);
+            const operation = if (declined) |value| declined_operation(value) else null;
+            if (operation == null) {
+                log.mark.warn(
+                    "ref={x:0>32}: .{s}: sidecar: a declined route whose {d} bytes do not " ++
+                        "say which action's and how",
+                    .{ slot.reference, @tagName(slot.sidecar.operation), data.len },
+                );
+                server.cancel_slot(slot, .out_of_dispatch, .violation, .{
+                    .cause = .answer_violation,
+                });
+                return;
+            }
+            const failure = Failures.route_declined(server, slot, declined.?, operation.?);
+            server.cancel_slot(slot, .out_of_dispatch, .unmapped, failure);
+        }
+
+        /// The action a declined route is of: one of the project's that
+        /// a request can be for, the root for an address no route takes,
+        /// or null for a number that is neither.
+        fn declined_operation(declined: protocol.RouteDeclined) ?App.Operation {
+            if (declined.decline == .no_match) return .root;
+            const operation = project_shapes.operation_from_value(
+                App.Operation,
+                declined.operation,
+            ) orelse return null;
+            if (operation == .root or operation.is_worker()) return null;
+            if (App.is_cron(operation)) return null;
+            return operation;
         }
 
         pub fn suspend_connection(server: *Server, conn: *Connection) void {
@@ -2346,6 +2378,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.maybe_accept();
             server.update_time();
             server.state_machine.storage.changes_check();
+            Saving.tick(server);
             // Resume suspended connections when slots are free. Busy faults
             // suspend connections after pipeline_reset, so they need a tick-
             // driven retry. Cost is O(pipeline_slots_max) per tick, not O(N
@@ -2803,14 +2836,13 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 request.body,
             ) orelse {
                 if (handler.is_handler_pending()) return false;
-                log.mark.warn(
-                    "unmapped request: {s} {s} fd={d}",
-                    .{ @tagName(request.method), request.path, conn.fd },
-                );
+                // `try_dispatch` found the action by the same table.
+                const route = native_route(request.method, request.path).?;
+                Failures.request_unmapped(server, conn, route.operation);
                 // The slot is let go before its answer is sent, at every
                 // site (`encode_and_respond`).
                 server.dispatch_complete(slot);
-                server.unmapped_respond(conn);
+                server.unmapped_respond(conn, null);
                 return false;
             };
             // Pair: `dispatch_native` gave the slot its connection's.
@@ -2918,6 +2950,19 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Pair: `commit_prefetch` took the turn before reading.
             if (is_mutation) assert(server.mutation_turn.? == idx);
 
+            // Before the handle: a Zig handle writes as it runs.
+            if (is_mutation) {
+                if (Saving.refused(server)) |cause| {
+                    server.cancel_slot(
+                        slot,
+                        .in_dispatch,
+                        transaction_outcome(cause),
+                        Saving.failure(server, cause),
+                    );
+                    return false;
+                }
+            }
+
             const identity = slot.identity.?;
             const fw = Handlers.FwCtx{
                 .identity = identity,
@@ -2940,6 +2985,23 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 &dispatches,
             );
 
+            // The disk's fault, or another program's lock: nothing of it
+            // is kept (`WriteView.failed`).
+            if (write_view.failed) {
+                assert(is_mutation);
+                server.transaction_undo(slot);
+                const cause = Failures.database_cause(
+                    sm.storage,
+                    FailureCause.of_write(sm.storage.raw_fault),
+                );
+                server.cancel_slot(
+                    slot,
+                    .in_dispatch,
+                    transaction_outcome(cause),
+                    Saving.failure(server, cause),
+                );
+                return false;
+            }
             // What the handle dispatched is committed with its writes
             // or the request fails with none of them kept.
             // A native handler is trusted: a revoke from a read is a bug.
@@ -2967,9 +3029,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     .dispatch_count = dispatches.count,
                     .session = handle_result.session,
                 })) |cause| {
-                    server.cancel_slot(slot, .in_dispatch, transaction_outcome(cause), .{
-                        .cause = cause,
-                    });
+                    server.cancel_slot(
+                        slot,
+                        .in_dispatch,
+                        transaction_outcome(cause),
+                        Saving.failure(server, cause),
+                    );
                     return false;
                 }
                 assert(!slot.native_applied);
@@ -3160,8 +3225,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         ///
         /// Null when it committed. Otherwise the cause, with everything
         /// rolled back: the revoke or the marker could not be written
-        /// (`.commit_failed`), or the log could not take the entry of a
-        /// worker (`.no_log`).
+        /// (`Cause.of_own_write`), the log could not take the entry of a
+        /// worker (`.no_log`), or the disk had no room for the entry or
+        /// for the COMMIT (`.disk_full`).
         fn transaction_end(
             server: *Server,
             slot: *PipelineSlot,
@@ -3183,7 +3249,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 server.transaction_undo(slot);
                 return cause;
             }
-            sm.commit_batch();
+            switch (sm.storage.commit_or_full()) {
+                .saved => {},
+                .full => {
+                    // The entry was written, and is not true.
+                    if (server.wal) |wal| wal.transaction_commit_failed();
+                    server.transaction_undo(slot);
+                    return .disk_full;
+                },
+            }
             if (server.wal) |wal| wal.transaction_committed();
             sm.mutation_committed(slot.now_us);
 
@@ -3227,7 +3301,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const now_s = operation_time_s(slot);
             const revoke = sm.revoke_cutoff(done.session, sm.now_ms);
             if (revoke) |cutoff| {
-                if (!sm.revoke_write(cutoff, now_s)) return .commit_failed;
+                if (!sm.revoke_write(cutoff, now_s)) return own_write_cause(sm.storage);
             }
             const wal = server.wal orelse return null;
             if (!done.logged()) return null;
@@ -3275,22 +3349,37 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const committed = wal.commit_prepared(sm.storage, &server.wal_scratch);
             // An entry without workers does not move the marker, so
             // there is nothing of it that can be refused.
-            if (!done.worker()) assert(committed == .written);
+            if (!done.worker()) assert(committed == .written or committed == .no_room);
             return switch (committed) {
                 .written => null,
-                .marker_refused => .commit_failed,
+                .marker_refused => own_write_cause(sm.storage),
                 // Its dispatches would be recorded nowhere: refused
                 // whole, as with the log off before the handle.
                 .log_off => .no_log,
+                .no_room => {
+                    sm.storage.write_failure_say("no room for the save in the server's log", .{});
+                    return .disk_full;
+                },
             };
         }
 
-        /// What a client is told of a transaction that was rolled back.
+        fn own_write_cause(storage: *const Storage) FailureCause {
+            return Failures.database_cause(storage, FailureCause.of_own_write(storage.raw_fault));
+        }
+
+        /// What a client is told of a statement that did not run, or of
+        /// a transaction that was rolled back.
         fn transaction_outcome(cause: FailureCause) CancelOutcome {
             return switch (cause) {
                 .no_log => .no_log,
-                .write_failed, .commit_failed => .failed,
-                else => unreachable,
+                // Another program's lock, a disk with no room, a clock
+                // that is wrong: trying again can work.
+                .database_locked, .disk_full, .clock_behind => .nothing_applied,
+                .query_failed => .failed,
+                else => {
+                    assert(cause.of_statement());
+                    return .failed;
+                },
             };
         }
 
@@ -3658,14 +3747,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     // as any other: what becomes of its dispatch is
                     // decided where the slot is let go
                     // (`Workers.submitted_let_go`).
-                    server.cancel_slot(slot, .in_dispatch, transaction_outcome(cause), .{
-                        .cause = cause,
-                        // What SQLite said of the write, which, and its SQL.
-                        .text = if (cause == .write_failed)
-                            server.state_machine.storage.write_failure()
-                        else
-                            "",
-                    });
+                    server.cancel_slot(
+                        slot,
+                        .in_dispatch,
+                        transaction_outcome(cause),
+                        Saving.failure(server, cause),
+                    );
                     return false;
                 }
             } else {
@@ -3696,12 +3783,25 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             return true;
         }
 
+        /// Whether a sidecar's mutation has anything to save: one that
+        /// wrote nothing is answered while no save is taken.
+        fn sidecar_saves(slot: *const PipelineSlot) bool {
+            assert(slot.sidecar.is_mutation);
+            return slot.sidecar.handle_write_count > 0 or
+                slot.sidecar.handle_dispatch_count > 0 or
+                slot.sidecar.handle_session.revokes() != null or
+                slot.sidecar.worker_completes_op != 0;
+        }
+
         /// Run the writes of a sidecar's mutation in its transaction and
-        /// end it. The cause when a write failed (`.write_failed`) or
-        /// the end did, with everything rolled back; null when it
-        /// committed.
+        /// end it. The cause when no save is taken now, a write failed
+        /// (`Cause.of_write`) or the end did, with everything rolled back;
+        /// null when it committed.
         fn sidecar_transaction(server: *Server, slot: *PipelineSlot) ?FailureCause {
             assert(slot.sidecar.is_mutation);
+            if (sidecar_saves(slot)) {
+                if (Saving.refused(server)) |cause| return cause;
+            }
             const sm = server.state_machine;
             server.transaction_begin(slot);
             var write_view = if (server.wal != null)
@@ -3712,7 +3812,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 !SidecarAnswer.writes_execute(&write_view, &slot.sidecar, slot.reference))
             {
                 server.transaction_undo(slot);
-                return .write_failed;
+                return Failures.database_cause(
+                    sm.storage,
+                    FailureCause.of_write(sm.storage.raw_fault),
+                );
             }
             // Pair: every write the parser let through was run, and
             // recorded whole when there is a log.
@@ -3792,7 +3895,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 )) {
                     // The handler is not called with rows that
                     // are not its queries' answers.
-                    server.cancel_slot(slot, .in_dispatch, .failed, failure.told());
+                    server.cancel_slot(
+                        slot,
+                        .in_dispatch,
+                        transaction_outcome(failure.cause),
+                        failure.told(),
+                    );
                     return false;
                 }
             }
@@ -3934,11 +4042,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 Workers.submitted_let_go(server, slot, failure.?.cause);
             }
             if (slot.kind == .cron) Workers.cron_run_end(server, slot, switch (outcome) {
+                .nothing_applied => if (Saving.waits(server, failure.?.cause))
+                    .unsaved
+                else
+                    .failed,
                 // Not the cron's doing: the server lacks a place for
                 // its workers, a buffer, or a log to record its workers
                 // in. A failure would back it off and count against it.
                 .no_room, .no_log => .no_room,
-                .nothing_applied, .failed, .violation => .failed,
+                .failed, .violation => .failed,
                 // A cron has no route to decline and no page to show.
                 .unmapped, .saved_not_shown => unreachable,
             });
@@ -4075,7 +4187,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         );
                     }
                 } else {
-                    server.unmapped_respond(told.conn);
+                    server.unmapped_respond(told.conn, if (failure) |value| .{
+                        .action = @tagName(value.operation.?),
+                        .words = value.text,
+                    } else null);
                 }
             }
             // Before the drain: no waiting request is given to it.
@@ -4607,9 +4722,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Answer a request no route takes, or whose route declined it,
         /// and close: the engine's notice "This could not be done" to the
         /// engine's call (`server_answers.zig`); to anything else the
-        /// plain answer.
-        fn unmapped_respond(server: *Server, conn: *Connection) void {
-            if (Answers.declined_respond(server, conn)) return;
+        /// plain answer. `declined` is which action's route, and how, when
+        /// a handlers' process said it.
+        fn unmapped_respond(
+            server: *Server,
+            conn: *Connection,
+            declined: ?Answers.Declined,
+        ) void {
+            if (Answers.declined_respond(server, conn, declined)) return;
             switch (conn.client()) {
                 .engine_call, .engine_stream => {
                     return Answers.notice_respond(server, conn, .not_done);

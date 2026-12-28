@@ -407,6 +407,8 @@ is right. Change its first line to the rule it now holds.
 **What it can find** is what your code itself says is wrong:
 
 - an error thrown, or an `assert` that did not hold
+- a `route` that ends without a `return`. One that returns `null` has
+  refused the request, which is no mistake
 - a write the database refused, by a `CHECK`, a `UNIQUE` or a
   `.expectRows`
 - a limit passed, such as [too many writes](reference-limits.md) in one
