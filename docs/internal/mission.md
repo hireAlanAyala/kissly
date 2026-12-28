@@ -66,7 +66,8 @@ For the developer, in the guide: "With Kissly you do not design around
 races, crashes or architecture" (`../guide/what-is-taken-care-of.md`; the
 owner, 2026-12-27).
 
-See also: `decision-build-rules.md` (what the build owns),
+See also: `decision-grading-tools.md` (how our tools are graded: only on
+what is ours), `decision-build-rules.md` (what the build owns),
 `decision-correctness-tools.md` (our tools become the developer's),
 `decision-application-rules.md` (where a rule goes),
 `decision-repeat-checks.md` (why code is repeated, not shared).
