@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+- [#176](https://github.com/hireAlanAyala/tiger_web/pull/176)
 
   `tiger-web check` ends every worker in every way it can end.
 

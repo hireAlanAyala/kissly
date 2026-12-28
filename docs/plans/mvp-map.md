@@ -26,16 +26,16 @@ through, and the turns until none did.
 |---|---|---|
 | Full disk, clock jumps | No save lost when the disk fills; one wrong clock does not spoil later dates | built: 0.1% more work for a transfer, counted |
 | Server guide | How to put a site on the internet (`../guide/on-the-internet.md`) | built |
-| Syntax fixes | Five small rules already decided (`mvp-2.md`) | built, waits its turn |
-| Random requests | `check` invents requests and finds what tests miss (`check.md`) | built, waits its turn |
-| Failed saves | A save that was not done goes to `catch`; no answer is said (`../internal/client-heavy-pages.md`) | built, waits its turn |
+| Syntax fixes | Five small rules already decided (`mvp-2.md`) | built |
+| Random requests | `check` invents requests and finds what tests miss (`check.md`) | built |
+| Failed saves | A save that was not done goes to `catch`; no answer is said (`../internal/client-heavy-pages.md`) | built |
 | Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | built |
 | Shared steps | A test signs a person in with one line, `ann plays sign_in {...}`, through the real actions (`mvp-2.md`) | built |
 | Safe start | A real site does not start with a missing or weak key | built |
 | Recipes | One source of truth; Ask, don't trust | built |
 
 **Experiment 1: the booking application again**, the same brief, a new
-agent. Is Kissly under 10% of the effort now?
+agent. Is Kissly under 10% of the effort now? Begun on 2026-12-28, at #174.
 
 Then **clear errors** (`errors.md`, step 1 of 6 built), the ones that cost
 that agent the most first.
@@ -48,9 +48,9 @@ opens.
 
 | Name | What it gives | State |
 |---|---|---|
-| Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | building |
+| Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built, tried on a real bucket; waits its turn |
 | Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | built |
-| Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | next |
+| Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built, being merged |
 
 **Experiment 2: a new application that needs all of it**, repair jobs with
 photos, card payments and a slow outside service. Can someone build a real
@@ -61,7 +61,7 @@ application without us?
 | Name | What it gives | State |
 |---|---|---|
 | Crashes | A crash, and the same request sent again | next |
-| Worker endings | `check` tries each way a worker can end | next |
+| Worker endings | `check` tries each way a worker can end | building |
 | Rule breaker | Breaks each rule and names those no test noticed | next |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 
