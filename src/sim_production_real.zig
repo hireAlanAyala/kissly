@@ -388,7 +388,11 @@ pub const Production = struct {
         for (0..polls_max) |_| {
             // A copy: the step reads them again, as its own.
             var records = production.records;
-            _ = try records.read(production.arena);
+            _ = records.read(production.arena) catch |err| switch (err) {
+                // The server is writing it.
+                error.RecordTorn => {},
+                else => return err,
+            };
             if (records.next > production.records.next) return;
             std.time.sleep(poll_ms * std.time.ns_per_ms);
         }

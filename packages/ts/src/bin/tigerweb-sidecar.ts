@@ -24,6 +24,7 @@ import { resolve } from "path";
 import { createSidecar, processIdDraw, processIdFromEnvironment } from "../sidecar.js";
 import { createWorkerHost } from "../worker_host.js";
 import { generatedLoad } from "../dispatch.js";
+import { build_directory } from "../place.js";
 import { ambientInstall } from "../ambient.js";
 import { handlersFingerprint } from "../fingerprint.js";
 import { leftInRequests, leftInWorker } from "../left.js";
@@ -71,7 +72,7 @@ try {
 }
 
 // Load the user's generated handler registry.
-const genPath = resolve(process.cwd(), "tigerweb/handlers.generated.ts");
+const genPath = resolve(process.cwd(), build_directory, "handlers.generated.ts");
 
 // Before the handler modules load: a reference one takes at load
 // (`const now = Date.now`) is then the wrapper that refuses it in a

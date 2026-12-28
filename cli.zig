@@ -40,7 +40,8 @@ const secrets = @import("src/framework/secrets.zig");
 const toolchain = @import("src/toolchain.zig");
 const data_folder = @import("src/data_folder.zig");
 const dev_machine = @import("src/dev_machine.zig");
-const BuildLock = @import("src/build_lock.zig").BuildLock;
+const build_lock = @import("src/build_lock.zig");
+const BuildLock = build_lock.BuildLock;
 const project_tools = @import("src/project_tools.zig");
 
 /// The source a project's server is built from, packed by
@@ -287,7 +288,11 @@ fn server_forward(gpa: std.mem.Allocator) !void {
         if (std.mem.startsWith(u8, argument, "--handlers")) break true;
     } else false;
     const handlers_add = replay and !handlers_given;
-    if (handlers_add) ensure_package();
+    var handlers_buffer: [256]u8 = undefined;
+    const handlers = if (handlers_add)
+        try replay_handlers(gpa, check_record(argv), &handlers_buffer)
+    else
+        "";
 
     const server_argv = try gpa.alloc([]const u8, argv.len + @intFromBool(handlers_add));
     defer gpa.free(server_argv);
@@ -295,16 +300,53 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     server_argv[0] = server_path;
     server_argv[1] = argv[1];
     // A flag before the positional arguments, where the server reads it.
-    if (handlers_add) server_argv[2] = if (check_record(argv))
-        "--handlers=" ++ check_handlers_typescript
-    else
-        "--handlers=" ++ replay_handlers_typescript;
+    if (handlers_add) server_argv[2] = handlers;
     const rest_at = 2 + @as(usize, @intFromBool(handlers_add));
     for (argv[2..], server_argv[rest_at..]) |argument, *target| target.* = argument;
 
     const err = std.process.execv(gpa, server_argv);
     stderr.print("error: could not run {s}: {}\n", .{ server_path, err }) catch {};
     std.process.exit(1);
+}
+
+/// The flag that gives `replay` its handlers' command: they run from a
+/// copy of the build, of its own to its end (`build_lock.zig`), as `dev`
+/// may build another meanwhile and `--all` starts a process for each
+/// CALL. From the build itself where the user may not write beside it:
+/// then nor may a build of theirs.
+fn replay_handlers(gpa: std.mem.Allocator, record_checks: bool, buffer: []u8) ![]const u8 {
+    const command: []const u8 = if (record_checks)
+        check_handlers_typescript
+    else
+        replay_handlers_typescript;
+    const path = replay_copy(gpa) catch |err| switch (err) {
+        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => null,
+        error.NoSpaceLeft => return generated_refused(err),
+        else => return err,
+    } orelse {
+        return std.fmt.bufPrint(buffer, "--handlers={s}", .{command});
+    };
+    return std.fmt.bufPrint(buffer, "--handlers=export {s}={s}; {s}", .{
+        build_lock.copy_variable, path, command,
+    });
+}
+
+/// Its folder; null when the project has no build to copy.
+fn replay_copy(gpa: std.mem.Allocator) !?[]const u8 {
+    // Asked first: the open of a lock does not name a file system that
+    // cannot be written.
+    std.fs.cwd().access("tigerweb", .{ .mode = .read_write }) catch |err| {
+        ensure_package();
+        return err;
+    };
+    const replay = try build_lock.replay_take();
+    const lock = (try BuildLock.take(build_lock.build_path, null)).?;
+    defer lock.release();
+
+    ensure_package();
+    if (!try build_lock.copy(gpa, replay.path)) return null;
+    try replay.lock.keep();
+    return replay.path;
 }
 
 /// End here when `start` would run a server whose handlers it refuses:
@@ -552,7 +594,7 @@ fn project_generate(
     };
     const body_max = parse_body_max(dot_tigerweb) orelse return error.ProjectRefused;
 
-    const lock = try build_lock_take(options.stop);
+    const lock = try build_lock_take(build_lock.build_path, options.stop);
     errdefer lock.release();
 
     // Ensure the tigerweb-node package is extracted to node_modules/tigerweb-node/.
@@ -590,9 +632,9 @@ fn project_generate(
     return lock;
 }
 
-/// The lock on `tigerweb/` (`build_lock.zig`), which is made when it is
+/// A lock in `tigerweb/` (`build_lock.zig`), which is made when it is
 /// not there.
-fn build_lock_take(stop: ?*const std.atomic.Value(bool)) !BuildLock {
+fn build_lock_take(path: []const u8, stop: ?*const std.atomic.Value(bool)) !BuildLock {
     std.fs.cwd().makeDir("tigerweb") catch |err| switch (err) {
         error.PathAlreadyExists => {},
         else => return err,
@@ -601,7 +643,7 @@ fn build_lock_take(stop: ?*const std.atomic.Value(bool)) !BuildLock {
         // Asked first, for a file system that cannot be written: the
         // open of the lock does not name that error.
         std.fs.cwd().access("tigerweb", .{ .mode = .read_write }) catch |err| break :lock err;
-        break :lock BuildLock.take(stop);
+        break :lock BuildLock.take(path, stop);
     } catch |err| switch (err) {
         error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
             return generated_refused(err);
@@ -735,6 +777,9 @@ fn cmd_check(
     tests: []const [:0]const u8,
 ) !void {
     const path = path_given orelse handlers_dir_find("check") orelse return error.ProjectRefused;
+    // Its folder is one `check`'s at a time. Taken before the build's lock,
+    // so that a `check` that waits holds up no `dev`.
+    const check_lock = try build_lock_take(build_lock.check_path, null);
     const lock = lock: {
         // What a build says of a project it accepts is not said: `check`
         // is run again and again, and its output is its tests'. What it
@@ -754,22 +799,28 @@ fn cmd_check(
             .audit_path = check_facts_path,
         });
     };
-    defer lock.release();
+    const copied = copied: {
+        defer lock.release();
 
-    try server_compile(gpa, .check, .Debug, .baseline);
+        try server_compile(gpa, .check, .Debug, .baseline);
+        break :copied try build_lock.copy(gpa, build_lock.check_copy_path);
+    };
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
     defer argv.deinit(gpa);
 
     try argv.appendSlice(gpa, &.{
         check_program_path,
-        "--handlers=" ++ check_handlers_typescript,
+        if (copied)
+            "--handlers=export " ++ build_lock.copy_variable ++ "=" ++
+                build_lock.check_copy_path ++ "; " ++ check_handlers_typescript
+        else
+            "--handlers=" ++ check_handlers_typescript,
         "--runs=" ++ check_runs_path,
         "--facts=" ++ check_facts_path,
         "--",
     });
     for (tests) |name| try argv.append(gpa, name);
-    // Every test starts processes that load the handlers.
-    try lock.keep();
+    try check_lock.keep();
     const err = std.process.execv(gpa, argv.items);
     stderr.print("error: could not run {s}: {}\n", .{ check_program_path, err }) catch {};
     return error.CommandFailed;

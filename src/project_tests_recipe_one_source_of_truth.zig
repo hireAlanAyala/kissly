@@ -37,8 +37,8 @@ test "recipe: a board the server draws, and a card the browser moves first" {
     try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
     try project_tests_check.check_expect(shell, project, 0, .{
+        .by_chance = "never reached  add_task too_many\n",
         .stdout = "2 tests passed, 14 steps\n" ++
-            "never reached  add_task too_many\n" ++
             "6400 random requests in 32 runs: nothing went wrong\n",
     });
 

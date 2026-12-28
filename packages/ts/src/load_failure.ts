@@ -27,10 +27,10 @@
 // columns: its place is said without it.
 
 import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { importPattern, importResolve } from "./fingerprint.js";
-import { ownPaths, pathOf, projectPath } from "./place.js";
+import { build_directory, ownPaths, pathOf, projectPath } from "./place.js";
 
 /** The most bytes of a failure's text. The server reads as many
  *  (`size_max`, src/framework/start_failure.zig) to say it once. The parts
@@ -70,7 +70,7 @@ interface Failure {
  *  (`<project>/tigerweb/handlers.generated.ts`, its links followed, as
  *  the loader names files) was imported. */
 export async function loadFailureText(error: unknown, genPath: string): Promise<string> {
-  const project = dirname(dirname(genPath));
+  const project = join(dirname(genPath), relative(build_directory, "."));
   const failure = syntaxFailure(error, project) ??
     importFailure(error, project, genPath) ??
     await thrownFailure(error, project, genPath);
@@ -308,7 +308,7 @@ function filesOf(project: string): string[] {
     }
     open.push({ path, imports: imports.reverse() });
   };
-  enter(join(project, "tigerweb/handlers.generated.ts"));
+  enter(join(project, build_directory, "handlers.generated.ts"));
   while (open.length > 0) {
     const top = open[open.length - 1];
     const next = top.imports.pop();

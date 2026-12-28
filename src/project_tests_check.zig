@@ -27,7 +27,14 @@ pub fn check_expect(
 const audit_new = "note: audit.txt is new: the rules, which tests reach each, and the steps the " ++
     "rows took. Read it and commit it\n";
 
-const Expected = struct { stdout: []const u8 = "", stderr: []const u8 = "" };
+const Expected = struct {
+    stdout: []const u8 = "",
+    stderr: []const u8 = "",
+    /// A line that may be there: of a status that few random requests
+    /// reach. They are drawn from the code's fingerprint, the SDK's too,
+    /// so any change of the SDK makes others.
+    by_chance: ?[]const u8 = null,
+};
 
 const items_passed: Expected = .{
     .stdout = "1 test passed, 3 steps\n" ++
@@ -84,7 +91,11 @@ fn check_tests_expect(
     });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
     if (expected.stderr.len == 0) {
-        const stdout = try again_left_out(shell.arena.allocator(), result.stdout);
+        const arena = shell.arena.allocator();
+        var stdout = try again_left_out(arena, result.stdout);
+        if (expected.by_chance) |line| {
+            stdout = try std.mem.replaceOwned(u8, arena, stdout, line, "");
+        }
         try std.testing.expectEqualStrings(expected.stdout, stdout);
         // Only a run of all the tests, all of which passed, writes one.
         const audit = exit == 0 and tests.len == 0;

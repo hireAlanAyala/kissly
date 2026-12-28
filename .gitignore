@@ -18,7 +18,8 @@ examples/*/tigerweb/bin/
 examples/*/tigerweb/dev/
 # What `tiger-web check` builds and the files of its runs.
 examples/*/tigerweb/check/
-examples/*/tigerweb/build.lock
+examples/*/tigerweb/replay/
+examples/*/tigerweb/*.lock
 # The copy of a project's handlers and of what they import, with its
 # pages rewritten: what runs (src/annotation_client.zig).
 examples/*/tigerweb/run/
