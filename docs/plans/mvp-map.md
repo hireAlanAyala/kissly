@@ -24,8 +24,8 @@ Built, building, next (decided, not begun), open (not decided).
 | Name | What it gives | State |
 |---|---|---|
 | Saves kept | Folder, lock, backup, restore (`keep-the-data.md`) | built |
-| Full disk | No save lost, no false alarm, when the disk fills | next |
-| Clock jumps | One wrong clock does not spoil later dates | next |
+| Full disk | No save lost, no false alarm, when the disk fills | building |
+| Clock jumps | One wrong clock does not spoil later dates | building |
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | proposed |
 | Server guide | How to put a site on the internet | next |
 | Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | next |
@@ -36,7 +36,7 @@ Built, building, next (decided, not begun), open (not decided).
 
 | Name | What it gives | State |
 |---|---|---|
-| Attack and fix | Three turns on the booking application: what still gets through | can begin |
+| Attack and fix | Three turns on the booking application: what still gets through | first turn running |
 
 What it finds may change the order of 4 and 5.
 
