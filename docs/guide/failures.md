@@ -35,7 +35,7 @@ Nothing was changed. Trying again will not help.
 
 Reference: 3f9a0c51d27e4b8890a1c6d2e5f70b13
 
-For the developer. This server was started with --failures-on-page
+For the developer. This server was started with --development
 (tiger-web dev starts it so): its failure pages show their record.
 Without it, a page ends above.
 
@@ -46,14 +46,13 @@ applied    nothing
 call took  under 10 ms
 error      [handle] .create_order: card number missing (at src/pay.ts:31:11)
 
-Read it in full, then run it again, from the directory the server was
-started in:
+Read it in full, then run it again, in the project:
 
-tiger-web failures . 3f9a0c51d27e4b8890a1c6d2e5f70b13
-tiger-web replay . 3f9a0c51d27e4b8890a1c6d2e5f70b13
+tiger-web failures 3f9a0c51d27e4b8890a1c6d2e5f70b13
+tiger-web replay 3f9a0c51d27e4b8890a1c6d2e5f70b13
 ```
 
-Copy a command and run it in your project's directory: the first
+Copy a command and run it in your project: the first
 shows everything the record holds, the second runs your handlers again
 on the request (below, "Replay"). When the page's script made the
 request, the page shows the same in its failure notice.
@@ -77,8 +76,8 @@ Your handler's error text is shown as text, whatever it holds: HTML in
 it is not markup, and a line break in it cannot end the event a page's script is answered
 with.
 
-Only a server started with `--failures-on-page` does this, and only
-`dev` passes it. A server you deploy with `tiger-web start` says only
+Only a server started with `--development` does this, and `dev` starts
+it so. A server you deploy with `tiger-web start` says only
 what is known and the reference: what your handler threw can hold
 anything your code put in it, and your users read that page.
 
@@ -248,11 +247,18 @@ starts it again when it has ended ([systemd](on-the-internet.md#4-run-it-with-sy
 ## The failure record: `tiger-web failures`
 
 The server also keeps each failure in a file beside the database,
-`tiger_web.db.failures`. Give the folder the server's data is in, and it
-lists what the record holds, newest first:
+`tiger_web.db.failures`. This lists what the record holds, newest first:
 
 ```
-tiger-web failures /var/lib/shop
+tiger-web failures
+```
+
+It reads the project's own data, the folder `data` names in `.tigerweb`
+(the project's folder when there is no such line): what `dev` runs on.
+On the machine of a site, name the site's folder, as in `start`:
+
+```
+tiger-web failures --data=/var/lib/shop
 ```
 
 Each line is the time (UTC), the reference, the cause's kind and cause,
@@ -288,7 +294,7 @@ Show a reference's records in full, by the reference or its first 8 or
 more digits:
 
 ```
-tiger-web failures /var/lib/shop 3f9a0c51
+tiger-web failures 3f9a0c51
 ```
 
 First comes what your handler threw, at its line in `src/`. Then every
@@ -300,18 +306,9 @@ and the size of what came back. The kept request holds the action's
 random seed too, so it gives back every value `ctx.random` drew: keep
 these files as you would those values.
 
-`--raw` writes the exact bytes of the request and its answer to the
-standard output, for a tool of your own:
-
-```
-tiger-web failures --raw /var/lib/shop 3f9a0c51 > failure.bin
-```
-
 A request that took two trips to your sidecar (its `route` and
 `prefetch` first, then `handle` and `render`) has a request per trip,
-numbered 1 and 2. When a reference has more than one record, `--raw`
-asks which: `--call=2` picks the second trip's. `--call` also narrows
-what is shown.
+numbered 1 and 2: `--call=2` shows the second trip's alone.
 
 The command only reads. Run it while the server runs, or on a copy.
 
@@ -326,33 +323,45 @@ because the server had no room is not a failure, and is not recorded.
 A worker's run that named an action the worker does not name is
 `answer_violation`, a protocol cause: the SDK should have refused it.
 
-## The flags
+## What is kept, and how much
 
-| Flag | What it does |
+`start --failures=<what>` says what is kept. Each keeps what the one
+before it keeps too:
+
+| | |
 |---|---|
-| `--failures=<N>` | Keep the newest N records, 256 by default, at most 16,384. `--failures=0` keeps no file |
-| `--failures-inputs` | Keep, with each failure, the request your handler was given and what it answered. Off by default in production: it puts your users' data (bodies, rows) in the file |
-| `--failures-calls` | Keep every request your handlers were given and what they answered, not only failures, in the same file. Implies `--failures-inputs`. For development: `dev` passes it |
-| `--failures-on-page` | Show each failure's record on its failure page, with what your handler threw and the commands to read and replay it. For development only: `dev` passes it, no other flag turns it on, and never start a server your users reach with it |
+| `--failures=failures` | That a request failed, and why. What a server does without the flag |
+| `--failures=inputs` | Also the request your handler was given and what it answered, for each failure. It puts your users' data (bodies, rows) in the file |
+| `--failures=calls` | Also every request that did not fail, and what your handlers answered. For development: `dev` passes it |
+
+How many are kept is a line of `.tigerweb`, read each time the server
+starts:
+
+```
+failures_max = 1000
+```
+
+The newest are kept: 256 without the line, at most 16,384, and 0 keeps
+none. `tiger-web dev` keeps 4,096 without the line, as every request is
+a record there.
 
 The server reserves the file's whole size on the disk when it starts
 (130 MB for 256 records), so a disk too full for it shows then, not
 when a failure needs recording. The record is kept only when 64 MB stay
 free after it: with less, the server says so and the site runs without
-one. With `--failures-calls` (`dev`) the file is not reserved:
+one. With `--failures=calls` (`dev`) the file is not reserved:
 it takes disk only as records are written, a failure without inputs 4
 KiB, one with inputs at most 516 KiB. When the file is full, the
 oldest record is written over.
 
 A file that is not of this server's shape (another version, or another
-`--failures`) is moved aside to `tiger_web.db.failures.aside-...`, never
+`failures_max`) is moved aside to `tiger_web.db.failures.aside-...`, never
 deleted. `tiger-web failures <that file>` reads it.
 
 ## What `tiger-web dev` keeps
 
-`dev` passes `--failures-calls`, `--failures=4096` and
-`--failures-on-page`: on your machine, every request your handlers were
-given and what they answered is kept, whether it failed or not, and a
+`dev` passes `--failures=calls` and `--development`: on your machine,
+every request your handlers were given and what they answered is kept, whether it failed or not, and a
 failure's page shows its record. A record that did not fail says `answered`
 where a failure says what the user was told, and has no cause. Its
 file is beside the development database, `tiger_web.db.failures`.
@@ -363,7 +372,7 @@ The listing shows failures only, as in production. Add `--calls` to
 list the rest too, each marked `call 1` or `call 2` (which trip):
 
 ```
-tiger-web failures --calls .
+tiger-web failures --calls
 ```
 
 Successes share the file with failures, so a busy session writes over
@@ -376,7 +385,7 @@ no `tiger-web build`: in a project only run with `dev`, it reads with
 the server `dev` built, so this works as it is:
 
 ```
-tiger-web failures .
+tiger-web failures
 ```
 
 ## Replay: run your handlers again on a recorded request
@@ -386,7 +395,7 @@ are now, shows what they print, and says whether they answer what they
 answered then:
 
 ```
-tiger-web replay . 3f9a0c51
+tiger-web replay 3f9a0c51
 ```
 
 It runs your handlers in a node process of their own, through the same
@@ -394,6 +403,13 @@ code the sidecar answers with, with the same guard against the clock,
 randomness and the outside. It opens no database: what your queries
 returned is in the record. It applies nothing, runs no worker and sends
 nothing. You can run it while `dev` runs.
+
+It builds first, so an edit you have not built is what runs, and what
+the build refuses is shown and nothing is replayed (exit 2). That is
+half a second; after a change of your routes, queries or actions the
+server is compiled too, which takes seconds and is said. The server you
+ship (`tigerweb/bin/tiger-web`) is not touched: `tiger-web build` makes
+that one.
 
 What it prints, for each trip of the request (a request that took two
 trips has two, replayed in order; `--call=2` replays only the second):
@@ -445,7 +461,7 @@ verdict of a difference says which case it is:
 The fingerprint does not see a file a handler reads at run time, the
 environment, a package changed in `node_modules` without a lockfile
 change, or an import whose path is computed or goes through a
-`tsconfig` alias. `tiger-web failures /var/lib/shop <reference>` shows it as
+`tsconfig` alias. `tiger-web failures --data=/var/lib/shop <reference>` shows it as
 `handlers`.
 
 A difference is shown by what it is: the status, each write, each
@@ -462,13 +478,12 @@ process could not start or answer. A script or a test can rely on it.
 ### Debugging a failure, step by step
 
 1. Under `dev` the page shows what your handler threw and the two
-   commands below, with the data's folder (`.`, the project's own) and
-   the reference filled in. A page from a server you deployed shows a
-   reference: `tiger-web failures /var/lib/shop` lists the failures,
+   commands below, with the reference filled in. A page from a server you deployed shows a
+   reference: `tiger-web failures --data=/var/lib/shop` lists the failures,
    newest first.
-2. Read it: `tiger-web failures . 3f9a0c51` shows what your
+2. Read it: `tiger-web failures 3f9a0c51` shows what your
    handler was given and what it threw.
-3. Replay it: `tiger-web replay . 3f9a0c51`. It fails again,
+3. Replay it: `tiger-web replay 3f9a0c51`. It fails again,
    with its stack.
 4. Add a `console.log` or an assertion to the handler, and replay again.
    No request, no browser, no restart: the same input every time.
@@ -476,7 +491,7 @@ process could not start or answer. A script or a test can rely on it.
    `NODE_OPTIONS`:
 
    ```
-   NODE_OPTIONS=--inspect-brk tiger-web replay . 3f9a0c51
+   NODE_OPTIONS=--inspect-brk tiger-web replay 3f9a0c51
    ```
 
    Node waits for a debugger before it runs anything: open
@@ -492,7 +507,7 @@ The ring is written over as new requests come. To keep a record, for
 a bug report or a test, copy it to a file of its own:
 
 ```
-tiger-web failures --export=bug.failures . 3f9a0c51
+tiger-web failures --export=bug.failures 3f9a0c51
 tiger-web replay bug.failures
 ```
 
@@ -501,40 +516,78 @@ reference's records (`--call=<n>` takes one trip), each with its
 checksum, so it is read and replayed as the database's file is, and a
 damaged copy is refused. A file of one reference needs no reference
 on the command line. It holds the request's data, its users' data in
-production: keep it as you would that. `--raw` is different: it writes
-the bare bytes of one trip, for a tool of your own, with nothing to
-check them by or to say what they were recorded with, so replay does
-not read them.
+production: keep it as you would that.
 
 ### Editing a request and running it: a CALL as text
 
 A record holds what your handlers were given, exactly. To try a
 different input (another body, a row your query did not return, a time
-or a user), write it as text, edit it, and run it:
+or a user), or to keep a request as a test, write it as text:
 
 ```
-tiger-web failures --export=lamp.json . b629f562
+tiger-web failures --export-text=lamp.json b629f562
 tiger-web replay lamp.json
 ```
 
-A name ending in `.json` writes one trip as text (`--call=<n>` picks it
-when the request took two). Replay of a `.json` file reads the text as
-it reads anything from outside, encodes it with the code the server
-sends its requests with, and gives it to your handlers through the
-same code as a live request. It compares nothing: an edited request has
-no recorded answer. It shows the request, what your handlers print, and
-their answer decoded: the status, each write with its SQL and
-parameters, each worker dispatched, the session change, and the page in
-full. A handler that throws shows what it threw and its stack.
+That writes one trip (`--call=<n>` picks it when the request took two):
+what your handlers were given, and, under `answer`, what they answered.
+Replay tells a text from a record by what is in the file, whatever its
+name. It reads the text as it reads anything from outside, encodes it
+with the code the server sends its requests with, and gives it to your
+handlers through the same code as a live request.
 
-The exit code is 0 when your handlers answered, 1 when they refused the
-request (a handler threw, or the SDK's limits refused its answer), and
-2 when the file was refused or your handlers could not start.
+- **With its `answer`, the text is a test.** What your handlers answer
+  now is compared with it, as a record's answer is: `same`, exit 0, or
+  `different`, exit 1, with what differs, and whether your handlers
+  changed since it was recorded.
+- **With `answer` deleted, it is an experiment.** Nothing is compared.
+  Replay shows the request, what your handlers print, and their answer
+  decoded: the status, each write with its SQL and parameters, each
+  worker dispatched, the session change, and the page in full. A handler
+  that throws shows what it threw and its stack. Exit 0 when your
+  handlers answered, 1 when they refused the request (a handler threw,
+  or the SDK's limits refused its answer).
+
+Either way the exit is 2 when the file was refused or your handlers
+could not start.
+
+The text holds the request's data as it was sent, your users' data in
+production, and nothing is taken out of it. Change what is private
+before you commit it. Change it in the `answer` too, or run the request
+again with the new data in `dev`, and write the text from that: the
+answer is bytes, and is not edited by hand.
+
+### Keeping requests as tests: a folder of texts
+
+Put the texts in a folder, and give replay the folder:
+
+```
+tiger-web replay kept/
+```
+
+It runs every text in it, in the order of their names, each in a fresh
+node process, and says a line for each:
+
+```
+same: 01-create-lamp.json
+different: 02-lamp-exists.json
+  the handlers have changed since this was recorded
+  status: recorded "version_conflict", now "ok"
+ran 2: 1 same, 1 different, 0 with no answer to compare; refused 0; left out 0
+```
+
+The exit is 1 when any differs, and 2 when none does but one could not
+be read, or there was none. A file that is not a text is left out, and
+named. When a difference is what you meant, write the text again from a
+new request.
+
+This tests your handlers alone: the rows are the ones in the text, and
+no SQL runs. `tiger-web check` tests an action with its database.
 
 #### A worked example: the example shop
 
 A product sent with its closing brace missing fails. The page says
-`Reference: b629f5621b44fb61232b155b37d1a7ca`, and `tiger-web failures .`
+`Reference: b629f5621b44fb61232b155b37d1a7ca`, and `tiger-web failures`
 lists it:
 
 ```
@@ -544,12 +597,12 @@ lists it:
 Write it as text:
 
 ```
-tiger-web failures --export=lamp.json . b629f562
+tiger-web failures --export-text=lamp.json b629f562
 ```
 
 ```json
 {
-  "tiger_web_call": 3,
+  "tiger_web_call": 5,
   "kind": "handle_render",
   "request_id": 2,
   "operation": "create_product",
@@ -560,7 +613,7 @@ tiger-web failures --export=lamp.json . b629f562
     "visitor": "4276b598cce9120cbf29db6a37366e35",
     "user": null,
     "seed": "572ea4226c88c5a05d27e57f8f791ddda69469beb30e849a77246a2960346ec7",
-    "dispatch": null
+    "call": null
   },
   "route": {
     "method": "POST",
@@ -576,24 +629,31 @@ tiger-web failures --export=lamp.json . b629f562
       "columns": ["id"],
       "rows": []
     }
-  ]
+  ],
+  "answer": {
+    "protocol": 28,
+    "handlers": "5f0b1c7e93d24a68b1f7c0e2a9d43b16",
+    "bytes": "1100000000000000020101005e5b726f7574655d..."
+  }
 }
 ```
 
-Run it, and it fails again, with the stack:
+(The bytes are cut short here.) Run it, and it fails again, with the
+stack:
 
 ```
 --- the handlers' output ---
 [route] .create_product: Expected ',' or '}' after property value in JSON at position 87 (line 1 column 88)
     at JSON.parse (<anonymous>)
-    at route (handlers/create_product.ts:8:23)
+    at route (src/create_product.ts:8:23)
     ...
 --- end of the handlers' output ---
-answer flag       failure
+same: it fails as it did when recorded, with the same text.
 ```
 
-The body was not JSON, so the text holds it as `body_text`. Replace that
-line with the body you meant, as JSON:
+The body was not JSON, so the text holds it as `body_text`. Delete
+`answer`, since another is what you want to see, and replace the body
+with the one you meant, as JSON:
 
 ```json
   "body": {"id":"0123456789abcdef0123456789abcdef","name":"Lamp","price_cents":1999,"inventory":5},
@@ -643,7 +703,7 @@ NODE_OPTIONS=--inspect-brk tiger-web replay lamp.json
 
 | Field | What it is |
 |---|---|
-| `tiger_web_call` | The text's version: `3` |
+| `tiger_web_call` | The text's version: `5` |
 | `kind` | `route_prefetch` (the first trip of a request of two: `route` and `prefetch`), `handle_render` (`handle` and `render`, and `route` first when it carries the request), or `submitted_prefetch` (the first trip of an action a worker submitted: its `prefetch`) |
 | `request_id` | The trip's number on the wire. Optional: 1 when left out |
 | `operation` | The action's name. Not in a `route_prefetch`: its `route` decides |
@@ -651,11 +711,12 @@ NODE_OPTIONS=--inspect-brk tiger-web replay lamp.json
 | `context.time_us`, `context.time` | The action's time: `now_us`, in microseconds, and as `2026-12-13T00:03:00.077Z` (UTC, to the millisecond). Give either, or both alike |
 | `context.visitor`, `context.user` | Who is asking, 32 hex digits, or `null`. A request has a visitor; a cron's run and an action a worker submitted have neither. One action can be both a request and a submitted one: the visitor tells which |
 | `context.seed` | The seed of the handlers' `random`, 64 hex digits |
-| `context.dispatch` | The order of dispatch a call from the page stated (`ctx.dispatch`): `{"page": <32 hex digits>, "order": <from 1>}`, or `null` for a navigation, a form, a cron's run, an action a worker submitted and a live page rendered again |
+| `context.call` | Which call of which page it was (`ctx.call`): `{"page": <32 hex digits>, "order": <from 1>}`, or `null` for a navigation, a form, a cron's run, an action a worker submitted and a live page rendered again |
 | `route` | The request `route` is run on: `method`, `path` (with its query string) and, in a `handle_render`, `params`, the values the server gave each query. `null` when `route` already ran (the second trip), for a cron, or for an action a worker submitted. Not in a `submitted_prefetch` |
 | `body`, `body_text`, `body_hex` | When the CALL carries the request (`route` is not `null`): the request's own body, what `route` reads as `req.body`. Exactly one of them: JSON (sent as `JSON.stringify` writes it, with no spaces), text, or bytes as hex |
 | `data`, `data_text`, `data_hex` | When it does not (the second trip, a cron's run, an action a worker submitted): the action's data, what `prefetch` and `handle` read as `ctx.data`. Exactly one of them, as for `body`. The other name is not a field of such a CALL, and is refused |
 | `rows` | In a `handle_render`: one row set per query of the action's prefetch, in order, each named by its `key` (the name your prefetch returns it under), with its `columns` and `rows` |
+| `answer` | What was answered when the call was recorded: `{"protocol": <n>, "handlers": <32 hex digits or null>, "bytes": <hex>}`. The bytes are the whole answer, `handlers` the fingerprint of the code that gave it. Optional: deleted, or not there when none was recorded, nothing is compared. One that another version of `tiger-web` wrote with another `protocol` is refused: write the text again, or delete its `answer` |
 
 A cell is an integer, a string (text), `null`, `{"real": 2.5}`,
 `{"blob": "00ff"}` (bytes as hex), `{"text_hex": "fffe"}` (text that is
@@ -689,7 +750,7 @@ top of a module, a file a handler reads or the environment. Replaying
 every request your tests made finds those:
 
 ```
-tiger-web replay --all ../shop-test
+tiger-web replay --all --data=../shop-test
 ```
 
 It replays every record in the file, oldest first, each request in a
@@ -709,7 +770,7 @@ replayed 13: 12 same, 1 different (1 with the handlers recorded, 0 with handlers
 1 differ with the handlers that were recorded: a handler depends on something it
 was not given: state kept at the top of a module, the environment, a file it reads.
 Each CALL ran in a process of its own. Replay one alone to see its handlers' output:
-tiger-web replay ../shop-test <reference>
+tiger-web replay --data=../shop-test <reference>
 ```
 
 Each difference says whether your handlers changed since it was
@@ -718,7 +779,7 @@ test run, differences with the handlers recorded are the ones to look
 at; after an edit, a record of before may differ because of it.
 
 What your handlers print is not shown: replay the one named, alone,
-to see it (`tiger-web replay ../shop-test 9c1d0e4f`). A record that cannot
+to see it (`tiger-web replay --data=../shop-test 9c1d0e4f`). A record that cannot
 be replayed (the table below) is skipped and counted, not an error.
 
 Each request has 10 seconds: the 5 a handler is given live, and 5 to
@@ -740,28 +801,29 @@ answer, 1 when one did not, and 2 when nothing could be replayed or
 your handlers' process could not start. To make it part of your tests:
 
 1. Build the server, and start it on a new database of its own for the
-   test run, keeping every request (`--failures-calls`) in a ring large
-   enough for the whole run (`--failures`, at most 16,384):
+   test run (`--development` makes it, and needs no `SECRET_KEY` and
+   no `--address`), keeping every request (`--failures=calls`): the
+   newest 4,096, or as many as `failures_max` in `.tigerweb` says, at
+   most 16,384:
 
    ```
-   tiger-web build src/
-   tiger-web create ../shop-test
-   tiger-web start --port=3000 --data=../shop-test --failures-calls --failures=4096 -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
+   tiger-web build
+   tiger-web start --development --port=3000 --data=../shop-test --failures=calls
    ```
 
    Before the next run, `tiger-web schema --data=../shop-test reset`
-   deletes that database, and `create` makes it again.
+   deletes that database, and the next start makes it again.
 2. Run your tests against it.
-3. Replay them all, from the project's directory, while the server
+3. Replay them all, in the project, while the server
    runs or after it stops:
 
    ```
-   tiger-web replay --all ../shop-test
+   tiger-web replay --all --data=../shop-test
    ```
 
 4. Fail the test run when it exits with anything but 0.
 
-`tiger-web dev` keeps every request too, so `tiger-web replay --all .`
+`tiger-web dev` keeps every request too, so `tiger-web replay --all`
 checks a session of clicking. Its file holds earlier
 sessions' requests as well: a handler you edited since gives
 `different` for them, which is no fault. Start the check from a new
@@ -782,7 +844,7 @@ full ring of 4,096 about nine.
 | Message | Why |
 |---|---|
 | `no record has this reference` | The reference is not in the file, or has been written over |
-| `its inputs were not kept` | A production record without `--failures-inputs`: the request is not in it |
+| `its inputs were not kept` | A production record without `--failures=inputs`: the request is not in it |
 | `no CALL was sent for it` | It failed before your handlers were asked anything |
 | `a worker's run is never replayed` | A worker reaches outside the server. Its record says why its run failed; the action it named, or its failure action, is replayed |
 | `recorded in another protocol version` | Recorded by another version of the framework |
@@ -792,13 +854,12 @@ full ring of 4,096 about nine.
 
 ### What replay is, and is not
 
-Replay runs your handlers as they are now on the input they were given
-then. When nothing in your handlers changed, a `same` verdict says
-they depend only on what they were given, and `different` that they
-read something else: state kept at the top of a module, the
-environment, a file. When you changed them, the verdict says whether
-the change changed this answer: a regression check, not a
-reproduction.
+Replay runs your handlers as they are now, on the input they were given
+then. When nothing in them changed, a `same` verdict says they depend
+only on what they were given, and `different` that they read something
+else: state kept at the top of a module, the environment, a file. When
+you changed them, the verdict says whether the change changed this
+answer: a regression check, not a reproduction.
 
 It does not replay a worker's run, a sequence of requests, or the
 request's HTTP bytes (the record holds what your handlers were given,

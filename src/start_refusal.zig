@@ -1,10 +1,122 @@
-//! Why a start cannot listen on its port, in words for the person at the
-//! terminal. A taken port is an ordinary mistake of a first start, and
-//! the system's own name for it (`AddressInUse`) says neither what is
-//! wrong nor what to do. What refuses the database's folder and files is
-//! in `data_folder.zig`.
+//! Why a start is refused for its key, for the folder it is run in, or
+//! for its port, in words for the person at the terminal. Each is an
+//! ordinary mistake of a first start. What refuses the database's folder
+//! and files is in `data_folder.zig`.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const auth = @import("framework/auth.zig");
+const first_start_max_ms = @import("framework/first_start.zig").first_start_max_ms;
+const project_root = @import("project_root.zig");
+const project_tools = @import("project_tools.zig");
+const script = @import("framework/server_processes.zig").sidecar_script_typescript;
+
+/// The key of a development server that was given none. It is in our
+/// source, for everybody to read: whoever has the key of a server signs
+/// in to it as anyone.
+pub const key_development: *const [auth.key_length]u8 = "tiger-web-dev-default-key-0!!!!!";
+
+pub const KeyRefusal = union(enum) {
+    missing,
+    known,
+    /// How many bytes it has.
+    size: usize,
+};
+
+/// Why the server does not start with `key`, its `SECRET_KEY`. Null: it
+/// does, and with none only as a development server.
+pub fn key_refused(key: ?[]const u8, development: bool) ?KeyRefusal {
+    const given = key orelse return if (development) null else .missing;
+    if (given.len != auth.key_length) return .{ .size = given.len };
+    if (!development and std.mem.eql(u8, given, key_development)) return .known;
+    return null;
+}
+
+/// The key itself is never in the words.
+pub fn key_write(writer: anytype, refusal: KeyRefusal) !void {
+    comptime assert(auth.key_length == 32);
+    const why = "  = why: the server signs with it who is signed in, so whoever knows it can " ++
+        "sign in as anyone";
+    const help = "  = help: `openssl rand -hex 16` makes one, of 32 bytes. Give it to the " ++
+        "server as SECRET_KEY, in its environment, and keep it: with another key everyone is " ++
+        "signed out";
+    switch (refusal) {
+        .missing => try writer.writeAll("error: the server has no secret key: SECRET_KEY is not " ++
+            "set\n" ++ why ++ ", and without one it would use a key that is in our source\n" ++
+            help ++ ". To try the server on data to be thrown away, start it with " ++
+            "--development, which needs none. Nothing was changed\n"),
+        .known => try writer.writeAll("error: SECRET_KEY is the key of `tiger-web dev`, which " ++
+            "is no secret\n" ++ why ++ ", and this one is in our source\n" ++
+            help ++ ". Nothing was changed\n"),
+        .size => |size| try writer.print("error: SECRET_KEY has {d} bytes, and has to have 32\n" ++
+            why ++ ", and a short one can be guessed\n" ++
+            help ++ ". Nothing was changed\n", .{size}),
+    }
+}
+
+/// Why the project's handlers can never run from the working directory.
+/// False: nothing is known against it, and nothing was written. Without
+/// this each process of them ended with Node's own error, was started
+/// again, and said it again, while every page failed.
+pub fn handlers_write(writer: anytype) !bool {
+    const cwd = std.fs.cwd();
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = std.posix.getcwd(&folder_buffer) catch "a folder that was deleted";
+    if (cwd.access(project_root.settings_name, .{})) |_| {} else |_| {
+        try writer.print("error: the server was started in {s}, which is not in a project\n" ++
+            "  = why: it runs the project's handlers from the project's folder: no page could " ++
+            "be answered\n" ++
+            "  = help: `cd` to the project's folder first, the one with .tigerweb in it " ++
+            "(systemd: WorkingDirectory=). Nothing was changed\n", .{folder});
+        return true;
+    }
+    if (cwd.access(script, .{})) |_| {} else |_| {
+        try writer.print("error: the framework's package is not in {s}\n" ++
+            "  = why: the server runs the project's handlers with " ++ script ++ ", and it is " ++
+            "not there: no page could be answered\n" ++
+            "  = help: build the project there with `tiger-web build`, which writes it. A copy " ++
+            "of a built project needs all of its tigerweb/. Nothing was changed\n", .{folder});
+        return true;
+    }
+    if (project_tools.package_missing(folder, "tsx")) {
+        try writer.print("error: the project's packages are not in {s}\n" ++
+            "  = why: the handlers are TypeScript, which the package tsx loads, and it is in " ++
+            "no node_modules there: no page could be answered\n" ++
+            "  = help: `npm ci`, in the project's folder. A copy of a built project needs its " ++
+            "node_modules too. Nothing was changed\n", .{folder});
+        return true;
+    }
+    return false;
+}
+
+/// Why the server that was started stops: no process of its handlers was
+/// ready in the time a start has (`first_start.zig`). `kept` is the last
+/// one that failed (`Supervisor.FailureKept`), null when none ended. What
+/// the handlers said comes last, as they said it. Not "nothing was
+/// changed": the migrations were applied.
+pub fn handlers_late_write(writer: anytype, argv: []const []const u8, kept: anytype) !void {
+    try writer.print("error: the server stopped, because your handlers were not ready {d} s " ++
+        "after its start\n", .{first_start_max_ms / std.time.ms_per_s});
+    const failure = kept orelse return writer.writeAll(
+        "  = why: without them it can answer no page. Their process runs, and has not said " ++
+            "that it is ready\n" ++
+            "  = help: code outside a handler file's functions holds them up, as one that " ++
+            "waits for a connection: move it into a worker. The time is a fixed limit\n",
+    );
+    if (failure.reason()) |reason| {
+        return writer.print("  = why: without them it can answer no page. They were started " ++
+            "again and again, and ended the last time with the error below\n" ++
+            "  = help: correct it, then start the server again\n{s}\n", .{reason});
+    }
+    try writer.writeAll("  = why: without them it can answer no page. Their command `");
+    for (argv, 0..) |argument, index| {
+        if (index > 0) try writer.writeByte(' ');
+        try writer.writeAll(argument);
+    }
+    try writer.print("` {}, the last time it was started\n" ++
+        "  = help: run the command by hand in this folder: what stops it is said there, or " ++
+        "above\n", .{failure.exit});
+}
 
 /// Why the server cannot listen on `port`. False when the error is not
 /// one that is known here, and nothing was written.
@@ -47,4 +159,58 @@ test "start refusal: a port that is taken names itself, what holds it, and anoth
     text.clearRetainingCapacity();
     try std.testing.expect(!try port_write(text.writer(), error.SystemResources, 3000));
     try std.testing.expectEqual(@as(usize, 0), text.items.len);
+}
+
+test "start refusal: handlers that were not ready in time, their own error last" {
+    const Kept = struct {
+        said: ?[]const u8,
+        exit: @import("framework/supervisor.zig").Exit = .{ .exited = 7 },
+
+        fn reason(kept: @This()) ?[]const u8 {
+            return kept.said;
+        }
+    };
+    const first = "error: the server stopped, because your handlers were not ready 30 s after " ++
+        "its start\n  = why: without them it can answer no page. ";
+    const argv = [_][]const u8{ "node", "handlers.js" };
+    var text = std.ArrayList(u8).init(std.testing.allocator);
+    defer text.deinit();
+
+    const said = "error: a handler file threw as it loaded: Error: no\n  --> src/a.ts:1:1";
+    try handlers_late_write(text.writer(), &argv, @as(?Kept, .{ .said = said }));
+    try std.testing.expect(std.mem.startsWith(u8, text.items, first ++ "They were started"));
+    try std.testing.expect(std.mem.endsWith(u8, text.items, "\n" ++ said ++ "\n"));
+    text.clearRetainingCapacity();
+    try handlers_late_write(text.writer(), &argv, @as(?Kept, .{ .said = null }));
+    try std.testing.expect(std.mem.startsWith(u8, text.items, first ++ "Their command " ++
+        "`node handlers.js` exited with"));
+    text.clearRetainingCapacity();
+    try handlers_late_write(text.writer(), &argv, @as(?Kept, null));
+    try std.testing.expect(std.mem.startsWith(u8, text.items, first ++ "Their process runs"));
+}
+
+test "start refusal: a key that is missing, known or of another size, and never its text" {
+    const key = "0123456789abcdef0123456789abcdef";
+    try std.testing.expectEqual(null, key_refused(key, false));
+    try std.testing.expectEqual(null, key_refused(key, true));
+    try std.testing.expectEqual(null, key_refused(null, true));
+    try std.testing.expectEqual(null, key_refused(key_development, true));
+    try std.testing.expectEqual(KeyRefusal.missing, key_refused(null, false).?);
+    try std.testing.expectEqual(KeyRefusal.known, key_refused(key_development, false).?);
+    for ([_]bool{ true, false }) |development| {
+        for ([_]usize{ 0, 31 }) |size| {
+            const refusal = key_refused(key[0..size], development).?;
+            try std.testing.expectEqual(KeyRefusal{ .size = size }, refusal);
+        }
+        const refusal = key_refused(key ++ "0", development).?;
+        try std.testing.expectEqual(KeyRefusal{ .size = 33 }, refusal);
+    }
+    const refusals = [_]KeyRefusal{ .missing, .known, .{ .size = 5 } };
+    var text = std.ArrayList(u8).init(std.testing.allocator);
+    defer text.deinit();
+
+    for (refusals) |refusal| try key_write(text.writer(), refusal);
+    try std.testing.expectEqual(null, std.mem.indexOf(u8, text.items, key_development));
+    try std.testing.expectEqual(3, std.mem.count(u8, text.items, "`openssl rand -hex 16`"));
+    try std.testing.expect(std.mem.indexOf(u8, text.items, "has 5 bytes") != null);
 }

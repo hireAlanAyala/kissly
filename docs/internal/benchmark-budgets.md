@@ -123,18 +123,26 @@ in-memory body (3 writes + 2 dispatches, ~300 bytes). Fixed input.
 
 ### route_match_benchmark.zig
 
-Kernel: full iteration over the routes of `generated/project.generated.zig` calling
-`framework/parse.zig:match_route` for each row. One sample = one
-pass over the 5-probe fixed set × ~24 routes.
+Kernel: `framework/route_table.zig:find` over the routes of
+`generated/project.generated.zig`, as a request's route is found. One
+sample is 1,000 passes over the 5 probes, and the figure is one pass.
+Smoke and benchmark modes see the same.
 
 | Run | Duration |
 |---|---|
-| 1 | 4083 ns |
-| 2 | 6485 ns |
-| 3 | 5702 ns |
-| max | 6485 ns |
-| 10× | 64 850 ns |
-| **budget** | **70 000 ns** |
+| 1 | 1971 ns |
+| 2 | 1979 ns |
+| 3 | 1963 ns |
+| max | 1979 ns |
+| 10× | 19 790 ns |
+| **budget** | **25 000 ns** |
+
+ReleaseSafe, what a server is, 225 to 231 ns in ten runs on one
+core, and 563 to 567 on one of the machine's slow cores. Until
+2026-12-28 a sample was one pass over a loop of the benchmark's own,
+which went on past the first match: the same machine code gave 210 to
+942 ns on the tracker, and its figures from before are not to be
+compared with those since.
 
 ### pack_name_benchmark.zig
 

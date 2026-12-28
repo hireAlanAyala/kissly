@@ -8,7 +8,7 @@ the page read is written.
 
 ## Making a page live
 
-The example's order page (`examples/ecommerce-ts/handlers/get_order.ts`)
+The example's order page (`examples/ecommerce-ts/src/get_order.ts`)
 is live. The route has `// live` under its `// match GET`:
 
 ```ts
@@ -225,5 +225,3 @@ every open order page, and each unchanged one is not sent.
   What was measured: "A proxy in front" in `build-dev-deploy.md`.
 - The server sends `X-Accel-Buffering: no`, which nginx reads as "do
   not hold this response".
-
-Why it is built this way: `docs/internal/decision-live-updates.md`.

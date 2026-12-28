@@ -75,7 +75,7 @@ pub mod value;
 pub mod worker;
 mod worker_host;
 
-pub use call::{DispatchOrder, Method};
+pub use call::{CallOrder, Method};
 pub use context::{
     HandleCtx, LiveHandleCtx, LivePrefetchCtx, LiveRenderCtx, NoData, PrefetchCtx, RenderCtx,
 };
@@ -93,7 +93,7 @@ pub use worker::{Action, Named, QueryError, Signal, WorkerCtx, WorkerDb};
 pub mod prelude {
     pub use crate::items::{Js, Place, Signals};
     pub use crate::{
-        Action, Body, DispatchOrder, Draws, HandleCtx, Html, Id, LiveHandleCtx, LivePrefetchCtx,
+        Action, Body, CallOrder, Draws, HandleCtx, Html, Id, LiveHandleCtx, LivePrefetchCtx,
         LiveRenderCtx, Method, Named, NoData, Outcome, Page, PrefetchCtx, PrefetchDb, QueryError,
         RenderCtx, Request, Routed, Signal, Submitted, Worker, WorkerCtx, WorkerDb, WriteDb, html,
         params,

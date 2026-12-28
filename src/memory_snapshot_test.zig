@@ -32,6 +32,7 @@ const HandleRender = @import("framework/sidecar_dispatch.zig").HandleRenderType(
 pub const tiger_web = @import("tiger_web.zig");
 
 const Server = @import("framework/server.zig").ServerType(App, IO, App.Storage);
+const PendingIndex = App.Wal.PendingIndex;
 const Slot = Server.PipelineSlot;
 const Connection = std.meta.Child(@FieldType(Server, "connections"));
 const ShmBus = @FieldType(Server, "shm_bus");
@@ -59,9 +60,17 @@ const sidecar_message_bytes = @sizeOf(std.meta.Elem(@FieldType(
 )));
 const sidecar_messages_bytes = @as(u64, SidecarBus.messages_max) * sidecar_message_bytes;
 
+/// How many workers the example has: the index has room for as many
+/// dispatches of each.
+const workers: u64 = @divExact(
+    @typeInfo(@FieldType(PendingIndex, "entries")).array.len,
+    constants.worker_dispatches_max,
+);
+
 fn total_bytes(slots: u64) u64 {
     assert(slots >= 1);
-    return @sizeOf(Server) + connections_bytes + workers_bytes + response_pool_bytes +
+    return @sizeOf(Server) + @sizeOf(PendingIndex) + connections_bytes + workers_bytes +
+        response_pool_bytes +
         sidecar_messages_bytes + HandleRender.rows_max +
         @offsetOf(ShmBus.Region, "slots") + slots * slot_bytes;
 }
@@ -81,11 +90,13 @@ test "memory snapshot" {
         .{ "a connection", @sizeOf(Connection), "request_body_max, send_buf_max" },
         .{ "a large response buffer", large, "response_large_max" },
         .{ "a message of the control socket", sidecar_message_bytes, "frame_max" },
-        .{ "the server's struct", @sizeOf(Server), "wal entry_max, pending_dispatches_max" },
+        .{ "the server's struct", @sizeOf(Server), "wal entry_max" },
+        .{ "the dispatches not resolved", @sizeOf(PendingIndex), "worker_dispatches_max" },
+        .{ "  of each worker", @sizeOf(PendingIndex) / workers, "worker_dispatches_max" },
         .{ "the connections", connections_bytes, "connections_max" },
         .{ "the large response buffers", response_pool_bytes, "response_large_buffers_max" },
         .{ "the control socket", sidecar_messages_bytes, "sidecar_count, worker_processes_max" },
-        .{ "the workers' shared memory", workers_bytes, "in_flight_workers_max, frame_max" },
+        .{ "the workers' shared memory", workers_bytes, "worker_processes_max, frame_max" },
         .{ "the rows of the CALL being built", HandleRender.rows_max, "frame_max" },
         .{ "in all, 4 slots", total_bytes(4), "pipeline_slots_max" },
         .{ "in all, 8 slots", total_bytes(8), "pipeline_slots_max" },
@@ -108,15 +119,17 @@ test "memory snapshot" {
         \\     82848 a connection (request_body_max, send_buf_max)
         \\    131072 a large response buffer (response_large_max)
         \\    262152 a message of the control socket (frame_max)
-        \\    906832 the server's struct (wal entry_max, pending_dispatches_max)
+        \\    637520 the server's struct (wal entry_max)
+        \\    807952 the dispatches not resolved (worker_dispatches_max)
+        \\    269317   of each worker (worker_dispatches_max)
         \\  10604544 the connections (connections_max)
         \\   1048576 the large response buffers (response_large_buffers_max)
         \\  13631904 the control socket (sidecar_count, worker_processes_max)
-        \\   9764864 the workers' shared memory (in_flight_workers_max, frame_max)
+        \\   9764864 the workers' shared memory (worker_processes_max, frame_max)
         \\    243134 the rows of the CALL being built (frame_max)
-        \\  41288878 in all, 4 slots (pipeline_slots_max)
-        \\  46312366 in all, 8 slots (pipeline_slots_max)
-        \\  76453294 in all, 32 slots (pipeline_slots_max)
+        \\  41827518 in all, 4 slots (pipeline_slots_max)
+        \\  46851006 in all, 8 slots (pipeline_slots_max)
+        \\  76991934 in all, 32 slots (pipeline_slots_max)
         \\
     ).diff(stream.getWritten());
 }

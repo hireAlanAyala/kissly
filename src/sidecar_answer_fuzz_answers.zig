@@ -106,9 +106,57 @@ pub fn route_valid_only(env: *Env) RouteRecord {
     return record;
 }
 
+/// `shape` dispatches `count` workers, or as many as have a place, each
+/// drawn from those that have one left.
+fn dispatches_with_room(
+    prng: *PRNG,
+    context: HandleContext,
+    shape: *HandleShape,
+    count: u8,
+) void {
+    assert(count >= 1);
+    assert(count <= constants.dispatches_per_handle_max);
+    shape.dispatches = 0;
+    var rooms = context.dispatch_rooms;
+    while (shape.dispatches < count) {
+        var roomy: [worker_operations.len]u8 = undefined;
+        var roomy_count: u8 = 0;
+        for (rooms, 0..) |room, worker| {
+            if (room == 0) continue;
+            roomy[roomy_count] = @intCast(worker);
+            roomy_count += 1;
+        }
+        if (roomy_count == 0) return;
+        const worker = roomy[prng.int_inclusive(u8, roomy_count - 1)];
+        rooms[worker] -= 1;
+        shape.dispatch_workers[shape.dispatches] = worker;
+        shape.dispatches += 1;
+    }
+}
+
+/// Every worker a built answer may name, whether it has a place or not:
+/// now and then one worker each time, whose places then run out while
+/// the others have theirs.
+pub fn dispatch_workers_draw(prng: *PRNG) [answer_fuzz.dispatches_built_max]u8 {
+    var workers: [answer_fuzz.dispatches_built_max]u8 = undefined;
+    const one = prng.boolean();
+    for (&workers, 0..) |*worker, index| {
+        worker.* = if (one and index > 0)
+            workers[0]
+        else if (one)
+            0
+        else
+            @intCast(prng.index(worker_operations));
+    }
+    return workers;
+}
+
 pub fn handle_shape_valid(env: *Env, context: HandleContext) HandleShape {
     const prng = &env.prng;
-    var shape: HandleShape = .{ .page_len = page_len_random(env, context) };
+    var shape: HandleShape = .{
+        .page_len = page_len_random(env, context),
+        .dispatch_workers = dispatch_workers_draw(prng),
+    };
     // A request's answer signs in or out now and then; a submitted
     // operation's, a cron's or a GET's does not (`.session_no_browser`). A mutation's, any
     // of them, revokes now and then (`.session_revoke_read`).
@@ -129,9 +177,13 @@ pub fn handle_shape_valid(env: *Env, context: HandleContext) HandleShape {
             else
                 prng.range_inclusive(u8, 1, 4);
         }
-        const room = @min(context.dispatch_room, constants.dispatches_per_handle_max);
-        if (room > 0 and prng.chance(PRNG.ratio(1, 4))) {
-            shape.dispatches = prng.range_inclusive(u8, 1, room);
+        if (prng.chance(PRNG.ratio(1, 4))) {
+            dispatches_with_room(
+                prng,
+                context,
+                &shape,
+                prng.range_inclusive(u8, 1, constants.dispatches_per_handle_max),
+            );
         }
     }
     // A refusal now and then, keeping its writes when it has some
@@ -224,6 +276,7 @@ pub fn handle_shape_limit(env: *Env, context: HandleContext) HandleShape {
     // limit is a page's.
     var shape: HandleShape = .{
         .page_len = if (context.form == null) 0 else prng.int_inclusive(u32, 64),
+        .dispatch_workers = dispatch_workers_draw(prng),
     };
     // With no browser, a budget of either form of a page.
     const form = context.form orelse if (prng.boolean()) AnswerForm.engine_event else .page;
@@ -420,7 +473,17 @@ pub fn handle_verdict(context: HandleContext, shape: HandleShape, list: List) Ve
         // and so no item, empty or not.
         return .refuse;
     }
-    if (shape.dispatches > context.dispatch_room) return .nothing_applied;
+    if (!context.submitted) {
+        // Each worker's places are its own: the others' room is no help.
+        for (context.dispatch_rooms, 0..) |room, worker| {
+            const asked = std.mem.count(
+                u8,
+                shape.dispatch_workers[0..shape.dispatches],
+                &.{@intCast(worker)},
+            );
+            if (asked > room) return .nothing_applied;
+        }
+    }
     // Over a connection's own buffer: a large one, or none free. A
     // stream's event is sent from the connection's own.
     if (context.form != null and !stream) {
@@ -494,7 +557,7 @@ pub fn handle_build(
     encoder.int(u8, shape.dispatches);
     for (0..shape.dispatches) |index| {
         record.dispatch_at[index] = encoder.len;
-        dispatch_build(env, encoder);
+        dispatch_build(env, encoder, worker_operations[shape.dispatch_workers[index]]);
     }
     var list = items_build(env, encoder, shape, &record);
     if (shape.frame_full) assert(encoder.len == answer_max);
@@ -976,9 +1039,9 @@ pub fn frame_full_code_len(encoder: *const Encoder, shape: HandleShape, index: u
 
 /// `[name_len][name][args_len][args]`: a worker of this project, with an
 /// id and a JSON body.
-pub fn dispatch_build(env: *Env, encoder: *Encoder) void {
+pub fn dispatch_build(env: *Env, encoder: *Encoder, worker: App.Operation) void {
     const prng = &env.prng;
-    const name = @tagName(worker_operations[prng.index(worker_operations)]);
+    const name = @tagName(worker);
     encoder.int(u8, @intCast(name.len));
     encoder.bytes(name);
     const body = "{\"n\":1}";
@@ -1104,7 +1167,7 @@ pub fn handle_mutate(env: *Env, encoder: *Encoder, context: HandleContext) Handl
     var shape = handle_shape_valid(env, context);
     if (context.mutation) {
         shape.writes = @max(shape.writes, 1);
-        if (context.dispatch_room > 0) shape.dispatches = @max(shape.dispatches, 1);
+        if (shape.dispatches == 0) dispatches_with_room(prng, context, &shape, 1);
     }
     var record = handle_build(env, encoder, context, shape);
     var field = prng.enum_weighted(HandleField, env.weights.handle_field);

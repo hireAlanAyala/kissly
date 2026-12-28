@@ -1,12 +1,26 @@
 # `pack` and `unpack`: files too large for a request
 
 **Approved by the owner, 2026-12-26**: the five choices below, each as
-recommended. Files are private unless `{ public: true }`; a commit that
+recommended. Files are private unless `{ public: true }` (changed, below:
+it is always said); a commit that
 names an unfinished upload is refused whole; only uploads no commit named
 are deleted, after two hours; one address; both stores in MVP 2.0, the
 folder first and the cloud last (the last two changed: 4, 6 and 7 below).
 
-**Changed by the owner, later the same day** (from the review in
+**Changed by the owner, 2026-12-28: who may see a file is always said.**
+There is no default, in a page nor in a test:
+
+- In a page the build refuses `pack(file)` and `pack(file, {})`, and a
+  value that it cannot read as one of the two words, until the call says
+  `{ public: true }` or `{ public: false }`. It recommends private, unless
+  anybody with the address may see the file.
+- In a test the step says it too: `ann packs $photo jpg 48213 private`, or
+  `public`. A line without it is refused.
+
+The reason: no hidden defaults. A choice with consequences is said, and
+the recommendation is documented. Where the text below has `pack(file, {})` in a page, this holds.
+
+**Changed by the owner, later on 2026-12-26** (from the review in
 `pack-text-review.md`; where the design below says otherwise, this holds):
 
 1. **The mac decides what is a file's name.** Text whose mac does not
@@ -163,14 +177,17 @@ is not seen.
 - [x] The guide (`docs/guide/files.md`), whose app a test runs in a browser
   (`examples/files`, `project_tests_files.zig`).
 
+- [x] `packs` in the tests of `check`, and in its own requests
+  (`check_steps.zig`, `check_run.zig`, `check_random_steps.zig`). The file
+  is in the memory store, of any size, without its bytes. An action that
+  answers with `page.pack` is asked for as a navigation.
+- [x] The build refuses a page's `pack` that does not say who may see the
+  file (`pack_check` in `client_build.zig`). It reads the page's markup and
+  signals scripts; a `.js` file of the project's assets is not read for its
+  calls, and there the engine's `pack` throws.
+
 Not built, and known:
 
-- [ ] `packs` in the tests of `check`: a test cannot yet give an action a
-  file's name (the word is the owner's to approve, 2026-12-28). A name
-  written by hand is saved as text, and `page.pack` of it fails, so a test
-  that saves a private file leads `check`'s own requests to a failure that
-  is not the application's. The guide says so, and `examples/files` has no
-  such test.
 - [ ] A handle written in Zig cannot save an old private name again: it is
   sent no CALL whose rows could show it.
 - [ ] `tiger-web pack list`, `copy` and `test`, to move a site between
@@ -192,8 +209,8 @@ two reviews. Design only: nothing built, nothing run. **Read** is in the reposit
 ```ts
 // In the page. A photo anyone may see:
 await action.set_product_photo(productId, { image: pack(input.files[0], { public: true }) });
-// A document only some may see: empty options, so it is private.
-await action.add_payslip(id, { file: pack(input.files[0], {}) });
+// A document only some may see:
+await action.add_payslip(id, { file: pack(input.files[0], { public: false }) });
 ```
 
 ```ts
@@ -256,7 +273,8 @@ is one string, `/kissly-pack/<name>`, about 110 bytes, the same in a row whichev
 
 ## Five choices that are the owner's
 
-1. **`pack(file, {})` is private, `{ public: true }` is not; a private file is shown by `page.pack(name, {})` in a render.**
+1. (Changed by the owner, 2026-12-28: `pack` always says `{ public: true }` or `{ public: false }`, and `{}` is refused.)
+   **`pack(file, {})` is private, `{ public: true }` is not; a private file is shown by `page.pack(name, {})` in a render.**
    Recommended. It makes "who may see it" an ordinary action, needs no key in a handler, and is also how an application sends a CSV
    or a PDF. Otherwise: public files only in MVP 2.0, and the guide's first line says so.
 2. **A handle that writes or dispatches a name whose upload did not finish is refused whole**, found by the server looking for
@@ -266,7 +284,7 @@ is one string, `/kissly-pack/<name>`, about 110 bytes, the same in a row whichev
 4. **One address.** With the folder the server admits a request and hands the connection to the store process; there is no second
    port. Recommended, if the measurement holds; otherwise eight bounded upload states in the server's own loop.
 5. **Both stores in MVP 2.0, the folder first.** Recommended: the contract, the name and the pass are built for both from the first
-   commit, and the cloud side lands last because it rests on a measurement (below). One test word, `packs`, is also the owner's.
+   commit, and the cloud side lands last because it rests on a measurement (below). One test word, `packs`, is also the owner's (approved, 2026-12-28).
 
 ## The detail
 
@@ -392,9 +410,9 @@ logs the name it redirected, never the address.
   operator's own bucket, and prints the CORS rule the bucket needs: a correctness tool handed to the user.
 - **The simulator**: the server with the memory store. Three properties: an answered upload survives a crash; nothing claimed is
   ever deleted; no commit names an upload that did not finish.
-- **Written tests**: one step, `ann packs $photo jpg 48213`, makes a finished upload in the memory store; `$photo` is then its
+- **Written tests**: one step, `ann packs $photo jpg 48213 private` (or `public`, always said), makes a finished upload in the memory store; `$photo` is then its
   name in a body or a worker's end. A name written out by hand never finished, so its commit is refused: that case needs no word.
-  The format "does not grow" (read: `action-tests.md`), so this word is the owner's to approve.
+  The format "does not grow" (read: `action-tests.md`), so this word was the owner's to approve, and was (2026-12-28).
 - **`check`**: where a recorded body holds a name, it sometimes packs one first and sometimes does not. Workers are still not run.
 - **Replay**: unchanged. The claim is the server's act after the handle answered; a CALL and its answer hold strings.
 

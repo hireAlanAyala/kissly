@@ -1483,34 +1483,34 @@ async function sectionY() {
   const put = ctl.log.findLast((l) => l.kind === 'pack-put').headers
   check('... the bytes under the headers of the pass', [put['content-type'], put['content-encoding'], put['if-none-match'], put['content-length']],
     ['image/jpeg', 'identity', '*', '3'])
-  const several = await add(`{ text: [pack(${file('b')}, {}), { deep: pack(${file('c')}, {}) }] }`)
+  const several = await add(`{ text: [pack(${file('b')}, { public: false }), { deep: pack(${file('c')}, { public: false }) }] }`)
   check('several, anywhere in the data: each name in its place, the call once',
     [several[0], several[1], several[2].filter((kind) => kind === 'call').length, several[2].at(-1)],
     ['resolved', [['/kissly-pack/name-of-b', { deep: '/kissly-pack/name-of-c' }]], 1, 'call'])
-  const twice = await add(`(() => { const p = pack(${file('d')}, {}); return { text: [p, p] } })()`)
+  const twice = await add(`(() => { const p = pack(${file('d')}, { public: false }); return { text: [p, p] } })()`)
   check('one pack in two places is one upload', twice, ['resolved', [['/kissly-pack/name-of-d', '/kissly-pack/name-of-d']], whole])
   // Firefox may send a PUT again of its own accord when its connection ends
   // without an answer (a PUT twice is one). The store then has the file, and
   // refuses the second: as good. So two in a row are one here.
   const puts = ([settled, bodies, said]) =>
     [settled, bodies, said.filter((kind, i) => kind !== 'pack-put' || said[i - 1] !== kind)]
-  check('an answer lost, and the file there: no second upload', puts(await add(`{ text: pack(${file('e')}, {}) }`, { lost: 1 })),
+  check('an answer lost, and the file there: no second upload', puts(await add(`{ text: pack(${file('e')}, { public: false }) }`, { lost: 1 })),
     ['resolved', ['/kissly-pack/name-of-e'], whole])
-  check('a file that is there late: asked again', await add(`{ text: pack(${file('f')}, {}) }`, { late: 2 }),
+  check('a file that is there late: asked again', await add(`{ text: pack(${file('f')}, { public: false }) }`, { late: 2 }),
     ['resolved', ['/kissly-pack/name-of-f'], ['pack-ask', 'pack-put', 'pack-done', 'pack-done', 'pack-done', 'call']])
-  const again = await add(`{ text: pack(${file('g')}, {}) }`, { cut: 1 })
+  const again = await add(`{ text: pack(${file('g')}, { public: false }) }`, { cut: 1 })
   check('an upload that is cut is sent again', [again[0], again[1], again[2].filter((kind) => kind === 'pack-put').length, again[2].slice(-3)],
     ['resolved', ['/kissly-pack/name-of-g'], 2, ['pack-put', 'pack-done', 'call']])
   const rejected = (why) => `rejected: NotConfirmed true: action.board_add: ${why}; nothing was changed`
-  const refused = await add(`{ text: pack(${file('h')}, {}) }`, { refused: 'This file is larger than 16 MB. Choose a smaller one.' })
+  const refused = await add(`{ text: pack(${file('h')}, { public: false }) }`, { refused: 'This file is larger than 16 MB. Choose a smaller one.' })
   check('a file the server does not take: the call is not made, and rejects, nothing changed',
     refused, [rejected('the server did not take the file (too_large)'), [], ['pack-ask']])
-  const down = await add(`{ text: pack(${file('i')}, {}) }`, { status: 403 })
+  const down = await add(`{ text: pack(${file('i')}, { public: false }) }`, { status: 403 })
   check('a store that refuses it, three times: the same', [down[0], down[1], down[2].includes('call'), down[2].filter((kind) => kind === 'pack-put').length],
     [rejected('the file did not reach the store: it answered 403'), [], false, 3])
   // Nobody catches it: the engine's notice, in the server's words.
   ctl.packs.refused = 'This file is larger than 16 MB. Choose a smaller one.'
-  await js(`void kissly.action.board_add(null, { text: pack(${file('j')}, {}) })`)
+  await js(`void kissly.action.board_add(null, { text: pack(${file('j')}, { public: false }) })`)
   await until(`document.getElementById('kissly-failure')?.textContent`, 'the notice')
   check('... and a page that does not catch it: the engine\'s notice, in the server\'s words', [
     await text('#kissly-failure'), await js(`document.getElementById('kissly-failure').dataset.tigerWebFailure`)],
@@ -1525,11 +1525,12 @@ async function sectionY() {
     await thrown(`pack(document.createElement('input').files?.[0], {})`, 'pack: no file is given; ask first'),
     await thrown(`pack('a.jpg', {})`, 'pack: a string is not a file'),
     await thrown(`pack(${k})`, 'pack: its options are left out'),
+    await thrown(`pack(${k}, {})`, 'pack: it is not said who may see the file'),
     await thrown(`pack(${k}, { private: true })`, 'pack: it has no option "private"'),
-    await thrown(`pack(${k}, { public: 1 })`, 'pack: public is true or false'),
-    await thrown(`[1, 2, 3, 4, 5].map(() => pack(${k}, {}))`, 'action.board_add: a call takes at most 4 files'),
-    kinds(from)], [...Array(6).fill('as said'), []])
-  check('a pack kept anywhere but in a call says so', await js(`(() => { try { return JSON.stringify(pack(${file('l')}, {})) } catch (e) { return e.name } })()`), 'TypeError')
+    await thrown(`pack(${k}, { public: 1 })`, 'pack: it is not said who may see the file'),
+    await thrown(`[1, 2, 3, 4, 5].map(() => pack(${k}, { public: false }))`, 'action.board_add: a call takes at most 4 files'),
+    kinds(from)], [...Array(7).fill('as said'), []])
+  check('a pack kept anywhere but in a call says so', await js(`(() => { try { return JSON.stringify(pack(${file('l')}, { public: false })) } catch (e) { return e.name } })()`), 'TypeError')
   check('it is the engine\'s kissly.pack', await js('pack === kissly.pack'), true)
   await harvest(current)
   current = null

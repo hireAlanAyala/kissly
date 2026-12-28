@@ -18,6 +18,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_failure = @import("check_failure.zig");
+const check_lists = @import("check_lists.zig");
 const check_page = @import("check_page.zig");
 const check_steps = @import("check_steps.zig");
 const check_refusal = @import("check_refusal.zig");
@@ -37,8 +38,19 @@ const status_ok = "ok";
 /// A test's file, read and found right.
 pub const File = struct { path: []const u8, content: []const u8, written: check_steps.Test };
 
-/// A part of a file.
-const Place = struct { file: *const File, word: Word };
+/// A part of a file: a test's, or a list's that a test plays.
+const Place = struct {
+    path: []const u8,
+    content: []const u8,
+    word: Word,
+
+    fn of(file: *const File, step: *const check_steps.Step, word: Word) Place {
+        if (step.played) |played| {
+            return .{ .path = played.path, .content = played.content, .word = word };
+        }
+        return .{ .path = file.path, .content = file.content, .word = word };
+    }
+};
 
 pub const Notes = struct {
     /// The run's: what is noted outlives each test.
@@ -64,10 +76,9 @@ pub const Notes = struct {
             for (step.action.request.page) |*line| {
                 if (line.kind != .hides) continue;
                 const entry = try notes.hides.getOrPut(notes.arena, line.text);
-                if (!entry.found_existing) entry.value_ptr.* = .{
-                    .file = file,
-                    .word = line.source,
-                };
+                if (!entry.found_existing) {
+                    entry.value_ptr.* = Place.of(file, step, line.source);
+                }
             }
         }
     }
@@ -84,7 +95,7 @@ pub const Notes = struct {
             if (step.action != .request) continue;
             const request = &step.action.request;
             try notes.page_said(scratch, run.page.?);
-            if (request.body) |body| try notes.fields_sent(file, request, body);
+            if (request.body) |body| try notes.fields_sent(file, step, body);
         }
     }
 
@@ -102,14 +113,15 @@ pub const Notes = struct {
     fn fields_sent(
         notes: *Notes,
         file: *const File,
-        request: *const check_steps.Request,
+        step: *const check_steps.Step,
         body: Word,
     ) !void {
+        const request = &step.action.request;
         const action = request.expected.action.text;
         const taken = std.mem.eql(u8, request.expected.status.text, status_ok);
         const sent = try notes.actions.getOrPut(notes.arena, action);
         if (!sent.found_existing) sent.value_ptr.* = .{
-            .place = .{ .file = file, .word = request.expected.action },
+            .place = Place.of(file, step, request.expected.action),
             .taken = false,
         };
         if (taken) sent.value_ptr.taken = true;
@@ -122,7 +134,7 @@ pub const Notes = struct {
                 .action = action,
                 .name = found.text,
                 .sent = .{
-                    .place = .{ .file = file, .word = body.part(found.start, found.end) },
+                    .place = Place.of(file, step, body.part(found.start, found.end)),
                     .taken = false,
                 },
             };
@@ -130,7 +142,13 @@ pub const Notes = struct {
         }
     }
 
-    pub fn write(notes: *const Notes, writer: anytype, files: []const File) !void {
+    /// `lists_unplayed`: those no test plays.
+    pub fn write(
+        notes: *const Notes,
+        writer: anytype,
+        files: []const File,
+        lists_unplayed: []const *const check_lists.List,
+    ) !void {
         var out: OutType(@TypeOf(writer)) = .{ .writer = writer };
         for (notes.hides.values()) |place| {
             if (!try out.begin(place)) continue;
@@ -153,6 +171,13 @@ pub const Notes = struct {
                 "is refused\n", .{action});
         }
         for (files) |*file| try names_note(&out, file);
+        for (lists_unplayed) |list| {
+            const word = list.written.?.name;
+            const place: Place = .{ .path = list.path, .content = list.content, .word = word };
+            if (!try out.begin(place)) continue;
+            try writer.print("no test plays `{s}`: `ann plays {s}` does, and a list nobody " ++
+                "needs is deleted\n", .{ list.name, list.name });
+        }
         if (out.count > notes_shown_max) {
             try writer.print("note: {d} more\n", .{out.count - notes_shown_max});
         }
@@ -171,8 +196,8 @@ fn OutType(comptime Writer: type) type {
         fn begin(out: *@This(), place: Place) !bool {
             out.count += 1;
             if (out.count > notes_shown_max) return false;
-            const line = build_diagnostic.location(place.file.content, place.word.at).line;
-            try out.writer.print("note: {s}:{d}: ", .{ place.file.path, line });
+            const line = build_diagnostic.location(place.content, place.word.at).line;
+            try out.writer.print("note: {s}:{d}: ", .{ place.path, line });
             return true;
         }
     };
@@ -183,8 +208,9 @@ fn names_note(out: anytype, file: *const File) !void {
     const Used = struct { text: []const u8, at: u32, slip: bool };
     var names: stdx.BoundedArrayType(Used, check_steps.names_max) = .{};
     for (file.written.steps) |*step| {
-        if (step.action != .let) continue;
-        const name = step.action.let.name;
+        // A list's own are not written in the file read below.
+        if (step.played != null) continue;
+        const name = step.action.name_given() orelse continue;
         names.push(.{ .text = name.text, .at = name.at, .slip = false });
     }
     var pos: usize = file.written.name.at + file.written.name.text.len;
@@ -208,17 +234,24 @@ fn names_note(out: anytype, file: *const File) !void {
             if (one_letter_apart(name.text, other.text)) break other.text;
         } else continue;
         const word: Word = .{ .text = name.text, .at = name.at };
-        if (!try out.begin(.{ .file = file, .word = word })) continue;
+        const place: Place = .{ .path = file.path, .content = file.content, .word = word };
+        if (!try out.begin(place)) continue;
         try out.writer.print("`${s}` is written once, and is a letter from `${s}`: a name first " ++
             "seen in a request is a new id\n", .{ name.text, like });
     }
 }
 
+/// The shortest name taken for another misspelt.
+const one_letter_size_min = 3;
+
 /// Whether two names differ by one letter: another, one more or one
 /// less, or two that changed places. Not by a digit: `$lamp1` and
-/// `$lamp2` are two of a kind.
+/// `$lamp2` are two of a kind. Nor when the shorter has one letter or
+/// two: `$a` and `$b` are names somebody chose, and every such pair of a
+/// test would be noted.
 fn one_letter_apart(a: []const u8, b: []const u8) bool {
     if (a.len > b.len) return one_letter_apart(b, a);
+    if (a.len < one_letter_size_min) return false;
     if (b.len - a.len > 1) return false;
     const start = std.mem.indexOfDiff(u8, a, b) orelse return false;
     if (std.ascii.isDigit(b[start])) return false;
@@ -239,7 +272,7 @@ const testing = std.testing;
 test "one_letter_apart" {
     const apart = [_][2][]const u8{
         .{ "order", "ordr" },   .{ "order", "odrer" }, .{ "order", "orden" },
-        .{ "order", "orders" }, .{ "lamp", "blamp" },
+        .{ "order", "orders" }, .{ "lamp", "blamp" },  .{ "ann", "ana" },
     };
     for (apart) |pair| {
         try testing.expect(one_letter_apart(pair[0], pair[1]));
@@ -248,6 +281,8 @@ test "one_letter_apart" {
     const other = [_][2][]const u8{
         .{ "lamp1", "lamp2" }, .{ "lamp", "lamp2" }, .{ "order", "order" },
         .{ "order", "odrre" }, .{ "a", "abc" },      .{ "ann", "bob" },
+        .{ "a", "b" },         .{ "x", "xy" },       .{ "ab", "ac" },
+        .{ "ab", "ba" },       .{ "me", "mea" },
     };
     for (other) |pair| {
         try testing.expect(!one_letter_apart(pair[0], pair[1]));
@@ -297,7 +332,7 @@ test "notes: what may prove nothing, and what does not" {
         try notes.test_passed(arena, file, steps);
     }
     var text: std.ArrayListUnmanaged(u8) = .empty;
-    try notes.write(text.writer(arena), &files);
+    try notes.write(text.writer(arena), &files, &.{});
     const expected =
         \\note: tests/a.test:7: no page of any test says "Sld out", so this `hides` would hold with
     ++ " a letter wrong: a test whose page `shows` it settles that\n" ++
@@ -308,4 +343,41 @@ test "notes: what may prove nothing, and what does not" {
         \\note: tests/a.test:8: `$ordr` is written once, and is a letter from `$order`: a name first
     ++ " seen in a request is a new id\n";
     try testing.expectEqualStrings(expected, text.items);
+}
+
+test "notes: of a list's step, said once and at its place in the list" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const lists = [_]check_lists.List{
+        try check_lists.test_list(arena, "buy",
+            \\steps: a lamp is bought
+            \\
+            \\let nam = SELECT 1
+            \\they POST /a {"id": "$order"}
+            \\    -> make ok
+            \\    hides "Sld out"
+        ),
+        try check_lists.test_list(arena, "sell", "\nsteps: a lamp is sold\nafter 1m"),
+    };
+    var file = try file_parse(arena,
+        \\test: one
+        \\ann plays buy {"order": "$name"}
+        \\ann plays buy {"order": "$name"}
+        \\expect SELECT $name
+        \\    -> 1
+    );
+    var refusals: check_refusal.Refusals = .{};
+    file.written = (try check_lists.expand(arena, &lists, &file.written, &refusals)).?;
+
+    var notes: Notes = .{ .arena = arena };
+    try notes.file_add(&file);
+    var text: std.ArrayListUnmanaged(u8) = .empty;
+    try notes.write(text.writer(arena), &.{file}, &.{&lists[1]});
+    try testing.expectEqualStrings("note: tests/buy.steps:6: no page of any test says \"Sld " ++
+        "out\", so this `hides` would hold with a letter wrong: a test whose page `shows` it " ++
+        "settles that\n" ++
+        "note: tests/sell.steps:2: no test plays `sell`: `ann plays sell` does, and a list " ++
+        "nobody needs is deleted\n", text.items);
 }

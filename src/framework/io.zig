@@ -71,7 +71,11 @@ pub const IO = struct {
     /// composed shape (socket → bind → listen). Callers that ever
     /// need them decomposed can use `posix.socket` + `posix.bind`
     /// + `posix.listen` directly.
-    pub fn open_listener(_: *IO, address: std.net.Address) !fd_t {
+    ///
+    /// `backlog`: how many connections the kernel holds until they are
+    /// accepted (`constants.listen_backlog` for the HTTP listener).
+    pub fn open_listener(_: *IO, address: std.net.Address, backlog: u31) !fd_t {
+        assert(backlog > 0);
         const fd = try posix.socket(
             address.any.family,
             posix.SOCK.STREAM | posix.SOCK.NONBLOCK | posix.SOCK.CLOEXEC,
@@ -92,11 +96,57 @@ pub const IO = struct {
             &std.mem.toBytes(@as(c_int, 1)),
         ) catch {};
 
+        // `::` is every address, IPv4's too, whatever the machine's setting.
+        if (address.any.family == posix.AF.INET6) try ipv6_only_clear(fd);
         try posix.bind(fd, &address.any, address.getOsSockLen());
-        try posix.listen(fd, 128);
+        try posix.listen(fd, backlog);
 
-        log.info("listener bound fd={d}", .{fd});
+        log.debug("listener bound fd={d}", .{fd});
         return fd;
+    }
+
+    /// Fails when a socket listens on `port`, on any address of the
+    /// machine. Two servers can listen on one port of two addresses, and
+    /// what a server names by its port (shared memory, the sidecar's and
+    /// the admin socket) would then be both's: the second took the
+    /// first's. Asked by a bind that never listens, which a listening
+    /// socket refuses. Two servers started in the same instant can both
+    /// pass it, before either listens.
+    pub fn port_free_check(_: *IO, port: u16) !void {
+        assert(port != 0);
+        const every_6 = std.net.Address.initIp6(.{0} ** 16, port, 0, 0);
+        bind_check(every_6) catch |err| switch (err) {
+            // A machine with no IPv6.
+            error.AddressFamilyNotSupported,
+            error.AddressNotAvailable,
+            => try bind_check(std.net.Address.initIp4(.{ 0, 0, 0, 0 }, port)),
+            else => return err,
+        };
+    }
+
+    fn bind_check(address: std.net.Address) !void {
+        const flags = posix.SOCK.STREAM | posix.SOCK.CLOEXEC;
+        const fd = try posix.socket(address.any.family, flags, 0);
+        defer posix.close(fd);
+
+        // As the listener has: connections that ended a moment ago are
+        // no reason to refuse.
+        try posix.setsockopt(
+            fd,
+            posix.SOL.SOCKET,
+            posix.SO.REUSEADDR,
+            &std.mem.toBytes(@as(c_int, 1)),
+        );
+        if (address.any.family == posix.AF.INET6) try ipv6_only_clear(fd);
+        try posix.bind(fd, &address.any, address.getOsSockLen());
+    }
+
+    fn ipv6_only_clear(fd: fd_t) !void {
+        assert(fd > 0);
+        // <netinet/in.h>: the standard library names it for Linux only.
+        const ipv6_v6only: u32 = if (is_linux) std.os.linux.IPV6.V6ONLY else 27;
+        const off = std.mem.toBytes(@as(c_int, 0));
+        try posix.setsockopt(fd, posix.IPPROTO.IPV6, ipv6_v6only, &off);
     }
 
     /// Create a unix socket listener. **Principled addition to TB's
@@ -596,7 +646,7 @@ const InFlightTest = struct {
         test_case.io = try IO.init();
         errdefer test_case.io.deinit();
         const any = try std.net.Address.parseIp4("127.0.0.1", 0);
-        const listener = try test_case.io.open_listener(any);
+        const listener = try test_case.io.open_listener(any, 128);
         defer posix.close(listener);
 
         var address: std.net.Address = undefined;
@@ -744,7 +794,7 @@ test "io: how many clients wait to be accepted" {
     var io = try IO.init();
     defer io.deinit();
 
-    const listener = try io.open_listener(try std.net.Address.parseIp4("127.0.0.1", 0));
+    const listener = try io.open_listener(try std.net.Address.parseIp4("127.0.0.1", 0), 128);
     defer posix.close(listener);
 
     var address: std.net.Address = undefined;

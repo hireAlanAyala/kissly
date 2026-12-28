@@ -1274,7 +1274,8 @@ class Packed {
   // be a value that says nothing of the file, kept as if it did.
   toJSON() {
     if (taking === null) throw new TypeError('pack(file, options) is given in the data of an ' +
-      'action\'s call, which sends the file: action.name(id, { photo: pack(file, {}) })')
+      'action\'s call, which sends the file: ' +
+      'action.name(id, { photo: pack(file, { public: false }) })')
     const at = taking.packs.indexOf(this)
     if (at >= 0) return taking.marks[at]
     if (taking.packs.length === packsMax) throw new TypeError(`action.${taking.name}: a call ` +
@@ -1287,7 +1288,7 @@ class Packed {
 }
 
 function pack(file, options) {
-  const write = 'pack(input.files[0], {})'
+  const write = 'pack(input.files[0], { public: false })'
   if (file === undefined || file === null)
     throw new TypeError(`pack: no file is given; ask first whether one was chosen: ${write}`)
   if (!(file instanceof Blob))
@@ -1295,14 +1296,17 @@ function pack(file, options) {
       `is not a file; one of an input's is: ${write}`)
   if (options === undefined || options === null || typeof options !== 'object')
     throw new TypeError(`pack: its options are ${options === undefined ? 'left out' :
-      'not an object'}; they are always given, {} when there are none: ${write}`)
+      'not an object'}; they say who may see the file: ${write}`)
   for (const key of Object.keys(options)) {
-    if (key !== 'public') throw new TypeError(`pack: it has no option "${key}"; it has ` +
-      '{ public: true }, for a file that anyone may see')
+    if (key !== 'public') throw new TypeError(`pack: it has no option "${key}"; it has "public"`)
   }
-  if (options.public !== undefined && typeof options.public !== 'boolean')
-    throw new TypeError('pack: public is true or false')
-  return new Packed(file, options.public === true)
+  // No default: a file sent as one is never the other. The build says so
+  // first (`client_pack_access_missing`), where it reads the call.
+  if (typeof options.public !== 'boolean')
+    throw new TypeError('pack: it is not said who may see the file: { public: false }, for one ' +
+      'that only an action of yours shows, or { public: true }, for one that anybody who has ' +
+      'its address may see')
+  return new Packed(file, options.public)
 }
 
 // `data` as JSON, and the packs in it, each marked in the text by the mark
@@ -1447,111 +1451,111 @@ const routes = {
 const codes = {
 }
 const handlers = {
-  // handlers/get_order.ts:82:52
+  // src/get_order.ts:82:52
   0: { e: "click", t: "button", f: function ($ks, $kf, action, event) {
 $kf.retry()
 } },
-  // handlers/page_load_dashboard.ts:82:34
+  // src/page_load_dashboard.ts:82:34
   1: { e: "submit", t: "form", f: function ($ks, $kf, action, event) {
 $kf.add_product()
 } },
-  // handlers/page_load_dashboard.ts:84:65
+  // src/page_load_dashboard.ts:84:65
   2: { e: "input", t: "input", f: function ($ks, $kf, action, event) {
 $ks.name = this.value
 } },
-  // handlers/page_load_dashboard.ts:87:79
+  // src/page_load_dashboard.ts:87:79
   3: { e: "input", t: "input", f: function ($ks, $kf, action, event) {
 $ks.description = this.value
 } },
-  // handlers/page_load_dashboard.ts:90:93
+  // src/page_load_dashboard.ts:90:93
   4: { e: "input", t: "input", f: function ($ks, $kf, action, event) {
 $ks.price_cents = this.value
 } },
-  // handlers/page_load_dashboard.ts:93:95
+  // src/page_load_dashboard.ts:93:95
   5: { e: "input", t: "input", f: function ($ks, $kf, action, event) {
 $ks.inventory = this.value
 } },
-  // handlers/page_load_dashboard.ts:106:37
+  // src/page_load_dashboard.ts:106:37
   6: { e: "submit", t: "form", f: function ($ks, $kf, action, event) {
 $kf.add_collection()
 } },
-  // handlers/page_load_dashboard.ts:108:87
+  // src/page_load_dashboard.ts:108:87
   7: { e: "input", t: "input", f: function ($ks, $kf, action, event) {
 $ks.collection_name = this.value
 } },
-  // handlers/page_load_login.ts:51:17
+  // src/page_load_login.ts:51:17
   8: { e: "submit", t: "form", f: function ($ks, $kf, action, event) {
 $kf.ask()
 } },
-  // handlers/page_load_login.ts:53:69
+  // src/page_load_login.ts:53:69
   9: { e: "input", t: "input", f: function ($ks, $kf, action, event) {
 $ks.email = this.value
 } },
-  // handlers/page_load_login.ts:57:17
+  // src/page_load_login.ts:57:17
   10: { e: "submit", t: "form", f: function ($ks, $kf, action, event) {
 $kf.sign_in()
 } },
-  // handlers/page_load_login.ts:59:75
+  // src/page_load_login.ts:59:75
   11: { e: "input", t: "input", f: function ($ks, $kf, action, event) {
 $ks.code = this.value
 } },
 }
 const texts = {
-  // handlers/get_order.ts:82:71
+  // src/get_order.ts:82:71
   0: { k: "a", f: function ($ks, $kf) { return ($ks.retrying) } },
-  // handlers/get_order.ts:114:51
+  // src/get_order.ts:114:51
   1: { k: "t", f: function ($ks, $kf) { return ($ks.retryMessage) } },
-  // handlers/page_load_dashboard.ts:77:31
+  // src/page_load_dashboard.ts:77:31
   2: { k: "t", f: function ($ks, $kf) { return ($ks.message) } },
-  // handlers/page_load_dashboard.ts:84:46
+  // src/page_load_dashboard.ts:84:46
   3: { k: "a", f: function ($ks, $kf) { return ($ks.name) } },
-  // handlers/page_load_dashboard.ts:85:49
+  // src/page_load_dashboard.ts:85:49
   4: { k: "t", f: function ($ks, $kf) { return ($ks.name_error) } },
-  // handlers/page_load_dashboard.ts:87:53
+  // src/page_load_dashboard.ts:87:53
   5: { k: "a", f: function ($ks, $kf) { return ($ks.description) } },
-  // handlers/page_load_dashboard.ts:88:56
+  // src/page_load_dashboard.ts:88:56
   6: { k: "t", f: function ($ks, $kf) { return ($ks.description_error) } },
-  // handlers/page_load_dashboard.ts:90:67
+  // src/page_load_dashboard.ts:90:67
   7: { k: "a", f: function ($ks, $kf) { return ($ks.price_cents) } },
-  // handlers/page_load_dashboard.ts:91:50
+  // src/page_load_dashboard.ts:91:50
   8: { k: "t", f: function ($ks, $kf) { return ($ks.price_error) } },
-  // handlers/page_load_dashboard.ts:93:71
+  // src/page_load_dashboard.ts:93:71
   9: { k: "a", f: function ($ks, $kf) { return ($ks.inventory) } },
-  // handlers/page_load_dashboard.ts:94:54
+  // src/page_load_dashboard.ts:94:54
   10: { k: "t", f: function ($ks, $kf) { return ($ks.inventory_error) } },
-  // handlers/page_load_dashboard.ts:108:57
+  // src/page_load_dashboard.ts:108:57
   11: { k: "a", f: function ($ks, $kf) { return ($ks.collection_name) } },
-  // handlers/page_load_dashboard.ts:109:60
+  // src/page_load_dashboard.ts:109:60
   12: { k: "t", f: function ($ks, $kf) { return ($ks.collection_name_error) } },
-  // handlers/page_load_login.ts:53:49
+  // src/page_load_login.ts:53:49
   13: { k: "a", f: function ($ks, $kf) { return ($ks.email) } },
-  // handlers/page_load_login.ts:54:53
+  // src/page_load_login.ts:54:53
   14: { k: "t", f: function ($ks, $kf) { return ($ks.email_error) } },
-  // handlers/page_load_login.ts:59:56
+  // src/page_load_login.ts:59:56
   15: { k: "a", f: function ($ks, $kf) { return ($ks.code) } },
-  // handlers/page_load_login.ts:60:52
+  // src/page_load_login.ts:60:52
   16: { k: "t", f: function ($ks, $kf) { return ($ks.code_error) } },
 }
 const attrs = {
-  // handlers/get_order.ts:82:71
+  // src/get_order.ts:82:71
   0: { n: "disabled", t: "button", b: true, p: [0] },
-  // handlers/page_load_dashboard.ts:84:46
+  // src/page_load_dashboard.ts:84:46
   1: { n: "value", t: "input", b: false, p: [3] },
-  // handlers/page_load_dashboard.ts:87:53
+  // src/page_load_dashboard.ts:87:53
   2: { n: "value", t: "input", b: false, p: [5] },
-  // handlers/page_load_dashboard.ts:90:67
+  // src/page_load_dashboard.ts:90:67
   3: { n: "value", t: "input", b: false, p: [7] },
-  // handlers/page_load_dashboard.ts:93:71
+  // src/page_load_dashboard.ts:93:71
   4: { n: "value", t: "input", b: false, p: [9] },
-  // handlers/page_load_dashboard.ts:108:57
+  // src/page_load_dashboard.ts:108:57
   5: { n: "value", t: "input", b: false, p: [11] },
-  // handlers/page_load_login.ts:53:49
+  // src/page_load_login.ts:53:49
   6: { n: "value", t: "input", b: false, p: [13] },
-  // handlers/page_load_login.ts:59:56
+  // src/page_load_login.ts:59:56
   7: { n: "value", t: "input", b: false, p: [15] },
 }
 const scripts = {
-  // handlers/get_order.ts:102:23
+  // src/get_order.ts:102:23
   0: { names: ["orderId", "retrying", "retryMessage"], first: [null, false, ""], functions: ["retry"], make: function ($ks, $kf, action) {
 async function retry() {
   $ks.retrying = true;
@@ -1561,7 +1565,7 @@ async function retry() {
 }
 return { retry }
 } },
-  // handlers/page_load_dashboard.ts:53:23
+  // src/page_load_dashboard.ts:53:23
   1: { names: ["name", "name_error", "description", "description_error", "price_cents", "price_error", "inventory", "inventory_error", "collection_name", "collection_name_error", "message"], first: ["", "", "", "", "", "", "", "", "", "", ""], functions: ["number", "add_product", "add_collection"], make: function ($ks, $kf, action) {
 // What was typed as a number; nothing, or not a number, is sent as null.
 function number(typed) { return typed.trim() === "" ? null : Number(typed); }
@@ -1576,7 +1580,7 @@ async function add_collection() {
 
 return { number, add_product, add_collection }
 } },
-  // handlers/page_load_login.ts:37:23
+  // src/page_load_login.ts:37:23
   2: { names: ["email", "email_error", "code", "code_error", "message"], first: ["", "", "", "", ""], functions: ["ask", "sign_in"], make: function ($ks, $kf, action) {
 async function ask() {
   await action.request_login_code(null, { email: $ks.email });

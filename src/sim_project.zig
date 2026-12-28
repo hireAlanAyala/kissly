@@ -33,6 +33,7 @@ const cron = @import("framework/cron.zig");
 const failure_record = @import("framework/failure_record.zig");
 const pending_dispatch = @import("framework/pending_dispatch.zig");
 const PacksMemory = @import("framework/pack_memory.zig").Memory;
+const pack_name = @import("framework/pack_name.zig");
 const server_packs = @import("framework/server_packs.zig");
 const Packs = server_packs.Packs;
 const protocol = @import("framework/protocol.zig");
@@ -126,7 +127,7 @@ const Process = struct { id: u64 = 0, group: std.posix.pid_t = 0 };
 /// them.
 const Worker = struct {
     process: Process = .{},
-    holders: [constants.in_flight_workers_max]shm_process.Holder = @splat(.{}),
+    holders: [constants.worker_processes_max]shm_process.Holder = @splat(.{}),
 };
 
 pub const Options = struct {
@@ -146,6 +147,10 @@ pub const Options = struct {
     /// then nothing a test can see.
     ticks_stand: bool = false,
 };
+
+/// The most files of a run that are there at once: a test gives each a
+/// `$name`, of which it has as many (`check_steps.names_max`).
+pub const packs_max = 256;
 
 /// The simulation of `Driver`, which has:
 ///
@@ -198,7 +203,7 @@ pub fn SimulationType(comptime Driver: type) type {
         processes_started: u32,
         call_holders: [constants.pipeline_slots_max]shm_process.Holder,
         /// The runs the worker processes have, by the entry of each.
-        worker_runs: [constants.in_flight_workers_max]?Run,
+        worker_runs: [constants.worker_processes_max]?Run,
         call_buf: [protocol.frame_max]u8,
         /// The action of the CALL the handlers have, when it says one: what
         /// ran when they gave no answer (`error.HandlersNeverAnswered`,
@@ -257,10 +262,13 @@ pub fn SimulationType(comptime Driver: type) type {
             errdefer sim.storage.deinit();
             if (sim.storage.check() != null) return error.DatabaseRefused;
             if (sim.storage.settings_begin() != null) return error.DatabaseRefused;
-            var pending_index = App.Wal.PendingIndex{};
+            // The server's once it has it: until then this start's to free.
+            const pending_index = try App.Wal.PendingIndex.create(sim.allocator);
+            var pending_index_taken = false;
+            errdefer if (!pending_index_taken) sim.allocator.destroy(pending_index);
             sim.wal = try App.Wal.open(
                 wal_path,
-                &pending_index,
+                pending_index,
                 &sim.storage,
                 sim.options.lineage,
             );
@@ -291,6 +299,7 @@ pub fn SimulationType(comptime Driver: type) type {
             };
             sim.tracer = try Trace.Tracer.init(sim.allocator, sim.clock.time(), .{});
             errdefer sim.tracer.deinit(sim.allocator);
+            pending_index_taken = true;
             sim.server = try Server.init(
                 sim.allocator,
                 &sim.io,
@@ -324,7 +333,7 @@ pub fn SimulationType(comptime Driver: type) type {
             const now_ms = @divFloor(sim.clock.now_us, std.time.us_per_ms);
             sim.packs.store = try PacksMemory.init(sim.allocator, now_ms, .{
                 .seed = 0,
-                .objects_max = 64,
+                .objects_max = packs_max,
             });
             errdefer sim.packs.store.deinit(sim.allocator);
 
@@ -332,6 +341,23 @@ pub fn SimulationType(comptime Driver: type) type {
             const store: server_packs.Store = .{ .memory = &sim.packs.store };
             sim.packs.packs = try Packs.init(sim.allocator, &key, store);
             sim.server.packs = &sim.packs.packs;
+        }
+
+        /// A file that a page has just sent whole and that nothing has
+        /// saved: what its `pack` leaves, once the server has said its name
+        /// (`server_packs.zig`, `done_end`). The name, in `buffer`.
+        pub fn pack_finish(
+            sim: *Simulation,
+            buffer: *[pack_name.name_size_max]u8,
+            kind: pack_name.Kind,
+            size: u32,
+            extension: pack_name.Extension,
+        ) []const u8 {
+            if (comptime !App.uses_pack) unreachable; // `check_before.zig`.
+            assert(sim.running);
+            const object = Server.PackExpiry.object_make(&sim.server, kind, size, extension);
+            sim.packs.store.put_unread(&object);
+            return pack_name.write(buffer, &object, &sim.packs.packs.key);
         }
 
         fn packs_stop(sim: *Simulation) void {
@@ -564,11 +590,16 @@ pub fn SimulationType(comptime Driver: type) type {
             for (&sim.server.worker_dispatch.entries) |*entry| {
                 if (entry.state != .free and entry.state != .in_flight) return false;
             }
-            const index = &sim.server.pending_index;
+            const index = sim.server.pending_index;
             for (index.entries[0..index.len]) |*dispatch| {
                 switch (dispatch.state) {
-                    // It starts once a process is free.
-                    .pending => if (sim.worker_idle()) return false,
+                    // It starts once a process is free, and its worker
+                    // leaves the others enough.
+                    .pending => {
+                        const worker: App.Operation = @enumFromInt(dispatch.operation);
+                        const free = sim.workers_idle();
+                        if (Server.Workers.run_has_room(&sim.server, worker, free)) return false;
+                    },
                     .running => if (!sim.run_stands(dispatch.id)) return false,
                     // What it came to is submitted, unless its failure
                     // action was refused: the server holds that one.
@@ -578,11 +609,12 @@ pub fn SimulationType(comptime Driver: type) type {
             return true;
         }
 
-        fn worker_idle(sim: *const Simulation) bool {
+        fn workers_idle(sim: *const Simulation) u8 {
+            var count: u8 = 0;
             for (sim.workers[0..sim.options.workers]) |*worker| {
-                if (sim.server.worker_dispatch.idle(worker.process.id)) return true;
+                count += @intFromBool(sim.server.worker_dispatch.idle(worker.process.id));
             }
-            return false;
+            return count;
         }
 
         /// Whether the run of this dispatch is with a process, which was

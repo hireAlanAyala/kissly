@@ -1,4 +1,4 @@
-//! `tiger-web schema --data=<folder> reset`: delete a development database,
+//! `tiger-web schema [--data=<folder>] reset`: delete a development database,
 //! so that `dev` or `create` makes a new one from `schema.sql`.
 //!
 //! The one command on a database's tables. Bringing them to the
@@ -135,7 +135,7 @@ fn half_done_write(
     );
 }
 
-const folder_help = "  = help: give the folder the server was started on (`.` for dev's): " ++
+const folder_help = "  = help: give the folder the server was started on: " ++
     "`tiger-web schema --data=<folder> reset`\n";
 
 fn not_database_write(errors: std.io.AnyWriter, db: []const u8) Error {

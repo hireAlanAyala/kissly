@@ -4,8 +4,8 @@
 //! entry that says how its run ended (`run_ended`), and on the one
 //! terminal entry that resolves a dispatch (`wal.EntryFlags`: the
 //! named operation committed, the failure operation committed, or the
-//! run named none). Bounded by `constants.pending_dispatches_max`
-//! (in flight and held; comptime, static allocation).
+//! run named none). Bounded by `entries_max` (in flight and held, of
+//! every worker of the project; comptime, one allocation at start).
 //!
 //! The WAL is the source of truth. This index is derived state — it can
 //! always be rebuilt by replaying the WAL. The server owns the index;
@@ -22,16 +22,19 @@
 //! handler code pairs or the server starts again.
 //!
 //! The index grows only by a request's or a cron's handle, admitted
-//! against the places of those in flight (`pending_has_room` in
-//! `server_workers.zig`). An operation submitted for a dispatch takes
+//! against the places of the worker it asks for (`dispatches_have_room`
+//! in `server_workers.zig`). An operation submitted for a dispatch takes
 //! the place of the one it resolves, and dispatches at most one
 //! (`constants.submitted_dispatches_max`): it is never refused for room,
-//! so no dispatch waits for a place only another's end can free.
+//! so no dispatch waits for a place only another's end can free. That
+//! one, of any worker, stays in the place of the worker first asked for
+//! (`PendingDispatch.place`), and so does what follows it.
 
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
+const project_shapes = @import("project.zig");
 const protocol = @import("protocol.zig");
 
 /// Which dispatch: the log entry that recorded it, and its place among
@@ -64,6 +67,12 @@ pub const PendingDispatch = struct {
     id: DispatchId,
     /// The worker's operation.
     operation: protocol.OperationValue,
+    /// Whose place it holds: its own worker's, when a request's or a
+    /// cron's handle asked for it; else the place of the dispatch whose
+    /// operation asked for it, the worker first asked
+    /// for. Read from the log again at start in the same way
+    /// (`wal.recover_dispatches`), so a restart moves none.
+    place: protocol.OperationValue,
     name: [constants.worker_name_max]u8, // worker name (ASCII)
     name_len: u8, // length of name
     args: [constants.worker_args_max]u8, // serialized args (opaque)
@@ -149,13 +158,16 @@ pub const PendingDispatch = struct {
     /// The entry for one dispatch read from a handler's RESULT or from
     /// the log. The only place one is made, so that a dispatch means
     /// the same before and after a restart: `operation` is the
-    /// worker's own (`worker_operation`). Null when the name is not
-    /// one of the project's workers.
+    /// worker's own (`worker_operation`), and `place` the one its
+    /// operation resolved, null for a request's or a cron's (`place`,
+    /// the field). Null when the name is not one of the project's
+    /// workers.
     pub fn init(
         comptime Operation: type,
         id: DispatchId,
         parsed: ParsedDispatch,
         dispatched_at: i64,
+        place: ?protocol.OperationValue,
     ) ?PendingDispatch {
         assert(id.valid());
         assert(parsed.name.len > 0);
@@ -166,6 +178,7 @@ pub const PendingDispatch = struct {
         var dispatch = PendingDispatch{
             .id = id,
             .operation = @intFromEnum(operation),
+            .place = place orelse @intFromEnum(operation),
             .name = undefined,
             .name_len = @intCast(parsed.name.len),
             .args = undefined,
@@ -369,6 +382,8 @@ pub const PendingDispatch = struct {
         assert(self.name_len > 0);
         assert(self.name_len <= constants.worker_name_max);
         assert(self.args_len <= constants.worker_args_max);
+        assert(self.operation != 0);
+        assert(self.place != 0);
         assert(self.end_data_len <= constants.worker_result_max);
         assert(self.lost <= constants.submitted_lost_max);
         if (self.in_slot) {
@@ -525,12 +540,35 @@ fn failure_reason_write(
     return buf[0..pos];
 }
 
-pub fn PendingIndexType(comptime max_in_flight: u8) type {
+/// The entries of a project's index: `constants.worker_dispatches_max`
+/// for each of its workers. One for a project with none, which never
+/// uses it (an array of none cannot be indexed).
+pub fn entries_max(comptime Operation: type) u16 {
+    comptime {
+        @setEvalBranchQuota(project_shapes.branches_max);
+        var workers: u16 = 0;
+        for (std.enums.values(Operation)) |operation| {
+            if (operation.is_worker()) workers += 1;
+        }
+        assert(workers <= protocol.workers_max);
+        return @max(1, workers * constants.worker_dispatches_max);
+    }
+}
+
+pub fn PendingIndexType(comptime max_in_flight: u16) type {
     return struct {
         const PendingIndex = @This();
 
         entries: [max_in_flight]PendingDispatch = undefined,
-        len: u8 = 0,
+        len: u16 = 0,
+
+        /// An empty one. Allocated, at start: megabytes for a project
+        /// of many workers, too large for the stack.
+        pub fn create(allocator: std.mem.Allocator) error{OutOfMemory}!*PendingIndex {
+            const index = try allocator.create(PendingIndex);
+            index.len = 0;
+            return index;
+        }
 
         /// Add a new dispatch to the index. Returns false if full or duplicate
         /// (recovery tolerance — corrupt WAL may produce duplicates).
@@ -563,10 +601,36 @@ pub fn PendingIndexType(comptime max_in_flight: u8) type {
             self.remove_at(index);
         }
 
-        /// The held dispatches.
-        pub fn held_count(self: *const PendingIndex) u8 {
+        /// How many dispatches hold a place of `place`'s, each once: in
+        /// flight, and held (`PendingDispatch.held`).
+        pub const Placed = struct {
+            in_flight: u16 = 0,
+            held: u16 = 0,
+
+            /// Those that count against the worker's places
+            /// (`constants.worker_places_max`): held ones have entries
+            /// of their own, up to `constants.held_max`.
+            pub fn counted(count: Placed) u16 {
+                return count.in_flight + (count.held -| constants.held_max);
+            }
+        };
+
+        pub fn placed(self: *const PendingIndex, place: protocol.OperationValue) Placed {
+            assert(place != 0);
             assert(self.len <= max_in_flight);
-            var n: u8 = 0;
+            var count: Placed = .{};
+            for (self.entries[0..self.len]) |*e| {
+                if (e.place != place) continue;
+                if (e.held) count.held += 1 else count.in_flight += 1;
+            }
+            assert(count.in_flight + count.held <= self.len);
+            return count;
+        }
+
+        /// The held dispatches.
+        pub fn held_count(self: *const PendingIndex) u16 {
+            assert(self.len <= max_in_flight);
+            var n: u16 = 0;
             for (self.entries[0..self.len]) |*e| n += @intFromBool(e.held);
             return n;
         }
@@ -587,25 +651,31 @@ pub fn PendingIndexType(comptime max_in_flight: u8) type {
         }
 
         /// Resolve a dispatch as recovery reads its terminal entry back.
-        /// Read from disk, so tolerant: false when no unresolved
+        /// Read from disk, so tolerant: null when no unresolved
         /// dispatch has the id (resolved by an earlier entry, or one
         /// recovery skipped: not a worker of this project, or no room),
         /// which the log's recovery counts (`Recovery.resolves_unmatched`,
-        /// I1).
-        pub fn resolve_recovered(self: *PendingIndex, id: DispatchId) bool {
+        /// I1). Else the place it gave up, which what its entry
+        /// dispatches takes.
+        pub fn resolve_recovered(
+            self: *PendingIndex,
+            id: DispatchId,
+        ) ?protocol.OperationValue {
             assert(id.valid());
             // Note: self.len may be 0 during WAL recovery.
-            const index = self.index_of(id) orelse return false;
+            const index = self.index_of(id) orelse return null;
             // Recovery adds dispatches as they were recorded, and runs
             // none of them; an entry 5 may have given one its end.
             assert(self.entries[index].state != .running);
             assert(!self.entries[index].recovered);
             assert(!self.entries[index].in_slot);
+            const place = self.entries[index].place;
+            assert(place != 0);
             self.remove_at(index);
-            return true;
+            return place;
         }
 
-        fn index_of(self: *const PendingIndex, id: DispatchId) ?u8 {
+        fn index_of(self: *const PendingIndex, id: DispatchId) ?u16 {
             assert(self.len <= max_in_flight);
             for (self.entries[0..self.len], 0..) |*e, i| {
                 if (e.id.eql(id)) return @intCast(i);
@@ -613,7 +683,7 @@ pub fn PendingIndexType(comptime max_in_flight: u8) type {
             return null;
         }
 
-        fn remove_at(self: *PendingIndex, index: u8) void {
+        fn remove_at(self: *PendingIndex, index: u16) void {
             assert(index < self.len);
             self.len -= 1;
             if (index < self.len) self.entries[index] = self.entries[self.len];
@@ -640,9 +710,9 @@ pub fn PendingIndexType(comptime max_in_flight: u8) type {
         }
 
         /// Number of dispatches in the given state.
-        pub fn count_by_state(self: *const PendingIndex, state: PendingDispatch.State) u8 {
+        pub fn count_by_state(self: *const PendingIndex, state: PendingDispatch.State) u16 {
             assert(self.len <= max_in_flight);
-            var n: u8 = 0;
+            var n: u16 = 0;
             for (self.entries[0..self.len]) |*e| {
                 if (e.state == state) n += 1;
             }
@@ -650,7 +720,7 @@ pub fn PendingIndexType(comptime max_in_flight: u8) type {
         }
 
         /// Number of active (unresolved) dispatches.
-        pub fn pending_count(self: *const PendingIndex) u8 {
+        pub fn pending_count(self: *const PendingIndex) u16 {
             assert(self.len <= max_in_flight);
             return self.len;
         }
@@ -756,7 +826,7 @@ test "PendingIndex: add and find" {
 
     const d1 = make_test_dispatch(10, "charge_payment");
     assert(index.add(d1));
-    try std.testing.expectEqual(@as(u8, 1), index.len);
+    try std.testing.expectEqual(1, index.len);
 
     const found = index.find(.{ .op = 10, .index = 0 });
     try std.testing.expect(found != null);
@@ -772,14 +842,14 @@ test "PendingIndex: resolve removes entry" {
     assert(index.add(make_test_dispatch(10, "a")));
     assert(index.add(make_test_dispatch(20, "b")));
     assert(index.add(make_test_dispatch(30, "c")));
-    try std.testing.expectEqual(@as(u8, 3), index.len);
+    try std.testing.expectEqual(3, index.len);
 
     // Resolve the middle entry, once its run has ended.
     const middle = index.find_mut(.{ .op = 20, .index = 0 }).?;
     middle.state = .running;
     middle.end_set(.none, "");
     index.resolve(.{ .op = 20, .index = 0 });
-    try std.testing.expectEqual(@as(u8, 2), index.len);
+    try std.testing.expectEqual(2, index.len);
     try std.testing.expect(index.find(.{ .op = 20, .index = 0 }) == null);
     try std.testing.expect(index.find(.{ .op = 10, .index = 0 }) != null);
     try std.testing.expect(index.find(.{ .op = 30, .index = 0 }) != null);
@@ -793,13 +863,13 @@ test "PendingIndex: resolve_recovered of an unknown dispatch is counted, not fat
     assert(index.add(make_test_dispatch(10, "a")));
 
     // A terminal entry read back for a dispatch that is not here.
-    try std.testing.expect(!index.resolve_recovered(.{ .op = 999, .index = 0 }));
-    try std.testing.expectEqual(@as(u8, 1), index.len);
+    try std.testing.expectEqual(null, index.resolve_recovered(.{ .op = 999, .index = 0 }));
+    try std.testing.expectEqual(1, index.len);
 
     // Its own terminal entry resolves it; a second one is unmatched (I1).
-    try std.testing.expect(index.resolve_recovered(.{ .op = 10, .index = 0 }));
-    try std.testing.expectEqual(@as(u8, 0), index.len);
-    try std.testing.expect(!index.resolve_recovered(.{ .op = 10, .index = 0 }));
+    try std.testing.expectEqual(1, index.resolve_recovered(.{ .op = 10, .index = 0 }).?);
+    try std.testing.expectEqual(0, index.len);
+    try std.testing.expectEqual(null, index.resolve_recovered(.{ .op = 10, .index = 0 }));
     index.invariants();
 }
 
@@ -868,7 +938,7 @@ test "PendingDispatch: a recovered dispatch ends with no answer, from pending" {
     entry.end_set(.{ .failed = .{ .ended = .no_answer } }, "it is gone");
     index.invariants();
     index.resolve(.{ .op = 10, .index = 0 });
-    try std.testing.expectEqual(@as(u8, 0), index.len);
+    try std.testing.expectEqual(0, index.len);
 }
 
 test "PendingDispatch: the end entry 5 gives, read back in the log's order" {
@@ -1012,13 +1082,13 @@ test "PendingIndex: the dispatches of one entry are separate" {
     assert(!index.add(second));
     first.id.index = 1;
     assert(!index.add(first));
-    try std.testing.expectEqual(@as(u8, 2), index.len);
+    try std.testing.expectEqual(2, index.len);
 
     const resolved = index.find_mut(.{ .op = 10, .index = 0 }).?;
     resolved.state = .running;
     resolved.end_set(.{ .failed = .{ .ended = .threw } }, "why");
     index.resolve(.{ .op = 10, .index = 0 });
-    try std.testing.expectEqual(@as(u8, 1), index.len);
+    try std.testing.expectEqual(1, index.len);
     try std.testing.expect(index.find(.{ .op = 10, .index = 0 }) == null);
     try std.testing.expectEqualSlices(
         u8,
@@ -1026,6 +1096,38 @@ test "PendingIndex: the dispatches of one entry are separate" {
         index.find(.{ .op = 10, .index = 1 }).?.name_slice(),
     );
     index.invariants();
+}
+
+test "PendingIndex: a worker's places, and the held ones that count against them" {
+    const allocator = std.testing.allocator;
+    const Index = PendingIndexType(3 * constants.worker_dispatches_max);
+    const index = try Index.create(allocator);
+    defer allocator.destroy(index);
+
+    // Two of the first, whatever worker each is a run of, and one of
+    // another.
+    for ([_]protocol.OperationValue{ 1, 1, 2 }, 1..) |place, op| {
+        var dispatch = make_test_dispatch(op, "a");
+        dispatch.operation = 2;
+        dispatch.place = place;
+        assert(index.add(dispatch));
+    }
+    try std.testing.expectEqual(2, index.placed(1).counted());
+    try std.testing.expectEqual(1, index.placed(2).counted());
+    try std.testing.expectEqual(0, index.placed(3).counted());
+
+    // Held ones have room of their own, up to the most; the next counts.
+    const held_most = constants.held_max;
+    for (0..held_most + 1) |count| {
+        const dispatch = make_test_dispatch(100 + count, "a");
+        assert(index.add(dispatch));
+        index.find_mut(dispatch.id).?.held = true;
+        const past: u16 = if (count < held_most) 0 else 1;
+        try std.testing.expectEqual(2 + past, index.placed(1).counted());
+        try std.testing.expectEqual(1, index.placed(2).counted());
+    }
+    try std.testing.expectEqual(2, index.placed(1).in_flight);
+    try std.testing.expectEqual(held_most + 1, index.placed(1).held);
 }
 
 test "PendingIndex: is_full" {
@@ -1081,6 +1183,7 @@ fn make_test_dispatch(op: u64, name: []const u8) PendingDispatch {
     var d = PendingDispatch{
         .id = .{ .op = op, .index = 0 },
         .operation = 1, // test value
+        .place = 1,
         .name = undefined,
         .name_len = @intCast(name.len),
         .args = undefined,

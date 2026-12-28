@@ -154,11 +154,10 @@ export class ShmClient {
  *  dollar sign is the variable itself, which no shell put a value for. */
 export function sharedMemoryMissing(shmName: string, reason: string): string {
   const help = shmName.includes("$")
-    ? "the start command names the variable in single quotes, or no shell runs it: write " +
-      `"$SHM" "$SOCK" in double quotes, in sh -c '...'`
-    : "the server makes it when it starts, and runs this command itself: give the command " +
-      "after `--`, as in " +
-      "`tiger-web start --data=<folder> -- sh -c '...'`";
+    ? "the command that starts this process names the variable in single quotes, or no shell " +
+      `runs it: write "$SHM" "$SOCK" in double quotes`
+    : "the server makes it when it starts, and starts this process itself: run the server, " +
+      "with `tiger-web start --address=<ip> --data=<folder>`";
   return `the server's shared memory \`${shmName}\` cannot be opened (${reason})\n` +
     `  = help: ${help}`;
 }

@@ -923,7 +923,7 @@ error[workers_too_many]: a project has more than 256 workers
   |    ^^^^^^^^^^^^^^^^^^^^^^ worker 257 and on
   |
   = in: [worker] .send_receipt
-  = why: the server runs at most 16 workers at once, whatever their kind, and is compiled with a table of what each may name
+  = why: the server keeps room for 16 dispatches of every worker from its start, and is compiled with a table of what each may name
   = help: let one worker serve several kinds of work, told apart by the body it is given
 ```
 
@@ -1123,7 +1123,7 @@ error[worker_timeout_too_long]: a worker's timeout is over 10 minutes
   |            ^^^ too long
   |
   = in: [worker] .charge_payment
-  = why: a running worker holds one of the server's 16 places for workers while it runs, and while every place is held no other worker runs
+  = why: a running worker holds one of its 16 places, and a process every worker of the project shares, for as long as it runs
   = help: split the job into workers that each name an action that dispatches the next, each from 1s to 10m
 ```
 
@@ -1924,6 +1924,23 @@ error[render_list_renamed]: `html`, `js` and `signals` are now methods of `page`
   |
   = why: a render writes its answer on its second parameter, `page`, one piece per call, and the browser applies them in the order written; the SDK has no export `html`, `js` or `signals` now, and a render returns nothing
   = help: remove the import, and write `page.html(markup, {})` for `html(markup)`, `page.sig({ ... })` for `signals({ ... })`, `page.run(code, { ... })` for `js(code, { ... })`, in the order the list had them
+```
+
+## `context_dispatch_renamed`
+
+`ctx.dispatch` is now called `ctx.call`.
+
+```
+error[context_dispatch_renamed]: `ctx.dispatch` is now called `ctx.call`
+ --> src/orders.ts:3:7
+  |
+2 | export function render(ctx, page) {
+3 |   if (ctx.dispatch === null) {
+  |       ^^^^^^^^^^^^ the old name of `ctx.call`
+  |
+  = in: [render] .place_order
+  = why: which call of which page an action is, is `call`: `dispatch` is the word for starting a worker
+  = help: write `ctx.call`; what is in it is the same, `page` and `order`, or null
 ```
 
 ## `call_argument_left_out`
@@ -3985,6 +4002,40 @@ error[client_operation_renamed]: `operation` is now called `action`
   |
   = why: a page calls the server's actions through `action`; `operation` was its name before, and a page has no global of that name now
   = help: write `action.save_note(...)` instead of `operation.save_note(...)`
+```
+
+## `client_pack_access_missing`
+
+a page packs a file and does not say who may see it.
+
+```
+error[client_pack_access_missing]: a page packs a file and does not say who may see it
+ --> src/notes.ts:2:74
+  |
+1 | export function render(ctx, page) {
+2 |   page.html(`<input type="file" onchange="action.save_note(null, { file: pack(this.files[0], {}) })">`, {});
+  |                                                                          ^^^^ neither `public: true` nor `public: false`
+  |
+  = why: a public file is shown to anybody who has its address, with nothing asked. A private one is shown only by an action of yours (`page.pack`), which decides who sees it. A file sent as one never becomes the other, so there is no default
+  = help: write `{ public: false }`. Write `{ public: true }` only where anybody with the address may see the file, as for a product's photo:
+          pack(this.files[0], { public: false })
+```
+
+## `client_pack_access_unread`
+
+the build cannot read who may see a packed file.
+
+```
+error[client_pack_access_unread]: the build cannot read who may see a packed file
+ --> src/notes.ts:2:104
+  |
+1 | export function render(ctx, page) {
+2 |   page.html(`<input type="file" onchange="action.save_note(null, { file: pack(this.files[0], { public: shared }) })">`, {});
+  |                                                                                                        ^^^^^^ not the word `true` or `false`
+  |
+  = why: a public file is shown to anybody who has its address, so the build reads at each `pack` which it is, and what is made elsewhere can be either
+  = help: write the word in the call, `{ public: true }` or `{ public: false }`. For a page with both, ask first and write two calls. Unless anybody with the address may see the file, it is private:
+          pack(this.files[0], { public: false })
 ```
 
 ## `client_document_write`

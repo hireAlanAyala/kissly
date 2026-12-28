@@ -135,7 +135,7 @@ What it asks of Kissly, most important first:
    said that somebody else had changed it. Page tests, below.
 5. [ ] **The same id in two tables.** The guide warns of nothing.
    `check`'s random requests are to use ids again, which would find it.
-6. [ ] The guide on roles (staff, customers, the first owner), on local
+6. [x] The guide on roles (staff, customers, the first owner), on local
    dates and hours, and on where a setting a handler needs lives.
 7. [ ] Small: one refused test stops the whole run; `at` takes no
    seconds; `check` does not say that it leaves `.test.ts` files out; the
@@ -175,20 +175,23 @@ the three turns of mending. A third of the 23% was two faults mended since
 statuses). Labelled twice, 92% of the steps agreed: under five points
 between two runs means nothing. The costliest left, in this order:
 
-- [ ] Signing a person in, written out in every test: all four agents wrote
+- [x] Signing a person in, written out in every test: all four agents wrote
   a script to write it. Asked again of the TigerBeetle adviser: not actions
   that live in `tests/` (they drift from what production does), but a named
   list of steps that runs the real actions, `ann plays sign_in {...}`. No
   writes, conditions or lists within lists; every step says its status;
   only the person's cookie and the database carry over; a failure shows the
-  step and the line that played it. Approved by the owner, 2026-12-27;
-  being built.
-- [ ] The 16 places all workers share: fair workers, being built.
-- [ ] What the guide does not say, found by experiment: that no page shows
-  an application of some size and how it is cut into actions, crons and
-  workers; `at` takes no seconds; `expectRows` takes a written number only.
-- [ ] The first build's refusals: `ctx` and `db` must have those names also
-  when unused; a new project refuses an import that ends in `.ts`.
+  step and the line that played it. Approved by the owner, 2026-12-27, and
+  built (`action-tests.md`). In the booking application the lines of the
+  tests went from 6,552 to 4,995.
+- [x] The 16 places all workers shared: each has its own now, fair workers.
+- [x] What the guide did not say, found by experiment: how an application
+  of some size is cut into actions, crons and workers
+  (`../guide/an-application-in-parts.md`); `at` takes no seconds (`after 5s`
+  does); `expectRows` takes a written number only.
+- [x] The first build's refusals: `ctx` and `db` must have those names also
+  when unused (the guide says so now); a new project refused an import that
+  ends in `.ts` (mended).
 
 **The remeasurement.** What it asks: does the agent spend its effort on
 the business? The first run, by the agent's own estimate: rules and tests
@@ -249,16 +252,18 @@ another rule, and `check` said so. By the agent's own estimate 15% of the
 effort went to Kissly (30% in the first run); to be counted from the
 records. What it asks of Kissly:
 
-- [ ] An apostrophe in the text of a template inside a template stops the
+- [x] An apostrophe in the text of a template inside a template stops the
   build with "render has no body here": a wrong reason, and a wrong refusal.
-- [ ] Sign-in mails took every worker's place, and refunds waited behind
+- [x] Sign-in mails took every worker's place, and refunds waited behind
   them: fair workers (`workers-places-and-lost-work.md`), two complaints.
+  Built 2026-12-27: each worker has its own 16 places, and leaves two of
+  the 6 processes to the others.
 - [ ] `check` passed the application with all 14 faults in it, and
   `audit.txt` pointed to none.
 - [ ] A test cannot take a value out of a page and send it back.
 - [ ] When a cron runs within a test has to be worked out by hand; it caused
   most first failures of new tests.
-- [ ] The guide has no page about moving to a newer Kissly, and nothing says
+- [x] The guide has no page about moving to a newer Kissly, and nothing says
   that a Dockerfile still starts the server with an option that is gone.
 - [ ] Notes that say nothing is wrong bury the lines that matter in what
   `check` prints.
@@ -271,13 +276,16 @@ effort, by the agent's estimate. What it asks of Kissly beside turn 1's:
 - [ ] **A rule kept in some of the actions that write the same thing.**
   `audit.txt` names every action that ends a hold, and nothing points at
   the one a new rule left out. Both turns had one.
-- [ ] Fair workers again, the worst find of the turn: one person whose bank
+- [x] Fair workers again, the worst find of the turn: one person whose bank
   is silent takes all 16 places, and nobody can book or sign in. The
-  application now counts for itself, which it should not have to.
-- [ ] The step of a test that ends in `no_room` does not say what that is.
+  application now counts for itself, which it should not have to. Built
+  2026-12-27. One person can still take all of the bank's own places; a
+  limit for each person is still the application's.
+- [x] The step of a test that ends in `no_room` does not say what that is.
+  It names the worker, what holds its places and what to do.
 - [ ] A test that names a new status is refused by the build on the code
   before the fix, so it cannot be seen to fail there.
-- [ ] The note "written once, a letter from" was shown 18 times and was
+- [x] The note "written once, a letter from" was shown 18 times and was
   never right.
 
 **The interface trial** (asked for by the owner, 2026-12-27, done): the
@@ -351,7 +359,8 @@ about 18 statuses crashed the build; and the errors that leave a developer
 stuck, of which a list is being made.
 
 Settled by the owner, 2026-12-27: checks and the steps of tests are
-repeated, not shared, and tests are not written before the code
+repeated, not shared, but for the way to where a test begins, such as
+signing in, and tests are not written before the code
 (`../internal/decision-repeat-checks.md`).
 
 ## Pages tested without a browser
@@ -387,7 +396,7 @@ From `syntax-audit.md` unless said otherwise.
   worker is) and Small workers (TypeScript, how to write one), and the
   guide's `workers.md` (693 lines, everything). One short page to start
   with, one to look things up in.
-- [ ] `ctx.dispatch` becomes `ctx.call` (owner, 2026-12-27): which call of
+- [x] `ctx.dispatch` becomes `ctx.call` (owner, 2026-12-27): which call of
   which page this action is. "Dispatch" is our word, and in React it is
   something one does, not something one reads. Breaking: the SDK, the guide,
   `docs/guide/action-order.md`, the examples, the name in a kept call.
@@ -432,7 +441,7 @@ From `syntax-audit.md` unless said otherwise.
   are decisions (a paid order names its charge, a line's total, an order
   has items) become `assert`s in the handlers that write them.
 - [x] A cron's prefetch may use a computed parameter.
-- [ ] The command line and the project's files (pieces 14 and 15), and a
+- [x] The command line and the project's files (pieces 14 and 15), and a
   CALL as text (piece 16).
 - [ ] A route's `null` only for a request no page sends: the shop does
   so with #130.
@@ -595,7 +604,7 @@ In the server and the build:
 - [ ] `integration_tests.zig` picks a free port, closes it and starts a
   server on it, so another test can take it first: the likely cause of
   one failed run on 2026-12-26, whose log did not show the server's error.
-- [ ] `<button id="insert">` in a render is refused by the build, which
+- [x] `<button id="insert">` in a render is refused by the build, which
   takes the word for SQL (seen in the trial of `page-tests.md`).
 - [ ] SQL's `'localtime'` and `'utc'`, and `total_changes()`, are not
   refused, though their answers do not come from what the handler was

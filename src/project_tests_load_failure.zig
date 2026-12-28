@@ -126,7 +126,7 @@ test "scaffolded project: handlers that do not load are said once, with their fi
     try fixed.wait_until_serving();
 }
 
-/// The server alone, with the sidecar's command after `--` and its log
+/// The server alone, and its log
 /// as it is without `dev` (which asks for warnings only): the reason
 /// once, in a log that has a line for each start; and the files the
 /// processes leave it in gone with it.
@@ -142,10 +142,7 @@ fn server_check(
         "sh",
         "-c",
         "exec tigerweb/dev/bin/tiger-web start --port=0 --development --data=server " ++
-            "--sidecar=\"$0\" -- sh -c 'exec node --import tsx " ++
-            "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts \"$SHM\" \"$SOCK\"' " ++
             ">server.out 2>server.log",
-        "server.sock",
     }, arena);
     child.cwd = project;
     child.stdin_behavior = .Ignore;

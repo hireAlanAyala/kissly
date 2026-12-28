@@ -774,6 +774,54 @@ test "cron: a run refused for room waits its interval, and is not counted a fail
     try std.testing.expectEqual(@as(u32, 1), h.failures_count());
 }
 
+test "cron: a run that asks for two workers is refused whole when either has no place" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    h.sidecar.cron_operation = purge;
+    purge_due_within(&h, 400);
+    // Every place of the second taken, none of the first.
+    h.sidecar.dispatch_worker_name = sidecar_harness.worker_name_second;
+    for (0..constants.worker_places_max) |_| {
+        h.inject_post();
+        const response = h.wait_response() orelse return error.TestUnexpectedResult;
+        try response.expect_ok();
+        h.prepare_next_request();
+    }
+    h.sidecar.dispatch_worker_name = null;
+    try std.testing.expect(entry(&h, purge_index).state == .waiting);
+
+    h.sidecar.cron_dispatch_name = sidecar_harness.worker_name;
+    h.sidecar.cron_dispatch_name_second = sidecar_harness.worker_name_second;
+    const mark = marks.check("cron .{s}: its answer was refused for what the server lacks");
+    const failures_before = sidecar_harness.failures_counted(&h);
+    _ = try cron_run_next(&h, purge);
+    _ = try cron_run_ended(&h, purge_index);
+    try mark.expect_hit();
+    try sidecar_harness.expect_failures_counted(&h, failures_before, .cron_runs, .no_room, 1);
+    const first = @intFromEnum(sidecar_harness.worker_operation);
+    try std.testing.expectEqual(@as(u16, 0), h.server.pending_index.placed(first).counted());
+
+    // With a place for each, it is taken: two kinds in one run.
+    try h.restart();
+    h.connect_sidecar();
+    try std.testing.expect(h.worker_lifecycle_settles());
+    h.sidecar.cron_operation = purge;
+    h.sidecar.cron_dispatch_name = sidecar_harness.worker_name;
+    h.sidecar.cron_dispatch_name_second = sidecar_harness.worker_name_second;
+    _ = try cron_run_next(&h, purge);
+    _ = try cron_run_ended(&h, purge_index);
+    try std.testing.expectEqual(@as(u16, 1), h.server.pending_index.placed(first).counted());
+    const second_worker = @intFromEnum(sidecar_harness.worker_operation_second);
+    try std.testing.expectEqual(
+        @as(u16, 1),
+        h.server.pending_index.placed(second_worker).counted(),
+    );
+}
+
 test "cron: a run that dispatches while the log is off is refused whole, and is not a failure" {
     // The server, not the cron, lacks what the run needs: a log to
     // record its workers in, until the server is restarted. As a

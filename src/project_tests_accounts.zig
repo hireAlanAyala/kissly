@@ -1,6 +1,6 @@
 //! Project tests: two accounts made on one browser, end to end.
 //!
-//! The example shop's login (`examples/ecommerce-ts/handlers/`,
+//! The example shop's login (`examples/ecommerce-ts/src/`,
 //! `request_login_code.ts` and `verify_login_code.ts`) makes an account
 //! the first time an email signs in. The account's id is its own and
 //! not the browser's: with the browser's, the second email to sign up

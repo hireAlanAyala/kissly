@@ -14,6 +14,17 @@
 //!     expect SELECT inventory FROM products WHERE id = $lamp
 //!         -> 5
 //!
+//! A file that somebody adds in a page is a step of its own, before the
+//! request that names it, and says who may see it:
+//!
+//!     ann packs $photo jpg 48213 private
+//!
+//! A list of steps (`tests/sign_in.steps`) is the same text with another
+//! first line, `steps: ...`, and `they` for the person: a test plays it in
+//! one line, `ann plays sign_in {"email": "ann@example.com"}`, and
+//! `check_lists.zig` puts its steps in the place of that line. Nothing
+//! that plays, learns from or counts a test's steps sees the line.
+//!
 //! One type of step for every run: one a person writes, and one `check`
 //! finds and keeps as a test. `write` prints what `parse` reads, and
 //! `check_steps_fuzz.zig` holds the two to each other.
@@ -31,6 +42,8 @@ const std = @import("std");
 const assert = std.debug.assert;
 const http = @import("framework/http.zig");
 const json_check = @import("framework/json_check.zig");
+const pack_name = @import("framework/pack_name.zig");
+const pack_store = @import("framework/pack_store.zig");
 const parse_bytes = @import("framework/parse.zig");
 const protocol = @import("framework/protocol.zig");
 const check_refusal = @import("check_refusal.zig");
@@ -54,6 +67,17 @@ pub const steps_max = 1000;
 /// first is run; at a file of 2 KiB, 2 MiB. A larger project's are
 /// refused, none run: a part run in silence would read as all of them.
 pub const tests_max = 1_000;
+
+/// The most lists of steps of a project. Each is read, and checked
+/// against the project, before the first test is run. An application of
+/// 111 tests had one thing worth a list; past a hundred, tests are read
+/// by looking lists up. A larger project's are refused, none run.
+pub const lists_max = 100;
+
+/// The most bytes of the values one `plays` gives. It bounds what a test
+/// grows to, as a value is written wherever its list uses it. A form a
+/// person fills in is under 1 KiB. More is refused.
+pub const play_values_size_max = 4 * 1024;
 
 /// The most actions one step runs: crons run at each of their times in
 /// an `after`. A cron of every minute runs 43,200 times in the 30 days a
@@ -111,6 +135,14 @@ pub const at_year_max = 9999;
 pub const Word = struct {
     text: []const u8,
     at: u32 = 0,
+    /// The bytes it has in the file, where they are not the text: a
+    /// list's `$email` in a test that plays the list is its value.
+    size: ?u32 = null,
+
+    /// Where it ends in the file.
+    pub fn end(word: Word) u32 {
+        return word.at + (word.size orelse @as(u32, @intCast(word.text.len)));
+    }
 
     fn eql(a: Word, b: Word) bool {
         return std.mem.eql(u8, a.text, b.text);
@@ -122,10 +154,14 @@ pub const Word = struct {
     }
 
     /// The part of the word from `start` to `end`.
-    pub fn part(word: Word, start: usize, end: usize) Word {
-        assert(start <= end);
-        assert(end <= word.text.len);
-        return .{ .text = word.text[start..end], .at = word.at + @as(u32, @intCast(start)) };
+    pub fn part(word: Word, start: usize, stop: usize) Word {
+        assert(start <= stop);
+        assert(stop <= word.text.len);
+        // Its bytes in the file are others: the whole of it is shown.
+        if (word.size) |size| {
+            return .{ .text = word.text[start..stop], .at = word.at, .size = size };
+        }
+        return .{ .text = word.text[start..stop], .at = word.at + @as(u32, @intCast(start)) };
     }
 };
 
@@ -138,6 +174,17 @@ pub const Step = struct {
     /// The step's line, whole.
     line: Word,
     action: Action,
+    /// The step is a list's, and its places are in the list's file.
+    played: ?*const Played = null,
+};
+
+/// A list, played by a line of a test.
+pub const Played = struct {
+    /// The list's file.
+    path: []const u8,
+    content: []const u8,
+    /// The test's line.
+    line: Word,
 };
 
 pub const Action = union(enum) {
@@ -147,6 +194,64 @@ pub const Action = union(enum) {
     let: Let,
     at: At,
     after: After,
+    packs: Packs,
+    /// Only as a test's text has it: `check_lists.expand` puts the list's
+    /// steps in its place before anything is run.
+    plays: Plays,
+
+    /// The `$name` this step gives a value itself, without its `$`: a
+    /// name that has one already is refused, and a list's is its own.
+    pub fn name_given(action: *const Action) ?Word {
+        return switch (action.*) {
+            .let => |*let| let.name,
+            .packs => |*packs| packs.name,
+            .request, .worker_end, .expect, .at, .after, .plays => null,
+        };
+    }
+};
+
+/// `ann packs $photo jpg 48213 private`: a file that a page's `pack` has
+/// sent, whole, and that nothing has saved yet. `$photo` is its name from
+/// here on. Who may see it is always written (owner, 2026-12-28): a test
+/// that left it out would say nothing of what the page has to say.
+pub const Packs = struct {
+    who: Word,
+    /// Without its `$`.
+    name: Word,
+    extension: pack_name.Extension,
+    size: u32,
+    access: pack_name.Kind,
+    /// As a `let`'s.
+    shown: ?[]const u8 = null,
+};
+
+/// `ann plays sign_in {"email": "ann@example.com"}`.
+pub const Plays = struct {
+    who: Word,
+    /// The list, by its file's name.
+    list: Word,
+    /// One JSON object, as written; none when the list uses no value.
+    data: ?Word,
+    /// The fields of it, in the order written, each once.
+    values: []const Field,
+
+    /// A value given to a list: a text, a number or a `$name`.
+    pub const Field = struct {
+        /// Without its quotes.
+        name: Word,
+        /// As written, with its quotes.
+        source: Word,
+        value: ListValue,
+    };
+
+    pub const ListValue = union(enum) {
+        /// What a `$name` of the test stands for.
+        name: []const u8,
+        /// A text, its escapes read.
+        text: []const u8,
+        /// A number, as written.
+        number: []const u8,
+    };
 };
 
 /// `ann POST /orders {...}`: who asks, and for what.
@@ -232,7 +337,13 @@ pub const Value = union(enum) {
 };
 
 /// `let code = SELECT ...`: the one value of one row, by a name.
-pub const Let = struct { name: Word, sql: Word };
+pub const Let = struct {
+    name: Word,
+    sql: Word,
+    /// What a failure calls it, where that is not its name: a list's
+    /// `$code`, played a second time, is `$code_2` in the test.
+    shown: ?[]const u8 = null,
+};
 
 /// `at 2026-12-26 10:00`, in UTC: minutes since 1970.
 pub const At = struct { minutes: u32 };
@@ -273,8 +384,12 @@ pub const minutes_max = minutes_of(at_year_max, 12, 31, 23, 59).?;
 /// The words a step begins with, and those of an expectation: never a
 /// person's name.
 const words_reserved = [_][]const u8{
-    "test", "expect", "let", "at", "after", "shows", "hides", "ends", "given",
+    "test",  "expect", "let",   "at",    "after", "shows",
+    "hides", "ends",   "given", "plays", "packs", they,
 };
+
+/// The person of a list: whoever plays it.
+pub const they = "they";
 
 // =====================================================================
 // Names
@@ -376,6 +491,29 @@ pub fn parse(
     content: []const u8,
     refusals: *Refusals,
 ) error{OutOfMemory}!?Test {
+    return parse_file(arena, content, .written, refusals);
+}
+
+/// The list of steps `content` holds, as `parse` reads a test. Its name
+/// is what the list does.
+pub fn parse_list(
+    arena: std.mem.Allocator,
+    content: []const u8,
+    refusals: *Refusals,
+) error{OutOfMemory}!?Test {
+    const list = try parse_file(arena, content, .list, refusals) orelse return null;
+    for (list.steps) |*step| assert(step.action != .plays);
+    return list;
+}
+
+const FileKind = enum { written, list };
+
+fn parse_file(
+    arena: std.mem.Allocator,
+    content: []const u8,
+    kind: FileKind,
+    refusals: *Refusals,
+) error{OutOfMemory}!?Test {
     assert(refusals.total == 0);
     if (content.len > file_size_max) {
         // The place is the first byte: the file is not read further.
@@ -389,7 +527,7 @@ pub fn parse(
             "\\u0007");
         return null;
     }
-    var parser: Parser = .{ .arena = arena, .refusals = refusals };
+    var parser: Parser = .{ .arena = arena, .refusals = refusals, .kind = kind };
     var lines = std.mem.splitScalar(u8, content, '\n');
     while (lines.next()) |line| {
         const at: u32 = @intCast(@intFromPtr(line.ptr) - @intFromPtr(content.ptr));
@@ -397,10 +535,17 @@ pub fn parse(
     }
     try parser.step_close();
     if (parser.name == null and refusals.total == 0) {
-        refusals.add(.name_missing, .{ .text = "", .at = 0 }, "an empty file", help_name);
+        const empty: Word = .{ .text = "", .at = 0 };
+        switch (kind) {
+            .written => refusals.add(.name_missing, empty, "an empty file", help_name),
+            .list => refusals.add(.list_name_missing, empty, "an empty file", help_list_name),
+        }
     }
     if (parser.steps.items.len == 0 and refusals.total == 0) {
-        refusals.add(.steps_missing, parser.name.?, "no step follows", help_steps);
+        refusals.add(switch (kind) {
+            .written => .steps_missing,
+            .list => .list_steps_missing,
+        }, parser.name.?, "no step follows", help_steps);
     }
     if (refusals.total > 0) return null;
     assert(parser.steps.items.len <= steps_max);
@@ -424,10 +569,18 @@ fn character_refused(content: []const u8) ?usize {
 }
 
 const help_name = "the first line is the test's name: `test: the stock is back after a cancel`";
+const help_list_name =
+    "the first line says what the steps do: `steps: ask for a code by email, and give it back`";
 const help_steps =
     "a step begins its line, and is one of: `ann GET /orders`, `ann POST /orders {...}`, " ++
     "`<worker> $id ends <action> {...}`, `expect SELECT ...`, `let name = SELECT ...`, " ++
-    "`at 2026-12-26 10:00`, `after 10m`";
+    "`at 2026-12-26 10:00`, `after 10m`, `" ++ packs_example ++ "`, `ann plays <list> {...}`";
+const packs_example = "ann packs $photo jpg 48213 private";
+/// Both words and what each means, and which one to take.
+const help_packs_access = "end the line with `private`, for a file that only an action of yours " ++
+    "shows (`page.pack`), or `public`, for one that anybody who has its name may see: `" ++
+    packs_example ++ "`. Write the one that the page's `pack` says. Most files are private; a " ++
+    "product's photo is public";
 
 /// What to write in place of a line that is no step: what is missing,
 /// when it is seen, and else what the steps are.
@@ -439,7 +592,8 @@ fn step_help(line: Word) []const u8 {
         return "a test has no comments: its name, `test: ...`, says what it is about";
     }
     if (method_parse(first.text) != null) {
-        return "who asks? Any name before the method: `ann GET /orders`";
+        return "who asks? Any name before the method: `ann GET /orders`; in a list of steps, " ++
+            "`they GET /orders`";
     }
     if (first.text.len <= 8 and second.len > 0 and second.len <= 8) {
         var upper: [8]u8 = undefined;
@@ -460,6 +614,7 @@ fn step_help(line: Word) []const u8 {
 const Parser = struct {
     arena: std.mem.Allocator,
     refusals: *Refusals,
+    kind: FileKind,
     name: ?Word = null,
     steps: std.ArrayListUnmanaged(Step) = .empty,
     /// The step whose expectations are being read.
@@ -490,6 +645,8 @@ const Parser = struct {
         let: Let,
         at: At,
         after: After,
+        packs: Packs,
+        plays: Plays,
     };
 
     const How = union(enum) {
@@ -547,7 +704,20 @@ const Parser = struct {
     /// The first line that is not empty. Refused, the steps are read all
     /// the same, for their own mistakes.
     fn name_read(parser: *Parser, line: Word) void {
-        const prefix = "test:";
+        const prefix = switch (parser.kind) {
+            .written => "test:",
+            .list => "steps:",
+        };
+        const missing: check_refusal.Kind, const help = switch (parser.kind) {
+            .written => .{ .name_missing, if (std.mem.startsWith(u8, line.text, "steps:"))
+                "a list of steps is a file whose name ends in .steps: tests/sign_in.steps"
+            else
+                help_name },
+            .list => .{ .list_name_missing, if (std.mem.startsWith(u8, line.text, "test:"))
+                "a test is a file whose name ends in .test; a list of steps begins `steps: ...`"
+            else
+                help_list_name },
+        };
         const text = std.mem.trimLeft(u8, if (std.mem.startsWith(u8, line.text, prefix))
             line.text[prefix.len..]
         else
@@ -555,14 +725,14 @@ const Parser = struct {
         parser.name = .{ .text = text, .at = line.at + @as(u32, @intCast(line.text.len -
             text.len)) };
         if (!std.mem.startsWith(u8, line.text, prefix)) {
-            parser.refusals.add(.name_missing, line, "not a name", help_name);
+            parser.refusals.add(missing, line, "not a name", help);
             // It may be a step: what is under it is not blamed for it.
             parser.open = .refused;
         } else if (text.len == 0) {
-            parser.refusals.add(.name_missing, line, "no name", help_name);
+            parser.refusals.add(missing, line, "no name", help);
         } else if (text.len > test_name_size_max) {
             parser.refusals.add(.limit, parser.name.?, "too long", std.fmt.comptimePrint(
-                "a test's name is at most {d} bytes",
+                "a name is at most {d} bytes: one sentence, on one line",
                 .{test_name_size_max},
             ));
         }
@@ -601,6 +771,12 @@ const Parser = struct {
         };
         if (std.mem.startsWith(u8, second.text, "$")) {
             return parser.worker_end_read(first, second, &words);
+        }
+        if (std.mem.eql(u8, second.text, "plays")) {
+            return .{ .plays = try parser.plays_read(first, second, &words) };
+        }
+        if (std.mem.eql(u8, second.text, "packs")) {
+            return .{ .packs = try parser.packs_read(line, first, second, &words) };
         }
         return parser.request_read(first, second, &words);
     }
@@ -711,6 +887,188 @@ const Parser = struct {
         } } } };
     }
 
+    /// In a test, anyone but `they`; in a list, `they` alone.
+    fn person_check(parser: *Parser, who: Word) error{Refused}!void {
+        const is_they = std.mem.eql(u8, who.text, they);
+        switch (parser.kind) {
+            .written => if (is_they) {
+                return parser.refuse(.they_unknown, who, "who?", "write the person's name, " ++
+                    "`ann GET /orders`; `they` is for a list of steps, tests/<name>.steps");
+            },
+            .list => {
+                if (is_they) return;
+                if (person_valid(who.text)) {
+                    return parser.refuse(.list_person, who, "not `they`", "write `they`, who " ++
+                        "is whoever plays the list; what somebody else does is written in the " ++
+                        "test, or in a list that they play");
+                }
+            },
+        }
+        if (!person_valid(who.text)) {
+            return parser.refuse(.name_form, who, "not a person's name", help_name_form ++
+                "; `expect`, `let`, `at`, `after`, `shows`, `hides`, `ends`, `given`, " ++
+                "`plays`, `packs` and `test` are the format's own");
+        }
+    }
+
+    /// `ann packs $photo jpg 48213 private`.
+    fn packs_read(
+        parser: *Parser,
+        line: Word,
+        who: Word,
+        packs: Word,
+        words: *Words,
+    ) Error!Packs {
+        try parser.person_check(who);
+        const help = "write its name here, what kind of file it is, its bytes, and who may see " ++
+            "it: `" ++ packs_example ++ "`";
+        const name = words.next() orelse {
+            return parser.refuse(.packs_form, packs, "packs what?", help);
+        };
+        if (name.text[0] != '$' or !name_valid(name.text[1..])) {
+            return parser.refuse(.packs_form, name, "not a `$name`", help);
+        }
+        const extension_word = words.next() orelse {
+            return parser.refuse(.packs_form, line, "no kind of file, and no size", help);
+        };
+        const extension = std.meta.stringToEnum(
+            pack_name.Extension,
+            extension_word.text,
+        ) orelse return parser.refuse(.packs_form, extension_word, "not a kind that is " ++
+            "taken", "the kinds of file that are taken: " ++ extensions_list);
+        const size_word = words.next() orelse {
+            return parser.refuse(.packs_form, line, "no size", help);
+        };
+        const size = try parser.packs_size_read(size_word, help);
+        const access_word = words.next() orelse {
+            return parser.refuse(.packs_access, line, "private or public?", help_packs_access);
+        };
+        const access: pack_name.Kind = if (std.mem.eql(u8, access_word.text, "private"))
+            .private
+        else if (std.mem.eql(u8, access_word.text, "public"))
+            .public
+        else
+            return parser.refuse(.packs_access, access_word, "neither `private` nor " ++
+                "`public`", help_packs_access);
+        if (words.rest()) |more| {
+            return parser.refuse(.packs_form, more, "more than the step takes", help);
+        }
+        return .{
+            .who = who,
+            .name = name.part(1, name.text.len),
+            .extension = extension,
+            .size = size,
+            .access = access,
+        };
+    }
+
+    /// The file's bytes, as a page is held to them: none is a size too.
+    fn packs_size_read(parser: *Parser, word: Word, help: []const u8) Error!u32 {
+        for (word.text) |byte| {
+            if (!std.ascii.isDigit(byte)) {
+                return parser.refuse(.packs_form, word, "not a size in bytes", help);
+            }
+        }
+        const size = std.fmt.parseInt(u64, word.text, 10) catch std.math.maxInt(u64);
+        if (size > pack_store.size_max) {
+            return parser.refuse(.limit, word, "too large", std.fmt.comptimePrint(
+                "a file has at most {d} bytes: a page is refused a larger one before it is sent",
+                .{pack_store.size_max},
+            ));
+        }
+        return @intCast(size);
+    }
+
+    /// `ann plays sign_in {"email": "ann@example.com"}`.
+    fn plays_read(parser: *Parser, who: Word, plays: Word, words: *Words) Error!Plays {
+        if (parser.kind == .list) {
+            return parser.refuse(.list_plays, plays, "a list in a list", "write the other " ++
+                "list's steps here, or play both in the test, one line after the other");
+        }
+        try parser.person_check(who);
+        const help = "write the list and the values it uses: `ann plays sign_in {\"email\": " ++
+            "\"ann@example.com\"}`, which plays the steps in tests/sign_in.steps";
+        const list = words.next() orelse {
+            return parser.refuse(.plays_form, plays, "plays what?", help);
+        };
+        if (!name_valid(list.text)) {
+            return parser.refuse(.plays_form, list, "not a list's name", help);
+        }
+        const data = words.rest() orelse {
+            return .{ .who = who, .list = list, .data = null, .values = &.{} };
+        };
+        if (data.text.len > play_values_size_max) {
+            return parser.refuse(.limit, data, "too long", std.fmt.comptimePrint(
+                "a list is given at most {d} bytes of values: what is longer goes in the test",
+                .{play_values_size_max},
+            ));
+        }
+        if (data.text[0] != '{' or !json_check.valid(data.text)) {
+            return parser.refuse(.plays_form, data, "not one JSON object", help);
+        }
+        const values = try parser.plays_values_read(data);
+        return .{ .who = who, .list = list, .data = data, .values = values };
+    }
+
+    /// The fields of `data`, a valid JSON object of texts and numbers.
+    fn plays_values_read(parser: *Parser, data: Word) Error![]const Plays.Field {
+        const text = data.text;
+        assert(text[0] == '{');
+        const space = " \t\r";
+        const help = "a list is given texts, numbers and `$names`: `{\"email\": " ++
+            "\"ann@example.com\", \"quantity\": 2, \"order\": \"$order\"}`";
+        var fields: std.ArrayListUnmanaged(Plays.Field) = .empty;
+        var pos: usize = std.mem.indexOfNonePos(u8, text, 1, space).?;
+        // Bounded: each turn passes a field, and the object ends.
+        while (text[pos] != '}') {
+            const key = parse_bytes.json_string_bounds(text, pos).?;
+            const name = data.part(key.first, key.end);
+            const colon = std.mem.indexOfNonePos(u8, text, key.end + 1, space).?;
+            assert(text[colon] == ':');
+            const start = std.mem.indexOfNonePos(u8, text, colon + 1, space).?;
+            const stop = switch (text[start]) {
+                '"' => parse_bytes.json_string_bounds(text, start).?.end + 1,
+                '{', '[' => start + 1,
+                else => std.mem.indexOfAnyPos(u8, text, start, space ++ ",}").?,
+            };
+            const source = data.part(start, stop);
+            for (fields.items) |*other| if (other.name.eql(name)) {
+                return parser.refuse(.plays_form, name, "given twice", "give each value once");
+            };
+            try fields.append(parser.arena, .{
+                .name = name,
+                .source = source,
+                .value = switch (text[start]) {
+                    '"' => value: {
+                        const raw = source.text[1 .. source.text.len - 1];
+                        if (raw.len > 1 and raw[0] == '$' and name_valid(raw[1..])) {
+                            break :value .{ .name = raw[1..] };
+                        }
+                        const read = try string_parse(parser.arena, source.text) orelse {
+                            return parser.refuse(.plays_form, source, "holds half a " ++
+                                "character", "an escape from \\ud800 to \\udfff is half of " ++
+                                "one: write the character itself");
+                        };
+                        break :value .{ .text = read };
+                    },
+                    '-', '0'...'9' => value: {
+                        if (number_parse(source.text) == null) {
+                            return parser.refuse(.plays_form, source, "over what a number " ++
+                                "holds", "a whole number has 64 bits; a longer one is a text");
+                        }
+                        break :value .{ .number = source.text };
+                    },
+                    else => {
+                        return parser.refuse(.plays_form, source, "not a text or a number", help);
+                    },
+                },
+            });
+            pos = std.mem.indexOfNonePos(u8, text, stop, space).?;
+            if (text[pos] == ',') pos = std.mem.indexOfNonePos(u8, text, pos + 1, space).?;
+        }
+        return fields.items;
+    }
+
     fn request_read(parser: *Parser, who: Word, method_word: Word, words: *Words) Error!Begun {
         const method = method_parse(method_word.text) orelse {
             const upper = std.ascii.isUpper(method_word.text[0]);
@@ -721,11 +1079,7 @@ const Parser = struct {
             return parser.refuse(.method_unknown, method_word, "not a method", "a request is " ++
                 "GET, POST, PUT or DELETE");
         };
-        if (!person_valid(who.text)) {
-            return parser.refuse(.name_form, who, "not a person's name", help_name_form ++
-                "; `expect`, `let`, `at`, `after`, `shows`, `hides`, `ends`, `given` and " ++
-                "`test` are the format's own");
-        }
+        try parser.person_check(who);
         const path = words.next() orelse {
             return parser.refuse(.path_form, method_word, "no path", help_path);
         };
@@ -784,8 +1138,15 @@ const Parser = struct {
         if (is_answer) {
             switch (step.begun) {
                 .request, .worker_end, .expect => {},
-                .let, .at, .after => return parser.refuse(.expectation_place, first, "of a step " ++
-                    "that answers nothing", "`let`, `at` and `after` have no `->`"),
+                .let, .at, .after, .packs => return parser.refuse(
+                    .expectation_place,
+                    first,
+                    "of a step that answers nothing",
+                    "`let`, `at`, `after` and `packs` have no `->`",
+                ),
+                .plays => return parser.refuse(.expectation_place, first, "of a list", "each " ++
+                    "step in the list says what it answers; what comes after them is a step of " ++
+                    "its own"),
             }
             const expected = rest orelse {
                 return parser.refuse(.answer_form, first, "nothing follows", answer_help(
@@ -849,7 +1210,7 @@ const Parser = struct {
         switch (step.begun) {
             .request, .worker_end, .expect => {},
             // Refused before what follows the `->` was read.
-            .let, .at, .after => unreachable,
+            .let, .at, .after, .packs, .plays => unreachable,
         }
         if (!rows and step.expected.items.len == 1) {
             return parser.refuse(.answer_form, expected, "a second answer", "a step is " ++
@@ -926,6 +1287,8 @@ const Parser = struct {
             .let => |let| return .{ .let = let },
             .at => |at| return .{ .at = at },
             .after => |after| return .{ .after = after },
+            .packs => |packs| return .{ .packs = packs },
+            .plays => |plays| return .{ .plays = plays },
             .request, .worker_end, .expect => if (expected.len == 0) {
                 return parser.refuse(.answer_missing, step.line, "no `->` under it", answer_help(
                     step.begun,
@@ -933,7 +1296,7 @@ const Parser = struct {
             },
         }
         switch (step.begun) {
-            .let, .at, .after => unreachable,
+            .let, .at, .after, .packs, .plays => unreachable,
             .request => |request| {
                 const answer = try parser.action_status_read(expected[0], step.begun);
                 return .{ .request = .{
@@ -1050,7 +1413,7 @@ const Parser = struct {
             },
             .expect => "write the row it returns, its values with commas between: `-> paid, " ++
                 "ch_1`; for no row, count them: `SELECT count(*) ...` and `-> 0`",
-            .let, .at, .after => unreachable,
+            .let, .at, .after, .packs, .plays => unreachable,
         };
     }
 };
@@ -1059,6 +1422,14 @@ const help_name_form = std.fmt.comptimePrint(
     "a name is lowercase letters, digits and `_`, no digit first, at most {d} characters",
     .{name_size_max},
 );
+/// `avif, csv, docx`: what a page is let pack.
+const extensions_list = list: {
+    var text: []const u8 = "";
+    for (std.enums.values(pack_name.Extension)) |extension| {
+        text = text ++ (if (text.len > 0) ", " else "") ++ @tagName(extension);
+    }
+    break :list text;
+};
 const help_path =
     "a path begins with `/` and is written as in a browser's address, a space as `%20`; " ++
     "`$order` in it is that value";
@@ -1259,10 +1630,21 @@ fn minutes_of(year: u16, month: u8, day: u8, hour: u8, minute: u8) ?u32 {
 /// Print a test as `parse` reads it: its name, an empty line, and a line
 /// for each step and each expectation.
 pub fn write(writer: anytype, written: *const Test) !void {
+    try writer.writeAll("test: ");
+    try steps_write(writer, written);
+}
+
+/// Print a list as `parse_list` reads it.
+pub fn write_list(writer: anytype, list: *const Test) !void {
+    try writer.writeAll("steps: ");
+    try steps_write(writer, list);
+}
+
+fn steps_write(writer: anytype, written: *const Test) !void {
     assert(written.name.text.len > 0);
     assert(written.steps.len > 0);
     assert(written.steps.len <= steps_max);
-    try writer.print("test: {s}\n\n", .{written.name.text});
+    try writer.print("{s}\n\n", .{written.name.text});
     for (written.steps) |*step| try step_write(writer, &step.action);
 }
 
@@ -1307,6 +1689,18 @@ pub fn step_write(writer: anytype, action: *const Action) !void {
             after.count,
             @intFromEnum(after.unit),
         }),
+        .packs => |*packs| try writer.print("{s} packs ${s} {s} {d} {s}\n", .{
+            packs.who.text,
+            packs.name.text,
+            @tagName(packs.extension),
+            packs.size,
+            @tagName(packs.access),
+        }),
+        .plays => |*plays| {
+            try writer.print("{s} plays {s}", .{ plays.who.text, plays.list.text });
+            if (plays.data) |data| try writer.print(" {s}", .{data.text});
+            try writer.writeAll("\n");
+        },
     }
 }
 
@@ -1401,6 +1795,11 @@ fn action_equal(a: *const Action, b: *const Action) bool {
         .let => |let| let.name.eql(b.let.name) and let.sql.eql(b.let.sql),
         .at => |at| at.minutes == b.at.minutes,
         .after => |after| after.count == b.after.count and after.unit == b.after.unit,
+        .packs => |*packs| packs.who.eql(b.packs.who) and packs.name.eql(b.packs.name) and
+            packs.extension == b.packs.extension and packs.size == b.packs.size and
+            packs.access == b.packs.access,
+        .plays => |*plays| plays.who.eql(b.plays.who) and plays.list.eql(b.plays.list) and
+            Word.eql_maybe(plays.data, b.plays.data),
     };
 }
 
@@ -1583,6 +1982,8 @@ const test_text =
     \\    -> payment_failed ok
     \\let code = SELECT code FROM login_codes WHERE email = 'ann@example.com'
     \\after 10m
+    \\ann packs $photo jpg 48213 private
+    \\bob packs $sheet xlsx 0 public
     \\expect SELECT status, charge_id, note, total FROM orders ORDER BY status
     \\    -> paid, ch_1, "a, b", 5
     \\    -> pending, null, "", 5.0
@@ -1603,7 +2004,7 @@ test "parse: each word of the format, and its printing" {
     const arena = arena_instance.allocator();
     const read = try test_parse(arena, test_text);
     try testing.expectEqualStrings("the stock is back after a cancel", read.name.text);
-    try testing.expectEqual(@as(usize, 11), read.steps.len);
+    try testing.expectEqual(@as(usize, 13), read.steps.len);
 
     const order = read.steps[2].action.request;
     try testing.expectEqualStrings("ann", order.who.text);
@@ -1629,10 +2030,17 @@ test "parse: each word of the format, and its printing" {
     );
     try testing.expectEqualStrings("{}", read.steps[6].action.worker_end.given.?.text);
     try testing.expectEqual(@as(u32, 600), read.steps[9].action.after.seconds());
-    const values = read.steps[10].action.expect.rows[0].values;
+    const photo = read.steps[10].action.packs;
+    try testing.expectEqualStrings("ann", photo.who.text);
+    try testing.expectEqualStrings("photo", photo.name.text);
+    try testing.expectEqual(.jpg, photo.extension);
+    try testing.expectEqual(@as(u32, 48213), photo.size);
+    try testing.expectEqual(.private, photo.access);
+    try testing.expectEqual(.public, read.steps[11].action.packs.access);
+    const values = read.steps[12].action.expect.rows[0].values;
     try testing.expectEqualStrings("a, b", values[2].text);
     try testing.expectEqual(@as(i64, 5), values[3].integer);
-    const second = read.steps[10].action.expect.rows[1].values;
+    const second = read.steps[12].action.expect.rows[1].values;
     try testing.expect(second[1] == .null);
     try testing.expectEqual(@as(f64, 5), second[3].real);
 
@@ -1787,8 +2195,153 @@ test "parse: what is not the format is refused, at its place" {
         .{ .value_form, "9223372036854775808", "test: a\nexpect SELECT 1\n" ++
             "    -> 9223372036854775808" },
         .{ .value_form, "1e999", "test: a\nexpect SELECT 1\n    -> 1e999" },
+        // Of the line that plays a list.
+        .{ .name_missing, "steps: a", "steps: a\nafter 1s" },
+        .{ .they_unknown, "they", "test: a\nthey GET /\n    -> root ok" },
+        .{ .they_unknown, "they", "test: a\nthey plays sign_in" },
+        .{ .name_form, "plays", "test: a\nplays GET /\n    -> root ok" },
+        .{ .name_form, "Ann", "test: a\nAnn plays sign_in" },
+        .{ .plays_form, "plays", "test: a\nann plays" },
+        .{ .plays_form, "sign_in.steps", "test: a\nann plays sign_in.steps" },
+        .{ .plays_form, "with", "test: a\nann plays sign_in with" },
+        .{ .plays_form, "[1]", "test: a\nann plays sign_in [1]" },
+        .{ .plays_form, "a", "test: a\nann plays b {\"a\": 1, \"a\": 2}" },
+        .{ .plays_form, "true", "test: a\nann plays b {\"a\": true}" },
+        .{ .plays_form, "null", "test: a\nann plays b {\"a\": null}" },
+        .{ .plays_form, "{", "test: a\nann plays b {\"a\": {}}" },
+        .{ .plays_form, "9223372036854775808", "test: a\n" ++
+            "ann plays b {\"a\" : 9223372036854775808 }" },
+        .{ .plays_form, "\"\\ud800\"", "test: a\nann plays b {\"a\": \"\\ud800\"}" },
+        .{ .expectation_place, "->", "test: a\nann plays b\n    -> root ok" },
+        .{ .expectation_place, "shows", "test: a\nann plays b\n    shows \"a\"" },
+        .{ .expectation_place, "given", "test: a\nann plays b\n    given {}" },
+        // Of a file: who may see it is always said.
+        .{ .packs_access, "ann packs $a jpg 1", "test: a\nann packs $a jpg 1" },
+        .{ .packs_access, "secret", "test: a\nann packs $a jpg 1 secret" },
+        .{ .packs_access, "Private", "test: a\nann packs $a jpg 1 Private" },
+        .{ .packs_form, "packs", "test: a\nann packs" },
+        .{ .packs_form, "photo", "test: a\nann packs photo jpg 1 public" },
+        .{ .packs_form, "$", "test: a\nann packs $ jpg 1 public" },
+        .{ .packs_form, "ann packs $a", "test: a\nann packs $a" },
+        .{ .packs_form, "ann packs $a jpg", "test: a\nann packs $a jpg" },
+        .{ .packs_form, "html", "test: a\nann packs $a html 1 public" },
+        .{ .packs_form, "private", "test: a\nann packs $a jpg private" },
+        .{ .packs_form, "-1", "test: a\nann packs $a jpg -1 public" },
+        .{ .packs_form, "x", "test: a\nann packs $a jpg 1 public x" },
+        .{ .limit, "16777217", "test: a\nann packs $a jpg 16777217 public" },
+        .{ .limit, "9" ** 30, "test: a\nann packs $a jpg " ++ "9" ** 30 ++ " public" },
+        .{ .expectation_place, "->", "test: a\nann packs $a jpg 1 public\n    -> ok" },
+        .{ .expectation_place, "shows", "test: a\nann packs $a jpg 1 public\n  shows \"a\"" },
+        .{ .they_unknown, "they", "test: a\nthey packs $a jpg 1 public" },
+        .{ .name_form, "packs", "test: a\npacks GET /\n    -> root ok" },
     };
     for (cases) |case| try refused_expect(case[0], case[1], case[2]);
+}
+
+test "parse_list: a list is a person's steps, and no test" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const text =
+        \\steps: ask for a code, and give it back
+        \\
+        \\they POST /login/request {"email": "$email"}
+        \\    -> request_login_code ok
+        \\    shows "Look"
+        \\send_mail $ask ends mail_sent {}
+        \\    -> ok
+        \\let code = SELECT code FROM login_codes WHERE email = $email
+        \\after 1s
+        \\they packs $photo png 7 public
+        \\
+    ;
+    var refusals: Refusals = .{};
+    const read = (try parse_list(arena, text, &refusals)).?;
+    try testing.expectEqualStrings("ask for a code, and give it back", read.name.text);
+    var printed: std.ArrayListUnmanaged(u8) = .empty;
+    try write_list(printed.writer(arena), &read);
+    try testing.expectEqualStrings(text, printed.items);
+
+    for ([_]struct { check_refusal.Kind, []const u8, []const u8 }{
+        .{ .list_name_missing, "", "" },
+        .{ .list_name_missing, "test: a", "test: a\nafter 1s" },
+        .{ .list_name_missing, "steps:", "steps:\nafter 1s" },
+        .{ .list_steps_missing, "a", "steps: a\n" },
+        .{ .list_person, "ann", "steps: a\nann GET /\n    -> root ok" },
+        .{ .name_form, "They", "steps: a\nThey GET /\n    -> root ok" },
+        .{ .list_person, "ann", "steps: a\nann packs $a jpg 1 public" },
+        .{ .packs_access, "they packs $a jpg 1", "steps: a\nthey packs $a jpg 1" },
+        .{ .list_plays, "plays", "steps: a\nthey plays sign_in" },
+        .{ .list_plays, "plays", "steps: a\nann plays sign_in {}" },
+        // What it does not say, it is asked for, as a test is.
+        .{ .answer_missing, "they GET /", "steps: a\nthey GET /\nafter 1s" },
+        .{ .answer_form, "root", "steps: a\nthey GET /\n    -> root" },
+        .{ .sql_form, "UPDATE a SET b = 1", "steps: a\nexpect UPDATE a SET b = 1\n    -> 1" },
+        .{ .step_unknown, "if paid", "steps: a\nif paid" },
+        .{ .step_unknown, "repeat 3 times", "steps: a\nrepeat 3 times" },
+    }) |case| {
+        var found: Refusals = .{};
+        try testing.expect(try parse_list(arena, case[2], &found) == null);
+        try testing.expectEqual(@as(u32, 1), found.total);
+        try testing.expectEqual(case[0], found.items.get(0).kind);
+        try testing.expectEqualStrings(case[1], found.items.get(0).span.text(case[2]));
+    }
+}
+
+test "parse: the values a line gives a list" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const read = try test_parse(arena, "test: a\nann plays b\n" ++
+        "bob plays sign_in { \"a\" :\t\"x\\u0041, }\" , \"b\":-1.5e3,\"c\": \"$lamp\", " ++
+        "\"d\": \"$5\" }\nann plays b {}");
+    try testing.expectEqual(@as(usize, 0), read.steps[0].action.plays.values.len);
+    try testing.expect(read.steps[0].action.plays.data == null);
+    const plays = &read.steps[1].action.plays;
+    try testing.expectEqualStrings("bob", plays.who.text);
+    try testing.expectEqualStrings("sign_in", plays.list.text);
+    try testing.expectEqual(@as(usize, 4), plays.values.len);
+    try testing.expectEqualStrings("a", plays.values[0].name.text);
+    try testing.expectEqualStrings("xA, }", plays.values[0].value.text);
+    try testing.expectEqualStrings("-1.5e3", plays.values[1].value.number);
+    try testing.expectEqualStrings("lamp", plays.values[2].value.name);
+    try testing.expectEqualStrings("$5", plays.values[3].value.text);
+
+    // The values at their limit, and one byte over it.
+    const line = "test: a\nann plays b ";
+    const values = "{\"a\": \"" ++ "x" ** (play_values_size_max - 9) ++ "\"}";
+    comptime assert(values.len == play_values_size_max);
+    _ = try test_parse(arena, line ++ values);
+    const over = values[0 .. values.len - 1] ++ " }";
+    try refused_expect(.limit, over, line ++ over);
+}
+
+test "parse: a file with nobody said to see it is told both words, and what each means" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const text = "test: a\nann packs $photo jpg 48213";
+    var refusals: Refusals = .{};
+    try testing.expect(try parse(arena, text, &refusals) == null);
+    var written: std.ArrayListUnmanaged(u8) = .empty;
+    try refusals.write(written.writer(arena), .{ .path = "tests/a.test", .content = text });
+    try testing.expectEqualStrings(
+        \\error[packs_access]: a step adds a file and does not say who may see it
+        \\ --> tests/a.test:2:1
+        \\  |
+        \\1 | test: a
+        \\2 | ann packs $photo jpg 48213
+        \\  | ^^^^^^^^^^^^^^^^^^^^^^^^^^ private or public?
+        \\  |
+        \\  = why: a page says it of each file, `{ public: false }` or `{ public: true }`, and
+    ++ " nothing is taken for you: a file shown to too many people cannot be taken back\n" ++
+        \\  = help: end the line with `private`, for a file that only an action of yours shows
+    ++ " (`page.pack`), or `public`, for one that anybody who has its name may see: `ann packs " ++
+        "$photo jpg 48213 private`. Write the one that the page's `pack` says. Most files are " ++
+        "private; a product's photo is public\n\n", written.items);
 }
 
 test "parse: every mistake of a file is shown, one for each step" {
@@ -1865,6 +2418,7 @@ test "parse: at a limit, and one over it" {
     _ = try test_parse(arena, get ++ page ** page_lines_max);
     try refused_expect(.limit, "hides", get ++ page ** (page_lines_max + 1));
     _ = try test_parse(arena, "test: a\nafter 8784h\nafter 31622400s");
+    _ = try test_parse(arena, "test: a\nann packs $a pdf 16777216 private");
     const given = "{\"a\": \"" ++ "x" ** (given_size_max - 9) ++ "\"}";
     comptime assert(given.len == given_size_max);
     const end = "test: a\npay $o ends paid\n    given ";

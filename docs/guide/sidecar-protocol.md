@@ -25,11 +25,12 @@ request SHM name as CLI arg 1. The worker SHM name is
 `{request_name}-workers`. Both regions are POSIX shared memory (POSIX
 `shm_open` — `/dev/shm/` on Linux, kernel-managed on macOS).
 
-Whoever starts the sidecar is given the two values it needs, the
-request SHM name and the control socket path, as `SHM` and `SOCK`:
-`tiger-web dev` sets them for the project's `start` hook, and a server
-started with a sidecar command (`tiger-web start ... -- <command>`)
-sets them in that command's environment.
+The server starts the sidecar of a TypeScript project itself, in the
+project's folder (`node --import tsx
+tigerweb/node/src/bin/tigerweb-sidecar.ts <shm name> <socket path>`), and
+gives it the same two values in its environment, as `SHM` and `SOCK`. A
+server started with `--sidecar=<path>` starts none and listens there:
+whoever starts the sidecar gives it both.
 
 A server that is killed leaves its two regions behind. The next server
 on the same port removes and recreates them, so a machine holds one
@@ -60,26 +61,25 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
 - `process` is this sidecar process's id, never 0: the one the server
   started it with, given in its environment as `TIGERWEB_PROCESS`
   (decimal; another each time the server starts a process). A server
-  that starts its sidecars (`start ... -- <command>`, and `tiger-web
-  dev`) pairs only a process it started and has not reaped: the id must
+  that starts its sidecars (`tiger-web start` without `--sidecar`, and
+  `tiger-web dev`) pairs only a process it started and has not reaped: the id must
   be one it gave, in the role it gave it with, and the kernel must put
   the process on the connection in that process's process group (it
   reads the peer's pid when the server accepts the connection, and that
   pid's group), and the process on the connection must be that process
-  itself, the one the server started: not one it started (an `sh -c`
+  itself, the one the server started: not one it started (a shell
   that does not `exec`, `npx`). Such a READY stops the server, which
-  says to start the sidecar with `exec` and no wrapper: whatever maps
+  says that a `node` that starts another process cannot be used: whatever maps
   the shared memory has to be the process whose end the server sees
   when it reaps it. A process that forks after it connected and leaves
   its mapping to its child is not caught: an adapter must not do it.
   It kills a process it gives up on by this id, which is its process
   group: a sidecar keeps every process it starts in its group. A
-  process that leaves its group (`setsid`, a start hook that
-  daemonizes) is not reached by that kill, and one that left before it
+  process that leaves its group (`setsid`, a daemon) is not reached by that kill, and one that left before it
   connected, or that runs in another pid namespace (`docker run`), is
   refused. A worker process is started only so: without
   `TIGERWEB_PROCESS` the SDK's worker host refuses to start. A request
-  process someone else runs (`--sidecar` without `--`) draws 64 random
+  process someone else runs (`--sidecar`) draws 64 random
   bits for itself; that server pairs it unchecked, never kills it, and
   pairs no worker process. The server refuses a READY whose id is 0 or
   is another connected sidecar's. It names this id in the worker slots
@@ -95,7 +95,7 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
   begins with `-->` (`--> path:line:column`), when it says the reason
   again in short.
 - `registry_checksum` identifies the operation registry
-  (`tigerweb/operations.json`) the sidecar was built from. Operations
+  (`operations.json`) the sidecar was built from. Operations
   cross the wire as bare `u16` values, so a sidecar built from a different
   registry than the server binary would have every operation misread.
 - `handlers_fingerprint` is a hash of the code this process answers
@@ -379,7 +379,7 @@ panic outside a phase, an exception in its own loop) does not answer:
 it ends its process, and the server fails the CALLs that process held
 and starts another, as for any process that ends.
 
-On a server started with `--failures-on-page` (what `tiger-web dev`
+On a server started with `--development` (what `tiger-web dev`
 passes), an `assertion` stops the server: its record is written, its
 failure page sent, then the server exits with code 3, and `dev` says
 the record's text and starts it again at the next save. A worker's
@@ -614,7 +614,7 @@ The order `0` (that one digit) is accepted and is no call: the engine's
 own stream of a page and its reopenings send it, and the CALLs carry 0
 for both. Both are 0 for a request without the header, a submitted operation, a
 cron's run and a live page rendered again. The adapter gives every
-function of the operation `dispatch` (`req.dispatch`, `ctx.dispatch`):
+function of the operation `call` (`req.call`, `ctx.call`):
 `{ page, order }`, the page as 32 lowercase hex digits, or null for 0.
 An adapter refuses as a failure a page without an order or an order
 without a page, and either with visitor 0.

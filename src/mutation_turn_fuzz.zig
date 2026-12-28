@@ -920,8 +920,8 @@ fn server_init(env: *Env, seed: u64) !void {
     env.sm = StateMachine.init(&env.storage, 0, sim_io.test_key);
     env.tracer = try Trace.Tracer.init(env.allocator, env.time_sim.time(), .{});
 
-    var pending_index = App.Wal.PendingIndex{};
-    env.wal = try App.Wal.open(wal_path, &pending_index, &env.storage, env.prng.int(u128) | 1);
+    const pending_index = try App.Wal.PendingIndex.create(env.allocator);
+    env.wal = try App.Wal.open(wal_path, pending_index, &env.storage, env.prng.int(u128) | 1);
     env.commit_log.fd = try std.posix.open(wal_path, .{ .ACCMODE = .RDONLY }, 0);
     // Past the log's root: every entry from here on is a commit.
     env.commit_log.offset = @intCast((try std.posix.fstat(env.commit_log.fd)).size);

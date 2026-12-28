@@ -782,8 +782,13 @@ const shared_path_exceptions = [_]struct { path: []const u8, literal: []const u8
         .literal = "\"" ++ shared_tmp ++ "/tiger_web_admin_3000.sock\"",
     },
     .{ .path = "src/main.zig", .literal = "\"" ++ shared_tmp ++ "/tiger_web_sidecar_\"" },
-    // `tiger-web dev`'s socket for the server it starts.
-    .{ .path = "cli.zig", .literal = "\"" ++ shared_tmp ++ "/tigerweb-dev-{d}.sock\"" },
+    // The same path, for a test's own server, and for `tiger-web dev`,
+    // which removes what the server it ended left.
+    .{
+        .path = "src/framework/testing/paths.zig",
+        .literal = "\"" ++ shared_tmp ++ "/tiger_web_sidecar_{d}.sock\"",
+    },
+    .{ .path = "cli.zig", .literal = "\"" ++ shared_tmp ++ "/tiger_web_sidecar_{d}.sock\"" },
     // TB's file: the system's temporary directory when the environment
     // names none.
     .{ .path = "src/framework/multiversion.zig", .literal = "\"" ++ shared_tmp ++ "\")" },
@@ -2393,6 +2398,7 @@ test "tidy extensions" {
         .{".bin"}, // packages/vectors/*.bin (cross-language test vectors)
         .{".litmus"}, // docs/internal/models/handoff/*.litmus (herd7's tests of rule H)
         .{".lock"}, // packages/rust/kissly/Cargo.lock (the Rust SDK's committed lockfile)
+        .{".steps"}, // examples/*/tests/*.steps (lists of steps that written tests play)
         .{".test"}, // examples/*/tests/*.test (written tests that `tiger-web check` plays)
         // .dockerignore is a dotfile, not an extension — handled in exceptions below.
     });
@@ -2455,7 +2461,7 @@ test "tidy extensions" {
 }
 
 /// Tiger-web addition: every file of the TypeScript package is embedded
-/// in the CLI. It writes the package into a project's node_modules
+/// in the CLI. It writes the package into a project's tigerweb/node
 /// from a list in `cli.zig`; a file missing from the list is missing in
 /// every new project, where the sidecar then fails to start. That
 /// happened to `route_request.ts` (added in 0739b67, found 2026-12-04),

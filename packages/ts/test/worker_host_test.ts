@@ -22,7 +22,7 @@ import type { AddressInfo } from "node:net";
 import { spawnSync } from "node:child_process";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { WorkerHost } from "../src/worker_host.ts";
+import { lookWait, WorkerHost } from "../src/worker_host.ts";
 import { workerSlotsOpen, type WorkerSlots } from "../src/worker_slot.ts";
 import { action } from "../src/action.ts";
 import { pack, unpack } from "../src/pack.ts";
@@ -542,6 +542,27 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
     reclaim(region, 1);
     requestId += 2n;
   }
+}
+
+// --- A process with no run looks less often the longer it has none.
+// With a run it looks for the server's stop alone.
+for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], [1e9, 5]]) {
+  check(`no run for ${idle_ms} ms: the next look after ${wait} ms`,
+    lookWait(false, idle_ms) === wait, String(lookWait(false, idle_ms)));
+  check(`a run, ${idle_ms} ms after the last: the next look after 1 ms`,
+    lookWait(true, idle_ms) === 1, String(lookWait(true, idle_ms)));
+}
+
+// --- The end of a run is told, once its slot is finished: the process
+// looks for its next at once.
+{
+  const { region, host } = regionWithHost();
+  const freed: boolean[] = [];
+  host.freed = () => freed.push(!host.running && resultOf(region, 0, 45n) !== null);
+  dispatch(region, 0, mine, 45n, "quiet", "{}");
+  await pump(host, () => !host.running && resultOf(region, 0, 45n) !== null);
+  check("a run that ended is told, once, its slot finished", JSON.stringify(freed) === "[true]",
+    JSON.stringify(freed));
 }
 
 // --- A failure's text is cut to what a RESULT carries.

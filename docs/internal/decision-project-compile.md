@@ -163,8 +163,8 @@ The server prints its port when it is ready, always; that line is how
 An operation's number is written into every log entry, where it says
 which operation made the entry, and into every frame the server and
 the sidecar exchange. If numbers moved, the log would name the wrong
-operation for everything written before. So `tigerweb/operations.json`
-is checked in and:
+operation for everything written before. So `operations.json`,
+at the project's root, is checked in and:
 
 - Only grows. A number is never reused; an operation whose handlers are
   deleted stays in the registry and the enum, with no route and no
@@ -203,17 +203,51 @@ the server's `start`, `trace`, `schema`, `benchmark`.
   `zig-out/bin/tiger-web`, the shop's server, which every test and
   benchmark here runs, and `zig-out/dist/tiger-web` (`zig build cli`),
   the one handed out.
-- The config file is `.tigerweb`, the generated directory `tigerweb/`.
+- The config file is `.tigerweb`, the generated directory `tigerweb/`,
+  and `operations.json` is beside it.
+
+## A project's shape (owner, 2026-12-17; built 2026-12-27)
+
+- **Actions are in `src/`**, and no command takes a path to them. A
+  project had one of three places, and a wrong one was found by building.
+- **Commands find the project.** The nearest folder upward with a
+  `.tigerweb` file is the project's root, and every path given to a
+  command counts from it (`project_root.zig`).
+- **`tigerweb/` is generated and ignored, all of it.** `operations.json`
+  is the one file a build writes that a person commits, so it is at the
+  root, where a person sees it.
+- **`.tigerweb` has no hooks.** `build =` and `start =` were one line
+  each, the same in every project; the CLI and the server run them.
+- **`.tigerweb` names the version** of `tiger-web` (`version = 0.1.0`),
+  and a build by another one is refused, naming both.
+- **The TypeScript package comes from the program alone.** The CLI writes
+  it to `tigerweb/node/`; `package.json` names it as a local folder
+  (`"tigerweb-node": "file:tigerweb/node"`), so npm links to it and never
+  asks the registry. The lockfile has it as a link (`node_modules/tigerweb-node`,
+  `"link": true`) with an entry for the folder, no hash: `npm ci` takes
+  it whether or not the folder is there yet. It was written into
+  `node_modules/`, where `npm ci` deleted it.
+- **`dev` and `build` install**: `npm install`, when `node_modules` is
+  missing or older than `package-lock.json` or `package.json`
+  (`project_tools.install_needed`). `tiger-web dev` alone is enough in a
+  fresh clone (`project_tests_shape.zig`).
+- What a project had before is refused with what to write instead
+  (`arguments_gone.zig`, and `dot_tigerweb_key_gone`,
+  `registry_misplaced`, `actions_dir_there` in `cli.zig`). Nothing old is
+  still read.
 
 ## Running the built server
 
 Decided while making `start` work for a project (it had only ever run
 under `dev`):
 
-- **The server starts and supervises its sidecar.** What follows `--` is
-  the sidecar's command; the server gives it two environment variables,
-  `SHM` and `SOCK`, which the `.tigerweb` start hook is given under
-  `dev` too (`dev` starts the server so, with the hook after `--`).
+- **The server starts and supervises its sidecar**, with no command
+  given (owner, 2026-12-17): `node --import tsx
+  tigerweb/node/src/bin/tigerweb-sidecar.ts`, in the project's folder
+  (`command_typescript`, `server_processes.zig`). Until 2026-12-27 it was
+  what followed `--`, which every project copied from the scaffold, and
+  the `start` hook of `.tigerweb` under `dev`: one line, never to be
+  changed, and every wrong copy of it a site whose pages all failed.
 - **Shared memory is named by port** (`tiger-<port>`,
   `tiger-<port>-workers`), not by process id. One pair per port, and the
   next server on the port replaces it, so a killed server leaves nothing

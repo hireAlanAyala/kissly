@@ -4,7 +4,7 @@
 //   node packages/client/test/shop_page.js <base url>
 //
 // What a person typed and the shop refuses: the page keeps it, and each
-// message is beside its field (examples/ecommerce-ts/handlers/limits.ts).
+// message is beside its field (examples/ecommerce-ts/src/limits.ts).
 // Taken, the messages are gone and the form is empty.
 //
 // Run by `zig build test-project` (src/project_tests_shop.zig). No

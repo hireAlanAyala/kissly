@@ -75,6 +75,16 @@ pub const Site = struct {
     /// The server is told that its database may be lost.
     development: bool = false,
     saved_count: u32 = 0,
+    /// The project's folder the commands are run in, when the test needs
+    /// one (`settings`).
+    project: ?testing.TmpDir = null,
+
+    /// Have the commands from here on run in a project whose `.tigerweb`
+    /// is `text`.
+    pub fn settings(site: *Site, text: []const u8) !void {
+        if (site.project == null) site.project = testing.tmpDir(.{});
+        try site.project.?.dir.writeFile(.{ .sub_path = ".tigerweb", .data = text });
+    }
 
     pub fn init(site: *Site, disk_mb: ?u32) !void {
         try site.init_empty(disk_mb);
@@ -95,7 +105,7 @@ pub const Site = struct {
         errdefer site.arena_state.deinit();
 
         site.env = try std.process.getEnvMap(site.arena());
-        // Without one a start warns, before anything else it says.
+        // Without one a start refuses, before it looks at anything else.
         try site.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
 
         site.folder = try site.tmp.dir.realpathAlloc(site.arena(), ".");
@@ -107,6 +117,7 @@ pub const Site = struct {
     pub fn deinit(site: *Site) void {
         if (site.server != null) site.kill() catch {};
         if (site.disk) |*disk| disk.deinit();
+        if (site.project) |*project| project.cleanup();
         site.tmp.cleanup();
         site.arena_state.deinit();
     }
@@ -128,6 +139,10 @@ pub const Site = struct {
     pub fn command(site: *Site, arguments: []const []const u8) ![]const []const u8 {
         var list = std.ArrayList([]const u8).init(site.arena());
         if (site.disk) |*disk| try list.appendSlice(&disk.prefix());
+        if (site.project) |project| {
+            const folder = try project.dir.realpathAlloc(site.arena(), ".");
+            try list.appendSlice(&.{ "env", "-C", folder });
+        }
         try list.append(tiger_web);
         try list.appendSlice(arguments);
         return list.items;
@@ -136,7 +151,10 @@ pub const Site = struct {
     pub fn start_command(site: *Site, more: []const []const u8) ![]const []const u8 {
         var list = std.ArrayList([]const u8).init(site.arena());
         try list.appendSlice(&.{
-            "start", "--port=0", try std.fmt.allocPrint(site.arena(), "--data={s}", .{site.folder}),
+            "start",
+            "--address=127.0.0.1",
+            "--port=0",
+            try std.fmt.allocPrint(site.arena(), "--data={s}", .{site.folder}),
         });
         if (site.development) try list.append("--development");
         try list.appendSlice(more);
@@ -442,11 +460,12 @@ test "data: a disk without room for the failure record is left its room, and the
     try testing.expect(std.mem.indexOf(u8, said, "no room for the failure record: it needs " ++
         "129 MB more, 64 MB have to stay free after it, and 17") != null);
     try testing.expect(std.mem.indexOf(u8, said, "The site runs without it: why a request " ++
-        "failed is not kept. Make room and start again, or keep fewer with --failures=<n>: " ++
-        "256 take 130 MB\n") != null);
+        "failed is not kept. Make room and start again, or keep fewer, with failures_max in " ++
+        ".tigerweb: 256 take 130 MB\n") != null);
 
     // What it names is what works.
-    try site.start(&.{"--failures=32"});
+    try site.settings("failures_max = 32\n");
+    try site.start(&.{});
     try site.saved_check();
     const said_fewer = try site.kill_said();
     try testing.expect(std.mem.indexOf(u8, said_fewer, "failure record: it needs") == null);
@@ -581,7 +600,13 @@ test "create: once, and a start opens that database and makes none" {
     try testing.expectError(error.FileNotFound, std.fs.cwd().access(site.folder, .{}));
 
     const made = try site.expect_run(&.{ "create", site.folder }, 0);
-    try testing.expect(std.mem.indexOf(u8, made, "tiger-web start --data=") != null);
+    // The whole command, and the last thing said. The shop's handlers are
+    // Zig, and need none after `--`; a TypeScript project's do, and what is
+    // said there is run (`project_tests_start.zig`).
+    const command = try std.fmt.allocPrint(site.arena(), "SECRET_KEY (once: " ++
+        "`openssl rand -hex 16` makes one, to keep):\n" ++
+        "  {s} start --address=127.0.0.1 --port=3000 --data={s}\n", .{ tiger_web, site.folder });
+    try testing.expect(std.mem.endsWith(u8, made, command));
     const folder_stat = try std.fs.cwd().statFile(site.folder);
     try testing.expectEqual(@as(u32, 0o700), folder_stat.mode & 0o777);
     // One file, whole: nothing is left of the making.
@@ -595,8 +620,8 @@ test "create: once, and a start opens that database and makes none" {
     try site.expect_refused(&.{ "create", site.folder }, "error: $DATA holds a database " ++
         "already\n" ++
         "  = why: create makes a new one, once, and never in the place of another\n" ++
-        "  = help: to run the site on it: `tiger-web start --data=$DATA`. For another site, " ++
-        "take another folder. Nothing was changed\n");
+        "  = help: to run the site on it, give `start` this folder, with --data=$DATA. For " ++
+        "another site, take another folder. Nothing was changed\n");
     try site.start(&.{});
     try site.saved_check();
 }
@@ -780,14 +805,14 @@ test "start: a place where the data would be lost is refused, by create too" {
         "  = help: take a folder on a disk. Nothing was changed\n";
     const data = try std.fmt.allocPrint(memory.arena(), "--data={s}", .{memory.folder});
     try memory.expect_refused(&.{ "create", memory.folder }, memory_words);
-    try memory.expect_refused(&.{ "start", "--port=0", data }, memory_words);
+    try memory.expect_refused(&.{ "start", "--address=127.0.0.1", "--port=0", data }, memory_words);
 
     // With a database in it, nobody is sent to move the files by hand.
     try memory.start(&.{});
     try memory.save_many(1);
     try memory.kill();
-    try memory.expect_refused(&.{ "start", "--port=0", data }, "error: $DATA is in memory " ++
-        "(tmpfs), not on a disk\n" ++
+    try memory.expect_refused(&.{ "start", "--address=127.0.0.1", "--port=0", data }, "error: " ++
+        "$DATA is in memory (tmpfs), not on a disk\n" ++
         "  = why: everything in it is gone when the machine or the container stops\n" ++
         "  = help: take a folder on a disk. The database that is here gets there in two " ++
         "steps: `tiger-web backup --data=$DATA shop.db`, then `tiger-web restore " ++
@@ -826,11 +851,11 @@ test "start: another user's file is refused, and a folder only when it cannot be
         \\cd / && mkdir "$1/shop" && chown 1:5 "$1/shop" && chmod 2770 "$1/shop"
         \\as() { timeout 3 setpriv --reuid 2 --regid 2 "$@"; echo "exit $?"; }
         \\as --groups 5 "$0" create "$1/shop" | grep exit
-        \\as --groups 5 "$0" start --port=0 --data="$1/shop" 2>&1 | grep exit
+        \\as --groups 5 "$0" start --address=127.0.0.1 --port=0 --data="$1/shop" 2>&1 | grep exit
         \\as --clear-groups "$0" create "$1/shop"
-        \\as --clear-groups "$0" start --port=0 --data="$1/shop"
+        \\as --clear-groups "$0" start --address=127.0.0.1 --port=0 --data="$1/shop"
         \\chown 1 "$1/shop/tiger_web.db"
-        \\as --groups 5 "$0" start --port=0 --data="$1/shop"
+        \\as --groups 5 "$0" start --address=127.0.0.1 --port=0 --data="$1/shop"
         \\chown -R 0:0 "$1/shop"
     ;
     const result = try run_namespaced(&site, &.{ "--map-auto", "-r" }, script);
@@ -869,7 +894,7 @@ test "start: a container's own files are refused, and dev's database may be ther
         \\cd "$1" && mkdir image written work root &&
         \\mount -t overlay o -o lowerdir=image,upperdir=written,workdir=work root || exit 9
         \\timeout 20 "$0" create "$1/root/shop"; echo "exit $?"
-        \\timeout 20 "$0" start --port=0 --data="$1/root"; echo "exit $?"
+        \\timeout 20 "$0" start --address=127.0.0.1 --port=0 --data="$1/root"; echo "exit $?"
         \\timeout 3 "$0" start --development --port=0 --data="$1/root" 2>&1 | grep -c "error:"
         \\ls root
         \\chmod -R u+rwx work
@@ -894,16 +919,20 @@ test "start: a container's own files are refused, and dev's database may be ther
 }
 
 /// Whether the process has a lock of `kind` on the file, by /proc/locks.
+/// One read can miss a lock that is held, when others end meanwhile
+/// (`locks_reads_max`, framework/disk.zig): it is read again.
 fn lock_held(arena: std.mem.Allocator, kind: []const u8, pid: i32, path: []const u8) !bool {
     const inode = (try std.fs.cwd().statFile(path)).inode;
     const holder = try std.fmt.allocPrint(arena, " {d} ", .{pid});
     const file = try std.fmt.allocPrint(arena, ":{d} ", .{inode});
-    const locks = try std.fs.cwd().readFileAlloc(arena, "/proc/locks", MiB);
-    var lines = std.mem.splitScalar(u8, locks, '\n');
-    while (lines.next()) |line| {
-        if (std.mem.indexOf(u8, line, kind) == null) continue;
-        if (std.mem.indexOf(u8, line, holder) == null) continue;
-        if (std.mem.indexOf(u8, line, file) != null) return true;
+    for (0..16) |_| {
+        const locks = try std.fs.cwd().readFileAlloc(arena, "/proc/locks", MiB);
+        var lines = std.mem.splitScalar(u8, locks, '\n');
+        while (lines.next()) |line| {
+            if (std.mem.indexOf(u8, line, kind) == null) continue;
+            if (std.mem.indexOf(u8, line, holder) == null) continue;
+            if (std.mem.indexOf(u8, line, file) != null) return true;
+        }
     }
     return false;
 }
@@ -934,7 +963,8 @@ test "start: one server on a database, by whatever name it is reached" {
     try std.posix.link(db, hard_db);
     for ([_][]const u8{ site.folder, link, hard, mount }) |name| {
         const data = try std.fmt.allocPrint(site.arena(), "--data={s}", .{name});
-        const said = try site.expect_run_mounted(&.{ "start", "--port=0", data }, mount);
+        const start = [_][]const u8{ "start", "--address=127.0.0.1", "--port=0", data };
+        const said = try site.expect_run_mounted(&start, mount);
         const words = try std.fmt.allocPrint(site.arena(), "error: {s}/tiger_web.db is in " ++
             "use by another server: tiger-web (process {d})\n" ++
             "  = why: two servers would write one database and one log\n" ++
@@ -960,4 +990,85 @@ test "start: one server on a database, by whatever name it is reached" {
     try std.posix.unlink(hard_db);
     try site.start(&.{});
     try site.saved_check();
+}
+
+test "start: no key, a key everybody can read and a short one are refused, but for dev's" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init(null);
+    defer site.deinit();
+
+    const why = "  = why: the server signs with it who is signed in, so whoever knows it can " ++
+        "sign in as anyone";
+    const help = "  = help: `openssl rand -hex 16` makes one, of 32 bytes. Give it to the " ++
+        "server as SECRET_KEY, in its environment, and keep it: with another key everyone is " ++
+        "signed out";
+    const Case = struct { key: ?[]const u8, words: []const u8 };
+    const cases = [_]Case{
+        .{
+            .key = null,
+            .words = "error: the server has no secret key: SECRET_KEY is not set\n" ++ why ++
+                ", and without one it would use a key that is in our source\n" ++ help ++
+                ". To try the server on data to be thrown away, start it with --development, " ++
+                "which needs none. Nothing was changed\n",
+        },
+        .{
+            .key = "tiger-web-dev-default-key-0!!!!!",
+            .words = "error: SECRET_KEY is the key of `tiger-web dev`, which is no secret\n" ++
+                why ++ ", and this one is in our source\n" ++ help ++ ". Nothing was changed\n",
+        },
+        .{
+            .key = "too-short",
+            .words = "error: SECRET_KEY has 9 bytes, and has to have 32\n" ++
+                why ++ ", and a short one can be guessed\n" ++ help ++ ". Nothing was changed\n",
+        },
+    };
+    for (cases) |case| {
+        site.env.remove("SECRET_KEY");
+        if (case.key) |key| try site.env.put("SECRET_KEY", key);
+        try site.refused(&.{}, case.words);
+    }
+    // On data to be thrown away, as before: a warning.
+    site.env.remove("SECRET_KEY");
+    try site.start(&.{"--development"});
+    const said = try site.kill_said();
+    try testing.expect(std.mem.startsWith(u8, said, "warning(main): SECRET_KEY not set"));
+}
+
+test "trace: a server that cannot write in its folder says which, and why" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init(null);
+    defer site.deinit();
+
+    // Mounted read-only, as systemd's ProtectSystem= does: it was said to
+    // be "Unexpected".
+    const script =
+        \\cd "$1" && mkdir version && mount --bind version version || exit 9
+        \\mount -o remount,bind,ro version || { echo denied; exit; }
+        \\cd version && timeout 20 "$0" start --address=127.0.0.1 --port=0 \
+        \\  --data="$1" --trace --trace-max=1mb \
+        \\  2>"$1/log" >"$1/port"; echo "exit $?"; grep -A9 "^error: " "$1/log"
+        \\timeout 20 "$0" start --address=127.0.0.1 --port=0 --data="$1" >"$1/port" 2>"$1/log" & server=$!
+        \\for i in $(seq 200); do [ -s "$1/port" ] && break; sleep 0.05; done
+        \\timeout 10 "$0" trace --max=1mb ":$(cat "$1/port")" 2>&1; echo "exit $?"
+        \\kill $server
+    ;
+    const result = try run_namespaced(&site, &.{"-Urm"}, script);
+    errdefer std.debug.print("{s}{s}\n", .{ result.stdout, result.stderr });
+    if (std.mem.eql(u8, result.stdout, "denied\n")) return error.SkipZigTest;
+    const words = "error: the server could not make the trace's file in $DATA/version\n" ++
+        "  = cause: Read-only file system (EROFS)\n" ++
+        "  = why: the server writes it in the folder it was started in, and that folder can " ++
+        "only be read by it\n" ++
+        "  = help: let the server write there, and start it again. The disk may be mounted " ++
+        "read-only (`findmnt -T $DATA/version`), or, under systemd, the service's file may say " ++
+        "so (ReadWritePaths= lets it write in a folder)\n";
+    const said = try std.mem.replaceOwned(u8, site.arena(), words, "$DATA", site.folder);
+    const once = try std.mem.concat(site.arena(), u8, &.{ "exit 1\n", said });
+    try testing.expect(std.mem.startsWith(u8, result.stdout, once));
+    const asked = try std.mem.concat(site.arena(), u8, &.{ "...\n", said, "exit 1\n" });
+    try testing.expect(std.mem.endsWith(u8, result.stdout, asked));
 }

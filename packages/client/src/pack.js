@@ -61,7 +61,8 @@ class Packed {
   // be a value that says nothing of the file, kept as if it did.
   toJSON() {
     if (taking === null) throw new TypeError('pack(file, options) is given in the data of an ' +
-      'action\'s call, which sends the file: action.name(id, { photo: pack(file, {}) })')
+      'action\'s call, which sends the file: ' +
+      'action.name(id, { photo: pack(file, { public: false }) })')
     const at = taking.packs.indexOf(this)
     if (at >= 0) return taking.marks[at]
     if (taking.packs.length === packsMax) throw new TypeError(`action.${taking.name}: a call ` +
@@ -74,7 +75,7 @@ class Packed {
 }
 
 export function pack(file, options) {
-  const write = 'pack(input.files[0], {})'
+  const write = 'pack(input.files[0], { public: false })'
   if (file === undefined || file === null)
     throw new TypeError(`pack: no file is given; ask first whether one was chosen: ${write}`)
   if (!(file instanceof Blob))
@@ -82,14 +83,17 @@ export function pack(file, options) {
       `is not a file; one of an input's is: ${write}`)
   if (options === undefined || options === null || typeof options !== 'object')
     throw new TypeError(`pack: its options are ${options === undefined ? 'left out' :
-      'not an object'}; they are always given, {} when there are none: ${write}`)
+      'not an object'}; they say who may see the file: ${write}`)
   for (const key of Object.keys(options)) {
-    if (key !== 'public') throw new TypeError(`pack: it has no option "${key}"; it has ` +
-      '{ public: true }, for a file that anyone may see')
+    if (key !== 'public') throw new TypeError(`pack: it has no option "${key}"; it has "public"`)
   }
-  if (options.public !== undefined && typeof options.public !== 'boolean')
-    throw new TypeError('pack: public is true or false')
-  return new Packed(file, options.public === true)
+  // No default: a file sent as one is never the other. The build says so
+  // first (`client_pack_access_missing`), where it reads the call.
+  if (typeof options.public !== 'boolean')
+    throw new TypeError('pack: it is not said who may see the file: { public: false }, for one ' +
+      'that only an action of yours shows, or { public: true }, for one that anybody who has ' +
+      'its address may see')
+  return new Packed(file, options.public)
 }
 
 // `data` as JSON, and the packs in it, each marked in the text by the mark

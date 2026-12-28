@@ -3980,7 +3980,7 @@ test "nondeterminism: a prefetch's waits are its contract's, a worker's are its 
 
 test "nondeterminism: every handler of the example passes, its workers included" {
     const allocator = std.testing.allocator;
-    var dir = try std.fs.cwd().openDir("examples/ecommerce-ts/handlers", .{ .iterate = true });
+    var dir = try std.fs.cwd().openDir("examples/ecommerce-ts/src", .{ .iterate = true });
     defer dir.close();
 
     var files: u32 = 0;

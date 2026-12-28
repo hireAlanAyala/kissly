@@ -52,28 +52,28 @@ test "scaffolded project: a file is packed by a page and a worker, and shown, in
     // nobody saved it, and it ends in two hours.
     try std.testing.expectEqual(@as(u32, 4), try files_count(dir));
 
-    // Its own test, and requests of `check`'s.
+    // Its own tests, each file added by a `packs`, and requests of `check`'s,
+    // which add theirs.
     try project_tests_check.check_expect(shell, project, 0, .{
-        .stdout = "1 test passed, 4 steps\n" ++
-            "never sent     add_contract: a test that sends it says what its data is\n" ++
-            "never reached  get_contract ok\n" ++
-            "never reached  photo_failed ok\n" ++
+        .stdout = "2 tests passed, 10 steps\n" ++
             "6400 random requests in 32 runs: nothing went wrong\n",
     });
 
     // A real site keeps files in a bucket, and says so before it starts.
     const cli = project_tests.cli_exe;
+    try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
     try shell.pushd(project);
     defer shell.popd();
 
-    try shell.exec("{cli} build src/", .{ .cli = cli });
-    const refused = try shell.exec_raw("{cli} start --data=. --port=0", .{ .cli = cli });
+    try shell.exec("{cli} build", .{ .cli = cli });
+    const start = "{cli} start --data=. --port=0 --address=127.0.0.1";
+    const refused = try shell.exec_raw(start, .{ .cli = cli });
     errdefer std.debug.print("{s}\n{s}\n", .{ refused.stdout, refused.stderr });
     try std.testing.expect(refused.term.Exited != 0);
     const why = "error: this application keeps files that people add, and no bucket is set";
     try std.testing.expect(std.mem.indexOf(u8, refused.stderr, why) != null);
 
-    try shell.exec("{cli} schema --data=. reset", .{ .cli = cli });
+    try shell.exec("{cli} schema reset", .{ .cli = cli });
     try std.testing.expectError(error.FileNotFound, dir.statFile(files_folder));
 }
 

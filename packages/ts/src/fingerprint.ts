@@ -46,6 +46,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build_directory } from "./place.js";
 
 /** The most files hashed: the project's, its lockfiles and the SDK's.
  *  The example has 29 handlers and a registry, the SDK 27 files: 4,096
@@ -61,8 +62,10 @@ export const fingerprint_files_max = 4096;
  *  to wait for. Past it the process refuses to start. */
 export const fingerprint_bytes_max = 64 * 1024 * 1024;
 
-/** The registry the bins load, and where the walk begins. */
-export const fingerprint_root = "tigerweb/handlers.generated.ts";
+/** The registry the bins load, and where the walk begins: in the
+ *  build's directory. A file there is named as in `tigerweb/`, wherever
+ *  the copy is that runs: the same code has the same fingerprint. */
+const registry_name = "handlers.generated.ts";
 
 /** The lockfiles hashed when present, each a package manager's. */
 export const fingerprint_lockfiles = [
@@ -160,7 +163,7 @@ export const importPattern = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.\.?\/[^"'\
 /** The registry and every file of the project a relative import
  *  reaches from it, once each. */
 function projectSources(root: string, budget: { files: number; bytes: number }): Hashed[] {
-  const rootFile = join(root, fingerprint_root);
+  const rootFile = join(root, build_directory, registry_name);
   const rootBytes = fileRead(rootFile);
   if (rootBytes === null) {
     throw new Error(`the handlers' fingerprint: ${rootFile} cannot be read`);
@@ -171,7 +174,10 @@ function projectSources(root: string, budget: { files: number; bytes: number }):
   // Each pass takes a file not seen before, and the files are bounded.
   while (pending.length > 0) {
     const [path, bytes] = pending.pop()!;
-    files.push(counted({ path: relative(root, path).split(sep).join("/"), bytes }, budget));
+    const own = relative(root, path).split(sep).join("/");
+    const named = own.startsWith(`${build_directory}/`)
+      ? `tigerweb${own.slice(build_directory.length)}` : own;
+    files.push(counted({ path: named, bytes }, budget));
     for (const match of bytes.toString("utf8").matchAll(importPattern)) {
       const target = importResolve(dirname(path), match[2]);
       if (target === null || seen.has(target)) continue;

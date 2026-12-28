@@ -716,8 +716,8 @@ pub const HandleContext = struct {
     /// `submitted_dispatches_max`, in the place of the dispatch it
     /// resolves, and is never refused for room.
     submitted: bool,
-    /// The dispatches the pending index has room for.
-    dispatch_room: u8,
+    /// The places each worker has left (`worker_operations`).
+    dispatch_rooms: [worker_operations.len]u8,
 };
 
 /// How a built handle answer is made: valid but for what is named.
@@ -733,6 +733,8 @@ pub const HandleShape = struct {
     /// One write of an email that is taken: the database refuses it.
     fails_index: ?u8 = null,
     dispatches: u8 = 0,
+    /// The workers they name, by index in `worker_operations`.
+    dispatch_workers: [dispatches_built_max]u8 = @splat(0),
     page_len: u32 = 0,
     /// The last write's code makes the answer exactly `answer_max`
     /// bytes, with a page of `page_len`.
@@ -822,7 +824,7 @@ pub const SessionShape = enum {
 pub const users_pool = [_]u128{ 0x11, 0x22, 0x33, 0x44 };
 
 const writes_built_max = protocol.writes_max + 1;
-const dispatches_built_max = constants.dispatches_per_handle_max + 1;
+pub const dispatches_built_max = constants.dispatches_per_handle_max + 1;
 
 /// A row a taken answer must leave in the database: its email and code,
 /// where they are in the answer.
@@ -1297,7 +1299,7 @@ pub const Env = struct {
     /// The simulated worker process's id: a new one each time it starts.
     worker_process: u64,
     /// What it keeps of each worker slot (rule H): new with each process.
-    worker_holders: [constants.in_flight_workers_max]shm_process.Holder,
+    worker_holders: [constants.worker_processes_max]shm_process.Holder,
     /// The handlers' fingerprint the sidecar process states in READY: a
     /// new one stands for a deploy, which releases the dispatches held
     /// (`deploy`).
@@ -1755,8 +1757,8 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     env.sm = StateMachine.init(&env.storage, 0, test_key);
     env.tracer = try Trace.Tracer.init(allocator, env.time_sim.time(), .{});
 
-    var pending_index = App.Wal.PendingIndex{};
-    env.wal = try App.Wal.open(wal_path, &pending_index, &env.storage, env.prng.int(u128) | 1);
+    const pending_index = try App.Wal.PendingIndex.create(allocator);
+    env.wal = try App.Wal.open(wal_path, pending_index, &env.storage, env.prng.int(u128) | 1);
     env.wal_read_fd = try std.posix.open(wal_path, .{ .ACCMODE = .RDONLY }, 0);
     env.server = try Server.init(
         allocator,
@@ -2294,7 +2296,7 @@ fn request_start(env: *Env, plan: ?StreamPlan) void {
     const site = site_draw(prng, write);
     // In the order the server reads them: the request (`.invalid`), the
     // write's site, the build, the route.
-    if (request.native) request.native_room_none = dispatch_room(env) == 0;
+    if (request.native) request.native_room_none = native_room(env) == 0;
     if (write and site == .cross) request.expect = .cross_site;
     if (malformed) request.expect = .invalid;
     request.stream = !request.native and !request.http_1_0 and !malformed and
@@ -2979,7 +2981,7 @@ fn drain(env: *Env) void {
 
 /// What is left is held: nothing runs, nothing is in a slot.
 fn only_held(env: *Env) bool {
-    const index = &env.server.pending_index;
+    const index = env.server.pending_index;
     if (index.len == 0) return false;
     for (index.entries[0..index.len]) |*dispatch| {
         if (!dispatch.held) return false;
@@ -3760,7 +3762,7 @@ fn submitted_answer(env: *Env, call: Call) void {
             .form = null,
             .pool_free = env.server.response_pool.free_count(),
             .submitted = true,
-            .dispatch_room = constants.submitted_dispatches_max,
+            .dispatch_rooms = @splat(constants.submitted_dispatches_max),
         });
         answered.verdict = record.verdict;
         answered.handle = record;
@@ -3805,7 +3807,7 @@ fn cron_answer(env: *Env, call: Call) void {
             .form = null,
             .pool_free = env.server.response_pool.free_count(),
             .submitted = false,
-            .dispatch_room = dispatch_room(env),
+            .dispatch_rooms = dispatch_rooms(env),
         });
         answered.verdict = record.verdict;
         answered.handle = record;
@@ -3870,19 +3872,36 @@ fn request_context(env: *Env, operation: App.Operation) HandleContext {
         .live = env.request.live,
         .pool_free = env.server.response_pool.free_count(),
         .submitted = false,
-        .dispatch_room = dispatch_room(env),
+        .dispatch_rooms = dispatch_rooms(env),
     };
 }
 
-/// The dispatches the pending index takes from a request's or a cron's
-/// handle: held dispatches have places of their own, up to
-/// `constants.held_max` (`pending_has_room` in `server_workers.zig`).
-pub fn dispatch_room(env: *Env) u8 {
-    const index = &env.server.pending_index;
-    const held = index.held_count();
-    const counted = index.len - @min(held, constants.held_max);
-    if (counted >= constants.in_flight_workers_max) return 0;
-    return constants.in_flight_workers_max - counted;
+/// The dispatches of each worker the server takes from a request's or a
+/// cron's handle: its places, less those its dispatches and the chains
+/// that began with one hold. Held ones have room of their own, up to
+/// `constants.held_max` of each worker (`place_refusal` in
+/// `server_workers.zig`).
+pub fn dispatch_rooms(env: *Env) [worker_operations.len]u8 {
+    var rooms: [worker_operations.len]u8 = undefined;
+    for (&rooms, worker_operations) |*room, worker| room.* = dispatch_room(env, worker);
+    return rooms;
+}
+
+pub fn dispatch_room(env: *Env, worker: App.Operation) u8 {
+    const index = env.server.pending_index;
+    var in_flight: u16 = 0;
+    var held: u16 = 0;
+    for (index.entries[0..index.len]) |*dispatch| {
+        if (dispatch.place != @intFromEnum(worker)) continue;
+        if (dispatch.held) held += 1 else in_flight += 1;
+    }
+    const counted = in_flight + (held -| constants.held_max);
+    return @intCast(constants.worker_places_max -| counted);
+}
+
+/// The places left of the worker the Zig handler dispatches.
+pub fn native_room(env: *Env) u8 {
+    return dispatch_room(env, @import("project").native_worker_operation);
 }
 
 /// A declined route's data, for the action of its request; or, now and
@@ -4108,7 +4127,7 @@ fn result_check(
     // The operation with a Zig handler waits for the mutation turn
     // behind this commit, and is run in the same poll: it finds the
     // room this one left.
-    if (env.request.active and env.request.native and dispatch_room(env) == 0) {
+    if (env.request.active and env.request.native and native_room(env) == 0) {
         env.request.native_room_none = true;
     }
 

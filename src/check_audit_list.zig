@@ -45,7 +45,8 @@ const outcome_column = 72;
 const differences_shown_max = 20;
 
 /// The tests that reached something, in the order they were played, which
-/// is by name.
+/// is by name. A step that a test played from a list counts for the list,
+/// by its file's name, once however many play it (`check_audit.name_of`).
 pub const Tests = struct {
     names: [tests_named_max][]const u8 = undefined,
     count: u32 = 0,
@@ -54,6 +55,11 @@ pub const Tests = struct {
     pub fn add(tests: *Tests, name: []const u8) void {
         assert(name.len > 0);
         if (std.mem.eql(u8, tests.last, name)) return;
+        // A list's name comes again and again, between the tests'. Past
+        // the names kept there is more in any case, and none is counted.
+        for (tests.names[0..@min(tests.count, tests_named_max)]) |known| {
+            if (std.mem.eql(u8, known, name)) return;
+        }
         if (tests.count < tests_named_max) tests.names[tests.count] = name;
         tests.last = name;
         tests.count += 1;
@@ -638,6 +644,23 @@ test "audit list: every line there is" {
         \\step orders.state "a\nb" NEVER ENTERED in a test
         \\
     , found.items);
+}
+
+test "audit list: a list of steps is named once, however many tests play it" {
+    var tests: Tests = .{};
+    for ([_][]const u8{ "sign_in.steps", "a.test", "sign_in.steps", "sign_in.steps" }) |name| {
+        tests.add(name);
+    }
+    var text: std.ArrayListUnmanaged(u8) = .empty;
+    defer text.deinit(testing.allocator);
+
+    try tests.write(text.writer(testing.allocator));
+    try testing.expectEqualStrings("sign_in.steps, a.test", text.items);
+
+    for ([_][]const u8{ "b.test", "sign_in.steps", "a.test", "c.test" }) |name| tests.add(name);
+    text.clearRetainingCapacity();
+    try tests.write(text.writer(testing.allocator));
+    try testing.expectEqualStrings("sign_in.steps, a.test, b.test and more", text.items);
 }
 
 test "audit list: a new step and a lost line wait for a person, and nothing else does" {

@@ -44,7 +44,7 @@ async function add_photo(input) {
 async function add_contract(input) {
   if (input.files.length === 0) return;
   message = "Uploading…";
-  await action.add_contract(genId(), { file: pack(input.files[0], {}) });
+  await action.add_contract(genId(), { file: pack(input.files[0], { public: false }) });
 }
 </script>
 <label>A photo <input id="photo" type="file" accept="image/*" onchange="add_photo(this)"></label>

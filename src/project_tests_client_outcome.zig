@@ -6,9 +6,10 @@
 //! show each answer read as it should be; here the word is held against
 //! the table, on a built server with its real sidecar and a real browser
 //! (`packages/client/test/client_outcome_page.js`): a write, one the
-//! action refuses, one the schema refuses, one that was committed and
-//! whose page could not be shown, one whose answer was lost on the way,
-//! and one whose server was killed.
+//! action refuses, one the schema refuses, one whose handler throws, one
+//! that was committed and whose page could not be shown, one whose answer
+//! was lost on the way, and one whose server was killed. The server is
+//! started as a site's is, without `--development`.
 //!
 //! In a file of its own (`project_tests.zig` is near the size past which
 //! a file is split), imported by that file: it uses its helpers, and so
@@ -108,6 +109,7 @@ const ledger_source =
     \\// [handle] .add_row
     \\export function add_handle(ctx: HandleContext, db: WriteDb): string {
     \\  if (ctx.data.name === "") return "no_name";
+    \\  if (ctx.data.name === "broken") throw new Error("the shelf is broken");
     \\  // Long enough for the test to kill the server while it runs.
     \\  if (ctx.data.name === "slow") {
     \\    let sum = 0;
@@ -240,7 +242,7 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
 
     // The same server with the one Zig handler, over the one just built:
@@ -264,11 +266,18 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
         },
     );
 
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_outcome", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
+    // A site's start never makes a database, and its data is not in the
+    // project.
+    const data = try shell.fmt("{s}-data", .{project});
+    defer std.fs.cwd().deleteTree(data) catch {};
 
-    var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    {
+        try shell.pushd(project);
+        defer shell.popd();
+
+        try shell.exec("{cli} create {data}", .{ .cli = cli_exe, .data = data });
+    }
+    var server = try ProjectServer.start_built_site(shell, project, data);
     defer server.stop();
 
     defer paths.shared_memory_remove(server.port);
@@ -286,6 +295,6 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
     // unknown to its page), and nothing of the call the server died in.
     server.stop();
     paths.shared_memory_remove(server.port);
-    server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    server = try ProjectServer.start_built_site(shell, project, data);
     try server.wait_until_body(.GET, "/ledger", ">4 rows<");
 }

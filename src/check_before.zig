@@ -14,6 +14,8 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const authorizer = @import("framework/authorizer.zig");
+const build_diagnostic = @import("build_diagnostic.zig");
+const check_lists = @import("check_lists.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_steps = @import("check_steps.zig");
 const http = @import("framework/http.zig");
@@ -32,8 +34,8 @@ const Word = check_steps.Word;
 const paths_shown_max = 12;
 
 /// `Project` gives `Operation` (with `is_worker`), `routes`,
-/// `operation_statuses`, `worker_failures`, `worker_operations` and
-/// `request_body_max`, as `app.zig` does.
+/// `operation_statuses`, `worker_failures`, `worker_operations`,
+/// `request_body_max` and `uses_pack`, as `app.zig` does.
 pub fn BeforeType(comptime Project: type) type {
     return struct {
         const Before = @This();
@@ -43,6 +45,8 @@ pub fn BeforeType(comptime Project: type) type {
         /// A database with the project's tables, whose rows are not read.
         db: *c.sqlite3,
         refusals: *Refusals,
+        /// The project's lists of steps, those that were refused too.
+        lists: []const check_lists.List,
         people: stdx.BoundedArrayType([]const u8, check_steps.people_max) = .{},
         /// The `$names` with a value, in the order they were given one.
         names: stdx.BoundedArrayType([]const u8, check_steps.names_max) = .{},
@@ -57,13 +61,51 @@ pub fn BeforeType(comptime Project: type) type {
         pub fn check(
             arena: std.mem.Allocator,
             db: *c.sqlite3,
+            lists: []const check_lists.List,
             written: *const check_steps.Test,
             refusals: *Refusals,
         ) Error!void {
-            assert(written.steps.len > 0);
             assert(refusals.total == 0);
-            var before: Before = .{ .arena = arena, .db = db, .refusals = refusals };
-            for (written.steps, 0..) |*step, index| {
+            var before: Before = .{
+                .arena = arena,
+                .db = db,
+                .refusals = refusals,
+                .lists = lists,
+            };
+            try before.steps_check(written.steps);
+        }
+
+        /// Check the steps of a list, once and whoever plays it: the values
+        /// a call gives are known from the first step on, and no time is
+        /// known that `at` could go back from.
+        pub fn check_list(
+            arena: std.mem.Allocator,
+            db: *c.sqlite3,
+            written: *const check_steps.Test,
+            values: []const check_lists.ValueUsed,
+            refusals: *Refusals,
+        ) Error!void {
+            assert(refusals.total == 0);
+            var before: Before = .{
+                .arena = arena,
+                .db = db,
+                .refusals = refusals,
+                .lists = &.{},
+                .now_seconds = 0,
+            };
+            if (values.len > check_steps.names_max) {
+                return before.refuse(.limit, written.name, "{d} `$names`", .{values.len}, "a " ++
+                    "test, with the steps of its lists in it, has at most {d}", .{
+                    check_steps.names_max,
+                });
+            }
+            for (values) |*value| before.names.push(value.name);
+            try before.steps_check(written.steps);
+        }
+
+        fn steps_check(before: *Before, steps: []const check_steps.Step) Error!void {
+            assert(steps.len > 0);
+            for (steps, 0..) |*step, index| {
                 switch (step.action) {
                     .request => |*request| try before.request_check(request),
                     .worker_end => |*end| try before.worker_end_check(end),
@@ -71,6 +113,8 @@ pub fn BeforeType(comptime Project: type) type {
                     .let => |*let| try before.let_check(let),
                     .at => |at| before.at_check(at, step.line, index == 0),
                     .after => |after| before.now_seconds += after.seconds(),
+                    .packs => |*packs| try before.packs_check(packs),
+                    .plays => |*plays| try before.plays_check(plays, step.line, index == 0),
                 }
             }
         }
@@ -90,6 +134,140 @@ pub fn BeforeType(comptime Project: type) type {
                 try std.fmt.allocPrint(before.arena, label, label_args),
                 try std.fmt.allocPrint(before.arena, help, help_args),
             );
+        }
+
+        // --- Lists of steps ---
+
+        fn plays_check(
+            before: *Before,
+            plays: *const check_steps.Plays,
+            line: Word,
+            first: bool,
+        ) Error!void {
+            try before.person_note(plays.who);
+            const list = check_lists.find(before.lists, plays.list.text) orelse {
+                return before.list_refuse(plays.list);
+            };
+            // Its own mistakes are said once, at their places.
+            const written = list.written orelse return;
+            // First those that need a value from the steps above: a new id
+            // of this same line has none before the list first sends it.
+            for ([_]bool{ false, true }) |makes_id| {
+                for (plays.values) |*field| {
+                    const used = list.value_used(field.name.text);
+                    if ((used == null or used.?.makes_id) != makes_id) continue;
+                    try before.list_value_check(list, field);
+                }
+            }
+
+            var missing: std.ArrayListUnmanaged(u8) = .empty;
+            var example: std.ArrayListUnmanaged(u8) = .empty;
+            for (list.values, 0..) |*value, index| {
+                const writer = example.writer(before.arena);
+                try writer.print("{s}\"{s}\": ...", .{ if (index > 0) ", " else "", value.name });
+                const given = for (plays.values) |*field| {
+                    if (std.mem.eql(u8, field.name.text, value.name)) break true;
+                } else false;
+                if (given) continue;
+                const comma = if (missing.items.len > 0) ", " else "";
+                try missing.writer(before.arena).print("{s}`${s}`", .{ comma, value.name });
+            }
+            if (missing.items.len > 0) try before.refuse(
+                .list_value_missing,
+                plays.list,
+                "it uses {s}",
+                .{missing.items},
+                "write `{s} plays {s} {{{s}}}`; an id its steps make is a new `$name` of the " ++
+                    "test: `\"id\": \"$order\"`",
+                .{ plays.who.text, list.name, example.items },
+            );
+            for (written.steps, 0..) |*step, index| switch (step.action) {
+                .at => |at| before.at_check(at, line, first and index == 0),
+                .after => |after| before.now_seconds += after.seconds(),
+                else => {},
+            };
+        }
+
+        fn list_refuse(before: *Before, name: Word) Error!void {
+            const near = check_lists.nearest(before.lists, name.text) orelse {
+                return before.refuse(
+                    .list_unknown,
+                    name,
+                    "no tests/{s}.steps",
+                    .{name.text},
+                    "the project has no list: write that file, whose first line is `steps: ...`",
+                    .{},
+                );
+            };
+            var names: std.ArrayListUnmanaged(u8) = .empty;
+            for (before.lists[0..@min(before.lists.len, paths_shown_max)], 0..) |*list, index| {
+                if (index > 0) try names.appendSlice(before.arena, ", ");
+                try names.appendSlice(before.arena, list.name);
+            }
+            const more = before.lists.len - @min(before.lists.len, paths_shown_max);
+            if (more > 0) try names.writer(before.arena).print(", and {d} more", .{more});
+            try before.refuse(
+                .list_unknown,
+                name,
+                "no tests/{s}.steps",
+                .{name.text},
+                "did you mean `{s}`? The project's lists: {s}",
+                .{ near.name, names.items },
+            );
+        }
+
+        /// A value given to a list: one it uses, which has a value here.
+        fn list_value_check(
+            before: *Before,
+            list: *const check_lists.List,
+            field: *const check_steps.Plays.Field,
+        ) Error!void {
+            const used = list.value_used(field.name.text);
+            switch (field.value) {
+                .name => |name| if (used == null or used.?.makes_id) {
+                    try before.name_note(field.source.part(1, field.source.text.len - 1));
+                } else if (!before.name_known(name)) {
+                    try before.unknown_refuse(field.source, name);
+                },
+                .text => |text| if (before.name_known_in(text)) |name| {
+                    try before.refuse(.value_inside_text, field.source, "not the value of " ++
+                        "`${s}`", .{name}, "a value is the whole text: `\"id\": \"${s}\"`", .{
+                        name,
+                    });
+                },
+                .number => {},
+            }
+            if (used) |value| {
+                if (!value.of_worker or field.value == .name) return;
+                return before.refuse(.plays_form, field.source, "not a `$name`", .{}, "`{s}` " ++
+                    "ends a worker by `${s}`, the id it was asked for with: give a `$name` of " ++
+                    "the test", .{ list.name, value.name });
+            }
+            if (check_steps.name_valid(field.name.text) and list.value_own(field.name.text)) {
+                return before.refuse(.list_value_unused, field.name, "`{s}` finds it itself", .{
+                    list.name,
+                }, "leave it out: a step of the list gives `${s}`", .{field.name.text});
+            }
+            var names: std.ArrayListUnmanaged(u8) = .empty;
+            for (list.values, 0..) |*value, index| {
+                if (index > 0) try names.appendSlice(before.arena, ", ");
+                try names.appendSlice(before.arena, value.name);
+            }
+            try before.refuse(.list_value_unused, field.name, "no step of `{s}` uses it", .{
+                list.name,
+            }, "the values it uses: {s}", .{if (names.items.len == 0) "none" else names.items});
+        }
+
+        // --- Files ---
+
+        fn packs_check(before: *Before, packs: *const check_steps.Packs) Error!void {
+            try before.person_note(packs.who);
+            if (!Project.uses_pack) {
+                try before.refuse(.packs_unused, packs.name, "no file is taken here", .{}, "a " ++
+                    "page adds one with `pack(input.files[0], {{ public: false }})` in the data " ++
+                    "of an action's call: docs/guide/files.md", .{});
+            }
+            try before.name_give(packs.name);
         }
 
         // --- Requests ---
@@ -452,20 +630,25 @@ pub fn BeforeType(comptime Project: type) type {
                     }, "a `let` keeps one value: select one column", .{});
                 }
             }
-            if (before.name_known(let.name.text)) {
-                return before.refuse(.value_known, let.name, "`${s}` has a value already", .{
-                    let.name.text,
+            try before.name_give(let.name);
+        }
+
+        /// The name a `let` or a `packs` gives a value: a new one.
+        fn name_give(before: *Before, name: Word) Error!void {
+            if (before.name_known(name.text)) {
+                return before.refuse(.value_known, name, "`${s}` has a value already", .{
+                    name.text,
                 }, "give this one another name", .{});
             }
             if (before.names.full()) return before.refuse(
                 .limit,
-                let.name,
+                name,
                 "one `$name` too many",
                 .{},
                 "a test has at most {d}",
                 .{check_steps.names_max},
             );
-            before.names.push(let.name.text);
+            before.names.push(name.text);
         }
 
         const Statement = struct { columns: u32, ordered: bool };
@@ -565,7 +748,7 @@ pub fn BeforeType(comptime Project: type) type {
 /// The parts of a statement that the checks read, by SQLite's rules for
 /// where a text, a comment and a name end. Everything else is passed
 /// over: whether it is SQL is SQLite's to say.
-const SqlTokens = struct {
+pub const SqlTokens = struct {
     sql: []const u8,
     pos: usize = 0,
 
@@ -575,7 +758,7 @@ const SqlTokens = struct {
         end: usize,
     };
 
-    fn next(tokens: *SqlTokens) ?Token {
+    pub fn next(tokens: *SqlTokens) ?Token {
         const sql = tokens.sql;
         while (tokens.pos < sql.len) {
             const start = tokens.pos;
@@ -684,6 +867,7 @@ const TestProject = struct {
         &.{}, &.{}, &.{}, &.{}, &.{.lamp_shipped}, &.{}, &.{},
     };
     const request_body_max = 64;
+    const uses_pack = true;
 };
 
 const test_tables = "CREATE TABLE lamps (id TEXT PRIMARY KEY, name TEXT NOT NULL, stock INTEGER)";
@@ -700,7 +884,7 @@ fn test_check(arena: std.mem.Allocator, steps: []const u8, refusals: *Refusals) 
         try refusals.write(std.io.getStdErr().writer(), .{ .path = "a.test", .content = text });
         return error.TestUnexpectedResult;
     };
-    try BeforeType(TestProject).check(arena, storage.db, &written, refusals);
+    try BeforeType(TestProject).check(arena, storage.db, &.{}, &written, refusals);
     return text;
 }
 
@@ -735,6 +919,8 @@ test "check: a test of what the project has is let through" {
             "    hides \"$5\"",
         "expect SELECT count(*) FROM lamps WHERE name = '$5' -- (\n    -> 0",
         "at 2000-01-01 00:00\nafter 1h\nat 2000-01-01 01:00",
+        "ann packs $photo jpg 48213 public\nann POST /lamps {\"name\": \"$photo\"}\n" ++
+            "    -> make_lamp ok\nexpect SELECT id FROM lamps WHERE name = $photo\n    -> a",
     }) |steps| {
         var refusals: Refusals = .{};
         const text = try test_check(arena, steps, &refusals);
@@ -835,6 +1021,7 @@ test "check: what the project does not have is refused, at its place" {
             "ship_lamp $lamp ends threw\n  given {\"a\": \"id-$lamp\"}\n  -> ship_failed ok",
         },
         .{ .value_known, "lamp", "another name", "let lamp = SELECT 1" },
+        .{ .value_known, "lamp", "another name", "ann packs $lamp jpg 1 public" },
         .{
             .value_inside_text,
             "id-$lamp",
@@ -908,6 +1095,34 @@ test "check: what the project does not have is refused, at its place" {
     }
 }
 
+test "check: a file is added only where the project takes them" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const Without = struct {
+        const Operation = TestProject.Operation;
+        const Status = TestProject.Status;
+        const routes = TestProject.routes;
+        const operation_statuses = TestProject.operation_statuses;
+        const worker_failures = TestProject.worker_failures;
+        const worker_operations = TestProject.worker_operations;
+        const request_body_max = TestProject.request_body_max;
+        const uses_pack = false;
+    };
+    var storage = try SqliteStorageType(null).init(":memory:");
+    defer storage.deinit();
+
+    var refusals: Refusals = .{};
+    const text = "test: a\nann packs $photo jpg 1 private";
+    const written = (try check_steps.parse(arena, text, &refusals)).?;
+    try BeforeType(TestProject).check(arena, storage.db, &.{}, &written, &refusals);
+    try testing.expectEqual(0, refusals.total);
+    try BeforeType(Without).check(arena, storage.db, &.{}, &written, &refusals);
+    try testing.expectEqual(1, refusals.total);
+    try testing.expectEqual(.packs_unused, refusals.items.get(0).kind);
+}
+
 test "check: at a limit of names, and one over it" {
     var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_instance.deinit();
@@ -930,5 +1145,168 @@ test "check: at a limit of names, and one over it" {
             try testing.expectEqual(over, refusals.total);
             if (over > 0) try testing.expectEqual(.limit, refusals.items.get(0).kind);
         }
+    }
+}
+
+/// Check a list, and a test of these steps that may play it.
+fn test_check_list(
+    arena: std.mem.Allocator,
+    list_text: []const u8,
+    steps: []const u8,
+    refusals: *Refusals,
+) !struct { list: check_lists.List, content: []const u8 } {
+    const Storage = SqliteStorageType(null);
+    var storage = try Storage.init(":memory:");
+    defer storage.deinit();
+
+    storage.script_execute(test_tables);
+    var list: check_lists.List = .{
+        .name = "make",
+        .path = "tests/make.steps",
+        .content = list_text,
+        .written = null,
+        .values = &.{},
+        .refusals = .{},
+    };
+    list.written = (try check_steps.parse_list(arena, list_text, &list.refusals)).?;
+    list.values = try check_lists.values_used(arena, list.written.?.steps);
+    const Checker = BeforeType(TestProject);
+    try Checker.check_list(arena, storage.db, &list.written.?, list.values, &list.refusals);
+    const content = try std.fmt.allocPrint(arena, "test: a\n{s}", .{steps});
+    const written = (try check_steps.parse(arena, content, refusals)).?;
+    try Checker.check(arena, storage.db, &.{list}, &written, refusals);
+    return .{ .list = list, .content = content };
+}
+
+const test_list =
+    \\steps: make a lamp, and read its name
+    \\
+    \\they POST /lamps {"id": "$lamp", "n": "$count"}
+    \\    -> make_lamp ok
+    \\let name = SELECT name FROM lamps WHERE id = $lamp AND stock > $least
+    \\they GET /lamps/$lamp
+    \\    -> get_lamp ok
+;
+
+test "check: what a line gives a list is what the list uses" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const Kind = check_refusal.Kind;
+    const Case = struct { ?Kind, []const u8, []const u8, []const u8 };
+    const right = "{\"lamp\": \"$lamp\", \"count\": 2, \"least\": 1}";
+    for ([_]Case{
+        .{ null, "", "", "ann plays make " ++ right },
+        // The id it makes is the test's from then on, and its `let` is not.
+        .{ null, "", "", "ann plays make " ++ right ++ "\nexpect SELECT 1 WHERE $lamp = 1\n -> 1" },
+        .{ .value_unknown, "$name", "a value here: $lamp", "ann plays make " ++ right ++
+            "\nexpect SELECT $name\n    -> 1" },
+        .{ null, "", "", "ann plays make " ++ right ++ "\nlet name = SELECT 1\n" ++
+            "bob plays make {\"lamp\": \"$two\", \"count\": \"$name\", \"least\": \"$name\"}" },
+        .{
+            .list_value_missing,
+            "make",
+            "ann plays make {\"lamp\": ..., \"count\": ..., \"least\": ...}",
+            "ann plays make {\"lamp\": \"$lamp\", \"count\": 2}",
+        },
+        .{ .list_value_missing, "make", "ann plays make {", "ann plays make" },
+        .{
+            .list_value_unused,
+            "colour",
+            "the values it uses: lamp, count, least",
+            "ann plays make {\"lamp\": \"$lamp\", \"count\": 2, \"least\": 1, \"colour\": \"red\"}",
+        },
+        .{
+            .list_value_unused,
+            "name",
+            "a step of the list gives `$name`",
+            "ann plays make {\"lamp\": \"$lamp\", \"count\": 2, \"least\": 1, \"name\": \"red\"}",
+        },
+        .{ .list_unknown, "mkae", "did you mean `make`?", "ann plays mkae {}" },
+        // New in SQL, before any request sent it.
+        .{
+            .value_unknown,
+            "\"$few\"",
+            "a value here: none",
+            "ann plays make {\"lamp\": \"$lamp\", \"count\": 2, \"least\": \"$few\"}",
+        },
+        .{
+            .value_unknown,
+            "\"$few\"",
+            "a value here: none",
+            "ann plays make {\"count\": \"$few\", \"lamp\": \"$lamp\", \"least\": \"$few\"}",
+        },
+        .{
+            .value_inside_text,
+            "\"a $lamp\"",
+            "is the whole text",
+            test_setup ++ "ann plays make {\"lamp\": \"a $lamp\", \"count\": 2, \"least\": 1}",
+        },
+    }) |case| {
+        _ = arena_instance.reset(.retain_capacity);
+        const arena = arena_instance.allocator();
+        var refusals: Refusals = .{};
+        const found = try test_check_list(arena, test_list, case[3], &refusals);
+        errdefer {
+            const file: build_diagnostic.File = .{ .path = "a.test", .content = found.content };
+            refusals.write(std.io.getStdErr().writer(), file) catch {};
+        }
+        try testing.expectEqual(@as(u32, 0), found.list.refusals.total);
+        try testing.expectEqual(@as(u32, @intFromBool(case[0] != null)), refusals.total);
+        const refusal = if (case[0] == null) continue else refusals.items.get(0);
+        try testing.expectEqual(case[0].?, refusal.kind);
+        try testing.expectEqualStrings(case[1], refusal.span.text(found.content));
+        try testing.expect(std.mem.indexOf(u8, refusal.help, case[2]) != null);
+    }
+}
+
+test "check: a list is held to the project where it is written" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const Kind = check_refusal.Kind;
+    const Case = struct { ?Kind, []const u8, []const u8 };
+    for ([_]Case{
+        .{ .status_never, "sold", "they POST /lamps {}\n  -> make_lamp sold" },
+        .{ .path_unknown, "/lamp", "they GET /lamp\n  -> get_lamp ok" },
+        .{ .sql_refused, "stok", "expect SELECT stok FROM lamps WHERE id = $lamp\n  -> 1" },
+        // Known from the first step on, as it is a whole value further down.
+        .{ .value_inside_text, "a $lamp", "they POST /lamps {\"id\": \"a $lamp\"}\n" ++
+            "  -> make_lamp ok\nthey GET /lamps/$lamp\n  -> get_lamp ok" },
+        .{ .value_unknown, "$name", "expect SELECT $name\n  -> 1\nlet name = SELECT 1" },
+        .{ .time_backwards, "at 2026-01-01 00:00", "at 2026-01-02 00:00\nat 2026-01-01 00:00" },
+        .{ null, "", "at 2000-01-01 00:00" },
+    }) |case| {
+        _ = arena_instance.reset(.retain_capacity);
+        const arena = arena_instance.allocator();
+        var refusals: Refusals = .{};
+        const text = try std.fmt.allocPrint(arena, "steps: a\n{s}", .{case[2]});
+        const found = try test_check_list(arena, text, "after 1s", &refusals);
+        try testing.expectEqual(@as(u32, 0), refusals.total);
+        const total: u32 = @intFromBool(case[0] != null);
+        try testing.expectEqual(total, found.list.refusals.total);
+        const refusal = if (case[0] == null) continue else found.list.refusals.items.get(0);
+        try testing.expectEqual(case[0].?, refusal.kind);
+        try testing.expectEqualStrings(case[1], refusal.span.text(text));
+    }
+}
+
+test "check: a list that sets the clock is held to where a test plays it" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const list = "steps: a\nat 2025-01-02 00:00\nafter 1h";
+    for ([_]struct { []const u8, u32 }{
+        .{ "ann plays make", 0 },
+        .{ "ann plays make\nat 2025-01-02 01:00", 0 },
+        .{ "ann plays make\nat 2025-01-02 00:59", 1 },
+        .{ "after 1s\nann plays make", 1 },
+        .{ "ann plays make\nann plays make", 1 },
+    }) |case| {
+        var refusals: Refusals = .{};
+        _ = try test_check_list(arena, list, case[0], &refusals);
+        try testing.expectEqual(case[1], refusals.total);
+        if (case[1] > 0) try testing.expectEqual(.time_backwards, refusals.items.get(0).kind);
     }
 }

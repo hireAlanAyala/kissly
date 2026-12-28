@@ -153,7 +153,7 @@ test "scaffolded project: a page of the client's runs from the rewritten copy, a
     // Replay runs the copy: the record of the page as it is now replays
     // the same, and the one before the edit shows the edit.
     {
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{edited_record.reference}),
         });
@@ -162,7 +162,7 @@ test "scaffolded project: a page of the client's runs from the rewritten copy, a
         }, &.{});
     }
     {
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{recorded.reference}),
         });
@@ -404,7 +404,7 @@ test "scaffolded project: one page of the client's end to end, by HTTP and in a 
         // regular expression with flags it has not): the file that
         // would be served is parsed, whole, and the build stops there.
         try dir.writeFile(.{ .sub_path = "src/unparsed.ts", .data = unparsed_source });
-        const refused = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const refused = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(refused.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), refused.term.Exited);
         // Said at the handler's piece it is in, not against the file.
@@ -414,7 +414,7 @@ test "scaffolded project: one page of the client's end to end, by HTTP and in a 
         try expect_holds(refused.stderr, "/x/a.txt");
         try dir.deleteFile("src/unparsed.ts");
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
     const arena = shell.arena.allocator();
 
@@ -443,11 +443,7 @@ test "scaffolded project: one page of the client's end to end, by HTTP and in a 
     const build = std.fmt.bytesToHex(hash[0..16].*, .lower);
     const address = try shell.fmt("/kissly-{s}.js", .{&build});
 
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_page", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
-
-    var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    var server = try ProjectServer.start_built(shell, project, 0);
     defer server.stop();
 
     const port = server.port;

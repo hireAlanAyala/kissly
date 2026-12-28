@@ -2,7 +2,7 @@
 
 Owner, 2026-12-27.
 
-**Kissly says which call of which page an action is (`ctx.dispatch`). It
+**Kissly says which call of which page an action is (`ctx.call`). It
 does nothing about an older call that arrives late, or about one that
 arrives twice.** Both run.
 

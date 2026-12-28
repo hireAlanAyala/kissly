@@ -44,15 +44,15 @@
 //! after a handler changed: the admin socket's `sidecars-restart`), and
 //! killed with its group on `shutdown`, as the server stops. A process
 //! that exits before it ever paired with the server, unasked, failed to
-//! start (a start hook that does not run, handlers that do not load): it
+//! start (no `node`, handlers that do not load): it
 //! is started again after a backoff that doubles, up to 5 s, so that a
 //! start that fails at once does not spin. Why it failed is said once,
 //! not once for each start: when it changes, and once a minute in a line
 //! (`Supervisor.failure_say`; `start_failure.zig`, how the process tells
 //! it).
 //!
-//! The limits: a process that leaves its group (`setsid`, a start hook
-//! that daemonizes) after it paired is not reached by a kill of the
+//! The limits: a process that leaves its group (`setsid`, a `node`
+//! of the project's own that daemonizes) after it paired is not reached by a kill of the
 //! group; one that left before is refused by the server, as is one in
 //! another pid namespace (`docker run`), whose group the kernel cannot
 //! name here.
@@ -86,6 +86,7 @@ const stdx = @import("stdx");
 
 const protocol = @import("protocol.zig");
 const constants = @import("constants.zig");
+const first_start = @import("first_start.zig");
 const start_failure = @import("start_failure.zig");
 const ProcessRole = protocol.ProcessRole;
 
@@ -882,6 +883,26 @@ pub fn SupervisorType(comptime OSType: type) type {
         /// When a failure that goes on is said again, in one line.
         failure_remind_at: u64,
 
+        /// Set by main.zig while a server that people reach waits for its
+        /// first process (`first_start.zig`): a start that fails is kept
+        /// and not said, since the server either starts after all or stops
+        /// with the last one's reason as its last words.
+        failures_hold: bool = false,
+        failure_kept: ?FailureKept = null,
+
+        /// How a start that failed ended, and what it said, if anything.
+        pub const FailureKept = struct {
+            role: ProcessRole,
+            exit: Exit,
+            reason_buffer: [start_failure.size_max]u8,
+            reason_size: u32,
+
+            pub fn reason(kept: *const FailureKept) ?[]const u8 {
+                if (kept.reason_size == 0) return null;
+                return kept.reason_buffer[0..kept.reason_size];
+            }
+        };
+
         /// How often a failure that goes on is said again: a minute, in
         /// ticks. Seldom enough that a mistake being fixed does not fill
         /// the screen; often enough that the end of a log, opened hours
@@ -991,6 +1012,7 @@ pub fn SupervisorType(comptime OSType: type) type {
                 start_failure.read(&reason_buffer, path, self.place_of(process))
             else
                 null;
+            if (self.failures_hold) return self.failure_keep(process.role, exit, reason);
             const command = Command{ .argv = self.argv };
             const failure = failure_hash(process.role, exit, reason);
             switch (self.failure_say(process, failure, tick_count)) {
@@ -1019,6 +1041,38 @@ pub fn SupervisorType(comptime OSType: type) type {
                 },
                 .nothing => {},
             }
+        }
+
+        /// Keep the last start that failed, of a process that answers
+        /// requests before a worker's: both load the same handlers, and
+        /// it is the first kind the server waits for. That one failed is
+        /// said once, so that nobody watches a server that says nothing.
+        fn failure_keep(
+            self: *Supervisor,
+            role: ProcessRole,
+            exit: Exit,
+            reason: ?[]const u8,
+        ) void {
+            assert(self.failures_hold);
+            if (self.failure_kept) |*kept| {
+                if (kept.role == .requests and role == .worker) return;
+            } else {
+                log.warn("the project's handlers did not start: they are started again, until " ++
+                    "{d} s have passed since the server's start", .{
+                    first_start.first_start_max_ms / std.time.ms_per_s,
+                });
+            }
+            self.failure_kept = .{
+                .role = role,
+                .exit = exit,
+                .reason_buffer = undefined,
+                .reason_size = 0,
+            };
+            const kept = &self.failure_kept.?;
+            const text = reason orelse return;
+            assert(text.len <= kept.reason_buffer.len);
+            stdx.copy_disjoint(.inexact, u8, &kept.reason_buffer, text);
+            kept.reason_size = @intCast(text.len);
         }
 
         /// Which failure a start's is: two starts failed for one reason
@@ -1661,6 +1715,30 @@ test "failure_say: once for a reason, a line once a minute, whole when it change
     try std.testing.expectEqual(.whole, supervisor.failure_say(worker, 8, 19 + minute));
 }
 
+test "failure_keep: the last of a process that answers requests, and a worker's only before it" {
+    var os: OS = .{};
+    var env: std.process.EnvMap = undefined;
+    var supervisor: SupervisorOS = .{
+        .os = &os,
+        .processes = &.{},
+        .argv = &.{"sh"},
+        .env_requests = &env,
+        .env_workers = &env,
+        .allocator = std.testing.allocator,
+        .socket_path = null,
+        .failure_remind_at = 0,
+        .failures_hold = true,
+    };
+    supervisor.failure_keep(.worker, .{ .exited = 1 }, "a worker's");
+    try std.testing.expectEqualStrings("a worker's", supervisor.failure_kept.?.reason().?);
+    supervisor.failure_keep(.requests, .{ .exited = 1 }, "the first");
+    supervisor.failure_keep(.worker, .{ .exited = 1 }, "a worker's");
+    try std.testing.expectEqualStrings("the first", supervisor.failure_kept.?.reason().?);
+    supervisor.failure_keep(.requests, .{ .signalled = 9 }, null);
+    try std.testing.expectEqual(null, supervisor.failure_kept.?.reason());
+    try std.testing.expectEqual(Exit{ .signalled = 9 }, supervisor.failure_kept.?.exit);
+}
+
 test "failure_hash: by what was said, or by role and exit" {
     const hash = SupervisorOS.failure_hash;
     // What the process said: whoever says it, however it ended.
@@ -1737,7 +1815,7 @@ test "full cycle: running → exited → backoff → spawn" {
 }
 
 test "backoff increases across starts that fail: exits before pairing, unasked" {
-    // A start hook that does not run, or handlers that do not load: the
+    // No `node` on the PATH, or handlers that do not load: the
     // process exits before it pairs, and nobody killed it. Each such
     // exit doubles the wait before the next start.
     var p = SupervisorOS.Process.init_running();

@@ -12,7 +12,7 @@
 //!        |
 //!        = wrote: line 11, cancel_order, was the last to write what this reads:
 //!            UPDATE orders SET status = 'cancelled' WHERE id = $order
-//!        = again: tiger-web replay tigerweb/check/runs/cancel 3f9a0c51d2aa
+//!        = again: tiger-web replay --data=tigerweb/check/runs/cancel 3f9a0c51d2aa
 //!
 //! One that `check` made itself (`check_random.zig`) ends with how it is
 //! kept: `= keep: mv ...`.
@@ -26,6 +26,7 @@ const assert = std.debug.assert;
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_steps = @import("check_steps.zig");
 const failure_record = @import("framework/failure_record.zig");
+const pack_name = @import("framework/pack_name.zig");
 const parse = @import("framework/parse.zig");
 const protocol = @import("framework/protocol.zig");
 const sim_records = @import("sim_records.zig");
@@ -62,12 +63,18 @@ const write_text_size_max = 60;
 const reference_digits = 12;
 
 /// A `$name` and its value.
-pub const Name = struct { name: []const u8, value: check_steps.Value };
+pub const Name = struct {
+    name: []const u8,
+    /// What it is where it is written: a list's `$code` is `$code_2` in a
+    /// test that plays the list twice.
+    shown: []const u8,
+    value: check_steps.Value,
+};
 
-/// The name whose value this text is.
+/// The name whose value this text is, as it is written.
 pub fn name_of(names: []const Name, text: []const u8) ?[]const u8 {
     for (names) |*known| {
-        if (known.value == .text and std.mem.eql(u8, known.value.text, text)) return known.name;
+        if (known.value == .text and std.mem.eql(u8, known.value.text, text)) return known.shown;
     }
     return null;
 }
@@ -133,6 +140,7 @@ pub fn cause_words(cause: failure_record.Cause) []const u8 {
         .pack_not_shown => "its render answered with a file that cannot be shown",
         .status_unknown => "its status is not one the build read in it",
         .get_writes => "a GET wrote",
+        .no_room => "there was no room for what it asked for, and nothing of it is saved",
         .route_null => "its route returned null",
         .route_nothing => "its route returned nothing",
         .route_id_malformed => "its route returned an id that is none",
@@ -218,26 +226,34 @@ pub const Context = struct {
 };
 
 pub fn write(writer: anytype, context: *const Context, failure: *const Failure) !void {
-    const file = context.file;
     const step = &context.written.steps[failure.step];
-    assert(failure.at.at + failure.at.text.len <= file.content.len);
+    const file = file_of(context, step);
+    assert(failure.at.end() <= file.content.len);
     const line = build_diagnostic.location(file.content, failure.at.at).line;
     const gutter = build_diagnostic.line_number_width(line);
 
     try writer.writeAll("failed: ");
     try build_diagnostic.printable_write(writer, context.written.name.text, words_size_max);
     try writer.writeAll("\n");
-    // Of a test that `check` made, every step: nobody has read it.
+    // Of a test that `check` made, every step: nobody has read it. It
+    // plays no list.
+    if (context.keep != null) assert(step.played == null);
     const whole = context.keep != null and line <= lines_found_max;
     const from = if (whole) context.written.steps[0].line.at else step.line.at;
     try build_diagnostic.place_caret_from_write(writer, gutter, file, from, .{
         .start = failure.at.at,
-        .end = failure.at.at + @as(u32, @intCast(failure.at.text.len)),
+        .end = failure.at.end(),
     });
     try build_diagnostic.printable_write(writer, failure.label, words_size_max);
     try writer.writeAll("\n");
     try build_diagnostic.gutter_write(writer, gutter);
     try writer.writeAll("\n");
+    if (step.played) |played| {
+        try build_diagnostic.gutter_note(writer, gutter, "played");
+        try writer.print("{s}:{d}: ", .{ context.file.path, line_of(context.file, played.line) });
+        try build_diagnostic.printable_write(writer, played.line.text, line_size_max);
+        try writer.writeAll("\n");
+    }
     if (failure.note) |note| {
         try lines_write(writer, gutter, "note", note);
     }
@@ -263,6 +279,37 @@ pub fn write(writer: anytype, context: *const Context, failure: *const Failure) 
         try writer.print("{s}\n", .{command});
     }
     try writer.writeAll("\n");
+}
+
+/// The file a step is written in: its list's, or the test's.
+fn file_of(context: *const Context, step: *const check_steps.Step) build_diagnostic.File {
+    const played = step.played orelse return context.file;
+    return .{ .path = played.path, .content = played.content };
+}
+
+fn line_of(file: build_diagnostic.File, word: Word) u32 {
+    return build_diagnostic.location(file.content, word.at).line;
+}
+
+/// A step by its line, when the failure `beside` it is in the same file;
+/// else by its file too, and by the line that played its list when that
+/// is not the one shown.
+fn step_place_write(
+    writer: anytype,
+    context: *const Context,
+    step: *const check_steps.Step,
+    beside: *const check_steps.Step,
+) !void {
+    const file = file_of(context, step);
+    if (step.played == beside.played) {
+        return writer.print("line {d}", .{line_of(file, step.line)});
+    }
+    try writer.print("{s}:{d}", .{ file.path, line_of(file, step.line) });
+    const played = step.played orelse return;
+    try writer.print(", played at {s}:{d},", .{
+        context.file.path,
+        line_of(context.file, played.line),
+    });
 }
 
 /// A note of a text: of one line, after the note's name; of several,
@@ -319,9 +366,8 @@ fn wrote_write(
     if (failure.wrote_sought) {
         const step = &context.written.steps[index];
         try build_diagnostic.gutter_note(writer, gutter, "wrote");
-        try writer.print("line {d} was the last to write what this reads:\n", .{
-            build_diagnostic.location(context.file.content, step.line.at).line,
-        });
+        try step_place_write(writer, context, step, &context.written.steps[failure.step]);
+        try writer.writeAll(" was the last to write what this reads:\n");
     } else {
         try writer.writeByteNTimes(' ', gutter + 1);
         try writer.writeAll("= this step wrote:\n");
@@ -402,7 +448,7 @@ fn again_write(
         unreachable;
     try build_diagnostic.gutter_note(writer, gutter, "again");
     const prefix = reference[0..reference_digits];
-    try writer.print("tiger-web replay {s} {s}\n", .{ context.data, prefix });
+    try writer.print("tiger-web replay --data={s} {s}\n", .{ context.data, prefix });
 }
 
 /// The data a worker was given, as a test writes it: a known id as its
@@ -422,9 +468,12 @@ pub fn data_write(writer: anytype, data: []const u8, names: []const Name) !void 
                 const bounds = parse.json_string_bounds(data, pos).?;
                 assert(bounds.first == pos + 1);
                 const text = data[bounds.first..bounds.end];
-                // An id says nothing to a person. Any other value is
-                // shown as it is, beside the name the test wrote.
-                const name = if (stdx.parse_uuid(text) == null) null else name_of(names, text);
+                // An id says nothing to a person, nor does what a file is
+                // called. Any other value is shown as it is, beside the
+                // name the test wrote.
+                const id = stdx.parse_uuid(text) != null or
+                    std.mem.startsWith(u8, text, pack_name.prefix);
+                const name = if (id) name_of(names, text) else null;
                 if (name) |known| {
                     try writer.print("\"${s}\"", .{known});
                 } else {
@@ -552,14 +601,19 @@ test "failure: the step that last wrote what was read" {
 test "failure: what a worker was given is shown as a test writes it" {
     const id = "0f" ** 16;
     const names = [_]Name{
-        .{ .name = "order", .value = .{ .text = id } },
-        .{ .name = "code", .value = .{ .text = "4000" } },
+        .{ .name = "order", .shown = "order", .value = .{ .text = id } },
+        .{ .name = "code_2", .shown = "code", .value = .{ .text = "4000" } },
+        .{ .name = "photo", .shown = "photo", .value = .{ .text = "/kissly-pack/p0.jpg" } },
     };
     const cases = [_][2][]const u8{
         .{ "{}", "{}" },
         .{
             "{\"key\":\"" ++ id ++ "\",\"a\":[1,5.0,\"4000\",{\"b\":null}]}",
             "{\"key\": \"$order\", \"a\": [1, 5.0, \"4000\", {\"b\": null}]}",
+        },
+        .{
+            "{\"photo\":\"/kissly-pack/p0.jpg\",\"other\":\"/kissly-pack/p1.jpg\"}",
+            "{\"photo\": \"$photo\", \"other\": \"/kissly-pack/p1.jpg\"}",
         },
         .{ "{ \"a\" : \"x, y: \\\" z\" }", "{\"a\": \"x, y: \\\" z\"}" },
     };
@@ -580,7 +634,7 @@ test "failure: a write is shown with its values, a known id as its name" {
         .{ "SELECT 'open", "SELECT 'open" },
         .{ "a '' ?1", "a '' $order" },
     };
-    const names = [_]Name{.{ .name = "order", .value = .{ .text = "abcd" } }};
+    const names = [_]Name{.{ .name = "order", .shown = "order", .value = .{ .text = "abcd" } }};
     for (cases) |case| {
         var buffer: [256]u8 = undefined;
         var stream = std.io.fixedBufferStream(&buffer);

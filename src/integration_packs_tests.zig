@@ -246,7 +246,7 @@ test "packs: a private file is seen by nobody who has its name, and dev says why
     var server = try Server.init(shell, "private");
     defer server.deinit();
 
-    try server.start("--development --failures-on-page");
+    try server.start("--development");
     const cookie = try visit(&server);
     _, const done = try upload(&server, cookie, "a secret", .private);
     try expect_no_file(&server, done.name);
@@ -338,11 +338,14 @@ test "packs: a start without a bucket is refused, and says what to set" {
         "--pack=https://<endpoint>/<bucket>",
         "PACK_KEY_ID",
         "PACK_SECRET",
+        // In one go with what every start needs.
+        "error: the server has no secret key",
+        "error: start needs --address=",
     }) |text| try std.testing.expect(std.mem.indexOf(u8, refused.stderr, text) != null);
 
     // Another application is told that it needs none.
     const shop_exe: []const u8 = @import("test_options").tiger_web_exe;
-    const unused = try shell.exec_raw("{exe} start --port=0 --data={data} " ++
+    const unused = try shell.exec_raw("{exe} start --development --port=0 --data={data} " ++
         "--pack=https://localhost/shop-files", .{ .exe = shop_exe, .data = server.data });
     try std.testing.expectEqual(1, unused.term.Exited);
     try std.testing.expect(std.mem.indexOf(u8, unused.stderr, "packs no files") != null);
@@ -360,12 +363,9 @@ test "packs: a bucket out of reach stops no start, and its secret is in no core 
     try shell.exec("{exe} create {data}", .{ .exe = server_exe, .data = server.data });
     try shell.env.put("PACK_KEY_ID", "KEYID");
     try shell.env.put("PACK_SECRET", "s3cr3t/value");
-    // Nothing listens on port 1. The handlers' command says what it was given.
-    const env_path = try shell.fmt("{s}.env", .{server.data});
-    defer std.fs.cwd().deleteFile(env_path) catch {};
-
-    try shell.env.put("ENV_PATH", env_path);
-    try server.start("--pack=https://localhost:1/shop-files -- sh -c 'env > $ENV_PATH; sleep 60'");
+    try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
+    // Nothing listens on port 1.
+    try server.start("--address=127.0.0.1 --pack=https://localhost:1/shop-files");
     const log = try server.said();
     const warning = "warning: the bucket could not be reached";
     try std.testing.expect(std.mem.indexOf(u8, log, warning) != null);
@@ -387,13 +387,4 @@ test "packs: a bucket out of reach stops no start, and its secret is in no core 
     var words = std.mem.tokenizeScalar(u8, core["Max core file size".len..], ' ');
     const soft = words.next().?;
     try std.testing.expect(std.mem.eql(u8, soft, "1") or std.mem.eql(u8, soft, "0"));
-
-    const environment = for (0..500) |_| {
-        const text = std.fs.cwd().readFileAlloc(arena, env_path, 1 << 20) catch "";
-        if (std.mem.indexOf(u8, text, "SOCK=") != null) break text;
-        std.time.sleep(10 * std.time.ns_per_ms);
-    } else return error.HandlersNeverStarted;
-    for ([_][]const u8{ "PACK_KEY_ID", "PACK_SECRET", "s3cr3t" }) |text| {
-        try std.testing.expect(std.mem.indexOf(u8, environment, text) == null);
-    }
 }

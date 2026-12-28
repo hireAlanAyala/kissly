@@ -35,11 +35,18 @@ const call_text = @import("call_text.zig");
 const schema_command = @import("schema_command.zig");
 const rescue = @import("rescue.zig");
 const restore_command = @import("restore_command.zig");
+const project_root = @import("project_root.zig");
+const project_settings = @import("project_settings.zig");
+const server_processes = @import("framework/server_processes.zig");
+const FirstStart = @import("framework/first_start.zig").FirstStart;
+const start_address = @import("start_address.zig");
 const start_refusal = @import("start_refusal.zig");
 const pack_start = @import("pack_start.zig");
+const trace_file = @import("trace_file.zig");
 /// The commands and their flags (`server_arguments.zig`, which the
 /// reference page of the command line is written from).
 const arguments = @import("server_arguments.zig");
+const arguments_gone = @import("arguments_gone.zig");
 const Command = arguments.Command;
 pub const StartArgs = arguments.StartArgs;
 const TraceArgs = arguments.TraceArgs;
@@ -47,7 +54,7 @@ pub const BenchmarkArgs = arguments.BenchmarkArgs;
 const FailuresArgs = arguments.FailuresArgs;
 const ReplayArgs = arguments.ReplayArgs;
 const SchemaArgs = arguments.SchemaArgs;
-/// A CALL as text for this build's operations (`failures --export=*.json`,
+/// A CALL as text for this build's operations (`failures --export-text`,
 /// `replay *.json`).
 const CallText = call_text.CallTextType(call_text.ProjectType(App));
 
@@ -91,11 +98,18 @@ var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
 
 pub fn main() !void {
     panic_bounded.faults_install();
+    if (arguments_gone.find(std.os.argv[1..])) |refusal| {
+        refusal.write(std.io.getStdErr().writer()) catch {};
+        std.process.exit(1);
+    }
     var args = std.process.args();
     const cmd = stdx.flags(&args, Command);
+    // From the project's folder, wherever in it the command was typed.
+    // Outside one, a server that needs its files says so (`start`).
+    _ = project_root.enter();
     switch (cmd) {
         .create => |cli| cmd_create(cli),
-        .start => |cli| cmd_start(cli, &args),
+        .start => |cli| cmd_start(cli),
         .trace => |cli| cmd_trace(cli),
         .schema => |cli| cmd_schema(cli),
         .backup => |cli| cmd_copy(.backup, cli.data, cli.file),
@@ -107,11 +121,40 @@ pub fn main() !void {
 }
 
 fn cmd_benchmark(cli: BenchmarkArgs) void {
+    if (!benchmark_data_thrown_away(cli.port)) std.process.exit(1);
     const driver = @import("benchmark_driver.zig");
     driver.run(gpa.allocator(), cli) catch |err| {
         log.err("benchmark failed: {}", .{err});
         std.process.exit(1);
     };
+}
+
+/// Whether the server on `port` said that its data is there to be thrown
+/// away. A load writes rows by the thousand, and into a site's own data
+/// they would stay: said on standard error, and nothing is sent.
+fn benchmark_data_thrown_away(port: u16) bool {
+    const stderr = std.io.getStdErr().writer();
+    const help = "  = help: start one on a new folder, `tiger-web start --development " ++
+        "--data=<folder> --port={d}`, and delete the folder after\n";
+    if (port == 0) {
+        stderr.writeAll("error: --port is the port of a server that runs, and 0 is none\n") catch
+            {};
+        return false;
+    }
+    var answer_buffer: [64]u8 = undefined;
+    const answer = admin.request(port, admin.data_kind_line, &answer_buffer, 5) catch |err| {
+        stderr.print("error: no server on port {d} could be asked what its data is, so nothing " ++
+            "was sent ({s})\n" ++ help, .{ port, @errorName(err), port }) catch {};
+        return false;
+    };
+    const kind = std.meta.stringToEnum(admin.DataKind, answer) orelse .kept;
+    if (kind == .development) return true;
+    stderr.print("error: the server on port {d} was not started with --development, so " ++
+        "nothing was sent\n" ++
+        "  = why: a load writes rows into its database, and they stay\n" ++ help, .{
+        port, port,
+    }) catch {};
+    return false;
 }
 
 /// `tiger-web create <folder>`.
@@ -164,28 +207,21 @@ fn cmd_copy(command: enum { backup, restore }, data: []const u8, file: []const u
     };
 }
 
-pub fn cmd_start(cli: StartArgs, args: *std.process.ArgIterator) void {
-    const sidecar_argv = collect_sidecar_argv(args);
-    const data = cli.data orelse {
-        std.io.getStdErr().writeAll(data_missing) catch {};
-        std.process.exit(1);
-    };
+pub fn cmd_start(cli: StartArgs) void {
+    const key = secrets.read(.SECRET_KEY);
+    const address, const data = needs_check(cli, key) orelse std.process.exit(1);
     server_run(gpa.allocator(), .{
-        .port = cli.port,
+        .address = address,
+        .address_given = cli.address != null,
         .data = data,
         .development = cli.development,
         .pack = cli.pack,
         .sidecar = cli.sidecar,
-        .sidecar_argv = sidecar_argv,
-        .log_debug = cli.log_debug,
-        .log_trace = cli.log_trace,
-        .log_quiet = cli.log_quiet,
+        .log = cli.log,
         .trace = cli.trace,
         .trace_max = cli.@"trace-max",
         .failures = cli.failures,
-        .failures_inputs = cli.failures_inputs,
-        .failures_calls = cli.failures_calls,
-        .failures_on_page = cli.failures_on_page,
+        .settings = project_settings_read(),
         .workers = cli.workers,
         .clock_is_right = cli.@"clock-is-right",
     }) catch |err| {
@@ -198,17 +234,44 @@ pub fn cmd_start(cli: StartArgs, args: *std.process.ArgIterator) void {
     };
 }
 
+/// What only the person who starts a server can say: where its data is,
+/// which address it listens on, and its key. Null when one of them is
+/// missing or cannot be taken: each is said, so that nobody corrects one
+/// and then meets the next.
+fn needs_check(cli: StartArgs, key: ?[]const u8) ?struct { std.net.Address, []const u8 } {
+    const stderr = std.io.getStdErr().writer();
+    const data: ?[]const u8 = if (cli.data) |data| (if (data.len > 0) data else null) else null;
+    if (data == null) stderr.writeAll(data_missing) catch {};
+    const address = start_address.read(cli.address, cli.port, cli.development);
+    if (address == .refused) start_address.refusal_write(stderr, address.refused) catch {};
+    const key_refusal = start_refusal.key_refused(key, cli.development);
+    if (key_refusal) |refusal| start_refusal.key_write(stderr, refusal) catch {};
+    // Read again where the server is made (`server_run`).
+    const packs_refused = if (pack_settings_read(stderr, cli.pack, cli.development)) |_|
+        false
+    else |_|
+        true;
+
+    if (data == null or address == .refused or key_refusal != null or packs_refused) {
+        return null;
+    }
+    return .{ address.address, data.? };
+}
+
 /// There is no folder a start takes when none is given: one would be
 /// silently wrong in a container, where it goes with the container.
 const data_missing = "error: start needs --data=<folder>, the folder the site's data is in\n" ++
     "  = why: which disk it is on, and what is backed up, is yours to say\n" ++
-    "  = help: a new site, once: `tiger-web create /var/lib/shop`. Then " ++
-    "`tiger-web start --data=/var/lib/shop`\n";
+    "  = help: a new site, once: `tiger-web create /var/lib/shop`, which says the command " ++
+    "that runs it\n";
 
 /// Server configuration.
 /// No process args, no global state, no exit calls.
 pub const ServerOptions = struct {
-    port: u16 = 3000,
+    /// Where it listens, with its port (0: the system picks one).
+    address: std.net.Address,
+    /// False: a development server's own (`start_address.read`).
+    address_given: bool,
     /// The folder of the site's data (`data_folder.zig`).
     data: []const u8,
     /// `StartArgs.development`.
@@ -216,35 +279,64 @@ pub const ServerOptions = struct {
     /// `StartArgs.pack`.
     pack: ?[]const u8 = null,
     sidecar: ?[]const u8 = null,
-    sidecar_argv: ?[]const []const u8 = null,
-    log_debug: bool = false,
-    log_trace: bool = false,
-    /// Only warnings and errors are logged.
-    log_quiet: bool = false,
+    log: arguments.LogLevel = .info,
     /// Trace from the start (`trace_start`), to a file of at most
     /// `trace_max` bytes: `--trace` and `--trace-max`, given together.
     trace: bool = false,
     trace_max: ?[]const u8 = null,
-    /// Slots of the failure record (`<db>.failures`); 0 keeps none.
-    failures: u32 = failure_record.slots_default,
-    /// The failure record keeps each failure's CALL and answer.
-    failures_inputs: bool = false,
-    /// The failure record keeps every CALL answered, with its answer,
-    /// not only failures; its inputs too (`failure_record.Options.calls`).
-    failures_calls: bool = false,
-    /// The failure page shows the failure's record
-    /// (`failure_page.write_development`): for development only.
-    failures_on_page: bool = false,
+    /// What the failure record (`<db>.failures`) keeps.
+    failures: arguments.FailuresKept = .failures,
+    /// The project's `.tigerweb`: how many failures are kept. Null in a
+    /// folder that has none.
+    settings: ?project_settings.Settings = null,
     /// Worker processes the supervisor starts (`StartArgs.workers`).
     workers: u8 = constants.worker_processes_default,
     /// `--clock-is-right`: the day it holds for, as given.
     clock_is_right: ?[]const u8 = null,
+
+    /// The folder as a command has to be given it: null for the
+    /// project's own, which every command reads when none is named.
+    fn data_named(opts: *const ServerOptions) ?[]const u8 {
+        if (opts.settings) |*settings| {
+            if (std.mem.eql(u8, settings.data(), opts.data)) return null;
+        }
+        return opts.data;
+    }
 };
+
+/// The project's `.tigerweb`, read from the working directory, which is
+/// the project's folder when there is one. Ends the program when it does
+/// not read: said by the reader.
+fn project_settings_read() ?project_settings.Settings {
+    const stderr = std.io.getStdErr().writer();
+    return project_settings.read(gpa.allocator(), stderr) catch std.process.exit(1);
+}
+
+/// How many records the failure record holds: `.tigerweb`'s, or what the
+/// kind kept is given.
+fn failures_max_of(opts: *const ServerOptions) error{InvalidConfig}!u32 {
+    const stderr = std.io.getStdErr().writer();
+    if (opts.settings) |*settings| {
+        const given = settings.failures_max(stderr) catch return error.InvalidConfig;
+        if (given) |failures_max| return failures_max;
+    }
+    return switch (opts.failures) {
+        .failures, .inputs => failure_record.slots_default,
+        // Successes share the ring with the failures.
+        .calls => failure_record.slots_development,
+    };
+}
 
 /// Run the server. Returns errors instead of calling process.exit.
 /// Blocks indefinitely in the event loop until the process is killed.
 pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
+    if (sidecar_supervised(opts)) {
+        // Before anything is opened: it changes nothing, and is said once.
+        const words = std.io.getStdErr().writer();
+        if (start_refusal.handlers_write(words) catch true) return error.StartRefused;
+    }
     const secret_key = auth.Key.init(try validate_config_opts(opts));
+    const failures_max = try failures_max_of(&opts);
     const trace_max_bytes: ?u64 = if (opts.trace)
         trace_size_parse("--trace-max", opts.trace_max.?) orelse return error.InvalidConfig
     else
@@ -283,7 +375,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     // against the database; the tables; then the statements and the
     // workers, which are the new schema's.
     const stderr = std.io.getStdErr().writer();
-    const pack_settings = try pack_settings_read(stderr, &opts);
+    const pack_settings = try pack_settings_read(stderr, opts.pack, opts.development);
     if (opts.development) try create_command.create_development(arena, stderr.any(), opts.data);
     const refused = if (opts.development)
         data_folder.start_refused_development(arena, stderr, opts.data)
@@ -310,18 +402,25 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         return error.StartRefused;
     }
 
-    const listen_addr = std.net.Address.parseIp4("0.0.0.0", opts.port) catch unreachable;
-    const listen_fd = io.open_listener(listen_addr) catch |err| {
-        if (start_refusal.port_write(stderr, err, opts.port) catch false) {
+    // Now, so that a port that is taken is said now; who calls before the
+    // handlers are ready is held (`first_start_check`).
+    const listen_fd = listener_open(&io, opts.address) catch |err| {
+        const port = opts.address.getPort();
+        if (start_refusal.port_write(stderr, err, port) catch false) return error.StartRefused;
+        if (start_address.listen_write(stderr, err, opts.address) catch false) {
             return error.StartRefused;
         }
         return err;
     };
-    const actual_port = resolve_port(listen_fd, opts.port);
+    const actual_port = resolve_port(listen_fd, opts.address.getPort());
 
     // Before anything of the database is changed: a bucket that cannot be
     // used is one more reason not to start.
-    const pack_bucket: ?*pack_start.PackFiles = if (pack_settings) |settings| switch (settings) {
+    // Known when it is compiled, so that a server with no files carries none
+    // of the code that speaks to a bucket.
+    const pack_bucket: ?*pack_start.PackFiles = if (comptime !App.uses_pack)
+        null
+    else if (pack_settings) |settings| switch (settings) {
         .folder => null,
         .bucket => |account| try pack_start.PackFiles.bucket_open(
             allocator,
@@ -333,10 +432,10 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     if (storage.settings_begin()) |refusal| return database_refused(&refusal, db);
     // Here, with SQLite's own files made and before the first request.
     try data_folder.files_private(arena, db);
-    var pending_index = App.Wal.PendingIndex{};
+    const pending_index = try App.Wal.PendingIndex.create(allocator);
     const wal_opened = App.Wal.open(
         wal_path,
-        &pending_index,
+        pending_index,
         &storage,
         // Its own, which `create` gave it.
         null,
@@ -354,7 +453,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         clock_said_right(&wal, saves.Day.parse(text).?, std.time.milliTimestamp());
     }
 
-    // On stderr and not in the log output, which `--log-quiet` cuts: a
+    // On stderr and not in the log output, which `--log=warn` cuts: a
     // migration changes the database once, and is said once.
     const refusal_migrate = storage.migrate(&.{
         .writer = std.io.getStdErr().writer().any(),
@@ -386,12 +485,12 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     // The failure record, beside the log (`failure_record.zig`).
     const failures_path =
         try std.mem.concatWithSentinel(arena, u8, &.{ db, failures_suffix }, 0);
-    var failures: ?failure_record.Writer = if (opts.failures == 0) null else blk: {
+    var failures: ?failure_record.Writer = if (failures_max == 0) null else blk: {
         break :blk failure_record.Writer.open(failures_path, .{
-            .slot_count = opts.failures,
+            .slot_count = failures_max,
             // A call record is its frames: calls keep inputs.
-            .inputs = opts.failures_inputs or opts.failures_calls,
-            .calls = opts.failures_calls,
+            .inputs = opts.failures.keeps(.inputs),
+            .calls = opts.failures.keeps(.calls),
             .registry_checksum = comptime protocol.registry_checksum(App.Operation),
         }) catch |err| switch (err) {
             // Said by `open`; the server runs without a record.
@@ -402,19 +501,19 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     defer if (failures) |*writer| writer.deinit();
 
     // Failure pages that show their record: what a handler threw goes to
-    // the browser. Only when asked for by name; no other flag implies it
+    // the browser. In development only
     // (`docs/internal/decision-failure-record.md`).
-    var failure_development: failure_page.Development =
-        if (opts.failures_on_page) failure_page.Development.init(opts.data) else undefined;
-    if (opts.failures_on_page) {
-        log.info("failure pages show their record (--failures-on-page): for development; " ++
-            "a server that users reach must not be started with it", .{});
+    var failure_development: failure_page.Development = undefined;
+    if (opts.development) {
+        failure_development = failure_page.Development.init(opts.data_named());
+        log.info("failure pages show their record (--development): a server that users " ++
+            "reach must not be started with it", .{});
     }
 
     var time_real = TimeOS{};
 
     var tracer = try Trace.Tracer.init(allocator, time_real.time(), .{
-        .log_trace = opts.log_trace,
+        .log_trace = opts.log == .trace,
     });
 
     var server = try Server.init(
@@ -430,25 +529,37 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     server.wire_connections();
     if (pack_settings != null) try packs_wire(allocator, &server, pack_bucket, db, actual_port);
     if (failures) |*writer| server.failures = writer;
-    if (opts.failures_on_page) server.failure_development = &failure_development;
+    if (opts.development) server.failure_development = &failure_development;
 
     // Sidecar machinery is compiled in unconditionally, but pairing a
-    // sidecar process is opt-in at runtime: only when the user passes
-    // `--sidecar=<path>` or supplies a `--` argv for the supervisor to
-    // spawn. Pure-native deployments leave Server.sidecar_bus_wired
-    // false; tick-side SHM operations short-circuit on that flag.
+    // sidecar process is decided at runtime: the supervisor starts them
+    // for a project whose handlers run in one, or `--sidecar=<path>`
+    // says that something else does. Pure-native deployments leave
+    // Server.sidecar_bus_wired false; tick-side SHM operations
+    // short-circuit on that flag.
     var sidecar_path_buffer: SidecarPathBuffer = undefined;
-    const sidecar_path: ?[]const u8 = if (opts.sidecar != null or opts.sidecar_argv != null)
+    const sidecar_path: ?[]const u8 = if (opts.sidecar != null or sidecar_supervised(opts))
         opts.sidecar orelse sidecar_path_default(&sidecar_path_buffer, actual_port)
     else
         null;
     if (sidecar_path) |path| try server.wire_sidecar(allocator, path, actual_port);
 
+    var listening: start_address.Listening = .{
+        .address = opts.address,
+        .given = opts.address_given,
+    };
+    listening.address.setPort(actual_port);
+
     // The system's process calls, which the supervisor makes: the
     // starts, the reaps, and the kills of the sidecars the server gave
     // up on.
     var os: supervisor.OS = .{};
-    if (opts.sidecar_argv) |argv| {
+    if (sidecar_supervised(opts)) {
+        const shm_bus = &server.shm_bus;
+        const argv = server_processes.command_typescript ++ [_][]const u8{
+            shm_bus.shm_name[0..shm_bus.shm_name_len],
+            sidecar_path.?,
+        };
         var env_requests = try sidecar_env_init(allocator, &server, sidecar_path.?, .requests);
         defer env_requests.deinit();
 
@@ -458,7 +569,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         var sup = try Supervisor.init(
             allocator,
             &os,
-            argv,
+            &argv,
             &env_requests,
             &env_workers,
             App.sidecar_count,
@@ -477,6 +588,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             .admin = admin.Socket.init(actual_port),
             .data = opts.data,
             .development = opts.development,
+            .listening = listening,
         };
         defer state.admin.deinit();
         defer state.trace_close();
@@ -486,9 +598,15 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         try trace_from_start(&state, trace_max_bytes);
         // Before the first child: from then on a stop takes them too.
         stop_signals_install();
+        if (App.routes_need_sidecar) {
+            state.first_start = .{ .development = opts.development };
+            server.accepting = false;
+            state.supervision.?.supervisor.failures_hold = !opts.development;
+        }
         try state.supervision.?.start(&server);
         log_startup_opts(opts, actual_port);
-        emit_readiness_signal(actual_port);
+        if (server.accepting) log.info("{}", .{listening});
+        emit_port(actual_port);
         run_loop(&state);
     } else {
         var state = RunState{
@@ -500,6 +618,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             .admin = admin.Socket.init(actual_port),
             .data = opts.data,
             .development = opts.development,
+            .listening = listening,
         };
         defer state.admin.deinit();
         defer state.trace_close();
@@ -507,12 +626,8 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         try trace_from_start(&state, trace_max_bytes);
         stop_signals_install();
         log_startup_opts(opts, actual_port);
-        if (sidecar_path == null and App.handler_dispatch.has_sidecar_handlers) {
-            log.warn("no command was given to run the project's handlers, so every page of " ++
-                "theirs fails: give the `start` line of .tigerweb after --, as in " ++
-                "tiger-web start --port=3000 --data={s} -- sh -c '...'", .{opts.data});
-        }
-        emit_readiness_signal(actual_port);
+        log.info("{}", .{listening});
+        emit_port(actual_port);
         run_loop(&state);
     }
 }
@@ -521,16 +636,17 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
 /// bucket was given. Null for an application that packs none.
 fn pack_settings_read(
     stderr: std.fs.File.Writer,
-    opts: *const ServerOptions,
+    address: ?[]const u8,
+    development: bool,
 ) !?pack_start.Settings {
     const secret = std.posix.getenv(pack_start.env_secret);
     if (secret != null) pack_start.core_dumps_off();
     return pack_start.settings_read(stderr, &.{
         .used = App.uses_pack,
-        .address = opts.pack,
+        .address = address,
         .key_id = std.posix.getenv(pack_start.env_key_id),
         .secret = secret,
-        .development = opts.development,
+        .development = development,
     });
 }
 
@@ -567,8 +683,10 @@ fn packs_wire(
     };
     if (bucket != null) {
         try files.bucket_key(&key);
+        log.info("packed files: in the bucket (--pack)", .{});
     } else {
         server.bounds.uploads = &files.uploads;
+        log.info("packed files: in {s}" ++ pack_start.folder_suffix ++ " (--development)", .{db});
     }
     files.packs.port = port;
     server.packs = &files.packs;
@@ -601,18 +719,15 @@ fn clock_said_right(wal: *App.Wal, day: saves.Day, now_ms: i64) void {
 fn trace_from_start(state: *RunState, trace_max_bytes: ?u64) !void {
     assert(state.tracer.options.writer == null);
     const max_bytes = trace_max_bytes orelse return;
-    _ = trace_start(state, null, max_bytes) catch |err| {
-        log.err("--trace: the trace file could not be made in the working directory: {}", .{err});
-        return error.InvalidConfig;
-    };
+    const stderr = std.io.getStdErr().writer();
+    _ = trace_start(state, null, max_bytes, stderr.any()) catch return error.StartRefused;
     assert(state.tracer.options.writer != null);
 }
 
 /// The environment the supervisor starts a sidecar of `role` in: the
 /// server's own without its secrets (`secrets.zig`), plus what tells the
 /// sidecar which server it belongs to (`SHM`, `SOCK`) and what it is
-/// started for (`TIGERWEB_ROLE`, `supervisor.env_role_put`). The same
-/// three names a project's `start` hook is given by `tiger-web dev`.
+/// started for (`TIGERWEB_ROLE`, `supervisor.env_role_put`).
 fn sidecar_env_init(
     allocator: std.mem.Allocator,
     server: *const Server,
@@ -634,12 +749,20 @@ fn sidecar_env_init(
     return env;
 }
 
+/// Whether the server starts the processes that run the project's
+/// handlers: always, for a project with a handler that is not compiled
+/// into it, but when `--sidecar` says that something else starts them.
+fn sidecar_supervised(opts: ServerOptions) bool {
+    if (opts.sidecar != null) return false;
+    return App.handlers_outside;
+}
+
 /// How many worker processes the supervisor starts: `--workers`, or none
 /// for a project with no worker, whatever the flag says. A worker
 /// process runs one run at a time and no request handler, so a project
 /// with workers has at least one (`validate_config_opts`).
 fn worker_processes_count(opts: ServerOptions) u8 {
-    assert(opts.sidecar_argv != null);
+    assert(sidecar_supervised(opts));
     assert(opts.workers <= constants.worker_processes_max);
     if (!App.has_workers) return 0;
     assert(opts.workers >= 1);
@@ -864,21 +987,92 @@ fn operation_keys(operation: u16) []const []const u8 {
     return App.prefetch_keys[operation];
 }
 
-/// The failure record a command reads: the one of a server's data, when
-/// `given` is a folder; else the file itself, one moved aside or exported.
-fn record_path(arena: std.mem.Allocator, given: []const u8) ![]const u8 {
-    if (given.len == 0) return given;
-    const stat = std.fs.cwd().statFile(given) catch return given;
-    if (stat.kind != .directory) return given;
-    const db = try data_folder.database_path(arena, given);
-    return std.mem.concat(arena, u8, &.{ db, failures_suffix });
+/// Which record `failures` and `replay` read, of what was typed.
+const RecordNamed = struct {
+    /// The folder of a server's data; null when a file is named.
+    data: ?[]const u8,
+    /// The record's file.
+    path: []const u8,
+    reference: ?[]const u8,
+    /// The words that named it, to type before a reference: none for the
+    /// project's own data.
+    again: []const u8,
+
+    /// `--data=<folder> [<file>] [<reference>]`: a word alone is a
+    /// reference when it is one, and else a file. With neither a folder
+    /// nor a file, the project's own data. Null when refused, said on
+    /// `stderr`.
+    fn of(
+        arena: std.mem.Allocator,
+        stderr: anytype,
+        data: ?[]const u8,
+        first: ?[]const u8,
+        second: ?[]const u8,
+    ) !?RecordNamed {
+        var file = first;
+        var reference = second;
+        if (first) |word| if (second == null and reference_like(word)) {
+            file = null;
+            reference = word;
+        };
+        if (file) |path| {
+            if (data) |folder| {
+                try stderr.print("error: --data={s} and {s} each name a record\n" ++
+                    "  = help: give one of them\n", .{ folder, path });
+                return null;
+            }
+            const stat = std.fs.cwd().statFile(path) catch null;
+            if (stat != null and stat.?.kind == .directory) {
+                try stderr.print("error: {s} is a folder, and not a record's file\n" ++
+                    "  = help: a server's data is named with --data={s}; with neither, the " ++
+                    "project's own is read\n", .{ path, path });
+                return null;
+            }
+            return .{
+                .data = null,
+                .path = path,
+                .reference = reference,
+                .again = try std.mem.concat(arena, u8, &.{ path, " " }),
+            };
+        }
+        const folder = data_of(data) orelse return null;
+        const db = try data_folder.database_path(arena, folder);
+        return .{
+            .data = folder,
+            .path = try std.mem.concat(arena, u8, &.{ db, failures_suffix }),
+            .reference = reference,
+            .again = if (data == null)
+                ""
+            else
+                try std.fmt.allocPrint(arena, "--data={s} ", .{folder}),
+        };
+    }
+
+    fn reference_like(word: []const u8) bool {
+        if (word.len < @import("failures_command.zig").prefix_min or word.len > 32) return false;
+        for (word) |digit| if (!std.ascii.isHex(digit)) return false;
+        return true;
+    }
+};
+
+/// The folder a command works on: the one it was given, or the project's.
+/// Null in a folder that is in no project, said on standard error.
+fn data_of(given: ?[]const u8) ?[]const u8 {
+    if (given) |folder| return folder;
+    if (project_settings_read()) |settings| return settings.data();
+    std.io.getStdErr().writer().writeAll("error: which data is not said, and this folder is " ++
+        "in no project\n" ++
+        "  = help: name the folder the server was started on: --data=<folder>. Or go to the " ++
+        "project's folder: its own data is in .tigerweb\n") catch {};
+    return null;
 }
 
 /// The record's file, open to be read. Null when it is not one, and why is
 /// said on `stderr`.
-fn record_open(stderr: anytype, given: []const u8, path: []const u8) !?std.fs.File {
-    const named_help = "  = help: name the folder the server was started on (--data; `.` for " ++
-        "dev's), or a record's own file\n";
+fn record_open(stderr: anytype, named: *const RecordNamed) !?std.fs.File {
+    const named_help = "  = help: name the folder the server was started on, --data=<folder>, " ++
+        "or a record's own file\n";
+    const path = named.path;
     const file = std.fs.cwd().openFile(path, .{}) catch |err| {
         const missing = switch (err) {
             error.FileNotFound => true,
@@ -886,12 +1080,12 @@ fn record_open(stderr: anytype, given: []const u8, path: []const u8) !?std.fs.Fi
         };
         if (!missing) {
             try stderr.print("error: {s}: {}\n", .{ path, err });
-        } else if (std.mem.eql(u8, given, path)) {
+        } else if (named.data == null) {
             try stderr.print("error: {s} is not there\n" ++ named_help, .{path});
         } else {
             try stderr.print("error: {s} has no failure record in it ({s})\n" ++
-                "  = why: a server makes one as it starts, unless it is given --failures=0\n" ++
-                named_help, .{ given, path });
+                "  = why: a server makes one as it starts, unless .tigerweb says " ++
+                "`failures_max = 0`\n" ++ named_help, .{ named.data.?, path });
         }
         return null;
     };
@@ -901,7 +1095,7 @@ fn record_open(stderr: anytype, given: []const u8, path: []const u8) !?std.fs.Fi
     const len = try file.preadAll(&beginning, 0);
     if (!std.mem.eql(u8, beginning[0..len], schema_command.sqlite_header)) return file;
     try stderr.print("error: {s} is a database, not its failure record\n" ++
-        "  = help: name the folder it is in: {s}\n", .{
+        "  = help: name the folder it is in: --data={s}\n", .{
         path, std.fs.path.dirname(path) orelse ".",
     });
     file.close();
@@ -912,20 +1106,23 @@ fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
     const command = @import("failures_command.zig");
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
-    const path = try record_path(allocator, cli.data);
-    const file = try record_open(stderr, cli.data, path) orelse std.process.exit(1);
+    const named = try RecordNamed.of(allocator, stderr, cli.data, cli.file, cli.reference) orelse
+        std.process.exit(1);
+    const path = named.path;
+    const file = try record_open(stderr, &named) orelse std.process.exit(1);
     defer file.close();
 
     const source: failure_record.Target = .{ .file = file.handle };
-    const slot_count = try failures_slot_count(file, source, stderr, path);
+    const slot_count = try failures_slot_count(file, source, stderr, path) orelse
+        std.process.exit(1);
     const names = command.Names{
         .registry_checksum = comptime protocol.registry_checksum(App.Operation),
         .name_of = &operation_name,
         .keys_of = &operation_keys,
     };
-    const prefix = cli.reference orelse {
-        if (cli.raw or cli.call != null or cli.@"export" != null) {
-            try stderr.print("error: --raw, --call and --export name a record: " ++
+    const prefix = named.reference orelse {
+        if (cli.call != null or cli.@"export" != null or cli.export_text != null) {
+            try stderr.print("error: --call, --export and --export-text are of one record: " ++
                 "give its reference\n", .{});
             std.process.exit(1);
         }
@@ -945,7 +1142,8 @@ fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
     try failures_reference_run(allocator, cli, source, slot_count, names, path, header.reference);
 }
 
-/// One reference's records: every one in full, or one's frames (`--raw`).
+/// One reference's records: every one in full, copied to a file
+/// (`--export`), or one's CALL written as text (`--export-text`).
 fn failures_reference_run(
     allocator: std.mem.Allocator,
     cli: FailuresArgs,
@@ -958,29 +1156,18 @@ fn failures_reference_run(
     const command = @import("failures_command.zig");
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
-    if (cli.@"export") |export_path| {
-        if (std.mem.endsWith(u8, export_path, ".json")) {
-            if (cli.raw) {
-                try stderr.print("error: --raw writes the frames to stdout, --export a file: " ++
-                    "one or the other\n", .{});
-                std.process.exit(1);
-            }
-            const exported = try failures_export_text(
-                allocator,
-                source,
-                slot_count,
-                reference,
-                cli.call,
-                export_path,
-            );
-            if (!exported) std.process.exit(1);
-            return;
-        }
-        if (cli.raw) {
-            try stderr.print("error: --raw writes the frames to stdout, --export a file: " ++
-                "one or the other\n", .{});
+    if (cli.export_text) |export_path| {
+        if (cli.@"export" != null) {
+            try stderr.print("error: --export copies the record and --export-text writes a " ++
+                "text: one or the other\n", .{});
             std.process.exit(1);
         }
+        const call = cli.call;
+        if (!try failures_export_text(allocator, source, slot_count, reference, call, export_path))
+            std.process.exit(1);
+        return;
+    }
+    if (cli.@"export") |export_path| {
         const target = try allocator.dupeZ(u8, export_path);
         const count = command.export_records(
             allocator,
@@ -1011,53 +1198,29 @@ fn failures_reference_run(
         });
         return;
     }
-    if (!cli.raw) {
-        const shown = try command.show_reference(
-            allocator,
-            stdout,
-            source,
-            slot_count,
-            reference,
-            cli.call,
-            names,
-        );
-        if (shown == 0) {
-            try stderr.print("error: {s}: {x:0>32}: no record of CALL {?d}\n", .{
-                path,
-                reference,
-                cli.call,
-            });
-            std.process.exit(1);
-        }
-        return;
-    }
-    var header: failure_record.SlotHeader = undefined;
-    const index = command.raw_pick(
+    const shown = try command.show_reference(
         allocator,
+        stdout,
         source,
         slot_count,
         reference,
         cli.call,
-        &header,
-    ) catch |err| {
-        try stderr.print("error: {s}: {x:0>32}: {s}\n", .{ path, reference, switch (err) {
-            error.NotFound => "no record of that CALL",
-            error.CallNeeded => "it has a record per CALL: name one with --call=<n>",
-            else => |e| return e,
-        } });
+        names,
+    );
+    if (shown == 0) {
+        try stderr.print("error: {s}: {x:0>32}: no record of CALL {?d}\n", .{
+            path,
+            reference,
+            cli.call,
+        });
         std.process.exit(1);
-    };
-    const frames = try allocator.create([failure_record.frames_size]u8);
-    defer allocator.destroy(frames);
-
-    const frames_checked = command.frames_checked(source, slot_count, index, &header, frames);
-    try command.show(allocator, stderr, &header, names, frames_checked);
-    if (frames_checked) |bytes| try stdout.writeAll(bytes);
+    }
 }
 
-/// `failures --export=<file>.json`: one record's CALL written as text
-/// (`call_text.zig`), to a new file, to read, edit and run with
-/// `tiger-web replay <file>.json`. False when refused, said on stderr.
+/// `failures --export-text=<file>`: one record's CALL, and the answer
+/// recorded, written as text (`call_text.zig`) to a new file, to read,
+/// edit and run with `tiger-web replay <file>`. False when refused, said
+/// on stderr.
 fn failures_export_text(
     allocator: std.mem.Allocator,
     source: failure_record.Target,
@@ -1073,7 +1236,7 @@ fn failures_export_text(
     defer arena_instance.deinit();
 
     const arena = arena_instance.allocator();
-    const call = try replay.call_pick(
+    const record = try replay.call_pick(
         arena,
         stderr,
         source,
@@ -1082,8 +1245,15 @@ fn failures_export_text(
         call_number,
         replay_project(),
     ) orelse return false;
+    // Its CALL failed with no answer: the text says none, and is run and
+    // shown.
+    const answer: ?call_text.Answer = if (record.answer.len == 0) null else .{
+        .handlers = record.header.handlers_fingerprint,
+        .bytes = record.answer,
+    };
     var diagnostic: call_text.Diagnostic = .{};
-    const text = CallText.export_text(arena, call, &diagnostic) catch |err| switch (err) {
+    const exported = CallText.export_text(arena, record.call, answer, &diagnostic);
+    const text = exported catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Refused => {
             try stderr.print("error: {x:0>32}: its CALL cannot be written as text: {s}\n", .{
@@ -1103,8 +1273,14 @@ fn failures_export_text(
     defer file.close();
 
     try file.writeAll(text);
-    try stdout.print("{s}: the CALL of {x:0>32} as text. Edit it, then run it with: " ++
-        "tiger-web replay {s}\n", .{ export_path, reference, export_path });
+    try stdout.print("{s}: the CALL of {x:0>32} as text{s}. Run it with: tiger-web replay {s}\n" ++
+        "It holds the request's own data, its user's too: take out what is private before " ++
+        "you keep it as a test.\n", .{
+        export_path,
+        reference,
+        if (answer == null) ": no answer was recorded" else ", and what it was answered",
+        export_path,
+    });
     return true;
 }
 
@@ -1121,13 +1297,14 @@ fn replay_project() @import("replay_command.zig").Project {
 }
 
 /// The slots of the file: its header's, or, when the header does not
-/// check (a file moved aside for it), as many as its size holds.
+/// check (a file moved aside for it), as many as its size holds. Null
+/// when it holds none, said.
 fn failures_slot_count(
     file: std.fs.File,
     source: failure_record.Target,
     stderr: anytype,
     path: []const u8,
-) !u32 {
+) !?u32 {
     if (failure_record.file_header_read(source)) |header| return header.slot_count;
     const size = (try file.stat()).size;
     const slots = if (size <= failure_record.header_size)
@@ -1137,7 +1314,7 @@ fn failures_slot_count(
     const slot_count: u32 = @intCast(@min(slots, failure_record.slots_max));
     try stderr.print("{s}: its header is not this format's: reading the {d} slots its " ++
         "size holds\n", .{ path, slot_count });
-    if (slot_count == 0) std.process.exit(1);
+    if (slot_count == 0) return null;
     return slot_count;
 }
 
@@ -1171,30 +1348,54 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
             "tiger-web replay gives the TypeScript SDK's\n", .{});
         return .refused;
     };
-    if (std.mem.endsWith(u8, cli.path, ".json")) {
-        if (cli.all or cli.call != null or cli.reference != null) {
-            try stderr.print("error: {s}: a CALL as text is one CALL: give no reference, no " ++
-                "--call and no --all\n", .{cli.path});
-            return .refused;
-        }
-        return replay_text_run(allocator, cli.path, handlers);
+    if (try replay_folder_named(allocator, stderr, &cli)) |folder| {
+        return replay_folder_run(allocator, folder, handlers);
     }
-    const path = try record_path(allocator, cli.path);
-    const file = try record_open(stderr, cli.path, path) orelse return .refused;
+    const named = try RecordNamed.of(allocator, stderr, cli.data, cli.file, cli.reference) orelse
+        return .refused;
+    const path = named.path;
+    const file = try record_open(stderr, &named) orelse return .refused;
     defer file.close();
 
+    switch (replay_contents(file)) {
+        .record => {},
+        .record_other => |version| {
+            try stderr.print("error: {s}: a failure record of format {d}, and this build reads " ++
+                "{d}\n" ++
+                "  = help: replay it with the tiger-web that wrote it, the one its project's " ++
+                ".tigerweb named then\n", .{ path, version, failure_record.format_version });
+            return .refused;
+        },
+        .text => {
+            if (cli.all or cli.call != null or named.reference != null) {
+                try stderr.print("error: {s}: a CALL as text is one CALL: give no reference, " ++
+                    "no --call and no --all\n", .{path});
+                return .refused;
+            }
+            return replay_text_run(allocator, path, handlers);
+        },
+        .neither => {
+            try stderr.print("error: {s}: neither a failure record nor a CALL as text\n" ++
+                "  = help: `tiger-web failures` writes both: --export=<file> a record, and " ++
+                "--export-text=<file> a text\n", .{path});
+            return .refused;
+        },
+    }
+
     const source: failure_record.Target = .{ .file = file.handle };
-    const slot_count = try failures_slot_count(file, source, stderr, path);
+    const slot_count = try failures_slot_count(file, source, stderr, path) orelse
+        return .refused;
     const project = replay_project();
     if (cli.all) {
-        if (cli.reference != null or cli.call != null) {
+        if (named.reference != null or cli.call != null) {
             try stderr.print("error: --all replays every record: give no reference and " ++
                 "no --call\n", .{});
             return .refused;
         }
-        return replay.run_all(allocator, stdout, source, slot_count, cli.path, handlers, project);
+        const again = named.again;
+        return replay.run_all(allocator, stdout, source, slot_count, again, handlers, project);
     }
-    const reference = if (cli.reference) |prefix| reference: {
+    const reference = if (named.reference) |prefix| reference: {
         var header: failure_record.SlotHeader = undefined;
         _ = command.lookup(source, slot_count, prefix, &header) catch |err| {
             try stderr.print("error: {s}: '{s}': {s}\n", .{ path, prefix, switch (err) {
@@ -1210,9 +1411,110 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
     return replay.run(allocator, stdout, source, slot_count, reference, call, handlers, project);
 }
 
-/// `replay <file>.json`: the CALL the text says, read as outside input
-/// and encoded by the server's builders (`call_text.zig`), given to the
-/// handlers (`replay_command.run_text`).
+/// What a file `replay` is given holds: told by its contents, never by
+/// its name.
+const ReplayContents = union(enum) {
+    record,
+    /// A failure record of another version of the format.
+    record_other: u32,
+    text,
+    neither,
+};
+
+fn replay_contents(file: std.fs.File) ReplayContents {
+    var beginning: [failure_record.header_size]u8 align(@alignOf(failure_record.FileHeader)) =
+        undefined;
+    const len = file.preadAll(&beginning, 0) catch return .neither;
+    if (len == beginning.len) {
+        const header: *const failure_record.FileHeader = @ptrCast(&beginning);
+        if (header.magic == failure_record.magic) {
+            if (header.format_version == failure_record.format_version) return .record;
+            return .{ .record_other = header.format_version };
+        }
+    }
+    if (call_text.text_like(beginning[0..len])) return .text;
+    // Its first page is damaged, and its slots may be whole: what they
+    // hold is read as `failures` reads it.
+    const size = (file.stat() catch return .neither).size;
+    if (size >= failure_record.header_size + failure_record.slot_size) return .record;
+    return .neither;
+}
+
+/// The folder of texts `replay` was given, or null when it was given no
+/// folder. A server's data is a folder too, and is named another way:
+/// `RecordNamed.of` says so.
+fn replay_folder_named(
+    arena: std.mem.Allocator,
+    stderr: anytype,
+    cli: *const ReplayArgs,
+) !?[]const u8 {
+    if (cli.data != null) return null;
+    const folder = cli.file orelse return null;
+    if (cli.reference == null and RecordNamed.reference_like(folder)) return null;
+    const stat = std.fs.cwd().statFile(folder) catch return null;
+    if (stat.kind != .directory) return null;
+    const db = try data_folder.database_path(arena, folder);
+    if (std.fs.cwd().access(db, .{})) |_| return null else |_| {}
+    if (cli.reference != null or cli.call != null or cli.all) {
+        try stderr.print("error: {s}: every text in a folder is run: give no reference, no " ++
+            "--call and no --all\n", .{folder});
+        std.process.exit(@intFromEnum(@import("replay_command.zig").Exit.refused));
+    }
+    return folder;
+}
+
+/// `replay <folder>`: every text in it, in the order of their names, each
+/// given to handlers of its own (`replay_command.TextsRun`).
+fn replay_folder_run(
+    allocator: std.mem.Allocator,
+    folder: []const u8,
+    handlers: []const u8,
+) !@import("replay_command.zig").Exit {
+    const replay = @import("replay_command.zig");
+    const stdout = std.io.getStdOut().writer();
+    const stderr = std.io.getStdErr().writer();
+    var names_arena = std.heap.ArenaAllocator.init(allocator);
+    defer names_arena.deinit();
+
+    const names = try replay.texts_folder_names(names_arena.allocator(), stderr, folder) orelse
+        return .refused;
+    var run: replay.TextsRun = .{};
+    var arena_instance = std.heap.ArenaAllocator.init(allocator);
+    defer arena_instance.deinit();
+
+    for (names) |name| {
+        _ = arena_instance.reset(.retain_capacity);
+        const arena = arena_instance.allocator();
+        const path = try std.fs.path.join(arena, &.{ folder, name });
+        const file = std.fs.cwd().openFile(path, .{}) catch |err| {
+            try stdout.print("refused: {s}: {}\n", .{ name, err });
+            run.refused += 1;
+            continue;
+        };
+        defer file.close();
+
+        const contents = replay_contents(file);
+        if (contents != .text and (try file.stat()).size > 0) {
+            try stdout.print("left out: {s}: not a CALL as text\n", .{name});
+            run.left_out += 1;
+            continue;
+        }
+        var why: []const u8 = "";
+        const text = try replay_text_read(arena, path, &why) orelse {
+            try stdout.print("refused: {s}: {s}\n", .{ name, why });
+            run.refused += 1;
+            continue;
+        };
+        const project_names = replay_project().names;
+        if (!try run.text_run(allocator, stdout, name, text, handlers, project_names)) {
+            return .refused;
+        }
+    }
+    return run.end(stdout, folder);
+}
+
+/// `replay <file>` of a text: the CALL it says, given to the handlers
+/// (`replay_command.run_text`).
 fn replay_text_run(
     allocator: std.mem.Allocator,
     path: []const u8,
@@ -1224,35 +1526,47 @@ fn replay_text_run(
     var arena_instance = std.heap.ArenaAllocator.init(allocator);
     defer arena_instance.deinit();
 
-    const arena = arena_instance.allocator();
-    // One byte past the most read, so that a text over it is refused by
-    // `import_frame`, which names the limit, and not cut short here.
-    const text = std.fs.cwd().readFileAlloc(arena, path, call_text.text_size_max + 1) catch |err|
-        switch (err) {
-            error.FileTooBig => {
-                try stderr.print("error: {s}: over {d} bytes, the most a CALL's text is " ++
-                    "(text_size_max)\n", .{ path, call_text.text_size_max });
-                return .refused;
-            },
-            else => {
-                try stderr.print("error: {s}: {}\n", .{ path, err });
-                return .refused;
-            },
-        };
-    const frame = try arena.create([protocol.frame_max]u8);
-    var diagnostic: call_text.Diagnostic = .{};
-    const len = CallText.import_frame(arena, text, frame, &diagnostic) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.Refused => {
-            try stderr.print("error: {s}: {s}\n", .{ path, diagnostic.message });
-            return .refused;
-        },
+    var why: []const u8 = "";
+    const text = try replay_text_read(arena_instance.allocator(), path, &why) orelse {
+        try stderr.print("error: {s}: {s}\n", .{ path, why });
+        return .refused;
     };
     try stdout.print("replay {s}\n", .{path});
-    return replay.run_text(allocator, stdout, frame[0..len], handlers, replay_project().names);
+    return replay.run_text(allocator, stdout, text, handlers, replay_project().names);
 }
 
-/// `tiger-web schema --data=<folder> reset`.
+/// The CALL the text at `path` says, read as outside input and encoded by
+/// the server's builders (`call_text.zig`), with the answer it holds.
+/// Null when refused, and `why` says why.
+fn replay_text_read(
+    arena: std.mem.Allocator,
+    path: []const u8,
+    why: *[]const u8,
+) !?@import("replay_command.zig").TextCall {
+    // One byte past the most read, so that a text over it is refused by
+    // `import_frame`, which names the limit, and not cut short here.
+    const text = std.fs.cwd().readFileAlloc(arena, path, call_text.text_size_max + 1) catch |err| {
+        why.* = switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.FileTooBig => std.fmt.comptimePrint("over {d} bytes, the most a CALL's text " ++
+                "is (text_size_max)", .{call_text.text_size_max}),
+            else => @errorName(err),
+        };
+        return null;
+    };
+    const frame = try arena.create([protocol.frame_max]u8);
+    var diagnostic: call_text.Diagnostic = .{};
+    const imported = CallText.import_frame(arena, text, frame, &diagnostic) catch |err| {
+        switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Refused => why.* = diagnostic.message,
+        }
+        return null;
+    };
+    return .{ .call = frame[0..imported.len], .answer = imported.answer };
+}
+
+/// `tiger-web schema [--data=<folder>] reset`.
 pub fn cmd_schema(cli: SchemaArgs) void {
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
@@ -1261,10 +1575,11 @@ pub fn cmd_schema(cli: SchemaArgs) void {
             "makes the tables, from schema.sql and migrations/\n", .{cli.action}) catch {};
         std.process.exit(1);
     }
+    const data = data_of(cli.data) orelse std.process.exit(1);
     var arena = std.heap.ArenaAllocator.init(gpa.allocator());
     defer arena.deinit();
 
-    schema_command.reset(arena.allocator(), stdout.any(), stderr.any(), cli.data) catch |err| {
+    schema_command.reset(arena.allocator(), stdout.any(), stderr.any(), data) catch |err| {
         switch (err) {
             error.Refused => {}, // Said by `reset`.
             else => log.err("schema reset: {}", .{err}),
@@ -1347,28 +1662,18 @@ fn generate_trace_path() [trace_path_len:0]u8 {
     return buf;
 }
 
-/// Collect sidecar command argv from extended args after `--`.
-/// Static buffer — the returned slice must outlive main() because
-/// the supervisor respawns processes using this argv.
-var sidecar_argv_buf: [16][]const u8 = undefined;
-
-fn collect_sidecar_argv(args: *std.process.ArgIterator) ?[]const []const u8 {
-    var argc: usize = 0;
-    while (args.next()) |arg| {
-        if (argc >= sidecar_argv_buf.len) {
-            log.err("too many sidecar command arguments (max {d})", .{sidecar_argv_buf.len});
-            std.process.exit(1);
-        }
-        sidecar_argv_buf[argc] = arg;
-        argc += 1;
-    }
-    return if (argc > 0) sidecar_argv_buf[0..argc] else null;
+/// Listen on `address`. On a port of its own on the whole machine, whatever
+/// the address: a server's shared memory and sockets are named by its port.
+fn listener_open(io: *IO, address: std.net.Address) !IO.fd_t {
+    if (address.getPort() != 0) try io.port_free_check(address.getPort());
+    return io.open_listener(address, constants.listen_backlog);
 }
 
 /// Read back the actual port when port=0 (OS-assigned).
 fn resolve_port(listen_fd: IO.fd_t, requested: u16) u16 {
     if (requested != 0) return requested;
-    var bound_addr = std.net.Address.initIp4(.{ 0, 0, 0, 0 }, 0);
+    var bound_addr = std.net.Address.initIp6(.{0} ** 16, 0, 0, 0);
+    // The longer of the two families' (IPv6's).
     var addr_len = bound_addr.getOsSockLen();
     std.posix.getsockname(listen_fd, &bound_addr.any, &addr_len) catch unreachable;
     return bound_addr.getPort();
@@ -1387,13 +1692,17 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16) void {
     log.info("release_client_min={}", .{constants.config.process.release_client_min});
     log.info("git_commit={?s}", .{constants.config.process.git_commit});
     log.info("data: {s}", .{opts.data});
-    if (opts.failures == 0) log.info("failure record: none (--failures=0)", .{});
+    if (failures_max_of(&opts) catch unreachable == 0) {
+        log.info("failure record: none (failures_max = 0 in .tigerweb)", .{});
+    }
     log.info("tick_interval={d}ms connections={d}", .{
         tick_ns / std.time.ns_per_ms,
         Server.connections_max,
     });
-    if (opts.log_debug) log.info("log_level=debug log_trace={}", .{opts.log_trace});
-    if (opts.sidecar != null or opts.sidecar_argv != null) {
+    log.info("log: {s} (--log)", .{@tagName(opts.log)});
+    // One that is made is said as it begins (`trace_start`).
+    if (!opts.trace) log.info("trace: none (--trace)", .{});
+    if (opts.sidecar != null or sidecar_supervised(opts)) {
         // Not "paired": that is when one connects and passes the
         // handshake, which the server logs then.
         var path_buffer: SidecarPathBuffer = undefined;
@@ -1401,7 +1710,7 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16) void {
             opts.sidecar orelse sidecar_path_default(&path_buffer, actual_port),
         });
         if (App.has_workers) {
-            if (opts.sidecar_argv != null) {
+            if (sidecar_supervised(opts)) {
                 log.info("worker processes: {d} (--workers), each runs one run at a time", .{
                     worker_processes_count(opts),
                 });
@@ -1412,23 +1721,7 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16) void {
                 );
             }
         }
-    } else {
-        // A cron and a worker run in sidecar processes, as handlers do:
-        // without them, none runs, and nothing else would say so.
-        if (App.crons.len > 0) {
-            log.warn("{d} cron{s} and no sidecar: none runs. A cron runs in the sidecar; " ++
-                "start the server with its command after `--`", .{
-                App.crons.len,
-                if (App.crons.len == 1) "" else "s",
-            });
-        }
-        if (App.has_workers) {
-            log.warn("this project has workers and no sidecar: none runs, and their " ++
-                "dispatches wait. A worker runs in a worker process; start the server " ++
-                "with its command after `--`", .{});
-        }
     }
-    log.info("listening on port {d}", .{actual_port});
 }
 
 /// The write-ahead log's file is the database's path with this added.
@@ -1531,12 +1824,12 @@ fn log_open_refused(
         "Nothing was changed\n", .{ folder, db });
 }
 
-/// Where a sidecar connects when the server is given a sidecar command
-/// and no `--sidecar=<path>`: named by the server's port, as its shared
-/// memory is (`/dev/shm/tiger-<port>`), so each server on a machine has
-/// its own. One fixed name was shared by every server started so: the
-/// second took the socket over, and the first's sidecars, started again,
-/// connected to the second, which refused to pair with them.
+/// Where the processes the server starts for the handlers connect: named
+/// by the server's port, as its shared memory is
+/// (`/dev/shm/tiger-<port>`), so each server on a machine has its own.
+/// One fixed name was shared by every server started so: the second took
+/// the socket over, and the first's sidecars, started again, connected to
+/// the second, which refused to pair with them.
 const sidecar_path_prefix = "/tmp/tiger_web_sidecar_";
 const sidecar_path_suffix = ".sock";
 /// The longest path: a port has at most 5 digits. Under the 107 bytes a
@@ -1557,10 +1850,7 @@ fn sidecar_path_default(buffer: *SidecarPathBuffer, port: u16) []const u8 {
 }
 
 fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.key_length]u8 {
-    if (opts.data.len == 0) {
-        std.io.getStdErr().writeAll(data_missing) catch {};
-        return error.InvalidConfig;
-    }
+    assert(opts.data.len > 0); // `needs_check`.
     if (opts.sidecar) |path| {
         // The kernel's limit on a socket address, less its final zero.
         const path_max = @typeInfo(std.meta.FieldType(std.posix.sockaddr.un, .path)).array.len - 1;
@@ -1578,31 +1868,15 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
         });
         return error.InvalidConfig;
     };
-    if (opts.failures > failure_record.slots_max) {
-        log.err("--failures: at most {d} slots, given {d}", .{
-            failure_record.slots_max,
-            opts.failures,
-        });
+    if (opts.development and opts.data.len > failure_page.data_path_max) {
+        log.err("--development: a failure's page names the data's folder in its commands, of " ++
+            "at most {d} bytes; --data has {d}", .{ failure_page.data_path_max, opts.data.len });
         return error.InvalidConfig;
     }
-    if (opts.failures_inputs and opts.failures == 0) {
-        log.err("--failures-inputs keeps inputs in the failure record, and --failures=0 " ++
-            "keeps none", .{});
-        return error.InvalidConfig;
-    }
-    if (opts.failures_on_page and opts.failures == 0) {
-        log.err("--failures-on-page shows each failure's record, and --failures=0 " ++
-            "keeps none", .{});
-        return error.InvalidConfig;
-    }
-    if (opts.failures_on_page and opts.data.len > failure_page.data_path_max) {
-        log.err("--failures-on-page: the page's commands name the data's folder, of at most " ++
-            "{d} bytes; --data has {d}", .{ failure_page.data_path_max, opts.data.len });
-        return error.InvalidConfig;
-    }
-    if (opts.failures_calls and opts.failures == 0) {
-        log.err("--failures-calls keeps every call in the failure record, and --failures=0 " ++
-            "keeps none", .{});
+    const failures_none = try failures_max_of(&opts) == 0;
+    if (failures_none and opts.failures != .failures) {
+        log.err("--failures={s} keeps what an action was given in the failure record, and " ++
+            "`failures_max = 0` in .tigerweb keeps none", .{@tagName(opts.failures)});
         return error.InvalidConfig;
     }
     if (opts.workers > constants.worker_processes_max) {
@@ -1614,14 +1888,10 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
     }
     // A worker runs only in a worker process: with none, every dispatch
     // would wait for good (`docs/internal/lifecycles.md`).
-    if (App.has_workers and opts.sidecar_argv != null and opts.workers == 0) {
+    if (App.has_workers and sidecar_supervised(opts) and opts.workers == 0) {
         log.err("this project has workers: --workers is 1 to {d}", .{
             constants.worker_processes_max,
         });
-        return error.InvalidConfig;
-    }
-    if (opts.log_trace and !opts.log_debug) {
-        log.err("--log-debug must be provided when using --log-trace", .{});
         return error.InvalidConfig;
     }
     // As `trace --max` is: a trace file has a bound, and the bound is
@@ -1635,41 +1905,43 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
             "server: tiger-web trace --max=<size> :<port>)", .{});
         return error.InvalidConfig;
     }
-    if (opts.log_quiet and opts.log_debug) {
-        log.err("--log-quiet and --log-debug ask for opposite things", .{});
-        return error.InvalidConfig;
-    }
-    log_level_runtime = if (opts.log_debug) .debug else if (opts.log_quiet) .warn else .info;
+    log_level_runtime = switch (opts.log) {
+        .warn => .warn,
+        .info => .info,
+        .debug, .trace => .debug,
+    };
 
-    const dev_default_key = "tiger-web-dev-default-key-0!!!!!";
-    const secret_env = secrets.read(.SECRET_KEY) orelse blk: {
+    const secret = secrets.read(.SECRET_KEY);
+    assert(start_refusal.key_refused(secret, opts.development) == null); // `needs_check`.
+    const secret_env = secret orelse blk: {
+        assert(opts.development);
         log.warn("SECRET_KEY not set — using development default (not safe for production: " ++
             "cookies can be forged, and handlers' random values follow from a failure's " ++
             "reference)", .{});
-        break :blk dev_default_key;
+        break :blk start_refusal.key_development;
     };
-    if (secret_env.len != auth.key_length) {
-        log.err(
-            "SECRET_KEY must be exactly {d} bytes, got {d}. Make one with: openssl rand -hex {d}",
-            .{ auth.key_length, secret_env.len, @divExact(auth.key_length, 2) },
-        );
-        return error.InvalidConfig;
-    }
     return secret_env[0..auth.key_length];
 }
 
-/// Readiness signal: the port, as a bare number on a line of its own,
-/// is the first thing the server writes to stdout, and it is written
-/// once the server is listening and, if it has a sidecar, the shared
-/// memory the sidecar attaches to exists. Whoever started the server
-/// (`tiger-web dev`, the benchmark and integration harnesses) waits for it.
+/// The port, as a bare number on a line of its own: the first thing the
+/// server writes to stdout, once its port is its own and, if it has a
+/// sidecar, the shared memory the sidecar attaches to exists. Whoever
+/// started the server (`tiger-web dev`, the benchmark and integration
+/// harnesses) waits for it.
+///
+/// Whoever connects from then on is answered, with a page: one that comes
+/// before the handlers are ready is held until they are
+/// (`first_start_check`). When that is, is the log's "listening on", and
+/// the admin socket's `sidecars-status`, which `dev` asks. This line does
+/// not wait for it, because it has to be first: a handler file that prints
+/// as it loads writes to the same stdout, before it is ready.
 ///
 /// TB prints its port only when asked for port 0, since that is the
 /// only time its tests cannot know it. Ours is printed always: the dev
 /// loop starts the server on a fixed port too and still has to know
 /// when the shared memory is there, and one behaviour is one path less
 /// than two.
-fn emit_readiness_signal(actual_port: u16) void {
+fn emit_port(actual_port: u16) void {
     assert(actual_port != 0);
     std.io.getStdOut().writer().print("{d}\n", .{actual_port}) catch {};
 }
@@ -1694,6 +1966,11 @@ const RunState = struct {
     /// out (`rescue.zig`): `ServerOptions`.
     data: []const u8,
     development: bool,
+    /// Said when the server takes its callers.
+    listening: start_address.Listening,
+    /// Until the handlers' first process is ready; null from then on, and
+    /// for a server that has none to wait for.
+    first_start: ?FirstStart = null,
 
     // The trace being written, from the start (`--trace`) or from the
     // admin socket's `start_trace` (`trace_start`): one at a time, and
@@ -1724,25 +2001,47 @@ const TracePath = [trace_path_len:0]u8;
 /// at most `max_bytes`: what `start --trace` does before the first tick
 /// and the admin socket's `start_trace` (`tiger-web trace`) does on a
 /// running server, for `client`. A file of that name is not written
-/// over: of two traces begun in one second, the second is refused.
-fn trace_start(state: *RunState, client: ?admin.Client, max_bytes: u64) !TracePath {
+/// over: of two traces begun in one second, the second is refused. Why
+/// there is none is said on `words` (`trace_file.zig`).
+fn trace_start(
+    state: *RunState,
+    client: ?admin.Client,
+    max_bytes: u64,
+    words: std.io.AnyWriter,
+) error{Refused}!TracePath {
     assert(state.tracer.options.writer == null);
     assert(state.trace_file == null);
     assert(state.trace_writer == null);
     assert(max_bytes >= trace_size_min);
 
     const path = generate_trace_path();
-    state.trace_file = try std.fs.cwd().createFile(&path, .{ .exclusive = true });
+    state.trace_file = switch (trace_file.make(&path)) {
+        .file => |file| file,
+        .refused => |errno| return trace_refused(words, errno),
+    };
     state.trace_writer = TraceWriter.init(state.trace_file.?, max_bytes);
     const writer = state.trace_writer.?.any();
     writer.writeAll("[\n") catch |err| {
         state.trace_close();
-        return err;
+        std.fs.cwd().deleteFile(&path) catch {};
+        return trace_refused(words, switch (err) {
+            error.NoSpaceLeft => .NOSPC,
+            else => .IO,
+        });
     };
     state.trace_client = client;
     state.tracer.options.writer = writer;
     log.info("tracing started: {s}, at most {d} bytes", .{ @as([]const u8, &path), max_bytes });
     return path;
+}
+
+fn trace_refused(words: std.io.AnyWriter, errno: std.posix.E) error{Refused} {
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder: ?[]const u8 = std.posix.getcwd(&folder_buffer) catch null;
+    const named = if (folder) |path| path.len <= trace_file.folder_size_max else false;
+    const user = trace_file.geteuid();
+    trace_file.refusal_write(words, errno, if (named) folder else null, user) catch {};
+    return error.Refused;
 }
 
 fn run_loop(state: *RunState) void {
@@ -1774,6 +2073,7 @@ fn run_loop(state: *RunState) void {
         if (state.supervision) |*supervision| {
             supervision.tick(state.server, state.server.tick_count);
         }
+        if (state.first_start != null) first_start_check(state);
 
         // Run IO until the next tick is due. Ticks stay `tick_ns`
         // apart however busy the server is: see `Server.wait_next`.
@@ -1792,6 +2092,37 @@ fn run_loop(state: *RunState) void {
             server_stop_check(state);
             sidecar_kills_carry_out(state);
         }
+    }
+}
+
+/// While the handlers' first process is starting: accept the callers the
+/// kernel holds once it is ready, or stop (`first_start.zig`). Once a tick,
+/// after the supervisor's.
+fn first_start_check(state: *RunState) void {
+    assert(!state.server.accepting);
+    const processes = &state.supervision.?.supervisor;
+    const elapsed_ms = @as(u64, state.server.tick_count) * constants.tick_ms;
+    switch (state.first_start.?.step(switch (sidecars_status(state)) {
+        .ready => .ready,
+        .failed => .failed,
+        .starting => .starting,
+    }, elapsed_ms)) {
+        .wait => {},
+        .accept => {
+            processes.failures_hold = false;
+            state.first_start = null;
+            state.server.accepting = true;
+            log.info("{}", .{state.listening});
+        },
+        .stop => {
+            // Before the last words: what the processes print is over.
+            processes.shutdown();
+            state.admin.deinit();
+            const stderr = std.io.getStdErr().writer();
+            const kept = if (processes.failure_kept) |*kept| kept else null;
+            start_refusal.handlers_late_write(stderr, processes.argv, kept) catch {};
+            std.process.exit(1);
+        },
     }
 }
 
@@ -1820,6 +2151,12 @@ fn admin_command_run(state: *RunState, received: admin.Received) void {
         .sidecars_status => switch (sidecars_status(state)) {
             inline else => |status| state.admin.respond(client, @tagName(status) ++ "\n"),
         },
+        .data_kind => {
+            const kind: admin.DataKind = if (state.development) .development else .kept;
+            switch (kind) {
+                inline else => |tag| state.admin.respond(client, @tagName(tag) ++ "\n"),
+            }
+        },
         .unknown => state.admin.respond(client, "error: unknown command\n"),
     }
 }
@@ -1837,11 +2174,10 @@ fn runtime_trace_start(state: *RunState, client: admin.Client, max_bytes: u64) v
         return;
     }
     var resp_buf: [admin.answer_size_max]u8 = undefined;
-    const path = trace_start(state, client, max_bytes) catch |err| {
-        const resp = std.fmt.bufPrint(&resp_buf, "error: the server could not make the trace's " ++
-            "file in its working directory: {s}\n", .{@errorName(err)}) catch unreachable;
-        state.admin.respond(client, resp);
-        return;
+    var words = std.io.fixedBufferStream(&resp_buf);
+    const path = trace_start(state, client, max_bytes, words.writer().any()) catch {
+        // It has room for the longest (`trace_file.zig`, its test).
+        return state.admin.respond(client, words.getWritten());
     };
     // The whole path: the client reads the file, from a directory of its
     // own. One too long for the answer is given by its name.
@@ -1866,12 +2202,12 @@ fn sidecars_status(state: *const RunState) admin.SidecarsStatus {
 /// `sidecars-restart`: every sidecar process this server started is
 /// replaced by one started now, from the command as it is on the disk
 /// (`tiger-web dev`, after a handler changed): `Supervision.restart`.
-/// Refused by a server that started no process (`--sidecar` without
-/// `--`): whoever started its sidecars restarts them.
+/// Refused by a server that started no process (`--sidecar`, or
+/// a project in Zig): whoever started its sidecars restarts them.
 fn sidecars_restart(state: *RunState, client: admin.Client) void {
     const supervision = if (state.supervision) |*supervision| supervision else {
-        state.admin.respond(client, "error: this server started no sidecar process " ++
-            "(start ... -- <command>): whoever started its sidecars restarts them\n");
+        state.admin.respond(client, "error: this server started no process for the " ++
+            "handlers (--sidecar): whoever started them restarts them\n");
         return;
     };
     const connections = supervision.restart(state.server, state.server.tick_count);
@@ -1923,7 +2259,7 @@ fn server_stop_check(state: *RunState) void {
             "(its start line, above)",
         .slots_quarantined => "every request slot is quarantined (above)",
         .assertion => "an assertion failed (its record, above): a development server " ++
-            "(--failures-on-page) stops at one",
+            "(--development) stops at one",
         .database_files => unreachable, // `files_lost`, above.
     }});
     if (state.supervision) |*supervision| supervision.supervisor.shutdown();
@@ -1951,7 +2287,7 @@ fn files_lost(state: *RunState) noreturn {
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     const arena = arena_state.allocator();
     const database_copy = @import("framework/database_copy.zig");
-    const workers = database_copy.Workers.of_pending(arena, &server.pending_index) catch
+    const workers = database_copy.Workers.of_pending(arena, server.pending_index) catch
         database_copy.Workers{ .kinds = &.{} };
     rescue.run(arena, std.io.getStdErr().writer().any(), &.{
         .connection = server.state_machine.storage.db,

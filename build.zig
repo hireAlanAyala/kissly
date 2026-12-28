@@ -2047,6 +2047,17 @@ fn build_integration_tests(
         .build_options = options.build_options,
     });
     integration_tests_options.addOptionPath("tiger_web_packs_exe", packs_exe.getEmittedBin());
+    // The TypeScript example's: a server that starts processes for its
+    // handlers, which the shop's, all in Zig, does not.
+    const handlers_exe = build_project.server_add(b, .{
+        .name = "tiger-web-handlers",
+        .target = options.target,
+        .optimize = options.optimize,
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project_root = b.path("examples/ecommerce-ts/tigerweb/project.generated.zig"),
+    });
+    integration_tests_options.addOptionPath("tiger_web_handlers_exe", handlers_exe.getEmittedBin());
 
     const integration_tests = test_add(b, .{
         .name = "test-integration",

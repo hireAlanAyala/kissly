@@ -36,11 +36,11 @@
 //! it writes the client's syntax: the build does not judge that, so
 //! no refusal depends on it.
 //!
-//! The copy is written in two steps, around the project's build hook
-//! (its codegen, which writes the module that imports the copies):
+//! The copy is written in two steps, around the SDK's
+//! codegen (`cli.zig`, which writes the module that imports the copies):
 //! `write` makes it whole beside the one that runs (`tigerweb/run.next`),
 //! from the bytes the scan read, never from the directory read a second
-//! time; `swap`, after the hook succeeded, puts it in the place of the
+//! time; `swap`, after the codegen succeeded, puts it in the place of the
 //! old one in one step. A build that stops anywhere before leaves the
 //! copy and the module that ran before, which agree.
 //!
@@ -302,7 +302,7 @@ pub fn write(
 /// Puts the copy and the client file `write` made in the place of the
 /// ones that ran, or removes those when `write` made none (no handler
 /// is in a sidecar's language). Called once everything that
-/// names the copy is written (the project's build hook has run): the
+/// names the copy is written (the SDK's codegen has run): the
 /// copy and the module that imports it change together, or not at all.
 /// The copy changes places with the old one in one step where the
 /// system has it (Linux's `renameat2` with `RENAME_EXCHANGE`), so that

@@ -9,15 +9,22 @@ There are three words, `pack`, `unpack` and `page.pack`:
 
 | Where | Write | It gives |
 |---|---|---|
-| in a page | `pack(input.files[0], {})` | the file's name, in your action's data |
+| in a page | `pack(input.files[0], { public: false })` | the file's name, in your action's data |
 | in a worker | `await unpack(name, {})` | the file's bytes |
 | in a worker | `await pack(bytes, { type: "image/jpeg" })` | a new file's name |
 | in a render | `page.pack(name, {})` | the file, as the answer |
 
-A file is **private** unless you say `{ public: true }`. Say it for what
-anyone may see, as a product's photo. A public file is shown by its name
-alone: `<img src="${row.photo}">`. A private one is shown by an action of
-yours, which decides who may see it.
+Where a page packs a file it always says who may see it:
+
+- `{ public: false }`: a **private** file is shown by an action of
+  yours, which decides who may see it.
+- `{ public: true }`: a **public** file is shown by its name alone,
+  `<img src="${row.photo}">`, to anybody who has that address.
+
+Write `{ public: false }` unless anybody with the address may see the
+file, as a product's photo. There is no default, because a file sent as
+one can never become the other: the build refuses a `pack` that leaves
+it out, and one whose value is not `true` or `false` in the call itself.
 
 The code on this page is one app, `examples/files`.
 
@@ -99,10 +106,10 @@ action the worker names saves the new name, as any
 
 ## A contract only its owner may see
 
-The page packs it with no options, so it is private:
+The page packs it as private:
 
 ```js
-await action.add_contract(genId(), { file: pack(input.files[0], {}) });
+await action.add_contract(genId(), { file: pack(input.files[0], { public: false }) });
 ```
 
 The row says whose it is:
@@ -167,28 +174,55 @@ What is taken: pictures (`jpg`, `png`, `webp`, `gif`, `avif`, `heic`),
 
 ## Test it
 
-In a [test](testing.md), write a name by hand: an action saves it as
-the text it is, and a worker's step takes the place of the worker.
+In a [test](testing.md), a file is a step of its own, before the
+request that names it:
 
 ```test
-ann POST /photos/$cat {"photo": "/kissly-pack/p01-ab.jpg"}
+ann packs $contract_file pdf 48213 private
+ann POST /contracts/$contract {"file": "$contract_file"}
+    -> add_contract ok
+    shows "Contract added."
+ann GET /contracts/$contract
+    -> get_contract ok
+bob GET /contracts/$contract
+    -> get_contract not_found
+    shows "There is no such contract."
+```
+
+The step says the name that the file has in this test, what kind it is
+(its ending, one of those above), how many bytes, and who may see it:
+`private` or `public`, always. Write the one that the page's `pack` says,
+and leave the photo of a product `public` and the rest `private`. A line
+without the word is refused, as it is in a page.
+
+`$contract_file` is then the file's real name wherever a step writes it.
+What a worker makes is added the same way, before the step that ends the
+worker:
+
+```test
+ann packs $cat_photo jpg 482130 public
+ann POST /photos/$cat {"photo": "$cat_photo"}
     -> add_photo ok
     shows "Photo added."
-shrink_photo $cat ends photo_ready {"small": "/kissly-pack/p02-cd.jpg"}
-    given {"photo": "/kissly-pack/p01-ab.jpg"}
+ann packs $cat_small jpg 8213 public
+shrink_photo $cat ends photo_ready {"small": "$cat_small"}
+    given {"photo": "$cat_photo"}
     -> ok
 ```
 
-There is no file under such a name. So a test cannot yet get as far as
-`page.pack` giving a private file: that answer fails, as it would for
-any text that is no name. Leave an action that ends in `page.pack` out
-of your tests, and the action that saves its files too, or `check`'s own
-requests find the way there and report it. Try those two in the browser.
+A file in a test is a name, a kind and a size. It has no bytes, so what
+your worker makes of a picture is yours to test on its own.
+
+An action whose answer is `page.pack` is asked for as a browser asks for
+a link. Its step says the status, and has no `shows`: the answer is the
+file.
+
+`check`'s own requests add files too, by the steps your tests have.
 
 ## Where files are kept
 
 Under `tiger-web dev`, in a folder beside your database. There is
-nothing to set, and `tiger-web schema --data=. reset` deletes it with
+nothing to set, and `tiger-web schema reset` deletes it with
 the database.
 
 A real site keeps its files in a bucket of a cloud provider, and
@@ -214,12 +248,15 @@ files. Your code is the same. You need:
 
    Without it every upload fails, and the browser's console names CORS.
 
-Then:
+Then give the start the bucket. The rest of the line is as
+[on any server](on-the-internet.md#4-run-it-with-systemd):
 
 ```
-PACK_KEY_ID=<the key's id> PACK_SECRET=<its secret> \
-tiger-web start --data=/data --pack=https://<endpoint>/<bucket>
+tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop --pack=https://<endpoint>/<bucket>
 ```
+
+The key's id and its secret go in the environment, as `PACK_KEY_ID` and
+`PACK_SECRET`: two lines beside `SECRET_KEY`, in the same file.
 
 Before it opens, the server tries the bucket: it asks for a list, puts a
 small file there and deletes it. When one is refused, it says which, and

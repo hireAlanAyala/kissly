@@ -102,6 +102,8 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/live-partial-updates.md", .text = "8 bytes", .why = field_size },
     .{ .path = "docs/guide/live-partial-updates.md", .text = "2 KB", .why = derived },
     .{ .path = "docs/guide/live-partial-updates.md", .text = "70 seconds", .why = derived },
+    .{ .path = "docs/guide/on-the-internet.md", .text = "130 MB", .why = derived },
+    .{ .path = "docs/guide/on-the-internet.md", .text = "55 MB", .why = measurement },
     .{ .path = "docs/guide/scaling.md", .text = "50MB", .why = example },
     .{ .path = "docs/guide/scaling.md", .text = "5KB", .why = example },
     .{ .path = "docs/guide/where-a-rule-goes.md", .text = "10 ms", .why = tick },
@@ -139,14 +141,17 @@ const code_files = [_][]const u8{
     "examples/files/src/shrink_photo.ts",
     "examples/files/src/add_contract.ts",
     "examples/files/src/get_contract.ts",
+    "examples/files/tests/contract_is_private.test",
     "examples/files/tests/photo_shrinks.test",
     "examples/ecommerce-ts/tests/cancel_charged.test",
     "examples/ecommerce-ts/tests/cancel_returns_stock.test",
     "examples/ecommerce-ts/tests/code_expires.test",
     "examples/ecommerce-ts/tests/code_once.test",
+    "examples/ecommerce-ts/tests/logout_everywhere.test",
     "examples/ecommerce-ts/tests/money.test.ts",
     "examples/ecommerce-ts/tests/order_is_private.test",
     "examples/ecommerce-ts/tests/retry_same_charge.test",
+    "examples/ecommerce-ts/tests/sign_in.steps",
 };
 
 /// Pages whose blocks of `code_languages` are taken from `code_files`.

@@ -13,6 +13,9 @@
 //!   (`SidecarsStatus`), answered at once with the status's name.
 //!   `tiger-web dev` asks until it is `ready`, and says it is running
 //!   only then.
+//! - `data-kind`: whether the server's data is there to be thrown away
+//!   (`DataKind`), answered with its name. `tiger-web benchmark` asks
+//!   before it writes.
 //!
 //! Anything else is answered `error: ...`. A command is one line, sent
 //! in one write; the answer is one line.
@@ -76,6 +79,16 @@ pub const SidecarsStatus = enum {
     failed,
 };
 
+/// The command `tiger-web benchmark` sends before its first request.
+pub const data_kind_line = "data-kind\n";
+
+pub const DataKind = enum {
+    /// A site's: what is written into it stays.
+    kept,
+    /// The server was started with `--development`.
+    development,
+};
+
 /// What the client that began a trace is told when it reaches its bound.
 pub const trace_limit_answer = "stopped: limit reached\n";
 
@@ -93,6 +106,7 @@ pub const Command = union(enum) {
     stop_trace,
     sidecars_restart,
     sidecars_status,
+    data_kind,
     unknown,
 };
 
@@ -108,6 +122,7 @@ pub fn command_parse(bytes: []const u8) Command {
     if (std.mem.eql(u8, line, "stop_trace")) return .stop_trace;
     if (std.mem.eql(u8, bytes, sidecars_restart_line)) return .sidecars_restart;
     if (std.mem.eql(u8, bytes, sidecars_status_line)) return .sidecars_status;
+    if (std.mem.eql(u8, bytes, data_kind_line)) return .data_kind;
     return .unknown;
 }
 
@@ -326,6 +341,7 @@ test "command_parse: each command, and what is none" {
     try std.testing.expectEqual(Command.stop_trace, command_parse("stop_trace\n"));
     try std.testing.expectEqual(Command.sidecars_restart, command_parse(sidecars_restart_line));
     try std.testing.expectEqual(Command.sidecars_status, command_parse(sidecars_status_line));
+    try std.testing.expectEqual(Command.data_kind, command_parse(data_kind_line));
     try std.testing.expectEqual(Command.unknown, command_parse("sidecars-status"));
     // Only the whole line, with its end: a prefix or a longer word is
     // not the command.

@@ -14,7 +14,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
-const paths = @import("framework/testing/paths.zig");
 const Shell = @import("shell.zig");
 const EntryHeader = @import("framework/wal.zig").EntryHeader;
 
@@ -114,7 +113,6 @@ const Built = struct {
     shell: *Shell,
     project: []const u8,
     dir: std.fs.Dir,
-    socket_path_buffer: [paths.path_max]u8 = undefined,
 
     fn init(built: *Built, shell: *Shell) !void {
         const project = try project_tests.project_scaffold(shell);
@@ -130,11 +128,6 @@ const Built = struct {
     fn deinit(built: *Built) void {
         built.dir.close();
         std.fs.cwd().deleteTree(built.project) catch {};
-        std.fs.cwd().deleteFile(built.socket_path()) catch {};
-    }
-
-    fn socket_path(built: *Built) []const u8 {
-        return paths.temporary(&built.socket_path_buffer, "web_migrate", ".sock");
     }
 
     fn write(built: *Built, path: []const u8, data: []const u8) !void {
@@ -145,11 +138,11 @@ const Built = struct {
         try built.shell.pushd(built.project);
         defer built.shell.popd();
 
-        try built.shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try built.shell.exec("{cli} build", .{ .cli = cli_exe });
     }
 
     fn start(built: *Built) !ProjectServer {
-        return ProjectServer.start_built(built.shell, built.project, built.socket_path(), 0);
+        return ProjectServer.start_built(built.shell, built.project, 0);
     }
 
     /// The server started as `start` does, which refuses: its exit code
@@ -417,6 +410,9 @@ test "scaffolded project: the Dockerfile's command serves the database `create` 
     }
     var child = std.process.Child.init(argv, arena);
     child.cwd = built.project;
+    // `docker run -e SECRET_KEY=`, as the Dockerfile says.
+    try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
+    child.env_map = &shell.env;
     child.stdin_behavior = .Ignore;
     try child.spawn();
     var server: ProjectServer = .{

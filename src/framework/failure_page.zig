@@ -34,14 +34,14 @@
 //!
 //! In development the page also shows the failure's record
 //! (`write_development`): the server was started with
-//! `--failures-on-page`, which `tiger-web dev` passes and nothing else
-//! implies. The record is put under the plain message, in the same
-//! response: the operation, the stage, the cause and its kind, what was
-//! applied, how long the CALL took, the sidecar's error text, and the
-//! commands that read and replay it. A page without that flag is the
-//! production page, byte for byte (`write`): what went wrong is the
-//! developer's, never the browser's (`docs/internal/decision-teapot.md`),
-//! and a handler's error text may hold anything its code put there.
+//! `--development`, which `tiger-web dev` passes. The record is put
+//! under the plain message, in the same response: the operation, the
+//! stage, the cause and its kind, what was applied, how long the CALL
+//! took, the sidecar's error text, and the commands that read and replay
+//! it. A page without that flag is the production page, byte for byte
+//! (`write`): what went wrong is the developer's, never the browser's
+//! (`docs/internal/decision-teapot.md`), and a handler's error text may
+//! hold anything its code put there.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -338,7 +338,7 @@ fn reference_write(target: *[reference_digits]u8, reference: u128) void {
 }
 
 // =====================================================================
-// The record on the page, in development (`--failures-on-page`).
+// The record on the page, in development (`--development`).
 // =====================================================================
 
 /// The longest operation or stage name the page shows. The server
@@ -348,7 +348,7 @@ fn reference_write(target: *[reference_digits]u8, reference: u128) void {
 pub const name_max = protocol.operation_name_max;
 
 /// The longest database path the page's commands name. `main.zig`
-/// refuses `--failures-on-page` with a longer `--data`, rather than show a
+/// refuses `--development` with a longer `--data`, rather than show a
 /// command cut short: 1,024 bytes is past any path a developer types,
 /// and it keeps the page inside a connection's send buffer
 /// (`development_response_size_max`).
@@ -361,9 +361,10 @@ pub const data_path_max = 1024;
 const path_byte_growth_max = 16;
 
 /// A path in a command: each byte at its most, the quotes around it
-/// (`&#39;` each), and `./` before one that begins with `-`, which the
+/// (`&#39;` each), `--data=` before it, and `./` before one that begins with `-`, which the
 /// command would take for a flag.
-const command_path_max = data_path_max * path_byte_growth_max + 2 * "&#39;".len + "./".len;
+const command_path_max = data_path_max * path_byte_growth_max + 2 * "&#39;".len + "./".len +
+    "--data= ".len;
 
 /// The most bytes one byte of shown text becomes: `&quot;`. A line
 /// break is `&#10;` or `&#13;`, 5, so that the section is one line: one
@@ -381,7 +382,7 @@ const section_words_max = 2048;
 /// sidecar's error text escaped (`protocol.failure_text_max`, 1,024
 /// bytes, 6 each at most: 6,144); a duration; a log entry's number (20
 /// digits); and the two commands, each a path and a reference.
-/// 2,048 + 4 * 1,530 + 6,144 + 43 + 20 + 2 * (16,396 + 32) = 47,231.
+/// 2,048 + 4 * 1,530 + 6,144 + 43 + 20 + 2 * (16,404 + 32) = 47,247.
 pub const section_size_max = section_words_max +
     4 * name_max * escaped_growth_max +
     protocol.failure_text_max * escaped_growth_max +
@@ -397,7 +398,7 @@ comptime {
     // Written into a connection's own send buffer, as the production
     // page is (`Server.failure_respond`): 46 KiB of 64.
     assert(development_response_size_max <= http.send_buf_max);
-    assert(section_size_max == 47_231);
+    assert(section_size_max == 47_247);
 }
 
 /// What a failed request's record says, as its page shows it
@@ -440,10 +441,12 @@ pub const Development = struct {
     /// page is written (`Failures.page_write`).
     handlers_ready: bool,
 
-    /// `data_path` as the server was given it: the commands are run
-    /// from the directory the server was started in.
-    pub fn init(path: []const u8) Development {
-        assert(path.len > 0);
+    /// The data's folder as the server was given it, counted from the
+    /// project's folder, as every command counts it; null for the
+    /// project's own, which a command reads when it is given none.
+    pub fn init(path_named: ?[]const u8) Development {
+        const path = path_named orelse "";
+        assert((path.len > 0) == (path_named != null));
         assert(path.len <= data_path_max);
         var development = Development{
             .data_path_buf = undefined,
@@ -456,8 +459,8 @@ pub const Development = struct {
         return development;
     }
 
-    pub fn data_path(development: *const Development) []const u8 {
-        assert(development.data_path_len > 0);
+    pub fn data_path(development: *const Development) ?[]const u8 {
+        if (development.data_path_len == 0) return null;
         return development.data_path_buf[0..development.data_path_len];
     }
 
@@ -477,7 +480,7 @@ pub const Development = struct {
 };
 
 /// The failure page with the failure's record under its message: in
-/// development only (`--failures-on-page`). `reference` null is a
+/// development only (`--development`). `reference` null is a
 /// request answered before it held a slot: the page says it has no
 /// record. Otherwise `development.shown` is that reference's.
 pub fn write_development(
@@ -690,7 +693,7 @@ const pre_open = "<pre style=\"white-space:pre-wrap;overflow-wrap:anywhere;margi
 
 /// What every section begins with: why the page shows more.
 const section_preface = "<p><strong>For the developer.</strong> This server was started " ++
-    "with <code>--failures-on-page</code> (<code>tiger-web dev</code> starts it so): its " ++
+    "with <code>--development</code> (<code>tiger-web dev</code> starts it so): its " ++
     "failure pages show their record. Without it, a page ends above.</p>";
 
 /// The record, under the message: what went wrong, and the commands
@@ -758,19 +761,22 @@ fn section_write(
             return;
         },
     }
-    out.raw("<p>Read it in full, then run it again, from the directory the server was " ++
-        "started in:</p>");
+    out.raw("<p>Read it in full, then run it again, in the project:</p>");
     inline for (.{ "failures", "replay" }) |command| {
         out.raw(pre_open ++ "tiger-web " ++ command ++ " ");
-        shell_word_write(out, development.data_path());
-        out.print(" {x:0>32}</pre>", .{shown.reference});
+        if (development.data_path()) |path| {
+            out.raw("--data=");
+            shell_word_write(out, path);
+            out.raw(" ");
+        }
+        out.print("{x:0>32}</pre>", .{shown.reference});
     }
     if (!shown.frames_kept) {
         if (shown.call_duration == null) {
             out.raw("<p>Replay will refuse it: no CALL was sent for it.</p>");
         } else {
             out.raw("<p>Replay will refuse it: its inputs were not kept " ++
-                "(<code>--failures-inputs</code>).</p>");
+                "(<code>--failures=inputs</code>).</p>");
         }
     }
     out.raw("</section>");
@@ -813,7 +819,7 @@ const items_undeliverable_help = "<p>Its render wrote <code>page.sig</code>, " +
     "so nothing was saved, and the reader was told so. If the action is only ever " ++
     "called by the page&#39;s script, nothing needs to change. If it should work " ++
     "without it too, write its markup alone (<code>page.html(markup, {})</code>) " ++
-    "when <code>ctx.dispatch</code> is null: it is for every request no call of the " ++
+    "when <code>ctx.call</code> is null: it is for every request no call of the " ++
     "page&#39;s script made.</p>";
 
 /// What a developer can do about `items_unplaceable`, in the same
@@ -824,7 +830,7 @@ const items_unplaceable_help = "<p>Its render placed or removed an element " ++
     "navigation&#39;s answer is the whole page, put in place at once, so there is no " ++
     "page yet to place into; only a call&#39;s answer or a live page&#39;s event places " ++
     "or removes. The answer was checked before the commit, so nothing was saved. Write " ++
-    "the whole page with <code>page.html(markup, {})</code> when <code>ctx.dispatch</code> " ++
+    "the whole page with <code>page.html(markup, {})</code> when <code>ctx.call</code> " ++
     "is null: it is for every request no call of the page&#39;s script made.</p>";
 
 /// `failure_record.Duration.write`, for `Out.print`.
@@ -1591,16 +1597,16 @@ test "failure page: in development, the page shows the record and the commands" 
     const buffer = try testing.allocator.alloc(u8, development_response_size_max);
     defer testing.allocator.free(buffer);
 
-    var development = Development.init("tiger_web.db");
+    var development = Development.init("shop");
     const shown = test_shown("[handle] .create_order: boom");
     development.shown_set(shown);
     const parts = [_][]const u8{
         "action     .create_order&#10;stage      handle_pending&#10;" ++
             "cause      sidecar_failed (application)&#10;applied    nothing&#10;" ++
             "call took  about 30 ms (3 ticks)&#10;error      [handle] .create_order: boom</pre>",
-        "tiger-web failures tiger_web.db 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
-        "tiger-web replay tiger_web.db 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
-        "--failures-on-page",
+        "tiger-web failures --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+        "tiger-web replay --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+        "--development",
     };
     const len =
         write_development(buffer, .failed, .outcome, null, shown.reference, &development);
@@ -1628,6 +1634,17 @@ test "failure page: in development, the page shows the record and the commands" 
         parsed.body[0..section_start],
     );
     try testing.expectEqualStrings(production_body[section_start..], parsed.body[section_end..]);
+    // The project's own data is not named: the commands read it.
+    var development_own = Development.init(null);
+    development_own.shown_set(shown);
+    const own_len =
+        write_development(buffer, .failed, .outcome, null, shown.reference, &development_own);
+    for ([_][]const u8{
+        "tiger-web failures 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+        "tiger-web replay 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+    }) |command| {
+        try testing.expect(std.mem.indexOf(u8, buffer[0..own_len], command) != null);
+    }
 }
 
 test "failure page: in development, an error text cannot leave its place" {
@@ -1638,7 +1655,7 @@ test "failure page: in development, an error text cannot leave its place" {
     // leave the engine's event is the notice's test, below.
     const hostile = "</pre></section></div><script>alert('x')</script>\"&\n\n" ++
         "event: kissly\r\ndata: html <p>owned</p>\n\n";
-    var development = Development.init("tiger_web.db");
+    var development = Development.init("shop");
     development.shown_set(test_shown(hostile));
     const reference: u128 = 0x3f9a0c51d27e4b8890a1c6d2e5f70b13;
     const len = write_development(buffer, .failed, .outcome, null, reference, &development);
@@ -1653,7 +1670,7 @@ test "failure page: in development, an error text cannot leave its place" {
 
 test "failure page: in development, a request with no slot is told it has no record" {
     var buffer: [development_response_size_max]u8 = undefined;
-    var development = Development.init("tiger_web.db");
+    var development = Development.init("shop");
     const len = write_development(&buffer, .nothing_applied, .outcome, null, null, &development);
     const body = body_of(buffer[0..len]);
     try testing.expect(std.mem.indexOf(u8, body, unplaced_help) != null);
@@ -1672,7 +1689,7 @@ test "failure page: in development, a request with no slot is told it has no rec
 
 test "failure page: in development, what to look for after no answer and an ended process" {
     var buffer: [development_response_size_max]u8 = undefined;
-    var development = Development.init("tiger_web.db");
+    var development = Development.init("shop");
     var shown = test_shown("");
     for (
         [_]failure_record.Cause{ .time_limit, .sidecar_closed, .no_room },
@@ -1698,7 +1715,7 @@ test "failure page: in development, what to look for after no answer and an ende
 
 test "failure page: in development, what is not recorded says so, and replay's refusals" {
     var buffer: [development_response_size_max]u8 = undefined;
-    var development = Development.init("tiger_web.db");
+    var development = Development.init("shop");
     var shown = test_shown("");
     const Case = struct {
         written: ?failure_record.Written,
@@ -1973,7 +1990,7 @@ test "failure page: the engine's notice in development holds its record, on one 
     // HTML, a line break and an event of its own: they stay in the text.
     const hostile = "</pre></section></div><script>alert('x')</script>\n\n" ++
         "event: kissly\ndata: html <p>owned</p>\n\n";
-    var development = Development.init("tiger_web.db");
+    var development = Development.init("shop");
     const shown = test_shown(hostile);
     development.shown_set(shown);
     for ([_]Notice{ .nothing_applied, .failed, .saved_not_shown }) |notice| {
@@ -1996,8 +2013,8 @@ test "failure page: the engine's notice in development holds its record, on one 
                 try testing.expectEqual(@as(?u128, value), reference_of(body));
                 const parts = [_][]const u8{
                     "action     .create_order&#10;stage      handle_pending&#10;",
-                    "tiger-web failures tiger_web.db 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
-                    "tiger-web replay tiger_web.db 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+                    "tiger-web failures --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+                    "tiger-web replay --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
                     "&lt;/pre&gt;&lt;/section&gt;&lt;/div&gt;&lt;script&gt;alert(&#39;x&#39;)" ++
                         "&lt;/script&gt;&#10;&#10;event: kissly&#10;data: html &lt;p&gt;owned",
                 };

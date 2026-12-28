@@ -21,7 +21,7 @@
 //! (`WorkerDispatch.Entry.reference`), and its record names its
 //! dispatch and its attempt (always 1: a run is never run again).
 //!
-//! With call records kept (`--failures-calls`, `tiger-web dev`), every
+//! With call records kept (`--failures=calls`, `tiger-web dev`), every
 //! CALL of a slot that the sidecar answered and the server took is
 //! recorded too, when the server is done with it and nothing failed it
 //! (`call_done`): a request's (both of two round trips, or of one
@@ -36,7 +36,7 @@
 //! for the response timeout already) to the tick its answer arrived in
 //! (`call_answered`), or the tick the server gave up on it.
 //!
-//! With failure pages showing their record (`--failures-on-page`,
+//! With failure pages showing their record (`--development`,
 //! `tiger-web dev`), the record of a failed request is kept for its page
 //! (`failure_page.Development`), which the server writes right after
 //! (`page_write`).
@@ -285,7 +285,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             });
         }
 
-        /// What waits for a server started with `--failures-on-page`
+        /// What waits for a server started with `--development`
         /// (`Server.failure_development`) to stop, after an assertion
         /// (class `assertion`, cause `sidecar_assertion`; piece 9.5):
         /// its record is written, then its page is sent (a request's),
@@ -334,10 +334,11 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         }
 
         /// The causes whose record always says more in its text: the
-        /// statement that did not run, or what a handle returned.
+        /// statement that did not run, what a handle returned, or what
+        /// there was no room for.
         fn text_required(cause: failure_record.Cause) bool {
             return switch (cause) {
-                .status_unknown, .get_writes, .pack_not_shown => true,
+                .status_unknown, .get_writes, .no_room, .pack_not_shown => true,
                 else => cause.of_statement() or cause.declined() or cause.of_pack(),
             };
         }
@@ -454,7 +455,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
 
         /// Write the failure page into `buffer` (`failure_page.zig`):
         /// the production page, or, with failure pages showing their
-        /// record (`--failures-on-page`), the page with the record under
+        /// record (`--development`), the page with the record under
         /// its message, kept by `slot_failed` just before (`cancel_slot`
         /// records, then answers). `reference` null is a request
         /// answered before it held a slot.
@@ -508,7 +509,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         /// keeps it. No slot, so no reference and no record. One warning,
         /// at most `cross_site.refusals_warned_per_tick_max` a tick; its
         /// headers are someone else's bytes and are not logged. With
-        /// `--failures-on-page` the page names the cause and the headers.
+        /// `--development` the page names the cause and the headers.
         pub fn cross_site_refuse(
             server: *Server,
             conn: *Connection,
@@ -733,7 +734,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             };
         }
 
-        /// Whether a record of every CALL is kept (`--failures-calls`).
+        /// Whether a record of every CALL is kept (`--failures=calls`).
         fn calls_kept(server: *const Server) bool {
             const writer = server.failures orelse return false;
             return writer.calls;
@@ -929,13 +930,28 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
 
         /// Why a sidecar's answer was refused when it was read, as its
         /// record says it.
-        pub fn refused(slot: *const PipelineSlot, outcome: CancelOutcome) Failure {
+        pub fn refused(
+            server: *Server,
+            slot: *const PipelineSlot,
+            outcome: CancelOutcome,
+        ) Failure {
+            if (outcome == .no_room) return no_room(server);
             const cause = refused_cause(slot, outcome);
             // A cause of the handle's with a text of its own is `failed`;
             // a violation found after it is told as itself.
             const told = slot.sidecar.refusal_cause == cause;
             if (told) assert(outcome == .failed);
             return .{ .cause = cause, .text = if (told) slot.sidecar.refusal_text() else "" };
+        }
+
+        /// An answer the server had no room for now, a sidecar's or a Zig
+        /// handle's: what there was none of, as its refusal said it
+        /// (`Workers.dispatches_have_room`, `page_buffer_refused_say`).
+        fn no_room(server: *Server) Failure {
+            const len = server.no_room_text_len;
+            assert(len > 0);
+            server.no_room_text_len = 0;
+            return .{ .cause = .no_room, .text = server.failure_text_buf[0..len] };
         }
 
         /// The cause of a sidecar's answer refused when it was read
@@ -970,18 +986,19 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                     .items_unplaceable
                 else
                     .answer_over_limit,
-                .no_room => .no_room,
                 .no_log => .no_log,
+                // `no_room`, above.
+                .no_room => unreachable,
                 .unmapped, .nothing_applied, .saved_not_shown => unreachable,
             };
         }
 
-        /// The cause of a Zig handle refused (`native_handle_refused`).
-        pub fn native_cause(outcome: CancelOutcome) failure_record.Cause {
+        /// Why a Zig handle was refused (`native_handle_refused`).
+        pub fn native_refused(server: *Server, outcome: CancelOutcome) Failure {
             return switch (outcome) {
-                .failed => .handle_refused,
-                .no_room => .no_room,
-                .no_log => .no_log,
+                .failed => .{ .cause = .handle_refused },
+                .no_room => no_room(server),
+                .no_log => .{ .cause = .no_log },
                 .unmapped, .nothing_applied, .saved_not_shown, .violation => unreachable,
             };
         }

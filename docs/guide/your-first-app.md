@@ -12,19 +12,21 @@ Windows or a Mac, read
 ```
 tiger-web new --ts myapp
 cd myapp
-npm install
-tiger-web dev src/
+tiger-web dev
 ```
 
+It installs the project's packages, builds your server and starts it.
 The first run on a machine downloads a compiler and takes a minute or
 so. When it says
 
 ```
-  Tiger Web running on http://localhost:3000
+  Tiger Web running on http://localhost:38211
+  Only this machine reaches it. For a phone, or in a container: --address=0.0.0.0
   Watching src/ for changes...
 ```
 
-open that address. There is a form and an empty list. Press **Add**
+open the address it gives (the port is another at each start;
+`tiger-web dev --port=3000` asks for one). There is a form and an empty list. Press **Add**
 with nothing typed: the page says "Give the item a name." Type a name
 and press **Add**: the item is in the list. Open the page in a second
 window and add another item: both windows show it.
@@ -121,7 +123,9 @@ There is little here that is not plain HTML and JavaScript:
 - `sig name = "";` makes a **signal**: a variable the page shows. It
   holds a string, a number or a boolean.
 - `{{name}}` shows it, in text or in an attribute. When the signal
-  changes, what shows it changes.
+  changes, what shows it changes. It stands in the file that has the
+  `sig`: a function of another file can write markup for several pages, such
+  as the options of a list, and not the `{{name}}`.
 - `oninput="name = this.value"` is an ordinary handler. Setting a
   signal is ordinary assignment.
 - `action.create_item(id, data)` calls the action on the server. Every
@@ -432,6 +436,8 @@ and the handler makes it polite. Put `[ctx.id, ctx.visitor]` back.
   each time you change something.
 - [What you do not have to think about](what-is-taken-care-of.md): races,
   crashes, architecture, and where each of those ends.
+- [An application in parts](an-application-in-parts.md): how a larger one
+  is cut into actions, workers and crons.
 - [Where a rule goes](where-a-rule-goes.md): the schema, a handler, or
   the page.
 - [After a write](after-a-write.md): everything `page` can do, and how

@@ -31,6 +31,7 @@ const database_copy = @import("framework/database_copy.zig");
 const database_lock = @import("framework/database_lock.zig");
 const disk = @import("framework/disk.zig");
 const migrations = @import("framework/migrations.zig");
+const start_command = @import("start_command.zig");
 const c = @import("framework/sqlite.zig").c;
 
 pub const Error = error{ Refused, OutOfMemory } || std.io.AnyWriter.Error;
@@ -184,7 +185,7 @@ fn put_in_place(work: *const Restore, out: std.io.AnyWriter, note_lock: posix.fd
         try out.writeAll("Which workers had not finished when the copy was made is not known. " ++
             "None is run\n");
     }
-    try out.print("To run the site on it: tiger-web start --data={s}\n", .{work.folder});
+    try start_command.after_write(out, work.folder, .kept, App.uses_pack);
 }
 
 /// The file, whole and checked, under the name `.restored`. The workers

@@ -30,10 +30,10 @@ const audit_new = "note: audit.txt is new: the rules, which tests reach each, an
 const Expected = struct {
     stdout: []const u8 = "",
     stderr: []const u8 = "",
-    /// A line of stdout that may be missing or there: a status that some
-    /// seeds reach. The seed is made of the SDK's source too, so any edit
-    /// of the SDK draws other requests.
-    stdout_maybe: []const u8 = "",
+    /// A line that may be there: of a status that few random requests
+    /// reach. They are drawn from the code's fingerprint, the SDK's too,
+    /// so any change of the SDK makes others.
+    by_chance: ?[]const u8 = null,
 };
 
 const items_passed: Expected = .{
@@ -63,6 +63,53 @@ fn cores_few_expect(shell: *Shell, project: []const u8, expected: Expected) !voi
     try check_expect(shell, project, 0, expected);
 }
 
+/// What `check` prints, without the actions it says nothing sent and the
+/// statuses it says nothing reached. Which these are is the luck of the
+/// random requests, and any change of the SDK's source draws others: no
+/// test may state them. What is certain is held here: they stand right
+/// before the line that counts the requests, and are cut at twenty of
+/// each kind, which says how many more.
+pub fn missed_left_out(arena: std.mem.Allocator, stdout: []const u8) ![]const u8 {
+    const shown_max = 20;
+    const more = " more: grep \"NOT TESTED\" audit.txt\n";
+    const at = missed_find(stdout) orelse return stdout;
+    var rest = stdout[at..];
+    for (missed_kinds) |kind| {
+        var count: u32 = 0;
+        while (std.mem.startsWith(u8, rest, kind)) : (count += 1) {
+            const end = std.mem.indexOfScalar(u8, rest, '\n').? + 1;
+            const line = rest[kind.len..end];
+            rest = rest[end..];
+            if (!std.mem.endsWith(u8, line, more)) continue;
+            try std.testing.expectEqual(shown_max, count);
+            const left = try std.fmt.parseInt(u32, line[0 .. line.len - more.len], 10);
+            try std.testing.expect(left > 0);
+            break;
+        }
+        try std.testing.expect(count <= shown_max);
+    }
+    // Nothing else is said among them, and the count of requests follows.
+    try std.testing.expect(rest.len > 0);
+    try std.testing.expect(std.ascii.isDigit(rest[0]));
+    try std.testing.expectEqual(null, missed_find(rest));
+    return std.mem.concat(arena, u8, &.{ stdout[0..at], rest });
+}
+
+const missed_kinds = [_][]const u8{ "never sent     ", "never reached  " };
+
+/// Where the first line of what was missed begins. A line begins with its
+/// kind: a note may say "never answered" in its middle.
+fn missed_find(stdout: []const u8) ?usize {
+    var at: usize = 0;
+    var lines = std.mem.splitScalar(u8, stdout, '\n');
+    while (lines.next()) |line| : (at += line.len + 1) {
+        for (missed_kinds) |kind| {
+            if (std.mem.startsWith(u8, line, kind)) return at;
+        }
+    }
+    return null;
+}
+
 /// The same of the tests named, or of all of them.
 fn check_tests_expect(
     shell: *Shell,
@@ -90,43 +137,18 @@ fn check_tests_expect(
         result.stderr,
     });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
+    const arena = shell.arena.allocator();
     if (expected.stderr.len == 0) {
-        const arena = shell.arena.allocator();
-        var stdout = try again_left_out(arena, result.stdout);
-        if (expected.stdout_maybe.len > 0) {
-            stdout = try std.mem.replaceOwned(u8, arena, stdout, expected.stdout_maybe, "");
-        }
+        const stdout = try missed_left_out(arena, try again_left_out(arena, result.stdout));
         try std.testing.expectEqualStrings(expected.stdout, stdout);
         // Only a run of all the tests, all of which passed, writes one.
         const audit = exit == 0 and tests.len == 0;
         try std.testing.expectEqualStrings(if (audit) audit_new else "", result.stderr);
         return;
     }
-    try std.testing.expectEqualStrings(expected.stdout, result.stdout);
+    const stdout = try missed_left_out(arena, result.stdout);
+    try std.testing.expectEqualStrings(expected.stdout, stdout);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, expected.stderr) != null);
-}
-
-/// `command` without a folder of actions, run in `cwd`, is refused with
-/// `reason` and the whole line to type instead.
-fn command_refused(
-    shell: *Shell,
-    cwd: []const u8,
-    command: []const u8,
-    reason: []const u8,
-) !void {
-    try shell.pushd(cwd);
-    defer shell.popd();
-
-    const result = try shell.exec_raw("{cli} {command}", .{
-        .cli = project_tests.cli_exe,
-        .command = command,
-    });
-    errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
-    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
-    try std.testing.expectEqualStrings("", result.stdout);
-    const line = try shell.fmt("`tiger-web {s} src/`\n", .{command});
-    try std.testing.expect(std.mem.indexOf(u8, result.stderr, reason) != null);
-    try std.testing.expect(std.mem.endsWith(u8, result.stderr, line));
 }
 
 /// The output of `check` without the commands that run a call again: a
@@ -169,16 +191,6 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     const arena = shell.arena.allocator();
     try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
-
-    // The folder is found when there is one it may be, and asked for when
-    // there are two.
-    try dir.makeDir("handlers");
-    try command_refused(shell, project, "check", "both src/ and handlers/ are here");
-    try command_refused(shell, project, "build", "both src/ and handlers/ are here");
-    try command_refused(shell, project, "dev", "both src/ and handlers/ are here");
-    try dir.deleteDir("handlers");
-    const elsewhere = try shell.fmt("{s}/migrations", .{project});
-    try command_refused(shell, elsewhere, "build", "no src/ or handlers/ is here");
 
     // Nothing but the scaffold and its packages: no build came before.
     try check_expect(shell, project, 2, .{ .stderr = "nothing checked: the project has no tests" });
@@ -266,6 +278,28 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     }) |text| try check_expect(shell, project, 2, .{ .stderr = text });
 }
 
+test "scaffolded project: check plays lists of steps" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try dir.makeDir("tests");
+    try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
+    try lists_refused(shell, project, dir);
+    try dir.writeFile(.{ .sub_path = "src/keep_item.ts", .data = keep_item });
+    try dir.writeFile(.{ .sub_path = "src/list_kept.ts", .data = list_kept });
+    try lists_played(shell, project, dir);
+}
+
 test "example shop: its rules, as its own tests state them" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -282,8 +316,6 @@ test "example shop: its rules, as its own tests state them" {
     try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
 
-    // As the shop is laid out: its handlers are in `handlers/`.
-    try dir.rename("src", "handlers");
     try dir.makeDir("tests");
     var tests = try std.fs.cwd().openDir("examples/ecommerce-ts/tests", .{ .iterate = true });
     defer tests.close();
@@ -322,7 +354,7 @@ test "example shop: its rules, as its own tests state them" {
     try shell.exec("node --import tsx --test tests/money.test.ts", .{});
 
     // A rule broken in a handler is found, by the test that states it.
-    const path = "handlers/cancel_order.ts";
+    const path = "src/cancel_order.ts";
     const source = try dir.readFileAlloc(arena, path, 1 << 20);
     try dir.writeFile(.{ .sub_path = path, .data = try replaced(
         arena,
@@ -590,6 +622,210 @@ fn tests_passing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         "3 tests passed, 18 steps\n" });
 }
 
+/// A list of steps is played by whoever a line names, as often as it
+/// likes, and leaves nothing behind but the person's cookie and the rows;
+/// and what goes wrong in one is shown there, with the line that played it.
+fn lists_played(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    // Its `kept` is not the test's; `they` has the cookie of the person.
+    try dir.writeFile(.{ .sub_path = "tests/keep.steps", .data = 
+        \\steps: something is kept, and is the first
+        \\
+        \\they POST /kept/$item {"sure": true}
+        \\    -> keep_item ok
+        \\let kept = SELECT id FROM items WHERE id = $item
+        \\expect SELECT count(*) FROM items WHERE id = $kept
+        \\    -> 1
+        \\they GET /kept
+        \\    -> list_kept ok
+        \\    shows "You keep 1"
+        \\
+    });
+    defer dir.deleteFile("tests/keep.steps") catch {};
+
+    try dir.writeFile(.{ .sub_path = "tests/two.test", .data = 
+        \\test: two people keep one each
+        \\
+        \\let kept = SELECT 'the test''s'
+        \\ann plays keep {"item": "$ours"}
+        \\bob plays keep {"item": "$theirs"}
+        \\expect SELECT $kept, count(*) FROM items WHERE id IN ($ours, $theirs)
+        \\    -> "the test's", 2
+        \\
+    });
+    defer dir.deleteFile("tests/two.test") catch {};
+
+    // Counted as if they were written out.
+    try check_tests_expect(shell, project, &.{"tests/two.test"}, 0, .{
+        .stdout = "1 test passed, 10 steps\n",
+    });
+
+    try dir.writeFile(.{ .sub_path = "tests/twice.test", .data = 
+        \\test: one person keeps two
+        \\
+        \\ann plays keep {"item": "$ours"}
+        \\ann plays keep {"item": "$second"}
+        \\
+    });
+    defer dir.deleteFile("tests/twice.test") catch {};
+
+    try dir.writeFile(.{ .sub_path = "tests/wrote.test", .data = 
+        \\test: what a list wrote
+        \\
+        \\ann plays keep {"item": "$ours"}
+        \\expect SELECT count(*) FROM items
+        \\    -> 2
+        \\
+    });
+    defer dir.deleteFile("tests/wrote.test") catch {};
+
+    try check_tests_expect(shell, project, &.{"tests/twice.test"}, 1, .{ .stdout = 
+        \\failed: one person keeps two
+        \\  --> tests/keep.steps:10:11
+        \\   |
+        \\ 8 | they GET /kept
+        \\ 9 |     -> list_kept ok
+        \\10 |     shows "You keep 1"
+        \\   |           ^^^^^^^^^^^^ the page does not say it
+        \\   |
+        \\   = played: tests/twice.test:4: ann plays keep {"item": "$second"}
+        \\   = page: You keep 2
+        \\
+        \\1 of 1 test failed
+        \\
+    });
+
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const wrote = try shell.exec_raw("{cli} check tests/wrote.test", .{
+        .cli = project_tests.cli_exe,
+    });
+    errdefer std.debug.print("{s}\n{s}\n", .{ wrote.stdout, wrote.stderr });
+    for ([_][]const u8{
+        "\n --> tests/wrote.test:5:8\n",
+        "\n  = wrote: tests/keep.steps:3, played at tests/wrote.test:3, was the last to write " ++
+            "what this reads:\n      INSERT INTO items (id, name, created_at) VALUES ($ours, ",
+    }) |text| try std.testing.expect(std.mem.indexOf(u8, wrote.stdout, text) != null);
+}
+
+const unplayed_make = "note: tests/make.steps:1: no test plays `make`: `ann plays make` does, " ++
+    "and a list nobody needs is deleted\n";
+
+/// A list that is wrong is refused once, however many tests play it, and
+/// none of them is run; one that nobody plays is said.
+fn lists_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    try dir.writeFile(.{ .sub_path = "tests/make.steps", .data = 
+        \\steps: an item is made
+        \\
+        \\they POST /items/$item {"name": "$name"}
+        \\    -> create_item ok
+        \\
+    });
+    defer dir.deleteFile("tests/make.steps") catch {};
+    // Of the tests that are named, nobody asked.
+    try check_expect(shell, project, 0, .{
+        .stdout = unplayed_make ++ "1 test passed, 3 steps\n" ++
+            "6400 random requests in 32 runs: nothing went wrong\n",
+    });
+    try check_tests_expect(shell, project, &.{"tests/items.test"}, 0, .{
+        .stdout = "1 test passed, 3 steps\n",
+    });
+
+    try lists_audit(shell, project, dir);
+
+    try dir.writeFile(.{ .sub_path = "tests/made.test", .data = 
+        \\test: a list that is not there, a value short, and one too many
+        \\
+        \\ann plays maek {"item": "$lamp", "name": "Lamp"}
+        \\ann plays make {"item": "$lamp"}
+        \\ann plays make {"item": "$lamp", "name": "Lamp", "price": 5}
+        \\
+    });
+    defer dir.deleteFile("tests/made.test") catch {};
+
+    try lists_refused_expect(shell, project, &.{
+        " --> tests/made.test:3:11\n",
+        "= help: did you mean `make`? The project's lists: make\n",
+        "error[list_value_missing]",
+        " --> tests/made.test:4:11\n",
+        "error[list_value_unused]",
+        " --> tests/made.test:5:51\n",
+    });
+
+    try dir.writeFile(.{ .sub_path = "tests/make.steps", .data = 
+        \\steps: an item is made
+        \\
+        \\they POST /items/$item {"name": "$name"}
+        \\    -> create_item made
+        \\
+    });
+    try lists_refused_expect(shell, project, &.{
+        "error[status_never]",
+        " --> tests/make.steps:4:20\n",
+        "tests/make.steps: not run, as this test plays it: tests/made.test\n",
+    });
+}
+
+/// `tests/made.test` is refused, with each of these said.
+fn lists_refused_expect(
+    shell: *Shell,
+    project: []const u8,
+    said: []const []const u8,
+) !void {
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const result = try shell.exec_raw("{cli} check tests/made.test", .{
+        .cli = project_tests.cli_exe,
+    });
+    errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 2 }, result.term);
+    try std.testing.expectEqualStrings("1 of 1 test refused, nothing run\n", result.stdout);
+    for (said) |text| try std.testing.expect(std.mem.indexOf(u8, result.stderr, text) != null);
+}
+
+/// What only a list reaches is said of the list, once, and not of each
+/// test that plays it. What a test reaches itself is said of the test.
+fn lists_audit(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const arena = shell.arena.allocator();
+    try dir.writeFile(.{ .sub_path = "tests/slip.steps", .data = 
+        \\steps: a name is forgotten, then given
+        \\
+        \\they POST /items/$item {"name": ""}
+        \\    -> create_item name_missing
+        \\they POST /items/$item {"name": "Lamp"}
+        \\    -> create_item ok
+        \\
+    });
+    defer dir.deleteFile("tests/slip.steps") catch {};
+
+    const names = [_][]const u8{ "tests/slip_a.test", "tests/slip_b.test" };
+    for (names) |name| try dir.writeFile(.{ .sub_path = name, .data = 
+        \\test: a slip is put right
+        \\
+        \\ann plays slip {"item": "$lamp"}
+        \\
+    });
+    defer for (names) |name| dir.deleteFile(name) catch {};
+
+    try check_expect(shell, project, 0, .{ .stderr = audit_new, .stdout = unplayed_make ++
+        "3 tests passed, 7 steps\n6400 random requests in 32 runs: nothing went wrong\n" });
+    const audit = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    var found: u32 = 0;
+    var lines = std.mem.splitScalar(u8, audit, '\n');
+    while (lines.next()) |line| {
+        const tested = for ([_][2][]const u8{
+            .{ " create_item name_missing ", "tested by slip.steps" },
+            .{ " create_item ok ", "tested by items.test, slip.steps" },
+        }) |rule| {
+            if (std.mem.indexOf(u8, line, rule[0]) != null) break rule[1];
+        } else continue;
+        try std.testing.expect(std.mem.endsWith(u8, line, tested));
+        found += 1;
+    }
+    try std.testing.expectEqual(@as(u32, 2), found);
+}
+
 /// Every way a step fails, each on its line and with what was found; and
 /// one that fails stops no other.
 fn tests_failing(
@@ -620,8 +856,8 @@ fn tests_failing(
     defer shell.popd();
 
     const cli = project_tests.cli_exe;
-    const first = try shell.exec_raw("{cli} check src/", .{ .cli = cli });
-    const second = try shell.exec_raw("{cli} check src/", .{ .cli = cli });
+    const first = try shell.exec_raw("{cli} check", .{ .cli = cli });
+    const second = try shell.exec_raw("{cli} check", .{ .cli = cli });
     try std.testing.expectEqualStrings(first.stdout, second.stdout);
 
     // The command a failure ends with runs that call again, in a project
@@ -1354,6 +1590,21 @@ const time_test =
     \\
 ;
 
+/// The steps that ask for the worker `count` times, each for an id of
+/// its own: `$i1` and on.
+fn asks(comptime count: u8) []const u8 {
+    comptime {
+        var text: []const u8 = "";
+        for (1..count + 1) |number| {
+            text = text ++ std.fmt.comptimePrint(
+                "ann POST /asks/$i{d} {{}}\n    -> ask ok\n",
+                .{number},
+            );
+        }
+        return text;
+    }
+}
+
 const failing_workers = [_]Failing{
     .{
         .written =
@@ -1671,6 +1922,44 @@ const failing_workers = [_]Failing{
         \\
         ,
     },
+    .{
+        .written = "test: one more than a worker has places\n\n" ++ asks(17),
+        .shown = 
+        \\failed: one more than a worker has places
+        \\  --> {file}:36:12
+        \\   |
+        \\35 | ann POST /asks/$i17 {}
+        \\36 |     -> ask ok
+        \\
+    ++
+        "   |            ^^ `ask` gave no status: there was no room for what it asked " ++
+        "for, and nothing of it is saved\n   |\n" ++
+        "   = ask: worker.answer, 1 more, and its 16 places are taken: 16 wait, run or " ++
+        "are being recorded. A place is free when one of them has ended. If they are " ++
+        "slow to end, what the worker calls is slow or silent: give it a shorter " ++
+        "`// timeout`, or have the handle refuse before it asks\n",
+    },
+    .{
+        .written = "test: a worker that waits\n\n" ++ asks(15) ++
+            "answer $i15 ends threw\n    -> answer_failed ok\n",
+        .shown = 
+        \\failed: a worker that waits
+        \\  --> {file}:33:1
+        \\   |
+        \\33 | answer $i15 ends threw
+        \\
+    ++
+        "   | ^^^^^^ it waits to run: 14 of the 16 processes here are in a run, and what is " ++
+        "free is kept for the other workers\n" ++
+        \\   |
+        \\   = note:
+        \\       say how one asked for before it ends, first
+        \\
+    ++
+        "       running here: answer $i1, answer $i2, answer $i3, answer $i4, " ++
+        "answer $i5, answer $i6, answer $i7, answer $i8, answer $i9, answer $i10, " ++
+        "answer $i11, answer $i12, answer $i13, answer $i14, answer $i15 (waits)\n",
+    },
 };
 
 /// Tests refused before a run, each file's mistakes, and the others are
@@ -1720,7 +2009,7 @@ fn tests_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     try check_tests_expect(shell, project, &.{"./tests/later/home.test"}, 0, .{
         .stdout = "1 test passed, 1 step\n",
     });
-    try check_tests_expect(shell, project, &.{ "src/", "tests/hoem.test" }, 2, .{
+    try check_tests_expect(shell, project, &.{"tests/hoem.test"}, 2, .{
         .stderr = "error: tests/hoem.test: there is no such test here\n",
     });
     for ([_][]const u8{

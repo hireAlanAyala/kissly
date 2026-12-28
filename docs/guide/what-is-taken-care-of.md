@@ -58,7 +58,8 @@ There is one place for each thing, and the build refuses another:
 | What runs on a schedule? | a cron |
 
 No layers to choose, no queue to run, no cache to keep right, no state
-library.
+library. A whole application cut this way:
+[an application in parts](an-application-in-parts.md).
 
 Still yours: your tables, and what each action is allowed to do.
 

@@ -1,7 +1,12 @@
 {
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "tigerweb-node": "file:tigerweb/node"
+  },
   "devDependencies": {
     "@types/node": "22.19.17",
     "tsx": "4.22.5",

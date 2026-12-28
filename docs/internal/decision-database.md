@@ -407,7 +407,7 @@ deterministic, and fails on one that nobody has looked at.
 
 Yes to all seven of these; each is one place in the code.
 
-1. **The command**: `tiger-web schema --data=<folder> reset`, and no other
+1. **The command**: `tiger-web schema [--data=<folder>] reset`, and no other
    (`src/schema_command.zig`).
 2. **The file name**: `0001_name.sql`, and the first migration is the
    first schema, so `tiger-web new` writes it (`name_valid`).

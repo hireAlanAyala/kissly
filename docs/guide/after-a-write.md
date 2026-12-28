@@ -203,7 +203,8 @@ export function render(ctx, page) {
 - `page.run(code, values)` is code the browser runs when its turn
   comes. Keep `code` fixed text in your source; anything from the
   server goes in `values`, and the code reads it by name. A value in
-  it that is `undefined` or `NaN` throws: JSON would drop it.
+  it that is `undefined` or `NaN` throws: JSON would drop it. To send the
+  person to another page: `page.run("location.assign(url)", { url: "/orders" })`.
 
 The order is kept: a `page.run` written after a `page.sig` sees the
 page those values draw, and markup written after a `page.run` is not
@@ -243,7 +244,7 @@ beside it, or a removal of it or of what holds it, from anything else
 is not applied and is reported, and the rest of the answer goes on.
 A navigation's answer is the page whole, with nothing yet to place
 into: a render that places or removes for one fails, nothing saved
-(cause `items_unplaceable`). Write the whole list when `ctx.dispatch`
+(cause `items_unplaceable`). Write the whole list when `ctx.call`
 is null.
 
 The parameter is named `page`: the build reads what a render writes by
@@ -271,7 +272,7 @@ as curl) cannot carry one, so a render that writes
 one for it fails before the commit: nothing is saved, the page says it
 needs its script, and the failure record names the cause
 `items_undeliverable`. If an action should also work without the
-page's script, write its markup alone when `ctx.dispatch` is null,
+page's script, write its markup alone when `ctx.call` is null,
 which it is for every request no call of the page's script made.
 
 ## When a call fails

@@ -56,7 +56,7 @@ Docker on macOS runs a Linux VM. This works, but:
 - Adds 6-18 seconds to startup for no framework benefit
 
 With the kqueue port:
-- `tiger-web dev handlers/` runs natively on macOS
+- `tiger-web dev` runs natively on macOS
 - File watching uses kqueue (sub-ms, kernel-level)
 - Errors go straight to the terminal
 - No container, no VM, no port mapping, no seccomp

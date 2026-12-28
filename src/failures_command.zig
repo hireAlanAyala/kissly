@@ -1,18 +1,15 @@
-//! `tiger-web failures <folder> [<reference>] [--calls] [--call=<n>] [--raw]`:
+//! `tiger-web failures [<reference>] [--calls] [--call=<n>]`:
 //! reads the failure record (`framework/failure_record.zig`) and prints
 //! it.
 //!
 //! With no reference: every failure, newest first, one line each; with
-//! `--calls`, the call records too (`--failures-calls`), each marked
+//! `--calls`, the call records too (`--failures=calls`), each marked
 //! `call <n>`. With a reference (all 32 digits, or a prefix of at least
 //! 8 that only one reference begins with): every record of it, oldest
 //! first, each in full, every field of its header by name, its failure
 //! text and, when its frames were kept, the CALL decoded and the
 //! answer's size. A request of two round trips has a record per CALL;
-//! `--call=<n>` shows only its CALL `n`'s. `--raw` writes one record's
-//! CALL bytes and then its answer's to stdout, for a later replay tool,
-//! and the description to stderr: the reference's one record, or the
-//! one `--call` names (`raw_pick`).
+//! `--call=<n>` shows only its CALL `n`'s.
 //!
 //! Only reads. A slot the server is writing is skipped by its checksum,
 //! so the command runs beside a running server, and on a file that was
@@ -168,45 +165,6 @@ pub fn frames_checked(
     if (len == 0) return null;
     if (!failure_record.slot_frames_read(source, slot_count, index, header, frames)) return null;
     return frames[0..len];
-}
-
-pub const PickError = error{ NotFound, CallNeeded };
-
-/// The one record `--raw` writes: the reference's record, or, when it
-/// has more than one (a CALL each), the one of CALL `call_number`. Its
-/// slot, with its header read into `header`. `CallNeeded` when the
-/// reference has several and no CALL was named.
-pub fn raw_pick(
-    allocator: std.mem.Allocator,
-    source: Target,
-    slot_count: u32,
-    reference: u128,
-    call_number: ?u8,
-    header: *SlotHeader,
-) !u32 {
-    assert(reference != 0);
-    const found_buffer = try allocator.alloc(Found, slot_count);
-    defer allocator.free(found_buffer);
-
-    const found = failure_record.find_all(source, slot_count, reference, found_buffer);
-    var picked: ?u32 = null;
-    for (found) |record| {
-        const read = failure_record.slot_header_read(source, slot_count, record.index, header);
-        if (read != .valid or header.sequence != record.sequence) continue;
-        if (call_number) |number| {
-            if (header.call_number != number) continue;
-        } else if (found.len > 1) {
-            return error.CallNeeded;
-        }
-        // A reference has one record per CALL: a call record, or the
-        // failure of the operation that held it.
-        assert(picked == null);
-        picked = record.index;
-    }
-    const index = picked orelse return error.NotFound;
-    const read = failure_record.slot_header_read(source, slot_count, index, header);
-    if (read != .valid or header.reference != reference) return error.NotFound;
-    return index;
 }
 
 pub const ExportError = error{ NotFound, FramesDamaged };
@@ -410,7 +368,7 @@ fn frames_absent_write(out: anytype, header: *const SlotHeader) !void {
     if (header.slot_kind == @intFromEnum(failure_record.SlotKind.worker_run)) {
         return out.writeAll("frames            not kept: a worker's run keeps none\n");
     }
-    try out.writeAll("frames            not kept (--failures-inputs)\n");
+    try out.writeAll("frames            not kept (--failures=inputs)\n");
 }
 
 /// A failure the sidecar answered: its class (`protocol.FailureClass`),
@@ -961,9 +919,9 @@ pub fn call_write(out: anytype, call: []const u8, names: Names, registry: u32) !
         try out.print("call user         {x:0>32}\n", .{context.user});
     }
     if (context.dispatch.page == 0) {
-        try out.writeAll("call dispatch     none\n");
+        try out.writeAll("call page         none: no page's call started it\n");
     } else {
-        try out.print("call dispatch     page {x:0>32} order {d}\n", .{
+        try out.print("call page         {x:0>32} order {d}\n", .{
             context.dispatch.page,
             context.dispatch.order,
         });
@@ -1082,7 +1040,7 @@ fn row_set_write(out: anytype, reader: *Reader, index: u8, key: []const u8) !voi
         if (shown) try out.writeAll("\n");
     }
     if (rows.count > rows_shown_max) {
-        try out.print("  and {d} more: --export=call.json writes them all\n", .{
+        try out.print("  and {d} more: --export-text=<file> writes them all\n", .{
             rows.count - rows_shown_max,
         });
     }
@@ -1337,7 +1295,7 @@ test "failures command: a CALL is decoded, and one cut short is said" {
     try call_write(output.writer(), frame[0..len], test_names, test_registry);
     try expect_has(output.items, "call function     handle_render");
     try expect_has(output.items, "call action       7 .create_thing");
-    try expect_has(output.items, "call dispatch     page " ++ "0" ** 29 ++ "d15 order 3\n");
+    try expect_has(output.items, "call page         " ++ "0" ** 29 ++ "d15 order 3\n");
     try expect_has(output.items, "call body         " ++ body);
     try expect_has(output.items, "call row sets     0");
     try expect_has(output.items, "call user         none: nobody is signed in\n");
@@ -1395,7 +1353,7 @@ test "failures command: the rows a handler was given are shown, under their quer
     try expect_has(output.items, "call row set 1    item: no row\n");
     try expect_has(output.items, "call row set 2    votes: 4 rows, 2 columns\n" ++
         "  row             who=\"" ++ "a" ** 40 ++ "\" (41 bytes) at=0\n");
-    try expect_has(output.items, " at=2\n  and 1 more: --export=call.json writes them all\n");
+    try expect_has(output.items, " at=2\n  and 1 more: --export-text=<file> writes them all\n");
     try expect_has(output.items, "call user         " ++ "0" ** 29 ++ "def\n");
 
     // Another build's record: this one's names would be a guess.
@@ -1474,27 +1432,6 @@ test "failures command: call records are listed with --calls, and shown by their
     try expect_has(output.items, "call took         under 10 ms\n");
     try expect_has(output.items, "call took         about 5000 ms (500 ticks)\n");
     try expect_has(output.items, "cause             sidecar_failed");
-
-    var header: SlotHeader = undefined;
-    try testing.expectError(
-        error.CallNeeded,
-        raw_pick(testing.allocator, source, 4, reference, null, &header),
-    );
-    try testing.expectError(
-        error.NotFound,
-        raw_pick(testing.allocator, source, 4, reference, 3, &header),
-    );
-    const frames = try testing.allocator.create([failure_record.frames_size]u8);
-    defer testing.allocator.destroy(frames);
-
-    for ([_]u8{ 1, 2 }, [_][]const u8{ "route-call", "handle-call" }) |number, call| {
-        const index = try raw_pick(testing.allocator, source, 4, reference, number, &header);
-        try testing.expectEqual(number, header.call_number);
-        const bytes = frames_checked(source, 4, index, &header, frames).?;
-        try testing.expect(std.mem.startsWith(u8, bytes, call));
-    }
-    _ = try raw_pick(testing.allocator, source, 4, 0xbbbb, null, &header);
-    try testing.expectEqual(@as(u128, 0xbbbb), header.reference);
 }
 
 /// A handle's answer frame, as `answer.ts` (`handleAnswerEncode`)

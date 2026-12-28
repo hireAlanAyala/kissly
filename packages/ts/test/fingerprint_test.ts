@@ -10,6 +10,7 @@
 //
 // Run: npx tsx packages/ts/test/fingerprint_test.ts
 
+import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -81,6 +82,30 @@ check("the same files give the same value", handlersFingerprint(base, sdk) === v
 cpSync(base, join(scratch, "elsewhere/deeper/copy"), { recursive: true });
 check("a copy elsewhere gives the same value: no absolute path is in it",
   handlersFingerprint(join(scratch, "elsewhere/deeper/copy"), sdk) === value);
+{
+  // The copy `check` and `replay` run, whose directory is read as the
+  // process starts.
+  const built = join(scratch, "built");
+  mkdirSync(join(built, "tigerweb/run/src"), { recursive: true });
+  writeFileSync(join(built, "tigerweb/handlers.generated.ts"),
+    `import { a } from "${relative("run/src/a.ts")}";\n`);
+  writeFileSync(join(built, "tigerweb/run/src/a.ts"), "export const a = 1;\n");
+  const copy = "tigerweb/check/build";
+  for (const name of ["handlers.generated.ts", "run"]) {
+    cpSync(join(built, "tigerweb", name), join(built, copy, name), { recursive: true });
+  }
+  const module = join(import.meta.dirname, "../src/fingerprint.ts");
+  const program = `import(${JSON.stringify(module)}).then((of) => ` +
+    `console.log(String(of.handlersFingerprint(${JSON.stringify(built)}))))`;
+  const run = (env: Record<string, string>) => spawnSync(process.execPath,
+    ["--import", "tsx", "-e", program], { encoding: "utf8", env: { ...process.env, ...env } });
+  const own = run({});
+  const copied = run({ TIGERWEB_BUILD: copy });
+  check("the copy of the build gives the build's value",
+    /^\d+\n$/.test(own.stdout) && own.stdout === copied.stdout, own.stderr + copied.stderr);
+  rmSync(join(built, "tigerweb/handlers.generated.ts"));
+  check("and is what is read", run({ TIGERWEB_BUILD: copy }).stdout === own.stdout);
+}
 check("it is a u128, never 0", value > 0n && value < 1n << 128n);
 
 /** The value after `change` is made to a fresh copy of the project. */

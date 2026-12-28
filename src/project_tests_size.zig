@@ -37,6 +37,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 const project_tests = @import("project_tests.zig");
+const project_tests_check = @import("project_tests_check.zig");
 const files = @import("framework/files.zig");
 const migrations = @import("framework/migrations.zig");
 const parse = @import("framework/parse.zig");
@@ -357,13 +358,14 @@ test "a project at every limit of its size at once builds, starts and answers" {
     const checked = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
     errdefer std.debug.print("{s}\n{s}\n", .{ checked.stdout, checked.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, checked.term);
-    const passed = "1 test passed, 4 steps\nnever sent ";
-    try std.testing.expect(std.mem.startsWith(u8, checked.stdout, passed));
-    const right = "\n6400 random requests in 32 runs: nothing went wrong\n";
-    try std.testing.expect(std.mem.endsWith(u8, checked.stdout, right));
-    // Of the hundreds of actions nothing sent, and the statuses nothing
-    // reached, a screen: twenty of each, and how many more.
-    try std.testing.expectEqual(@as(usize, 44), std.mem.count(u8, checked.stdout, "\n"));
+    // Of the thousands of statuses nothing can reach, a screen: twenty, and
+    // how many more.
+    const unreached = std.mem.count(u8, checked.stdout, "\nnever reached  ");
+    try std.testing.expectEqual(@as(usize, 21), unreached);
+    try std.testing.expectEqualStrings(
+        "1 test passed, 4 steps\n6400 random requests in 32 runs: nothing went wrong\n",
+        try project_tests_check.missed_left_out(arena, checked.stdout),
+    );
 }
 
 /// A read, the last write, the worker it dispatched and what that

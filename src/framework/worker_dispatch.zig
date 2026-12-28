@@ -170,6 +170,10 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
             /// server once the CALL is out (`Server.Workers`). Each run
             /// has its own; in memory only, never in the log or a frame.
             reference: u128 = 0,
+            /// The worker, as its operation's value: set by the server
+            /// once the CALL is out, as `reference` is. In how many
+            /// processes it runs is counted by it (`runs_of`).
+            worker: protocol.OperationValue = 0,
             /// Why the run failed: the server's refusals here are told
             /// apart from the worker's own failure, whose text is its
             /// result.
@@ -666,6 +670,20 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
                 if (entry.state != .free and entry.owner == owner) return false;
             }
             return true;
+        }
+
+        /// How many processes the worker `worker` keeps: a run out to
+        /// one, one being stopped, and one whose process is gone and not
+        /// reaped (none is started in its place before).
+        pub fn runs_of(self: *const WorkerDispatch, worker: protocol.OperationValue) u8 {
+            assert(worker != 0);
+            var count: u8 = 0;
+            for (&self.entries) |*entry| {
+                if (entry.state == .free) continue;
+                if (entry.worker == worker) count += 1;
+            }
+            assert(count <= max_entries);
+            return count;
         }
 
         /// The entry whose run is out to the process `owner` and not
@@ -1202,6 +1220,7 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
                     assert(entry.request_id == 0);
                     assert(entry.dispatch_op == 0);
                     assert(entry.owner == 0);
+                    assert(entry.worker == 0);
                     assert(entry.queries == 0);
                     assert(entry.result_len == 0);
                     assert(entry.stop_grace_ticks == 0);

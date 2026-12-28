@@ -60,7 +60,7 @@ function codegen(project: string, how: "projectDir" | "cwd" = "projectDir"): str
   const args = {
     manifestPath: join(project, "tigerweb/manifest.json"),
     outputPath,
-    opsRegistryPath: join(project, "tigerweb/operations.json"),
+    opsRegistryPath: join(project, "operations.json"),
   };
   if (how === "projectDir") {
     runCodegen({ ...args, projectDir: project });
@@ -113,7 +113,7 @@ function manifestFiles(annotations: Array<Record<string, unknown>>): Record<stri
   }
   return {
     "tigerweb/manifest.json": JSON.stringify({ build_digest: buildDigestText, annotations }),
-    "tigerweb/operations.json": JSON.stringify(operations),
+    "operations.json": JSON.stringify(operations),
   };
 }
 
@@ -727,7 +727,7 @@ export function sweepAll(ctx, db) { db.execute("DELETE FROM codes WHERE expires 
       // A native operation: the server's, not imported here.
       { ...annotation("execute", "native_op", "handlers/native.zig", "handle"), runtime: "native" },
     ] }),
-    "tigerweb/operations.json": JSON.stringify({ root: 0, here: 1, native_op: 2, constructor: 3 }),
+    "operations.json": JSON.stringify({ root: 0, here: 1, native_op: 2, constructor: 3 }),
     [file]: unroutedSource("here", "here") + `
 // [handle] .here
 // [render] .here
@@ -768,7 +768,7 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
     ["a function and no name for it (an older scanner's manifest)",
       [{ phase: "execute", operation: "x", file, runtime: "sidecar", has_body: true }],
       "manifest: [handle] .x in src/x.ts has a function and no name for it: the manifest is " +
-        "from an older tiger-web. Build again with this one"],
+        "from an older tiger-web. Run `tiger-web build`, which writes it and then runs this."],
     ["a function whose name is not a name",
       [annotation("execute", "x", file, "save-it")],
       "manifest.json: annotation 0: `save-it` is not a function's name"],
@@ -869,8 +869,7 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
   const digestRefusals: Array<[string, unknown, (path: string) => string]> = [
     ["a manifest with no build_digest (an older scanner's)", undefined, (path) =>
       `manifest: ${path} has no build_digest: the manifest is from an older tiger-web. ` +
-        "Build again with this one, and check that `build =` names the manifest this " +
-        "build writes."],
+        "Run `tiger-web build`, which writes it and then runs this."],
     ["a build_digest that is not hex digits", "XYZ", notHex],
     ["a build_digest in upper case", "0000000000000000000000000000000A", notHex],
     ["a build_digest that is a number", 1, notHex],
@@ -890,11 +889,10 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
   }
 }
 
-// --- What fails in the codegen, and whose it is: a path in `build =` in
-// `.tigerweb` that leads to no manifest, to a file that is not one, to
-// an older build's or to where nothing can be written is the
-// developer's, said plainly with the path; anything else is the
-// framework's.
+// --- What fails in the codegen, and whose it is: no manifest, a
+// file that is not one, an older build's or a place where nothing can be
+// written is the developer's, said plainly with the path; anything else
+// is the framework's.
 {
   console.log("the codegen's failures, whose they are:");
   const file = "src/t.ts";
@@ -915,7 +913,7 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
       runCodegen({
         manifestPath: join(project, paths.manifest ?? "tigerweb/manifest.json"),
         outputPath: join(project, paths.output ?? "tigerweb/handlers.generated.ts"),
-        opsRegistryPath: join(project, "tigerweb/operations.json"),
+        opsRegistryPath: join(project, "operations.json"),
         projectDir: project,
       });
     } catch (e) {
@@ -927,19 +925,18 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
     string[]]> = [
     ["a manifest path that leads nowhere", valid, { manifest: "tigerweb/manifests.json" },
       ["cannot read the manifest", "tigerweb/manifests.json", "it does not exist",
-        "`build =` in `.tigerweb`"]],
+        "`tiger-web build`"]],
     ["a manifest path that is a directory", valid, { manifest: "tigerweb" },
       ["cannot read the manifest", "it is a directory"]],
     ["a file that is not JSON", { ...valid, "tigerweb/manifest.json": "not json" }, {},
-      ["is not a manifest the build wrote", "`build =`"]],
+      ["is not a manifest the build wrote", "`tiger-web build`"]],
     ["JSON that is not a manifest", { ...valid, "tigerweb/manifest.json": "{\"a\": 1}" }, {},
       ["is not a manifest the build wrote"]],
     ["an output whose directory does not exist", valid, { output: "gone/handlers.ts" },
-      ["cannot write", "gone/handlers.ts", "its directory does not exist",
-        "`build =` in `.tigerweb`"]],
+      ["cannot write", "gone/handlers.ts", "its directory does not exist"]],
     ["an older build's manifest",
       { ...valid, "tigerweb/manifest.json": JSON.stringify({ annotations: [] }) }, {},
-      ["has no build_digest", "older tiger-web", "Build again"]],
+      ["has no build_digest", "older tiger-web", "`tiger-web build`"]],
   ];
   for (const [name, files, paths, words] of setupCases) {
     const { error, project } = await failure(files, paths);

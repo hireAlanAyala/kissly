@@ -431,7 +431,7 @@ fn build_refused_expect(shell: *Shell, project: []const u8, dir: std.fs.Dir) !vo
     try shell.pushd(project);
     defer shell.popd();
 
-    const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+    const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
     try std.testing.expect(build.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
     for (refused_said) |said| {

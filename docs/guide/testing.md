@@ -82,7 +82,7 @@ failed: a person votes for an item once
    |                 ^^ it answered `already_voted`
    |
    = page: { message : You have already voted for Milk. }
-   = again: tiger-web replay tigerweb/check/runs/one_vote 10ea073de9aa
+   = again: tiger-web replay --data=tigerweb/check/runs/one_vote 10ea073de9aa
 
 1 of 1 test failed
 ```
@@ -114,7 +114,9 @@ offered one is accepted. A test of the first says nothing of the second,
 and that is where a mistake stays: when 88 mistakes were made on purpose
 in an application with 71 tests, sixteen had no test to notice them,
 most in a second place the rule was written. After writing a test, look
-for every other action that makes the same decision.
+for every other action that makes the same decision. A page that says what
+an action will answer ("you can book again") is such a place: open the
+page and send the action in one test.
 
 ## Who does what
 
@@ -129,7 +131,7 @@ ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "invento
 - **`ann`** is a browser with its own cookie. Any lowercase word will
   do, and the first use of a new one is a new visitor. A person with two
   browsers is two names: `ann`, `phone`. To be signed in, she signs in,
-  as people do ("A value to use later", below).
+  as people do ("Steps that every test needs", below).
 - **`POST /products`** is the method and path that a `// match` line of
   yours answers. A query string may follow the path.
 - **`{...}`** is the data the page would send, on the same line. Leave
@@ -202,11 +204,64 @@ ann POST /login/verify {"email": "ann@example.com", "code": "$code"}
     -> verify_login_code ok
 ```
 
-`$code` is then a value like any other, in data, paths and SQL. Ann is
-signed in from here on, as `ann` has the cookie she was given.
+`$code` is then a value like any other, in data, paths and SQL. In data
+it keeps its quotes, and one that was read as a number arrives as a
+number: `{"at": "$when"}`. Ann is signed in from here on, as `ann` has the
+cookie she was given.
 
 `let` is also how to have a value that is wrong on purpose:
 `let wrong = SELECT printf('%06d', (code + 1) % 1000000) FROM login_codes`.
+
+## A file that somebody adds
+
+```test
+ann packs $cat_photo jpg 482130 public
+```
+
+`$cat_photo` is then the name of that file, for an action's data. The line
+always says who may see it, `private` or `public`. See
+[files](files.md#test-it).
+
+## Steps that every test needs
+
+Most tests begin with somebody who signs in. Write those steps once, in a
+file of their own that ends in `.steps`. This is `tests/sign_in.steps`:
+
+```test
+steps: ask for a code by email, and give it back
+
+they POST /login/request {"email": "$email"}
+    -> request_login_code ok
+let code = SELECT code FROM login_codes WHERE email = $email
+they POST /login/verify {"email": "$email", "code": "$code"}
+    -> verify_login_code ok
+```
+
+A test plays them with one line, by the file's name:
+
+```test
+ann plays sign_in {"email": "ann@example.com"}
+phone plays sign_in {"email": "ann@example.com"}
+```
+
+- **`they`** is whoever plays the list: here `ann`, then `phone`. Nobody
+  else acts in it.
+- **`$email`** is the value the line gives by that name: a text, a number,
+  or a `$name` of the test. A list sees nothing else of the test, so an id
+  that its steps need is given too: `"order": "$order"`.
+- **What is left afterwards** is the person's cookie and the rows, as
+  after any steps. The values that its
+  `let`s and files had are gone, so a test can play it
+  as often as it likes.
+
+The rest is as in a test. Each step says what it answers, and a list
+writes nothing to the database. A list does not play another list. When a
+step in one fails, you see that step and the line of the test that played
+it.
+
+**A test of signing in writes its steps out. Play a list only for what the
+test is not about.** Someone who reads the test sees one line where six
+steps were, so the rule the test is there for must not be among them.
 
 ## What a worker comes back with
 
@@ -266,13 +321,23 @@ ann POST /orders/$order/cancel
 ```
 
 A failed end names the action as well, `-> payment_failed ok`, as the
-step itself does not say which runs.
+step itself does not say which runs. A worker that names no action when
+all went well can be ended only in these three ways.
+
+A worker that a [cron](cron.md) asked for is ended in the same way, by
+the id the cron gave it, after the `after` in which the cron ran.
 
 Until you end it, the worker is running, and you can test what may be
 done meanwhile. A test that ends with a worker still running fails, and
 shows the lines that would end it. When the same worker is asked for
 again with the same id, end the first run before that step: two at once
 cannot be told apart in a test.
+
+A worker has 16 places here as on a server ([workers](workers.md)): the
+action that asks for a seventeenth is refused, and the step that failed
+says which worker was full. A test has 16 worker processes, and one worker
+alone runs in 14 of them: end one of the first fourteen before the
+fifteenth.
 
 ## What a worker was told
 
@@ -307,7 +372,7 @@ failed: a payment whose outcome is not known is tried again as the same charge
 The order of fields does not matter; the order in an array does. `5`,
 `"5"` and `5.0` are three values, as in a row, and `null` is not a field
 left out. TypeScript sends a whole number as `5`. A `$name` is a whole
-value, and has one already: an id the test has used, or a `let`.
+value, and has one already: an id the test has used, a `let` or a file.
 
 **What it proves** is what your action asked for: this charge, of this
 amount, with this key. **What it does not** is what the worker's own
@@ -330,12 +395,18 @@ bob POST /login/verify {"email": "bob@example.com", "code": "$code_bob"}
 ```
 
 - **`after 10m`** lets time pass: a number and `s`, `m` or `h`.
-- **`at 2026-12-24 18:00`** is a moment, in UTC. As the first step it is
-  when the test begins; later, the time until then passes.
+- **`at 2026-12-24 18:00`** is a moment, in UTC, to the minute. As the
+  first step it is when the test begins; later, the time until then
+  passes. For seconds, `after 5s` follows it.
 
 [Crons](cron.md) that fall due while time passes run then, each at its
 time. The first run of one is a whole interval after the test begins. A
 worker you have not ended is timed out when its timeout passes.
+
+What is due comes a moment before the cron that acts on it, and people act
+in that moment too. To stand in it, begin with `after 5s`. With a cron of
+every 10 seconds, what Ann then does ends five seconds before a run,
+however many whole minutes later that is.
 
 One step runs at most 50,000 actions, crons among them, and fails past
 that. A cron of every minute runs 43,200 times in 30 days, so a month may
@@ -364,7 +435,9 @@ refused too. The cure is to have the same request in a test where it is
 answered `ok`.
 
 A test you have never seen fail may be wrong. Break the rule in your
-handler, run `check`, and put it back.
+handler, run `check`, and put it back. Leave the status where it is,
+`if (false && already) return "already_voted";`: with the status gone, the
+build stops at the `render` that still has words for it.
 
 ## Requests you did not write
 
@@ -390,8 +463,8 @@ failed: complete_order: an `assert` in it did not hold
 8 |     -> complete_order ok
   |                       ^^ `complete_order` gave no status: an `assert` in it did not hold
   |
-  = complete_order: [handle] .complete_order: assertion failed (at handlers/complete_order.ts:45:3)
-  = again: tiger-web replay tigerweb/check/runs/complete_order_assert 10ea073de9aa
+  = complete_order: [handle] .complete_order: assertion failed (at src/complete_order.ts:45:3)
+  = again: tiger-web replay --data=tigerweb/check/runs/complete_order_assert 10ea073de9aa
   = keep: mv tigerweb/check/found/complete_order_assert.test tests/
 ```
 
@@ -466,7 +539,7 @@ language it is written in. Node has one built in. This is
 ```ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { price } from "../handlers/money.ts";
+import { price } from "../src/money.ts";
 
 test("an amount is shown in dollars and cents", () => {
   assert.equal(price(5), "$0.05");
@@ -505,9 +578,7 @@ fails when somebody changed a rule and did not commit the list.
 To run one test, or a few, name the files:
 `tiger-web check tests/one_vote.test`.
 
-Your handlers may be in `src/` or `handlers/`. In another folder, name
-it: `tiger-web check actions/`. What your handlers print is not shown
-here; `tiger-web dev` shows it.
+What your handlers print is not shown here; `tiger-web dev` shows it.
 
 ## The list of your rules
 
@@ -521,10 +592,10 @@ answers questions. These lines are the shop's (`tiger-web check` pads
 them into columns):
 
 ```
-rule  cancel_order order_paid  handlers/cancel_order.ts  tested by cancel_charged.test
-rule  complete_order invalid  handlers/complete_order.ts  NOT TESTED
+rule  cancel_order order_paid  src/cancel_order.ts  tested by cancel_charged.test
+rule  complete_order invalid  src/complete_order.ts  NOT TESTED
 rule  orders order_total_not_negative CHECK (total_cents >= 0)  schema.sql  held by the database
-writes  orders.status cancel_order  handlers/cancel_order.ts  in a row there is
+writes  orders.status cancel_order  src/cancel_order.ts  in a row there is
 step  orders.status pending -> cancelled cancel_order  seen in cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
 step  orders.email_status order_email_sent  NOT SEEN: it writes this column, and no test saw it change
 ```
@@ -540,7 +611,8 @@ step  orders.email_status order_email_sent  NOT SEEN: it writes this column, and
   constraint of your schema, and for each worker whether a test says what
   it was `given`. "Tested by" means that a test got there. It does not
   mean that the rule is right. A constraint has no test, because SQLite
-  refuses whatever breaks it.
+  refuses whatever breaks it. What a list of steps reached is "tested by
+  sign_in.steps", once, and not by each test that plays it.
 - **`writes`** and **`deletes`**: the actions whose SQL writes a column or
   deletes rows, tested or not. Look here after you fix a rule in one
   action: the others may need it too.
@@ -593,6 +665,3 @@ other programs do to your rows, or what a worker's own code does.
   nothing else.
 - **Speed, and the machine.** Many people at once, a full disk and a
   power cut are not here.
-- **Rules you have not written down.** The requests `check` makes up
-  reach what your code says must not be. What it does not say, they pass
-  over.
