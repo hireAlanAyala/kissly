@@ -6,6 +6,27 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#TBD](https://github.com/hireAlanAyala/tiger_web/pull/TBD)
+
+  Files too large for a request: a photo, a contract (docs/guide/files.md).
+
+  - A page sends one with `pack(input.files[0], {})` in an action's data, and the action is given
+    its name, which it saves in a row. When the file cannot be sent the action is not called.
+  - A worker reads it with `await unpack(name, {})` and makes another with
+    `await pack(bytes, { type: "image/jpeg" })`.
+  - `{ public: true }` is for what anyone may see: its name is its address. Any other file is
+    private, and is shown by an action of yours, whose render answers with `page.pack(name, {})`.
+  - A file that no action saves within an hour is deleted.
+  - `tiger-web dev` keeps files in a folder beside the database. A real site keeps them in a
+    bucket: `tiger-web start --pack=https://<endpoint>/<bucket>`, with `PACK_KEY_ID` and
+    `PACK_SECRET` in the environment. It refuses to start without one when your project has files.
+  - A project with no files is compiled without any of this.
+  - `tiger-web check` cannot yet follow a private file to the page that shows it (the guide,
+    "Test it").
+
+  An option after the folder, as in `tiger-web dev src/ --port=3000`, is refused with the order to
+  write.
+
 - [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
 
   A page's code knows whether its call was done.

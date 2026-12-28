@@ -3556,9 +3556,23 @@ pub fn one_slot_handle_pending(h: *TestHarness) bool {
 /// it answers (`reply`), and return whether the answer holds a row set
 /// (a query that ran).
 pub fn worker_query(h: *TestHarness, query_id: u16, sql: []const u8) bool {
+    const answer = worker_ask(h, query_id, &.{ .sql = sql }) orelse return false;
+    return answer == .rows;
+}
+
+/// What a run asks over its slot.
+pub const WorkerAsk = struct {
+    sql: []const u8 = "",
+    mode: protocol.WorkerQueryMode = .query_all,
+    params: []const protocol.Value = &.{},
+};
+
+/// `worker_query` for any question: the answer, until the next one, or null
+/// when the run was stopped instead.
+pub fn worker_ask(h: *TestHarness, query_id: u16, ask: *const WorkerAsk) ?protocol.QueryAnswer {
     const index = h.worker_unanswered_index().?;
     const shm_slot = &h.server.worker_dispatch.region.?.slots[index];
-    const exchange = worker_query_frame(h, index, query_id, sql);
+    const exchange = worker_query_frame(h, index, query_id, ask);
     const assignment = h.worker_taken[index];
     const request_id = h.server.worker_dispatch.entries[index].request_id;
 
@@ -3582,22 +3596,23 @@ pub fn worker_query(h: *TestHarness, query_id: u16, sql: []const u8) bool {
             // The server answered and stopped the run in one poll (its
             // query past the most): the process looks at cancel first,
             // and its query is refused.
-            .stopped => return false,
+            .stopped => return null,
             .broken => @panic("worker_query: the server's answer is not this query's"),
         }
     } else @panic("worker_query: the server did not answer");
     assert(answer[0] == @intFromEnum(protocol.CallTag.query_result));
     assert(std.mem.readInt(u16, answer[9..11], .big) == query_id);
-    return switch (protocol.parse_query_answer(answer[11..]).?) {
-        .rows => true,
-        .failed => |failed| failed: {
+    const parsed = protocol.parse_query_answer(answer[11..]).?;
+    switch (parsed) {
+        .rows => {},
+        .failed => |failed| {
             h.query_failed = failed.fault;
             const text = h.query_failed_buf[0..failed.text.len];
             stdx.copy_disjoint(.exact, u8, text, failed.text);
             h.query_failed_len = failed.text.len;
-            break :failed false;
         },
-    };
+    }
+    return parsed;
 }
 
 /// Play the process of the run in worker slot `index` handing the turn
@@ -3607,12 +3622,12 @@ pub fn worker_query(h: *TestHarness, query_id: u16, sql: []const u8) bool {
 /// stop: the steps of `shm_process.worker_query` but its look at
 /// `cancel`.
 pub fn worker_query_write(h: *TestHarness, index: u8, query_id: u16, sql: []const u8) void {
-    _ = worker_query_frame(h, index, query_id, sql);
+    _ = worker_query_frame(h, index, query_id, &.{ .sql = sql });
 }
 
 /// The k of the QUERY handed over: the next exchange of the run, by the
 /// turns the slot has seen (`turn`, which only the process stores).
-fn worker_query_frame(h: *TestHarness, index: u8, query_id: u16, sql: []const u8) u64 {
+fn worker_query_frame(h: *TestHarness, index: u8, query_id: u16, ask: *const WorkerAsk) u64 {
     const dispatch = &h.server.worker_dispatch;
     assert(dispatch.entries[index].state != .free);
     const shm_slot = &dispatch.region.?.slots[index];
@@ -3624,12 +3639,13 @@ fn worker_query_frame(h: *TestHarness, index: u8, query_id: u16, sql: []const u8
         1;
 
     // QUERY: [tag][request_id: u64 BE][query_id: u16 BE][sql_len: u16 BE]
-    //   [sql][mode][param_count]
+    //   [sql][mode][param_count][params]
     // Room for SQL past the limit too: a test sends some, for the
     // server to refuse.
     const static = struct {
-        var frame: [15 + 2 * protocol.sql_max]u8 = undefined;
+        var frame: [15 + 2 * protocol.sql_max + 1024]u8 = undefined;
     };
+    const sql = ask.sql;
     assert(sql.len <= 2 * protocol.sql_max);
     const frame = &static.frame;
     frame[0] = @intFromEnum(protocol.CallTag.query);
@@ -3637,9 +3653,10 @@ fn worker_query_frame(h: *TestHarness, index: u8, query_id: u16, sql: []const u8
     std.mem.writeInt(u16, frame[9..11], query_id, .big);
     std.mem.writeInt(u16, frame[11..13], @intCast(sql.len), .big);
     stdx.copy_disjoint(.exact, u8, frame[13..][0..sql.len], sql);
-    frame[13 + sql.len] = 0x01; // mode = query_all
-    frame[14 + sql.len] = 0; // param_count
-    const len = 15 + sql.len;
+    frame[13 + sql.len] = @intFromEnum(ask.mode);
+    frame[14 + sql.len] = @intCast(ask.params.len);
+    var len = 15 + sql.len;
+    for (ask.params) |value| len = protocol.write_value(frame, len, value).?;
     // The steps of `worker_query` after its look at `cancel`: a process
     // that looked before the stop hands the turn over all the same.
     stdx.copy_disjoint(.exact, u8, shm_slot.response[0..len], frame[0..len]);

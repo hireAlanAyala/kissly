@@ -245,6 +245,38 @@ throws(() => handleAnswerEncode(large, largeView, 0, "op", "ok", { kind: "none" 
   [{ kind: "html", text: "a".repeat(page_max - 1) }, { kind: "append", text: "#x\nbb" }]),
   `the page is ${page_max + 1} bytes`, "a placement's markup over page_max, at the encoder too");
 
+// --- a packed file
+const packed = "/kissly-pack/v019b5f0a7c00-00112233445566778899aabbccddeeff-0000bc55-" +
+  "0123456789abcdef0123456789abcdef.pdf";
+const file = (name: unknown, shown: unknown) => one((page: any) => page.pack(name, shown));
+check(file(packed, {}).kind === "pack" && file(packed, {}).text === `${packed}\n`,
+  "pack: its name and a line feed");
+check(file(packed, { download: "paye d'août.pdf" }).text === `${packed}\npaye d'août.pdf`,
+  "pack: and the name to save it under");
+check(file(packed, { download: undefined }).text === `${packed}\n`, "pack: download undefined");
+check(file(packed, { download: "é".repeat(50) }).text.length === packed.length + 51,
+  "pack: a download of pack_download_max bytes, counted in UTF-8");
+throws(() => one((page: any) => page.pack(packed)), "write: page.pack(name, {})".slice(7),
+  "pack: options left out");
+throws(() => file(null, {}), "name is null; it is what pack(...) gave", "pack: a row with no file");
+throws(() => file("payslip.pdf", {}), "name is no file's name", "pack: any text");
+throws(() => file(`${packed}\n`, {}), "name is no file's name", "pack: a line feed after it");
+throws(() => file(packed, "a.pdf"), "shown is a string; it is {}, or {", "pack: shown a string");
+throws(() => file(packed, { name: "a.pdf" }), 'shown has "name"', "pack: another option");
+throws(() => file(packed, { download: "" }), "download is empty", "pack: an empty download");
+throws(() => file(packed, { download: 5 }), "download is a number", "pack: a number");
+throws(() => file(packed, { download: "a/b.pdf" }), "holds no slash", "pack: a path");
+throws(() => file(packed, { download: "a\nb" }), "no control character", "pack: a line break");
+throws(() => file(packed, { download: "a\ud800" }), "lone surrogate", "pack: a lone surrogate");
+throws(() => file(packed, { download: "é".repeat(51) }), "download is 102 bytes; the most is 100",
+  "pack: a download too long");
+throws(() => one((page) => { page.html("<p>", {}); page.pack(packed, {}); }),
+  "this page has other pieces", "pack: after markup");
+throws(() => one((page) => { page.pack(packed, {}); page.sig({ a: 1 }); }),
+  "this page answers with a file", "pack: before a signal");
+throws(() => one((page) => { page.pack(packed, {}); page.pack(packed, {}); }),
+  "this page has other pieces", "pack: twice");
+
 // json_vectors.json (src/framework/wire_vectors.zig): a string as an SDK
 // writes it in an item, `JSON.stringify`'s escapes and then `<`, U+2028,
 // U+2029 and DEL (the Zig test reads each back, and puts it in a

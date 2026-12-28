@@ -7,9 +7,10 @@
 //!   neither                              refused: a site that keeps what
 //!                                        people add keeps it in a bucket
 //!
-//! A bucket is asked one thing before the site opens: a list of the files
-//! of this hour. An answer says that the address, the bucket and the key
-//! are right, and what time the provider has. A clock too far from its is
+//! A bucket is asked three things before the site opens: a list of the
+//! files of this hour, to take a small file, and to delete it. The answers
+//! say that the address, the bucket and the key are right, that the key may
+//! do what the site will ask, and what time the provider has. A clock too far from its is
 //! refused, for every upload would be: a signed address says when it
 //! begins and ends. A provider that cannot be reached is no reason not to
 //! start: the pages work, and it may be back in a minute.
@@ -137,15 +138,16 @@ fn core_dumps_on() void {
 pub const PackFiles = struct {
     gpa: std.mem.Allocator,
     cloud: Cloud,
-    /// The start's own question, which the store reads until it answers.
+    /// The start's own questions, one after another. The store reads each
+    /// until it has answered.
     question: pack_store.Call,
     question_into: [1]pack_name.Object,
     folder: Folder,
     uploads: connection_upload.Uploads,
     packs: server_packs.Packs,
 
-    /// Asks the bucket whether it can be used: some hundred milliseconds,
-    /// and 10 s when it is silent. Before anything of the database is
+    /// Asks the bucket whether it can be used: half a second, and 10 s when
+    /// it is silent. Before anything of the database is
     /// changed.
     pub fn bucket_open(
         gpa: std.mem.Allocator,
@@ -169,24 +171,45 @@ pub const PackFiles = struct {
         };
         errdefer files.cloud.stop();
 
-        const hour_ms = pack_name.hour_ms;
-        files.question = .{ .request = .{ .list = .{
-            .kind = .public,
-            .hour = @intCast(@divFloor(std.time.milliTimestamp(), hour_ms)),
-            .after = null,
-            .into = &files.question_into,
-        } } };
+        const now_ms = std.time.milliTimestamp();
+        const object: pack_name.Object = .{
+            .kind = .private,
+            .time_ms = now_ms,
+            .random = std.crypto.random.int(u128) | 1,
+            .size = question_bytes.len,
+            .extension = .txt,
+        };
+        // All that the site will ask of it, in the order that leaves
+        // nothing there. The first that cannot be told ends them.
+        for ([_]pack_store.Request{
+            .{ .list = .{
+                .kind = .public,
+                .hour = object.hour(),
+                .after = null,
+                .into = &files.question_into,
+            } },
+            .{ .put = .{ .object = object, .bytes = question_bytes } },
+            .{ .delete = object },
+        }) |request| {
+            const said = files.ask(request);
+            try verdict_write(writer, &said, request, options.account.host, options.account.bucket);
+            switch (said) {
+                .good => {},
+                .unsure => break,
+                .clock, .refused => return error.StartRefused,
+            }
+        }
+        return files;
+    }
+
+    fn ask(files: *PackFiles, request: pack_store.Request) Verdict {
+        files.question = .{ .request = request };
         files.cloud.submit(&files.question);
         while (files.question.answer == null) { // Bounded by `pack_call.Limits`.
             std.time.sleep(std.time.ns_per_ms);
             files.cloud.tick(std.time.milliTimestamp());
         }
-        const said = verdict(&files.question.answer.?, files.cloud.clock_ahead());
-        try verdict_write(writer, &said, options.account.host, options.account.bucket);
-        return switch (said) {
-            .good, .unsure => files,
-            .clock, .refused => error.StartRefused,
-        };
+        return verdict(&files.question.answer.?, files.cloud.clock_ahead());
     }
 
     /// `folder_path` is beside the database, and is made. `key`, the names'
@@ -228,6 +251,9 @@ pub const PackFiles = struct {
     }
 };
 
+/// The file that a start puts into the bucket and takes out again.
+const question_bytes = "A server that starts asks whether it may write.\n";
+
 const Verdict = union(enum) {
     good,
     /// This machine's clock is so many seconds ahead of the store's.
@@ -244,7 +270,7 @@ fn verdict(answer: *const pack_store.Answer, clock_ahead_s: ?i64) Verdict {
         if (@abs(ahead_s) > clock_off_s_max) return .{ .clock = ahead_s };
     }
     return switch (answer.*) {
-        .listed => .good,
+        .listed, .saved, .exists, .deleted => .good,
         .cannot_tell => |doubt| switch (doubt.cause) {
             .refused => switch (doubt.status) {
                 // It could not, now.
@@ -254,13 +280,14 @@ fn verdict(answer: *const pack_store.Answer, clock_ahead_s: ?i64) Verdict {
             },
             else => .{ .unsure = doubt },
         },
-        else => unreachable, // The answers to a list.
+        .there, .not_there => unreachable, // Not asked.
     };
 }
 
 fn verdict_write(
     writer: anytype,
     said: *const Verdict,
+    request: pack_store.Request,
     host: []const u8,
     bucket: []const u8,
 ) !void {
@@ -279,9 +306,21 @@ fn verdict_write(
         .refused => |*doubt| try writer.print(
             "error: the bucket cannot be used: {}\n" ++
                 "  --> https://{s}/{s}\n" ++
-                "  = why: it was asked for a list of its files\n" ++
+                "  = why: {s}\n" ++
                 "  = help: {s}\n",
-            .{ doubt.*, host, bucket, refused_help(doubt.code.const_slice()) },
+            .{
+                doubt.*,
+                host,
+                bucket,
+                switch (request) {
+                    .list => "it was asked for a list of its files",
+                    .put => "a small file was sent to it, as people's files will be",
+                    .delete => "it was asked to delete a small file that this start had put " ++
+                        "there: files that nobody saves have to be deleted",
+                    .stat, .get => unreachable, // Not asked.
+                },
+                refused_help(doubt.code.const_slice()),
+            },
         ),
         .unsure => |*doubt| try writer.print(
             "warning: the bucket could not be reached: {}\n" ++
@@ -403,8 +442,11 @@ test "pack start: the bucket is asked before the site opens" {
         .{ .clock_s = 90 * minute_s, .starts = false, .says = "minutes behind the bucket's" },
         .{ .oddity = .bucket_gone, .starts = false, .says = "no bucket has this name" },
         .{ .secret = "another", .starts = false, .says = "look at PACK_SECRET" },
+        .{ .oddity = .put_denied, .starts = false, .says = "a small file was sent" },
         .{ .oddity = .failing, .says = "warning: the bucket could not be reached" },
         .{ .manner = .no_answer, .says = "warning: the bucket could not be reached" },
+        // Last: what it put there stays.
+        .{ .oddity = .delete_denied, .starts = false, .says = "allowed to read, write, list" },
     }) |row| {
         errdefer std.debug.print("pack start: {any}\n", .{row});
         server.clock_set(row.clock_s);
@@ -431,6 +473,9 @@ test "pack start: the bucket is asked before the site opens" {
             try testing.expect(!row.starts);
         }
         if (row.says.len == 0) try testing.expectEqualStrings("", text.items);
+        // What the start put there is gone, unless it may not delete.
+        const left: usize = @intFromBool(row.oddity == .delete_denied);
+        try testing.expectEqual(left, server.objects_count());
         try testing.expect(std.mem.indexOf(u8, text.items, row.says) != null);
     }
 }

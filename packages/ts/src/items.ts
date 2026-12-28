@@ -16,6 +16,9 @@
 //   selector, a line feed, then the markup (protocol 23).
 // - `page.remove(selector)`: the one element `selector` names, taken
 //   away; the selector alone.
+// - `page.pack(name, shown)`: the browser is sent to a packed file; the
+//   whole answer. The file's name, a line feed, then the name to save it
+//   under, or nothing for one that is shown (protocol 29).
 //
 // A selector is anything `document.querySelector` takes, 1 to
 // `selector_max` bytes with no control character; the browser reads it
@@ -48,7 +51,7 @@
 // (`items_unplaceable`).
 
 import {
-  ItemKind, items_max, json_depth_max, page_max, selector_max,
+  ItemKind, items_max, json_depth_max, pack_download_max, page_max, selector_max,
 } from "./protocol_generated.js";
 import { checkedIs } from "./rows.js";
 import { jsonLoss } from "./worker.js";
@@ -83,6 +86,17 @@ export interface Page {
   /// The code is text fixed in the source; a server value goes in
   /// `values`, always given: `{}` when the code reads none.
   run(code: string, values: Record<string, unknown>): void;
+  /// A packed file, as the row holds its name: the browser is sent to it,
+  /// and it is the whole answer. The action decides who may see it, by
+  /// calling this. With `{ download: "payslip.pdf" }` the browser saves
+  /// it under that name; with `{}` it shows it. The page names this
+  /// action's address in its markup: `<img src>`, `<a href>`.
+  pack(name: string, shown: Shown): void;
+}
+
+/// How the browser takes a file `page.pack` sends it to.
+export interface Shown {
+  readonly download?: string;
 }
 
 /// Where `page.html` puts its markup: `{}`, where the elements' own ids
@@ -103,6 +117,8 @@ interface PageState {
   readonly items: RenderItem[];
   /// The bytes of its markup, UTF-8, held to `page_max`.
   markupBytes: number;
+  /// Whether its piece is a file: it takes no other.
+  file: boolean;
   /// Whether one of its pieces is a whole document.
   document: boolean;
   /// Set when the render returns.
@@ -117,7 +133,7 @@ const states = new WeakMap<Page, PageState>();
 /// A page for one render: empty, open.
 export function pageMake(): Page {
   const state: PageState = {
-    items: [], markupBytes: 0, document: false, sealed: false, refused: null,
+    items: [], markupBytes: 0, file: false, document: false, sealed: false, refused: null,
   };
   const page: Page = {
     html(markup: string, place: Place): void {
@@ -189,6 +205,23 @@ export function pageMake(): Page {
       if (loss !== null) throw new Error(`page.run(code, values): values' ${loss}`);
       push(state, "js", text, "page.run(code, values)");
     },
+    pack(name: string, shown: Shown): void {
+      const what = "page.pack(name, shown)";
+      argumentsCheck(what, "page.pack(name, {})", arguments.length, shown);
+      if (typeof name !== "string" || !packName.test(name)) {
+        throw new Error(
+          `${what}: name is ${typeof name === "string" ? "no file's name" : describe(name)}; it ` +
+          `is what pack(...) gave, as the row holds it (/kissly-pack/...). Where a row may have ` +
+          `no file, ask that first and write something else on the page`);
+      }
+      const download = downloadRead(what, shown);
+      if (state.items.length > 0) {
+        throw refuse(state, new Error(
+          `${what}: a file is the whole answer, and this page has other pieces`));
+      }
+      push(state, "pack", `${name}\n${download}`, what);
+      state.file = true;
+    },
   };
   Object.freeze(page);
   states.set(page, state);
@@ -229,12 +262,54 @@ function push(state: PageState, kind: RenderItemKind, text: string, what: string
       `and the page is sealed when it returns`);
   }
   if (state.refused !== null) throw state.refused;
+  if (state.file) {
+    throw refuse(state, new Error(
+      `${what}: this page answers with a file (page.pack), which is the whole answer`));
+  }
   if (state.items.length === items_max) {
     throw refuse(state, limitError(new Error(
       `${what}: piece ${items_max + 1} of the page; a render writes at most ${items_max} ` +
       `pieces (items_max)`)));
   }
   state.items.push(Object.freeze({ kind, text }));
+}
+
+/// The shape of a packed file's name (src/framework/pack_name.zig). Whose
+/// it is, the server says, which made it.
+const packName =
+  /^\/kissly-pack\/[pv][0-9a-f]{12}-[0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{32}\.[a-z]{3,4}$/;
+
+/// The name to save a file under, or empty: a file's name and not a
+/// path, as `pack_store.download_check` holds it to at the server.
+function downloadRead(what: string, shown: unknown): string {
+  if (!plainObject(shown)) {
+    throw new Error(
+      `${what}: shown is ${describe(shown)}; it is {}, or { download: "payslip.pdf" }`);
+  }
+  for (const key of Object.keys(shown)) {
+    if (key === "download") continue;
+    throw new Error(
+      `${what}: shown has ${JSON.stringify(key)}; it is {}, or { download: "payslip.pdf" }`);
+  }
+  const download = shown.download;
+  if (download === undefined) return "";
+  if (typeof download !== "string" || download.length === 0) {
+    throw new Error(
+      `${what}: download is ${download === "" ? "empty" : describe(download)}; it is the name ` +
+      `the file is saved under, or left out for a file that is shown`);
+  }
+  if (loneSurrogate.test(download)) throw new Error(`${what}: download holds a lone surrogate`);
+  if (/[\x00-\x1f\x7f/\\]/.test(download)) {
+    throw new Error(
+      `${what}: download is ${JSON.stringify(download)}; a file's name holds no slash and no ` +
+      `control character`);
+  }
+  const bytes = Buffer.byteLength(download, "utf8");
+  if (bytes > pack_download_max) {
+    throw limitError(new Error(
+      `${what}: download is ${bytes} bytes; the most is ${pack_download_max} (pack_download_max)`));
+  }
+  return download;
 }
 
 /// Whether an item of the kind is a placement (protocol 23).
@@ -333,7 +408,7 @@ function markupRefusal(markup: string): string | null {
 /// An object of its own keys alone: not null, not an array, of no class,
 /// with no `toJSON` of its own, so that `JSON.stringify` writes it as
 /// the object it is.
-function plainObject(value: unknown): value is Record<string, unknown> {
+export function plainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null && !checkedIs(value)) return false;

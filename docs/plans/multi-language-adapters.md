@@ -153,6 +153,12 @@ Rust against TypeScript, read on main at `ae01978b`:
 - [ ] A worker's dispatch: `worker.refund_payment(id, data)` in
   TypeScript, `db.dispatch(worker::refund_payment, id, &data)` in Rust.
   How near Rust can come is the Rust work's to say.
+- [ ] Files too large for a request (`docs/plans/pack.md`):
+  `page.pack(name, { download })` in a render, and a worker's
+  `unpack(name, {})` and `pack(bytes, { type, public })`. In TypeScript
+  they are there; Rust has none of the three. The server's side is the
+  same for every language: a render's item, and two modes of a worker's
+  QUERY (`docs/guide/sidecar-protocol.md`).
 - Text in markup: written as it is in TypeScript, escaped by `html!` in
   Rust. The owner deferred escaping in TypeScript again (2026-12-26),
   so the two differ until it is built (`todo.md`, "Escaping in a

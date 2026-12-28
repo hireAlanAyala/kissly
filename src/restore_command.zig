@@ -255,6 +255,9 @@ fn copy_settle(
     if (!storage.log_identity_renew(create_command.lineage_new())) {
         return failure.set(work.restoring, "could not be written", "its row about the log");
     }
+    if (!storage.pack_hours_forget()) {
+        return failure.set(work.restoring, "could not be written", "its rows about files");
+    }
     return workers;
 }
 
@@ -529,6 +532,9 @@ test "restore: the workers that had not finished are said by name, and the site 
     const unfinished = database_copy.unfinished_table;
     try env.tool("INSERT INTO " ++ unfinished ++ " VALUES ('send_receipt', 1), " ++
         "('charge_card', 2);");
+    // As an application that packs files has it (`Storage.packs_create`).
+    try env.tool("CREATE TABLE tiger_web_pack_hours (hour, tag, looked); " ++
+        "INSERT INTO tiger_web_pack_hours VALUES (1, 2, 0);");
     try restore(env.arena(), env.out(), env.out(), env.data, env.file);
     try env.expect_said("\n3 workers had not finished: charge_card 2, send_receipt 1 when the " ++
         "copy was made. None is run again: one may have done its work since, and a card would " ++
@@ -545,6 +551,15 @@ test "restore: the workers that had not finished are said by name, and the site 
     defer _ = c.sqlite3_close(raw);
 
     try testing.expectEqual(null, try database_copy.workers_read(env.arena(), raw));
+    // The site it was made of may be there still, on the same bucket: its
+    // files are not this one's to delete.
+    var count: ?*c.sqlite3_stmt = null;
+    const count_sql = "SELECT count(*) FROM tiger_web_pack_hours;";
+    try testing.expectEqual(c.SQLITE_OK, c.sqlite3_prepare_v2(raw, count_sql, -1, &count, null));
+    defer _ = c.sqlite3_finalize(count);
+
+    try testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(count));
+    try testing.expectEqual(0, c.sqlite3_column_int(count, 0));
 
     // SQLite's own copy, whose log is not beside it.
     env.said = .empty;

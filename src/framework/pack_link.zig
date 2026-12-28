@@ -6,6 +6,9 @@
 //!     /kissly-pack/<the store's key, after its prefix>?until=<seconds,
 //!     16 hex digits>&link=<mac, 32 hex digits>
 //!
+//! and before the mac, for a file that is to be saved and not shown,
+//! `&download=<its name, each byte as two hex digits>`.
+//!
 //! The mac is the first 16 bytes of HMAC-SHA256(key, "kissly-pack.link.v1"
 //! ++ [0] ++ everything before "&link="). Whoever serves the address
 //! checks that and the time, and nothing else: no cookie, as a provider
@@ -26,11 +29,13 @@ pub const mac_label = "kissly-pack.link.v1";
 
 const until_mark = "?until=";
 const until_digits = 16;
+const download_mark = "&download=";
 const mac_mark = "&link=";
 const mac_size = 16;
 
 /// What the mac is over, at its longest.
-const signed_size_max = 1 + pack_name.key_size_max + until_mark.len + until_digits;
+const signed_size_max = 1 + pack_name.key_size_max + until_mark.len + until_digits +
+    download_mark.len + 2 * pack_store.download_size_max;
 const address_size_max = signed_size_max + mac_mark.len + 2 * mac_size;
 
 comptime {
@@ -41,15 +46,19 @@ comptime {
 pub fn write(
     buffer: *[pack_store.link_size_max]u8,
     object: *const Object,
+    download: []const u8,
     now_ms: i64,
     key: *const auth.Key,
 ) []const u8 {
     const window = pack_store.link_window(object.kind, now_ms);
     const until_s: u64 = @intCast(window.from_s + window.for_s);
     var key_buffer: [pack_name.key_size_max]u8 = undefined;
-    const signed = std.fmt.bufPrint(buffer, "/{s}" ++ until_mark ++ "{x:0>16}", .{
+    if (download.len > 0) assert(pack_store.download_check(download));
+    const signed = std.fmt.bufPrint(buffer, "/{s}" ++ until_mark ++ "{x:0>16}{s}{s}", .{
         object.key_write(&key_buffer),
         until_s,
+        if (download.len > 0) download_mark else "",
+        std.fmt.fmtSliceHexLower(download),
     }) catch unreachable;
     const mac = mac_of(signed, key);
     const rest = std.fmt.bufPrint(buffer[signed.len..], mac_mark ++ "{s}", .{
@@ -59,9 +68,20 @@ pub fn write(
     return buffer[0 .. signed.len + rest.len];
 }
 
+pub const Opened = struct {
+    object: Object,
+    download_buffer: [pack_store.download_size_max]u8,
+    download_size: u8,
+
+    /// Empty: to be shown.
+    pub fn download(opened: *const Opened) []const u8 {
+        return opened.download_buffer[0..opened.download_size];
+    }
+};
+
 /// The file `address` may be read from now. Null: ended, or not written
 /// here.
-pub fn open(address: []const u8, now_ms: i64, key: *const auth.Key) ?Object {
+pub fn open(address: []const u8, now_ms: i64, key: *const auth.Key) ?Opened {
     if (address.len > address_size_max) return null;
     const signed, const mac_text = stdx.cut(address, mac_mark) orelse return null;
     if (mac_text.len != 2 * mac_size) return null;
@@ -73,10 +93,20 @@ pub fn open(address: []const u8, now_ms: i64, key: *const auth.Key) ?Object {
     )) return null;
 
     // Written here, so whole.
-    const path, const until_text = stdx.cut(signed, until_mark).?;
-    const until_s = std.fmt.parseInt(u64, until_text, 16) catch unreachable;
+    const path, const rest = stdx.cut(signed, until_mark).?;
+    const until_s = std.fmt.parseInt(u64, rest[0..until_digits], 16) catch unreachable;
     if (@divFloor(now_ms, std.time.ms_per_s) >= until_s) return null;
-    return Object.key_read(path[1..]).?;
+    var opened: Opened = .{
+        .object = Object.key_read(path[1..]).?,
+        .download_buffer = undefined,
+        .download_size = 0,
+    };
+    if (stdx.cut_prefix(rest[until_digits..], download_mark)) |digits| {
+        const download = std.fmt.hexToBytes(&opened.download_buffer, digits) catch unreachable;
+        assert(pack_store.download_check(download));
+        opened.download_size = @intCast(download.len);
+    } else assert(rest.len == until_digits);
+    return opened;
 }
 
 fn mac_of(signed: []const u8, key: *const auth.Key) [mac_size]u8 {
@@ -103,8 +133,11 @@ test "pack link: good until its time, and no byte of it can be changed" {
             .extension = .pdf,
         };
         var buffer: [pack_store.link_size_max]u8 = undefined;
-        const address = write(&buffer, &object, now_ms, test_key);
-        try testing.expect(object.equal(&open(address, now_ms, test_key).?));
+        const download = if (kind == .private) "paye d'août.pdf" else "";
+        const address = write(&buffer, &object, download, now_ms, test_key);
+        const opened = open(address, now_ms, test_key).?;
+        try testing.expect(object.equal(&opened.object));
+        try testing.expectEqualStrings(download, opened.download());
 
         const window = pack_store.link_window(kind, now_ms);
         const end_ms = (window.from_s + window.for_s) * 1000;

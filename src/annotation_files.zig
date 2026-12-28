@@ -62,6 +62,17 @@ pub const Assets = struct {
     directory: ?Directory = null,
 };
 
+/// Whether a script of the project's own packs files, by the engine's
+/// object, as it calls an action. By its text: these files are not parsed,
+/// and a server with a store it does not need is the lesser mistake.
+pub fn assets_pack(assets: Assets) bool {
+    for (assets.read) |asset| {
+        if (!std.mem.endsWith(u8, asset.name, ".js")) continue;
+        if (std.mem.indexOf(u8, asset.bytes, "kissly.pack(") != null) return true;
+    }
+    return false;
+}
+
 pub const Directory = struct {
     kind: diagnostic.Kind,
     name: []const u8,

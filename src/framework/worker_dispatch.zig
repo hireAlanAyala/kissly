@@ -303,6 +303,9 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
         /// Heap-allocated, `frame_max` bytes.
         answer: ?*[slot_data_size]u8 = null,
 
+        /// Null: a server of a project that packs no file.
+        files: ?Files = null,
+
         // =============================================================
         // Init / deinit
         // =============================================================
@@ -887,14 +890,32 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
                     constants.worker_queries_max,
                 });
                 break :refused null;
-            } else query_run(query, storage, slot.request[header_size..], &failure);
+            } else switch (query.mode) {
+                .query, .query_all => query_run(
+                    query,
+                    storage,
+                    slot.request[header_size..],
+                    &failure,
+                ),
+                .pack, .unpack => self.files_ask(
+                    &query,
+                    slot.request[header_size..],
+                    &failure,
+                ),
+            };
             if (!over_limit and row_set == null) {
                 log.mark.warn("ref={x:0>32}: worker .{s}: query failed: {s}: {s}", .{
                     entry.reference,
                     entry.name(),
                     failure.text(),
                     // Last, and cut: SQL over the limit can be a frame long.
-                    query.sql[0..@min(query.sql.len, protocol.sql_max)],
+                    switch (query.mode) {
+                        .query, .query_all => query.sql[0..@min(
+                            query.sql.len,
+                            protocol.sql_max,
+                        )],
+                        .pack, .unpack => |mode| @tagName(mode),
+                    },
                 });
             }
             const answer_len = if (row_set) |rows| rows_len: {
@@ -962,7 +983,22 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
 
         /// Why one of a worker's queries failed: its fault, and the
         /// reason, SQLite's words or the server's.
-        const QueryFailure = struct {
+        /// What answers a question about packed files: the server
+        /// (`server_packs_workers.zig`). Given rather than imported, as
+        /// `storage` is: this file knows no store.
+        pub const Files = struct {
+            context: *anyopaque,
+            /// The one row of the answer, at the start of the buffer, or
+            /// null, with why in the failure.
+            answer: *const fn (
+                context: *anyopaque,
+                query: *const protocol.QueryPayload,
+                buffer: []u8,
+                failure: *QueryFailure,
+            ) ?[]const u8,
+        };
+
+        pub const QueryFailure = struct {
             fault: protocol.SqlFault = .sql,
             text_buf: [protocol.query_failure_text_max]u8 = undefined,
             text_len: u16 = 0,
@@ -973,7 +1009,7 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
                 return protocol.text_stopped(failure.text_buf[0..failure.text_len]);
             }
 
-            fn set(
+            pub fn set(
                 failure: *QueryFailure,
                 fault: protocol.SqlFault,
                 comptime reason: []const u8,
@@ -988,6 +1024,23 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
                 assert(failure.text_len > 0);
             }
         };
+
+        /// The answer to a question about packed files.
+        fn files_ask(
+            self: *const WorkerDispatch,
+            query: *const protocol.QueryPayload,
+            buffer: []u8,
+            failure: *QueryFailure,
+        ) ?[]const u8 {
+            assert(query.mode == .pack or query.mode == .unpack);
+            const files = self.files orelse {
+                failure.set(.sql, "this server was built for a project that packs no file. " ++
+                    "Import pack and unpack by these names, from tigerweb-node, and build " ++
+                    "again", .{});
+                return null;
+            };
+            return files.answer(files.context, query, buffer, failure);
+        }
 
         /// The row set of one of a worker's queries, or null when it
         /// failed, with why in `failure`. SQL that is empty or longer

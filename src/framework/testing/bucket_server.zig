@@ -66,6 +66,9 @@ pub const Oddity = enum {
     /// Does what it is asked, and says 500 every time.
     failing,
     bucket_gone,
+    /// The key may not.
+    put_denied,
+    delete_denied,
 };
 
 pub const BucketServer = struct {
@@ -363,6 +366,7 @@ pub const BucketServer = struct {
         const key = place[1..];
 
         if (std.mem.eql(u8, request.method(), "PUT")) {
+            if (server.oddity == .put_denied) return .{ .status = 403, .code = "AccessDenied" };
             // The real one holds to it although it is only a header.
             const once = std.mem.eql(u8, request.header("if-none-match") orelse "", "*");
             if (server.objects.contains(key)) {
@@ -380,6 +384,7 @@ pub const BucketServer = struct {
             return .{ .status = 200 };
         }
         if (std.mem.eql(u8, request.method(), "DELETE")) {
+            if (server.oddity == .delete_denied) return .{ .status = 403, .code = "AccessDenied" };
             if (server.objects.fetchSwapRemove(key)) |removed| {
                 server.gpa.free(removed.key);
                 server.gpa.free(removed.value);
@@ -451,7 +456,7 @@ fn reply_write(
         if (head_only and !std.mem.eql(u8, accepted, "identity")) length_said = false;
     }
     switch (oddity) {
-        .none, .list_out_of_order, .bucket_gone => {},
+        .none, .list_out_of_order, .bucket_gone, .put_denied, .delete_denied => {},
         .head_without_length => if (head_only) {
             length_said = false;
         },

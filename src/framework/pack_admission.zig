@@ -7,9 +7,15 @@
 //! beginning at most twice a limit is let through: said, and accepted,
 //! since what is bounded is a bill and a disk, not a moment.
 //!
-//! In memory alone: a server that starts again begins an empty window.
-//! What was let in before is not forgotten by the store, whose files that
-//! no save named are deleted after `pack_store.expiry_ms`.
+//! In memory alone: a server that starts again begins an empty window, so
+//! in an hour with some starts in it, the limits hold for each start and
+//! not for the hour. That is safe, for two reasons. No visitor can start a
+//! server again, so nobody gets more by asking for it. And what was let in
+//! before is not forgotten: the hour stands in the database
+//! (`tiger_web_pack_hours`), and its files that no save named are deleted
+//! after `pack_store.expiry_ms` by whichever server runs then. Counting in
+//! the database would cost a write for each pass, and an hour of refused
+//! uploads after a deploy that went wrong a few times.
 //!
 //! A visitor is a cookie, and a cookie costs one request: the limits of a
 //! visitor keep one page's mistake, or one person, from using up what is

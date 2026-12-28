@@ -233,3 +233,13 @@ connection and carry a plain-text body, never a handler's page.
   an empty table. On a failed write its page is not sent, because it
   was rendered as if the writes had happened. Retrying gives the same
   failure until the handler or the schema is fixed.
+
+**A file's address is a 302** (2026-12-28). A render that answers with a
+packed file (`page.pack`), and a public file asked for by its name, are
+answered `302 Found` with where the file is: its store's address, or
+this server's own under `dev`. It is no outcome of an action, which is
+what the rule above is about: it is the one way HTTP has to say "the
+bytes are there", and the browser follows it without the page's script.
+What an action refuses is its own page, at 200. A development server's
+own address of a file that is not there, or that is no good any more, is
+answered as any address the application has no route for.

@@ -4,10 +4,12 @@
 //! The build refuses, at the developer's line and with the call as it
 //! is to be written:
 //!
-//! - `page.html(markup)`, `page.run(code)`, `worker.<name>(id)` and
-//!   `action.<name>(id)`: the last argument left out
+//! - `page.html(markup)`, `page.run(code)`, `page.pack(name)`,
+//!   `worker.<name>(id)` and `action.<name>(id)`: the last argument left out
 //!   (`call_argument_left_out`), and one argument too many
 //!   (`call_argument_extra`);
+//! - a worker's `pack(bytes)` and `unpack(name)`, where the file imports
+//!   them, in the same way;
 //! - `db.query`, `db.queryAll` and `db.execute` whose parameters are not
 //!   one list written in place (`sql_parameters_not_list`): none, a
 //!   value on its own, several. The list is written in place, `[...]`,
@@ -68,6 +70,7 @@ const Shape = struct {
         if (eql(object, "page")) {
             if (eql(method, "html")) return .{ .first = "markup", .last = "place" };
             if (eql(method, "run")) return .{ .first = "code", .last = "values" };
+            if (eql(method, "pack")) return .{ .first = "name", .last = "shown" };
             return null;
         }
         if (eql(object, body_checks.primitive_worker)) return .{ .first = "id", .last = "data" };
@@ -95,17 +98,28 @@ const Checker = struct {
     annotations: []const Annotation,
     file: FileRecord,
     file_index: u16,
+    /// The words of the SDK's files that this file imports
+    /// (`packs_imported`), under the names it gives them.
+    packs: [packs_words.len]?[]const u8,
+    /// The project packs files, or shows them.
+    uses_pack: *bool,
 };
+
+/// A worker's own two calls about a file, and the name of the module.
+const packs_words = [_][]const u8{ "pack", "unpack" };
+const sdk_module = "tigerweb-node";
 
 /// Every call of the SDK's in the files of a sidecar's language, held to
 /// its shape. `files` are the handler files and what they import: the
-/// annotations are of the first of them.
+/// annotations are of the first of them. Whether any packs files, or
+/// shows them: such a project's server has a store of files.
 pub fn check(
     arena: std.mem.Allocator,
     diagnostics: *diagnostic.List,
     annotations: []const Annotation,
     files: []const FileRecord,
-) !void {
+) !bool {
+    var uses_pack = false;
     for (files, 0..) |file, index| {
         const language = client_closure.grammar_of(file.path) orelse continue;
         const tree = ts.parse(switch (language) {
@@ -115,7 +129,13 @@ pub fn check(
         defer tree.deinit();
 
         if (tree.root().has_error()) continue;
+        const packs = packs_imported(file.content, tree.root());
+        for (packs) |name| if (name != null) {
+            uses_pack = true;
+        };
         const checker: Checker = .{
+            .packs = packs,
+            .uses_pack = &uses_pack,
             .arena = arena,
             .diagnostics = diagnostics,
             .annotations = annotations,
@@ -124,6 +144,41 @@ pub fn check(
         };
         try tree_walk(&checker, tree.root());
     }
+    return uses_pack;
+}
+
+/// The names that a file imports the SDK's `pack` and `unpack` under. The
+/// SDK is imported by its names: `import * as` gives none here, and such a
+/// call is refused by the server when it is made, in words that say so
+/// (`worker_dispatch.zig`, `files_ask`).
+fn packs_imported(content: []const u8, root: ts.Node) [packs_words.len]?[]const u8 {
+    var names: [packs_words.len]?[]const u8 = @splat(null);
+    for (0..root.named_count()) |index| {
+        const statement = root.named_child(@intCast(index));
+        if (!eql(statement.kind(), "import_statement")) continue;
+        const source = statement.child_by_field("source") orelse continue;
+        const quoted = content[source.start()..source.end()];
+        if (quoted.len < 2 or !eql(quoted[1 .. quoted.len - 1], sdk_module)) continue;
+        const clause = child_of_kind(statement, "import_clause") orelse continue;
+        const imports = child_of_kind(clause, "named_imports") orelse continue;
+        for (0..imports.named_count()) |place| {
+            const specifier = imports.named_child(@intCast(place));
+            const name = specifier.child_by_field("name") orelse continue;
+            const alias = specifier.child_by_field("alias") orelse name;
+            for (packs_words, &names) |word, *imported| {
+                if (!eql(content[name.start()..name.end()], word)) continue;
+                imported.* = content[alias.start()..alias.end()];
+            }
+        }
+    }
+    return names;
+}
+
+fn child_of_kind(node: ts.Node, kind: []const u8) ?ts.Node {
+    return for (0..node.named_count()) |index| {
+        const child = node.named_child(@intCast(index));
+        if (eql(child.kind(), kind)) break child;
+    } else null;
 }
 
 /// Every call of the tree, in the order they begin. The cursor visits
@@ -149,6 +204,7 @@ fn call_check(checker: *const Checker, node: ts.Node) !void {
     const arguments = node.child_by_field("arguments") orelse return;
     // A tagged template has no argument list.
     if (!eql(arguments.kind(), "arguments")) return;
+    if (eql(function.kind(), "identifier")) return packs_check(checker, function, arguments);
     if (!eql(function.kind(), "member_expression")) return;
     const receiver = function.child_by_field("object") orelse return;
     const property = function.child_by_field("property") orelse return;
@@ -156,14 +212,36 @@ fn call_check(checker: *const Checker, node: ts.Node) !void {
     const object = content[receiver.start()..receiver.end()];
     const shape = Shape.of(object, content[property.start()..property.end()]) orelse return;
     if (!sdk_object(checker, node, object)) return;
-
-    var given: [arguments_count + 1]ts.Node = undefined;
-    const count = arguments_read(arguments, &given);
-    const call: Call = .{
+    if (eql(object, "page") and eql(shape.last, "shown")) checker.uses_pack.* = true;
+    return shape_check(checker, .{
         .name = content[function.start()..function.end()],
         .shape = shape,
         .arguments = arguments,
-    };
+    }, function);
+}
+
+/// `pack(bytes, options)` and `unpack(name, options)`, as this file
+/// imports them.
+fn packs_check(checker: *const Checker, function: ts.Node, arguments: ts.Node) !void {
+    const called = checker.file.content[function.start()..function.end()];
+    for (checker.packs, packs_words) |imported, word| {
+        if (!eql(called, imported orelse continue)) continue;
+        return shape_check(checker, .{
+            .name = called,
+            .shape = .{
+                .first = if (eql(word, "pack")) "bytes" else "name",
+                .last = "options",
+            },
+            .arguments = arguments,
+        }, function);
+    }
+}
+
+fn shape_check(checker: *const Checker, call: Call, function: ts.Node) !void {
+    const content = checker.file.content;
+    const shape = call.shape;
+    var given: [arguments_count + 1]ts.Node = undefined;
+    const count = arguments_read(call.arguments, &given);
     if (shape.list) return list_check(checker, call, given[0..count]);
     // `page.html(...given)`: how many it is given is known when it runs.
     for (given[0..count]) |argument| if (eql(argument.kind(), "spread_element")) return;

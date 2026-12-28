@@ -12,8 +12,8 @@
 1611648 memset x1 framework.server.ServerType.init  # startup: the slots' large memory, allocated once
 1048576 memset x1 framework.server.ServerType.init  # startup: the large response buffers, allocated once
 1048576 memset x1 framework.server.ServerType.wire_sidecar  # startup: the server's copies of the answers, allocated once
-906800 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
-906800 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
+906832 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
+906832 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
 524288 memset x2 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 269328 memset x2 backup_command.workers_beside  # command: `backup` and `restore`, the index the log is read into
@@ -26,22 +26,24 @@
 243134 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 243134 memset x1 framework.server.ServerType.init  # startup: the rows of the CALL being built, allocated once
 82848 memset x4 framework.server.ServerType.init  # startup: a connection, for each
-81921 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffers, for each
 76304 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
-67504 memcpy x1 framework.server.ServerType.init  # startup: the crons' schedule
+67536 memcpy x1 framework.server.ServerType.init  # startup: the crons' schedule
 65552 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
+65536 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffer it sends from, for each
 65536 memset x1 trace_command.read  # command: `trace`, the piece of the file it reads into
 47708 memset x1 framework.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
 47231 memset x1 framework.server.ServerType.failure_respond  # failure: the record on a failure page, with --failures-on-page only
 30240 memset x2 trace_command.read  # command: `trace`, the durations of a kind of span, none counted yet
-24984 memcpy x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
-24976 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
-24976 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
-24976 memcpy x2 main.server_run  # startup: the storage, returned by `open`
-24976 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
+25016 memcpy x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
+25008 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
+25008 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
+25008 memcpy x2 main.server_run  # startup: the storage, returned by `open`
+25008 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
-15296 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
+16384 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
+16096 memset x1 fs.Dir.deleteTree  # command: `schema reset`, the folders it is in while it deletes the packed files
+15272 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 13707 memset x1 framework.server.ServerType.init  # startup: the live streams' places, all free
 12288 memset x1 sort.block.block  # command: `trace` sorts the kinds of span it found
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace

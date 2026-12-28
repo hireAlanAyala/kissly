@@ -228,6 +228,7 @@ gives up names a cause; `kind_of` maps each to its kind.
 | `get_writes` | application | a GET's handle answered writes, dispatches or a session change; none applied; its text says which (added 2026-12-25) |
 | `pack_expired` | application | a handle saved, or gave a worker, the name of a packed file added over an hour before that no save had named, which may be deleted any moment; its text says which write and which file, by its key in the store, which opens nothing (added 2026-12-27, `server_packs.zig`) |
 | `pack_private` | application | the same of a private file that a save did name, when no row this handle was given holds its name: whoever sent it may not be allowed to see it (added 2026-12-27) |
+| `pack_not_shown` | application | a render answered with a file (`page.pack`) whose name is none of this server's, or to the page's script, which can be given no file; none of the answer applied; its text says which (added 2026-12-27, `server_packs.zig`) |
 | `answer_over_limit` | limit | an answer over a server limit a correct sidecar can reach |
 | `handle_refused` | limit | a Zig handle's writes or dispatches over a limit |
 | `page_too_large` | limit | a Zig render's page over a response |

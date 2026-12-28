@@ -254,6 +254,9 @@ whole reasoning is written beside it.
 - **One file:** 16,777,216 bytes (16 MiB). A phone's photograph is 2 to 8 MB
   and a scanned contract under 10; what is larger is video, which is not
   offered. `pack_store.size_max`
+- **The name a file is saved under, `page.pack(name, { download })`:** 100
+  bytes. A file's name is seldom over 60 bytes, and an address carries it.
+  `pack_download_max`
 - **How long after it was allowed the upload of a file may begin:** 10
   minutes. A phone that lost its network for some minutes may go on; an upload
   that began in time is let finish. `pack_store.pass_ms`

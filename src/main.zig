@@ -428,7 +428,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         pending_index,
     );
     server.wire_connections();
-    if (pack_settings != null) try packs_wire(allocator, &server, pack_bucket, db);
+    if (pack_settings != null) try packs_wire(allocator, &server, pack_bucket, db, actual_port);
     if (failures) |*writer| server.failures = writer;
     if (opts.failures_on_page) server.failure_development = &failure_development;
 
@@ -541,6 +541,7 @@ fn packs_wire(
     server: *Server,
     bucket: ?*pack_start.PackFiles,
     db: [:0]const u8,
+    port: u16,
 ) !void {
     if (comptime !App.uses_pack) unreachable; // `pack_settings_read` gave none.
     const stderr = std.io.getStdErr().writer();
@@ -569,6 +570,7 @@ fn packs_wire(
     } else {
         server.bounds.uploads = &files.uploads;
     }
+    files.packs.port = port;
     server.packs = &files.packs;
 }
 

@@ -1,0 +1,13 @@
+test: a photo is on the page, and its smaller one once the worker made it
+
+ann POST /photos/$cat {"photo": "/kissly-pack/p01-ab.jpg"}
+    -> add_photo ok
+    shows "Photo added."
+shrink_photo $cat ends photo_ready {"small": "/kissly-pack/p02-cd.jpg"}
+    given {"photo": "/kissly-pack/p01-ab.jpg"}
+    -> ok
+bob GET /
+    -> show_files ok
+    shows "A photo that somebody added"
+expect SELECT small FROM photos
+    -> "/kissly-pack/p02-cd.jpg"

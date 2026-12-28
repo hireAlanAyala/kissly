@@ -119,8 +119,7 @@ is not seen.
 - [x] What the server's start owes: the clock's check, core dumps off, the
   random key's table, and a refusal without a bucket (second part).
 
-**Built, second part** (2026-12-27; no application can use it before the
-SDK's part, because no build writes `uses_pack` yet):
+**Built, second part** (2026-12-27):
 
 - [x] The key, random and once, in the database (`tiger_web_pack_key`).
 - [x] The claim (`framework/server_packs.zig`), in the save's transaction and
@@ -137,27 +136,48 @@ SDK's part, because no build writes `uses_pack` yet):
 - [x] The start (`pack_start.zig`): the bucket is asked one question first. A
   provider that cannot be reached is a warning, not a refusal.
 
-What the next parts have to do or know:
+**Built, third part** (2026-12-28): an application takes a file end to end.
 
-- [ ] The build writes `pub const uses_pack = true;` into the project file when
-  a handler or a page uses `pack`, and refuses a route at `/kissly-pack`.
-- [ ] The engine: `POST /kissly-pack` with `{"size":n,"type":"image/jpeg",
-  "public":false}`; `PUT` the file to `put` with the three headers of
-  `pack_sign.PutHeaders`; then, however that ended, `POST /kissly-pack/done`
-  with `{"pass":"..."}` until it says `name` or `refused`. Each answer closes
-  its connection.
-- [ ] `tiger-web dev` and the deployment guide give `--pack`; the CLI's own
-  list of secrets has to name `PACK_KEY_ID` and `PACK_SECRET`.
-- [ ] Reading: private links, `page.pack`, and the folder's files, which
-  nothing serves yet.
-- [ ] Expiry, and what `schema reset` does with the folder.
-- [ ] A worker's name that nobody claimed within the hour is refused when its
-  end saves it, like anybody's.
+- [x] The build writes `uses_pack` when a page's `pack`, a worker's `pack` or
+  `unpack`, or a render's `page.pack` is there, and an application without
+  them is compiled without any of this. A route under `/kissly-` was refused
+  already.
+- [x] The engine's `pack` (`packages/client/src/pack.js`): the files first,
+  then the action. A file that cannot be sent is the one error of any call,
+  `NotConfirmed` with `nothingChanged`, and a notice of its own words.
+- [x] A worker's `unpack` and `pack` (`packages/ts/src/pack.ts`,
+  `server_packs_workers.zig`), by a short-lived address.
+- [x] `page.pack`, and public files by their names (`server_packs_files.zig`).
+- [x] `dev` with the folder; `schema reset` deletes it with the database,
+  whose key its names were signed with.
+- [x] Expiry (`server_packs_expiry.zig`). Found while building it: a bucket
+  shared by two databases, or a site restored from a backup, would have had
+  files deleted that somebody's rows name. So each hour's files begin with a
+  random number that the database keeps, a server deletes only files that
+  begin with one of its own, and `restore` forgets those of the backup.
+- [x] The start asks the bucket to take a small file and to delete it: a key
+  that may only read is refused there, and not at a visitor's first upload.
+- [x] The hour's limits begin again with the server, and it is safe: nobody
+  outside can start one, and what was let in before is still deleted
+  (`pack_admission.zig` says it).
+- [x] The guide (`docs/guide/files.md`), whose app a test runs in a browser
+  (`examples/files`, `project_tests_files.zig`).
+
+Not built, and known:
+
+- [ ] `packs` in the tests of `check`: a test cannot yet give an action a
+  file's name (the word is the owner's to approve, 2026-12-28). A name
+  written by hand is saved as text, and `page.pack` of it fails, so a test
+  that saves a private file leads `check`'s own requests to a failure that
+  is not the application's. The guide says so, and `examples/files` has no
+  such test.
 - [ ] A handle written in Zig cannot save an old private name again: it is
   sent no CALL whose rows could show it.
-- [ ] The hour's limits begin again with the server, and a store that never
-  answers a call keeps its place. The cloud store always answers in time.
-- [ ] The start shows that the key may list, not that it may write.
+- [ ] `tiger-web pack list`, `copy` and `test`, to move a site between
+  buckets and to look at one.
+- [ ] The three words in Rust (`multi-language-adapters.md`).
+- [ ] A bucket's CORS rule is the operator's to set, from the guide, and
+  nothing checks it before a visitor's first upload fails.
 
 What follows is the design as approved. Two reviews of its first version,
 one in TigerBeetle's manner and one by GPT, are answered in section 9.

@@ -32,6 +32,9 @@ const command = @import("failures_command.zig");
 const cron = @import("framework/cron.zig");
 const failure_record = @import("framework/failure_record.zig");
 const pending_dispatch = @import("framework/pending_dispatch.zig");
+const PacksMemory = @import("framework/pack_memory.zig").Memory;
+const server_packs = @import("framework/server_packs.zig");
+const Packs = server_packs.Packs;
 const protocol = @import("framework/protocol.zig");
 const replay = @import("replay_command.zig");
 const shm_process = @import("framework/shm_process.zig");
@@ -173,6 +176,9 @@ pub fn SimulationType(comptime Driver: type) type {
         wal: App.Wal,
         failures: failure_record.Writer,
         server: Server,
+        /// The project's packed files, in memory: a store that does what it
+        /// is asked, for what is tried is the project.
+        packs: if (App.uses_pack) Packed else void,
         handlers: replay.HandlersProcess,
         /// The process the next start takes, started before it was needed;
         /// null, and the start makes its own.
@@ -198,6 +204,8 @@ pub fn SimulationType(comptime Driver: type) type {
         /// ran when they gave no answer (`error.HandlersNeverAnswered`,
         /// `error.HandlersEnded`).
         call_operation: ?App.Operation,
+
+        const Packed = struct { store: PacksMemory, packs: Packs };
 
         const Run = struct { assignment: u64, request_id: u64 };
 
@@ -296,6 +304,8 @@ pub fn SimulationType(comptime Driver: type) type {
             errdefer sim.server.deinit(sim.allocator);
             sim.server.wire_connections();
             sim.server.failures = &sim.failures;
+            if (App.uses_pack) try sim.packs_start();
+            errdefer if (App.uses_pack) sim.packs_stop();
             try sim.server.wire_sidecar_test(sim.allocator);
             // Not 0, where a tick that stands would be the server's first
             // for each of its turns, and log its metrics in each.
@@ -304,6 +314,29 @@ pub fn SimulationType(comptime Driver: type) type {
             try sim.handlers_start();
             sim.processes_start();
             sim.running = true;
+        }
+
+        fn packs_start(sim: *Simulation) !void {
+            if (sim.storage.packs_create(&sim_io.test_pack_key) != null) {
+                return error.DatabaseRefused;
+            }
+            const key = try sim.storage.packs_begin();
+            const now_ms = @divFloor(sim.clock.now_us, std.time.us_per_ms);
+            sim.packs.store = try PacksMemory.init(sim.allocator, now_ms, .{
+                .seed = 0,
+                .objects_max = 64,
+            });
+            errdefer sim.packs.store.deinit(sim.allocator);
+
+            sim.packs.store.faults_stop();
+            const store: server_packs.Store = .{ .memory = &sim.packs.store };
+            sim.packs.packs = try Packs.init(sim.allocator, &key, store);
+            sim.server.packs = &sim.packs.packs;
+        }
+
+        fn packs_stop(sim: *Simulation) void {
+            sim.packs.packs.deinit(sim.allocator);
+            sim.packs.store.deinit(sim.allocator);
         }
 
         fn handlers_start(sim: *Simulation) !void {
@@ -415,6 +448,7 @@ pub fn SimulationType(comptime Driver: type) type {
                 while (sim.server.sidecar_kill_take() != null) {}
             }
             sim.server.deinit(sim.allocator);
+            if (App.uses_pack) sim.packs_stop();
             sim.tracer.deinit(sim.allocator);
             sim.failures.deinit();
             sim.wal.deinit();

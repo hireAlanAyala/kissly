@@ -34,8 +34,11 @@
 //!         its request names, stay where they are until it is answered.
 //!     tick(*Store, now_ms: i64) void
 //!         The time, and the only place an answer is given.
-//!     link(*const Store, *const Object, *[link_size_max]u8) []const u8
-//!         An address the file can be read at, until `link_window` says.
+//!     link(*const Store, *const Object, download: []const u8,
+//!     *[link_size_max]u8) []const u8
+//!         An address the file can be read at, until `link_window` says:
+//!         shown by the browser, or, with a `download`, saved under that
+//!         name (`download_check`).
 //!         Arithmetic alone: it does not say that the file is there.
 
 const std = @import("std");
@@ -88,7 +91,53 @@ pub const list_max = 100;
 /// Room for the longest address `link` writes: a signed one, with the
 /// provider's host, the bucket and the store's key in it.
 /// `pack_sign.zig` shows the sum.
-pub const link_size_max = 1024;
+pub const link_size_max = 1536;
+
+/// The most bytes of the name that a page gives a file to be saved under.
+/// What it bounds: the link that carries it, five bytes for each byte that
+/// is no letter or digit. Why 100: a file's name is seldom over 60, and the
+/// systems it is saved on take 255. An excess: the render that wrote it
+/// fails, in the SDK's words. Who checks: the SDK, then the server
+/// (`download_check`).
+pub const download_size_max = 100;
+
+/// Whether a file may be saved under `download`: a file's name and not a
+/// path, with nothing in it that is not text.
+pub fn download_check(download: []const u8) bool {
+    if (download.len == 0 or download.len > download_size_max) return false;
+    if (!std.unicode.utf8ValidateSlice(download)) return false;
+    for (download) |byte| switch (byte) {
+        0...31, 127, '/', '\\' => return false,
+        else => {},
+    };
+    return true;
+}
+
+/// `Content-Disposition`, for a file that is saved under `download`: as the
+/// header itself, or as the part of a query that asks a provider for that
+/// header, where each `%` is written once more. RFC 6266's `filename*`,
+/// which every browser takes and which holds any text.
+pub fn disposition_write(
+    writer: anytype,
+    download: []const u8,
+    into: enum { header, query },
+) !void {
+    assert(download_check(download));
+    try writer.writeAll(switch (into) {
+        .header => "attachment; filename*=UTF-8''",
+        .query => "attachment%3B%20filename%2A%3DUTF-8%27%27",
+    });
+    for (download) |byte| switch (byte) {
+        'A'...'Z', 'a'...'z', '0'...'9', '-', '.', '_', '~' => try writer.writeByte(byte),
+        else => try writer.print("{s}{X:0>2}", .{
+            switch (into) {
+                .header => "%",
+                .query => "%25",
+            },
+            byte,
+        }),
+    };
+}
 
 /// How long a link to a private file is good, in seconds. What it bounds:
 /// how long somebody who was sent the address by the one who may see the

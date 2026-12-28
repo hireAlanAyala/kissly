@@ -349,6 +349,11 @@ pub const Cause = enum(u8) {
     /// of whose rows held the name: whoever sent it may be someone who
     /// may not see the file. As for `pack_expired`.
     pack_private = 44,
+    /// A render answered with a packed file (`page.pack`) that cannot be
+    /// shown: its name is none of this server's, or the page's script
+    /// asked, which can be given no file. Nothing of the answer was
+    /// applied. Its text says which.
+    pack_not_shown = 45,
 
     /// The cause of a route that turned a request away, or null when no
     /// action's did: nothing is recorded of an address no route takes.
@@ -510,6 +515,7 @@ pub fn kind_of(cause: Cause) Kind {
         .route_id_malformed,
         .pack_expired,
         .pack_private,
+        .pack_not_shown,
         => .application,
         .answer_over_limit,
         .handle_refused,

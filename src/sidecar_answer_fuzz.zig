@@ -4945,6 +4945,8 @@ pub fn items_parse(list: []const u8, out: *[protocol.items_max]ModelItem) ?[]con
         if (list.len - pos < len) return null;
         const bytes = list[pos..][0..len];
         if (!std.unicode.utf8ValidateSlice(bytes)) return null;
+        // A file: to no engine, and no name here is one of this server's.
+        if (kind == .pack) return null;
         const markup_start = if (kind.targets()) selector_model(kind, bytes) orelse
             return null else 0;
         for (bytes[markup_start..]) |byte| {
@@ -4953,7 +4955,7 @@ pub fn items_parse(list: []const u8, out: *[protocol.items_max]ModelItem) ?[]con
                 .html, .append, .prepend, .before, .after => !control or
                     byte == '\t' or byte == '\n' or byte == '\r',
                 .js, .signals => !control and byte != '<',
-                .remove => unreachable,
+                .remove, .pack => unreachable,
             };
             if (!allowed) return null;
         }
@@ -5041,6 +5043,7 @@ pub fn engine_event_model(out: *ModelOut, sum: u128, items: []const ModelItem) v
                 out.raw(item.bytes);
                 out.raw("\n");
             },
+            .pack => unreachable, // `items_parse`.
         }
     }
     out.raw("\n");

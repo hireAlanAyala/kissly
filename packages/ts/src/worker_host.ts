@@ -48,6 +48,7 @@
 
 import {
   ResultFlag, failure_text_max, query_failure_text_max, worker_queries_max, worker_result_max, ProcessRole,
+  WorkerQueryMode,
 } from "./protocol_generated.js";
 import { readRowSet, writeParams } from "./serde.js";
 import { sqlShown, statementRefusal, statementRefused, thrownAt } from "./answer.js";
@@ -119,6 +120,16 @@ const id_size = 16;
  *  and data of `worker_result_max`. A slot's area holds it. */
 const result_frame_max = 1 + 8 + 1 + 2 + id_size + worker_result_max;
 assert(failure_data_max < worker_result_max, "a failure is no larger");
+
+/** What a run asks over its slot: the database, or about a file. */
+type Asked = "query" | "queryAll" | "pack" | "unpack";
+const asked_words = {
+  query: "db.query", queryAll: "db.queryAll", pack: "pack", unpack: "unpack",
+} as const;
+const asked_modes = {
+  query: WorkerQueryMode.query, queryAll: WorkerQueryMode.query_all,
+  pack: WorkerQueryMode.pack, unpack: WorkerQueryMode.unpack,
+} as const;
 
 /** The run this process is on. */
 interface Run {
@@ -239,15 +250,19 @@ export class WorkerHost {
     actionRuns(worker);
     const scope = new RunScope(worker, new Set(entry.operations), this.operationValues);
     const host = this;
-    const read = (mode: "query" | "queryAll") => {
+    const read = (mode: Asked) => {
       const query: ReadDb["query" | "queryAll"] = function (sql, parameters) {
-        const shape = parametersRefusal(`db.${mode}`, arguments.length, parameters);
+        const shape = parametersRefusal(`${asked_words[mode]}`, arguments.length, parameters);
         const refused = shape === null ? null : thrownAt(new Error(shape), query);
         return host.query(run, query, sql, refused === null ? parameters.slice() : [], refused, mode);
       };
       return query;
     };
     const db: ReadDb = { query: read("query"), queryAll: read("queryAll") };
+    scope.files = {
+      signal: run.controller.signal,
+      ask: (what, parameters, call) => host.query(run, call, "", parameters, null, what),
+    };
     // The native take's copy, never shared memory.
     const args = Buffer.from(call.args.buffer, call.args.byteOffset, call.args.byteLength);
     void this.execute(run, scope, entry.fn, args, db);
@@ -308,7 +323,8 @@ export class WorkerHost {
     return frame.subarray(0, length);
   }
 
-  /** A query of `run`'s, over the QUERY sub-protocol of its slot: in
+  /** A query of `run`'s, or a question about a file (pack.ts), whose
+   *  `sql` is empty, over the QUERY sub-protocol of its slot: in
    *  the run's queue, behind every query it asked before (`Run.queue`).
    *  A run has one QUERY standing at a time: its slot's answer area holds
    *  one, and the server answers the k-th only after the (k-1)-th.
@@ -318,11 +334,14 @@ export class WorkerHost {
    *  refused in its turn. */
   private query(
     run: Run, call: Function, sql: string, params: unknown[], refusedCall: Error | null,
-    mode: "query" | "queryAll",
+    mode: Asked,
   ): Promise<any> {
     const text = String(sql);
-    const refusal = refusedCall === null ? statementRefusal(text, params) : null;
-    const refused = refusal === null ? refusedCall : statementRefused(`db.${mode}`, refusal, call);
+    const file = mode === "pack" || mode === "unpack";
+    const refusal = refusedCall === null && !file ? statementRefusal(text, params) : null;
+    const refused = refusal === null
+      ? refusedCall
+      : statementRefused(asked_words[mode], refusal, call);
     // The answer comes on a turn of its own, with none of the worker's
     // lines on its stack: the line that asked is kept here.
     const asked: { stack?: string } = {};
@@ -340,23 +359,23 @@ export class WorkerHost {
    *  stands, and the last one's reply, if any, was taken. `refused` is
    *  why it cannot be sent, or null. */
   private queryNow(
-    run: Run, sql: string, params: unknown[], mode: "query" | "queryAll", refused: Error | null,
+    run: Run, sql: string, params: unknown[], mode: Asked, refused: Error | null,
   ): Promise<any> {
     // A run the server stopped sends nothing more: its slot is not a
     // place to write, and nothing would answer.
     if (run.controller.signal.aborted) {
-      return Promise.reject(new Error(`db.${mode}: ${runEnded(run.worker)}`));
+      return Promise.reject(new Error(`${asked_words[mode]}: ${runEnded(run.worker)}`));
     }
     // Its function returned: the slot is finished, or about to be, and
     // no longer this process's to write.
     if (this.run !== run || run.returned) {
-      return Promise.reject(new Error(`db.${mode}: the worker .${run.worker} has already ended`));
+      return Promise.reject(new Error(`${asked_words[mode]}: the worker .${run.worker} has already ended`));
     }
     // The server ends a run that asks for one more; refuse it here
     // first, as an error the worker can read.
     if (run.queries >= worker_queries_max) {
       return Promise.reject(limitError(new Error(
-        `db.${mode}: a worker may make ${worker_queries_max} queries (worker_queries_max), ` +
+        `${asked_words[mode]}: a worker may make ${worker_queries_max} queries (worker_queries_max), ` +
         "and this one has")));
     }
     if (refused !== null) return Promise.reject(refused);
@@ -377,7 +396,7 @@ export class WorkerHost {
    *  [param_count:1][params...], in `queryBuf`. The statement is one
    *  `statementRefusal` let through (`query`). */
   private queryEncode(
-    requestId: bigint, queryId: number, sql: string, params: unknown[], mode: "query" | "queryAll",
+    requestId: bigint, queryId: number, sql: string, params: unknown[], mode: Asked,
   ): number {
     const sqlBytes = encoder.encode(sql);
     const buf = this.queryBuf;
@@ -389,7 +408,7 @@ export class WorkerHost {
       dv.setUint16(pos, queryId, false); pos += 2;
       dv.setUint16(pos, sqlBytes.length, false); pos += 2;
       buf.set(sqlBytes, pos); pos += sqlBytes.length;
-      buf[pos] = mode === "queryAll" ? 0x01 : 0x00; pos += 1;
+      buf[pos] = asked_modes[mode]; pos += 1;
       buf[pos] = params.length; pos += 1;
       pos += writeParams(dv, pos, params as any[]);
     } catch (e) {
@@ -397,7 +416,7 @@ export class WorkerHost {
       pos = buf.length + 1;
     }
     if (pos > buf.length) {
-      throw limitError(new Error(`db.${mode}: the query is more than ${buf.length} bytes ` +
+      throw limitError(new Error(`${asked_words[mode]}: the query is more than ${buf.length} bytes ` +
         "(frame_max)"));
     }
     return pos;
@@ -410,11 +429,11 @@ export class WorkerHost {
    *  stopped before or while it waits: the server answers no query of a
    *  run it stopped. */
   private querySend(
-    run: Run, queryId: number, length: number, mode: "query" | "queryAll", sql: string,
+    run: Run, queryId: number, length: number, mode: Asked, sql: string,
   ): Promise<any> {
     const k = queryId + 1;
     if (!this.slots.query(run.call, k, this.queryBuf.subarray(0, length))) {
-      return Promise.reject(new Error(`db.${mode}: ${runEnded(run.worker)}`));
+      return Promise.reject(new Error(`${asked_words[mode]}: ${runEnded(run.worker)}`));
     }
     assert(run.standing === null, "a run has one QUERY standing at a time");
     // It stands until its answer is taken or the stop is seen: then the
@@ -435,7 +454,7 @@ export class WorkerHost {
         // finished, nothing of its slot is looked at again.
         if (this.run !== run) {
           end();
-          reject(new Error(`db.${mode}: the worker .${run.worker} has already ended`));
+          reject(new Error(`${asked_words[mode]}: the worker .${run.worker} has already ended`));
           return;
         }
         const reply = this.slots.reply(run.call, k, queryId);
@@ -450,11 +469,11 @@ export class WorkerHost {
               run.controller.abort(new Error(runEnded(run.worker)));
             }
             end();
-            reject(new Error(`db.${mode}: ${runEnded(run.worker)}`));
+            reject(new Error(`${asked_words[mode]}: ${runEnded(run.worker)}`));
             return;
           case "broken":
             end();
-            reject(new Error(`db.${mode}: the server's answer is not this query's`));
+            reject(new Error(`${asked_words[mode]}: the server's answer is not this query's`));
             return;
           case "answer":
             end();
@@ -474,12 +493,13 @@ export class WorkerHost {
    *  [tag:0x13][request_id:8 BE][query_id:2 BE], then [0][row_set...], or
    *  [why: SqlFault][text_len:2 BE][text] when it could not run (SQL it
    *  refuses, a write, a second row for `query`). */
-  private queryResultRead(frame: Uint8Array, mode: "query" | "queryAll", sql: string): any {
+  private queryResultRead(frame: Uint8Array, mode: Asked, sql: string): any {
     // The database's own words, or the server's: the worker's to catch,
     // and, uncaught, its run's.
     const why = frame[query_result_header - 1];
     if (why !== 0) {
-      throw new Error(`db.${mode}: ${queryFailureRead(frame)}: ${sqlShown(sql)}`);
+      const shown = sql === "" ? "" : `: ${sqlShown(sql)}`;
+      throw new Error(`${asked_words[mode]}: ${queryFailureRead(frame)}${shown}`);
     }
     const rowSet = frame.subarray(query_result_header);
     let rows: any[];
@@ -489,10 +509,10 @@ export class WorkerHost {
     } catch (e: any) {
       // A whole number this language would round (serde.ts): the answer
       // was read, and the refusal is the query's.
-      if (failureClassOf(e) === "limit") throw limitError(new Error(`db.${mode}: ${e.message}`));
+      if (failureClassOf(e) === "limit") throw limitError(new Error(`${asked_words[mode]}: ${e.message}`));
       // The server's own answer: not read, as a CALL not read is.
       throw unreadableError(
-        new Error(`db.${mode}: the server's answer could not be read: ${e?.message}`));
+        new Error(`${asked_words[mode]}: the server's answer could not be read: ${e?.message}`));
     }
     return mode === "queryAll" ? rows : (rows.length > 0 ? rows[0] : null);
   }

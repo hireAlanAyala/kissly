@@ -159,6 +159,7 @@ fn item_event_size(item: Item) usize {
         .js, .signals, .remove => {
             return data_prefix.len + @tagName(item.kind).len + 1 + item.bytes.len + 1;
         },
+        .pack => unreachable, // No script is sent a file (`server_packs.zig`).
         .append, .prepend, .before, .after => {
             const selector = selector_of(item);
             return data_prefix.len + @tagName(item.kind).len + 1 + selector.len + 1 +
@@ -235,6 +236,7 @@ pub fn event_write(buf: []u8, stamp: Stamp, items: []const Item) usize {
                 out.raw(item.bytes);
                 out.raw("\n");
             },
+            .pack => unreachable,
         }
     }
     out.raw("\n");
@@ -248,6 +250,7 @@ pub fn script_size(items: []const Item, live: bool) usize {
         // A document carries no placement or removal: the server refused
         // a navigation's answer with one (`items_unplaceable`).
         assert(!item.kind.targets());
+        assert(item.kind != .pack);
         if (item.kind == .html) continue;
         size += @tagName(item.kind).len + 1 + item.bytes.len + 1;
     }
@@ -266,6 +269,7 @@ pub fn script_write(buf: []u8, stamp: Stamp, live: bool, items: []const Item) us
     out.raw("\n");
     for (items) |item| {
         assert(!item.kind.targets());
+        assert(item.kind != .pack);
         if (item.kind == .html) continue;
         // Refused by the server (`item_check`), checked again by its
         // writer with `constants.verify` (`items_verify`).

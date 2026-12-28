@@ -47,6 +47,9 @@ const ServerStreamRendersType = @import("server_stream_renders.zig").ServerStrea
 const ServerAnswersType = @import("server_answers.zig").ServerAnswersType;
 const ServerFilesType = @import("server_files.zig").ServerFilesType;
 const ServerPacksType = @import("server_packs.zig").ServerPacksType;
+const ServerPacksFilesType = @import("server_packs_files.zig").ServerPacksFilesType;
+const ServerPacksExpiryType = @import("server_packs_expiry.zig").ServerPacksExpiryType;
+const ServerPacksWorkersType = @import("server_packs_workers.zig").ServerPacksWorkersType;
 const ServerProcessesType = @import("server_processes.zig").ServerProcessesType;
 const SidecarChannel = @import("server_processes.zig").SidecarChannel;
 const FailureWriter = @import("failure_record.zig").Writer;
@@ -256,6 +259,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         const Files = ServerFilesType(App, Server);
         /// The packed files that a save names (`server_packs.zig`).
         const Packing = ServerPacksType(App, Server);
+        const PackFiles = ServerPacksFilesType(App, Server);
+        const PackWorkers = ServerPacksWorkersType(App, Server);
+        pub const PackExpiry = ServerPacksExpiryType(App, Server);
         /// Its sidecar processes: who may pair, and whose kill is asked,
         /// recorded for its owner to carry out (`server_processes.zig`).
         pub const Processes = ServerProcessesType(Server);
@@ -1004,7 +1010,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             for (0..requests_max) |_| {
                 assert(conn.state == .ready);
                 assert(conn.identity == null);
-                const result = Files.respond(server, conn) orelse {
+                const result = PackFiles.respond(server, conn) orelse
+                    Files.respond(server, conn) orelse {
                     return switch (server.request_admit(conn)) {
                         .admitted => .admitted,
                         .answered => .answered,
@@ -2303,6 +2310,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .{port},
             ) catch unreachable;
             try server.worker_dispatch.create(worker_shm_name);
+            PackWorkers.wire(server);
             log.info("worker shm transport: {s}", .{worker_shm_name});
             server.sidecar_bus_wired = true;
             // What the log left unresolved, now that nothing else can
@@ -2317,6 +2325,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.shm_bus.create_test(shm_on_frame, shm_on_broken, @ptrCast(server));
             server.shm_bus.set_ready();
             server.worker_dispatch = WorkerDispatch.init_test();
+            PackWorkers.wire(server);
             try server.sidecar_bus.init_pool(
                 allocator,
                 server.io,
@@ -2389,6 +2398,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.maybe_accept();
             server.update_time();
             Packing.tick(server);
+            PackExpiry.tick(server);
             server.state_machine.storage.changes_check();
             Saving.tick(server);
             // Resume suspended connections when slots are free. Busy faults
@@ -3570,7 +3580,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// room the server lacks now (the pending index, the large
         /// response buffers) applied nothing, and asking again can work.
         /// The answer is read by `SidecarAnswer.parse_handle_answer`.
-        fn parse_combined_result_into_slot(
+        /// Inline: called at one place, for every request.
+        inline fn parse_combined_result_into_slot(
             server: *Server,
             slot: *PipelineSlot,
             data: []const u8,
@@ -3588,7 +3599,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     .failed => .failed,
                 };
             }
-            if (page_refused(slot)) |refused| return refused;
+            if (page_refused(server, slot)) |refused| return refused;
             if (!Workers.dispatches_have_log(
                 server,
                 slot.reference,
@@ -3616,7 +3627,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// operation and a cron's run have no browser and no render (the
         /// SDK renders only for a CALL with a visitor): any page from
         /// them is a violation, as a session change from them is.
-        fn page_refused(slot: *const PipelineSlot) ?CancelOutcome {
+        fn page_refused(server: *Server, slot: *PipelineSlot) ?CancelOutcome {
             assert(slot.stage == .handle_pending);
             const html_len = slot.sidecar.html_len;
             assert(slot.sidecar.html_offset + html_len <= slot.sidecar.handle_len);
@@ -3632,6 +3643,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 });
                 return .violation;
             };
+            if (App.uses_pack and slot.sidecar.handle_pack) {
+                return Packing.page_refused(server, slot, conn);
+            }
             if (slot.stream != null) return StreamRenders.stream_page_refused(slot);
             if (slot.sidecar.items_kept) return Answers.refused(slot, conn);
             // Pair: refused where it was read otherwise (`items_read`).
@@ -3647,13 +3661,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// whole, nothing of it applied, with a warning. Reserved here,
         /// before `.execute_writes`, because a page that cannot be sent
         /// must not leave its writes behind.
-        fn page_buffer_reserve(server: *Server, slot: *PipelineSlot) bool {
+        /// Inline: called at one place, for every request.
+        inline fn page_buffer_reserve(server: *Server, slot: *PipelineSlot) bool {
             assert(slot.stage == .handle_pending);
             assert(slot.response_large == null);
             const conn = slot.connection orelse return true;
             // A stream's page is sent from the connection's own buffer
             // (`stream_page_refused`).
             if (slot.stream != null) return true;
+            if (App.uses_pack and slot.sidecar.handle_pack) return true;
             if (slot.sidecar.items_kept) {
                 if (Answers.fits_connection(slot, conn)) return true;
             } else {
@@ -4281,7 +4297,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // answer over the connection's own, and refused one over that.
             const buffer = slot.response_large;
             const send_buf: []u8 = if (buffer) |large| large else &conn.send_buf;
-            const response = if (slot.sidecar.items_kept) response: {
+            const response = if (App.uses_pack and slot.sidecar.handle_pack)
+                Packing.page_write(server, slot, conn)
+            else if (slot.sidecar.items_kept) response: {
                 const cookie_header = http_response.format_cookie_header(
                     &slot.identity.?,
                     slot.sidecar.handle_session,

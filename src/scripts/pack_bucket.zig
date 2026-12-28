@@ -118,9 +118,10 @@ const Counted = struct {
     pub fn link(
         store: *const Counted,
         object: *const pack_name.Object,
+        download: []const u8,
         buffer: *[pack_store.link_size_max]u8,
     ) []const u8 {
-        return store.cloud.link(object, buffer);
+        return store.cloud.link(object, download, buffer);
     }
 };
 

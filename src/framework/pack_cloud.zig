@@ -221,10 +221,17 @@ pub const Cloud = struct {
     pub fn link(
         store: *const Cloud,
         object: *const Object,
+        download: []const u8,
         buffer: *[pack_store.link_size_max]u8,
     ) []const u8 {
         // Written by `tick` alone, which the caller of this calls.
-        return pack_sign.address_get(&store.options.account, object, store.now_ms, buffer);
+        return pack_sign.address_get(
+            &store.options.account,
+            object,
+            download,
+            store.now_ms,
+            buffer,
+        );
     }
 
     /// The address a browser sends the file to, and what it must send with

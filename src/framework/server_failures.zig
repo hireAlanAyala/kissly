@@ -337,7 +337,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         /// statement that did not run, or what a handle returned.
         fn text_required(cause: failure_record.Cause) bool {
             return switch (cause) {
-                .status_unknown, .get_writes => true,
+                .status_unknown, .get_writes, .pack_not_shown => true,
                 else => cause.of_statement() or cause.declined() or cause.of_pack(),
             };
         }

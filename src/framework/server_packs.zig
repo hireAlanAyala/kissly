@@ -55,11 +55,13 @@ const pack_name = @import("pack_name.zig");
 const pack_pass = @import("pack_pass.zig");
 const Admission = @import("pack_admission.zig").Admission;
 const Cloud = @import("pack_cloud.zig").Cloud;
+const Expiry = @import("server_packs_expiry.zig").Expiry;
 const Folder = @import("pack_folder.zig").Folder;
 const Memory = @import("pack_memory.zig").Memory;
 const pack_store = @import("pack_store.zig");
 const protocol = @import("protocol.zig");
 const FailureCause = @import("failure_record.zig").Cause;
+const server_file = @import("server.zig");
 const rows_of_call = @import("sidecar_dispatch.zig").rows_of_call;
 const parse_one_dispatch = @import("pending_dispatch.zig").parse_one_dispatch;
 const Object = pack_name.Object;
@@ -78,13 +80,13 @@ pub const Store = union(enum) {
     /// The simulator's.
     memory: *Memory,
 
-    fn room(store: Store) bool {
+    pub fn room(store: Store) bool {
         return switch (store) {
             inline else => |kept| kept.room(),
         };
     }
 
-    fn submit(store: Store, call: *pack_store.Call) void {
+    pub fn submit(store: Store, call: *pack_store.Call) void {
         switch (store) {
             inline else => |kept| kept.submit(call),
         }
@@ -98,9 +100,21 @@ pub const Store = union(enum) {
         }
     }
 
+    /// An address the file can be read at (`pack_store.zig`).
+    pub fn link(
+        store: Store,
+        object: *const Object,
+        download: []const u8,
+        buffer: *[pack_store.link_size_max]u8,
+    ) []const u8 {
+        return switch (store) {
+            inline else => |kept| kept.link(object, download, buffer),
+        };
+    }
+
     /// Where the file is to be sent: the provider's own address, or, for a
     /// store that is no provider's, one that this server signed.
-    fn upload_address(
+    pub fn upload_address(
         store: Store,
         object: *const Object,
         key: *const auth.Key,
@@ -127,6 +141,9 @@ pub const Packs = struct {
     /// (`Storage.packs_begin`).
     key: auth.Key,
     store: Store,
+    /// Where this server listens: a worker's process is told whole
+    /// addresses, a page's are its own server's. Set by whoever listens.
+    port: u16 = 0,
     admission: Admission,
 
     /// The "done"s the store is being asked about.
@@ -140,6 +157,9 @@ pub const Packs = struct {
     /// by the random part of the name, sorted: read once in a commit, and
     /// only when it saves an old private file.
     rows_names: stdx.BoundedArrayType(u128, rows_names_max) = .{},
+
+    /// What ends the files that nobody saved.
+    expiry: Expiry = .{},
 
     /// Why the last save was refused, for its line and its record
     /// (`server_saves.zig: failure`): in `Server.failure_text_buf`.
@@ -239,6 +259,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
     return struct {
         const PipelineSlot = Server.PipelineSlot;
         const HandleDone = Server.HandleDone;
+        const SidecarAnswer = @import("sidecar_answer.zig").SidecarAnswerType(App);
         const Connection = std.meta.Child(@FieldType(Server, "connections"));
 
         /// Take the request `conn` has read when it is one of an upload's:
@@ -263,7 +284,6 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         fn pass_give(server: *Server, conn: *Connection, body: []const u8) void {
             const packs = server.packs.?;
             const visitor = conn.identity.?.visitor;
-            const now_ms = server.state_machine.now_ms;
             const ask = switch (pack_pass.ask_read(body)) {
                 .ask => |ask| ask,
                 .refused => |why| return refuse(server, conn, why),
@@ -271,14 +291,12 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             if (packs.admission.pass(server.tick_count, visitor, ask.size)) |limit| {
                 return limit_refuse(server, conn, limit);
             }
-            const drawn = server.state_machine.prng.int(u128);
-            const object: Object = .{
-                .kind = ask.kind,
-                .time_ms = now_ms,
-                .random = pack_pass.random_of(now_ms, drawn, &packs.key),
-                .size = ask.size,
-                .extension = ask.extension,
-            };
+            const object = Server.PackExpiry.object_make(
+                server,
+                ask.kind,
+                ask.size,
+                ask.extension,
+            );
             var address_buffer: [pack_store.link_size_max]u8 = undefined;
             var pass_buffer: [pack_pass.pass_size_max]u8 = undefined;
             answer(server, conn, &.{ .pass = .{
@@ -428,6 +446,71 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 text.len, cookie.buf[0..cookie.len], text,
             }) catch unreachable;
             server.respond(conn, 0, @intCast(response.len), .close);
+        }
+
+        /// Whether the file that the render of `slot` answers with
+        /// (`page.pack`) can be shown, before anything of the answer is
+        /// applied. Who may see it is not asked: the action decided, by
+        /// showing it.
+        pub fn page_refused(
+            server: *Server,
+            slot: *PipelineSlot,
+            conn: *const Connection,
+        ) ?server_file.CancelOutcome {
+            if (comptime !App.uses_pack) unreachable; // `SidecarAnswer.pack_check`.
+            assert(slot.stage == .handle_pending);
+            const why: []const u8 = why: {
+                if (Server.Answers.form(conn, slot.sidecar.operation) == .engine_event) {
+                    break :why "the page's script asked, which can be given no file. Name this " ++
+                        "action's address in the markup, and the browser asks for the file " ++
+                        "itself: <a href=\"...\">, or <img src=\"...\">";
+                }
+                const name = slot.sidecar.pack().name;
+                if (pack_name.read(name, &server.packs.?.key) != null) return null;
+                break :why "the name is no file's of this server. Give page.pack the name as " ++
+                    "the row holds it. A name from another database is no name here";
+            };
+            // Said once a request: a visitor who asks again is told again.
+            SidecarAnswer.refusal_told_of(
+                &slot.sidecar,
+                "render",
+                .pack_not_shown,
+                "page.pack cannot show its file: {s}",
+                .{why},
+            );
+            SidecarAnswer.refusal_log(&slot.sidecar, slot.reference);
+            return .failed;
+        }
+
+        /// The answer that sends the browser to the file, by an address
+        /// good for `pack_store.link_private_s`: so nobody keeps it.
+        pub fn page_write(
+            server: *Server,
+            slot: *const PipelineSlot,
+            conn: *Connection,
+        ) http_response.Response {
+            if (comptime !App.uses_pack) unreachable; // `page_refused`.
+            assert(slot.stage == .render);
+            assert(slot.stream == null);
+            const packs = server.packs.?;
+            const pack = slot.sidecar.pack();
+            const object = pack_name.read(pack.name, &packs.key).?;
+            var address_buffer: [pack_store.link_size_max]u8 = undefined;
+            const address = packs.store.link(&object, pack.download, &address_buffer);
+            const cookie = http_response.format_cookie_header(
+                &slot.identity.?,
+                slot.sidecar.handle_session,
+                server.state_machine.secret_key,
+            );
+            comptime assert(256 + auth.set_cookie_header_max + pack_store.link_size_max <=
+                http.send_buf_max);
+            const written = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 302 Found\r\n" ++
+                "Location: {s}\r\n" ++
+                "Cache-Control: no-store\r\n" ++
+                "Content-Length: 0\r\n" ++
+                "Connection: close\r\n" ++
+                "{s}\r\n", .{ address, cookie.slice() }) catch unreachable;
+            return .{ .offset = 0, .len = @intCast(written.len), .after = .close };
         }
 
         /// In the transaction of a mutation, after its handle's writes and

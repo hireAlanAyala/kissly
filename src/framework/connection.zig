@@ -8,6 +8,7 @@ const constants = @import("constants.zig");
 const ResponsePool = @import("response_pool.zig").ResponsePool;
 const Identity = @import("message.zig").Identity;
 const connection_upload = @import("connection_upload.zig");
+const connection_files = @import("connection_files.zig");
 const connection_refusal = @import("connection_refusal.zig");
 const connection_bounds = @import("connection_bounds.zig");
 const marks = @import("marks.zig");
@@ -82,7 +83,7 @@ pub fn ConnectionType(
         pub const Told = enum { caller, callback };
 
         /// The send of a file compiled into the server (`.sending_file`).
-        pub const file = @import("connection_files.zig").FileSendType(Connection);
+        pub const file = connection_files.FileSendType(Connection);
 
         /// The refusal of a request over a limit (`.refusing`).
         pub const refusal_of = connection_refusal.RefusalType(
@@ -220,6 +221,8 @@ pub fn ConnectionType(
         /// every other state.
         file_body: []const u8 = &.{},
         file_pos: u32 = 0,
+        /// Whose memory `file_body` is.
+        file_memory: connection_files.Memory = .binary,
 
         /// The refusal in progress. Of no meaning outside `.refusing`.
         refusal: connection_refusal.Refusal,
@@ -348,6 +351,7 @@ pub fn ConnectionType(
             if (conn.state != .sending) assert(conn.send_buf_large == null);
             if (conn.send_buf_large) |buffer| assert(conn.response_pool.held(buffer));
             if (conn.state != .sending_file) assert(conn.file_body.len == 0);
+            if (conn.file_body.len == 0) assert(conn.file_memory == .binary);
             if (conn.state != .sending_file) assert(conn.file_pos == 0);
             switch (conn.state) {
                 .free => {
@@ -1122,8 +1126,7 @@ pub fn ConnectionType(
             conn.recv_pos = 0;
             conn.recv_completion = .{};
             conn.send_completion = .{};
-            conn.file_body = &.{};
-            conn.file_pos = 0;
+            file.release(conn);
             conn.request_consumed = 0;
             conn.response_after = .close;
             conn.request = null;

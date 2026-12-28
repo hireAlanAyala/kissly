@@ -39,6 +39,7 @@ const admin = @import("src/framework/admin.zig");
 const secrets = @import("src/framework/secrets.zig");
 const toolchain = @import("src/toolchain.zig");
 const data_folder = @import("src/data_folder.zig");
+const pack_start = @import("src/pack_start.zig");
 const dev_machine = @import("src/dev_machine.zig");
 const project_tools = @import("src/project_tools.zig");
 
@@ -1720,6 +1721,7 @@ const package_files = .{
     .{ "node_modules/tigerweb-node/src/failure.ts", @embedFile("packages/ts/src/failure.ts") },
     .{ "node_modules/tigerweb-node/src/left.ts", @embedFile("packages/ts/src/left.ts") },
     .{ "node_modules/tigerweb-node/src/place.ts", @embedFile("packages/ts/src/place.ts") },
+    .{ "node_modules/tigerweb-node/src/pack.ts", @embedFile("packages/ts/src/pack.ts") },
     .{ "node_modules/tigerweb-node/src/items.ts", @embedFile("packages/ts/src/items.ts") },
     .{ "node_modules/tigerweb-node/src/random.ts", @embedFile("packages/ts/src/random.ts") },
     .{ "node_modules/tigerweb-node/src/ambient.ts", @embedFile("packages/ts/src/ambient.ts") },
@@ -1851,6 +1853,9 @@ fn hook_run(allocator: std.mem.Allocator, hook: []const u8) !void {
     var environment = try secrets.project_environment(allocator);
     defer environment.deinit();
 
+    // The bucket's key is the server's.
+    environment.remove(pack_start.env_key_id);
+    environment.remove(pack_start.env_secret);
     var child = std.process.Child.init(&.{ "sh", "-c", hook }, allocator);
     child.env_map = &environment;
     child.stderr_behavior = .Inherit;

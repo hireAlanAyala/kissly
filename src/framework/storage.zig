@@ -827,6 +827,10 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// for an application that packs none.
         pack_claim_stmt: ?*c.sqlite3_stmt = null,
         pack_claimed_stmt: ?*c.sqlite3_stmt = null,
+        pack_hour_begin_stmt: ?*c.sqlite3_stmt = null,
+        pack_hour_next_stmt: ?*c.sqlite3_stmt = null,
+        pack_hour_looked_stmt: ?*c.sqlite3_stmt = null,
+        pack_hour_end_stmt: ?*c.sqlite3_stmt = null,
 
         /// Why the last `query_raw` or `execute_raw` that failed did not
         /// run: what it is (`raw_fault`), and SQLite's message, read
@@ -1693,14 +1697,25 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         // that save, so a file is here exactly when a row named it. The
         // rest are uploads nobody saved, and end.
         //
-        // Both are made by the first start of an application that packs.
+        // `tiger_web_pack_hours`: the hours in which this server let files
+        // be uploaded, each with the random number that the names of its
+        // files begin with. It is what expiry has yet to go through
+        // (`server_packs_expiry.zig`), and how it tells its own files from
+        // those of another server in the same bucket. `looked` is one once
+        // it has been gone through a first time.
+        //
+        // All are made by the first start of an application that packs.
 
         const packs_create_sql =
             "CREATE TABLE IF NOT EXISTS tiger_web_pack_key (" ++
             "id INTEGER PRIMARY KEY CHECK (id = 1), " ++
             "key BLOB NOT NULL CHECK (length(key) = 32));" ++
             "CREATE TABLE IF NOT EXISTS tiger_web_packs (" ++
-            "file TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;";
+            "file TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;" ++
+            "CREATE TABLE IF NOT EXISTS tiger_web_pack_hours (" ++
+            "hour INTEGER NOT NULL, tag INTEGER NOT NULL, " ++
+            "looked INTEGER NOT NULL DEFAULT 0 CHECK (looked IN (0, 1)), " ++
+            "PRIMARY KEY (hour, tag)) WITHOUT ROWID;";
         // No key beside files that were named with one: whoever took it
         // away is not helped by another, under which no name in any row
         // is one.
@@ -1711,11 +1726,26 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         const pack_claim_sql = "INSERT OR IGNORE INTO tiger_web_packs (file) VALUES (?1);";
         const pack_claimed_sql = "SELECT 1 FROM tiger_web_packs WHERE file = ?1;";
 
+        const pack_hour_begin_sql =
+            "INSERT INTO tiger_web_pack_hours (hour, tag) VALUES (?1, ?2);";
+        const pack_hour_next_sql =
+            "SELECT hour, tag, looked FROM tiger_web_pack_hours " ++
+            "WHERE (hour, tag) > (?1, ?2) AND hour <= CASE looked WHEN 0 THEN ?3 ELSE ?4 END " ++
+            "ORDER BY hour, tag LIMIT 1;";
+        const pack_hour_looked_sql =
+            "UPDATE tiger_web_pack_hours SET looked = 1 WHERE hour = ?1 AND tag = ?2;";
+        const pack_hour_end_sql =
+            "DELETE FROM tiger_web_pack_hours WHERE hour = ?1 AND tag = ?2;";
+        const pack_hours_forget_sql = "DELETE FROM tiger_web_pack_hours;";
+
         pub const pack_key_size = 32;
 
-        /// The two tables, and in the first a key, `random`, when it has
+        /// One hour of uploads, as `tiger_web_pack_hours` has it.
+        pub const PackHour = struct { hour: u32, tag: u64, looked: bool };
+
+        /// The three tables, and in the first a key, `random`, when it has
         /// none: once, at the start of an application that packs, after
-        /// `ready` and before `packs_begin`. Null when both are there; else
+        /// `ready` and before `packs_begin`. Null when all are there; else
         /// what of the database's file or its disk kept them from being
         /// made, with nothing done that the next start does not do again.
         /// A start that has them writes nothing: it starts on a full disk.
@@ -1774,6 +1804,10 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             stdx.copy_disjoint(.exact, u8, &key, bytes[0..pack_key_size]);
             self.pack_claim_stmt = self.pack_statement(pack_claim_sql);
             self.pack_claimed_stmt = self.pack_statement(pack_claimed_sql);
+            self.pack_hour_begin_stmt = self.pack_statement(pack_hour_begin_sql);
+            self.pack_hour_next_stmt = self.pack_statement(pack_hour_next_sql);
+            self.pack_hour_looked_stmt = self.pack_statement(pack_hour_looked_sql);
+            self.pack_hour_end_stmt = self.pack_statement(pack_hour_end_sql);
             return key;
         }
 
@@ -1823,6 +1857,91 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 c.SQLITE_DONE => false,
                 else => @panic("storage: cannot read tiger_web_packs"),
             };
+        }
+
+        /// From now on files are uploaded whose names begin with `tag`.
+        /// Outside any transaction, as the two below. False when SQLite
+        /// refused the write (a full disk).
+        pub fn pack_hour_begin(self: *Storage, hour: u32, tag: u64) bool {
+            return self.pack_hour_write(self.pack_hour_begin_stmt.?, hour, tag);
+        }
+
+        /// It was gone through a first time.
+        pub fn pack_hour_looked(self: *Storage, hour: u32, tag: u64) bool {
+            return self.pack_hour_write(self.pack_hour_looked_stmt.?, hour, tag);
+        }
+
+        /// It was gone through a last time.
+        pub fn pack_hour_end(self: *Storage, hour: u32, tag: u64) bool {
+            return self.pack_hour_write(self.pack_hour_end_stmt.?, hour, tag);
+        }
+
+        fn pack_hour_write(self: *Storage, stmt: *c.sqlite3_stmt, hour: u32, tag: u64) bool {
+            assert(!self.in_transaction());
+            framework_statement_begin();
+            defer framework_statement_end();
+            defer _ = c.sqlite3_reset(stmt);
+
+            bind_ok(c.sqlite3_bind_int64(stmt, 1, hour));
+            bind_ok(c.sqlite3_bind_int64(stmt, 2, @bitCast(tag)));
+            return c.sqlite3_step(stmt) == c.SQLITE_DONE;
+        }
+
+        /// The first hour after `after` that is to be gone through: a first
+        /// time when it is no later than `first_max`, a second when no later
+        /// than `last_max`. Null when there is none.
+        pub fn pack_hour_next(
+            self: *Storage,
+            after: ?PackHour,
+            first_max: i64,
+            last_max: i64,
+        ) ?PackHour {
+            assert(last_max < first_max);
+            assert(!self.in_transaction());
+            framework_statement_begin();
+            defer framework_statement_end();
+
+            const stmt = self.pack_hour_next_stmt.?;
+            defer _ = c.sqlite3_reset(stmt);
+
+            const tag: i64 = if (after) |row| @bitCast(row.tag) else 0;
+            bind_ok(c.sqlite3_bind_int64(stmt, 1, if (after) |row| row.hour else -1));
+            bind_ok(c.sqlite3_bind_int64(stmt, 2, tag));
+            bind_ok(c.sqlite3_bind_int64(stmt, 3, first_max));
+            bind_ok(c.sqlite3_bind_int64(stmt, 4, last_max));
+            return switch (c.sqlite3_step(stmt)) {
+                c.SQLITE_ROW => .{
+                    .hour = @intCast(c.sqlite3_column_int64(stmt, 0)),
+                    .tag = @bitCast(c.sqlite3_column_int64(stmt, 1)),
+                    .looked = c.sqlite3_column_int(stmt, 2) == 1,
+                },
+                c.SQLITE_DONE => null,
+                else => @panic("storage: cannot read tiger_web_pack_hours"),
+            };
+        }
+
+        /// For a copy of the database that becomes a site's again
+        /// (`restore`): what its server may delete is only what it lets in
+        /// from now on. The files of the hours that were being counted when
+        /// the copy was made may since have been saved, by a server that
+        /// went on. False when SQLite refused the write.
+        pub fn pack_hours_forget(self: *Storage) bool {
+            assert(!self.in_transaction());
+            framework_statement_begin();
+            defer framework_statement_end();
+
+            const exists_sql = "SELECT 1 FROM sqlite_master WHERE name = 'tiger_web_pack_hours';";
+            const exists = self.pack_statement(exists_sql);
+            defer _ = c.sqlite3_finalize(exists);
+
+            switch (c.sqlite3_step(exists)) {
+                c.SQLITE_ROW => {},
+                c.SQLITE_DONE => return true, // Of an application that packs nothing.
+                else => return false,
+            }
+            _ = c.sqlite3_reset(exists);
+            return c.sqlite3_exec(self.db, pack_hours_forget_sql, null, null, null) ==
+                c.SQLITE_OK;
         }
 
         pub fn log_table_exists(self: *Storage) bool {
@@ -1909,6 +2028,10 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 // Null is nothing to finalize.
                 _ = c.sqlite3_finalize(self.pack_claim_stmt);
                 _ = c.sqlite3_finalize(self.pack_claimed_stmt);
+                _ = c.sqlite3_finalize(self.pack_hour_begin_stmt);
+                _ = c.sqlite3_finalize(self.pack_hour_next_stmt);
+                _ = c.sqlite3_finalize(self.pack_hour_looked_stmt);
+                _ = c.sqlite3_finalize(self.pack_hour_end_stmt);
             }
 
             // Closing with a statement still open is refused, and the
@@ -4037,6 +4160,44 @@ test "packs: one key for a database's life, and a file is claimed once" {
 
     try std.testing.expectEqual(null, s.packs_create(&second));
     try std.testing.expectError(error.PackKeyMissing, s.packs_begin());
+}
+
+test "packs: the hours to go through, a first time and a last" {
+    var s = try SqliteStorageType(null).init(":memory:");
+    defer s.deinit();
+
+    // A database of an application that packs nothing.
+    try std.testing.expect(s.pack_hours_forget());
+    const key: [32]u8 = @splat(1);
+    try std.testing.expectEqual(null, s.packs_create(&key));
+    _ = try s.packs_begin();
+    try std.testing.expectEqual(null, s.pack_hour_next(null, 100, 50));
+    // The second tag is below zero as SQLite has it.
+    const tags = [_]u64{ 7, std.math.maxInt(u64) };
+    for (tags) |tag| try std.testing.expect(s.pack_hour_begin(10, tag));
+    try std.testing.expect(s.pack_hour_begin(11, 7));
+    try std.testing.expect(!s.pack_hour_begin(11, 7));
+
+    try std.testing.expectEqual(null, s.pack_hour_next(null, 9, 0));
+    const first = s.pack_hour_next(null, 10, 0).?;
+    try std.testing.expectEqual(tags[1], first.tag);
+    try std.testing.expect(!first.looked);
+    const second = s.pack_hour_next(first, 10, 0).?;
+    try std.testing.expectEqual(tags[0], second.tag);
+    try std.testing.expectEqual(null, s.pack_hour_next(second, 10, 0));
+    try std.testing.expectEqual(11, s.pack_hour_next(second, 11, 0).?.hour);
+
+    // Gone through once: not again before its second time.
+    try std.testing.expect(s.pack_hour_looked(10, tags[1]));
+    try std.testing.expectEqual(tags[0], s.pack_hour_next(null, 10, 9).?.tag);
+    const again = s.pack_hour_next(null, 11, 10).?;
+    try std.testing.expectEqual(tags[1], again.tag);
+    try std.testing.expect(again.looked);
+    try std.testing.expect(s.pack_hour_end(10, tags[1]));
+    try std.testing.expectEqual(tags[0], s.pack_hour_next(null, 11, 10).?.tag);
+
+    try std.testing.expect(s.pack_hours_forget());
+    try std.testing.expectEqual(null, s.pack_hour_next(null, 100, 50));
 }
 
 test "packs: a start with no room for the key is refused, and one that has it needs none" {

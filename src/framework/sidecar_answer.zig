@@ -201,8 +201,12 @@ pub fn SidecarAnswerType(comptime App: type) type {
             /// navigation's document, which is the page whole. Set with
             /// `items_kept`, and only beside it.
             items_placeable: bool = false,
+            /// The list is one `pack` item: the browser is sent to a file
+            /// (`pack`), and there is no page.
+            handle_pack: bool = false,
             /// Where the list lies in `handle_buf`, from its count to its
-            /// last byte, when it is kept (`items`).
+            /// last byte, when it is kept (`items`) or is a file
+            /// (`pack`).
             items_offset: u32 = 0,
             items_len: u32 = 0,
             /// The checksum of the list as the sidecar encoded it, from
@@ -281,6 +285,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             }
             pub fn html(self: *const Slot) []const u8 {
                 assert(!self.items_kept);
+                assert(!self.handle_pack);
                 assert(self.html_offset + self.html_len <= self.handle_len);
                 return self.handle_buf[self.html_offset..][0..self.html_len];
             }
@@ -288,9 +293,31 @@ pub fn SidecarAnswerType(comptime App: type) type {
             /// (`items_kept`): `kissly.items_of` reads it.
             pub fn items(self: *const Slot) []const u8 {
                 assert(self.items_kept);
+                assert(!self.handle_pack);
                 assert(self.items_len >= 1);
                 assert(self.items_offset + self.items_len == self.handle_len);
                 return self.handle_buf[self.items_offset..][0..self.items_len];
+            }
+            pub fn pack(self: *const Slot) Pack {
+                assert(self.handle_pack);
+                assert(self.handle_item_count == 1);
+                assert(self.items_offset + self.items_len == self.handle_len);
+                const list = self.handle_buf[self.items_offset..][0..self.items_len];
+                return Pack.read(list[1 + @import("protocol.zig").item_header_size ..]).?;
+            }
+        };
+
+        /// What a render that answers with a file wrote of it
+        /// (`ItemKind.pack`). Its name is still any text: the server says
+        /// whether it is a file's.
+        pub const Pack = struct {
+            name: []const u8,
+            /// Empty: to be shown.
+            download: []const u8,
+
+            fn read(bytes: []const u8) ?Pack {
+                const name, const download = stdx.cut(bytes, "\n") orelse return null;
+                return .{ .name = name, .download = download };
             }
         };
 
@@ -588,6 +615,9 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 }
             }
             if (refusal_unkept(slot, reference)) |refusal| return refusal;
+            // Whether it can be shown is the server's to say, which has
+            // the key of its name (`server_packs.zig`).
+            if (App.uses_pack and slot.handle_pack) return null;
             if (slot.items_kept) return items_unplaceable(slot, reference);
             return items_undeliverable(slot, reference);
         }
@@ -704,13 +734,27 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 if (!item_check(kind, answer[pos..][0..len], reference, operation, index)) {
                     return false;
                 }
-                if (kind != .html) scripts += 1;
-                if (kind.targets()) placed += 1;
-                if (kind == .html) page_len += len;
-                if (kind.places()) {
-                    // Past its selector and line feed (`item_check`).
-                    const selector_len = std.mem.indexOfScalar(u8, answer[pos..][0..len], '\n').?;
-                    page_len += len - selector_len - 1;
+                pos += len;
+                // Nearly every item, and what every request pays.
+                if (kind == .html) {
+                    page_len += len;
+                } else if (App.uses_pack and kind == .pack) {
+                    if (count > 1) {
+                        log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: .{s} " ++
+                            "returned a file among {d} items: a file is the whole answer", .{
+                            reference, operation, count,
+                        });
+                        return false;
+                    }
+                    slot.handle_pack = true;
+                } else {
+                    scripts += 1;
+                    if (kind.targets()) placed += 1;
+                    if (kind.places()) {
+                        // Past its selector and line feed (`item_check`).
+                        const text = answer[pos - len ..][0..len];
+                        page_len += len - std.mem.indexOfScalar(u8, text, '\n').? - 1;
+                    }
                 }
                 if (page_len > page_max) {
                     log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: the page of " ++
@@ -719,7 +763,6 @@ pub fn SidecarAnswerType(comptime App: type) type {
                     });
                     return false;
                 }
-                pos += len;
             }
             assert(page_len <= page_max);
             assert(pos <= answer.len);
@@ -736,7 +779,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             slot.handle_items_checksum = checksum(answer[start..]);
             slot.html_offset = start;
             slot.html_len = 0;
-            if (slot.items_kept) {
+            if (slot.items_kept or (App.uses_pack and slot.handle_pack)) {
                 slot.items_offset = start;
                 slot.items_len = @intCast(answer.len - start);
                 return true;
@@ -808,6 +851,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             const refused = switch (kind) {
                 .html, .append, .prepend, .before, .after => control_bytes.find(text, markup_set),
                 .js, .signals => control_bytes.find(text, json_set),
+                .pack => return pack_check(text, reference, operation),
                 // Its selector alone, which has no control byte.
                 .remove => null,
             };
@@ -821,6 +865,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             }
             const shape: json_validate.Shape = switch (kind) {
                 .html, .append, .prepend, .before, .after, .remove => return true,
+                .pack => unreachable,
                 .js => .js,
                 .signals => .signals,
             };
@@ -833,6 +878,33 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 operation,
                 @tagName(refusal.reason),
                 refusal.offset,
+            });
+            return false;
+        }
+
+        /// A `pack` item: a name with no control byte and no longer than
+        /// one, and a file's name to save it under, or none
+        /// (`pack_store.download_check`). The SDK refuses the rest.
+        fn pack_check(bytes: []const u8, reference: u128, operation: []const u8) bool {
+            const pack_store = @import("pack_store.zig");
+            const why = why: {
+                if (comptime !App.uses_pack) {
+                    break :why "came to a server built when no code of the project packed a " ++
+                        "file. Build it again";
+                }
+                const pack = Pack.read(bytes) orelse break :why "has no line feed after its name";
+                if (pack.name.len > @import("pack_name.zig").name_size_max) {
+                    break :why "is longer than a name is";
+                }
+                for (pack.name) |byte| {
+                    if (!std.ascii.isPrint(byte)) break :why "holds a byte that no name does";
+                }
+                if (pack.download.len == 0) return true;
+                if (pack_store.download_check(pack.download)) return true;
+                break :why "is saved under what is no file's name";
+            };
+            log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: the file of .{s} {s}", .{
+                reference, operation, why,
             });
             return false;
         }
@@ -906,10 +978,21 @@ pub fn SidecarAnswerType(comptime App: type) type {
         }
 
         /// The answer is refused for `cause`, the handle's, which
-        /// `format` tells: kept for its record, after
-        /// `[handle] .<operation>: `. A text too long is cut.
+        /// `format` tells.
         fn refusal_told(
             slot: *Slot,
+            cause: FailureCause,
+            comptime format: []const u8,
+            args: anytype,
+        ) void {
+            refusal_told_of(slot, "handle", cause, format, args);
+        }
+
+        /// The same of the phase whose fault it is: kept for its record,
+        /// after `[<phase>] .<operation>: `. A text too long is cut.
+        pub fn refusal_told_of(
+            slot: *Slot,
+            comptime phase: []const u8,
             cause: FailureCause,
             comptime format: []const u8,
             args: anytype,
@@ -919,14 +1002,14 @@ pub fn SidecarAnswerType(comptime App: type) type {
             var stream = std.io.fixedBufferStream(&slot.refusal_text_buf);
             const w = stream.writer();
             // A full buffer cuts the text: the rest is not written.
-            w.print("[handle] .{s}: ", .{@tagName(slot.operation)}) catch {};
+            w.print("[" ++ phase ++ "] .{s}: ", .{@tagName(slot.operation)}) catch {};
             w.print(format, args) catch {};
             slot.refusal_cause = cause;
             slot.refusal_text_len = @intCast(stream.pos);
             assert(slot.refusal_text_len > 0);
         }
 
-        fn refusal_log(slot: *const Slot, reference: u128) void {
+        pub fn refusal_log(slot: *const Slot, reference: u128) void {
             log.mark.warn("ref={x:0>32}: sidecar: answer failed, nothing applied: {s}", .{
                 reference,
                 slot.refusal_text(),

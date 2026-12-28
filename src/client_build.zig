@@ -111,6 +111,8 @@ pub const Output = struct {
     /// a place a JavaScript parser names in the client file is a place
     /// in a handler file (`module_check`). In the table's order.
     pieces: []const TablePiece = &.{},
+    /// A page's code packs files (`pack(file, options)`).
+    packs: bool = false,
 };
 
 /// A compiled piece in the client file: `table[start..end]`, its
@@ -205,6 +207,7 @@ pub fn build(arena: std.mem.Allocator, list: *diagnostic.List, input: Input) !Ou
         .digest = digest,
         .copies = copies,
         .pieces = project.pieces.items,
+        .packs = project.packs,
     };
 }
 
@@ -357,6 +360,8 @@ const Project = struct {
     assigned: std.StringHashMapUnmanaged(void) = .{},
     /// The compiled pieces as the table holds them (`table_write_of`).
     pieces: std.ArrayListUnmanaged(TablePiece) = .{},
+    /// A piece calls the engine's `pack`.
+    packs: bool = false,
 
     fn refuse(project: *Project, kind: Kind, file: u16, span: Span, options: struct {
         name: []const u8 = "",
@@ -1512,7 +1517,10 @@ const FileBuild = struct {
                     );
                 },
                 .member_expression => try file.member_check(tree, at, position),
-                .call_expression => try file.call_check(tree, at, position, where),
+                .call_expression => {
+                    try file.call_check(tree, at, position, where);
+                    try file.pack_check(tree, at, references, position);
+                },
                 else => {},
             }
         }
@@ -1576,6 +1584,57 @@ const FileBuild = struct {
             position.span_of(called.start, called.end),
             .{
                 .name = "data",
+                .help_code = try std.fmt.allocPrint(arena, "{s}({s}, {{}})", .{ name, first }),
+            },
+        );
+    }
+
+    /// A call of the engine's `pack(file, options)`: the project's server
+    /// is one that takes files (`uses_pack`), and the call is always given
+    /// both. A `pack` of a signals script is the page's own.
+    fn pack_check(
+        file: *FileBuild,
+        tree: *const js.Tree,
+        at: u32,
+        references: []const js.Reference,
+        position: Position,
+    ) Errors!void {
+        const function = tree.field_child(at, .function) orelse return;
+        const name = tree.text(function);
+        const called = tree.node(function);
+        switch (called.kind) {
+            .identifier => {
+                if (!std.mem.eql(u8, name, "pack")) return;
+                for (references) |reference| if (reference.node == function) return;
+            },
+            .member_expression => {
+                if (!object_named(tree, function, "kissly")) return;
+                const property = tree.field_child(function, .property) orelse return;
+                if (!std.mem.eql(u8, tree.text(property), "pack")) return;
+            },
+            else => return,
+        }
+        file.project.packs = true;
+        const arguments = tree.field_child(at, .arguments) orelse return;
+        var count: u32 = 0;
+        var first: []const u8 = "file";
+        for (tree.children_of(arguments)) |child| {
+            if (tree.node(child).kind == .token) continue;
+            const text = tree.text(child);
+            if (std.mem.startsWith(u8, text, "//") or std.mem.startsWith(u8, text, "/*")) continue;
+            if (std.mem.startsWith(u8, text, "...")) return;
+            if (count == 0) first = call_shape.shown_text(text, "file");
+            count += 1;
+        }
+        // One too many does nothing, and the engine refuses it.
+        if (count >= 2) return;
+        const arena = file.project.arena;
+        return file.project.refuse(
+            .call_argument_left_out,
+            file.file,
+            position.span_of(called.start, called.end),
+            .{
+                .name = "options",
                 .help_code = try std.fmt.allocPrint(arena, "{s}({s}, {{}})", .{ name, first }),
             },
         );
@@ -2856,4 +2915,55 @@ fn module_refused(source: []const u8, at: []const u8) !void {
         std.debug.print("  {s} at {d}\n", .{ @tagName(found.kind), found.span.start });
     }
     return error.TestNotRefused;
+}
+
+test "client build: which pages pack files, and a pack with no options" {
+    const cases = [_]struct { code: []const u8, packs: bool }{
+        .{ .code = "action.a(null, { f: pack(this.files[0], {}) })", .packs = true },
+        .{ .code = "kissly.pack(this.files[0], { public: true })", .packs = true },
+        .{ .code = "other.pack(1)", .packs = false },
+        .{ .code = "say('pack(x)')", .packs = false },
+    };
+    const operations = [_]Operation{.{
+        .name = "a",
+        .method = "POST",
+        .path = "/a",
+        .params = &.{},
+        .live = false,
+        .read = false,
+    }};
+    for (cases) |case| {
+        const source = try std.fmt.allocPrint(
+            testing.allocator,
+            "const a = `<input type=\"file\" onchange=\"{s}\">`;",
+            .{case.code},
+        );
+        defer testing.allocator.free(source);
+
+        const file: File = .{ .path = "handlers/page.ts", .content = source };
+        const result = try test_build(&.{file}, &operations);
+        defer {
+            result.deinit();
+            testing.allocator.destroy(result);
+        }
+
+        errdefer std.debug.print("{s}\n", .{case.code});
+        try testing.expectEqual(0, result.list.errors_total);
+        try testing.expectEqual(case.packs, result.output.packs);
+    }
+
+    const file: File = .{
+        .path = "handlers/page.ts",
+        .content = "const a = `<input type=\"file\" onchange=\"go(pack(this.files[0]))\">`;",
+    };
+    const result = try test_build(&.{file}, &operations);
+    defer {
+        result.deinit();
+        testing.allocator.destroy(result);
+    }
+
+    try testing.expectEqual(1, result.list.errors_total);
+    const found = result.list.errors_slice()[0];
+    try testing.expectEqual(.call_argument_left_out, found.kind);
+    try testing.expectEqualStrings("pack(this.files[0], {})", found.help_code.?);
 }

@@ -112,7 +112,7 @@ impl Fields {
 
 fn frames() -> Vec<Fields> {
     let frames = vector("frames.json");
-    assert!(frames.get("protocol_version").u128() == 28);
+    assert!(frames.get("protocol_version").u128() == 29);
     frames
         .get("frames")
         .items()
@@ -145,7 +145,7 @@ fn every_frame_is_checked() {
         checked += 1;
     }
     assert!(checked == frames.len());
-    assert!(checked == 30);
+    assert!(checked == 32);
 }
 
 fn context_check(frame: &Fields, prefix: &str, context: &call::Context) {
@@ -467,6 +467,7 @@ fn page_of(frame: &Fields) -> Page {
             ItemKind::Remove => page.remove(&text),
             ItemKind::Signals => page.signals(signals_of(&text)),
             ItemKind::Js => page.run(js_of(&text)),
+            ItemKind::Pack => unreachable!("handle_frame returned"),
         };
         written.unwrap();
     }
@@ -509,6 +510,12 @@ fn js_of(text: &str) -> Js {
 }
 
 fn handle_frame(frame: &Fields, request_id: u64) {
+    // Owed (surface_exceptions.json): the SDK has no `page.pack` yet.
+    if frame.int("handle.item_count") > 0
+        && frame.int("handle.items[0].kind") == u128::from(ItemKind::Pack as u8)
+    {
+        return;
+    }
     let status = frame.text("handle.status");
     let handle = Handle {
         status: &status,

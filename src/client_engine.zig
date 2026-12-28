@@ -46,6 +46,7 @@ pub const modules = [_]Module{
     .{ .name = "./vendor/morph.js", .text = sources.vendor_morph },
     .{ .name = "./wire.js", .text = sources.wire },
     .{ .name = "./arrival.js", .text = sources.arrival },
+    .{ .name = "./pack.js", .text = sources.pack },
     .{ .name = "./project.generated.js", .text = null },
     .{ .name = "./engine.js", .text = sources.engine },
 };
@@ -387,15 +388,15 @@ test "client_engine: the file is the modules in order, each a scope, around the 
         "// ./dom.js\nconst module0 = (() => {\n"));
     try testing.expect(std.mem.endsWith(u8, file, "\n})();\n})();\n"));
     try testing.expect(std.mem.indexOf(u8, file, "// ./project.generated.js\n" ++
-        "const module4 = (() => {\n" ++
+        "const module5 = (() => {\n" ++
         region ++
         "\nreturn { " ++ table_names ++ " };\n})();\n" ++
-        "// ./engine.js\nconst module5 = (() => {\n") != null);
+        "// ./engine.js\nconst module6 = (() => {\n") != null);
     // The engine's imports are the scopes before it.
     try testing.expect(std.mem.indexOf(u8, file, "\nconst { morph } = module1;\n") != null);
     try testing.expect(std.mem.indexOf(u8, file, "\nconst arrival = module3;\n") != null);
     try testing.expect(std.mem.indexOf(u8, file, "\nconst { development, routes, handlers, " ++
-        "texts, attrs, scripts, codes } = module4;\n") != null);
+        "texts, attrs, scripts, codes } = module5;\n") != null);
     try testing.expect(std.mem.indexOf(u8, file, "\nreturn { action };\n})();\n") != null);
 
     // The file follows the table.
@@ -441,7 +442,7 @@ test "client_engine: the table is one opaque region, whatever it holds" {
     const file = (try join(arena.allocator(), region ++ table_exports)).file;
     // The region is in the file byte for byte, between the two fixed
     // texts, and what the scope returns is the fixed names.
-    const scope = "// ./project.generated.js\nconst module4 = (() => {\n" ++ region ++
+    const scope = "// ./project.generated.js\nconst module5 = (() => {\n" ++ region ++
         "\nreturn { " ++ table_names ++ " };\n})();\n// ./engine.js\n";
     try testing.expect(std.mem.indexOf(u8, file, scope) != null);
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, file, region));

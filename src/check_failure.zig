@@ -130,6 +130,7 @@ pub fn cause_words(cause: failure_record.Cause) []const u8 {
             "and nothing of it is saved",
         .pack_private => "it saved the name of a private file that none of its rows holds, and " ++
             "nothing of it is saved",
+        .pack_not_shown => "its render answered with a file that cannot be shown",
         .status_unknown => "its status is not one the build read in it",
         .get_writes => "a GET wrote",
         .route_null => "its route returned null",

@@ -3,7 +3,7 @@
 //! action). `server_packs.zig` decides; here is only what is written and
 //! read.
 //!
-//!   POST /kissly-pack        {"size":48213,"type":"image/jpeg","public":true}
+//!   POST /kissly-pack        {"size":48213,"type":"image/jpeg","ending":"jpg","public":true}
 //!     {"put":"<address>","headers":{...},"pass":"<pass>"}
 //!   PUT <address>            the bytes, with those headers
 //!   POST /kissly-pack/done   {"pass":"<pass>"}
@@ -122,8 +122,16 @@ pub fn ask_read(body: []const u8) union(enum) { ask: Ask, refused: Refused } {
         .refused = .unreadable,
     };
     var type_buffer: [type_size_max]u8 = undefined;
+    var ending_buffer: [pack_name.extension_size_max]u8 = undefined;
+    // By its name where its type says nothing: a browser asks the system,
+    // which may know a photo's type not at all (.heic), and a table's by
+    // the program that opens it (.csv). A file is served as what its name
+    // here says, and neither word is proof of what is in it.
     const extension = extension_of(
         parse.json_string_field(body, "type", &type_buffer) orelse "",
+    ) orelse std.meta.stringToEnum(
+        Extension,
+        parse.json_string_field(body, "ending", &ending_buffer) orelse "",
     ) orelse return .{ .refused = .type_not_taken };
     if (size > pack_store.size_max) return .{ .refused = .too_large };
     return .{ .ask = .{
@@ -141,7 +149,7 @@ const type_size_max = longest: {
     break :longest longest;
 };
 
-fn extension_of(content_type: []const u8) ?Extension {
+pub fn extension_of(content_type: []const u8) ?Extension {
     for (std.enums.values(Extension)) |extension| {
         if (std.mem.eql(u8, extension.content_type(), content_type)) return extension;
     }
@@ -198,18 +206,26 @@ pub fn put_address_read(address: []const u8, key: *const auth.Key) ?Object {
     return object;
 }
 
-/// The random part of a file whose upload is allowed now. `drawn` is from
-/// the server's own generator, which is good for no two alike and not for
-/// a secret: under the key, nobody who saw some can tell the others.
-pub fn random_of(now_ms: i64, drawn: u128, key: *const auth.Key) u128 {
+/// The random part of a file whose upload is allowed now: first `tag`,
+/// which says who let it in and in which hour
+/// (`server_packs_expiry.zig`), then 64 bits that no other file of the
+/// same millisecond has. `drawn` is from the server's own generator, which
+/// is good for no two alike and not for a secret: under the key, nobody
+/// who saw some can tell the others.
+pub fn random_of(now_ms: i64, drawn: u128, tag: u64, key: *const auth.Key) u128 {
     assert(now_ms > 0);
+    assert(tag != 0);
     var message: [24]u8 = undefined;
     std.mem.writeInt(i64, message[0..8], now_ms, .big);
     std.mem.writeInt(u128, message[8..24], drawn, .big);
     const digits = mac_of(random_label, &message, key);
-    const random = std.fmt.parseInt(u128, &digits, 16) catch unreachable;
-    // Once in 2^128: a name does not say zero.
-    return if (random == 0) 1 else random;
+    const last = std.fmt.parseInt(u64, digits[0..16], 16) catch unreachable;
+    return @as(u128, tag) << 64 | last;
+}
+
+/// What `random_of` was given.
+pub fn tag_of(object: *const Object) u64 {
+    return @intCast(object.random >> 64);
 }
 
 fn pass_mac(store_key: []const u8, visitor: u128, key: *const auth.Key) [2 * mac_size]u8 {
@@ -340,7 +356,7 @@ test "pack pass: an address of ours takes one file" {
     // A link to read the file is another thing.
     var link_buffer: [pack_store.link_size_max]u8 = undefined;
     const now_ms = test_object.time_ms;
-    const link = pack_link.write(&link_buffer, &test_object, now_ms, test_key);
+    const link = pack_link.write(&link_buffer, &test_object, "", now_ms, test_key);
     try testing.expectEqual(null, put_address_read(link, test_key));
     try testing.expectEqual(null, pack_link.open(address, now_ms, test_key));
 }
@@ -350,7 +366,19 @@ test "pack pass: what a page asks" {
     try testing.expectEqual(Ask{ .kind = .public, .size = 48213, .extension = .jpg }, good);
     const private = ask_read(" { \"public\" : false, \"type\":\"text\\/csv\", \"size\" : 0 }").ask;
     try testing.expectEqual(Ask{ .kind = .private, .size = 0, .extension = .csv }, private);
+    // The type of a table, where another program opens it.
+    const table = ask_read("{\"size\":1,\"type\":\"application/vnd.ms-excel\"," ++
+        "\"ending\":\"csv\",\"public\":true}").ask;
+    try testing.expectEqual(.csv, table.extension);
     const cases = [_]struct { []const u8, Refused }{
+        .{
+            "{\"size\":5,\"type\":\"\",\"ending\":\"svg\",\"public\":true}",
+            .type_not_taken,
+        },
+        .{
+            "{\"size\":5,\"type\":\"\",\"ending\":\"heicheic\",\"public\":true}",
+            .type_not_taken,
+        },
         .{ "", .unreadable },
         .{ "{\"size\":", .unreadable },
         .{ "{\"size\":\"5\",\"type\":\"image/png\",\"public\":true}", .unreadable },

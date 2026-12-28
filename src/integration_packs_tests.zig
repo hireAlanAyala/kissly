@@ -73,7 +73,7 @@ const Server = struct {
 
     const Reply = struct { body: []const u8, cookie: ?[]const u8 };
 
-    /// One request on a connection of its own, and its whole answer.
+    /// One request on a connection of its own, and its answer, a page's.
     fn ask(
         server: *Server,
         method: []const u8,
@@ -81,6 +81,24 @@ const Server = struct {
         headers: []const u8,
         body: []const u8,
     ) !Reply {
+        const whole = try server.ask_whole(method, path, headers, body);
+        try std.testing.expect(std.mem.startsWith(u8, whole, "HTTP/1.1 200 OK\r\n"));
+        const end = std.mem.indexOf(u8, whole, "\r\n\r\n") orelse return error.AnswerCut;
+        const cookie_name = "Set-Cookie: ";
+        const reply: Reply = .{ .body = whole[end + 4 ..], .cookie = null };
+        const at = std.mem.indexOf(u8, whole[0..end], cookie_name) orelse return reply;
+        var parts = std.mem.splitScalar(u8, whole[at + cookie_name.len .. end], ';');
+        return .{ .body = reply.body, .cookie = parts.first() };
+    }
+
+    /// The same, its answer as it came.
+    fn ask_whole(
+        server: *Server,
+        method: []const u8,
+        path: []const u8,
+        headers: []const u8,
+        body: []const u8,
+    ) ![]const u8 {
         const arena = server.shell.arena.allocator();
         const address = std.net.Address.initIp4(.{ 127, 0, 0, 1 }, server.port);
         const stream = try std.net.tcpConnectToAddress(address);
@@ -91,14 +109,7 @@ const Server = struct {
             method, path, headers, body.len,
         });
         try stream.writeAll(body);
-        const whole = try stream.reader().readAllAlloc(arena, 1 << 20);
-        try std.testing.expect(std.mem.startsWith(u8, whole, "HTTP/1.1 200 OK\r\n"));
-        const end = std.mem.indexOf(u8, whole, "\r\n\r\n") orelse return error.AnswerCut;
-        const cookie_name = "Set-Cookie: ";
-        const reply: Reply = .{ .body = whole[end + 4 ..], .cookie = null };
-        const at = std.mem.indexOf(u8, whole[0..end], cookie_name) orelse return reply;
-        var parts = std.mem.splitScalar(u8, whole[at + cookie_name.len .. end], ';');
-        return .{ .body = reply.body, .cookie = parts.first() };
+        return stream.reader().readAllAlloc(arena, pack_store.size_max + (1 << 16));
     }
 
     const Said = struct { put: []const u8 = "", pass: []const u8 = "", name: []const u8 = "" };
@@ -124,8 +135,7 @@ test "packs: the largest file, into a development server's folder, saved, and af
 
     try server.start("--development");
     // The visitor's cookie, which every page has by the time it uploads.
-    const page = try server.ask("GET", "/products", "", "");
-    const cookie = try shell.fmt("Cookie: {s}\r\n", .{page.cookie.?});
+    const cookie = try visit(&server);
 
     const bytes = try std.testing.allocator.alloc(u8, pack_store.size_max);
     defer std.testing.allocator.free(bytes);
@@ -133,16 +143,8 @@ test "packs: the largest file, into a development server's folder, saved, and af
     var prng = std.Random.DefaultPrng.init(std.testing.random_seed);
     prng.random().bytes(bytes);
 
-    const ask = try shell.fmt("{{\"size\":{d},\"type\":\"image/png\",\"public\":true}}", .{
-        bytes.len,
-    });
-    const pass = try server.ask_json("/kissly-pack", cookie, ask);
-    const put_headers = "Content-Type: image/png\r\nContent-Encoding: identity\r\n" ++
-        "If-None-Match: *\r\n";
-    _ = try server.ask("PUT", pass.put, put_headers, bytes);
-    const done_body = try shell.fmt("{{\"pass\":\"{s}\"}}", .{pass.pass});
-    const done = try server.ask_json("/kissly-pack/done", cookie, done_body);
-    try std.testing.expect(std.mem.startsWith(u8, done.name, pack_name.prefix));
+    const done_body, const done = try upload(&server, cookie, bytes, .public);
+    try expect_seen(&server, done.name, bytes);
 
     // The file is there, whole, and nothing beside it.
     const folder_path = try shell.fmt("{s}/tiger_web.db.packs", .{server.data});
@@ -166,8 +168,114 @@ test "packs: the largest file, into a development server's folder, saved, and af
     const again = try server.ask_json("/kissly-pack/done", cookie, done_body);
     try std.testing.expectEqualStrings(done.name, again.name);
     try save(&server, cookie, "11112222333344445555666677779999", done.name);
+    try expect_seen(&server, done.name, bytes);
     try expect_claims(&server, 1);
     try std.testing.expect(std.mem.indexOf(u8, try server.said(), "error") == null);
+}
+
+fn visit(server: *Server) ![]const u8 {
+    const page = try server.ask("GET", "/products", "", "");
+    return server.shell.fmt("Cookie: {s}\r\n", .{page.cookie.?});
+}
+
+/// As a page does it. What "done" said, and what was asked.
+fn upload(
+    server: *Server,
+    cookie: []const u8,
+    bytes: []const u8,
+    kind: pack_name.Kind,
+) !struct { []const u8, Server.Said } {
+    const shell = server.shell;
+    const ask = try shell.fmt("{{\"size\":{d},\"type\":\"image/png\",\"public\":{}}}", .{
+        bytes.len, kind == .public,
+    });
+    const pass = try server.ask_json("/kissly-pack", cookie, ask);
+    const put_headers = "Content-Type: image/png\r\nContent-Encoding: identity\r\n" ++
+        "If-None-Match: *\r\n";
+    _ = try server.ask("PUT", pass.put, put_headers, bytes);
+    const done_body = try shell.fmt("{{\"pass\":\"{s}\"}}", .{pass.pass});
+    const done = try server.ask_json("/kissly-pack/done", cookie, done_body);
+    try std.testing.expect(std.mem.startsWith(u8, done.name, pack_name.prefix));
+    return .{ done_body, done };
+}
+
+/// The value of a header of `whole`, once in it.
+fn header(whole: []const u8, comptime name: []const u8) ![]const u8 {
+    const end = std.mem.indexOf(u8, whole, "\r\n\r\n") orelse return error.AnswerCut;
+    const line = "\r\n" ++ name ++ ": ";
+    try std.testing.expectEqual(1, std.mem.count(u8, whole[0..end], line));
+    const at = std.mem.indexOf(u8, whole, line).? + line.len;
+    return whole[at..std.mem.indexOfPos(u8, whole, at, "\r\n").?];
+}
+
+/// By its name alone, with no cookie: sent on to the store, and from there
+/// its bytes.
+fn expect_seen(server: *Server, name: []const u8, bytes: []const u8) !void {
+    const sent_on = try server.ask_whole("GET", name, "", "");
+    try std.testing.expect(std.mem.startsWith(u8, sent_on, "HTTP/1.1 302 Found\r\n"));
+    const kept = try header(sent_on, "Cache-Control");
+    try std.testing.expectEqualStrings("public, max-age=86400", kept);
+    const address = try header(sent_on, "Location");
+    const file = try server.ask_whole("GET", address, "", "");
+    try std.testing.expect(std.mem.startsWith(u8, file, "HTTP/1.1 200 OK\r\n"));
+    try std.testing.expectEqualStrings("image/png", try header(file, "Content-Type"));
+    try std.testing.expect(std.mem.endsWith(u8, file, bytes));
+    const head_size = file.len - bytes.len;
+    try std.testing.expect(std.mem.endsWith(u8, file[0..head_size], "\r\n\r\n"));
+
+    const head = try server.ask_whole("HEAD", address, "", "");
+    try std.testing.expectEqualStrings(file[0..head_size], head);
+    // An address somebody changed is none.
+    const changed = try server.shell.fmt("{s}0", .{address[0 .. address.len - 1]});
+    if (std.mem.eql(u8, changed, address)) return;
+    try expect_no_file(server, changed);
+}
+
+fn expect_no_file(server: *Server, path: []const u8) !void {
+    const nothing = try server.ask("GET", path, "", "");
+    const unmapped = try server.ask("GET", "/no-such-page", "", "");
+    try std.testing.expectEqualStrings(unmapped.body, nothing.body);
+}
+
+test "packs: a private file is seen by nobody who has its name, and dev says why" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var server = try Server.init(shell, "private");
+    defer server.deinit();
+
+    try server.start("--development --failures-on-page");
+    const cookie = try visit(&server);
+    _, const done = try upload(&server, cookie, "a secret", .private);
+    try expect_no_file(&server, done.name);
+    // Nor by whoever sent it: a name is all that is asked.
+    const again = try server.ask_whole("GET", done.name, cookie, "");
+    try std.testing.expect(std.mem.indexOf(u8, again, "a secret") == null);
+    try std.testing.expect(std.mem.indexOf(u8, again, "Location") == null);
+    const why = "is a private file, so its name is no address";
+    try std.testing.expect(std.mem.indexOf(u8, try server.said(), why) != null);
+
+    // A file of no bytes is a file.
+    _, const empty = try upload(&server, cookie, "", .public);
+    try expect_seen(&server, empty.name, "");
+
+    // Several requests on one connection, a file among them.
+    _, const public = try upload(&server, cookie, "seen by all", .public);
+    const address = try header(try server.ask_whole("GET", public.name, "", ""), "Location");
+    const connection = try std.net.tcpConnectToAddress(
+        std.net.Address.initIp4(.{ 127, 0, 0, 1 }, server.port),
+    );
+    defer connection.close();
+
+    const line = "GET {s} HTTP/1.1\r\nHost: localhost\r\n";
+    try connection.writer().print(line ++ "\r\n" ++ line ++ "\r\n" ++ line ++
+        "Connection: close\r\n\r\n", .{ address, public.name, address });
+    const arena = shell.arena.allocator();
+    const all = try connection.reader().readAllAlloc(arena, 1 << 16);
+    try std.testing.expectEqual(2, std.mem.count(u8, all, "seen by all"));
+    try std.testing.expectEqual(1, std.mem.count(u8, all, "302 Found"));
 }
 
 /// The shop's own action, with the name in a text of it.

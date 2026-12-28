@@ -17,7 +17,9 @@
 //!   from the ages, the claims, the rows and the kind alone;
 //! - the files claimed in the database are those of the saves that
 //!   committed, all of them, and none that only a failed save named;
-//! - a visitor's passes are refused exactly from its limit on.
+//! - a visitor's passes are refused exactly from its limit on;
+//! - no file goes that a save has named, or that one could still name; and
+//!   in the end, days later, the files there are those of the saves.
 //!
 //! `pack_name_fuzz.zig` looks for names in any text, and
 //! `pack_store_fuzz.zig` holds the store to its contract: neither has a
@@ -59,6 +61,8 @@ const File = struct {
     pass_size: u8,
     named: bool = false,
     claimed: bool = false,
+    /// It was in the store whole, at some moment.
+    there: bool = false,
 
     fn pass(file: *const File) []const u8 {
         return file.pass_buffer[0..file.pass_size];
@@ -96,6 +100,7 @@ const Stats = struct {
     private: u32 = 0,
     failed_otherwise: u32 = 0,
     restarts: u32 = 0,
+    ended: u32 = 0,
 };
 
 const Env = struct {
@@ -111,6 +116,8 @@ const Env = struct {
     /// The latest time an action that writes was given: such times never go
     /// back, though the clock does.
     write_ms: i64,
+    /// The latest time there was.
+    time_ms: i64,
     rows_saved: u32,
     save_sequence: u32,
     stats: Stats,
@@ -159,6 +166,7 @@ fn round(env: *Env, allocator: std.mem.Allocator, wal_path: [:0]const u8) !void 
     env.visitor_passes = @splat(0);
     env.clock_s = 0;
     env.write_ms = 0;
+    env.time_ms = 0;
     env.rows_saved = 0;
     try h.init_with(allocator, .{ .wal = true, .wal_path = wal_path, .seed = env.prng.int(u64) });
     defer h.deinit();
@@ -178,7 +186,9 @@ fn round(env: *Env, allocator: std.mem.Allocator, wal_path: [:0]const u8) !void 
             .restart => try restart_event(env),
         }
         try claims_check(env);
+        files_check(env);
     }
+    try files_end(env);
 }
 
 fn now_ms(env: *Env) i64 {
@@ -310,6 +320,9 @@ fn put_event(env: *Env) void {
     // Every other call has ended: each event waits for its own answers.
     store.server_died();
     for (&env.h.packs.places) |*place| place.* = .{};
+    // Nobody answers its call either: it is made again.
+    const expiry = &env.h.packs.expiry;
+    if (expiry.asked and expiry.call.answer == null) expiry.asked = false;
 }
 
 fn done_event(env: *Env) !void {
@@ -498,4 +511,42 @@ fn claims_check(env: *Env) !void {
     const Count = struct { count: i64 };
     const rows = "SELECT count(*) AS count FROM login_codes;";
     assert(storage.query(Count, rows, .{}).?.count == env.rows_saved);
+}
+
+/// A file goes only when no save has named it and none can any more.
+fn files_check(env: *Env) void {
+    env.time_ms = @max(env.time_ms, now_ms(env));
+    for (env.files.slice()) |*file| {
+        if (env.h.packs_store.has(&file.object)) {
+            file.there = true;
+            continue;
+        }
+        if (!file.there) continue;
+        assert(!file.claimed);
+        assert(env.time_ms - file.object.time_ms >= pack_store.expiry_ms);
+    }
+}
+
+/// Days later, with a store that answers: the files that a save named are
+/// there, and no other.
+fn files_end(env: *Env) !void {
+    const h = &env.h;
+    const expiry = &h.packs.expiry;
+    h.packs_store.faults_stop();
+    for (0..32) |_| {
+        h.time_sim.advance(std.time.s_per_hour);
+        // It rests for 10 minutes after every look.
+        h.tick_all();
+        expiry.rest_tick = null;
+        for (0..100_000) |_| {
+            h.tick_all();
+            if (expiry.rest_tick != null) break;
+        } else @panic("packs_fuzz: what nobody saved is gone through without an end");
+        files_check(env);
+    }
+    for (env.files.const_slice()) |*file| {
+        const there = h.packs_store.has(&file.object);
+        assert(there == file.claimed);
+        if (file.there and !there) env.stats.ended += 1;
+    }
 }

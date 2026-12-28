@@ -201,9 +201,10 @@ pub const Memory = struct {
     pub fn link(
         store: *const Memory,
         object: *const Object,
+        download: []const u8,
         buffer: *[pack_store.link_size_max]u8,
     ) []const u8 {
-        return pack_link.write(buffer, object, store.now_ms, &store.link_key);
+        return pack_link.write(buffer, object, download, store.now_ms, &store.link_key);
     }
 
     // For the simulator and the tests.
@@ -233,9 +234,9 @@ pub const Memory = struct {
 
     /// The bytes a browser that follows `address` now is sent.
     pub fn link_follow(store: *const Memory, address: []const u8) ?[]const u8 {
-        const object = pack_link.open(address, store.now_ms, &store.link_key) orelse return null;
-        const index = store.entry_find(&object) orelse return null;
-        return store.entry_bytes(index)[0..object.size];
+        const opened = pack_link.open(address, store.now_ms, &store.link_key) orelse return null;
+        const index = store.entry_find(&opened.object) orelse return null;
+        return store.entry_bytes(index)[0..opened.object.size];
     }
 
     // Inside.

@@ -54,6 +54,15 @@ export interface OperationCall {
   data: Uint8Array;
 }
 
+/** What a run asks the server about its files (pack.ts): where to fetch
+ *  one or send one, over the run's slot (worker_host.ts). */
+export interface RunFiles {
+  signal: AbortSignal;
+  /** The one row of the answer. `call` is the function the worker
+   *  called, whose line a refusal carries. */
+  ask(what: "pack" | "unpack", parameters: unknown[], call: Function): Promise<any>;
+}
+
 /** The run of one worker function: what it may name, and what it named. */
 export class RunScope {
   readonly worker: string;
@@ -69,6 +78,8 @@ export class RunScope {
   /** Set by the first refused call or failed assertion; the run fails
    *  with it whatever it catches. */
   refused: Error | null = null;
+  /** Given by the worker host. */
+  files: RunFiles | null = null;
 
   constructor(
     worker: string, operations: ReadonlySet<string>,
@@ -152,6 +163,32 @@ export function runFail(error: Error): boolean {
   if (scope === null || !scope.open) return false;
   if (scope.refused === null) scope.refused = error;
   return true;
+}
+
+/**
+ * The files of the run that `what` (`pack` or `unpack`) is called in.
+ * Throws where there is none. A run whose call is refused is not marked,
+ * as one whose `action` is: a worker that catches this has no name and no
+ * bytes to go on with, and one that does not has thrown.
+ */
+export function runFiles(what: string): RunFiles {
+  const scope = scopes.getStore();
+  if (scope === undefined) {
+    if (open.scope === null) {
+      throw new Error(
+        `${what}: only a [worker] can call it. A handler phase reads no file and sends none: a ` +
+        `handle asks a worker to, worker.<name>(id, data), and a page packs its own`);
+    }
+    throw new Error(
+      `${what}: the worker .${open.scope.worker} is running, but this call lost its run: it was ` +
+      `made from a callback that a library ran outside the run's execution. Call it from the ` +
+      `worker's own code, after an await of that callback's result`);
+  }
+  if (!scope.open) {
+    throw new Error(`${what}: the worker .${scope.worker} has already ended`);
+  }
+  assert(scope.files !== null, "the worker host gives a run its files");
+  return scope.files!;
 }
 
 const encoder = new TextEncoder();

@@ -39,6 +39,8 @@ const unfinished_prefix = "unfinished-";
 /// tell, and a start leaves the unfinished files past it.
 const entries_max = 1_000_000;
 
+pub const page_size = std.heap.page_size_min;
+
 pub const Folder = struct {
     directory: std.fs.Dir,
     now_ms: i64,
@@ -97,14 +99,15 @@ pub const Folder = struct {
     pub fn link(
         store: *const Folder,
         object: *const Object,
+        download: []const u8,
         buffer: *[pack_store.link_size_max]u8,
     ) []const u8 {
-        return pack_link.write(buffer, object, store.now_ms, &store.link_key);
+        return pack_link.write(buffer, object, download, store.now_ms, &store.link_key);
     }
 
     /// The file that whoever asks for `address` now may be sent: the
     /// server asks, since here the server is who the address leads to.
-    pub fn link_open(store: *const Folder, address: []const u8) ?Object {
+    pub fn link_open(store: *const Folder, address: []const u8) ?pack_link.Opened {
         return pack_link.open(address, store.now_ms, &store.link_key);
     }
 
@@ -221,6 +224,23 @@ pub const Folder = struct {
         return .{ .there = object.size };
     }
 
+    /// The file as it is on the disk, for a connection to send from; the
+    /// caller unmaps it unless it is empty. A file cut short while it is
+    /// sent ends the send with an error: the kernel reads it, not this
+    /// program.
+    pub fn file_map(store: *const Folder, object: *const Object) ![]align(page_size) const u8 {
+        var name_buffer: [pack_name.key_size_max]u8 = undefined;
+        const file = try store.directory.openFile(file_name(object, &name_buffer), .{});
+        defer file.close();
+
+        const size = (try file.stat()).size;
+        if (size != object.size) return error.SizeIsNotTheNames;
+        // Nothing maps no bytes.
+        if (size == 0) return &.{};
+        const flags: std.posix.MAP = .{ .TYPE = .SHARED };
+        return try std.posix.mmap(null, object.size, std.posix.PROT.READ, flags, file.handle, 0);
+    }
+
     fn do_list(
         store: *Folder,
         kind: pack_name.Kind,
@@ -290,8 +310,9 @@ const TestHarness = struct {
         address: []const u8,
         into: []u8,
     ) pack_contract.Followed {
-        const object = harness.store.link_open(address) orelse return .refused;
-        var call: Call = .{ .request = .{ .get = .{ .object = object, .into = into } } };
+        const opened = harness.store.link_open(address) orelse return .refused;
+        const get: pack_store.Request = .{ .get = .{ .object = opened.object, .into = into } };
+        var call: Call = .{ .request = get };
         harness.store.submit(&call);
         harness.turn();
         return switch (call.answer.?) {

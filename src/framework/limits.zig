@@ -484,6 +484,14 @@ pub const met = [_]Limit{
     },
     .{
         .group = .uploads,
+        .name = "pack_download_max",
+        .value = pack_store.download_size_max,
+        .unit = .bytes,
+        .what = "The name a file is saved under, `page.pack(name, { download })`",
+        .why = "A file's name is seldom over 60 bytes, and an address carries it.",
+    },
+    .{
+        .group = .uploads,
         .name = "pack_store.pass_ms",
         .value = pack_store.pass_ms,
         .unit = .milliseconds,

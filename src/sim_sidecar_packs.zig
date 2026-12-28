@@ -14,18 +14,22 @@ const constants = @import("framework/constants.zig");
 const pack_name = @import("framework/pack_name.zig");
 const pack_pass = @import("framework/pack_pass.zig");
 const pack_store = @import("framework/pack_store.zig");
+const protocol = @import("framework/protocol.zig");
 const saves = @import("framework/saves.zig");
 const Folder = @import("framework/pack_folder.zig").Folder;
 const Uploads = @import("framework/connection_upload.zig").Uploads;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const sim_io = @import("sim_io.zig");
 const Object = pack_name.Object;
+const Value = protocol.Value;
 const TestHarness = sidecar_harness.TestHarness;
 const native_script = sidecar_harness.native_script;
 const two_trips_path = sidecar_harness.two_trips_path;
 
 const key: *const auth.Key = &auth.Key.init(&sim_io.test_pack_key);
 const minute_ms = std.time.ms_per_min;
+
+const login_path = "/login";
 
 const engine_headers = "Kissly-Request: 00112233445566778899aabbccddeeff 3\r\n" ++
     sidecar_harness.engine_build_header;
@@ -739,6 +743,212 @@ test "packs: whatever the store does, a name is only ever given to a file that i
 }
 
 // =====================================================================
+// What nobody saved ends (`framework/server_packs_expiry.zig`).
+// =====================================================================
+
+/// Until every hour that is due has been gone through once more.
+fn expiry_run(h: *TestHarness) !void {
+    const expiry = &h.packs.expiry;
+    expiry.rest_tick = null;
+    for (0..1000 * std.time.ms_per_s) |_| {
+        h.tick_all();
+        if (expiry.rest_tick != null) return;
+    }
+    return error.TestUnexpectedResult;
+}
+
+fn hours_pass(h: *TestHarness, hours: i64) void {
+    h.time_sim.advance(hours * std.time.s_per_hour);
+    h.tick_all();
+}
+
+fn hours_left(h: *TestHarness) bool {
+    return h.storage.pack_hour_next(null, std.math.maxInt(i64), 1 << 40) != null;
+}
+
+/// An upload that its store ends only `late_ms` from now, for a browser
+/// that is gone.
+fn upload_late(h: *TestHarness, object: *const Object, late_ms: i64) void {
+    var call: pack_store.Call = .{
+        .request = .{ .put = .{ .object = object.*, .bytes = "the bytes" } },
+    };
+    h.packs_store.submit(&call);
+    for (&h.packs_store.operations) |*operation| {
+        if (operation.call == &call) operation.effect_ms = h.packs_store.now_ms + late_ms;
+    }
+    h.packs_store.server_died();
+}
+
+/// A file as another program, or a server of another database, left it.
+fn stored(h: *TestHarness, object: *const Object) void {
+    var address: [pack_store.link_size_max]u8 = undefined;
+    upload(h, pack_pass.put_address_write(&address, object, key), "the bytes");
+}
+
+test "packs: a file that nobody saved ends, and every other stays" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    // The first is saved. The last comes late: its upload began in time.
+    var objects: [4]Object = undefined;
+    for (&objects, 0..) |*object, index| {
+        const said = try page.post(pack_pass.path, if (index == 1)
+            "{\"size\":9,\"type\":\"image/png\",\"public\":true}"
+        else
+            pass_ask);
+        object.* = pack_pass.put_address_read(said.put, key).?;
+        if (index == 3) {
+            upload_late(&h, object, 5 * std.time.ms_per_hour);
+            continue;
+        }
+        upload(&h, said.put, "the bytes");
+        const done = try page.done(said.pass);
+        if (index > 0) continue;
+        var sql_buffer: [sql_size_max]u8 = undefined;
+        h.sidecar.write_sql = row_with(&sql_buffer, "a", done.name);
+        h.prepare_next_request();
+        try (try post(&h)).expect_ok();
+    }
+    // Of a site that has the same bucket, and the same key: a copy.
+    var foreign = objects[1];
+    foreign.random ^= 1 << 100;
+    stored(&h, &foreign);
+
+    const late = &objects[3];
+    const kept = [_]*const Object{ &objects[0], &foreign };
+    const ended = [_]*const Object{ &objects[1], &objects[2] };
+    // Not a moment too soon: an hour more than any save may take.
+    hours_pass(&h, 2);
+    try expiry_run(&h);
+    for (kept ++ ended) |object| try std.testing.expect(h.packs_store.has(object));
+
+    const mark = marks.check("nobody saved");
+    hours_pass(&h, 1);
+    try expiry_run(&h);
+    try mark.expect_hit();
+    for (kept) |object| try std.testing.expect(h.packs_store.has(object));
+    for (ended) |object| try std.testing.expect(!h.packs_store.has(object));
+
+    hours_pass(&h, 3);
+    try expiry_run(&h);
+    try std.testing.expect(h.packs_store.has(late));
+    try std.testing.expect(hours_left(&h));
+    hours_pass(&h, 24);
+    try expiry_run(&h);
+    try std.testing.expect(!h.packs_store.has(late));
+    for (kept) |object| try std.testing.expect(h.packs_store.has(object));
+    try std.testing.expect(!hours_left(&h));
+
+    // The next upload is of an hour of its own.
+    _ = try page.post(pack_pass.path, pass_ask);
+    try std.testing.expect(hours_left(&h));
+}
+
+test "packs: a clock set back while an hour is gone through ends no file that can be saved" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    const said = try page.post(pack_pass.path, pass_ask);
+    const object = pack_pass.put_address_read(said.put, key).?;
+    upload(&h, said.put, "the bytes");
+    // The hour is taken by a clock three hours ahead, and its list asked for.
+    const expiry = &h.packs.expiry;
+    expiry.rest_tick = null;
+    h.time_sim.advance(3 * std.time.s_per_hour);
+    for (0..1000) |_| {
+        h.tick_all();
+        if (expiry.asked and expiry.kind == .private) break;
+    }
+    try std.testing.expect(expiry.asked and expiry.kind == .private);
+    const mark = marks.check("could not all be deleted");
+    h.time_sim.advance(-3 * std.time.s_per_hour);
+    // The answer, by hand: the simulated store waits for its own clock.
+    h.packs_store.server_died();
+    expiry.objects[0] = object;
+    expiry.call.answer = .{ .listed = .{ .count = 1, .more = false } };
+    h.tick_all();
+    try std.testing.expect(!expiry.looking);
+    try mark.expect_hit();
+    try std.testing.expect(h.packs_store.has(&object));
+    // Not forgotten either.
+    hours_pass(&h, 3);
+    try expiry_run(&h);
+    try std.testing.expect(!h.packs_store.has(&object));
+}
+
+test "packs: whatever the store does, exactly what was saved is there in the end" {
+    for (0..8) |seed| {
+        var h: TestHarness = undefined;
+        try h.init_with(std.testing.allocator, .{
+            .wal = false,
+            .wal_path = "",
+            .seed = seed,
+        });
+        defer h.deinit();
+
+        h.connect_sidecar();
+        h.connect_http();
+        var page = Page.init(&h);
+        defer page.deinit();
+
+        var objects: [28]Object = undefined;
+        for (&objects, 0..) |*object, index| {
+            const said = try page.post(pack_pass.path, pass_ask);
+            object.* = pack_pass.put_address_read(said.put, key).?;
+            var call: pack_store.Call = .{
+                .request = .{ .put = .{ .object = object.*, .bytes = "the bytes" } },
+            };
+            h.packs_store.submit(&call);
+            h.tick_all();
+            h.packs_store.server_died();
+            // Some hours have many files, and some a few.
+            if (index % 12 == 11) hours_pass(&h, 1);
+        }
+        // Those that are there now are saved, one of two.
+        for (&objects, 0..) |*object, index| {
+            if (index % 2 == 0 or !h.packs_store.has(object)) continue;
+            var key_buffer: [pack_name.key_size_max]u8 = undefined;
+            h.storage.begin();
+            assert(h.storage.pack_claim(object.key_write(&key_buffer)));
+            h.storage.commit();
+        }
+        for (0..200) |_| {
+            if (!hours_left(&h)) break;
+            hours_pass(&h, 1);
+            try expiry_run(&h);
+            if (seed % 2 == 0) {
+                // A server that dies loses where it was, and nothing else.
+                h.packs.expiry = .{};
+                h.packs_store.server_died();
+            }
+        } else return error.TestUnexpectedResult;
+        var saved: u32 = 0;
+        for (&objects) |*object| {
+            var key_buffer: [pack_name.key_size_max]u8 = undefined;
+            const claimed = h.storage.pack_claimed(object.key_write(&key_buffer));
+            try std.testing.expectEqual(claimed, h.packs_store.has(object));
+            saved += @intFromBool(claimed);
+        }
+        try std.testing.expect(saved > 0);
+        try std.testing.expect(saved < objects.len);
+    }
+}
+
+// =====================================================================
 // The folder of a development server, which takes the files in itself.
 // =====================================================================
 
@@ -806,6 +1016,39 @@ fn put_ended(f: *FolderHarness) ![]const u8 {
         f.h.tick_all();
     }
     return error.TestUnexpectedResult;
+}
+
+test "packs: an hour with more files than one list holds is gone through whole" {
+    var f: FolderHarness = undefined;
+    try f.init();
+    defer f.deinit();
+
+    const h = &f.h;
+    h.tick_all();
+    for (0..2 * pack_store.list_max + 1) |index| {
+        const object = @TypeOf(h.server).PackExpiry.object_make(
+            &h.server,
+            if (index % 100 == 99) .private else .public,
+            9,
+            .pdf,
+        );
+        var call: pack_store.Call = .{
+            .request = .{ .put = .{ .object = object, .bytes = "the bytes" } },
+        };
+        f.folder.submit(&call);
+        h.tick_all();
+        try std.testing.expect(call.answer.? == .saved);
+        // The last of the first list, and one of the last.
+        if (index != 99 and index != 200) continue;
+        var key_buffer: [pack_name.key_size_max]u8 = undefined;
+        h.storage.begin();
+        assert(h.storage.pack_claim(object.key_write(&key_buffer)));
+        h.storage.commit();
+    }
+    try f.expect_files(2 * pack_store.list_max + 1);
+    hours_pass(h, 3);
+    try expiry_run(h);
+    try f.expect_files(2);
 }
 
 test "packs: a folder takes the file in itself, in whatever parts it comes" {
@@ -945,4 +1188,318 @@ test "packs: a folder takes so many files at once, and no more" {
         place.* = null;
     }
     try f.expect_files(0);
+}
+
+/// A list of one item, a file (`protocol.ItemKind.pack`).
+fn pack_list(buffer: *[512]u8, name: []const u8, download: []const u8) []const u8 {
+    var stream = std.io.fixedBufferStream(buffer);
+    const writer = stream.writer();
+    writer.writeByte(1) catch unreachable;
+    writer.writeByte(@intFromEnum(protocol.ItemKind.pack)) catch unreachable;
+    writer.writeInt(u32, @intCast(name.len + 1 + download.len), .big) catch unreachable;
+    writer.print("{s}\n{s}", .{ name, download }) catch unreachable;
+    return stream.getWritten();
+}
+
+/// Sent on to `file`'s address, by an answer that is kept as `kept` says.
+fn expect_sent_on(
+    h: *TestHarness,
+    file: *const File,
+    download: []const u8,
+    kept: []const u8,
+) !void {
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(302, response.status_code);
+    try std.testing.expectEqualStrings("", response.body);
+    const client = &h.io.clients[TestHarness.http_slot];
+    const headers = client.recv_buf[0..client.recv_len];
+    var address_buffer: [pack_store.link_size_max]u8 = undefined;
+    const address = h.packs.store.link(&file.object, download, &address_buffer);
+    var line_buffer: [pack_store.link_size_max + 64]u8 = undefined;
+    for ([_][]const u8{ "Location", "Cache-Control" }, [_][]const u8{ address, kept }) |n, v| {
+        const line = try std.fmt.bufPrint(&line_buffer, "\r\n{s}: {s}\r\n", .{ n, v });
+        try std.testing.expect(std.mem.indexOf(u8, headers, line) != null);
+    }
+}
+
+test "packs: a render that answers with a file sends the browser to it" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    var list_buffer: [512]u8 = undefined;
+    // An old one too: what a name opens has nothing to do with its age.
+    for ([_]i64{ minute_ms, 90 * 24 * 60 * minute_ms }) |age_ms| {
+        for ([_]pack_name.Kind{ .public, .private }) |kind| {
+            for ([_][]const u8{ "", "paye d'août.pdf" }) |download| {
+                const file = File.init(&h, kind, age_ms, 7);
+                h.sidecar.items = pack_list(&list_buffer, file.name(), download);
+                h.io.inject_get(TestHarness.http_slot, login_path);
+                try expect_sent_on(&h, &file, download, "no-store");
+                h.prepare_next_request();
+            }
+        }
+    }
+    // A write may answer so: its writes are made.
+    const file = File.init(&h, .private, minute_ms, 9);
+    h.sidecar.items = pack_list(&list_buffer, file.name(), "");
+    var sql_buffer: [sql_size_max]u8 = undefined;
+    h.sidecar.write_sql = row_with(&sql_buffer, "written", "");
+    h.inject_post();
+    try expect_sent_on(&h, &file, "", "no-store");
+    try std.testing.expect(row_saved(&h, "written"));
+}
+
+test "packs: a file that cannot be shown fails its answer whole, and says why" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try h.failures_record(8, false);
+    h.connect_sidecar();
+    h.connect_http();
+    var file = File.init(&h, .private, minute_ms, 7);
+    var list_buffer: [512]u8 = undefined;
+    var sql_buffer: [sql_size_max]u8 = undefined;
+    h.sidecar.write_sql = row_with(&sql_buffer, "written", "");
+
+    // The page's script asked.
+    h.sidecar.items = pack_list(&list_buffer, file.name(), "");
+    var body_buffer: [128]u8 = undefined;
+    const body = h.post_body(&body_buffer);
+    h.io.inject_post_with_headers(TestHarness.http_slot, "/products", body, engine_headers);
+    const notice = h.wait_response() orelse return error.TestUnexpectedResult;
+    try notice.expect_failure_notice(.failed);
+    try expect_not_shown(&h, "the page's script asked");
+
+    // No file's name: its mac changed, its public name's letter, any text.
+    file.name_buffer[pack_name.prefix.len] = 'p';
+    for ([_][]const u8{ file.name(), "", "a payslip" }) |name| {
+        h.sidecar.items = pack_list(&list_buffer, name, "");
+        h.inject_post();
+        const response = h.wait_response() orelse return error.TestUnexpectedResult;
+        try response.expect_failure(.failed);
+        try expect_not_shown(&h, "the name is no file's of this server");
+    }
+    try std.testing.expect(!row_saved(&h, "written"));
+}
+
+fn expect_not_shown(h: *TestHarness, why: []const u8) !void {
+    const record = h.failure_newest().?;
+    try std.testing.expectEqual(
+        @intFromEnum(failure_record.Cause.pack_not_shown),
+        record.cause,
+    );
+    try std.testing.expect(std.mem.indexOf(u8, record.text(), "[render] .") != null);
+    try std.testing.expect(std.mem.indexOf(u8, record.text(), why) != null);
+    h.prepare_next_request();
+}
+
+test "packs: an answer with a file that breaks the protocol is refused" {
+    // Null: a name that is a file's.
+    const Case = struct { ?[]const u8, []const u8, []const u8 };
+    for ([_]Case{
+        .{ null, "a/b.pdf", "is saved under what is no file's name" },
+        .{ null, "a\nb.pdf", "is saved under what is no file's name" },
+        .{ null, "a" ** 101, "is saved under what is no file's name" },
+        .{ "a\rb", "", "holds a byte that no name does" },
+        .{ "a" ** 107, "", "is longer than a name is" },
+        .{ null, "", "a file is the whole answer" },
+        .{ "a", "", "has no line feed after its name" },
+    }, 0..) |case, index| {
+        // One a case: a process that breaks the protocol is not kept.
+        var h: TestHarness = undefined;
+        try h.init();
+        defer h.deinit();
+
+        try h.failures_record(8, false);
+        h.connect_sidecar();
+        h.connect_http();
+        const file = File.init(&h, .private, minute_ms, 7);
+        var list_buffer: [512]u8 = undefined;
+        var list = pack_list(&list_buffer, case[0] orelse file.name(), case[1]);
+        if (index == 5) {
+            const empty_html = [_]u8{ @intFromEnum(protocol.ItemKind.html), 0, 0, 0, 0 };
+            stdx.copy_disjoint(.exact, u8, list_buffer[list.len..][0..empty_html.len], &empty_html);
+            list_buffer[0] = 2;
+            list = list_buffer[0 .. list.len + empty_html.len];
+        }
+        if (index == 6) {
+            list_buffer[5] = 1;
+            list = list[0 .. list.len - 1];
+        }
+        h.sidecar.items = list;
+        const mark = marks.check("handle RESULT refused: ");
+        h.io.inject_get(TestHarness.http_slot, login_path);
+        const response = h.wait_response() orelse return error.TestUnexpectedResult;
+        const said = std.mem.indexOf(u8, mark.message(), case[2]) != null;
+        try mark.expect_hit();
+        try std.testing.expect(said);
+        try response.expect_failure(.failed);
+        try std.testing.expectEqual(
+            @intFromEnum(failure_record.Cause.answer_violation),
+            h.failure_newest().?.cause,
+        );
+    }
+}
+
+test "packs: a public file's name leads to it, and a private one's nowhere" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    // No sidecar: no handler is asked.
+    h.connect_http();
+    const public = File.init(&h, .public, 90 * 24 * 60 * minute_ms, 7);
+    // On one connection, which is kept.
+    for (0..3) |_| {
+        h.io.inject_get(TestHarness.http_slot, public.name());
+        try expect_sent_on(&h, &public, "", "public, max-age=86400");
+        try std.testing.expect(!h.io.clients[TestHarness.http_slot].server_closed);
+        h.io.clear_response(TestHarness.http_slot);
+    }
+    const private = File.init(&h, .private, minute_ms, 7);
+    const mark = marks.check("unmapped request");
+    h.io.inject_get(TestHarness.http_slot, private.name());
+    for (0..TestHarness.max_wait_ticks) |_| {
+        h.tick_all();
+        if (h.io.read_close_response(TestHarness.http_slot)) |response| {
+            try mark.expect_hit();
+            try std.testing.expectEqual(200, response.status_code);
+            break;
+        }
+    } else return error.TestUnexpectedResult;
+}
+
+/// The one row a worker is answered with, by its columns' places.
+fn worker_row(h: *TestHarness, query_id: u16, ask: *const sidecar_harness.WorkerAsk) ![3]Value {
+    const answer = sidecar_harness.worker_ask(h, query_id, ask).?;
+    if (answer != .rows) {
+        std.debug.print("refused: {s}\n", .{answer.failed.text});
+        return error.TestUnexpectedResult;
+    }
+    const header = protocol.read_row_set_header(answer.rows, 0).?;
+    try std.testing.expectEqual(3, header.count);
+    const count = protocol.read_row_count(answer.rows, header.pos).?;
+    try std.testing.expectEqual(1, count.count);
+    var values: [3]Value = undefined;
+    var pos = count.pos;
+    for (&values) |*value| {
+        const read = protocol.read_value(answer.rows, pos).?;
+        value.* = read.value;
+        pos = read.pos;
+    }
+    try std.testing.expectEqual(answer.rows.len, pos);
+    return values;
+}
+
+const here = "http://127.0.0.1:0";
+
+test "packs: a worker fetches a file, sends one, and its action saves the name" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    const photo = "the photo";
+    var name_buffer: [pack_name.name_size_max]u8 = undefined;
+    const name = name: {
+        const said = try page.post(pack_pass.path, pass_ask);
+        var pass_buffer: [pack_pass.pass_size_max]u8 = undefined;
+        const pass = try std.fmt.bufPrint(&pass_buffer, "{s}", .{said.pass});
+        upload(&h, said.put, photo);
+        const done = try page.done_settled(pass);
+        break :name try std.fmt.bufPrint(&name_buffer, "{s}", .{done.name});
+    };
+
+    h.prepare_next_request();
+    _ = try h.dispatch_worker();
+    const from = try worker_row(&h, 0, &.{ .mode = .unpack, .params = &.{.{ .text = name }} });
+    try std.testing.expect(std.mem.startsWith(u8, from[0].text, here));
+    const linked = h.packs_store.link_follow(from[0].text[here.len..]).?;
+    try std.testing.expectEqualStrings(photo, linked);
+    try std.testing.expectEqualStrings("image/jpeg", from[1].text);
+    try std.testing.expectEqual(@as(i64, photo.len), from[2].integer);
+
+    const small = "small";
+    const to = try worker_row(&h, 1, &.{ .mode = .pack, .params = &.{
+        .{ .integer = small.len },
+        .{ .text = "image/webp" },
+        .{ .integer = 1 },
+    } });
+    try std.testing.expectEqualStrings("image/webp", to[1].text);
+    var made_buffer: [pack_name.name_size_max]u8 = undefined;
+    const made = try std.fmt.bufPrint(&made_buffer, "{s}", .{to[2].text});
+    const object = pack_name.read(made, key).?;
+    try std.testing.expectEqual(.public, object.kind);
+    try std.testing.expectEqual(small.len, object.size);
+    upload(&h, to[0].text[here.len..], small);
+    try std.testing.expect(h.packs_store.has(&object));
+
+    var row_buffer: [sql_size_max]u8 = undefined;
+    h.sidecar.write_sql = row_with(&row_buffer, "worker", made);
+    h.worker_answer(.{ .named = .{
+        .operation = .complete_order,
+        .id = 1,
+        .data = "{}",
+    } });
+    h.run_until(TestHarness.worker_lifecycle_settled);
+    try std.testing.expect(row_saved(&h, "worker"));
+}
+
+test "packs: what a worker asks of files and is not given, and its run goes on" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    _ = try h.dispatch_worker();
+
+    const size: Value = .{ .integer = 9 };
+    const jpeg: Value = .{ .text = "image/jpeg" };
+    const public: Value = .{ .integer = 1 };
+    const cases = [_]struct { ask: sidecar_harness.WorkerAsk, why: []const u8 }{
+        .{ .ask = .{ .mode = .unpack }, .why = "as its SDK asks" },
+        .{ .ask = .{ .mode = .unpack, .params = &.{size} }, .why = "as its SDK asks" },
+        .{ .ask = .{ .mode = .unpack, .params = &.{ jpeg, jpeg } }, .why = "as its SDK asks" },
+        .{
+            .ask = .{ .mode = .unpack, .sql = "SELECT 1", .params = &.{jpeg} },
+            .why = "as its SDK asks",
+        },
+        .{ .ask = .{ .mode = .unpack, .params = &.{jpeg} }, .why = "no file's of this server" },
+        .{ .ask = .{ .mode = .pack, .params = &.{ jpeg, jpeg, public } }, .why = "as its SDK" },
+        .{ .ask = .{ .mode = .pack, .params = &.{ size, jpeg } }, .why = "as its SDK asks" },
+        .{
+            .ask = .{ .mode = .pack, .params = &.{ .{ .integer = -1 }, jpeg, public } },
+            .why = "the most is 16777216",
+        },
+        .{
+            .ask = .{ .mode = .pack, .params = &.{
+                .{ .integer = pack_store.size_max + 1 }, jpeg, public,
+            } },
+            .why = "the most is 16777216",
+        },
+        .{
+            .ask = .{ .mode = .pack, .params = &.{ size, .{ .text = "text/html" }, public } },
+            .why = ".webp",
+        },
+    };
+    for (&cases, 0..) |*case, query_id| {
+        const answer = sidecar_harness.worker_ask(&h, @intCast(query_id), &case.ask).?;
+        try std.testing.expect(answer == .failed);
+        errdefer std.debug.print("{s}\n", .{answer.failed.text});
+        try std.testing.expect(std.mem.indexOf(u8, answer.failed.text, case.why) != null);
+    }
+    try std.testing.expect(sidecar_harness.worker_query(&h, cases.len, "SELECT 1"));
+    h.worker_answer(.none);
+    h.run_until(TestHarness.worker_lifecycle_settled);
 }

@@ -34,6 +34,7 @@
 //   U  events dispatched at an element before the engine has seen it: a
 //      frame's load as the parser, a handler or an answer inserts it, a
 //      focus at once
+//   Y  files: `pack` in a call's data, and an upload that goes wrong
 //   V  an answer's pieces in the order written, and one that fails
 //   X  what each answer says was done, and a call the page does not catch
 //   I  the policy over every page above, and the console
@@ -208,6 +209,7 @@ try {
   if (runs('V')) await sectionV()
   if (runs('W')) await sectionW()
   if (runs('X')) await sectionX()
+  if (runs('Y')) await sectionY()
   if (runs('I')) await sectionI()
 } catch (error) {
   results.push({ section, name: 'the run', pass: false })
@@ -904,7 +906,7 @@ async function sectionL() {
   check('the engine\'s sources read no property a form or a document has, but through src/dom.js or from an object of the engine\'s own (shadow_lint.js)', found, [])
   const others = fs.readdirSync(source).filter((file) => file.endsWith('.js') && !['engine.js', 'dom.js'].includes(file))
   check('... and its other modules name no part of the DOM at all', others.map((file) => [file, pure(fs.readFileSync(path.join(source, file), 'utf8'))]),
-    [['arrival.js', null], ['wire.js', null]])
+    [['arrival.js', null], ['pack.js', null], ['wire.js', null]])
   check('... and the lint finds one that is planted', shadowed('const a = 1 // x.id\nif (form.id === `${top.name}`) e.parentElement?.closest("x.id")\n', names.form).map((f) => `${f.line} ${f.receiver}.${f.property}`),
     ['2 form.id', '2 top.name', '2 e.parentElement', '2 parentElement.closest'])
 }
@@ -1455,6 +1457,85 @@ async function sectionW() {
   const verdicts = await js(`${JSON.stringify(cases)}.map((c) => { try { document.querySelectorAll(c.selector); return false } catch { return true } })`)
   check(`the build's selector check agrees with this browser on each of its ${cases.length} cases`,
     cases.filter((c, i) => c.refused !== verdicts[i]).map((c) => c.selector), [])
+}
+
+// The files of a call go first, the call after them with their names; one
+// that cannot be sent leaves the call unmade.
+async function sectionY() {
+  section = 'Y'
+  control.reset()
+  await open('/board')
+  const kinds = (from) => ctl.log.slice(from).map((l) => l.kind)
+    .filter((kind) => kind === 'call' || kind.startsWith('pack-'))
+  const file = (text, name = 'a.JPG', type = 'image/jpeg') =>
+    `new File([${JSON.stringify(text)}], '${name}', { type: '${type}' })`
+  const add = async (data, setup = {}) => {
+    ctl.packs = { ...ctl.packs, stored: new Map(), cut: 0, lost: 0, late: 0, status: 200, refused: null, ...setup }
+    const from = ctl.log.length
+    const settled = await settle(await start(`kissly.action.board_add(null, ${data})`), 20000)
+    return [settled, ctl.log.slice(from).filter((l) => l.kind === 'call').map((l) => l.body.text), kinds(from)]
+  }
+  const whole = ['pack-ask', 'pack-put', 'pack-done', 'call']
+  check('a file in a call: allowed, sent, asked for its name, and then the call, which holds it',
+    await add(`{ text: pack(${file('one')}, { public: true }) }`), ['resolved', ['/kissly-pack/name-of-one'], whole])
+  const asked = ctl.log.findLast((l) => l.kind === 'pack-ask').body
+  check('... its size, type, ending and whether anyone may see it', asked, { size: 3, type: 'image/jpeg', ending: 'jpg', public: true })
+  const put = ctl.log.findLast((l) => l.kind === 'pack-put').headers
+  check('... the bytes under the headers of the pass', [put['content-type'], put['content-encoding'], put['if-none-match'], put['content-length']],
+    ['image/jpeg', 'identity', '*', '3'])
+  const several = await add(`{ text: [pack(${file('b')}, {}), { deep: pack(${file('c')}, {}) }] }`)
+  check('several, anywhere in the data: each name in its place, the call once',
+    [several[0], several[1], several[2].filter((kind) => kind === 'call').length, several[2].at(-1)],
+    ['resolved', [['/kissly-pack/name-of-b', { deep: '/kissly-pack/name-of-c' }]], 1, 'call'])
+  const twice = await add(`(() => { const p = pack(${file('d')}, {}); return { text: [p, p] } })()`)
+  check('one pack in two places is one upload', twice, ['resolved', [['/kissly-pack/name-of-d', '/kissly-pack/name-of-d']], whole])
+  // Firefox may send a PUT again of its own accord when its connection ends
+  // without an answer (a PUT twice is one). The store then has the file, and
+  // refuses the second: as good. So two in a row are one here.
+  const puts = ([settled, bodies, said]) =>
+    [settled, bodies, said.filter((kind, i) => kind !== 'pack-put' || said[i - 1] !== kind)]
+  check('an answer lost, and the file there: no second upload', puts(await add(`{ text: pack(${file('e')}, {}) }`, { lost: 1 })),
+    ['resolved', ['/kissly-pack/name-of-e'], whole])
+  check('a file that is there late: asked again', await add(`{ text: pack(${file('f')}, {}) }`, { late: 2 }),
+    ['resolved', ['/kissly-pack/name-of-f'], ['pack-ask', 'pack-put', 'pack-done', 'pack-done', 'pack-done', 'call']])
+  const again = await add(`{ text: pack(${file('g')}, {}) }`, { cut: 1 })
+  check('an upload that is cut is sent again', [again[0], again[1], again[2].filter((kind) => kind === 'pack-put').length, again[2].slice(-3)],
+    ['resolved', ['/kissly-pack/name-of-g'], 2, ['pack-put', 'pack-done', 'call']])
+  const rejected = (why) => `rejected: NotConfirmed true: action.board_add: ${why}; nothing was changed`
+  const refused = await add(`{ text: pack(${file('h')}, {}) }`, { refused: 'This file is larger than 16 MB. Choose a smaller one.' })
+  check('a file the server does not take: the call is not made, and rejects, nothing changed',
+    refused, [rejected('the server did not take the file (too_large)'), [], ['pack-ask']])
+  const down = await add(`{ text: pack(${file('i')}, {}) }`, { status: 403 })
+  check('a store that refuses it, three times: the same', [down[0], down[1], down[2].includes('call'), down[2].filter((kind) => kind === 'pack-put').length],
+    [rejected('the file did not reach the store: it answered 403'), [], false, 3])
+  // Nobody catches it: the engine's notice, in the server's words.
+  ctl.packs.refused = 'This file is larger than 16 MB. Choose a smaller one.'
+  await js(`void kissly.action.board_add(null, { text: pack(${file('j')}, {}) })`)
+  await until(`document.getElementById('kissly-failure')?.textContent`, 'the notice')
+  check('... and a page that does not catch it: the engine\'s notice, in the server\'s words', [
+    await text('#kissly-failure'), await js(`document.getElementById('kissly-failure').dataset.tigerWebFailure`)],
+    ['The file was not added. This file is larger than 16 MB. Choose a smaller one.', 'nothing-applied'])
+  const from = ctl.log.length
+  const thrown = async (data, says) => {
+    const said = await settle(await start(`kissly.action.board_add(null, { text: ${data} })`))
+    return said.startsWith(`threw:TypeError:${says}`) ? 'as said' : said
+  }
+  const k = file('k')
+  check('what pack is not given throws at the call, before anything is sent', [
+    await thrown(`pack(document.createElement('input').files?.[0], {})`, 'pack: no file is given; ask first'),
+    await thrown(`pack('a.jpg', {})`, 'pack: a string is not a file'),
+    await thrown(`pack(${k})`, 'pack: its options are left out'),
+    await thrown(`pack(${k}, { private: true })`, 'pack: it has no option "private"'),
+    await thrown(`pack(${k}, { public: 1 })`, 'pack: public is true or false'),
+    await thrown(`[1, 2, 3, 4, 5].map(() => pack(${k}, {}))`, 'action.board_add: a call takes at most 4 files'),
+    kinds(from)], [...Array(6).fill('as said'), []])
+  check('a pack kept anywhere but in a call says so', await js(`(() => { try { return JSON.stringify(pack(${file('l')}, {})) } catch (e) { return e.name } })()`), 'TypeError')
+  check('it is the engine\'s kissly.pack', await js('pack === kissly.pack'), true)
+  await harvest(current)
+  current = null
+  // Meant: the store's refusals and the call nobody caught.
+  for (let i = consoleErrors.length - 1; i >= 0; i--)
+    if (consoleErrors[i].where.startsWith('Y ') && /status of 403|too_large/.test(consoleErrors[i].line)) consoleErrors.splice(i, 1)
 }
 
 async function sectionI() {
