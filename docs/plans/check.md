@@ -518,6 +518,16 @@ a cancel 7; the twelve 101 of 120; the shop as it is nothing. Time added
 to the shop's check: none that can be measured (medians of ten seeds,
 twice: 6.2 and 4.3 seconds before, 5.2 and 4.2 after, on a busy machine).
 
+### Two faults nothing was tuned on
+
+Planted after the four steps were built, ten seeds each. A product edited
+after its image failed (`update_product` asserts): 10. A second decline
+of one order (`payment_declined` asserts): 6. The second needs a decline,
+a retry among the one to three requests that follow the order, and the
+pair's second ending to be a decline again, which is one pair in five:
+about one such order in a check. A fault that stands on one pair of
+endings of one worker is found by most checks, not by each.
+
 ## What the test of the inputs found
 
 The shop's real server, 10,000 requests a run, ten seeds a bug. A bug
