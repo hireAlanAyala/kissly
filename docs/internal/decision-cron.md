@@ -42,12 +42,21 @@ else.
   carried on the `Annotation` (`every_ms`), and the cron is registered
   even when its directive was refused, so that its other phases are
   checked as a cron's.
-- **What the prefetch may read.** The server runs a cron's prefetch,
-  always: there is no request for the sidecar to route and no second
-  kind of CALL to declare a cron's queries. So every parameter must be
-  one the server has with no request: `msg.now` exactly, or a number.
-  Anything else is a build error that says to do the arithmetic in SQL.
-  One path for crons, and no new frame.
+- **What the prefetch may read** (owner, 2026-12-16; built 2026-12-27).
+  What a request's may, by the same plan: the server runs the queries
+  itself when every parameter is `ctx.now` or a number, and asks the
+  sidecar which they are when one is computed. The build refuses only a
+  parameter that is, as written, what a request alone has (its id, its
+  data, its visitor, its user): that is nothing in every run. No new
+  frame: the sidecar is asked with `submitted_prefetch`, the CALL of an
+  operation a worker submits, with the id and the body of a cron's run
+  (none, `{}`). Until 2026-12-27 a computed parameter was a build error
+  that said to do the arithmetic in SQL.
+- **The turn of a cron with two trips.** Its rows are read when the
+  sidecar has answered, not when the run starts, so one that writes
+  waits for the mutation turn there, as a submitted operation does. A
+  cron of one trip reads its rows as it starts, and goes before the
+  requests that wait, as before.
 - **Mutation or read** is derived as for a request
   (`handle_may_write`). A cron that neither writes nor dispatches is
   allowed, and does nothing visible.
@@ -137,7 +146,8 @@ the one statement of which operations are crons: `App.crons`,
 `App.cron_intervals_ticks` and `App.is_cron` derive from it, and
 `project.cron_intervals_check` asserts at comptime that only crons have
 one, each in range and whole ticks, at most 16, none routed, and each
-with a one-trip prefetch whose parameters are `now` or a number. The
+with a prefetch: queries the server runs, their parameters `now` or a
+number, or none here when the sidecar names them. The
 manifest's cron entry carries `every_ms`.
 
 ## What the reviews changed

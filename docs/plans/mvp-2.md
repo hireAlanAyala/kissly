@@ -271,7 +271,7 @@ From `syntax-audit.md` unless said otherwise.
   (`../internal/decision-application-rules.md`): the few constraints that
   are decisions (a paid order names its charge, a line's total, an order
   has items) become `assert`s in the handlers that write them.
-- [ ] A cron's prefetch may use a computed parameter.
+- [x] A cron's prefetch may use a computed parameter.
 - [ ] The command line and the project's files (pieces 14 and 15), and a
   CALL as text (piece 16).
 - [ ] A route's `null` only for a request no page sends: the shop does

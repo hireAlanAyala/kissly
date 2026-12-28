@@ -15,8 +15,8 @@
 //!   Otherwise `rerouted` and its route result.
 //! - `handle_render` with none: its handle, and its render when the
 //!   CALL has a visitor; the handle's answer.
-//! - `submitted_prefetch`: the capture of an action a worker names; its
-//!   declarations.
+//! - `submitted_prefetch`: the capture of an action a worker names, or
+//!   of a cron that takes two trips; its declarations.
 //!
 //! A failed CALL fails that CALL, and the next is answered as if it had
 //! not been (decision 60): what a CALL uses is made at its start
@@ -375,7 +375,7 @@ impl Process {
         call: &SubmittedPrefetch<'_>,
     ) -> Result<(), Refusal> {
         let operation = self.operation(call.operation, "submitted_prefetch")?;
-        if !operation.named {
+        if !operation.named && operation.kind != Kind::Cron {
             return Err(Refusal::unreadable(format!(
                 "submitted_prefetch: no worker names {}",
                 operation.name

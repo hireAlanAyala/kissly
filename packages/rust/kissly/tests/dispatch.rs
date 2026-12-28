@@ -558,6 +558,10 @@ fn crons_and_actions_a_worker_names() {
     );
     let (_, flag, data) = wire::result_read(&first).unwrap();
     assert!(flag == ResultFlag::Success && data == [0, 0]);
+    // A cron of two trips is sent its first the same way.
+    let first = answer(&project::TABLE, &submitted(project::SWEEP_VALUE, "{}"));
+    let (_, flag, data) = wire::result_read(&first).unwrap();
+    assert!(flag == ResultFlag::Success && data == [0, 0]);
     let named = answer(
         &project::TABLE,
         &submitted(project::PLACE_ORDER_VALUE, &body(3)),

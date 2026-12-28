@@ -1323,7 +1323,7 @@ pub const guarantees = [_]Guarantee{
                     .{
                         .file = sim_cron,
                         .name = "cron: a query for one row that finds two fails the run before " ++
-                            "any CALL, and backs off",
+                            "its handle, and backs off",
                     },
                     .{
                         .file = worker_dispatch,

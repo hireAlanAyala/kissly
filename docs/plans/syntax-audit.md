@@ -1757,12 +1757,10 @@ Recorded as the verdict:
 
 ### Owed
 
-- Ruling 5: a cron's prefetch run by the sidecar when a parameter is
-  computed, with the second kind of CALL `decision-cron.md` chose not
-  to add; the build's refusal and the guide's "What a cron's prefetch
-  may read" go.
-- The guide's "What it promises" says `every` is how often a cron
-  looks, not a schedule it keeps.
+- Ruling 5 is built: **2026-12-27** (`cron_run_declare`), with the
+  CALL a submitted operation has, not a new one. The build still
+  refuses a parameter that is only a request's, as it is written.
+  The guide says that `every` is how often a cron looks.
 - Per-cron statistics for the developer (last run, failures in a row,
   next run, refusals for room, how long a run took), already open in
   `docs/plans/todo.md`.

@@ -51,12 +51,6 @@ pub fn example(kind: Kind) ?Example {
             .at = "[worker] .send_receipt",
             .in = "[worker] .send_receipt",
         },
-        .cron_queries_too_many => .{
-            .path = ts,
-            .source = "// [prefetch] .purge_carts\nexport function prefetch(ctx, db) {\n",
-            .at = "[prefetch] .purge_carts",
-            .in = "[prefetch] .purge_carts",
-        },
         .worker_name_too_long => .{
             .path = ts,
             .source = "// [worker] ." ++ worker_long ++ "\n// timeout 30s\n",

@@ -969,27 +969,11 @@ error[cron_prefetch_needs_request]: a cron's [prefetch] reads something only a r
  --> src/orders.ts:1:4
   |
 1 | // [prefetch] .purge_carts
-  |    ^^^^^^^^^^^^^^^^^^^^^^^ the server cannot run this with no request
+  |    ^^^^^^^^^^^^^^^^^^^^^^^ a cron has no id, no data, no visitor and no user
   |
   = in: [prefetch] .purge_carts
-  = why: the server runs a cron's prefetch with no request, so each query's parameters are the action's time or a number
-  = help: pass `ctx.now` or a number, and do any arithmetic in SQL: `WHERE created_at < ?1 - 86400000`, given `ctx.now`
-```
-
-## `cron_queries_too_many`
-
-a cron's [prefetch] makes more than 4 queries.
-
-```
-error[cron_queries_too_many]: a cron's [prefetch] makes more than 4 queries
- --> src/orders.ts:1:4
-  |
-1 | // [prefetch] .purge_carts
-  |    ^^^^^^^^^^^^^^^^^^^^^^^ more than 4 queries
-  |
-  = in: [prefetch] .purge_carts
-  = why: the server runs a cron's queries itself, before it calls the handler, and its room for them is fixed; a request may ask for more, in a second call, which a cron does not have
-  = help: read what the cron needs with fewer queries, or make a cron for each kind of work
+  = why: the server runs a cron at its interval: nobody asked for it, so `ctx.id`, `ctx.visitor` and `ctx.user` are null and `ctx.data` is empty
+  = help: find the rows by what they hold, and by the time: `WHERE status = 'due' AND send_at <= ?1`, given `ctx.now`
 ```
 
 ## `submitted_has_render`

@@ -457,9 +457,10 @@ pub fn worker_operations_check(
 /// (`protocol.cron_interval_min_ms` to `cron_interval_max_ms`) and a
 /// whole number of ticks, as the schedule counts it (`cron.zig`); there
 /// are at most `protocol.crons_max`; no route names one (a cron has no
-/// request); and the server can run its prefetch with no request: it
-/// has a one-trip spec whose every parameter is the operation's time or
-/// a number. The scanner refuses each of these; this holds the file to
+/// request); and a prefetch the server runs itself, a one-trip spec, can
+/// be run with no request: its every parameter is the operation's time
+/// or a number. One with no spec is run by the sidecar, which declares
+/// its queries (`cron_run_declare`). The scanner refuses each of these; this holds the file to
 /// them whoever wrote it, and is what the server relies on when it
 /// starts a run (`cron_run_start` in `server.zig`).
 pub fn cron_intervals_check(
@@ -502,8 +503,7 @@ pub fn cron_intervals_check(
                 ));
             }
             if (value >= specs.len) @compileError("cron " ++ name ++ " has no prefetch spec");
-            const spec = specs[value] orelse @compileError("cron " ++ name ++
-                " has no prefetch the server runs: a cron's prefetch takes one round trip");
+            const spec = specs[value] orelse continue;
             for (spec.queries) |query| {
                 for (query.params) |param| {
                     switch (param.source) {

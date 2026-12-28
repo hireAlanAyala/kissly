@@ -433,7 +433,7 @@ not here yet.
   - the mistake: "failures: a two-trip query for one row that finds two fails the request, not its handle" in `src/sim_sidecar_failures.zig`
   - the mistake: "failures: a one-trip query for one row that finds two is not run again in two trips" in `src/sim_sidecar_failures.zig`
   - the mistake: "failures: a submitted operation's query for one row that finds two fails it" in `src/sim_sidecar_failures.zig`
-  - the mistake: "cron: a query for one row that finds two fails the run before any CALL, and backs off" in `src/sim_sidecar_cron.zig`
+  - the mistake: "cron: a query for one row that finds two fails the run before its handle, and backs off" in `src/sim_sidecar_cron.zig`
   - the mistake: "WorkerDispatch: a read of one row that finds two fails; a list may hold any number" in `src/framework/worker_dispatch.zig`
   - correct code: "query_raw: single row round trip" in `src/framework/storage.zig`
   - correct code: "query_raw: empty result returns 0 rows" in `src/framework/storage.zig`

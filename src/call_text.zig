@@ -77,7 +77,8 @@ pub const Kind = enum {
     handle_render,
     /// The first trip of an operation a worker submitted: its
     /// `prefetch`, given the id and the data the server submits it
-    /// with, which declares its queries. No route, no visitor.
+    /// with, which declares its queries. No route, no visitor. And the
+    /// first trip of a cron whose prefetch the server cannot run itself.
     submitted_prefetch,
 };
 
@@ -93,7 +94,8 @@ pub const Role = enum {
     /// is given no CALL of these kinds; what it names, or its failure
     /// operation, is submitted as an operation of its own.
     worker,
-    /// A cron's: `handle_render` with no request and no visitor.
+    /// A cron's: `handle_render` with no request and no visitor, after a
+    /// `submitted_prefetch` when it takes two trips.
     cron,
     /// A Zig handler's: the server calls it with no CALL.
     native,
@@ -331,10 +333,7 @@ pub fn CallTextType(comptime Project: type) type {
                     "runs in a worker process, which is given no CALL; the action it " ++
                     "names, or its failure action, has CALLs of its own", .{name}),
                 .cron => {
-                    if (call.kind != .handle_render) {
-                        return refuse(arena, d, "kind: .{s} is a cron: its run is a " ++
-                            "handle_render", .{name});
-                    }
+                    assert(call.kind != .route_prefetch);
                     if (call.route != null) {
                         return refuse(arena, d, "route: .{s} is a cron, and a cron's run has " ++
                             "no request", .{name});
@@ -2207,7 +2206,10 @@ test "call text: a submitted operation has no visitor; with one, it is a request
     const visitor = test_visitor;
 
     // Accepted: each road an operation is given, by its visitor.
-    var accepted: [5]TestText.Call = .{ named, calls[5], named_handle, calls[1], calls[0] };
+    var accepted: [6]TestText.Call = .{
+        named, calls[5], named_handle, calls[1], calls[0], named,
+    };
+    accepted[5].operation = .sweep; // The first of a cron's two trips.
     accepted[3].operation = .add_thing; // A request's two trips, with a visitor.
     accepted[3].rows = &.{};
     for (accepted) |call| try TestText.call_check(arena, &call, &diagnostic);
@@ -2239,7 +2241,8 @@ test "call text: a submitted operation has no visitor; with one, it is a request
     cases[5].call.rows = &.{};
     cases[5].message = "operation: .make_thing is a worker";
     cases[6].call.operation = .sweep;
-    cases[6].message = "kind: .sweep is a cron";
+    cases[6].call.context.visitor = visitor;
+    cases[6].message = "context.visitor: .sweep is a cron";
     cases[7].call.operation = .native_thing;
     cases[7].message = "native Zig handler";
     cases[8].call.operation = .root;

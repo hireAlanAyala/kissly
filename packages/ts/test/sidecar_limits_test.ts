@@ -351,7 +351,7 @@ const handlers: Record<string, any> = {
   },
   // A cron: a prefetch and a handle, run by the server with no request.
   cron_sweep: {
-    prefetch: (ctx: any, db: any) => ({ due: db.query(timeQuery, [ctx.now]) }),
+    prefetch: (ctx: any, db: any) => ({ due: db.queryAll(timeQuery, [ctx.now]) }),
     handle: (ctx: any) => {
       randomSeen.cron = ctx.random.id("order");
       cronSaw = { ...ctx, prefetched: { ...ctx.prefetched } };
@@ -1344,6 +1344,11 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
     submittedPrefetchArgs("route_id", "{}"), noBrowser));
   check("submitted_prefetch of an operation no worker names fails",
     request.includes("submitted_prefetch: no worker names route_id"), request);
+  const cron = await call("submitted_prefetch",
+    submittedPrefetchArgs("cron_sweep", "{}"), noBrowser);
+  check("submitted_prefetch of a cron: its one query, and its key",
+    cron.flag === ResultFlag.success && cron.data[0] === 1 &&
+    cron.data[cron.data.length - "due".length - 2] === "due".length, failure(cron));
   const worker = failure(await call("submitted_prefetch",
     submittedPrefetchArgs(workerName, "{}"), noBrowser));
   check("submitted_prefetch of the worker itself fails",

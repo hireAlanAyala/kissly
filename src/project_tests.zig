@@ -691,8 +691,9 @@ const ping_source =
 ;
 
 /// A cron, every second. Each run reads its time back through its
-/// prefetch (`ctx.now`, the one parameter a cron's query may take as it
-/// is), writes an item named by that time and the handle's, and
+/// prefetch (one parameter `ctx.now`, one computed from it, so that the
+/// sidecar runs the prefetch), writes an item named by that time and the
+/// handle's, and
 /// dispatches the fixture's worker for the item: the operation it names
 /// writes the item again, with the worker's result. The item's id is the time
 /// in hex, so that the list (ordered by id) is in the order of the runs.
@@ -705,13 +706,13 @@ const tick_items_source =
     \\
     \\// [prefetch] .tick_items
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { clock: db.query("SELECT ?1 AS now", [ctx.now]) };
+    \\  return { clock: db.query("SELECT ?1 AS now, ?2 AS before", [ctx.now, ctx.now - 1000]) };
     \\}
     \\
     \\// [handle] .tick_items
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const id = ctx.now.toString(16).padStart(32, "0");
-    \\  const name = `tick-${ctx.prefetched.clock.now}-${ctx.now}`;
+    \\  const name = `tick-${ctx.prefetched.clock.before + 1000}-${ctx.now}`;
     \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [id, name]);
     \\  worker.stamp_item(id, { suffix: "-cron" });
     \\  return "ok";
@@ -756,12 +757,12 @@ const tick_items_sql_refused_source = tick_items_sql_refused: {
         tick_items_source[at + accepted.len ..];
 };
 
-/// The cron with arithmetic on its time in a query's parameter: the
-/// server, which runs a cron's prefetch, has no value to give it.
-const tick_items_arithmetic_refused_source = tick_items_arithmetic_refused: {
-    const accepted = "ctx.now]) };";
+/// The cron with the visitor's user in a query's parameter: a cron's run
+/// has none.
+const tick_items_request_refused_source = tick_items_request_refused: {
+    const accepted = "ctx.now, ctx.now - 1000]) };";
     const at = std.mem.indexOf(u8, tick_items_source, accepted).?;
-    break :tick_items_arithmetic_refused tick_items_source[0..at] ++ "ctx.now - 1000]) };" ++
+    break :tick_items_request_refused tick_items_source[0..at] ++ "ctx.now, ctx.user]) };" ++
         tick_items_source[at + accepted.len ..];
 };
 
@@ -769,7 +770,8 @@ const tick_items_arithmetic_refused_source = tick_items_arithmetic_refused: {
 /// its type `PrefetchMessage`): refused, its help naming the new ones.
 const tick_items_old_names_refused_source = tick_items_old_names_refused: {
     const accepted = "prefetch(ctx: PrefetchContext, db: PrefetchDb) {\n" ++
-        "  return { clock: db.query(\"SELECT ?1 AS now\", [ctx.now]) };";
+        "  return { clock: db.query(\"SELECT ?1 AS now, ?2 AS before\", " ++
+        "[ctx.now, ctx.now - 1000]) };";
     const at = std.mem.indexOf(u8, tick_items_source, accepted).?;
     break :tick_items_old_names_refused tick_items_source[0..at] ++
         "prefetch(msg: PrefetchMessage, db: PrefetchDb) {\n" ++
@@ -1998,7 +2000,7 @@ test "scaffolded project: a cron runs at its interval and dispatches a worker" {
         .kind = "cron_every_unit",
         .place = tick_path ++ ":5:10",
     });
-    try build_refused(shell, project, tick_path, tick_items_arithmetic_refused_source, .{
+    try build_refused(shell, project, tick_path, tick_items_request_refused_source, .{
         .kind = "cron_prefetch_needs_request",
         .place = tick_path ++ ":7:4",
     });

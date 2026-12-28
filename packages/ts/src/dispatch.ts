@@ -558,7 +558,8 @@ for (const [name, val] of Object.entries(OperationValues)) {
 // `user` and `random` (from its seed) every phase of that operation is
 // given. The rest of the args follow it.
 // funcIndex: 4=handle_render (1-RT), 5=route_prefetch (2-RT first half),
-// 6=submitted_prefetch (the first trip of an operation a worker submitted)
+// 6=submitted_prefetch (the first trip of an operation a worker submitted,
+// and of a cron that takes two)
 function answerCall(funcIndex: number, requestId: bigint, args: Uint8Array): Uint8Array {
   try {
     if (funcIndex < 4 || funcIndex > 6) {
@@ -929,7 +930,9 @@ function browserRefusal(opName: string, browser: boolean, routeLen: number): str
 // run: the server submits it with the id and data, and no request. Its
 // `prefetch` declares what to read from them; the server reads it and
 // sends a handle_render with no route section and no visitor, and
-// `handle` runs. Nothing renders: nobody asked for a page.
+// `handle` runs. Nothing renders: nobody asked for a page. A cron whose
+// prefetch the server cannot run itself (a parameter it computes) is
+// sent the same, with an id of zeros and `{}` for its data.
 
 function dispatchSubmittedPrefetch(
   requestId: bigint, context: RequestContext, args: Uint8Array,
@@ -949,7 +952,7 @@ function dispatchSubmittedPrefetch(
   if (opName === undefined) {
     return failureResult(requestId, `submitted_prefetch: unknown action number ${opValue}`);
   }
-  if (!submitted.has(opName)) {
+  if (!submitted.has(opName) && kinds[opName] !== "cron") {
     return failureResult(requestId, `submitted_prefetch: no worker names ${opName}`);
   }
   let id = "";
@@ -970,7 +973,8 @@ function dispatchSubmittedPrefetch(
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return failureResult(requestId, `submitted_prefetch of ${opName}: the body is not an object`);
   }
-  // A submitted operation, or a request a worker names: both have one.
+  // A submitted operation, a request a worker names, or a cron: each
+  // has one.
   actionRuns(opName);
   const prefetch = phases[opName].prefetch;
   assert(typeof prefetch === "function", `${opName} has a prefetch`);

@@ -20,6 +20,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Breaking: handlers and workers run in American English (`en-US`), whatever the machine's
     language is, as they run in UTC. A page that relied on the machine's names its locale:
     `toLocaleString("de-DE")`.
+  - A cron's `prefetch` may compute what it asks with, `[ctx.now - 86_400_000]`, and may make more
+    than 4 queries, as a request's may. The build refused both.
 
 - [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
 

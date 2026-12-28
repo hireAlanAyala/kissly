@@ -718,7 +718,7 @@ is `docs/guide/failures.md`, "Editing a request and running it").
   2^53, no user without a visitor, a seed not all zeros). An operation
   of another build, root, a native one, a kind its role is not given
   (a worker's operation never: it runs in a worker process; a cron's
-  run with no request and no browser; a submitted operation with no
+  run with no request and no browser; a submitted operation, or a cron asked for its queries, with no
   visitor, by `submitted_prefetch` or a `handle_render` with no route;
   a request with a visitor), a field that does not
   belong and a field given twice are refused. A text is at most

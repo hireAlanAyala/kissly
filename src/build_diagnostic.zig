@@ -729,7 +729,6 @@ pub const Kind = enum(u16) {
     worker_name_too_long,
     worker_actions_too_many,
     cron_prefetch_needs_request,
-    cron_queries_too_many,
     submitted_has_render,
     submitted_phase_missing,
     submitted_handle_without_function,
@@ -1472,11 +1471,11 @@ const texts_phases = .{
     ),
     .cron_prefetch_needs_request = error_text(
         "a cron's [prefetch] reads something only a request has",
-        "the server cannot run this with no request",
-        "the server runs a cron's prefetch with no request, so each query's parameters " ++
-            "are the action's time or a number",
-        "pass `ctx.now` or a number, and do any arithmetic in SQL: " ++
-            "`WHERE created_at < ?1 - 86400000`, given `ctx.now`",
+        "a cron has no id, no data, no visitor and no user",
+        "the server runs a cron at its interval: nobody asked for it, so `ctx.id`, " ++
+            "`ctx.visitor` and `ctx.user` are null and `ctx.data` is empty",
+        "find the rows by what they hold, and by the time: " ++
+            "`WHERE status = 'due' AND send_at <= ?1`, given `ctx.now`",
     ),
     .submitted_has_render = error_text(
         "an action a worker submits has a [render]",

@@ -2886,6 +2886,8 @@ test "two_trips_report: a line for each routed action of two trips, by name" {
     // Submitted by a worker: nobody waits for its rows.
     var submitted = test_phase(.prefetch, "order_charged", "h/charge.ts", 9);
     submitted.two_trips = .loop;
+    var cron = test_phase(.prefetch, "purge_codes", "h/purge.ts", 9);
+    cron.two_trips = .parameter;
     const annotations = [_]Annotation{
         test_phase(.prefetch, "get_order", "h/get_order.ts", 3),
         search,
@@ -2893,6 +2895,7 @@ test "two_trips_report: a line for each routed action of two trips, by name" {
         create,
         test_phase(.translate, "create_order", "h/create_order.ts", 40),
         submitted,
+        cron,
         test_phase(.prefetch, "native", "h/native.zig", 1),
     };
     try scanner.two_trips_report(std.testing.allocator, report.writer(), &annotations);
@@ -4698,7 +4701,7 @@ const test_cron_prefetch_files = [_]FileRecord{.{
     .content = "// [cron] .purge\n// [prefetch] .purge\n",
 }};
 
-test "cron_prefetch_check: a cron's queries take ctx.now as it is, or a number" {
+test "cron_prefetch_check: a cron's queries take nothing that only a request has" {
     // The scanner's parameter type, which it does not name publicly.
     const ParamSpec = @typeInfo(@FieldType(PrefetchQuery, "params")).pointer.child;
     const now_param = [_]ParamSpec{.{ .source = .now, .field = "", .int_val = 0 }};
@@ -4729,11 +4732,13 @@ test "cron_prefetch_check: a cron's queries take ctx.now as it is, or a number" 
         try test_cron_prefetch(&.{ cron, prefetch }, true);
     }
     // Queries the build could not read (arithmetic on `ctx.now`, a
-    // computed SQL string): the sidecar would run the prefetch, and a
-    // cron's is the server's.
+    // more of them than the server runs): the sidecar runs the prefetch,
+    // as it does a request's.
     prefetch.prefetch_queries = &.{};
-    prefetch.two_trips = .sql_built;
-    try test_cron_prefetch(&.{ cron, prefetch }, true);
+    for ([_]scanner.TwoTrips{ .parameter, .queries_many, .loop }) |reason| {
+        prefetch.two_trips = reason;
+        try test_cron_prefetch(&.{ cron, prefetch }, false);
+    }
 
     // The same prefetch of an operation that is not a cron: not checked.
     try test_cron_prefetch(&.{prefetch}, false);

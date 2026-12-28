@@ -2016,10 +2016,14 @@ fn call_answer(env: *Env, slot_index: u8, assignment: u64) void {
     switch (call.function) {
         .handle_render => handle_render_answer(env, call),
         .route_prefetch => route_prefetch_answer(env, call),
-        // Nothing this fuzzer answers dispatches a worker: no
-        // operation is ever submitted (`worker_lifecycle_fuzz.zig`
-        // submits them).
-        .submitted_prefetch => unreachable,
+        // A cron's first trip: it declares nothing. Nothing this fuzzer
+        // answers dispatches a worker, so no operation is ever submitted
+        // (`worker_lifecycle_fuzz.zig` submits them).
+        .submitted_prefetch => {
+            const operation = std.mem.readInt(u16, call.args[0..2], .big);
+            assert(App.is_cron(@enumFromInt(operation)));
+            result_write(env, call, .success, "\x00\x00");
+        },
     }
 }
 
@@ -2181,7 +2185,8 @@ fn read_answer(env: *Env, call: Call, seen: HandleRender) void {
 /// A cron's run: nothing to do, nothing written.
 fn cron_answer(env: *Env, call: Call, seen: HandleRender) void {
     assert(!seen.routed);
-    assert(seen.body.len == 0);
+    const one_trip = App.prefetch_specs[@intFromEnum(seen.operation)] != null;
+    assert(std.mem.eql(u8, seen.body, if (one_trip) "" else "{}"));
     var encoder: Encoder = .{ .buffer = env.answer };
     answer_head_encode(&encoder, "ok", 0);
     answer_tail_encode(&encoder, null);

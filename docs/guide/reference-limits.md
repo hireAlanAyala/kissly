@@ -140,9 +140,8 @@ whole reasoning is written beside it.
 - **Queries one prefetch declares:** 16. A page reads a few things; a prefetch
   that needs more is a design problem for the handler. `queries_max`
 - **Queries of one prefetch the server runs before it calls the handler:** 4.
-  A request's prefetch with more takes a second call to the handler, which the
-  build says; a cron has no second call, and the build refuses it.
-  `queries_ahead_max`
+  A prefetch with more takes a second call to the handler and works the same;
+  the build lists the requests that do. `queries_ahead_max`
 - **Writes one handle makes:** 21. A handler that needs more is a design
   problem for the handler, not a cap to raise per project. `writes_max`
 - **The SQL of one statement:** 4,096 bytes (4 KiB). The longest statement a

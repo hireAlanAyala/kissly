@@ -1715,13 +1715,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// `submitted_prefetch`, whose RESULT is its prefetch's
         /// declarations, and wait for it. The slot is taken for the
         /// operation and the bus has room for it
-        /// (`Workers.submitted_send`): the CALL goes out.
+        /// (`Workers.submitted_send`): the CALL goes out. The same CALL
+        /// for a cron whose prefetch the sidecar runs
+        /// (`Workers.cron_run_declare`).
         pub fn send_submitted_prefetch_for_slot(server: *Server, slot: *PipelineSlot) void {
             assert(server.sidecar_bus_wired);
             assert(slot.stage == .idle);
-            assert(slot.kind == .submitted);
-            assert(slot.sidecar.is_mutation);
+            assert(slot.kind == .submitted or slot.kind == .cron);
             const msg = slot.msg();
+            assert(slot.sidecar.is_mutation == msg.operation.is_mutation());
             const sd = @import("sidecar_dispatch.zig");
             // The largest CALL fits the bus's frame.
             comptime assert(sd.call_header_size(sd.submitted_prefetch_name) +
@@ -1964,17 +1966,21 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// A route result arrived: the operation whose `route` accepted
         /// the request, its id and body, and the queries its prefetch
-        /// declared. Or, for a submitted operation, its prefetch's
-        /// declarations alone: the server chose the operation, id and
-        /// body (`Workers.submitted_start`). Run them and send the
+        /// declared. Or, for a submitted operation or a cron, its
+        /// prefetch's declarations alone: the server chose the
+        /// operation, id and body (`Workers.submitted_start`,
+        /// `Workers.cron_run_declare`). Run them and send the
         /// handle_render CALL.
         fn shm_route_result(server: *Server, slot: *PipelineSlot, data: []const u8) void {
             assert(slot.stage == .route_prefetch_pending);
             assert(!slot.sidecar.route_requested);
             // A submitted operation writes, and is known to from the
-            // start; a request's operation is known from its route.
-            assert(slot.sidecar.is_mutation == (slot.kind == .submitted));
-            const refused = if (slot.kind == .submitted)
+            // start, as what a cron does is; a request's operation is
+            // known from its route.
+            const chosen = slot.kind == .submitted or slot.kind == .cron;
+            if (slot.kind == .submitted) assert(slot.sidecar.is_mutation);
+            if (!chosen) assert(!slot.sidecar.is_mutation);
+            const refused = if (chosen)
                 Workers.submitted_prefetch_result(server, slot, data)
             else
                 server.parse_route_prefetch_result_into_slot(slot, data);
@@ -2054,8 +2060,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// it was never given breaks the protocol (`.violation`).
         fn shm_on_route_declined(server: *Server, slot: *PipelineSlot) void {
             const route_requested = switch (slot.stage) {
-                // A submitted operation's first CALL carries no route.
-                .route_prefetch_pending => slot.kind != .submitted,
+                // A submitted operation's first CALL carries no route,
+                // and neither does a cron's.
+                .route_prefetch_pending => slot.kind != .submitted and slot.kind != .cron,
                 .handle_pending => slot.sidecar.route_requested,
                 else => unreachable, // answer_frame asserts one of those two
             };
@@ -2069,7 +2076,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 });
                 return;
             }
-            // A submitted operation is never routed.
+            // Neither a submitted operation nor a cron is ever routed.
             assert(slot.connection != null);
             log.mark.warn(
                 "sidecar: route declined, slot={d} stage={s}",

@@ -422,9 +422,8 @@ pub const queries_max = 16;
 /// calls the sidecar. What it bounds: the table of them the server is
 /// compiled with, for each action. Why 4: what most pages read; an
 /// action that asks for more takes a second call, in which the sidecar
-/// names its queries, and works the same (the build lists it, and why).
-/// A cron has no second call: one that asks for more is refused by the
-/// build (`cron_queries_too_many`), at its prefetch.
+/// names its queries, and works the same (the build lists a request's,
+/// and why; for a cron's nobody waits).
 pub const queries_ahead_max = 4;
 
 /// The most bytes of a two-trip prefetch's declarations, encoded:

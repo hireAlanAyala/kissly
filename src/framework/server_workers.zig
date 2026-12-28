@@ -1197,17 +1197,18 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// CALL: its prefetch's declarations. Null when taken: the slot
         /// goes on to `.execute_route_prefetch`, where it waits for the
         /// mutation turn as a routed mutation does. Otherwise what the
-        /// slot is cancelled with (`shm_route_result`).
+        /// slot is cancelled with (`shm_route_result`). The same for a
+        /// cron whose prefetch the sidecar runs (`cron_run_declare`).
         pub fn submitted_prefetch_result(
             server: *Server,
             slot: *PipelineSlot,
             data: []const u8,
         ) ?CancelOutcome {
-            assert(slot.kind == .submitted);
+            assert(slot.kind == .submitted or slot.kind == .cron);
             assert(slot.stage == .route_prefetch_pending);
-            assert(slot.sidecar.is_mutation);
-            assert(slot.sidecar.worker_completes_op != 0);
-            assert(Server.Mutations.queued(server, slot));
+            assert(slot.sidecar.is_mutation == slot.sidecar.operation.is_mutation());
+            assert((slot.sidecar.worker_completes_op != 0) == (slot.kind == .submitted));
+            assert(Server.Mutations.queued(server, slot) == slot.sidecar.is_mutation);
             assert(slot.msg().operation == slot.sidecar.operation);
             if (SidecarAnswer.parse_submitted_prefetch(
                 &slot.sidecar,
@@ -1437,8 +1438,11 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
 
         /// Start the cron that is due, if one is and it can run now:
         /// a sidecar is ready, no cron runs (one at a time, server
-        /// wide), an idle slot is free and, for a cron that writes, no
-        /// mutation is in flight. Otherwise it stays due, and nothing
+        /// wide), an idle slot is free and, for a cron that writes
+        /// whose rows the server reads now, no mutation is in flight.
+        /// One whose prefetch the sidecar runs first
+        /// (`cron_run_declare`) reads its rows when the turn is its
+        /// own, as a submitted operation does. Otherwise it stays due, and nothing
         /// is taken. Tried where a submitted operation is, after it
         /// (`poll_sidecar`, `Mutations.resume_waiting`), and before the
         /// requests that wait to join the mutations' queue. A cron that
@@ -1452,12 +1456,18 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             server.mutation_cron_waits = false;
             const index = server.cron_schedule.next(server.tick_count) orelse return;
             const operation = App.crons[index];
-            if (operation.is_mutation() and server.mutation_queue.count > 0) {
+            const declares = App.prefetch_specs[@intFromEnum(operation)] == null;
+            const barrier = operation.is_mutation() and !declares;
+            if (barrier and server.mutation_queue.count > 0) {
                 server.mutation_cron_waits = true;
                 return;
             }
             const slot = server.acquire_idle_slot() orelse return;
             const channel = server.ready_channel() orelse return;
+            if (declares) {
+                const bus = &server.shm_bus;
+                if (!bus.is_connection_ready(0) or !bus.can_send_to(0)) return;
+            }
             assert(slot.stage == .idle);
             assert(slot.kind == .none);
             assert(slot.channel == null);
@@ -1470,8 +1480,38 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(slot.now_us == 0);
             slot.now_us = server.state_machine.now_us;
             Server.Failures.slot_reference_take(server, slot);
-            if (operation.is_mutation()) Server.Mutations.join_first(server, slot);
-            cron_run_send(server, slot, operation);
+            if (barrier) {
+                Server.Mutations.join_first(server, slot);
+            } else if (operation.is_mutation()) {
+                Server.Mutations.join(server, slot);
+            }
+            if (declares) {
+                cron_run_declare(server, slot, operation);
+            } else {
+                cron_run_send(server, slot, operation);
+            }
+        }
+
+        /// Send the first of a cron's two trips: a parameter of its
+        /// prefetch is one only the handler's code can compute
+        /// (`ctx.now - 86_400_000`), or the build could not read its
+        /// queries, so the sidecar runs the prefetch and answers with
+        /// its declarations (`submitted_prefetch_result`), as it does
+        /// for an operation a worker submitted: the same CALL, with an
+        /// id of zeros and no data. The bus has room (the caller).
+        fn cron_run_declare(server: *Server, slot: *PipelineSlot, operation: App.Operation) void {
+            assert(slot.kind == .cron);
+            assert(slot.stage == .idle);
+            assert(!slot.msg_set);
+            // The prefetch is given `{}` for its data, as a request's is
+            // whose route gives none: a CALL's body is JSON.
+            const body = "{}";
+            slot.msg_memory.set_bytes(operation, 0, body);
+            slot.msg_set = true;
+            slot.sidecar.operation = operation;
+            slot.sidecar.is_mutation = operation.is_mutation();
+            slot.sidecar.body_len = body.len;
+            server.send_submitted_prefetch_for_slot(slot);
         }
 
         /// Run a cron's prefetch, as its spec says (every parameter is

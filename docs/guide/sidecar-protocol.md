@@ -783,20 +783,21 @@ answer to a CALL that carried no route.
 
 A worker's run has ended, and the server submits an ordinary
 operation for it: the operation the worker named, or the worker's
-failure operation. This is the first of two trips, as `route_prefetch`
+failure operation. A cron whose prefetch computes a parameter is asked
+the same way, with id 0 and the body `{}`. This is the first of two trips, as `route_prefetch`
 is for a request, with no route: run the operation's `prefetch` on the
 id and data given (the body, as the handlers' `ctx.data`).
 
 ```
 [context: 72 bytes]           — this operation's context (above): its own time and seed, visitor and user 0
-[operation: u16 BE]           — the named or failure operation
-[id: 16 bytes LE]             — the id the worker named, or the one that was dispatched
+[operation: u16 BE]           — the named or failure operation, or the cron
+[id: 16 bytes LE]             — the id the worker named, or the one that was dispatched; 0 for a cron
 [body_len: u16 BE]
 [body: body_len bytes]        — JSON: the data the worker named, or { worker, ended, data[, named] }
 ```
 
 An adapter refuses an operation that no worker can submit (the
-generated table's targets). For a failure operation the body is
+generated table's targets) and that is not a cron. For a failure operation the body is
 
 ```
 {"worker":"<worker's name>","ended":"<threw|no_answer|operation_failed>","data":<the dispatched JSON>}
@@ -1141,7 +1142,8 @@ An adapter must:
      A route whose id is not one has not accepted (see
      [handle_render CALL args](#handle_render-call-args)).
    - `submitted_prefetch` (name = "submitted_prefetch") — the first
-     trip of an operation a worker submitted: run its `prefetch`.
+     trip of an operation a worker submitted, or of a cron: run its
+     `prefetch`.
 4. **Poll worker slots, in a worker process** (`TIGERWEB_ROLE=worker`): same
    protocol, different region, one run at a time. Worker CALLs name
    the worker function. A run's queries take turns in its slot

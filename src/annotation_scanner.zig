@@ -2949,8 +2949,8 @@ fn sql_check(
 
 /// Says which operations are a little slower than they could be: those
 /// of two round trips (`TwoTrips`), by name, with why. Nothing is wrong
-/// with them, and the words say so. An operation a worker names is left
-/// out: it has no `route` to change. Nothing when there is none.
+/// with them, and the words say so. An operation a worker names and a cron
+/// are left out: nobody waits for their rows. Nothing when there is none.
 pub fn two_trips_report(
     allocator: std.mem.Allocator,
     writer: anytype,
@@ -4565,34 +4565,28 @@ pub fn cron_check(diagnostics: *Diagnostics, annotations: []const Annotation) vo
     }
 }
 
-/// A cron's prefetch is run by the server, always: the sidecar is called
-/// once, for the handle. So its queries must be ones the build extracted
-/// (`prefetch_plan`, one trip), and each parameter one the server has
-/// with no request: the operation's time, `ctx.now` as it is, or a
-/// number. Run after the queries are extracted. Each error is added to
-/// `diagnostics`, at the prefetch's annotation.
+/// A cron's prefetch follows a request's rules (owner, 2026-12-16): the
+/// server runs it when it can (`prefetch_plan`), and the sidecar when a
+/// parameter is computed. But a parameter that is what only a request
+/// has, as it is (its id, its data, who is asking), is nothing in any
+/// cron's run: refused, at the prefetch's annotation. Run after the
+/// queries are extracted.
 pub fn cron_prefetch_check(diagnostics: *Diagnostics, annotations: []const Annotation) void {
     for (annotations) |prefetch| {
         if (prefetch.phase != .prefetch) continue;
         if (!cron_declared(annotations, prefetch.operation)) continue;
-        const runnable = if (prefetch.two_trips != null) false else for (
-            prefetch.prefetch_queries,
-        ) |query| {
-            const params_known = for (query.params) |param| {
+        if (prefetch.two_trips != null) continue;
+        const known = for (prefetch.prefetch_queries) |query| {
+            for (query.params) |param| {
                 switch (param.source) {
                     .now, .literal_int => {},
-                    // A cron has no browser: no visitor, no user.
-                    .id, .body_field, .body_json_array, .visitor, .user => break false,
+                    .id, .body_field, .body_json_array, .visitor, .user => break,
                 }
-            } else true;
-            if (!params_known) break false;
+            } else continue;
+            break false;
         } else true;
-        if (runnable) continue;
-        const kind: Kind = if (prefetch.two_trips == .queries_many)
-            .cron_queries_too_many
-        else
-            .cron_prefetch_needs_request;
-        diagnostics.add(annotation_diagnostic(kind, prefetch, ""));
+        if (known) continue;
+        diagnostics.add(annotation_diagnostic(.cron_prefetch_needs_request, prefetch, ""));
     }
 }
 
