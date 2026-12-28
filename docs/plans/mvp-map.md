@@ -30,6 +30,7 @@ through, and the turns until none did.
 | Random requests | `check` invents requests and finds what tests miss (`check.md`) | built, waits its turn |
 | Failed saves | A save that was not done goes to `catch`; no answer is said (`../internal/client-heavy-pages.md`) | built, waits its turn |
 | Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | building |
+| Shared steps | A test signs a person in with one line, `ann plays sign_in {...}`, through the real actions (`mvp-2.md`) | building |
 | Safe start | A real site does not start with a missing or weak key | building |
 | Recipes | One source of truth; Ask, don't trust | built |
 
