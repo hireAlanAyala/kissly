@@ -48,7 +48,7 @@ What it finds may change the order of 4 and 5.
 | Name | What it gives | State |
 |---|---|---|
 | Files, the rest | Parts 2 to 5, until an application can take a file end to end | building, the first thing now (owner, 2026-12-27) |
-| Webhooks | Another service calls an action, and is checked (`webhooks.md`) | after files; then a real application is built with both |
+| Webhooks | Another service's message is a reason to ask that service: a recipe, "Ask, don't trust", with what Kissly already has. Checking a signature (`webhooks.md`) waits for a service that cannot be asked | the recipe is being written (owner, 2026-12-27) |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 | REPL | Run one action by hand; print it as a raw HTTP request (`repl-and-status.md`) | proposed |
 | Commands and files | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16) | next |
