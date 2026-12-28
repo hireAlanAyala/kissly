@@ -78,17 +78,30 @@ own gaps"):
 | Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending, and TigerBeetle's practices for application code. A copy of the guide in `tigerweb/guide/` | accepted by the owner, 2026-12-28; building |
 | A cron that runs late | `end_overdue runs 20s late`: a test can stand between two crons; random requests make crons late by themselves | accepted by the owner, 2026-12-28; building |
 
-After the first four requests, two are done again with a **correctness
-agent** beside the main one (`specialist-agents.md`; owner, 2026-12-28): does
-an agent that knows only tests, `check` and `replay` leave fewer rules
-untested, while the main agent reads less?
+Its first requests are done (2026-12-28): the move to a new Kissly, a card
+rule, the terms of cancelling, two prices for a room. No booking or payment
+of before was lost, and each passed all of its hidden tests. What broke once:
+a button on the booking page, found by the agent that checks.
 
-Then **clear errors** (`errors.md`, step 1 of 6 built), the ones that cost
-that agent the most first.
+### What is left of this stage, ranked
 
-And **the guide in sections** (`mvp-2.md`): one page to begin with, then
-pages that are each read alone. The experiment shows which pages an agent
-opens.
+Ranked again on 2026-12-28 (owner). What loses somebody's data comes first,
+then what stops others from landing, then what the experiment asks for.
+
+| | Name | What it gives | State |
+|---|---|---|---|
+| 1 | Land what is written | Page tests, the agent file, a file that nobody else can claim, GitHub's checks in parts | in the gates |
+| 2 | Safe updates | A start that fails changes no table; a stop finishes the requests it holds | the first built, the second building |
+| 3 | A reset that cannot reach a site | The database says whether it is a site's or for development | building |
+| 4 | When a save is saved | The answer comes after the disk has it: a power cut lost the last second. A copy is made before a migration | to be designed once the speed numbers are in. Speed is measured before and after, on one machine, and the owner sees it first |
+| 5 | Fresh machines, the mends | What the first round found (`fresh-machines.md`) | building |
+| 6 | The name, then the command line's words | One run of the script, when few branches are open; the help after it or with it | the script is ready; the words building |
+| 7 | Experiment 1b, the rest | More time added to a booking; then two requests again with a **correctness agent** beside the main one (`specialist-agents.md`): does an agent that knows only tests, `check` and `replay` leave fewer rules untested, while the main agent reads less? | its tests are ready |
+| 8 | Changing a rule, old promises kept | A recipe: the row remembers its terms, one function decides, both are tested | being written |
+| 9 | Clear errors | The ones that cost the experiment's agents the most first (`errors.md`, step 1 of 6 built) | after 7 |
+| 10 | The guide in sections | One page to begin with, then pages that are each read alone (`mvp-2.md`); the experiment shows which are opened | after 7 |
+
+1 to 6 change Kissly and go on beside 7, whose Kissly no longer changes.
 
 ## Stage 2. What a real application needs
 
@@ -112,6 +125,7 @@ application without us?
 | Rule breaker | Leaves out each condition and names those no test noticed. Measured on the booking application: it would name 12 of the 36 faults that got through, 6 with a test one can write today, on a list of 139 lines | after the gaps above; its cheapest part only |
 | Database's floor | The nine promises without which nothing else holds, each with its test and its break (`database-guarantees.md`, steps 1 to 3) | designed |
 | Ordinary JavaScript | The build accepts it, and refuses a mistake that stands behind it (`mvp-2.md`, "The build's structure") | regular expressions: building |
+| Slow queries named | `audit.txt` says how each query finds its rows: `reads all of orders`, `finds by products.id`. The same on every machine, and never a failure | designed |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 
 **Experiment 3: the same repair application**, with the faults that
@@ -121,9 +135,8 @@ attackers had to find by hand?
 With it, the **Next.js comparison**: the repair application's brief, built
 on both, for the numbers the landing page wants. The same specialist
 agents read both: is an application in our parts easier to judge
-(`mvp-2.md`)? And speed
-under real use: which of the two tells its developer of a slow page before a
-visitor does?
+(`mvp-2.md`)? And speed under real use: which of the two tells its
+developer of a slow page before a visitor does?
 
 ## Stage 4. What was missing
 
@@ -133,7 +146,8 @@ And one thing known already: **the rows and the files compared**
 (`files-for-good.md`, step 4): `tiger-web pack verify` says which rows name a file
 that is gone, and which files no row names. Before experiment 4.
 
-Three things come before the first real server (owner, 2026-12-28):
+Four things come before the first real server (owner, 2026-12-28; the first
+three are ranked in stage 1 and begun):
 
 - **The name.** Everything called Tiger Web becomes Kissly: the command, the
   package, a project's folder, the tables, the cookie, the documents. One
@@ -154,9 +168,13 @@ Three things come before the first real server (owner, 2026-12-28):
 - **The command line and its help.** Someone who has never seen Kissly knows
   what to type next: few commands, names a person guesses, a help that fits one
   screen and is ordered by what they are doing, an example for each command.
-  Being designed; what a developer types is the owner's to choose. Built after
-  the rename, which touches the same lines, and tried in the last round on
+  The words are accepted by the owner, 2026-12-28; tried in the last round on
   fresh machines.
+
+- **A benchmark of one's own application.** A baseline, and a guard against
+  getting slower: a kept file says what is measured, by its own scenes or a
+  program of the developer's, against an earlier version of the application run
+  in turn on the same machine. Designed; the words are the owner's to choose.
 
 **Experiment 4: the owner's own application**, on a real server. Does it
 hold up in real use?
