@@ -317,6 +317,9 @@ pub const Runner = struct {
     learn: ?*check_random_inputs.Inputs,
     /// The last request that was sent, its `$names` filled in.
     sent: ?Sent = null,
+    /// What the worker of the step being played was given, when the step
+    /// states it and it held: the list an auditor reads looks at it.
+    given: ?check_failure.Given = null,
     /// Why nothing more can be asked of this server: a handler that ended
     /// its process or never answered, or a step too long.
     stopped: ?anyerror = null,
@@ -377,7 +380,9 @@ pub const Runner = struct {
             .log_end = try runner.log_size(),
             .log_op_next = runner.sim.wal.op,
             .commits_end = runner.sim.storage.commits.counter,
+            .given = runner.given,
         });
+        runner.given = null;
     }
 
     fn log_size(runner: *Runner) !u64 {
@@ -662,6 +667,11 @@ pub const Runner = struct {
             if (try runner.given_check(given, dispatch.body_slice(), index)) |failure| {
                 return failure;
             }
+            // A copy: the dispatch is gone when the worker has ended.
+            runner.given = .{
+                .id = id,
+                .data = try runner.arena.dupe(u8, dispatch.body_slice()),
+            };
         }
         const before = if (runner.learn) |learn| before: {
             if (end.ending != .named or end.ending.named.data == null) break :before null;

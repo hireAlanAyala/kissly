@@ -423,11 +423,25 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
 
     const refused = try audit_run(shell, 1, &.{});
     try std.testing.expectEqualStrings("error[step_new]: the tests took 1 step that audit.txt " ++
-        "does not have\n  " ++ step ++ " " ** 8 ++ "seen in image_lost.test\n" ++
+        "does not have\n  " ++ step ++ " " ** 8 ++ "seen in image_lost.test, once\n" ++
         "  = why: rows now go where none was seen to go: a person says whether they may\n" ++
         "  = help: if they may: `mv tigerweb/check/audit.txt audit.txt`; if not, correct the " ++
         "action\n", refused);
-    try audit_expect(arena, dir, first);
+    // While it waits the list says what the tests reach now: of the status
+    // the new test reached, no longer that nothing tests it; and of the
+    // step, that nobody has accepted it. Somebody looked for tests that
+    // were there.
+    const status = "rule     image_failed ok  src/image_failed.ts";
+    const untested = status ++ " " ** 27 ++ "NOT TESTED\n";
+    try std.testing.expect(std.mem.indexOf(u8, first, untested) != null);
+    const waits = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    try std.testing.expect(std.mem.indexOf(u8, waits, status ++ " " ** 27 ++
+        "tested by image_lost.test, once\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, waits, step ++ " " ** 8 ++
+        "NOT ACCEPTED: seen in image_lost.test, once\n") != null);
+    // Nobody accepted it by running `check` again.
+    try std.testing.expectEqualStrings(refused, try audit_run(shell, 1, &.{}));
+    try audit_expect(arena, dir, waits);
     try dir.rename("tigerweb/check/audit.txt", "audit.txt");
     try std.testing.expectEqualStrings("", try audit_run(shell, 0, &.{}));
     const second = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
@@ -439,7 +453,15 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
     try std.testing.expect(std.mem.startsWith(u8, lost, "error[reach_lost]: no test reaches 2 " ++
         "lines of audit.txt that one reached\n  rule     image_failed ok "));
     try std.testing.expect(std.mem.indexOf(u8, lost, "\n  " ++ step) != null);
-    try audit_expect(arena, dir, second);
+    // The list says of both that no test gets there now, and what did.
+    const gone = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    const was = "NOT ACCEPTED: no test gets there now. It was ";
+    try std.testing.expect(std.mem.indexOf(u8, gone, status ++ " " ** 27 ++ was ++
+        "tested by image_lost.test, once\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, gone, step ++ " " ** 8 ++ was ++
+        "seen in image_lost.test, once\n") != null);
+    try std.testing.expectEqualStrings(lost, try audit_run(shell, 1, &.{}));
+    try audit_expect(arena, dir, gone);
 
     // With the list as it was, nothing waits any more.
     try dir.writeFile(.{ .sub_path = "audit.txt", .data = first });
@@ -818,7 +840,7 @@ fn lists_audit(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     var lines = std.mem.splitScalar(u8, audit, '\n');
     while (lines.next()) |line| {
         const tested = for ([_][2][]const u8{
-            .{ " create_item name_missing ", "tested by slip.steps" },
+            .{ " create_item name_missing ", "tested by slip.steps, once" },
             .{ " create_item ok ", "tested by items.test, slip.steps" },
         }) |rule| {
             if (std.mem.indexOf(u8, line, rule[0]) != null) break rule[1];

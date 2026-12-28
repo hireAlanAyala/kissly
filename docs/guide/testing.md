@@ -598,8 +598,11 @@ answers questions. These lines are the shop's (`tiger-web check` pads
 them into columns):
 
 ```
-rule  cancel_order order_paid  src/cancel_order.ts  tested by cancel_charged.test
+rule  cancel_order order_paid  src/cancel_order.ts  tested by cancel_charged.test, once
 rule  complete_order invalid  src/complete_order.ts  NOT TESTED
+rule  send_order_email given  src/send_order_email.ts  tested by confirmation_email.test, once
+rule  charge_payment ends payment_charged ignored  src/payment_charged.ts  nothing saved, and `payment_failed` did not run
+rule  src/money.ts assert(cents >= 0)  ran in confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
 rule  orders order_total_not_negative CHECK (total_cents >= 0)  schema.sql  held by the database
 writes  orders.status cancel_order  src/cancel_order.ts  in a row there is
 step  orders.status pending -> cancelled cancel_order  seen in cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
@@ -609,16 +612,54 @@ step  orders.email_status order_email_sent  NOT SEEN: it writes this column, and
 | Question | Command |
 |---|---|
 | Which rules has no test reached? | `grep "NOT TESTED" audit.txt` |
+| Which has one request ever reached? | `grep ", once" audit.txt` |
+| Where could a worker be told the wrong amount, and no test fail? | `grep "NOT TOLD APART" audit.txt` |
+| Where does a worker's answer end in silence? | `grep " ends " audit.txt` |
 | Which actions change an order's status? | `grep "^writes.*orders.status" audit.txt` |
 | What can happen to a payment, as far as the tests saw? | `grep "^step.*payment_status" audit.txt` |
 | What did my change do to the rules? | `git diff audit.txt` |
 
+A line says what was seen, and no more. Read it for what no test would
+notice.
+
 - **`rule`**: each status an action answers, each `assert`, each
   constraint of your schema, and for each worker whether a test says what
-  it was `given`. "Tested by" means that a test got there. It does not
-  mean that the rule is right. A constraint has no test, because SQLite
-  refuses whatever breaks it. What a list of steps reached is "tested by
+  it was `given`. What a list of steps reached is "tested by
   sign_in.steps", once, and not by each test that plays it.
+- **`tested by`** means that a test got there and expected that answer.
+  It does not mean that the rule is right, or that every way to it was
+  tried. **`, once`** says how little it can be: one step of all your
+  tests got there, so the rule has been seen with one set of values. A
+  limit tested once has not been tested on both sides.
+- **An `assert` `ran in`** a test: it ran there, and held. A test cannot
+  expect one to fail, so no test would notice it gone. It is there for
+  what you did not think of, and for the [requests you did not
+  write](#requests-you-did-not-write).
+- **A constraint** has no test, because SQLite refuses whatever breaks it.
+- **`given`** is tested by the tests that state what the worker was told.
+  A worker that ends without a `given` in some other test was told
+  something there that nobody looked at.
+- **`NOT TOLD APART`** names a field of that data, and columns of the
+  worker's row, the row whose key is the id the worker was asked for
+  with. Each time a test stated the field, the row held the same value in
+  each of those columns. So if your action took it from the wrong one,
+  every test would still pass:
+
+  ```
+  rule  refund_card given amount  src/refund_card.ts  NOT TOLD APART: refunds.amount_cents, refunds.paid_cents
+  ```
+
+  Every test here gave the whole charge back. An action that sent what
+  was paid, where it should send what is owed back, would have refunded
+  every half refund in full, and no test would have failed. The line goes
+  when one test states a `given` for a row where the two differ.
+- **`ends`**: an action a worker names, and a status of it that is not
+  `ok` and keeps nothing. When the worker ends so, nothing is saved, and
+  the worker's failure action does not run either: the worker did not
+  fail. The row it was asked for stays as it was, with nobody told. These
+  lines come from your code, tested or not. For each, decide who notices:
+  a cron that looks for rows left waiting, or
+  [`keep: true`](where-a-rule-goes.md) with a state somebody sees.
 - **`writes`** and **`deletes`**: the actions whose SQL writes a column or
   deletes rows, tested or not. Look here after you fix a rule in one
   action: the others may need it too.
@@ -631,7 +672,7 @@ step  orders.email_status order_email_sent  NOT SEEN: it writes this column, and
 
 ```
 error[step_new]: the tests took 1 step that audit.txt does not have
-  step     orders.payment_status paid -> charging retry_payment           seen in pay_twice.test
+  step     orders.payment_status paid -> charging retry_payment           seen in pay_twice.test, once
   = why: rows now go where none was seen to go: a person says whether they may
   = help: if they may: `mv tigerweb/check/audit.txt audit.txt`; if not, correct the action
 ```
@@ -646,8 +687,27 @@ reach: a test was deleted, or no longer tests what it did. Anything else
 that is new, such as a status nobody has tested yet, changes the file and
 fails nothing. A run of tests you name leaves the file alone.
 
+While either waits, `audit.txt` still says what your tests reach now, so
+a rule you have just written a test for is not listed as `NOT TESTED`.
+The lines that wait are in it, each marked, and you need not compare two
+files to find them:
+
+```
+grep "NOT ACCEPTED" audit.txt
+```
+
+```
+step  orders.payment_status paid -> charging retry_payment  NOT ACCEPTED: seen in pay_twice.test, once
+rule  image_failed ok  src/image_failed.ts  NOT ACCEPTED: no test gets there now. It was tested by image_lost.test, once
+```
+
+Running `check` again accepts nothing. The `mv` does, or a change that
+makes the lines untrue.
+
 The list does not know the rules you never wrote, what migrations and
-other programs do to your rows, or what a worker's own code does.
+other programs do to your rows, or what a worker's own code does. And it
+cannot say that a test would fail if a rule were broken: only breaking
+the rule shows that. Where it knows that a test would not, it says so.
 
 ## What these tests do not cover
 

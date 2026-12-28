@@ -6,6 +6,31 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+
+  `audit.txt` says no more than the tests saw.
+
+  It is read for the rules no test would notice, and a line could be read as more than it knew.
+
+  - A line ends `, once` when one step of all your tests got there: the rule has been seen with
+    one set of values.
+  - An `assert` is `ran in`, and no longer `tested by`: it held there, and no test can expect one
+    to fail. One that never ran is `NOT RUN`.
+  - `NOT TOLD APART` names a field of a worker's `given` whose value the worker's row held in
+    more than one column, each time a test stated it. A half refund sent as the whole charge
+    had passed every test: all of them refunded in full, so what was owed and what was paid
+    were one number. The line names the two columns, and goes when a test states a `given`
+    where they differ.
+  - `ends` lines name each status, other than `ok` and without `keep: true`, of an action a
+    worker names: nothing is saved, and the failure action does not run. The work ends in
+    silence. They come from your code, tested or not.
+  - While a new step or a lost line waits for you, `audit.txt` is written all the same, and
+    says what your tests reach now. It said `NOT TESTED` of rules whose tests had just passed.
+    The lines that wait are marked: `grep "NOT ACCEPTED" audit.txt` shows every one, where the
+    message shows twenty. Accepting is still the `mv`.
+
+  Your `audit.txt` changes once, in these words. No step is new by it and none is lost.
+
 - [#176](https://github.com/hireAlanAyala/tiger_web/pull/176)
 
   `tiger-web check` ends every worker in every way it can end.

@@ -11,14 +11,21 @@
 //!     writes   orders.status cancel_order  src/cancel_order.ts   a change
 //!     step     orders.status pending -> cancelled cancel_order   seen in paid.test
 //!
-//! It states what is known and no more. `tested by` is that a test got
-//! there, a step is one that was seen, and what no test reached is said.
+//! It states what is known and no more, in words that cannot be read as
+//! more. `tested by` is that a test got there, and `once` that one step of
+//! all the tests did. An `assert` `ran`: no test can see one fail. A step
+//! is one that was seen, and what no test reached is said. Of a worker's
+//! data, the fields whose value no test could tell from another column of
+//! its row are named (`NOT TOLD APART`).
 //! The same code and tests give the same bytes: no line number is in it,
-//! which would change with every edit, and no time.
+//! which would change with every edit, no count and no time.
 //!
 //! The list of the last run that was accepted is compared with this one
 //! (`compare`): a step it does not have, and anything it has as reached
-//! that no test reaches now, wait for a person.
+//! that no test reaches now, wait for a person. While they wait the file
+//! still says what the tests reach now (`text_waiting`), with those lines
+//! marked `NOT ACCEPTED`: left as it was accepted, it said `NOT TESTED` of
+//! rules whose tests had just passed.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -51,9 +58,31 @@ pub const Tests = struct {
     names: [tests_named_max][]const u8 = undefined,
     count: u32 = 0,
     last: []const u8 = "",
+    /// How many steps got there, as far as the line says it: one, or more.
+    /// A rule that one request ever reached is not one that many did, and
+    /// the names alone do not tell them apart.
+    steps: enum { unknown, one, several } = .unknown,
+    /// With `one`: the step, by where its line begins in its file.
+    step_at: u32 = 0,
 
-    pub fn add(tests: *Tests, name: []const u8) void {
+    /// `step_at` is where the step that got there begins in the file
+    /// `name`; null when it is not known which did (an `assert` says only
+    /// that it ran in a process of the test).
+    pub fn add(tests: *Tests, name: []const u8, step_at: ?u32) void {
         assert(name.len > 0);
+        const first = tests.count == 0;
+        if (first) assert(tests.steps == .unknown);
+        if (step_at) |at| {
+            if (first) {
+                tests.steps = .one;
+                tests.step_at = at;
+            } else if (tests.steps == .one) {
+                const same = at == tests.step_at and std.mem.eql(u8, tests.names[0], name);
+                if (!same) tests.steps = .several;
+            }
+        } else {
+            tests.steps = .several;
+        }
         if (std.mem.eql(u8, tests.last, name)) return;
         // A list's name comes again and again, between the tests'. Past
         // the names kept there is more in any case, and none is counted.
@@ -72,6 +101,10 @@ pub const Tests = struct {
             try writer.writeAll(name);
         }
         if (tests.count > tests_named_max) try writer.writeAll(" and more");
+        if (tests.steps == .one) {
+            assert(tests.count == 1);
+            try writer.writeAll(", once");
+        }
     }
 };
 
@@ -139,12 +172,36 @@ pub const Seen = struct {
     statuses: std.StringHashMapUnmanaged(Tests) = .empty,
     /// The workers whose data a test states (`given`).
     given: std.StringHashMapUnmanaged(Tests) = .empty,
+    /// The fields of that data which no test tells from another column,
+    /// in the order they are written.
+    alike: []const Alike = &.{},
+    /// Not seen, and here because the list knows no project: the actions
+    /// each worker names, which the program that plays the tests is
+    /// compiled with.
+    named: []const Named = &.{},
     /// As `Facts.asserts`.
     asserts: []Tests,
     /// The files an assert ran in that the build has not listed.
     asserts_unlisted: std.StringArrayHashMapUnmanaged(void) = .empty,
     steps: std.ArrayListUnmanaged(Step) = .empty,
 };
+
+/// A field of a worker's data whose value, each time a test states it,
+/// the worker's row held in more than one column. The worker's row is the
+/// one whose key is the id the worker was asked for with. Had the action
+/// read the wrong one of these columns, every test would have passed: a
+/// half refund sent as the whole charge got through tests that only ever
+/// refunded in full.
+pub const Alike = struct {
+    worker: []const u8,
+    field: []const u8,
+    /// `refunds.amount_cents, refunds.paid_cents`.
+    columns: []const u8,
+};
+
+/// An action a worker names when it is done, and the worker's failure
+/// action.
+pub const Named = struct { worker: []const u8, action: []const u8, failure: []const u8 };
 
 const Kind = enum { note, rule, writes, deletes, step };
 
@@ -156,7 +213,14 @@ const Line = struct {
     reached: bool = false,
 };
 
-const marks = [_][]const u8{ " tested by ", " seen in " };
+/// The words after which a line names the tests that got there.
+const marks = [_][]const u8{ " tested by ", " seen in ", " ran in " };
+
+/// What a line that waits for a person says before its tests
+/// (`text_waiting`), and by which the next run knows that nobody accepted
+/// it (`compare`). One word to search for finds every line that waits.
+const waiting_new = "NOT ACCEPTED:";
+const waiting_lost = "NOT ACCEPTED: no test gets there now. It was";
 
 const Maker = struct {
     arena: std.mem.Allocator,
@@ -218,6 +282,15 @@ fn notes_make(maker: *Maker) !void {
     for ([_][]const u8{
         "`tiger-web check` writes this file, from the code and from what the tests did",
         "`tested by`: a test got there. Not that the rule is right, or that none is missing",
+        "`once`: one step of all the tests got there, so with one set of values",
+        "`ran in`: the assert ran there, and held. No test sees one fail: none notices it gone",
+        "`given`: a test states what the worker was told. Not each time it was asked for",
+        "`NOT TOLD APART`: each time a test states it, the worker's row held it in each of " ++
+            "these columns. Taken from the wrong one, no test fails",
+        "`NOT ACCEPTED`: a new step, or what no test reaches any more. `check` fails until " ++
+            "a person accepts it",
+        "`ends`: a worker's end after which nothing happens, as the code says it. The work " ++
+            "it was asked for is left as it was, in silence",
         "`held by the database`: SQLite refuses every write that breaks it. No test is asked for",
         "`step`: seen in a test, not all that can be. Migrations and other programs are not seen",
         "`step` is about columns whose CHECK lists their values. No other column's are looked at",
@@ -243,15 +316,27 @@ fn rules_make(maker: *Maker) !void {
     for (maker.facts.workers) |*worker| {
         const subject = try maker.print("{s} given  {s}", .{ worker.name, worker.file });
         try maker.rule_add(subject, seen.given.get(worker.name) orelse .{}, "NOT TESTED");
+        for (seen.alike) |*alike| {
+            if (!std.mem.eql(u8, alike.worker, worker.name)) continue;
+            assert(seen.given.contains(worker.name));
+            try maker.add(.rule, try maker.print("{s} given {s}  {s}", .{
+                worker.name, alike.field, worker.file,
+            }), try maker.print("NOT TOLD APART: {s}", .{alike.columns}));
+        }
+        try ends_silent_make(maker, worker);
     }
     for (maker.facts.asserts, seen.asserts) |*found, tests| {
         var subject = try maker.print("{s} assert({s})", .{ found.file, found.condition });
         // Two that say the same are two rules.
         if (found.number > 1) subject = try maker.print("{s} #{d}", .{ subject, found.number });
-        try maker.rule_add(subject, tests, if (found.in_worker)
-            "NOT TESTED: a worker's code does not run in a test"
-        else
-            "NOT TESTED");
+        if (tests.count > 0) {
+            try maker.reached_add(.rule, subject, "ran in", &tests);
+        } else {
+            try maker.add(.rule, subject, if (found.in_worker)
+                "NOT RUN: a worker's code does not run in a test"
+            else
+                "NOT RUN in a test");
+        }
     }
     for (maker.facts.constraints) |*constraint| {
         const subject = try maker.print("{s} {s}  schema.sql", .{
@@ -259,6 +344,24 @@ fn rules_make(maker: *Maker) !void {
             constraint.text,
         });
         try maker.add(.rule, subject, "held by the database");
+    }
+}
+
+/// A worker's end that nothing follows: the action it names answers a
+/// status that is not `ok` and keeps nothing, so nothing is saved, and the
+/// worker has not failed, so its failure action does not run. The row it
+/// was asked for stays as it was, in silence. From the statuses the code
+/// declares: whether a test got there is the status's own line.
+fn ends_silent_make(maker: *Maker, worker: *const audit_facts.Worker) !void {
+    for (maker.seen.named) |*named| {
+        if (!std.mem.eql(u8, named.worker, worker.name)) continue;
+        for (maker.facts.statuses) |*status| {
+            if (!std.mem.eql(u8, status.action, named.action)) continue;
+            if (status.keeps or std.mem.eql(u8, status.status, "ok")) continue;
+            try maker.add(.rule, try maker.print("{s} ends {s} {s}  {s}", .{
+                worker.name, named.action, status.status, status.file,
+            }), try maker.print("nothing saved, and `{s}` did not run", .{named.failure}));
+        }
     }
 }
 
@@ -387,11 +490,20 @@ pub fn text_of(arena: std.mem.Allocator, lines: []const Line) ![]const u8 {
 }
 
 fn line_write(writer: anytype, line: *const Line) !void {
-    try writer.print("{s:<8} {s}", .{ @tagName(line.kind), line.subject });
+    var head_buffer: [16]u8 = undefined;
+    const kind = try std.fmt.bufPrint(&head_buffer, "{s:<8} ", .{@tagName(line.kind)});
+    try writer.print("{s}{s}", .{ kind, line.subject });
     if (line.outcome.len == 0) return;
-    const width = 9 + (std.unicode.utf8CountCodepoints(line.subject) catch line.subject.len);
+    const width = kind.len + (std.unicode.utf8CountCodepoints(line.subject) catch
+        line.subject.len);
     try writer.writeByteNTimes(' ', if (width + 2 < outcome_column) outcome_column - width else 2);
     try writer.writeAll(line.outcome);
+}
+
+/// The spaces between a line's beginning, `head`, and its outcome.
+fn outcome_pad(writer: anytype, head: []const u8) !void {
+    const width = std.unicode.utf8CountCodepoints(head) catch head.len;
+    try writer.writeByteNTimes(' ', if (width + 2 < outcome_column) outcome_column - width else 2);
 }
 
 // =====================================================================
@@ -401,12 +513,23 @@ fn line_write(writer: anytype, line: *const Line) !void {
 pub const Difference = struct {
     /// Steps the accepted list does not have.
     steps_new: []const Line,
-    /// What it has as reached, and no test reaches now: lines of it.
-    lost: []const []const u8,
+    /// What it has as reached, and no test reaches now.
+    lost: []const Lost,
 
     pub fn none(difference: *const Difference) bool {
         return difference.steps_new.len == 0 and difference.lost.len == 0;
     }
+};
+
+/// A line of the accepted list that says a test got there, where none
+/// does now.
+pub const Lost = struct {
+    /// `<kind> <subject>`, its spaces made one.
+    key: []const u8,
+    /// The line up to its outcome, as the accepted list has it.
+    head: []const u8,
+    /// `tested by a.test`.
+    outcome: []const u8,
 };
 
 /// What of `lines` a person has to accept, beside `accepted`, the text of
@@ -420,7 +543,7 @@ pub fn compare(
     lines: []const Line,
 ) !Difference {
     // By `<kind> <subject>`, its spaces made one.
-    var before: std.StringArrayHashMapUnmanaged([]const u8) = .empty;
+    var before: std.StringArrayHashMapUnmanaged(Lost) = .empty;
     var texts = std.mem.splitScalar(u8, accepted, '\n');
     while (texts.next()) |text_whole| {
         const text = std.mem.trimRight(u8, text_whole, "\r");
@@ -428,24 +551,101 @@ pub fn compare(
         const mark = for (marks) |mark| {
             if (std.mem.lastIndexOf(u8, text, mark)) |at| break at;
         } else continue;
-        try before.put(arena, try spaces_one(arena, text[0..mark]), text);
+        var head = std.mem.trimRight(u8, text[0..mark], " ");
+        // A list that waited: what was lost then was accepted before it,
+        // and a step that was new never was.
+        if (std.mem.endsWith(u8, head, waiting_lost)) {
+            head = std.mem.trimRight(u8, head[0 .. head.len - waiting_lost.len], " ");
+        } else if (std.mem.endsWith(u8, head, waiting_new)) {
+            continue;
+        }
+        const key = try spaces_one(arena, head);
+        try before.put(arena, key, .{ .key = key, .head = head, .outcome = text[mark + 1 ..] });
     }
     var steps_new: std.ArrayListUnmanaged(Line) = .empty;
     var now: std.StringHashMapUnmanaged(bool) = .empty;
     for (lines) |*line| {
-        const key = try spaces_one(arena, try std.mem.concat(arena, u8, &.{
-            @tagName(line.kind), " ", line.subject,
-        }));
+        const key = try line_key(arena, line);
         try now.put(arena, key, line.reached);
         if (line.kind != .step or !line.reached) continue;
         if (!before.contains(key)) try steps_new.append(arena, line.*);
     }
-    var lost: std.ArrayListUnmanaged([]const u8) = .empty;
-    for (before.keys(), before.values()) |key, text| {
+    var lost: std.ArrayListUnmanaged(Lost) = .empty;
+    for (before.keys(), before.values()) |key, found| {
         const still = now.get(key) orelse !step_possible(facts, key);
-        if (!still) try lost.append(arena, text);
+        if (!still) try lost.append(arena, found);
     }
     return .{ .steps_new = steps_new.items, .lost = lost.items };
+}
+
+fn line_key(arena: std.mem.Allocator, line: *const Line) ![]const u8 {
+    return spaces_one(arena, try std.mem.concat(arena, u8, &.{
+        @tagName(line.kind), " ", line.subject,
+    }));
+}
+
+/// The list while `difference` waits for a person: every line of `lines`,
+/// which is what the tests reach now, and each line that waits marked so.
+/// The next run reads it as the list accepted before it (`compare`), and
+/// finds the same difference. A step no test took this time has no line
+/// of its own: it is put with its column's.
+pub fn text_waiting(
+    arena: std.mem.Allocator,
+    lines: []const Line,
+    difference: *const Difference,
+) ![]const u8 {
+    assert(!difference.none());
+    var waiting: std.ArrayListUnmanaged(Line) = .empty;
+    var lost_written: u32 = 0;
+    for (lines) |*line| {
+        var marked = line.*;
+        const key = try line_key(arena, line);
+        const new = line.kind == .step and for (difference.steps_new) |*step| {
+            if (std.mem.eql(u8, step.subject, line.subject)) break true;
+        } else false;
+        if (new) {
+            assert(line.reached);
+            marked.outcome = try std.mem.concat(arena, u8, &.{ waiting_new, " ", line.outcome });
+        } else for (difference.lost) |*lost| {
+            if (!std.mem.eql(u8, lost.key, key)) continue;
+            assert(!line.reached);
+            marked.outcome = try std.mem.concat(arena, u8, &.{ waiting_lost, " ", lost.outcome });
+            lost_written += 1;
+        }
+        try waiting.append(arena, marked);
+    }
+    for (difference.lost) |*lost| {
+        const written = for (lines) |*line| {
+            if (std.mem.eql(u8, lost.key, try line_key(arena, line))) break true;
+        } else false;
+        if (written) continue;
+        // A step: only a step that is possible still is lost with no line.
+        assert(std.mem.startsWith(u8, lost.key, "step "));
+        const subject = std.mem.trimLeft(u8, lost.head[@tagName(Kind.step).len..], " ");
+        const column_end = std.mem.indexOfScalar(u8, subject, ' ').?;
+        try waiting.insert(arena, step_place(waiting.items, subject[0 .. column_end + 1]), .{
+            .kind = .step,
+            .subject = subject,
+            .outcome = try std.mem.concat(arena, u8, &.{ waiting_lost, " ", lost.outcome }),
+        });
+        lost_written += 1;
+    }
+    assert(lost_written == difference.lost.len);
+    return text_of(arena, waiting.items);
+}
+
+/// Where a step that no test took this time is written: after the steps
+/// of its column that were seen, before what is said of those that were
+/// not. `column` ends in a space.
+fn step_place(lines: []const Line, column: []const u8) usize {
+    assert(column[column.len - 1] == ' ');
+    var after: usize = lines.len;
+    for (lines, 0..) |*line, index| {
+        if (line.kind != .step or !std.mem.startsWith(u8, line.subject, column)) continue;
+        if (!line.reached and !std.mem.startsWith(u8, line.outcome, waiting_lost)) return index;
+        after = index + 1;
+    }
+    return after;
 }
 
 /// Whether `key` is a step whose action still writes its column: no test
@@ -499,7 +699,7 @@ pub fn difference_write(
             try line_write(writer, line);
             try writer.writeByte('\n');
         }
-        try more_write(writer, steps_new.len);
+        try more_write(writer, steps_new.len, path);
         try writer.print("  = why: rows now go where none was seen to go: a person says whether " ++
             "they may\n  = help: if they may: `{s}`; if not, correct the action\n", .{accept});
     }
@@ -508,17 +708,23 @@ pub fn difference_write(
     try writer.print("error[reach_lost]: no test reaches {d} {s} of {s} that one reached\n", .{
         lost.len, build_diagnostic.plural(@intCast(lost.len), "line", "lines"), path,
     });
-    for (lost[0..@min(lost.len, differences_shown_max)]) |text| {
-        try writer.print("  {s}\n", .{text});
+    for (lost[0..@min(lost.len, differences_shown_max)]) |*found| {
+        try writer.print("  {s}", .{found.head});
+        try outcome_pad(writer, found.head);
+        try writer.print("{s}\n", .{found.outcome});
     }
-    try more_write(writer, lost.len);
+    try more_write(writer, lost.len, path);
     try writer.print("  = why: a test is gone or does something else, or an action changed\n" ++
         "  = help: write a test that gets there, or, if none is to: `{s}`\n", .{accept});
 }
 
-fn more_write(writer: anytype, count: usize) !void {
+/// The rest are not shown, and are not to be looked for by comparing two
+/// files: the list has each line that waits, marked.
+fn more_write(writer: anytype, count: usize, path: []const u8) !void {
     if (count <= differences_shown_max) return;
-    try writer.print("  and {d} more\n", .{count - differences_shown_max});
+    try writer.print("  and {d} more: `grep \"NOT ACCEPTED\" {s}` shows every one\n", .{
+        count - differences_shown_max, path,
+    });
 }
 
 // =====================================================================
@@ -529,7 +735,7 @@ const testing = std.testing;
 
 fn test_tests(names: []const []const u8) Tests {
     var tests: Tests = .{};
-    for (names) |name| tests.add(name);
+    for (names, 0..) |name, at| tests.add(name, @intCast(at));
     return tests;
 }
 
@@ -537,6 +743,7 @@ const test_facts: Facts = .{
     .statuses = &.{
         .{ .action = "buy", .status = "ok", .file = "src/buy.ts" },
         .{ .action = "buy", .status = "sold_out", .file = "src/buy.ts" },
+        .{ .action = "buy", .status = "odd", .file = "src/buy.ts", .keeps = true },
     },
     .workers = &.{.{ .name = "charge", .file = "src/charge.ts" }},
     .asserts = &.{
@@ -580,9 +787,14 @@ const test_facts: Facts = .{
 };
 
 fn test_seen(arena: std.mem.Allocator, steps: []const Step) !Seen {
-    var seen: Seen = .{ .asserts = try arena.alloc(Tests, test_facts.asserts.len) };
+    var seen: Seen = .{
+        .asserts = try arena.alloc(Tests, test_facts.asserts.len),
+        // `charge` names `buy` when it is done: of its statuses, `ok` saves
+        // and `odd` keeps what it wrote.
+        .named = &.{.{ .worker = "charge", .action = "buy", .failure = "charge_failed" }},
+    };
     @memset(seen.asserts, .{});
-    seen.asserts[1] = test_tests(&.{"b.test"});
+    seen.asserts[1].add("b.test", null);
     try seen.statuses.put(arena, "buy ok", test_tests(&.{
         "a.test", "a.test", "b.test", "c.test", "d.test",
     }));
@@ -596,7 +808,7 @@ const test_steps = [_]Step{
         .from = .{ .text = "" },
         .to = .{ .text = "paid" },
         .action = "pay",
-        .tests = .{ .names = .{ "b.test", "", "" }, .count = 1 },
+        .tests = .{ .names = .{ "b.test", "", "" }, .count = 1, .steps = .one },
     },
     .{
         .column = 0,
@@ -626,10 +838,12 @@ test "audit list: every line there is" {
         \\note search is no plain table
         \\rule buy ok src/buy.ts tested by a.test, b.test, c.test and more
         \\rule buy sold_out src/buy.ts NOT TESTED
+        \\rule buy odd src/buy.ts NOT TESTED
         \\rule charge given src/charge.ts NOT TESTED
-        \\rule src/buy.ts assert(n > 0) NOT TESTED
-        \\rule src/buy.ts assert(n > 0) #2 tested by b.test
-        \\rule src/charge.ts assert(paid) NOT TESTED: a worker's code does not run in a test
+        \\rule charge ends buy sold_out src/buy.ts nothing saved, and `charge_failed` did not run
+        \\rule src/buy.ts assert(n > 0) NOT RUN in a test
+        \\rule src/buy.ts assert(n > 0) #2 ran in b.test
+        \\rule src/charge.ts assert(paid) NOT RUN: a worker's code does not run in a test
         \\rule orders CHECK (state IN ('', 'paid', 'a b')) schema.sql held by the database
         \\writes orders.state buy src/buy.ts in a new row
         \\writes orders.state pay src/pay.ts in a row there is
@@ -637,7 +851,7 @@ test "audit list: every line there is" {
         \\writes orders.note NO ACTION WRITES IT
         \\deletes orders purge src/purge.ts its rows
         \\step orders.state (new) -> "" buy seen in a.test, b.test
-        \\step orders.state "" -> paid pay seen in b.test
+        \\step orders.state "" -> paid pay seen in b.test, once
         \\step orders.state fix NOT SEEN: it writes this column, and no test saw it change
         \\step orders.state purge NOT SEEN: it deletes these rows, and no test saw one go
         \\step orders.state paid NEVER LEFT in a test
@@ -649,7 +863,7 @@ test "audit list: every line there is" {
 test "audit list: a list of steps is named once, however many tests play it" {
     var tests: Tests = .{};
     for ([_][]const u8{ "sign_in.steps", "a.test", "sign_in.steps", "sign_in.steps" }) |name| {
-        tests.add(name);
+        tests.add(name, 0);
     }
     var text: std.ArrayListUnmanaged(u8) = .empty;
     defer text.deinit(testing.allocator);
@@ -657,7 +871,7 @@ test "audit list: a list of steps is named once, however many tests play it" {
     try tests.write(text.writer(testing.allocator));
     try testing.expectEqualStrings("sign_in.steps, a.test", text.items);
 
-    for ([_][]const u8{ "b.test", "sign_in.steps", "a.test", "c.test" }) |name| tests.add(name);
+    for ([_][]const u8{ "b.test", "sign_in.steps", "a.test", "c.test" }) |name| tests.add(name, 0);
     text.clearRetainingCapacity();
     try tests.write(text.writer(testing.allocator));
     try testing.expectEqualStrings("sign_in.steps, a.test, b.test and more", text.items);
@@ -689,8 +903,9 @@ test "audit list: a new step and a lost line wait for a person, and nothing else
     const lost = try compare(arena, &test_facts, accepted, fewer_lines);
     try testing.expectEqual(@as(usize, 0), lost.steps_new.len);
     try testing.expectEqual(@as(usize, 2), lost.lost.len);
-    try testing.expect(std.mem.startsWith(u8, lost.lost[0], "rule     buy ok"));
-    try testing.expect(std.mem.startsWith(u8, lost.lost[1], "step     orders.state (new)"));
+    try testing.expect(std.mem.startsWith(u8, lost.lost[0].head, "rule     buy ok"));
+    try testing.expect(std.mem.startsWith(u8, lost.lost[1].head, "step     orders.state (new)"));
+    try testing.expectEqualStrings("seen in a.test, b.test", lost.lost[1].outcome);
 
     // What went with its code is not lost: neither its status, nor a step
     // of an action that writes no more.
@@ -714,7 +929,11 @@ test "audit list: what is said of a difference" {
             .outcome = "seen in a.test",
             .reached = true,
         }},
-        .lost = &[_][]const u8{"rule buy ok tested by a.test"} ** (differences_shown_max + 1),
+        .lost = &[_]Lost{.{
+            .key = "rule buy ok",
+            .head = "rule buy ok",
+            .outcome = "tested by a.test",
+        }} ** (differences_shown_max + 1),
     };
     var text: std.ArrayListUnmanaged(u8) = .empty;
     try difference_write(text.writer(arena), &difference, "audit.txt", "mv a b");
@@ -725,10 +944,133 @@ test "audit list: what is said of a difference" {
         \\  = help: if they may: `mv a b`; if not, correct the action
         \\error[reach_lost]: no test reaches 21 lines of audit.txt that one reached
         \\
-    ++ "  rule buy ok tested by a.test\n" ** differences_shown_max ++
-        \\  and 1 more
+    ++ ("  rule buy ok" ++ " " ** 61 ++ "tested by a.test\n") ** differences_shown_max ++
+        \\  and 1 more: `grep "NOT ACCEPTED" audit.txt` shows every one
         \\  = why: a test is gone or does something else, or an action changed
         \\  = help: write a test that gets there, or, if none is to: `mv a b`
         \\
     , text.items);
+}
+
+test "audit list: one step that got there is said, and an assert is not known to be one" {
+    var text: std.ArrayListUnmanaged(u8) = .empty;
+    defer text.deinit(testing.allocator);
+
+    var tests: Tests = .{};
+    tests.add("a.test", 40);
+    tests.add("a.test", 40);
+    try tests.write(text.writer(testing.allocator));
+    try testing.expectEqualStrings("a.test, once", text.items);
+
+    // Another step of the same test, and the same place in another file.
+    for ([_]struct { []const u8, u32 }{ .{ "a.test", 90 }, .{ "b.test", 40 } }) |second| {
+        var several: Tests = .{};
+        several.add("a.test", 40);
+        several.add(second[0], second[1]);
+        text.clearRetainingCapacity();
+        try several.write(text.writer(testing.allocator));
+        try testing.expect(std.mem.indexOf(u8, text.items, "once") == null);
+    }
+
+    var ran: Tests = .{};
+    ran.add("a.test", null);
+    text.clearRetainingCapacity();
+    try ran.write(text.writer(testing.allocator));
+    try testing.expectEqualStrings("a.test", text.items);
+}
+
+test "audit list: a field of a worker's data that no test tells from another column" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var seen = try test_seen(arena, &test_steps);
+    try seen.given.put(arena, "charge", test_tests(&.{"a.test"}));
+    seen.alike = &.{.{
+        .worker = "charge",
+        .field = "amount",
+        .columns = "orders.total, orders.paid",
+    }};
+    const text = try text_of(arena, try lines_make(arena, &test_facts, &seen));
+    const start = std.mem.indexOf(u8, text, "rule     charge given").?;
+    var lines = std.mem.tokenizeScalar(u8, text[start..], '\n');
+    try testing.expectEqualStrings(
+        "rule charge given src/charge.ts tested by a.test, once",
+        try spaces_one(arena, lines.next().?),
+    );
+    try testing.expectEqualStrings(
+        "rule charge given amount src/charge.ts NOT TOLD APART: orders.total, orders.paid",
+        try spaces_one(arena, lines.next().?),
+    );
+}
+
+test "audit list: while it waits it says what is reached now, and waits the same" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    // Accepted: `buy ok` tested and both steps seen. Now: `buy sold_out`
+    // is tested, which it was not; `buy ok` and the step of `buy` are lost,
+    // as is the step of `pay`, which `fix` now takes in its place.
+    const accepted_seen = try test_seen(arena, &test_steps);
+    const accepted = try text_of(arena, try lines_make(arena, &test_facts, &accepted_seen));
+    var now_seen = try test_seen(arena, &.{.{
+        .column = 0,
+        .from = .{ .text = "" },
+        .to = .{ .text = "paid" },
+        .action = "fix",
+        .tests = test_tests(&.{"c.test"}),
+    }});
+    _ = now_seen.statuses.remove("buy ok");
+    try now_seen.statuses.put(arena, "buy sold_out", test_tests(&.{"c.test"}));
+    const lines = try lines_make(arena, &test_facts, &now_seen);
+    const difference = try compare(arena, &test_facts, accepted, lines);
+    try testing.expectEqual(@as(usize, 1), difference.steps_new.len);
+    try testing.expectEqual(@as(usize, 3), difference.lost.len);
+
+    const waiting = try text_waiting(arena, lines, &difference);
+    var found: std.ArrayListUnmanaged(u8) = .empty;
+    var texts = std.mem.tokenizeScalar(u8, waiting[std.mem.indexOf(u8, waiting, "rule").?..], '\n');
+    while (texts.next()) |line| {
+        if (!std.mem.startsWith(u8, line, "rule     buy") and
+            !std.mem.startsWith(u8, line, "step")) continue;
+        // `LOST` for the words of a line that was lost, which are long.
+        const plain = try spaces_one(arena, line);
+        const short = try std.mem.replaceOwned(u8, arena, plain, waiting_lost, "LOST");
+        try found.appendSlice(arena, short);
+        try found.append(arena, '\n');
+    }
+    try testing.expectEqualStrings(
+        \\rule buy ok src/buy.ts LOST tested by a.test, b.test, c.test and more
+        \\rule buy sold_out src/buy.ts tested by c.test, once
+        \\rule buy odd src/buy.ts NOT TESTED
+        \\step orders.state "" -> paid fix NOT ACCEPTED: seen in c.test, once
+        \\step orders.state (new) -> "" buy LOST seen in a.test, b.test
+        \\step orders.state "" -> paid pay LOST seen in b.test, once
+        \\step orders.state buy NOT SEEN: it writes this column, and no test saw it change
+        \\step orders.state pay NOT SEEN: it writes this column, and no test saw it change
+        \\step orders.state purge NOT SEEN: it deletes these rows, and no test saw one go
+        \\step orders.state "" NEVER ENTERED in a test, and left
+        \\step orders.state paid NEVER LEFT in a test
+        \\step orders.state "a\nb" NEVER ENTERED in a test
+        \\
+    , found.items);
+
+    // Pair: read as the accepted list, it waits for the same, and what the
+    // tests reached before it waited is accepted as it was.
+    const again = try compare(arena, &test_facts, waiting, lines);
+    try testing.expectEqual(@as(usize, 1), again.steps_new.len);
+    try testing.expectEqualStrings(difference.steps_new[0].subject, again.steps_new[0].subject);
+    try testing.expectEqual(difference.lost.len, again.lost.len);
+    for (difference.lost) |*lost| {
+        const kept = for (again.lost) |*other| {
+            if (std.mem.eql(u8, lost.key, other.key)) break other;
+        } else return error.TestUnexpectedResult;
+        try testing.expectEqualStrings(lost.outcome, kept.outcome);
+    }
+    try testing.expectEqualStrings(waiting, try text_waiting(arena, lines, &again));
+    // Accepted, nothing waits.
+    const clean = try text_of(arena, lines);
+    try testing.expect((try compare(arena, &test_facts, clean, lines)).none());
+    try testing.expect(std.mem.indexOf(u8, clean, "NOT ACCEPTED: ") == null);
 }

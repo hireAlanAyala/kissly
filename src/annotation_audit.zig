@@ -20,6 +20,7 @@ const annotation_migrations = @import("annotation_migrations.zig");
 const audit_facts = @import("audit_facts.zig");
 const client_closure = @import("client_closure.zig");
 const diagnostic = @import("build_diagnostic.zig");
+const handle_checks = @import("annotation_handle_checks.zig");
 const migrations = @import("framework/migrations.zig");
 const scanner = @import("annotation_scanner.zig");
 const sql_calls = @import("annotation_sql.zig");
@@ -75,10 +76,14 @@ pub fn facts_of(
                 const found = for (statuses) |*operation| {
                     if (eql(operation.operation, ann.operation)) break operation.statuses;
                 } else unreachable; // The build read every handle's.
+                const kept = try statuses_kept(arena, ann, files);
                 for (found) |status| try lists.statuses.append(arena, .{
                     .action = ann.operation,
                     .status = status,
                     .file = try path_plain(arena, ann.file),
+                    .keeps = for (kept) |name| {
+                        if (eql(name, status)) break true;
+                    } else false,
                 });
             },
             .worker => try lists.workers.append(arena, .{
@@ -100,6 +105,48 @@ pub fn facts_of(
         .deletes = lists.deletes.items,
         .unread = lists.unread.items,
     };
+}
+
+/// The statuses of a sidecar's handle that every return of them keeps the
+/// writes of (`keep: true`). The build has read each return as a literal
+/// status already (`annotation_handle_checks.zig`).
+fn statuses_kept(
+    arena: std.mem.Allocator,
+    handle: *const Annotation,
+    files: []const FileRecord,
+) ![]const []const u8 {
+    assert(handle.phase == .execute);
+    const adapter = scanner.find_adapter(handle.file) orelse return &.{};
+    if (adapter.runtime != .sidecar) return &.{};
+    const function = switch (handle.binding) {
+        .function => |function| function,
+        // An annotation with no function answers `ok`.
+        else => return &.{},
+    };
+    const content = for (files) |*file| {
+        if (eql(file.path, handle.file)) break file.content;
+    } else return &.{};
+    var code = try handle_checks.handle_read(arena, content, function, adapter.comment_prefix);
+    defer code.deinit();
+
+    var kept: std.ArrayListUnmanaged([]const u8) = .empty;
+    var lost: std.ArrayListUnmanaged([]const u8) = .empty;
+    for (code.returns.items) |returned| {
+        var branches = handle_checks.BranchIterator.init(content, returned);
+        while (branches.next()) |branch| {
+            if (branch != .status) continue;
+            const list = if (branch.status.keep != null) &kept else &lost;
+            try list.append(arena, branch.status.name.text(content));
+        }
+    }
+    var whole: std.ArrayListUnmanaged([]const u8) = .empty;
+    for (kept.items) |name| {
+        const elsewhere = for (lost.items) |other| {
+            if (eql(other, name)) break true;
+        } else false;
+        if (!elsewhere) try whole.append(arena, name);
+    }
+    return whole.items;
 }
 
 /// `./src/buy.ts` is `src/buy.ts`, as a stack's frame has it.
@@ -819,5 +866,48 @@ test "audit: who writes a column, through a trigger and a CASCADE too" {
     for ([_][]const u8{ "orders", "lines" }, facts.deletes) |table, *found| {
         try testing.expectEqualStrings(table, found.table);
         try testing.expectEqualStrings("charge_failed", found.action);
+    }
+}
+
+test "audit: a status that every return of it keeps the writes of" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const path = "./src/t.ts";
+    // `odd` is kept wherever it is returned; `late` is kept in one place
+    // and not in the other, where it saves nothing.
+    const content =
+        \\// [route] .paid
+        \\// match POST /paid/:id
+        \\export function route(req) { return { id: req.params.id }; }
+        \\// [prefetch] .paid
+        \\export function prefetch() { return {}; }
+        \\// [handle] .paid
+        \\export function handle(ctx, db) {
+        \\  if (ctx.data.n === 0) return "late";
+        \\  db.execute("UPDATE orders SET state = 'seen' WHERE id = ?1", [ctx.id]).expectRows(1);
+        \\  if (ctx.data.n === 1) return { status: "odd", keep: true };
+        \\  if (ctx.data.n === 2) return ctx.data.m ? { status: "odd", keep: true } : "ok";
+        \\  if (ctx.data.n === 3) return { status: "late", keep: true };
+        \\  return "ok";
+        \\}
+        \\// [render] .paid
+        \\export function render(ctx, page) { page.html("", {}); }
+        \\
+    ;
+    var annotations = std.ArrayList(Annotation).init(arena);
+    var diagnostics: diagnostic.List = .{};
+    const files = [_]FileRecord{.{ .path = path, .content = content }};
+    _ = try scanner.scan_file_content(arena, &diagnostics, 0, content, "//", path, &annotations);
+    try diagnostic.expect_errors(&files, &diagnostics, &.{});
+    const statuses = [_]scanner.OperationStatuses{.{
+        .operation = "paid",
+        .statuses = &.{ "late", "odd", "ok" },
+    }};
+    const facts = try facts_of(arena, annotations.items, &files, &statuses, null);
+    try testing.expectEqual(@as(usize, 3), facts.statuses.len);
+    for (facts.statuses, [_]bool{ false, true, false }) |*status, keeps| {
+        try testing.expectEqual(keeps, status.keeps);
     }
 }

@@ -205,6 +205,50 @@ rulings left open:
 - **Workers**: "tested" of what a test says one was `given`. The asserts
   in their own code say that it does not run in a test.
 
+**What a line may say** (2026-12-28, after two applications were built
+with it). The list is read for the rules no test would notice, and four
+things in it misled. One principle mends them: a line says what was seen,
+in words that cannot be read as more, and where `check` knows that a test
+would not notice, the line says so.
+
+- **`tested by` read as "well tested".** A line now ends `, once` when one
+  step of all the tests got there: a word, not a count, that changes only
+  when a second step does. An `assert` is `ran in`: it held there, and no
+  test can expect one to fail.
+- **`refund_card given` was tested, and a half refund sent as the whole
+  charge got through.** Every test that stated the refund's data gave the
+  whole charge back, so the amount owed and the amount paid were the same
+  number. `check` now reads the worker's row (the row whose key is the id
+  the worker was asked for with) each time a test states a `given`, in the
+  replayed database as it was then. A field whose value that row held in
+  two columns every time is named: `NOT TOLD APART: refunds.amount_cents,
+  refunds.paid_cents`. Only the worker's own row is read, and only columns
+  of one row are paired: values that agree across tables are copies by
+  design (a key and what refers to it), and would be lines nobody can
+  clear. In the booking application this gives one line, the fault.
+- **`NOT TESTED` from the accepted list, after the tests had passed.**
+  While a step or a lost line waits, `audit.txt` is now written all the
+  same: what the tests reach now, with each line that waits marked `NOT
+  ACCEPTED`. The next run reads the marks and waits for the same.
+  Accepting is still the `mv`.
+- **The message cut the list, and the files had to be compared by hand.**
+  Twenty are shown as before; `grep "NOT ACCEPTED" audit.txt` has every
+  one, so nothing is compared. Lines that differ only in the tests they
+  name still change when a test is added: three names by order of name is
+  kept, and any other choice changes as often.
+- **A worker's end that nothing follows** (the owner, 2026-12-28): a named
+  action that answers a status other than `ok`, without `keep: true`,
+  saves nothing, and the failure action does not run. One line for each
+  such status, from the code: `rule charge_card ends charge_paid ignored
+  ... nothing saved, and `charge_unknown` did not run`. No `sent
+  again` lines: dropped.
+
+What it still cannot say is whether a test would fail if a rule were
+broken. `, once` and `NOT TOLD APART` are the two cases it can see without
+breaking anything. The measurement of conditions that decide nothing
+(`kissly-break-count`, 139 of 364 in the booking application) is the
+other half, and is the run that breaks rules.
+
 Its known weakness: if accepting becomes a habit, the list is decoration.
 And numbers (stock, balances, refunds) matter more than states, and it
 does not show them. The first thing to look at after the booking
@@ -335,14 +379,16 @@ Taken from the advisers, the owner's to change:
       played: what a crash is to an application is a worker's ending and a
       request sent again (`check-crashes-design`). See "Twice and late",
       "The request again" and "The quiet end".
-- [ ] A line in `audit.txt` for a worker ended by an action that answered
+- [x] A line in `audit.txt` for a worker ended by an action that answers
       another status than `ok` (nothing saved, the failure action not
-      run): a fact, no judgement. Moved from this work (the design's step
-      5) to the branch `check-honest`, which owns `audit.txt`; the two
-      sentences for `../guide/workers.md` ("How a run ends") to the branch
-      `guide-gaps-2`. The design's `sent again` lines are not built
-      (ruled 2026-12-28): from random runs they would change with the
-      seed, and from written tests they are too few to be worth a line.
+      run): from the declared statuses, 2026-12-28, on the branch
+      `check-honest`; the two sentences for `../guide/workers.md` ("How a
+      run ends") are the branch `guide-gaps-2`'s. The design's `sent
+      again` lines are not built (ruled 2026-12-28): from random runs they
+      would change with the seed, and from written tests they are too few
+      to be worth a line.
+- [x] What a line of `audit.txt` may say, 2026-12-28: "What a line may
+      say", above.
 - [ ] Runs that keep going until stopped.
 
 ## What the first version does
