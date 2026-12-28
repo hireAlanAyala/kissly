@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#170](https://github.com/hireAlanAyala/tiger_web/pull/170)
+- [#171](https://github.com/hireAlanAyala/tiger_web/pull/171)
 
   `tiger-web check` tries what you did not think of.
 
@@ -22,7 +22,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     answers a call of your own tests otherwise when it is asked the same again: it keeps something
     in a variable from one request to the next.
 
-- [#169](https://github.com/hireAlanAyala/tiger_web/pull/169)
+- [#170](https://github.com/hireAlanAyala/tiger_web/pull/170)
 
   Rules of the handlers' syntax that were decided and not yet held to.
 
