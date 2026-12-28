@@ -261,6 +261,19 @@ From `syntax-audit.md` unless said otherwise.
 
 - [ ] Webhooks, `// signed`, and an HTTP code chosen now and then,
   `// http` (`webhooks.md`), after the syntax items here.
+- [ ] **A command that prints an action as a raw HTTP request** (the owner,
+  2026-12-27), for a caller that is not a browser, such as another service.
+  The build knows the method, the address and its parameters; a call kept
+  by `dev` can give a real body. Printed as a `curl` line, plain text. The
+  command's name is not ruled. To settle with it, since such a caller meets
+  each of them:
+  - the answer is HTML or page events, made for a page, not data;
+  - a request that failed is answered 200 with a page, so the caller cannot
+    tell (`webhooks.md`, `// http`, is part of an answer);
+  - who the caller is: only the cookie names a user (`// signed` covers a
+    service that signs);
+  - the names of the body's fields are only as sure as the calls seen, until
+    an action's input is declared (`developer-primitives.md`).
 - [ ] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
   build refuses it.
 - [ ] Two routes that match one address: fixed text wins over a
