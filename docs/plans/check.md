@@ -457,6 +457,31 @@ deeper. The twelve: 100 of 120. The shop as it is: nothing.
 The fuzzer's stand-in application has no retry, so a second end is tried
 by the unit test and by the planted fault, not by the fuzzer.
 
+### The request again
+
+Built 2026-12-28. A repeat (one request in a hundred to one in ten, by
+the run) is the last request, one whose row a later request of the run
+wrote to, or one of the last four as before. The request that asked for
+a worker is sent again after the worker's end, half the time before each
+of the requests that follow its row, so straight after the end or after
+other requests wrote to the row. One repeat in five is from another
+person: the browser that never got its answer cannot be written in a
+test, and a second browser stands in (ruled).
+
+The design's two faults do not measure this step: `order_exists` taken out
+of `create_order`, and a `retry_payment` that fails pressed twice, were
+found by 10 seeds of 10 before it (the first version's repeats and the
+second end) and by 10 after. The shop's own tests catch both, and were
+taken out to measure. Two that need a place, ten seeds, before and after:
+`create_order` again after its charge ended 10 and 10; `create_order`
+again after the order was cancelled 4 and 7 (5 with the asking request
+only straight after the end: sending it after the row's other requests
+too is what moved it). The second stays under 8 because an order is
+cancelled 7 to 11 times in a check: its charge must be declined first.
+
+A cancel that puts the stock back twice (it only saves twice) is not
+reported, by any of ten seeds; the shop as it is: nothing.
+
 ## What the test of the inputs found
 
 The shop's real server, 10,000 requests a run, ten seeds a bug. A bug

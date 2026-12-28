@@ -377,7 +377,11 @@ left out, and ids of rows that are gone or are another table's. A worker
 they ask for is ended in each way it can end, whether a test of yours
 ends it so or not. Before it ends, requests are sent about its row: a
 cancel while the card is charged. After it ended they are sent again, and
-a worker that a retry asks for a second time is ended a second time.
+a worker that a retry asks for a second time is ended a second time. A
+request is repeated straight after its answer, after its worker ended,
+and after other requests wrote to its row. A repeat that only saves
+twice is not reported: say that it is wrong with a constraint or an
+`assert`, and it is.
 
 This is the shop, where someone had forgotten that a stranger may send
 the id of an order that is not theirs:

@@ -22,6 +22,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     answers. After it ended, a run sends requests about its row again, and a worker asked for
     again for the same id (a retry) is ended a second time: the same way first, then each
     other way.
+  - A request is sent again where a repeat matters: straight after its answer (a button
+    pressed twice), after the worker it asked for has ended, and after other requests wrote
+    to its row (a delivery come late); now and then from another person, which stands in for
+    the browser that never got its answer. A repeat that only saves twice is not reported:
+    whether that is wrong is yours to say, with a constraint or an `assert`.
   - The server's error line for a failure action that did not commit (`dispatch held`) is
     printed as the found test is played, and no longer once for every random run that came
     to the same mistake.

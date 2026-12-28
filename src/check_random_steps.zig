@@ -121,7 +121,14 @@ const Option = struct { Way, u32 };
 const weights_tenths = [_]u32{ 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 33 };
 
 /// A row a request of this run changed, by one of its keys.
-const Touched = struct { key: u32, value: []const u8, who: []const u8 };
+const Touched = struct {
+    key: u32,
+    value: []const u8,
+    who: []const u8,
+    /// The request that did it, by its place in `sent`, when it is one
+    /// of the run's own.
+    request: ?u32 = null,
+};
 
 /// A row's key as it was sent, which may be gone since.
 const Known = struct { key: u32, value: []const u8, text: []const u8 };
@@ -200,6 +207,10 @@ const Pursuit = struct {
     /// whether it was.
     second: u32 = 0,
     asked: bool = false,
+    /// `twice`: the request that asked for the worker, by its place in
+    /// `sent`, until it has been sent again: before any of the requests
+    /// left, or between them, or not.
+    request: ?u32 = null,
 
     const Kind = enum {
         /// While the worker runs: what is done to an order while its
@@ -509,6 +520,7 @@ pub const Generator = struct {
                     .key = @intCast(key),
                     .value = found.value,
                     .who = who,
+                    .request = generator.request_last,
                 });
             }
         }
@@ -629,6 +641,20 @@ pub const Generator = struct {
             return false;
         }
         pursuit.left -= 1;
+        // The request that asked for the worker, again now that it has
+        // ended, as it was sent: straight after the end, or after the
+        // other requests about its row, which is a delivery come late.
+        if (pursuit.request) |asking| {
+            if (generator.chance(50)) {
+                pursuit.request = null;
+                var request = generator.sent.items[asking];
+                generator.again_who(&request);
+                generator.request_last = @intCast(generator.sent.items.len);
+                try generator.sent.append(generator.arena, request);
+                try generator.step_add(.{ .request = request });
+                return true;
+            }
+        }
         const choice = try generator.pursuit_choice(pursuit) orelse {
             generator.pursuit = null;
             return false;
@@ -691,6 +717,9 @@ pub const Generator = struct {
             .left = generator.prng.range_inclusive(u32, 1, pursuit_requests_max),
             .kind = .twice,
             .second = (how + shift) % count,
+            .request = for (generator.ran.items) |*seen| {
+                if (seen.place == place and seen.id == chosen.id) break seen.request;
+            } else null,
         };
         return true;
     }
@@ -841,8 +870,15 @@ pub const Generator = struct {
         const prng = &generator.prng;
         const sent = generator.sent.items;
         if (generator.plan == null and sent.len > 0 and generator.chance(generator.again)) {
-            var request = sent[sent.len - 1 - prng.index(sent[0..@min(sent.len, 4)])];
-            if (generator.chance(20)) request.who = .{ .text = generator.person() };
+            var request = switch (prng.int_inclusive(u32, 2)) {
+                // Straight after its answer: a button pressed twice.
+                0 => sent[sent.len - 1],
+                // After other requests wrote to its row: a service that
+                // delivers late.
+                1 => generator.sent_overtaken() orelse sent[sent.len - 1],
+                else => sent[sent.len - 1 - prng.index(sent[0..@min(sent.len, 4)])],
+            };
+            generator.again_who(&request);
             return request;
         }
         var who = generator.person();
@@ -887,6 +923,37 @@ pub const Generator = struct {
         }
         context.action = chosen.action;
         return try generator.request_make(&context, who);
+    }
+
+    /// Who sends a request again: the one who sent it, or now and then
+    /// another. A browser that never got its answer sends again with the
+    /// cookie it had before, which no step can say; another browser with
+    /// the same request stands in for it.
+    fn again_who(generator: *Generator, request: *Request) void {
+        if (generator.chance(20)) request.who = .{ .text = generator.person() };
+    }
+
+    /// A request of this run that wrote to a row which a later request
+    /// of it wrote to as well; null when there is none among the last.
+    fn sent_overtaken(generator: *Generator) ?Request {
+        const touched = generator.touched.items;
+        if (touched.len < 2) return null;
+        const late = touched[touched.len - @min(touched.len, 16) ..];
+        const from = generator.prng.index(late);
+        for (0..late.len) |turn| {
+            const last = &late[(from + turn) % late.len];
+            const after = last.request orelse continue;
+            var index = touched.len;
+            while (index > 0) {
+                index -= 1;
+                const first = &touched[index];
+                const before = first.request orelse continue;
+                if (before >= after or first.key != last.key) continue;
+                if (!std.mem.eql(u8, first.value, last.value)) continue;
+                return generator.sent.items[before];
+            }
+        }
+        return null;
     }
 
     fn person(generator: *Generator) []const u8 {
@@ -2156,6 +2223,136 @@ test "random steps: a worker's row is acted on while it runs, and after it ended
     const steps = try generator.next(&names, &running);
     try testing.expect(steps[0].action == .worker_end);
     try testing.expectEqual(@as(?Pursuit, null), generator.pursuit);
+}
+
+test "random steps: a request is sent again where a repeat matters" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = arena_state.allocator();
+    var database = try check_random_tables.TestDatabase.init(arena, tmp.dir, test_tables);
+    defer database.deinit();
+
+    var inputs = try check_random_inputs.test_inputs(arena,
+        \\ann POST /lamps {"id": "$lamp"}
+        \\    -> make_lamp ok
+        \\ann POST /lamps/$lamp/light
+        \\    -> light_lamp ok
+    );
+    const lamp = "0a" ** 16;
+    try inputs.run_begin(arena, database.path);
+    const made = try inputs.request_before(arena, "/lamps", "{\"id\": \"" ++ lamp ++ "\"}");
+    try database.execute("INSERT INTO lamps VALUES ('" ++ lamp ++ "')");
+    try inputs.request_after("make_lamp", made);
+    const lit = try inputs.request_before(arena, "/lamps/" ++ lamp ++ "/light", null);
+    try inputs.request_after("light_lamp", lit);
+    inputs.run_end();
+
+    var tables = try Tables.open(arena, database.path);
+    defer tables.close();
+
+    const endings = try Endings.make(arena, &.{.{
+        .name = "glow",
+        .failure = "glow_failed",
+        .named = &.{},
+    }}, &.{});
+    var generator = test_generator(arena, &inputs, &tables);
+    generator.endings = &endings;
+    _ = try generator.stories();
+    try generator.begin();
+    for (generator.choices) |*choice| choice.weight = 1;
+
+    // Six requests of the run, each from another person.
+    var context: Context = .{
+        .action = inputs.actions.getPtr("light_lamp").?,
+        .vary = 0,
+        .junk = 0,
+    };
+    var request = try generator.request_make(&context, "p0");
+    const people = [_][]const u8{ "p0", "p1", "p2", "p3", "p4", "p5" };
+    for (people) |who| {
+        request.who = .{ .text = who };
+        try generator.sent.append(arena, request);
+    }
+
+    // The first wrote to a row. Nothing has written to it since.
+    const key = generator.key_random(try tables.holders(lamp));
+    try generator.touched.append(arena, .{ .key = key, .value = lamp, .who = "p0", .request = 0 });
+    try testing.expectEqual(@as(?Request, null), generator.sent_overtaken());
+    // A request of a story has, which is none of the run's to send again.
+    try generator.touched.append(arena, .{ .key = key, .value = lamp, .who = "ann" });
+    try testing.expectEqual(@as(?Request, null), generator.sent_overtaken());
+    // The fifth has: the first is the one a late delivery would be.
+    try generator.touched.append(arena, .{ .key = key, .value = lamp, .who = "p4", .request = 4 });
+    try testing.expectEqualStrings("p0", generator.sent_overtaken().?.who.text);
+
+    // A repeat is the last request, the overtaken one, or one of the
+    // last four; now and then from someone else.
+    generator.again = 100;
+    var seen = [_]u32{0} ** people.len;
+    var others: u32 = 0;
+    for (0..300) |_| {
+        const again = (try generator.request_next()).?;
+        for (people, &seen) |who, *count| {
+            if (std.mem.eql(u8, again.who.text, who)) count.* += 1;
+        }
+        if (again.who.text[0] != 'p') others += 1;
+    }
+    try testing.expect(seen[0] > 40);
+    try testing.expectEqual(@as(u32, 0), seen[1]);
+    try testing.expect(seen[2] > 0);
+    try testing.expect(seen[3] > 0);
+    try testing.expect(seen[4] > 0);
+    try testing.expect(seen[5] > 60);
+    try testing.expect(others > 20);
+    try testing.expect(others < 120);
+
+    // After a worker ended, the request that asked for it is sent again
+    // as it was, half the time, before any other about its row.
+    var asking: u32 = 0;
+    for (0..40) |_| {
+        generator.pursuit = .{
+            .place = 0,
+            .id = stdx.parse_uuid(lamp).?,
+            .row = .{ .key = key, .value = lamp, .who = "p3" },
+            .left = 2,
+            .kind = .twice,
+            .request = 1,
+        };
+        generator.made = .empty;
+        try testing.expect(try generator.pursuit_next(&.{}));
+        const sent = &generator.made.items[generator.made.items.len - 1].action.request;
+        if (std.mem.eql(u8, sent.who.text, "p1")) asking += 1;
+        // Not sent yet, it may be before the next of them.
+        const again = sent.path.text.ptr == generator.sent.items[1].path.text.ptr and
+            sent.who.text[0] == 'p' and sent.who.text[1] == '1';
+        if (again) try testing.expectEqual(@as(?u32, null), generator.pursuit.?.request);
+        if (!again and sent.who.text[0] == 'p') {
+            try testing.expectEqual(@as(?u32, 1), generator.pursuit.?.request);
+        }
+    }
+    try testing.expect(asking > 5);
+    try testing.expect(asking < 30);
+
+    // What a request wrote to is known by the request, and a worker
+    // that ends by the one that asked for it.
+    generator.request_last = 3;
+    try generator.observe("p3", "light_lamp", "/lamps/" ++ lamp ++ "/light", null);
+    const touched = generator.touched.items;
+    try testing.expectEqual(@as(?u32, 3), touched[touched.len - 1].request);
+    generator.pursuit = null;
+    generator.twice = 100;
+    try generator.ran.append(arena, .{ .place = 0, .id = stdx.parse_uuid(lamp).?, .request = 2 });
+    try generator.names.append(arena, .{ .name = "mine", .value = .{ .text = lamp } });
+    try testing.expect(try generator.worker_end_turn(.{
+        .worker = "glow",
+        .id = stdx.parse_uuid(lamp).?,
+        .seconds_left = 30,
+    }));
+    try testing.expectEqual(@as(?u32, 2), generator.pursuit.?.request);
 }
 
 test "random steps: data is written as a person spaces it" {
