@@ -41,7 +41,35 @@ a tool finds them.
 | Recipes | One source of truth; Ask, don't trust | built |
 
 **Experiment 1: the booking application again**, the same brief, a new
-agent. Is Kissly under 10% of the effort now? Begun on 2026-12-28, at #174.
+agent. Is Kissly under 10% of the effort now? Run on 2026-12-28, at #174.
+
+| | First run | This run |
+|---|---|---|
+| Effort on Kissly, two readers | 23.2%, 20.9% | 16.3%, 14.7% |
+| Faults the first attacker found | 14 | 10 |
+| Planted faults caught | 64 of 88 | 80 of 116 |
+
+Not under 10%, and one run: the gain is about the size of the method's
+error. The faults were business rules; none was a double booking, a double
+charge or a lost save. Turn 1 mended all ten. The second attacker found
+ten more, three of them made by the mending. Turn 2 is being mended.
+
+**Experiment 1b: a year of changes** (owner, 2026-12-28: the first build is
+the easiest part; our tools are for the time after). The same application,
+finished, gets one wanted change after another: a new rule, a rule changed, a
+table changed with data in it, a new Kissly. Each is made by a new agent that
+has never seen it. What is counted: `../internal/decision-grading-tools.md`,
+"Grade the years". Being designed.
+
+**Kissly's own gaps it showed**, mended now (owner, 2026-12-28: "Fix our
+own gaps"):
+
+| Name | What it gives | State |
+|---|---|---|
+| Page tests | A page's own code runs in `check`, without a browser; it presses the buttons a page offers (`page-tests.md`) | building |
+| Honest `audit.txt` | A rule tested in one way only does not read as tested; a test ends without a wait tuned by hand | building |
+| Guide's gaps | Sign-in by mail, forms, never charging twice, limits that lock somebody out | writing |
+| Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending | drafted, with the owner |
 
 Then **clear errors** (`errors.md`, step 1 of 6 built), the ones that cost
 that agent the most first.

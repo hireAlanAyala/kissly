@@ -51,6 +51,30 @@ every application, ours; depends on the business, theirs.
 6. **What a tool costs counts too**: its time, what an agent has to read,
    its false alarms. A tool can still be found not worth it.
 
+## Grade the years, not the first build
+
+The owner, 2026-12-28: "First build is always the easiest object to write. I
+think a lot of our tools come in: maintaining an application and upgrading it
+over time; adding new business rules; holding business rules up to par."
+
+A first build has no old rule to break, no data to carry over and no code that
+somebody else wrote. So it cannot show what most of our tools are for: a test
+kept from last month, a changed line in `audit.txt`, a migration checked
+against the schema, a recorded call played again. A fault planted in a
+finished application is closer, but it is one changed line and not a change
+somebody wanted.
+
+What to grade, then, is a change to an application that lives:
+
+- An old rule that the change broke: who told, and before or after it was
+  done? One broken on purpose is not a fault, if it was said.
+- What a new agent had to read before it could make the change.
+- Whether the tenth change costs more than the first.
+- Data and open pages of the version before: do they survive?
+
+The first build stays worth measuring for one thing: how much of the effort
+goes to Kissly.
+
 ## So that the edge is not an excuse
 
 Calling a miss "the developer's" is easy, so it needs proof: a test that
