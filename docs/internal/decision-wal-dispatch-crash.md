@@ -43,7 +43,7 @@ in-memory pending index (`transaction_end` in
   the worker does not run. An entry that resolves a dispatch, caught
   the same way, leaves the dispatch unresolved.
 - Every dispatch unresolved at the restart (at most
-  `in_flight_workers_max`) is ended `no_answer` at the start, and its
+  `worker_dispatches_max` of each worker) is ended `no_answer` at the start, and its
   failure operation runs. No worker runs again (`worker-operations.md`,
   decision 1; until 2026-12-17 each ran again).
 

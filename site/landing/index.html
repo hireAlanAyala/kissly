@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Kissly gives coding agents the tools to build reliable software: pure code, replay, simulation, and assertions.">
-<title>Kissly — Software that can't fail quietly.</title>
+<meta name="description" content="Kissly lets agents focus purely on writing and validating business logic. It runs in a specialized engine that provides all the architecture for debugging, scaling and staying correct as the business grows.">
+<title>Kissly — Agents should work on business rules, not solved problems.</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -18,13 +18,50 @@
   </nav>
 </header>
 <main id="top">
-<section class="hero">
-  <div class="hero-copy">
-    <h1>Software that can't<br class="desktop-br"> fail <span class="underlined">quietly.</span></h1>
-    <p class="mission">Kissly takes the decisions about architecture away, so you and your agents spend your effort writing, testing and auditing business code.</p>
-    <p>It keeps your code pure, records everything it does, and simulates it around the clock.</p>
-    <a class="button primary" href="https://kissly.dev/docs/">Read the docs</a>
+<section class="hl">
+  <div class="hl-top">
+    <div>
+      <h1>Agents should work on business rules, not solved problems.</h1>
+      <p class="hl-lead">Kissly lets agents focus purely on writing and validating business logic. It runs in a specialized engine that provides all the architecture for debugging, scaling and staying correct as the business grows.</p>
+      <a class="button primary" href="https://kissly.dev/docs/">Read the docs</a>
+    </div>
+    <div class="hl-pies">
+      <figure>
+        <svg viewBox="0 0 200 200" role="img" aria-label="Most frameworks: much of the work is fighting the architecture">
+          <g transform="rotate(-90 100 100)" fill="none" stroke-width="98"><circle cx="100" cy="100" r="49" stroke="#74726d"/><circle cx="100" cy="100" r="49" stroke="#d5d5d2" pathLength="100" stroke-dasharray="50 50"/></g>
+          <g stroke="#191816" stroke-width="3"><path d="M100 100V0"/><path d="M100 100L100.00 200.00"/></g>
+        </svg>
+        <figcaption><b>Most frameworks</b><span class="hl-n hl-key">business rules</span><span class="hl-n hl-key hl-dim">fighting the architecture</span></figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 200 200" role="img" aria-label="Kissly: nearly all of the work is business rules">
+          <g transform="rotate(-90 100 100)" fill="none" stroke-width="98"><circle cx="100" cy="100" r="49" stroke="#74726d"/><circle cx="100" cy="100" r="49" stroke="#d5d5d2" pathLength="100" stroke-dasharray="92 8"/></g>
+          <g stroke="#191816" stroke-width="3"><path d="M100 100V0"/><path d="M100 100L51.82 12.37"/></g>
+        </svg>
+        <figcaption><b>Kissly</b><span class="hl-n hl-key">business rules</span><span class="hl-n hl-key hl-dim">learning Kissly</span></figcaption>
+      </figure>
+    </div>
   </div>
+</section>
+<section class="hl hl-debug">
+  <h2>From a complaint to a fix, without guessing.</h2>
+  <p class="hl-lead">Most debugging is trying to see the bug again. Kissly replays it.</p>
+  <p class="hl-quote">“I cancelled a day before, and only got half my money back.”</p>
+  <div class="hl-lanes">
+    <div class="hl-lane"><h3>Most frameworks</h3><p class="hl-time">3 hours</p><ol><li>Search the logs<span>30 min</span></li><li>Guess what the customer sent<span>30 min</span></li><li>Try to make it happen again<span>75 min</span></li><li>Fix it<span>15 min</span></li><li>Write a test that imitates it<span>30 min</span></li></ol></div>
+    <div class="hl-lane"><h3>Kissly</h3><p class="hl-time">10 minutes</p><ol><li>Find the request<span>1 min</span></li><li>Play it back and see the wrong step<span>1 min</span></li><li>Fix the rule<span>6 min</span></li><li>Play it back again<span>1 min</span></li><li>Keep it as a test<span>1 min</span></li></ol></div>
+  </div>
+  <pre class="hl-term" tabindex="0"><i>$</i> <b>kissly replay 4f2a</b>
+cancel_booking   Saturday 18:00, for Sunday 18:00
+  prefetch   booking: paid 1000
+  handle     hours left: 23        <s>the clocks went forward that night</s>
+             refund: <s>500</s>
+
+<i>edit the rule, then run the same request again</i>
+
+<i>$</i> <b>kissly replay 4f2a</b>
+  handle     refund: 500 → <b>1000</b>
+<i>keep it as a test, and it runs after every change</i></pre>
 </section>
 <section id="framework" class="feature-stack" aria-label="What Kissly does">
 <article class="feature-cell" id="feature-agents"><div id="kissly-agent-feedback">

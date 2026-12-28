@@ -774,7 +774,7 @@ pub fn WalType(comptime Operation: type) type {
             return root;
         }
 
-        pub const PendingIndex = pd.PendingIndexType(constants.pending_dispatches_max);
+        pub const PendingIndex = pd.PendingIndexType(pd.entries_max(Operation));
 
         /// The format this log writes, and the oldest it reads, for
         /// whoever reports `error.LogVersionUnsupported`.
@@ -1592,24 +1592,26 @@ pub fn WalType(comptime Operation: type) type {
             assert(entry_kind_known(hdr.version, flags));
             switch (flags) {
                 @intFromEnum(EntryFlags.normal) => {
-                    recover_entry_dispatches(idx, hdr, entry_data);
+                    recover_entry_dispatches(idx, hdr, entry_data, null);
                     return true;
                 },
                 @intFromEnum(EntryFlags.completion),
                 @intFromEnum(EntryFlags.completion_failure),
                 => {
                     const completes = recover_completes(hdr) orelse return true;
-                    const matched = recover_resolve(idx, hdr, completes);
+                    const place = recover_resolve(idx, hdr, completes);
                     // The operation may have dispatched the next worker:
-                    // its entry carries dispatches of its own.
-                    recover_entry_dispatches(idx, hdr, entry_data);
-                    return matched;
+                    // its entry carries dispatches of its own, in the
+                    // place it gave up. Its own worker's, when that one
+                    // is not here (a worker of the project no more).
+                    recover_entry_dispatches(idx, hdr, entry_data, place);
+                    return place != null;
                 },
                 @intFromEnum(EntryFlags.dead_dispatch),
                 @intFromEnum(EntryFlags.run_named_none),
                 => {
                     const completes = recover_completes(hdr) orelse return true;
-                    return recover_resolve(idx, hdr, completes);
+                    return recover_resolve(idx, hdr, completes) != null;
                 },
                 @intFromEnum(EntryFlags.run_ended) => {
                     const completes = recover_completes(hdr) orelse return true;
@@ -1652,23 +1654,24 @@ pub fn WalType(comptime Operation: type) type {
             return false;
         }
 
-        /// Resolve the dispatch an entry names. False, with a warning,
-        /// when no unresolved dispatch has its id.
+        /// Resolve the dispatch an entry names: the place it gave up
+        /// (`PendingDispatch.place`). Null, with a warning, when no
+        /// unresolved dispatch has its id.
         fn recover_resolve(
             idx: *PendingIndex,
             hdr: *const EntryHeader,
             completes: pd.DispatchId,
-        ) bool {
+        ) ?@FieldType(pd.PendingDispatch, "place") {
             assert(completes.valid());
             assert(completes.op < hdr.op);
-            if (idx.resolve_recovered(completes)) return true;
+            if (idx.resolve_recovered(completes)) |place| return place;
             log.warn("recovery: op={d} resolves dispatch op={d} index={d}, which is not " ++
                 "unresolved (resolved before, or skipped)", .{
                 hdr.op,
                 completes.op,
                 completes.index,
             });
-            return false;
+            return null;
         }
 
         /// The dispatch an entry of any kind but `normal` resolves, or
@@ -1687,11 +1690,14 @@ pub fn WalType(comptime Operation: type) type {
             return completes;
         }
 
-        /// Add the dispatches an entry carries to the pending index.
+        /// Add the dispatches an entry carries to the pending index, in
+        /// `place` when the entry gave one up, else each in its own
+        /// worker's.
         fn recover_entry_dispatches(
             idx: *PendingIndex,
             hdr: *const EntryHeader,
             entry_data: []const u8,
+            place: ?@FieldType(pd.PendingDispatch, "place"),
         ) void {
             // Entries with zero dispatches are common (most are pure
             // SQL writes). Document the non-determinism instead of
@@ -1721,6 +1727,7 @@ pub fn WalType(comptime Operation: type) type {
                     id,
                     parsed,
                     hdr.timestamp,
+                    place,
                 ) orelse {
                     log.warn("recovery: op={d} dispatches '{s}', which is not a worker " ++
                         "of this project. Skipped: it can never complete", .{
@@ -1730,9 +1737,15 @@ pub fn WalType(comptime Operation: type) type {
                     continue;
                 };
                 if (!idx.add(dispatch)) {
-                    log.warn("recovery: skipping dispatch op={d} index={d} (full or duplicate)", .{
+                    // A log of a project with more workers than this one
+                    // may hold more than the index does (or it holds one
+                    // dispatch twice: a corrupt log).
+                    log.mark.warn("recovery: op={d} index={d}: the worker '{s}' it asked for " ++
+                        "is dropped: there is no room for it. The log is of a project with " ++
+                        "more workers. It never runs, and its failure action does not", .{
                         id.op,
                         id.index,
+                        parsed.name,
                     });
                     break;
                 }

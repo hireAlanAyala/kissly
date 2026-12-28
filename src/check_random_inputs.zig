@@ -129,6 +129,8 @@ pub const Inputs = struct {
             },
             .after => |after| try inputs.afters.append(arena, after),
             .expect, .let, .at => {},
+            // Its list's steps are in its place.
+            .plays => unreachable,
         };
     }
 

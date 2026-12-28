@@ -37,7 +37,7 @@ const client_connect = answer_fuzz.client_connect;
 const client_connect_index = answer_fuzz.client_connect_index;
 const client_connection = answer_fuzz.client_connection;
 const cookie_check = answer_fuzz.cookie_check;
-const dispatch_room = answer_fuzz.dispatch_room;
+const native_room = answer_fuzz.native_room;
 const either_handle_check = answer_fuzz.either_handle_check;
 const engine_event_model = answer_fuzz.engine_event_model;
 const entry_appended = answer_fuzz.entry_appended;
@@ -843,10 +843,10 @@ pub fn pipeline_run(env: *Env) void {
     const prng = &env.prng;
     const pipeline = &env.pipeline;
     pipeline.* = .{ .active = true, .count = prng.range_inclusive(u8, 2, pipeline_max) };
-    // The least room for dispatches seen while they run: crons and
+    // The least room for the Zig handler's dispatches seen while they run: crons and
     // submitted runs answered meanwhile take room, and completions give
     // it back.
-    var room = dispatch_room(env);
+    var room = native_room(env);
     var buf: [pipeline_max * answer_fuzz.request_bytes_max]u8 = undefined;
     var stream = std.io.fixedBufferStream(&buf);
     for (pipeline.entries[0..pipeline.count]) |*entry| {
@@ -881,11 +881,11 @@ pub fn pipeline_run(env: *Env) void {
         tick(env);
         sidecar_ensure(env);
         worker_ensure(env);
-        room = @min(room, dispatch_room(env));
+        room = @min(room, native_room(env));
         calls_answer(env);
-        room = @min(room, dispatch_room(env));
+        room = @min(room, native_room(env));
         worker_answer_maybe(env);
-        room = @min(room, dispatch_room(env));
+        room = @min(room, native_room(env));
         streams_poll(env);
         while (pipeline.read < pipeline.count and !closes) {
             // A response that says its connection closes ends at the

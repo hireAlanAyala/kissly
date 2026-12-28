@@ -59,7 +59,8 @@ did not? What does not help to answer that goes somewhere else.
 - **The list an auditor reads is not another job.** It is what `check`
   writes down after a run.
 - **Kept out**: running the real workers (they talk to services, so a run
-  would not repeat; `check` can show what a worker was told), measuring
+  would not repeat; `check` can show what a worker was told): designed
+  since, with the outside ours (`worker-code-tests.md`); measuring
   speed, and advice about style. Errors in the code are the build's.
 
 Not ruled: how it is asked to keep going.

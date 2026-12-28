@@ -1,15 +1,7 @@
 test: signing out everywhere leaves only the browser that asked
 
-ann POST /login/request {"email": "ann@example.com"}
-    -> request_login_code ok
-let code = SELECT code FROM login_codes
-ann POST /login/verify {"email": "ann@example.com", "code": "$code"}
-    -> verify_login_code ok
-phone POST /login/request {"email": "ann@example.com"}
-    -> request_login_code ok
-let code_two = SELECT code FROM login_codes
-phone POST /login/verify {"email": "ann@example.com", "code": "$code_two"}
-    -> verify_login_code ok
+ann plays sign_in {"email": "ann@example.com"}
+phone plays sign_in {"email": "ann@example.com"}
 
 after 1s
 ann POST /logout/everywhere

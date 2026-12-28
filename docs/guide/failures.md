@@ -242,8 +242,8 @@ Keep them: they are what a report needs. It ends within 5 seconds, by
 SIGABRT, even when nobody reads what it writes; on a slow machine the end
 of the lines may be cut, and the addresses after `stack:` never are. Until
 then it holds its port and its database, so run it under something that
-starts it again when it has ended (systemd's `Restart=always`, a
-container's restart policy).
+starts it again when it has ended ([systemd](on-the-internet.md#4-run-it-with-systemd)'s
+`Restart=always`, a container's restart policy).
 
 ## The failure record: `tiger-web failures`
 
@@ -740,17 +740,16 @@ answer, 1 when one did not, and 2 when nothing could be replayed or
 your handlers' process could not start. To make it part of your tests:
 
 1. Build the server, and start it on a new database of its own for the
-   test run, keeping every request (`--failures-calls`) in a ring large
+   test run (`--development` makes it, and needs no `SECRET_KEY`), keeping every request (`--failures-calls`) in a ring large
    enough for the whole run (`--failures`, at most 16,384):
 
    ```
    tiger-web build src/
-   tiger-web create ../shop-test
-   tiger-web start --port=3000 --data=../shop-test --failures-calls --failures=4096 -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
+   tiger-web start --port=3000 --development --data=../shop-test --failures-calls --failures=4096 -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
    ```
 
    Before the next run, `tiger-web schema --data=../shop-test reset`
-   deletes that database, and `create` makes it again.
+   deletes that database, and the next start makes it again.
 2. Run your tests against it.
 3. Replay them all, from the project's directory, while the server
    runs or after it stops:

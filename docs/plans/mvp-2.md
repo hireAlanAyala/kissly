@@ -135,7 +135,7 @@ What it asks of Kissly, most important first:
    said that somebody else had changed it. Page tests, below.
 5. [ ] **The same id in two tables.** The guide warns of nothing.
    `check`'s random requests are to use ids again, which would find it.
-6. [ ] The guide on roles (staff, customers, the first owner), on local
+6. [x] The guide on roles (staff, customers, the first owner), on local
    dates and hours, and on where a setting a handler needs lives.
 7. [ ] Small: one refused test stops the whole run; `at` takes no
    seconds; `check` does not say that it leaves `.test.ts` files out; the
@@ -166,6 +166,32 @@ last two are to be taken out again when 3 and `check`'s crashes are done.
    and it stands for 32 of the 88 planted faults and 7 of the 16 without a
    test, since no tool knows what a refund should be.
 6. The remeasurement. The loop's first three turns come before 5.
+
+**The first run, counted** (2026-12-27) from the session's record, by a
+written method: 23% of the effort went to Kissly, not the 30% its agent
+guessed (learning 7%, fighting 12%, architecture 5%), and 9, 13 and 6% in
+the three turns of mending. A third of the 23% was two faults mended since
+(an application that stopped compiling at 47 actions, a crash at 17
+statuses). Labelled twice, 92% of the steps agreed: under five points
+between two runs means nothing. The costliest left, in this order:
+
+- [x] Signing a person in, written out in every test: all four agents wrote
+  a script to write it. Asked again of the TigerBeetle adviser: not actions
+  that live in `tests/` (they drift from what production does), but a named
+  list of steps that runs the real actions, `ann plays sign_in {...}`. No
+  writes, conditions or lists within lists; every step says its status;
+  only the person's cookie and the database carry over; a failure shows the
+  step and the line that played it. Approved by the owner, 2026-12-27, and
+  built (`action-tests.md`). In the booking application the lines of the
+  tests went from 6,552 to 4,995.
+- [x] The 16 places all workers shared: each has its own now, fair workers.
+- [x] What the guide did not say, found by experiment: how an application
+  of some size is cut into actions, crons and workers
+  (`../guide/an-application-in-parts.md`); `at` takes no seconds (`after 5s`
+  does); `expectRows` takes a written number only.
+- [x] The first build's refusals: `ctx` and `db` must have those names also
+  when unused (the guide says so now); a new project refused an import that
+  ends in `.ts` (mended).
 
 **The remeasurement.** What it asks: does the agent spend its effort on
 the business? The first run, by the agent's own estimate: rules and tests
@@ -226,16 +252,18 @@ another rule, and `check` said so. By the agent's own estimate 15% of the
 effort went to Kissly (30% in the first run); to be counted from the
 records. What it asks of Kissly:
 
-- [ ] An apostrophe in the text of a template inside a template stops the
+- [x] An apostrophe in the text of a template inside a template stops the
   build with "render has no body here": a wrong reason, and a wrong refusal.
-- [ ] Sign-in mails took every worker's place, and refunds waited behind
+- [x] Sign-in mails took every worker's place, and refunds waited behind
   them: fair workers (`workers-places-and-lost-work.md`), two complaints.
+  Built 2026-12-27: each worker has its own 16 places, and leaves two of
+  the 6 processes to the others.
 - [ ] `check` passed the application with all 14 faults in it, and
   `audit.txt` pointed to none.
 - [ ] A test cannot take a value out of a page and send it back.
 - [ ] When a cron runs within a test has to be worked out by hand; it caused
   most first failures of new tests.
-- [ ] The guide has no page about moving to a newer Kissly, and nothing says
+- [x] The guide has no page about moving to a newer Kissly, and nothing says
   that a Dockerfile still starts the server with an option that is gone.
 - [ ] Notes that say nothing is wrong bury the lines that matter in what
   `check` prints.
@@ -248,16 +276,19 @@ effort, by the agent's estimate. What it asks of Kissly beside turn 1's:
 - [ ] **A rule kept in some of the actions that write the same thing.**
   `audit.txt` names every action that ends a hold, and nothing points at
   the one a new rule left out. Both turns had one.
-- [ ] Fair workers again, the worst find of the turn: one person whose bank
+- [x] Fair workers again, the worst find of the turn: one person whose bank
   is silent takes all 16 places, and nobody can book or sign in. The
-  application now counts for itself, which it should not have to.
-- [ ] The step of a test that ends in `no_room` does not say what that is.
+  application now counts for itself, which it should not have to. Built
+  2026-12-27. One person can still take all of the bank's own places; a
+  limit for each person is still the application's.
+- [x] The step of a test that ends in `no_room` does not say what that is.
+  It names the worker, what holds its places and what to do.
 - [ ] A test that names a new status is refused by the build on the code
   before the fix, so it cannot be seen to fail there.
-- [ ] The note "written once, a letter from" was shown 18 times and was
+- [x] The note "written once, a letter from" was shown 18 times and was
   never right.
 
-**The interface trial** (asked for by the owner, 2026-12-27, running): the
+**The interface trial** (asked for by the owner, 2026-12-27, done): the
 browser's side was tried with drag and drop once, before its engine was
 built, and never with a table or a drawing. Three pages in a real browser,
 on the default primitives and without live pages, which are for later.
@@ -270,6 +301,41 @@ The owner's rules for them:
   browser sets a signal and the server's answer resets it.
 
 It goes before the comparison with Next.js.
+
+What came of it: all three pages work with the primitives as they are, and
+no new one is needed. A key or a pointer reached the screen in 4 to 17 ms
+(median), 38 ms at worst, on a busy machine. A signal carried what was
+typed, dragged and drawn. Plain JavaScript did the rest: focus, measuring,
+and putting a dropped card in its new column. What the pages had to find
+out for themselves, worst first (how it felt, and what we do about
+each: `../internal/client-heavy-pages.md`):
+
+- [ ] A write that failed looks saved. The call's promise resolves on the
+  framework's failure page too, so a page that shows a change at once and
+  clears its mark after the `await` keeps showing what the database does
+  not have. It was designed so (`client-light-state.md`). Both advisers
+  say to change it: such a call rejects. Being built.
+- [ ] A call can reject, after 30 s with no answer, and the guide does not
+  say so. Without a `catch` the page says "Saving" for good.
+- [ ] Two answers that cross, each drawing the whole table, leave the
+  older value on the page. The guide is to teach the two ways out: answer
+  with only what was written, or keep one call away at a time.
+  A line for a page's saves was designed, tried and parked
+  (`saves-in-order.md`): the guide teaches it.
+- [x] Write the three pages again, and count the lines and the mistakes:
+  `../internal/client-heavy-pages.md`, "Written again".
+- [ ] A handler written in a file that does not declare the signal it sets
+  builds, and throws in the browser: `held is not defined`. The build
+  knows a signal in the file that declares it. It is to refuse the name.
+  Found writing the recipe "One source of truth".
+- [ ] A value typed again while its first save is away is lost, with no
+  word, when every cell holds an input the answer draws.
+- [ ] One `saving` signal is right for one save. For several, a signal
+  holds the list of those not answered.
+- [ ] A card that changes list keeps the focus only when the answer sends
+  the element round both lists.
+- [ ] The build's help says a list "is one parameter"; an array throws,
+  and `JSON.stringify` is meant.
 
 **The planted faults are the measure of `check`.** The 88 edits are kept,
 with the application, its tests and the 14 failing ones. After each new
@@ -293,7 +359,8 @@ about 18 statuses crashed the build; and the errors that leave a developer
 stuck, of which a list is being made.
 
 Settled by the owner, 2026-12-27: checks and the steps of tests are
-repeated, not shared, and tests are not written before the code
+repeated, not shared, but for the way to where a test begins, such as
+signing in, and tests are not written before the code
 (`../internal/decision-repeat-checks.md`).
 
 ## Pages tested without a browser
@@ -321,8 +388,25 @@ bucket; a folder is for `dev` and tests only (the owner, the same day).
 
 From `syntax-audit.md` unless said otherwise.
 
-- [ ] Webhooks, `// signed`, and an HTTP code chosen now and then,
-  `// http` (`webhooks.md`), after the syntax items here.
+- [ ] The shop's `charge_payment` decides: it compares the amount and picks
+  between charged and declined. It is to carry the answer to one action,
+  `payment_answered`, and `docs/guide/workers.md` with it
+  (`../internal/decision-workers-carry.md`).
+- [ ] One set of worker pages out of three: the site's Workers (Rust, what a
+  worker is) and Small workers (TypeScript, how to write one), and the
+  guide's `workers.md` (693 lines, everything). One short page to start
+  with, one to look things up in.
+- [ ] `ctx.dispatch` becomes `ctx.call` (owner, 2026-12-27): which call of
+  which page this action is. "Dispatch" is our word, and in React it is
+  something one does, not something one reads. Breaking: the SDK, the guide,
+  `docs/guide/action-order.md`, the examples, the name in a kept call.
+- [ ] Webhooks: the recipe "Ask, don't trust" (owner, 2026-12-27). The
+  message only names the charge; a worker asks the bank, an action decides,
+  and a cron asks about what no message came for. So a false message, a
+  repeated one and a lost one all do no harm, with what Kissly has now.
+- [ ] Later, when an application needs it: `// signed`, for a service that
+  cannot be asked, and `// http`, an HTTP code chosen now and then. The
+  design stays approved (`webhooks.md`); neither is needed for MVP 2.0.
 - [ ] **A command that prints an action as a raw HTTP request** (the owner,
   2026-12-27), for a caller that is not a browser, such as another service.
   The build knows the method, the address and its parameters; a call kept
@@ -432,6 +516,66 @@ The owner, 2026-12-27. What an error owes its reader:
 - [ ] A query that the server runs ahead of a one-trip call does not
   appear in a trace, so a slow one cannot be seen there.
 
+## The guide, in sections that are read one at a time
+
+Asked for by the owner, 2026-12-28: "Add the guide as a todo and let's also
+add a break up into sections that can be consumed at the time".
+
+The guide is about 58,000 words, before 30,000 more of build errors. Its
+longest pages are read whole by nobody: `sidecar-protocol.md` 10,700,
+`build-dev-deploy.md` 6,800, `failures.md` 6,300, `workers.md` 5,900. An
+agent pays for each page it opens, needed or not.
+
+- [ ] **One page to begin with**: enough to build a first feature, and
+  nothing else. It names the page to open for each thing that comes after.
+- [ ] **Sections**, in the order a developer meets them:
+
+  | Section | What it answers | Pages today |
+  |---|---|---|
+  | Start | how do I build my first feature? | your-first-app, what-is-taken-care-of |
+  | Actions | how do I read, decide and save? | prefetch, where-a-rule-goes, pagination, sessions |
+  | The page | what does the person see, and when? | after-a-write, action-order, live-partial-updates, assets |
+  | Outside a request | how do I call a service, or run on a schedule? | workers, cron |
+  | Is it right? | how do I test it, and find a fault? | testing, failures |
+  | Running a site | how do I put it online and keep it there? | build-dev-deploy, on-the-internet, scaling |
+  | Look it up | reference, never read through | build-errors, reference-cli, reference-limits |
+
+- [ ] **Each page is read alone, in one sitting**: about 1,500 words at
+  most, one question, the answer first. A longer one is split where its
+  question changes. A side subject is a link, not a paragraph.
+- [ ] **The list of pages says when to open each one**, and how long it is.
+- [ ] `sidecar-protocol.md` is for whoever writes a language adapter, not
+  for an application's developer: it moves out of the guide.
+- [ ] The three pages about workers become one ("One set of worker pages
+  out of three", above).
+
+When: after experiment 1. It shows which pages an agent opens, and in what
+order; the first page is written from that and not from a guess. Done when
+a new agent builds a first feature from the first page and what it links.
+
+## The build's structure
+
+Asked by the owner, 2026-12-28: can the build grow safely and correctly? A
+design session and the TigerBeetle adviser: its checks are sound and rules
+can be added. A second language or database cannot be yet: the order the
+checks run in decides results, nothing holds the build's whole output, and
+one source is read by several readers.
+
+- [ ] **A small set of projects with planted mistakes** through the real
+  build, correct code beside each, the whole output kept in golden files.
+  Proof: take each check's call away in turn; a golden file must change.
+- [ ] **Two holes**: a file that does not parse is passed over by one check
+  (`annotation_database_use.zig`), and two readers can disagree on where a
+  function ends. Both become errors.
+- [ ] **Pure moves**: what writes the generated files, and the types of the
+  facts, leave `annotation_scanner.zig` (249,760 of 262,144 bytes). Then
+  tidy refuses a check that imports the scanner.
+- [ ] Only then is `scan` cut into its stages, in today's order.
+
+Left as it is: no `Check` type, no table of checks, no layer for databases
+before there is a second. When: after the branches that change these files
+(names, shared steps, files).
+
 ## Found, not acted on
 
 In the server and the build:
@@ -460,7 +604,7 @@ In the server and the build:
 - [ ] `integration_tests.zig` picks a free port, closes it and starts a
   server on it, so another test can take it first: the likely cause of
   one failed run on 2026-12-26, whose log did not show the server's error.
-- [ ] `<button id="insert">` in a render is refused by the build, which
+- [x] `<button id="insert">` in a render is refused by the build, which
   takes the word for SQL (seen in the trial of `page-tests.md`).
 - [ ] SQL's `'localtime'` and `'utc'`, and `total_changes()`, are not
   refused, though their answers do not come from what the handler was
@@ -548,7 +692,9 @@ Counted 2026-12-26 for the owner; not ruled unless said.
   design of `pack`.
 - A call from another service (a payment's webhook) cannot be checked, and
   one the server failed to carry out is answered 200, so it is not sent
-  again. Designed and approved (`webhooks.md`).
+  again. For a service that can be asked, the recipe "Ask, don't trust"
+  makes both harmless; for one that cannot, the design is approved and
+  waits (`webhooks.md`).
 - Text search is `LIKE`: SQLite's search index is not built in.
 
 ## Decided against, or as it is

@@ -123,7 +123,7 @@ const Process = struct { id: u64 = 0, group: std.posix.pid_t = 0 };
 /// them.
 const Worker = struct {
     process: Process = .{},
-    holders: [constants.in_flight_workers_max]shm_process.Holder = @splat(.{}),
+    holders: [constants.worker_processes_max]shm_process.Holder = @splat(.{}),
 };
 
 pub const Options = struct {
@@ -192,7 +192,7 @@ pub fn SimulationType(comptime Driver: type) type {
         processes_started: u32,
         call_holders: [constants.pipeline_slots_max]shm_process.Holder,
         /// The runs the worker processes have, by the entry of each.
-        worker_runs: [constants.in_flight_workers_max]?Run,
+        worker_runs: [constants.worker_processes_max]?Run,
         call_buf: [protocol.frame_max]u8,
         /// The action of the CALL the handlers have, when it says one: what
         /// ran when they gave no answer (`error.HandlersNeverAnswered`,
@@ -249,10 +249,13 @@ pub fn SimulationType(comptime Driver: type) type {
             errdefer sim.storage.deinit();
             if (sim.storage.check() != null) return error.DatabaseRefused;
             if (sim.storage.settings_begin() != null) return error.DatabaseRefused;
-            var pending_index = App.Wal.PendingIndex{};
+            // The server's once it has it: until then this start's to free.
+            const pending_index = try App.Wal.PendingIndex.create(sim.allocator);
+            var pending_index_taken = false;
+            errdefer if (!pending_index_taken) sim.allocator.destroy(pending_index);
             sim.wal = try App.Wal.open(
                 wal_path,
-                &pending_index,
+                pending_index,
                 &sim.storage,
                 sim.options.lineage,
             );
@@ -283,6 +286,7 @@ pub fn SimulationType(comptime Driver: type) type {
             };
             sim.tracer = try Trace.Tracer.init(sim.allocator, sim.clock.time(), .{});
             errdefer sim.tracer.deinit(sim.allocator);
+            pending_index_taken = true;
             sim.server = try Server.init(
                 sim.allocator,
                 &sim.io,
@@ -530,11 +534,16 @@ pub fn SimulationType(comptime Driver: type) type {
             for (&sim.server.worker_dispatch.entries) |*entry| {
                 if (entry.state != .free and entry.state != .in_flight) return false;
             }
-            const index = &sim.server.pending_index;
+            const index = sim.server.pending_index;
             for (index.entries[0..index.len]) |*dispatch| {
                 switch (dispatch.state) {
-                    // It starts once a process is free.
-                    .pending => if (sim.worker_idle()) return false,
+                    // It starts once a process is free, and its worker
+                    // leaves the others enough.
+                    .pending => {
+                        const worker: App.Operation = @enumFromInt(dispatch.operation);
+                        const free = sim.workers_idle();
+                        if (Server.Workers.run_has_room(&sim.server, worker, free)) return false;
+                    },
                     .running => if (!sim.run_stands(dispatch.id)) return false,
                     // What it came to is submitted, unless its failure
                     // action was refused: the server holds that one.
@@ -544,11 +553,12 @@ pub fn SimulationType(comptime Driver: type) type {
             return true;
         }
 
-        fn worker_idle(sim: *const Simulation) bool {
+        fn workers_idle(sim: *const Simulation) u8 {
+            var count: u8 = 0;
             for (sim.workers[0..sim.options.workers]) |*worker| {
-                if (sim.server.worker_dispatch.idle(worker.process.id)) return true;
+                count += @intFromBool(sim.server.worker_dispatch.idle(worker.process.id));
             }
-            return false;
+            return count;
         }
 
         /// Whether the run of this dispatch is with a process, which was

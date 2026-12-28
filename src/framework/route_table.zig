@@ -35,7 +35,9 @@ pub const Found = struct {
 
 /// The route of `routes` a request is for, or null. `path` has no query
 /// string: the caller cut it, and sets the branch quota for its table.
-pub fn find(comptime routes: anytype, method: http.Method, path: []const u8) ?Found {
+/// Inline: it runs three times for a request that saves, and as a call of
+/// its own it cost 150 instructions of one, twice what is left of it.
+pub inline fn find(comptime routes: anytype, method: http.Method, path: []const u8) ?Found {
     inline for (routes, 0..) |route, index| {
         if (method == route.method) {
             if (parse.match_route(path, route.pattern)) |params| {

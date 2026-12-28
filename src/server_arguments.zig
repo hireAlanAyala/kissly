@@ -57,18 +57,26 @@ pub const CreateArgs = struct {
 
 pub const StartArgs = struct {
     const usage =
-        \\  tiger-web start     --data=<folder> [options] [-- sidecar-command...]
+        \\  tiger-web start     --address=<ip> --data=<folder> [options] [-- sidecar-command...]
         \\
     ;
     const about =
         \\  start      Run the server. The command after -- is the sidecar's: the
-        \\             server starts it, supervises it and starts it again
+        \\             server starts it, supervises it and starts it again.
+        \\             Without --development the server needs a key of 32 bytes
+        \\             in SECRET_KEY: openssl rand -hex 16 makes one
+        \\    --address=<ip>       The address to listen on. Always given, but with
+        \\                         --development, whose own is 127.0.0.1.
+        \\                         127.0.0.1: this machine only, for a proxy on
+        \\                         it (recommended). 0.0.0.0: every address, in a
+        \\                         container. Or one address of the machine
         \\    --port=<n>           The port to listen on (3000)
         \\    --data=<folder>      The folder the site's data is in, made once with
         \\                         create. Always given: a start makes no
         \\                         database
         \\    --development        The data is there to be thrown away: a database
-        \\                         is made when there is none, in any folder.
+        \\                         is made when there is none, in any folder,
+        \\                         and SECRET_KEY and --address may be left out.
         \\                         dev passes it: never on a server users reach
         \\    --sidecar=<path>     The Unix socket sidecars connect to, for a
         \\                         sidecar started by something else
@@ -98,6 +106,9 @@ pub const StartArgs = struct {
     ;
     pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
+    /// Optional here so that a start without one says what it is for
+    /// (`start_address.zig`).
+    address: ?[]const u8 = null,
     port: u16 = 3000,
     log_debug: bool = false,
     log_trace: bool = false,

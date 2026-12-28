@@ -436,6 +436,8 @@ fn stats_add(arena: std.mem.Allocator, stats: *Stats, made: *const Made) !void {
         .let => stats.lets += 1,
         .after => stats.afters += 1,
         .at, .expect => {},
+        // The random requests write none.
+        .plays => unreachable,
     };
 }
 
@@ -461,7 +463,7 @@ fn test_check(arena: std.mem.Allocator, text: []const u8, written: *const check_
     defer assert(c.sqlite3_close(db) == c.SQLITE_OK);
 
     var refusals: check_refusal.Refusals = .{};
-    try check_before.BeforeType(Project).check(arena, db, written, &refusals);
+    try check_before.BeforeType(Project).check(arena, db, &.{}, written, &refusals);
     if (refusals.total == 0) return;
     try refusals.write(std.io.getStdErr().writer(), .{ .path = "random", .content = text });
     @panic("a step that is made is refused before it runs");
@@ -552,11 +554,11 @@ const Stand = struct {
             },
             .let => |*let| {
                 const text = try stand.let_read(let) orelse return .nothing;
-                stand.values.give(let.name.text, .{ .text = text });
+                stand.values.give(let.name.text, let.name.text, .{ .text = text });
                 return .read;
             },
             .at, .after => return .read,
-            .expect => unreachable,
+            .expect, .plays => unreachable,
         }
     }
 

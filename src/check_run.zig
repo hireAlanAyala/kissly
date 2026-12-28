@@ -339,6 +339,8 @@ pub const Runner = struct {
             .let => |*let| runner.let_play(let, index),
             .at => |at| runner.at_play(at, index),
             .after => |after| runner.after_play(after, index),
+            // Its list's steps are in its place (`check_lists.expand`).
+            .plays => unreachable,
         };
         const failure = played catch |err| {
             const words = try simulation_error(runner.arena, err, runner.sim.call_operation) orelse
@@ -625,6 +627,21 @@ pub const Runner = struct {
         };
         const place = switch (runner.run_of(end.worker.text, id)) {
             .one => |place| place,
+            .waits => {
+                try runner.step_done(null);
+                var busy: u8 = 0;
+                for (&runner.sim.server.worker_dispatch.entries) |*entry| {
+                    busy += @intFromBool(entry.state != .free);
+                }
+                const failure = try runner.fail(index, end.worker, "it waits to run: {d} of " ++
+                    "the {d} processes here are in a run, and what is free is kept for the " ++
+                    "other workers", .{ busy, runner.sim.options.workers });
+                return failure.noted(try std.fmt.allocPrint(
+                    runner.arena,
+                    "say how one asked for before it ends, first\n{s}",
+                    .{try runner.running_words()},
+                ));
+            },
             .none, .several => |count| {
                 try runner.step_done(null);
                 const failure = try runner.fail(index, end.worker, "{s} for this id", .{
@@ -747,6 +764,9 @@ pub const Runner = struct {
     /// are when not one.
     pub fn run_of(runner: *const Runner, worker: []const u8, id: u128) union(enum) {
         one: usize,
+        /// Asked for, and not begun: no process is free, or the worker
+        /// has to leave those that are (`Workers.run_has_room`).
+        waits,
         none: u32,
         several: u32,
     } {
@@ -761,6 +781,14 @@ pub const Runner = struct {
             count += 1;
             place = index;
         }
+        if (count == 0) {
+            const pending = server.pending_index;
+            for (pending.entries[0..pending.len]) |*dispatch| {
+                if (dispatch.state != .pending) continue;
+                if (dispatch.entity_id() != id) continue;
+                if (std.mem.eql(u8, dispatch.name_slice(), worker)) return .waits;
+            }
+        }
         return switch (count) {
             0 => .{ .none = 0 },
             1 => .{ .one = place },
@@ -770,7 +798,7 @@ pub const Runner = struct {
 
     /// The workers that run, each with its id.
     fn running_words(runner: *Runner) ![]const u8 {
-        const index = &runner.sim.server.pending_index;
+        const index = runner.sim.server.pending_index;
         if (index.len == 0) return "no worker runs here: its action asks for one with " ++
             "`worker.<name>(id, data)`, and one that has ended does not end again";
         var text: std.ArrayListUnmanaged(u8) = .empty;
@@ -778,9 +806,10 @@ pub const Runner = struct {
         try writer.writeAll("running here: ");
         for (index.entries[0..index.len], 0..) |*dispatch, number| {
             if (number > 0) try writer.writeAll(", ");
-            try writer.print("{s} {s}", .{
+            try writer.print("{s} {s}{s}", .{
                 dispatch.name_slice(),
                 try runner.id_words(dispatch.entity_id()),
+                if (dispatch.state == .pending) " (waits)" else "",
             });
         }
         return text.items;
@@ -797,7 +826,7 @@ pub const Runner = struct {
     /// A worker that has not ended by the end of the test: it is work
     /// the application asked for, whose outcome the test must say.
     fn workers_left(runner: *Runner) !?Failure {
-        const index = &runner.sim.server.pending_index;
+        const index = runner.sim.server.pending_index;
         if (index.len == 0) return null;
         var first = &index.entries[0];
         for (index.entries[1..index.len]) |*dispatch| {
@@ -947,7 +976,7 @@ pub const Runner = struct {
             const cell = rows.kept[0][0];
             if (cell == .blob) break :found "the value is a blob: take `hex(...)` of it";
             if (cell.value == .null) break :found "the value is null, which is equal to nothing";
-            runner.values.give(let.name.text, cell.value);
+            runner.values.give(let.name.text, let.shown orelse let.name.text, cell.value);
             return null;
         };
         var failure = try runner.fail(index, let.sql, "{s}", .{label});
@@ -1184,9 +1213,11 @@ pub const Values = struct {
         return null;
     }
 
-    pub fn give(values: *Values, name: []const u8, value: Value) void {
+    /// `shown` is what a failure calls it.
+    pub fn give(values: *Values, name: []const u8, shown: []const u8, value: Value) void {
         assert(values.get(name) == null);
-        values.names.push(.{ .name = name, .value = value });
+        assert(shown.len > 0);
+        values.names.push(.{ .name = name, .shown = shown, .value = value });
     }
 
     /// The value of a name in a request: a new id, the first time.
@@ -1195,7 +1226,7 @@ pub const Values = struct {
         const id: Value = .{ .text = try std.fmt.allocPrint(values.arena, "{x:0>32}", .{
             id_of(name),
         }) };
-        values.give(name, id);
+        values.give(name, name, id);
         return id;
     }
 

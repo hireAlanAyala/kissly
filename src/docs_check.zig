@@ -137,9 +137,11 @@ const code_files = [_][]const u8{
     "examples/ecommerce-ts/tests/cancel_returns_stock.test",
     "examples/ecommerce-ts/tests/code_expires.test",
     "examples/ecommerce-ts/tests/code_once.test",
+    "examples/ecommerce-ts/tests/logout_everywhere.test",
     "examples/ecommerce-ts/tests/money.test.ts",
     "examples/ecommerce-ts/tests/order_is_private.test",
     "examples/ecommerce-ts/tests/retry_same_charge.test",
+    "examples/ecommerce-ts/tests/sign_in.steps",
 };
 
 /// Pages whose blocks of `code_languages` are taken from `code_files`.
@@ -155,6 +157,8 @@ const code_pages = [_][]const u8{
 const recipes_root = "site/docs/recipes/";
 const recipes = [_]struct { page: []const u8, app: []const u8 }{
     .{ .page = "chaining-actions.md", .app = "examples/recipes/chaining-actions" },
+    .{ .page = "one-source-of-truth.md", .app = "examples/recipes/one-source-of-truth" },
+    .{ .page = "ask-dont-trust.md", .app = "examples/recipes/ask-dont-trust" },
 };
 
 const code_languages = [_][]const u8{ "ts", "js", "html", "sql", "test" };
