@@ -781,3 +781,14 @@ faults were business rules. What could have pointed at them:
       several actions, where the split may work against us. Nothing is said
       of it on the site before that. Convex, Elm and Redux split in part the
       same way: look at them before claiming to be the only one.
+- [ ] **A list of where actions meet**: for each column, which actions change
+      it, which decide by it, which pages show it, and who calls whom. All of
+      it can be read from the SQL (a script did, 198 of 198 statements).
+      Tried on six readers of the booking application who looked only between
+      actions: 4, 4 and 2 of eight known faults with it, 1, 2 and 3 without.
+      Not shown to help, so not built. Its better use may be before a change:
+      who depends on this column? Try that in the year of changes.
+- [ ] **A comparison gives both sides the same help** (2026-12-28): the other
+      framework gets an `AGENTS.md` as good as ours, the same loop with its
+      own parts, and the version each run used is written down. Else we
+      measure our instructions and not our framework.
