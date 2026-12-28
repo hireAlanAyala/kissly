@@ -3,7 +3,8 @@
 When a request fails, your user sees the framework's failure page. It
 says only what is known: that nothing was changed, that it failed, or
 that it was saved and cannot be shown. It never shows why. The why is
-kept for you, under a reference the page shows.
+kept for you, under a reference the page shows. What your page's own
+code is told is in [when a call fails](after-a-write.md#when-a-call-fails).
 
 Under `tiger-web dev` the page shows you the why as well: what your
 handler threw, and the two commands that read and replay it (below,
@@ -166,9 +167,9 @@ browser gets the answer of an address that does not exist, and under
 
 | Cause | What your `route` did | What to do |
 |---|---|---|
-| `route_null` | returned `null` | nothing, if you meant it. Otherwise the page sent another shape than the route reads |
+| `route_null` | returned `null` | nothing, if you meant to refuse it: no other route is tried. Otherwise the page sent another shape than the route reads |
 | `route_nothing` | ended without a `return` | return an object to run the action, or `null` to turn the request away |
-| `route_id_malformed` | returned an id that is not 32 lowercase hex digits; the log and the record show it | look at where the page gets the id |
+| `route_id_malformed` | returned an id that is none: not 32 lowercase hex digits, or 32 zeros; the log and the record show it | look at where the page gets the id |
 
 `dev` records all three. On a server you deploy only `route_nothing` is
 recorded: any visitor can cause the other two as often as they like, and
@@ -552,7 +553,7 @@ tiger-web failures --export=lamp.json . b629f562
   "kind": "handle_render",
   "request_id": 2,
   "operation": "create_product",
-  "id": "00000000000000000000000000000000",
+  "id": null,
   "context": {
     "time_us": 1797120180077123,
     "time": "2026-12-13T00:03:00.077Z",

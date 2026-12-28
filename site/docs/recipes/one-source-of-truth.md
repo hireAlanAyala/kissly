@@ -110,7 +110,9 @@ A move draws the board only when the answer is no:
 // [route] .move_task
 // match PUT /tasks/:id
 export function route(req) {
-  return { id: req.params.id, data: JSON.parse(req.body) };
+  const { to } = JSON.parse(req.body);
+  if (!["todo", "doing", "done"].includes(to)) return null;
+  return { id: req.params.id, data: { to } };
 }
 
 // [prefetch] .move_task
@@ -123,7 +125,9 @@ export function prefetch(ctx, db) {
 
 // [handle] .move_task
 export function handle(ctx, db) {
-  const doing = ctx.prefetched.tasks
+  const { tasks } = ctx.prefetched;
+  if (!tasks.some((task) => task.id === ctx.id)) return "gone";
+  const doing = tasks
     .filter((task) => task.col === "doing" && task.id !== ctx.id);
   if (ctx.data.to === "doing" && doing.length >= 3) return "full";
   db.execute(`UPDATE tasks SET col = ?2,
@@ -137,6 +141,10 @@ export function render(ctx, page) {
   switch (ctx.status) {
     case "ok":
       page.sig({ message: "" });
+      return;
+    case "gone":
+      page.html(board(ctx.prefetched.tasks), {});
+      page.sig({ message: "That task was cleared." });
       return;
     case "full":
       page.html(board(ctx.prefetched.tasks), {});

@@ -6,6 +6,61 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
+
+  A page's code knows whether its call was done.
+
+  - Breaking: `await action.<name>(...)` rejects when the server says that nothing was changed: the
+    handler threw, a rule of the table stopped the write, what was sent is too large, the page is
+    out of date. It resolved, and a page that shows a change at once and clears its "saving" mark
+    after the `await` then showed for good what the database does not have. A status of your own, a
+    refusal too, resolves as before, and so does "saved, but the page could not be shown".
+  - Breaking: the error is `NotConfirmed`, for no answer too. It was `NoReply`, and its `detail` is
+    gone. It says one thing, `nothingChanged`: `true`, put back what the page showed; `false`,
+    nobody knows, so put nothing back and send nothing again.
+  - A call that gets no answer and that the page does not catch tells the visitor: "No answer came.
+    It is not known whether this was saved." The page said nothing.
+  - The guide says what a call that fails means for the page, and how to mark several saves at once
+    ("When a call fails", in after-a-write.md). Clear such a mark in `finally`.
+  - The help of `sql_too_long` says that a list is given as its JSON text.
+  - "In use by another server" names that server on a busy machine too, where it sometimes did not.
+
+- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
+
+  `tiger-web check` tries what you did not think of.
+
+  - When all the tests pass, it sends 6,400 requests of its own to your handlers, made of what your
+    tests send and of the rows there are: in other orders, twice, as someone else, with other
+    amounts and longer lists. Nothing is declared for it, and the same code and tests give the same
+    requests. It adds 4 seconds to the example shop's check.
+  - An error thrown, an `assert` that did not hold, a write the database refused, a limit passed and
+    a handler that ended its process are each shown with the shortest steps that bring them,
+    written as a test in `tigerweb/check/found/`. `mv` it to `tests/` to keep it.
+  - It says which statuses nothing reached, and which actions no test sends.
+  - Breaking: `check` exits with 1 when one of these requests goes wrong, and when a handler
+    answers a call of your own tests otherwise when it is asked the same again: it keeps something
+    in a variable from one request to the next.
+
+- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
+
+  Rules of the handlers' syntax that were decided and not yet held to.
+
+  - Breaking: every `db.queryAll` ends with `LIMIT` and a number written in the SQL, in a prefetch
+    and in a worker, or the build refuses it. `LIMIT ?1` with `[50]` becomes `LIMIT 50` with `[]`.
+    A list that is short for another reason says its number too.
+  - Breaking: the address alone decides which action a request is for. Where two routes match one,
+    fixed text wins over a parameter (`/items/new` over `/items/:name`), and the build refuses two
+    of which neither wins. A `route` that returns `null` has refused the request: no other route is
+    tried.
+  - Breaking: handlers and workers run in American English (`en-US`), whatever the machine's
+    language is, as they run in UTC. A page that relied on the machine's names its locale:
+    `toLocaleString("de-DE")`.
+  - Breaking: `ctx.id` is `null` when an action has no id, where it was 32 zeros. TypeScript says
+    `string | null`: a function of yours that is given `ctx.id` takes both. The build refuses a
+    `route` that writes an id of 32 zeros (leave `id` out), and an address with one matches no
+    `:id`. In Rust it was an `Option` already.
+  - A cron's `prefetch` may compute what it asks with, `[ctx.now - 86_400_000]`, and may make more
+    than 4 queries, as a request's may. The build refused both.
 - [#171](https://github.com/hireAlanAyala/tiger_web/pull/171)
 
   Two more recipes. "One source of truth": the server owns the data and draws the page, and the

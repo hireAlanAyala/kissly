@@ -523,6 +523,28 @@ error[route_shared]: two actions match the same method and path
   = help: make them one action whose [route] reads the difference (a query parameter or the body), or give one of them another path
 ```
 
+## `route_ambiguous`
+
+two actions' paths match one address, and neither is the closer.
+
+```
+error[route_ambiguous]: two actions' paths match one address, and neither is the closer
+ --> src/yearly.ts:2:1
+  |
+1 | // [route] .yearly_report
+2 | // match GET /reports/yearly/:page
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `/reports/yearly/print` is matched by `.print_report` too
+ --> src/print.ts:2:1
+  |
+1 | // [route] .print_report
+2 | // match GET /reports/:year/print
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the other route
+  |
+  = in: [route] .yearly_report
+  = why: where two paths match one address, the one with fixed text where the other has a parameter gets the request; here each has fixed text where the other has not
+  = help: give one of them another path, or fixed text where the other has it: `/reports/yearly/:page` is closer than `/reports/:year/:page` everywhere
+```
+
 ## `query_before_match`
 
 a `// query` comes before its route's `// match`.
@@ -947,27 +969,11 @@ error[cron_prefetch_needs_request]: a cron's [prefetch] reads something only a r
  --> src/orders.ts:1:4
   |
 1 | // [prefetch] .purge_carts
-  |    ^^^^^^^^^^^^^^^^^^^^^^^ the server cannot run this with no request
+  |    ^^^^^^^^^^^^^^^^^^^^^^^ a cron has no id, no data, no visitor and no user
   |
   = in: [prefetch] .purge_carts
-  = why: the server runs a cron's prefetch with no request, so each query's parameters are the action's time or a number
-  = help: pass `ctx.now` or a number, and do any arithmetic in SQL: `WHERE created_at < ?1 - 86400000`, given `ctx.now`
-```
-
-## `cron_queries_too_many`
-
-a cron's [prefetch] makes more than 4 queries.
-
-```
-error[cron_queries_too_many]: a cron's [prefetch] makes more than 4 queries
- --> src/orders.ts:1:4
-  |
-1 | // [prefetch] .purge_carts
-  |    ^^^^^^^^^^^^^^^^^^^^^^^ more than 4 queries
-  |
-  = in: [prefetch] .purge_carts
-  = why: the server runs a cron's queries itself, before it calls the handler, and its room for them is fixed; a request may ask for more, in a second call, which a cron does not have
-  = help: read what the cron needs with fewer queries, or make a cron for each kind of work
+  = why: the server runs a cron at its interval: nobody asked for it, so `ctx.id`, `ctx.visitor` and `ctx.user` are null and `ctx.data` is empty
+  = help: find the rows by what they hold, and by the time: `WHERE status = 'due' AND send_at <= ?1`, given `ctx.now`
 ```
 
 ## `submitted_has_render`
@@ -2076,6 +2082,23 @@ error[route_returns_body]: a [route] returns `body`
   = help: return `{ id, data: { ... } }`: `req.body` is the request's own
 ```
 
+## `route_id_zeros`
+
+a [route] writes an id of 32 zeros.
+
+```
+error[route_id_zeros]: a [route] writes an id of 32 zeros
+ --> src/orders.ts:3:12
+  |
+2 | export function route(req) {
+3 |   return { id: "0".repeat(32), data: { q: req.params.q } };
+  |            ^^ 32 zeros are no id
+  |
+  = in: [route] .search_orders
+  = why: `ctx.id` is null when there is none, and 32 zeros name nothing
+  = help: leave `id` out, `return { data: { ... } };`, or give `null` where the request may have none: `id: parsed.id ?? null`
+```
+
 ## `route_params_returned`
 
 a [route] returns `params`.
@@ -2320,7 +2343,7 @@ error[prefetch_name_twice]: a prefetch gives two queries the same name
  --> src/orders.ts:4:5
   |
 3 |     order: db.query("SELECT id FROM orders WHERE id = ?1", [ctx.id]),
-4 |     order: db.queryAll("SELECT id FROM lines"),
+4 |     order: db.queryAll("SELECT id FROM lines LIMIT 50"),
   |     ^^^^^^^^^^^^^^^^^^ this name is taken
   |
   = why: the handler reads a query's rows by its name, so the rows of one would be lost
@@ -2506,7 +2529,7 @@ error[sql_too_long]: SQL is longer than the server runs
   |
   = in: [prefetch] .get_order
   = why: the server runs a statement of at most 4096 bytes, and refuses a longer one when it is run
-  = help: write a shorter statement: a list of values is one parameter, `WHERE id IN (SELECT value FROM json_each(?1))`
+  = help: write a shorter statement: a list of values is given as one parameter, its JSON text (`JSON.stringify(list)`), and read with `WHERE id IN (SELECT value FROM json_each(?1))`
 ```
 
 ## `write_replace`
@@ -2524,6 +2547,40 @@ error[write_replace]: a write replaces rows (REPLACE)
   = in: [handle] .place_order
   = why: REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE delete every row the new one collides with, and SQLite counts none of the rows they delete, so neither `.expectRows` nor the server can see them
   = help: write an upsert, which changes the one row it names, and say its row: `db.execute("INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET n = excluded.n", [ctx.id, n]).expectRows(1);`
+```
+
+## `query_all_without_limit`
+
+a `db.queryAll` has no `LIMIT`.
+
+```
+error[query_all_without_limit]: a `db.queryAll` has no `LIMIT`
+ --> src/orders.ts:3:19
+  |
+2 | export function prefetch(ctx, db) {
+3 |   return { lines: db.queryAll("SELECT id FROM lines WHERE order_id = ?1", [ctx.id]) };
+  |                   ^^^^^^^^^^^ nothing says how long this list may be
+  |
+  = in: [prefetch] .get_order
+  = why: a table grows, and a list with no fixed length grows with it until its rows are more than an action may read: it works for a year, and then fails for everybody
+  = help: end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. Rows past it are not read, so where they are to be seen the page asks for the next ones: `docs/guide/pagination.md`. An action that acts on every row asks for one more than it takes, and refuses when it comes. One row, a COUNT among them, is `db.query`
+```
+
+## `query_all_limit_not_number`
+
+a `LIMIT` is not a number written out.
+
+```
+error[query_all_limit_not_number]: a `LIMIT` is not a number written out
+ --> src/orders.ts:3:71
+  |
+2 | export function prefetch(ctx, db) {
+3 |   return { lines: db.queryAll("SELECT id FROM lines ORDER BY id LIMIT ?1", [50]) };
+  |                                                                       ^^ worked out when it runs
+  |
+  = in: [prefetch] .get_order
+  = why: a table grows, and a list with no fixed length grows with it until its rows are more than an action may read: it works for a year, and then fails for everybody
+  = help: write the number in the SQL: `LIMIT 50`. When a page asks for more or fewer, write the most it may ask for, and leave out in the [handle] or the [render] what it did not
 ```
 
 ## `sql_column_unknown`
@@ -2589,7 +2646,7 @@ error[sql_clock_read]: a handler's SQL reads the clock
  --> src/orders.ts:3:67
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { late: db.queryAll("SELECT id FROM orders WHERE state < CURRENT_TIMESTAMP", []) };
+3 |   return { late: db.queryAll("SELECT id FROM orders WHERE state < CURRENT_TIMESTAMP LIMIT 5", []) };
   |                                                                   ^^^^^^^^^^^^^^^^^ `CURRENT_TIMESTAMP` reads the clock
   |
   = in: [prefetch] .get_order

@@ -84,8 +84,11 @@ them out of handlers. A worker is exempt: it is where the outside is
 reached.
 
 The id `route` returns is 32 lowercase hex digits (dashes are allowed
-and removed), or none at all (nothing, null or the empty string),
-which is the id of all zeros. Anything
+and removed), or none at all (`id` left out, or null): then
+`ctx.id` is `null` in every phase, and a query given it finds no row, as
+with any `NULL`. In TypeScript it is `string | null`: a function
+of yours that is given `ctx.id` takes both. `worker.<name>`,
+`action.<name>` and `value` do, and throw when it is null. 32 zeros are no id. Anything
 else, such as a client's id that is too short or in capitals, is not
 read as some other id: the route does not match, and the request is
 answered as one no route matches. A path's `:id` is held to the same
@@ -281,6 +284,18 @@ A query's SQL is written out where it is run: the first argument of
 `${...}` are refused by the build (`sql_not_literal`); a value goes in
 a parameter (`?1`).
 
+A `db.queryAll` ends with a `LIMIT` whose number is written out, here and
+in a worker, or the build refuses it (`query_all_without_limit`,
+`query_all_limit_not_number`). A list that is short for another reason
+says so too: the lines of an order that holds at most ten end with
+`LIMIT 10`, and so does a `json_each` of at most ten ids. A row past the
+number is not read, and nothing says so: where there may be more, ask for
+one more than is shown ([pagination](pagination.md)). An action that acts
+on every row asks for one more than it takes, and returns a status or
+fails an `assert` when that one comes; or it writes one `UPDATE ... WHERE`
+with `.expectRows("any")`, which needs no list. A count is one row,
+`db.query`.
+
 The parameters are the second argument, one list written in the call,
 `?1` its first value. It is always given, `[]` when the query takes
 none, and a list made before is spread into it:
@@ -288,7 +303,7 @@ none, and a list made before is spread into it:
 ```ts
 db.query("SELECT name FROM items WHERE id = ?1", [ctx.id])
 db.queryAll("SELECT id, name FROM items ORDER BY id LIMIT 50", [])
-db.queryAll("SELECT id FROM items WHERE id IN (?1, ?2)", [...ctx.data.pair])
+db.queryAll("SELECT id FROM items WHERE id IN (?1, ?2) LIMIT 2", [...ctx.data.pair])
 ```
 
 `db.execute` in a handle and a worker's reads take theirs the same way.
@@ -356,6 +371,9 @@ number of milliseconds since 1970 (Unix time), what `Date.now()`
 returns, so `new Date(ctx.now)` works. Your code runs in UTC, whatever
 the machine's time zone or `TZ` is, workers and replay too:
 `getHours()`, `new Date(2026, 0, 1)` and `toLocaleString()` mean UTC.
+It runs in American English (`en-US`) too, whatever the machine's
+language is: `(1234.5).toLocaleString()` is `1,234.5` everywhere. For
+another, name it: `toLocaleString("de-DE")`.
 For another zone, name it:
 `toLocaleString("en-US", { timeZone: "Europe/Berlin" })`.
 
@@ -427,7 +445,7 @@ A `prefetch` may pass `ctx.now` to a query as it is, and the query still
 runs in one round trip:
 
 ```ts
-return { due: db.queryAll("SELECT id FROM reminders WHERE send_at <= ?1", [ctx.now]) };
+return { due: db.queryAll("SELECT id FROM reminders WHERE send_at <= ?1 LIMIT 50", [ctx.now]) };
 ```
 
 Arithmetic on it (`ctx.now - 86_400_000`) and `ctx.now_us` give the
@@ -507,7 +525,7 @@ A date function that is given a time is allowed, and `ctx.now` is one,
 in milliseconds:
 
 ```ts
-db.queryAll("SELECT id FROM reminders WHERE send_at <= datetime(?1 / 1000, 'unixepoch')", [ctx.now])
+db.queryAll("SELECT id FROM reminders WHERE send_at <= datetime(?1 / 1000, 'unixepoch') LIMIT 50", [ctx.now])
 ```
 
 A date a client sends may be the word `now`: check it in `route`, or the

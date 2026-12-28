@@ -449,6 +449,8 @@ often anyone who is not signed in can start one.
   its parameters, given as one list after it, `[]` when there are
   none. A template with `${...}`, a variable, or SQL put
   together from pieces is a build error.
+- **A `db.queryAll` ends with `LIMIT` and a number**, as in a
+  [prefetch](prefetch.md).
 - **`db.query` is for one row.** A query that returns a second row
   fails the read: the promise rejects, and unless the worker catches
   it, the run ends `"threw"`. Use `db.queryAll` for several.

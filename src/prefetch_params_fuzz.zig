@@ -138,16 +138,15 @@ fn specs_make(prng: *PRNG, out: []project.ParamSpec) []project.ParamSpec {
         spec.* = switch (prng.int_inclusive(u8, 10)) {
             0 => .{ .source = .none, .field = "", .int_val = 0 },
             1 => .{ .source = .id, .field = "", .int_val = 0 },
-            2 => .{ .source = .zero_id, .field = "", .int_val = 0 },
+            2 => .{ .source = .no_id, .field = "", .int_val = 0 },
             3 => .{ .source = .path_param, .field = field, .int_val = 0 },
             4, 5 => .{
                 .source = .body_field,
                 .field = field,
                 .int_val = 0,
-                .absent = switch (prng.int_inclusive(u8, 2)) {
+                .absent = switch (prng.int_inclusive(u8, 1)) {
                     0 => .null_value,
                     1 => .empty,
-                    2 => .zeros,
                     else => unreachable,
                 },
             },

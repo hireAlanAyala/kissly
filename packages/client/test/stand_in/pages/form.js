@@ -41,6 +41,7 @@ export function renderEvents(_ctx, page) {
 <img id="bad" alt="" src="data:image/gif;base64,AAAA" data-k-h-error="24">
 <button id="plain" data-k-h-click="25">Plain</button>
 <button id="later" data-k-h-click="26">Later</button>
+<button id="uncaught" data-k-h-click="28">Uncaught</button>
 <a id="stay" href="/board" data-k-h-click="27">Stay</a>
 <p id="seen"><!--k:20--><!--/k--></p>
 </body>

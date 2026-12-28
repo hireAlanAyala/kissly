@@ -8,6 +8,7 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const protocol = @import("framework/protocol.zig");
 const App = @import("app.zig");
+const project = @import("project");
 const Storage = App.Storage;
 const ServerType = @import("framework/server.zig").ServerType;
 const PRNG = @import("stdx").PRNG;
@@ -490,6 +491,9 @@ pub const SimSidecar = struct {
     /// (`TestHarness.connect_sidecar`), and from then on as their
     /// intervals say, in tests that are not about them too.
     cron_calls_processed: u32,
+    /// The first trips of a cron's two, and how the next are answered.
+    cron_prefetches_processed: u32,
+    cron_prefetch_answer: CronAnswer,
     /// The first `cron_seen_max` of them, in the order they were run.
     cron_seen: [cron_seen_max]CronSeen,
     /// When set, the three below apply to this cron's CALLs only, and
@@ -570,8 +574,9 @@ pub const SimSidecar = struct {
         /// sidecar does this: there is no route to decline.
         unrouted_handle_render,
         /// A handle_render that carries a route section is answered
-        /// `rerouted`: the named operation's route declined, and the
-        /// operation `build_route_result` picks accepted.
+        /// `rerouted`, with the operation `build_route_result` picks: a
+        /// correct sidecar names the CALL's own, and the server takes
+        /// another's as an answer from outside.
         reroute,
         /// A CALL that carries no route (route_prefetch, or the 2-RT
         /// handle_render) is answered `rerouted`. No correct sidecar
@@ -684,6 +689,8 @@ pub const SimSidecar = struct {
             .hang_visitor = null,
             .hang_calls = 0,
             .cron_calls_processed = 0,
+            .cron_prefetches_processed = 0,
+            .cron_prefetch_answer = .ok,
             .cron_seen = undefined,
             .cron_operation = null,
             .cron_answer = .ok,
@@ -834,7 +841,7 @@ pub const SimSidecar = struct {
         // the reader refuses a seed of zeros.
         assert(!std.mem.allEqual(u8, &context.seed, 0));
         const call_args = call.args[protocol.operation_context_size..];
-        const cron = if (function == .handle_render) cron: {
+        const cron = if (function != .route_prefetch) cron: {
             const operation: App.Operation =
                 @enumFromInt(std.mem.readInt(protocol.OperationValue, call_args[0..2], .big));
             break :cron App.is_cron(operation);
@@ -866,7 +873,11 @@ pub const SimSidecar = struct {
             assert(operation.is_mutation());
         }
         if (cron) {
-            self.process_cron_call(request_id, call_args, &context, shm_slot, slot_idx);
+            if (function == .submitted_prefetch) {
+                self.process_cron_prefetch(request_id, call_args, shm_slot);
+            } else {
+                self.process_cron_call(request_id, call_args, &context, shm_slot, slot_idx);
+            }
             return;
         }
         if (self.call_times_count < call_times_max) {
@@ -1085,6 +1096,46 @@ pub const SimSidecar = struct {
         assert(8 + payload.len <= wire_buf.len);
         self.io.inject_bytes(self.slot, build_wire_frame(&wire_buf, payload));
     }
+
+    /// The first trip of a cron whose prefetch the server cannot run
+    /// (`project.cron_second`): given an id of zeros and `{}`, answered
+    /// with its declarations, or as `cron_prefetch_answer` says.
+    fn process_cron_prefetch(
+        self: *SimSidecar,
+        request_id: u64,
+        args: []const u8,
+        shm_slot: *ShmBus.SlotPair,
+    ) void {
+        const seen = submitted_prefetch_parse(args);
+        assert(seen.operation == project.cron_second);
+        assert(seen.id == 0);
+        assert(std.mem.eql(u8, seen.body(), "{}"));
+        self.cron_prefetches_processed += 1;
+        switch (self.cron_prefetch_answer) {
+            .ok => self.result_write(shm_slot, request_id, .success, &cron_declarations),
+            .fails => {
+                var failure_buf: [failure_data_max]u8 = undefined;
+                const text = "[prefetch] .list_items: threw";
+                const data = self.failure_data(&failure_buf, text);
+                self.result_write(shm_slot, request_id, .failure, data);
+            },
+            // One query promised, and nothing after it.
+            .violation => self.result_write(shm_slot, request_id, .success, "\x01"),
+            .silent => {},
+        }
+    }
+
+    /// `cron_second_sql`, declared: one query for one row, its one
+    /// parameter a value no spec of the server's could give it, under
+    /// the name `newest`:
+    /// [count:1][mode:1][sql_len:2 BE][sql][params:1][text tag:1][len:2 BE][text]
+    /// [keys:1][key_len:1][key][mode:1].
+    const cron_declarations = declarations: {
+        const sql = project.cron_second_sql;
+        break :declarations [_]u8{ 1, @intFromEnum(protocol.QueryMode.query), 0, sql.len } ++
+            sql.* ++ [_]u8{ 1, @intFromEnum(protocol.TypeTag.text), 0, 8 } ++ "computed".* ++
+            [_]u8{ 1, 6 } ++ "newest".* ++ [_]u8{@intFromEnum(protocol.QueryMode.query)};
+    };
 
     /// A cron's run: recorded, and answered as `cron_answer` says.
     fn process_cron_call(
@@ -1497,7 +1548,7 @@ pub const SimSidecar = struct {
     }
 
     /// What the TypeScript example's list answers for `q` (taken as
-    /// given, no percent-decoding): its `route` returns the zero id and
+    /// given, no percent-decoding): its `route` returns no id and
     /// the body {"query":q}, and its `prefetch` declares one query of
     /// all rows, with `q`, returned as "products".
     fn build_search_result(buf: []u8, q: []const u8) usize {

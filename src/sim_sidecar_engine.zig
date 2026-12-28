@@ -446,7 +446,7 @@ test "engine: an address no route takes is told this could not be done; a naviga
     try std.testing.expectEqualStrings("invalid request\n", plain.body);
 }
 
-test "engine: in development, a request every route declines is told which action, and why" {
+test "engine: in development, a request its route turns away is told which action, and why" {
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();

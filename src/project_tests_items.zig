@@ -71,7 +71,7 @@ pub const list_items =
     \\// [prefetch] .list_items
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
     \\  return {
-    \\    items: db.queryAll("SELECT id, name FROM items ORDER BY id LIMIT ?1", [50]),
+    \\    items: db.queryAll("SELECT id, name FROM items ORDER BY id LIMIT 50", []),
     \\  };
     \\}
     \\

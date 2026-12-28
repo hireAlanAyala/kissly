@@ -121,7 +121,7 @@ const find_item_source =
     \\export function route(req: RouteRequest): RouteResult | null {
     \\  const q = req.params.q || "";
     \\  if (q.length === 0) return null;
-    \\  return { id: "0".repeat(32), data: { query: q } };
+    \\  return { data: { query: q } };
     \\}
     \\
     \\// [prefetch] .find_item
@@ -172,7 +172,7 @@ const count_items_source =
     \\ORDER BY name LIMIT ?1', [1]);
     \\  const names = db.queryAll(`SELECT name
     \\    FROM items -- every one
-    \\    ORDER BY name LIMIT ?1`, [50]);
+    \\    ORDER BY name LIMIT 50`, []);
     \\  return { first, names };
     \\}
     \\
@@ -204,7 +204,7 @@ const count_named_source =
     \\export function route(req: RouteRequest): RouteResult | null {
     \\  const by = req.params.by || "";
     \\  if (by.length === 0) return null;
-    \\  return { id: "0".repeat(32), data: { by } };
+    \\  return { data: { by } };
     \\}
     \\
     \\// [prefetch] .count_named
@@ -258,7 +258,7 @@ const clock_item_source =
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
     \\  const clock = db.query("SELECT ?1 AS now", [ctx.now]);
     \\  const due = db.queryAll(
-    \\    "SELECT name FROM items WHERE CAST(name AS INTEGER) BETWEEN 1 AND ?1 ORDER BY name",
+    \\    "SELECT name FROM items WHERE CAST(name AS INTEGER) BETWEEN 1 AND ?1 ORDER BY name LIMIT 9",
     \\    [ctx.now],
     \\  );
     \\  return { clock, due };
@@ -295,7 +295,7 @@ const clock_back_source =
     \\// match GET /clock-back
     \\export function route(req: RouteRequest): RouteResult | null {
     \\  const order = req.dispatch ? req.dispatch.order : 0;
-    \\  return { id: "0".repeat(32), data: { at: req.now, at_us: req.now_us, order } };
+    \\  return { data: { at: req.now, at_us: req.now_us, order } };
     \\}
     \\
     \\// [prefetch] .clock_back
@@ -701,8 +701,9 @@ const ping_source =
 ;
 
 /// A cron, every second. Each run reads its time back through its
-/// prefetch (`ctx.now`, the one parameter a cron's query may take as it
-/// is), writes an item named by that time and the handle's, and
+/// prefetch (one parameter `ctx.now`, one computed from it, so that the
+/// sidecar runs the prefetch), writes an item named by that time and the
+/// handle's, and
 /// dispatches the fixture's worker for the item: the operation it names
 /// writes the item again, with the worker's result. The item's id is the time
 /// in hex, so that the list (ordered by id) is in the order of the runs.
@@ -715,13 +716,13 @@ const tick_items_source =
     \\
     \\// [prefetch] .tick_items
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { clock: db.query("SELECT ?1 AS now", [ctx.now]) };
+    \\  return { clock: db.query("SELECT ?1 AS now, ?2 AS before", [ctx.now, ctx.now - 1000]) };
     \\}
     \\
     \\// [handle] .tick_items
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const id = ctx.now.toString(16).padStart(32, "0");
-    \\  const name = `tick-${ctx.prefetched.clock.now}-${ctx.now}`;
+    \\  const name = `tick-${ctx.prefetched.clock.before + 1000}-${ctx.now}`;
     \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [id, name]);
     \\  worker.stamp_item(id, { suffix: "-cron" });
     \\  return "ok";
@@ -766,12 +767,12 @@ const tick_items_sql_refused_source = tick_items_sql_refused: {
         tick_items_source[at + accepted.len ..];
 };
 
-/// The cron with arithmetic on its time in a query's parameter: the
-/// server, which runs a cron's prefetch, has no value to give it.
-const tick_items_arithmetic_refused_source = tick_items_arithmetic_refused: {
-    const accepted = "ctx.now]) };";
+/// The cron with the visitor's user in a query's parameter: a cron's run
+/// has none.
+const tick_items_request_refused_source = tick_items_request_refused: {
+    const accepted = "ctx.now, ctx.now - 1000]) };";
     const at = std.mem.indexOf(u8, tick_items_source, accepted).?;
-    break :tick_items_arithmetic_refused tick_items_source[0..at] ++ "ctx.now - 1000]) };" ++
+    break :tick_items_request_refused tick_items_source[0..at] ++ "ctx.now, ctx.user]) };" ++
         tick_items_source[at + accepted.len ..];
 };
 
@@ -779,7 +780,8 @@ const tick_items_arithmetic_refused_source = tick_items_arithmetic_refused: {
 /// its type `PrefetchMessage`): refused, its help naming the new ones.
 const tick_items_old_names_refused_source = tick_items_old_names_refused: {
     const accepted = "prefetch(ctx: PrefetchContext, db: PrefetchDb) {\n" ++
-        "  return { clock: db.query(\"SELECT ?1 AS now\", [ctx.now]) };";
+        "  return { clock: db.query(\"SELECT ?1 AS now, ?2 AS before\", " ++
+        "[ctx.now, ctx.now - 1000]) };";
     const at = std.mem.indexOf(u8, tick_items_source, accepted).?;
     break :tick_items_old_names_refused tick_items_source[0..at] ++
         "prefetch(msg: PrefetchMessage, db: PrefetchDb) {\n" ++
@@ -816,6 +818,7 @@ comptime {
     _ = @import("project_tests_query_param.zig");
     _ = @import("project_tests_sql_effects.zig");
     _ = @import("project_tests_client.zig");
+    _ = @import("project_tests_client_outcome.zig");
     _ = @import("project_tests_dev_refusal.zig");
     _ = @import("project_tests_dev_end.zig");
     _ = @import("project_tests_accounts.zig");
@@ -1226,7 +1229,7 @@ pub const count_seen_source =
     \\// [route] .count_seen
     \\// match GET /seen
     \\export function route(_req: RouteRequest): RouteResult | null {
-    \\  return { id: "0".repeat(32), data: {} };
+    \\  return { data: {} };
     \\}
     \\
     \\// [prefetch] .count_seen
@@ -1262,7 +1265,7 @@ const wait_primed_source =
     \\// match GET /primed
     \\// query q
     \\export function route(req: RouteRequest): RouteResult | null {
-    \\  return { id: "0".repeat(32), data: { query: req.params.q || "" } };
+    \\  return { data: { query: req.params.q || "" } };
     \\}
     \\
     \\// [prefetch] .wait_primed
@@ -1863,7 +1866,7 @@ test "scaffolded project: a prefetch's queries are read by name, one trip or two
     try std.testing.expect(std.mem.indexOf(
         u8,
         generated,
-        "\"SELECT name\\n    FROM items -- every one\\n    ORDER BY name LIMIT ?1\"",
+        "\"SELECT name\\n    FROM items -- every one\\n    ORDER BY name LIMIT 50\"",
     ) != null);
     try std.testing.expect(std.mem.indexOf(u8, generated, "null, // .count_named") != null);
     const all = try dev.request(.GET, "/count", null);
@@ -2013,7 +2016,7 @@ test "scaffolded project: a cron runs at its interval and dispatches a worker" {
         .kind = "cron_every_unit",
         .place = tick_path ++ ":5:10",
     });
-    try build_refused(shell, project, tick_path, tick_items_arithmetic_refused_source, .{
+    try build_refused(shell, project, tick_path, tick_items_request_refused_source, .{
         .kind = "cron_prefetch_needs_request",
         .place = tick_path ++ ":7:4",
     });
@@ -2225,8 +2228,7 @@ test "scaffolded project: a value of 60,000 bytes is written and read back whole
     const path_refused = try dev.request(.GET, "/long/ff", null);
     try std.testing.expectEqualStrings("invalid request\n", path_refused.body);
 
-    // The template's create_item refuses an item without an id: it
-    // is not given the zero id.
+    // The template's create_item refuses an item without an id.
     const nameless = try dev.request(.POST, "/", "{\"name\":\"no id\"}");
     const said = "invalid request\ncreate_item: ";
     try std.testing.expect(std.mem.startsWith(u8, nameless.body, said));

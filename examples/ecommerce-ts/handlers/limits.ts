@@ -32,6 +32,13 @@ export const email_length_max = 254;
 // at most 4,096. Real ones, signed ones too, are under 2,000.
 export const image_url_json_max = 3_000;
 
+// The most products one order holds. A handle makes at most 21 writes,
+// and an order makes two per product (its inventory, its line) and one
+// more (the order): 10 × 2 + 1. A query that gives back an order's stock
+// asks for one more, 11, so that a line past the limit fails the action
+// and is not left out in silence.
+export const order_products_max = 10;
+
 // What no text of a page may hold: the control characters, other than
 // tab and line breaks. Text pasted from a document can carry one, and a
 // render that writes one fails: a name with one would take the home page

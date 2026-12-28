@@ -421,17 +421,17 @@ From `syntax-audit.md` unless said otherwise.
   options. After `check`'s random requests.
 - [ ] **Each phase's and query's time in the records the server keeps**, so
   that a slow request can be explained afterwards. No new command.
-- [ ] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
+- [x] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
   build refuses it.
-- [ ] Two routes that match one address: fixed text wins over a
+- [x] Two routes that match one address: fixed text wins over a
   parameter; where that does not decide, a build error.
-- [ ] `ctx.id` is `null` when there is none.
-- [ ] The locale handlers see is `en_US`.
+- [x] `ctx.id` is `null` when there is none.
+- [x] The locale handlers see is `en_US`.
 - [ ] The shop follows "the handler decides, the database is thin"
   (`../internal/decision-application-rules.md`): the few constraints that
   are decisions (a paid order names its charge, a line's total, an order
   has items) become `assert`s in the handlers that write them.
-- [ ] A cron's prefetch may use a computed parameter.
+- [x] A cron's prefetch may use a computed parameter.
 - [ ] The command line and the project's files (pieces 14 and 15), and a
   CALL as text (piece 16).
 - [ ] A route's `null` only for a request no page sends: the shop does

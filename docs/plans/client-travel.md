@@ -272,7 +272,11 @@ the page.
 
 ### The framework's own answers
 
-Each is an answer: the promise resolves (the teapot).
+Each is an answer, applied to the page as any is (the teapot). Its
+marker says what was done, and so how the promise ends: it resolves for
+"saved, but the page could not be shown", and rejects for the others,
+which changed nothing (`client-light-state.md`, "Failures"; until
+2026-12-27 it resolved for each).
 
 - **A failure**, to a call: the event, with one `html` item, the
   notice, whose element has the id `kissly-failure` and no handler.
@@ -380,8 +384,8 @@ a browser fetch, and a build that passes it is refused by name.
   brought an old copy of it, and the page kept the old copy, taking
   the stream's render for shown.)
 - A refusal for room carries `retry:` and no answer. The call's
-  promise waits through the retries and rejects with `NoReply` when
-  its time is up.
+  promise waits through the retries and rejects, not known to be done,
+  when its time is up.
 - When the page goes into the browser's back/forward cache its
   streams are closed; when it comes back they are opened again.
   Chromium and WebKitGTK take a page with a stream open. Firefox does
@@ -435,7 +439,8 @@ Kissly-Build: <build : 32 hex>
   submission, a cron, a re-render, a navigation. It is not in the
   write-ahead log, which records writes.
 
-**No reply.** The promise rejects with `NoReply` when a response ends
+**No reply.** The promise rejects with `NotConfirmed`, its
+`nothingChanged` false, when a response ends
 without a whole event, or when none has begun within 30 seconds. A
 response that has begun and not ended is waited for: a slow answer is
 an answer, and rejecting it would invite a second press of a write
@@ -532,8 +537,9 @@ For one answer, in one uninterrupted step:
    writes) stops the answer: the items after it are not applied, what
    was applied stays, and it is reported. Chosen, the owner's to
    change; it replaced "reported, and the rest is still applied".
-4. Then the promise resolves. It resolves for every answer the engine
-   finished with, an ignored one included.
+4. Then the promise is settled, by what the answer says was done and
+   not by what became of it on the page: an operation's own answer
+   resolves it when it was ignored, or stopped at a piece, too.
 
 In a document every markup item is in place before the engine runs, so
 there the `signals` and `js` items come after all of it, in their
@@ -912,7 +918,7 @@ step 6 removes it.
      navigation waiting for a connection, and loads when another tab
      is closed. Firefox gives nine tabs a stream and loads the
      documents of the rest without one. In all three a call from a
-     live tab then has no connection and rejects with `NoReply` after
+     live tab then has no connection and rejects, not known, after
      the 30 seconds.
    - With that rule lifted, over HTTP/2 (caddy): every tab is live
      (14 tried in Firefox) and calls take 5 to 13 ms.
@@ -951,7 +957,7 @@ step 6 removes it.
      of its stream is cached by all three.
    - A response that is cut: Chromium and WebKitGTK log an error in
      the console, Firefox logs nothing; the engine sees the same in
-     each (`NoReply`, or the stream opened again). A stream ended
+     each (the call rejects, or the stream is opened again). A stream ended
      with the terminating chunk logs nothing anywhere.
    - WebKitGTK over plain HTTP/1.1 gives a page the first 123 bytes
      of a chunk at once and the rest when more bytes come on the
@@ -972,7 +978,7 @@ step 6 removes it.
    - With `response_buffers 1MiB` caddy holds the stream whole,
      headers too. The live page shows nothing new until the server
      ends the stream (its ten minutes), then the newest state at
-     once. A call of a live operation rejects with `NoReply` after
+     once. A call of a live operation rejects, not known, after
      the 30 seconds, having run on the server; the engine asks once
      more and waits. A document's own stream has no call and no
      clock: the page is only stale. Calls that are not live are

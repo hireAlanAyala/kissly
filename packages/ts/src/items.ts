@@ -397,8 +397,10 @@ function scriptSafe(json: string): string {
 /// A signal is a boolean, a finite number or a string; its first value is
 /// written as JSON on one line, safe inside the signals script, as the
 /// engine reads it (`JSON.parse`). Anything else throws: `null`, an
-/// object or an array is no signal's value.
-export function value(given: boolean | number | string): string {
+/// object or an array is no signal's value. Its type takes null for
+/// `ctx.id`, which is null only in an action with no id: `value(ctx.id)`
+/// needs no more words where there is one.
+export function value(given: boolean | number | string | null): string {
   const valid = typeof given === "boolean" || typeof given === "string" ||
     (typeof given === "number" && Number.isFinite(given));
   if (!valid) {

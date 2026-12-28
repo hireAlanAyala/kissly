@@ -3373,8 +3373,11 @@ const Answered = struct {
 };
 
 fn call_answer(env: *Env, call: Call) void {
-    if (call.kind == .submitted_prefetch) return submitted_prefetch_answer(env, call);
     const slot = &env.server.pipeline_slots[call.slot];
+    if (call.kind == .submitted_prefetch) {
+        if (slot.kind == .cron) return cron_prefetch_answer(env, call);
+        return submitted_prefetch_answer(env, call);
+    }
     if (slot.kind == .stream) return stream_rerender_answer(env, call);
     if (slot.kind == .request) {
         // A parked request's, or one of the requests written together:
@@ -3617,6 +3620,32 @@ fn route_prefetch_answer(env: *Env, call: Call) void {
     result_check(env, call, flag, data, answered);
 }
 
+/// The first of the two CALLs of a cron whose prefetch the sidecar runs:
+/// its declarations, which here are none. Taken, or, with the failure
+/// flag (its prefetch threw), the run fails: nothing changes either way.
+fn cron_prefetch_answer(env: *Env, call: Call) void {
+    const slot = &env.server.pipeline_slots[call.slot];
+    assert(slot.kind == .cron);
+    assert(slot.cron_index != null);
+    assert(slot.connection == null);
+    assert(slot.sidecar.request_id == call.request_id);
+    assert(call.context.visitor == 0);
+    assert(call.context.user == 0);
+    const operation: App.Operation = @enumFromInt(std.mem.readInt(u16, call.args[0..2], .big));
+    assert(App.is_cron(operation));
+    assert(App.prefetch_specs[@intFromEnum(operation)] == null);
+    const threw = env.prng.chance(PRNG.ratio(1, 8));
+
+    const before = snapshot(env);
+    const flag: protocol.ResultFlag = if (threw) .failure else .success;
+    result_write(env, call, @intFromEnum(flag), if (threw) failure_data(env) else "\x00\x00");
+    env.server.poll();
+    const killed = kills_take(env);
+    assert(!killed);
+    const after = snapshot_after(env, before);
+    nothing_changed(before, after, entry_appended(env, before, after));
+}
+
 /// The first CALL of an operation a run submitted: its prefetch's
 /// declarations, which here are none. Answered at once and taken, as
 /// it is no request's: or, now and then, with the failure flag (its
@@ -3731,15 +3760,16 @@ fn submitted_answer(env: *Env, call: Call) void {
     result_check(env, call, flag, data, answered);
 }
 
-/// A cron's run: a handle_render CALL with no route and no body, and no
-/// page. Answered as a submitted operation is, any flag but one the
-/// server cannot read (waiting it out would take the request in flight
-/// down with it).
+/// A cron's run: a handle_render CALL with no route and no page, its body
+/// empty, or `{}` after a first trip (`cron_prefetch_answer`). Answered
+/// as a submitted operation is, any flag but one the server cannot read
+/// (waiting it out would take the request in flight down with it).
 fn cron_answer(env: *Env, call: Call) void {
     const seen = HandleRenderSeen.parse(call.args);
     const operation: App.Operation = @enumFromInt(seen.operation);
     assert(!seen.routed);
-    assert(seen.body.len == 0);
+    const one_trip = App.prefetch_specs[seen.operation] != null;
+    assert(std.mem.eql(u8, seen.body, if (one_trip) "" else "{}"));
     const slot = &env.server.pipeline_slots[call.slot];
     assert(slot.sidecar.request_id == call.request_id);
     // Only as a cron's run: a route result naming a cron is refused, so

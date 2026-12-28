@@ -1,4 +1,6 @@
 import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+import { assert } from "tigerweb-node";
+import { order_products_max } from "./limits.js";
 
 // [route] .cancel_order
 // match POST /orders/:id/cancel
@@ -8,13 +10,15 @@ export function route(req: RouteRequest): RouteResult | null {
 
 // Only whoever placed the order may act on it: the same browser, or
 // the same user signed in on another (get_order.ts). Anyone else is
-// told it does not exist, as for an id no order has.
+// told it does not exist, as for an id no order has. An order holds at
+// most ten products (limits.ts): `handle` acts on every one, and asserts
+// that the eleventh asked for here is not there.
 
 // [prefetch] .cancel_order
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
     order: db.query("SELECT status, payment_status FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)", [ctx.id, ctx.visitor, ctx.user]),
-    items: db.queryAll("SELECT product_id, quantity FROM order_items WHERE order_id = ?1", [ctx.id]),
+    items: db.queryAll("SELECT product_id, quantity FROM order_items WHERE order_id = ?1 LIMIT 11", [ctx.id]),
   };
 }
 
@@ -29,6 +33,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (order.payment_status === "charging") return "payment_charging";
   if (order.payment_status === "unknown") return "payment_unknown";
   db.execute("UPDATE orders SET status = ?2 WHERE id = ?1", [ctx.id, "cancelled"]).expectRows(1);
+  assert(ctx.prefetched.items.length <= order_products_max);
   // Its stock goes back, saved together with the order's end: an order
   // ends once, so its stock goes back once. A deleted product keeps its
   // row (delete_product.ts) and takes its stock back like any other; one

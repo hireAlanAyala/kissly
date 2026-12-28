@@ -85,6 +85,7 @@ const Fuzzers = if (sidecar) .{
     .prefetch_params = @import("prefetch_params_fuzz.zig"),
     .migrations = @import("migrations_fuzz.zig"),
     .check_steps = @import("check_steps_fuzz.zig"),
+    .check_random = @import("check_random_fuzz.zig"),
     .pack_name = @import("pack_name_fuzz.zig"),
     .pack_store = @import("pack_store_fuzz.zig"),
     // A fuzzer that intentionally fails, to test fuzzing infrastructure itself
@@ -114,6 +115,7 @@ const smoke_events_max = .{
     .prefetch_params = 10_000,
     .migrations = 2_000, // The least at which its coverage asserts hold.
     .check_steps = 10_000,
+    .check_random = 100, // 2.4 s: three databases and a hundred steps for each.
     .pack_name = 5_000,
     .pack_store = 20_000,
     .sidecar_answer = 5_000,

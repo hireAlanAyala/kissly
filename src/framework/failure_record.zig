@@ -360,7 +360,7 @@ pub const Cause = enum(u8) {
     }
 
     /// Of `declined`, those a visitor can cause at will and that may be
-    /// no mistake of the route's: null is how it says "not mine", and an
+    /// no mistake of the route's: null is how it refuses a request, and an
     /// id that is none is what the address or the body held. Recorded
     /// only where every CALL is.
     pub fn of_visitor(cause: Cause) bool {

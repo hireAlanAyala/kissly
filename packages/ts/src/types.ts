@@ -139,11 +139,11 @@ export interface RouteRequest {
 
 /** Route result — what the route function returns. null = no match.
  *  Action is inferred from the annotation — don't repeat it here.
- *  id is optional: an action of no one record leaves it out, and its
- *  ctx.id is all zeros. One written as undefined fails the request: it
+ *  id is optional: an action of no one record leaves it out, or
+ *  gives null, and its ctx.id is null. One written as undefined fails the request: it
  *  is a parameter's name misspelt, or a field the body did not have. */
 export interface RouteResult {
-  id?: string;
+  id?: string | null;
   /** What the later phases are given as `ctx.data`: a plain object.
    *  Left out, `ctx.data` is `{}`, never the request's body. Any other
    *  key, and data that is not an object, fails the request. */
@@ -153,7 +153,8 @@ export interface RouteResult {
 /** Prefetch context — identifies the request for prefetch SQL declarations. */
 export interface PrefetchContext {
   action: string;
-  id: string;
+  /** The id `route` returned, or a worker named. Null when there is none. */
+  id: string | null;
   data: Record<string, unknown>;
   /** The action's time, in milliseconds since the Unix epoch (`Now`). */
   now: Now;
@@ -189,14 +190,16 @@ export interface PrefetchDb {
    *  `parameters` is one list, always given: `?1` is its first value,
    *  and `[]` is a query that takes none. */
   query(sql: string, parameters: readonly unknown[]): PrefetchQuery;
-  /** Declare a query for an array of rows. */
+  /** Declare a query for an array of rows. Its SQL ends with `LIMIT` and
+   *  a number: the build refuses one that does not. */
   queryAll(sql: string, parameters: readonly unknown[]): PrefetchQuery;
 }
 
 /** Handle context — prefetched rows + the action's data for the handle phase. */
 export interface HandleContext<P = any> {
   action: string;
-  id: string;
+  /** The id `route` returned, or a worker named. Null when there is none. */
+  id: string | null;
   /** The action's time, in milliseconds since the Unix epoch (`Now`). */
   now: Now;
   now_us: NowMicros;
@@ -244,11 +247,12 @@ export interface HandleContext<P = any> {
  *  the worker `<name>` to run after the calling handle's writes are
  *  committed. It records the request and returns nothing: the worker
  *  runs later, in a process of its own. `id` is the 32 hex characters
- *  of the entity the work is about; `data` is always given, `{}` when
+ *  of the entity the work is about (null, an action's `ctx.id` when it
+ *  has none, throws); `data` is always given, `{}` when
  *  there is none. At most 4 calls per handle, and 4080 bytes of data as
  *  JSON; past either the call throws. Only a `[handle]` can call it. */
 export type Workers = {
-  readonly [name: string]: (id: string, data: Record<string, unknown>) => void;
+  readonly [name: string]: (id: string | null, data: Record<string, unknown>) => void;
 };
 
 /** The type of `action` (action.ts): `action.<name>(id, data)`
@@ -256,11 +260,11 @@ export type Workers = {
  *  worker has returned. It records the call and returns nothing. Only a
  *  `[worker]` function calls it, once per run, and only an action
  *  its own body names (the build reads the names there); `id` is 32 hex
- *  characters, `data` an object of at most 4096 bytes as JSON, always
+ *  characters (null throws), `data` an object of at most 4096 bytes as JSON, always
  *  given: `{}` when there is none. Past any of these the call throws,
  *  and the run fails even if the throw is caught. */
 export type Actions = {
-  readonly [name: string]: (id: string, data: Record<string, unknown>) => void;
+  readonly [name: string]: (id: string | null, data: Record<string, unknown>) => void;
 };
 
 /** What a `[worker]` function is given: the id and the data of the
@@ -327,7 +331,7 @@ export interface ReadDb {
    *  a query that finds at most one (`queryAll` for more), as in a
    *  prefetch. */
   query(sql: string, parameters: readonly unknown[]): Promise<any | null>;
-  /** Every row. */
+  /** Every row, up to the `LIMIT` its SQL ends with, a number. */
   queryAll(sql: string, parameters: readonly unknown[]): Promise<any[]>;
 }
 
@@ -359,7 +363,8 @@ export interface WriteRows {
  *  so a render that prints `now` is sent at every such write. */
 export interface RenderContext<P = any> {
   action: string;
-  id: string;
+  /** The id `route` returned, or a worker named. Null when there is none. */
+  id: string | null;
   /** The action's time, in milliseconds since the Unix epoch (`Now`):
    *  the one `handle` was given. */
   now: Now;

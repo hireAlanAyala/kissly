@@ -35,13 +35,15 @@ pub fn assemble_query_params(
     assert(msg.operation != .root);
     assert(context.now_us > 0);
     const proto = @import("protocol.zig");
-    const id_zero = "0" ** 32;
     var pos: usize = 0;
     var count: u8 = 0;
 
     for (params) |p| {
         switch (p.source) {
-            .id => {
+            .id => if (msg.id == 0) {
+                // No id: NULL, as the handler's `ctx.id` is null.
+                pos = param_write_null(param_buf, pos) orelse return null;
+            } else {
                 // CLAUDE.md: no std.fmt in hot paths.
                 // stdx.write_uuid_to_buf has a comptime roundtrip
                 // self-test against parse_uuid; ~100x faster than
@@ -50,8 +52,8 @@ pub fn assemble_query_params(
                 stdx.write_uuid_to_buf(&id_hex, msg.id);
                 pos = param_write_text(param_buf, pos, &id_hex) orelse return null;
             },
-            .zero_id => {
-                pos = param_write_text(param_buf, pos, id_zero) orelse return null;
+            .no_id => {
+                pos = param_write_null(param_buf, pos) orelse return null;
             },
             .path_param => {
                 // The route table and this one are generated
@@ -73,10 +75,6 @@ pub fn assemble_query_params(
                     // `String(parsed.field || fallback)`: an
                     // empty string takes the fallback too.
                     .empty => found orelse "",
-                    .zeros => if (found) |text|
-                        (if (text.len == 0) id_zero else text)
-                    else
-                        id_zero,
                     // A query parameter's only (the scanner's `Absent`).
                     .fallback, .fallback_or_empty => unreachable,
                 };
@@ -98,7 +96,7 @@ pub fn assemble_query_params(
                     .absent => switch (p.absent) {
                         .null_value => null,
                         .fallback, .fallback_or_empty => p.fallback,
-                        .empty, .zeros => unreachable,
+                        .empty => unreachable,
                     },
                     .value => |text| if (text.len == 0 and p.absent == .fallback_or_empty)
                         p.fallback
@@ -294,6 +292,19 @@ test "assemble_query_params: ctx.now is the operation's time, an integer as the 
     // The literal after it is the literal, not the time.
     try std.testing.expectEqual(integer, param_buf[9]);
     try std.testing.expectEqual(@as(i64, 7), std.mem.readInt(i64, param_buf[10..18], .little));
+}
+
+test "assemble_query_params: no id is NULL" {
+    const params = [_]@import("project.zig").ParamSpec{
+        .{ .source = .id, .field = "", .int_val = 0 },
+        .{ .source = .no_id, .field = "", .int_val = 0 },
+    };
+    const null_tag = @intFromEnum(@import("protocol.zig").TypeTag.null);
+    var param_buf: [4096]u8 = undefined;
+    // Its message's id is zero.
+    const absent = test_query_assemble(&params, "", &param_buf).?;
+    try std.testing.expectEqual(@as(u8, 2), absent.count);
+    try std.testing.expectEqualSlices(u8, &.{ null_tag, null_tag }, param_buf[0..absent.len]);
 }
 
 test "assemble_query_params: ctx.visitor and ctx.user are the context's ids; no user is NULL" {
@@ -503,9 +514,9 @@ const param_vector_sources = [_]struct { name: []const u8, spec: ParamSpec, valu
         .value = .{ .text = "0102030405060708090a0b0c0d0e0f10" },
     },
     .{
-        .name = "the id of zero",
-        .spec = .{ .source = .zero_id, .field = "", .int_val = 0 },
-        .value = .{ .text = "0" ** 32 },
+        .name = "no id: NULL",
+        .spec = .{ .source = .no_id, .field = "", .int_val = 0 },
+        .value = .null,
     },
     .{
         .name = "a path parameter",
@@ -536,16 +547,6 @@ const param_vector_sources = [_]struct { name: []const u8, spec: ParamSpec, valu
             .absent = .empty,
         },
         .value = .{ .text = "" },
-    },
-    .{
-        .name = "a body field empty, an id's `|| zeros`",
-        .spec = .{
-            .source = .body_field,
-            .field = "empty",
-            .int_val = 0,
-            .absent = .zeros,
-        },
-        .value = .{ .text = "0" ** 32 },
     },
     .{
         .name = "a query parameter, decoded",

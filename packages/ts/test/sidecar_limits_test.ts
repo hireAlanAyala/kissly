@@ -352,7 +352,7 @@ const handlers: Record<string, any> = {
   },
   // A cron: a prefetch and a handle, run by the server with no request.
   cron_sweep: {
-    prefetch: (ctx: any, db: any) => ({ due: db.query(timeQuery, [ctx.now]) }),
+    prefetch: (ctx: any, db: any) => ({ due: db.queryAll(timeQuery, [ctx.now]) }),
     handle: (ctx: any) => {
       randomSeen.cron = ctx.random.id("order");
       cronSaw = { ...ctx, prefetched: { ...ctx.prefetched } };
@@ -365,8 +365,9 @@ const handlers: Record<string, any> = {
     handle: () => "ok",
     render: (_ctx: any, p: any) => p.html("routed", {}),
   },
-  // Two routes of one address, each turning it away in the way the
-  // address names; `_too` in the second alone.
+  // Two routes that match `/declines/fixed`, each turning a request away
+  // in the way its address names: the first by a parameter, and the
+  // second, whose text is fixed, alone answers for that address.
   route_declines: {
     route: (req: any) => ({ nothing: [undefined], zero: [0], id: [{ id: "B3" }], id_number: [{ id: 5 }],
       id_long: [{ id: "é".repeat(100) }] } as any)[req.params.how]?.[0] ??
@@ -375,8 +376,7 @@ const handlers: Record<string, any> = {
     render: (_ctx: any, p: any) => p.html("never", {}),
   },
   route_declines_too: {
-    route: (req: any) => req.params.how === "nothing_too" ? undefined
-      : req.params.how === "id_too" ? { id: "b3" } : null,
+    route: () => ({ id: "b3" }),
     handle: () => "ok",
     render: (_ctx: any, p: any) => p.html("never", {}),
   },
@@ -463,11 +463,12 @@ const registry: SidecarRegistry = {
     },
     { method: "post", pattern: "/time", operation: "time_phases", query_params: [] },
     { method: "post", pattern: "/ids/:id", operation: "route_id", query_params: [] },
-    { method: "post", pattern: "/declines/:how", operation: "route_declines", query_params: [] },
+    // In `routeOrder`, as the build writes them: fixed text first.
     {
-      method: "post", pattern: "/declines/:how", operation: "route_declines_too",
+      method: "post", pattern: "/declines/fixed", operation: "route_declines_too",
       query_params: [],
     },
+    { method: "post", pattern: "/declines/:how", operation: "route_declines", query_params: [] },
   ],
   prefetchKeyMap: table({
     rows: [{ key: "a", mode: "query" }, { key: "b", mode: "queryAll" }],
@@ -1227,9 +1228,8 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
     `count ${writeCount(after)}`);
 }
 
-// --- An id `route` returns that is not one: the route does not match,
-// on either trip, and the request is answered as one no route matches.
-// Not a failure: the client wrote it.
+// --- An address whose `:id` is not one: no route matches it, and the
+// request is answered so. Not a failure: the client wrote it.
 {
   const valid = "aabbccdd-1122-3344-aabb-ccdd11223344";
   const twoValid = await call("route_prefetch", routePrefetchArgs(`/ids/${valid}`));
@@ -1242,15 +1242,18 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
     check(`two trips: id ${bad} is a route that does not match`,
       two.flag === ResultFlag.route_declined, failure(two));
     const one = await call("handle_render", handleRenderRoutedArgs("route_id", `/ids/${bad}`));
-    check(`one trip: id ${bad} is a route that does not match`,
-      one.flag === ResultFlag.route_declined, failure(one));
+    // The server matches the address before it sends the CALL, and never
+    // sends this one: a server and handlers that do not agree.
+    check(`one trip: id ${bad} is not the action's request`,
+      one.flag === ResultFlag.failure && failure(one).includes("a request that is no action's"),
+      failure(one));
   }
 }
 
 // --- A route that turns a request away says which action's it is, and
 // how, on either trip (protocol 28): null, nothing at all, or an id that
-// is none, with the id. A mistake is said before another route's null;
-// of nulls, the first. An address with no route says so.
+// is none, with the id. One route runs, the address's: another that
+// matches it is not asked. An address with no route says so.
 {
   const cases: Array<[string, string, string, string]> = [
     ["null", "route_declines", "returned_null", ""],
@@ -1258,15 +1261,14 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
     ["id", "route_declines", "id_malformed", "B3"],
     ["id_number", "route_declines", "id_malformed", "5"],
     ["id_long", "route_declines", "id_malformed", "é".repeat(declined_id_max / 2)],
-    ["nothing_too", "route_declines_too", "returned_nothing", ""],
-    ["id_too", "route_declines_too", "id_malformed", "b3"],
+    ["fixed", "route_declines_too", "id_malformed", "b3"],
   ];
   for (const [how, operation, decline, id] of cases) {
     const path = `/declines/${how}`;
     const expected = JSON.stringify({ decline, operation: OperationValues[operation], id });
     for (const [trips, answer] of [
       ["two trips", await call("route_prefetch", routePrefetchArgs(path))],
-      ["one trip", await call("handle_render", handleRenderRoutedArgs("route_declines", path))],
+      ["one trip", await call("handle_render", handleRenderRoutedArgs(operation, path))],
     ] as const) {
       check(`${trips}: ${path} is .${operation}'s, ${decline}`,
         answer.flag === ResultFlag.route_declined &&
@@ -1401,6 +1403,11 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
     submittedPrefetchArgs("route_id", "{}"), noBrowser));
   check("submitted_prefetch of an operation no worker names fails",
     request.includes("submitted_prefetch: no worker names route_id"), request);
+  const cron = await call("submitted_prefetch",
+    submittedPrefetchArgs("cron_sweep", "{}"), noBrowser);
+  check("submitted_prefetch of a cron: its one query, and its key",
+    cron.flag === ResultFlag.success && cron.data[0] === 1 &&
+    cron.data[cron.data.length - "due".length - 2] === "due".length, failure(cron));
   const worker = failure(await call("submitted_prefetch",
     submittedPrefetchArgs(workerName, "{}"), noBrowser));
   check("submitted_prefetch of the worker itself fails",
@@ -1566,7 +1573,7 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
 }
 
 // --- A cron: a handle_render with no route. Its handle is given the
-// time, an id of zeros, empty data and the rows the server read; no
+// time, no id, empty data and the rows the server read; no
 // page is rendered.
 {
   cronSaw = null;
@@ -1577,7 +1584,7 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
     `${answer.data.length} bytes`);
   check("its handle is given the operation", cronSaw?.action === "cron_sweep",
     JSON.stringify(cronSaw));
-  check("an id of zeros", cronSaw?.id === "0".repeat(32), cronSaw?.id);
+  check("no id: null", cronSaw?.id === null, `${cronSaw?.id}`);
   check("empty data", JSON.stringify(cronSaw?.data) === "{}", JSON.stringify(cronSaw?.data));
   check("the CALL's time as ctx.now", cronSaw?.now === callNowMs, `${cronSaw?.now}`);
   check("no visitor and no user", cronSaw?.visitor === null && cronSaw?.user === null,

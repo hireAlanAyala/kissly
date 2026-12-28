@@ -37,7 +37,7 @@ const styled_source =
     \\// [route] .show_styled
     \\// match GET /styled
     \\export function route(_req: RouteRequest): RouteResult | null {
-    \\  return { id: "0".repeat(32), data: {} };
+    \\  return { data: {} };
     \\}
     \\
     \\// [prefetch] .show_styled

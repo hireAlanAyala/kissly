@@ -193,8 +193,8 @@ pub fn route_data_check(data: &str, body_max: usize) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// A route result: `rerouted` when a one-trip handle_render's action
-/// declined and this one accepted.
+/// A route result: `rerouted` when it answers a one-trip handle_render
+/// whose rows are not the ones the action's prefetch asks for.
 pub fn route_result(
     out: &mut Vec<u8>,
     request_id: u64,
@@ -218,8 +218,8 @@ pub fn route_result(
     frame_end(out, "the route result")
 }
 
-/// No route accepted the request: the route of the action `declined`
-/// returned `None`, or, with none, no route takes the request at all.
+/// The request is refused: the route of the action `declined`, the one
+/// its address is for, returned `None`, or, with none, no route takes it.
 pub fn route_declined(out: &mut Vec<u8>, request_id: u64, declined: Option<u16>) {
     let (decline, operation) = match declined {
         Some(operation) => (RouteDecline::ReturnedNull, operation),

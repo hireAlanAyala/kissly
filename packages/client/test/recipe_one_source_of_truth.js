@@ -1,22 +1,23 @@
 // The recipe "One source of truth", in a real browser: headless
 // Chromium (chromium.js) against `tiger-web dev` with its real sidecar.
 //
-//   node packages/client/test/recipe_one_source_of_truth.js <base url>
+//   node packages/client/test/recipe_one_source_of_truth.js saves|fails <base url>
 //
 // The app of site/docs/recipes/one-source-of-truth.md as it is
 // (examples/recipes/one-source-of-truth): the board as the server draws
 // it, a card shown in its new list before the answer, a move the server
 // refuses and draws back, and a move with no answer. After each, a page
-// loaded anew says what was saved.
+// loaded anew says what was saved. `fails` goes on from there, with a
+// `move_task` that throws after its write.
 //
 // Run by `zig build test-project`
 // (src/project_tests_recipe_one_source_of_truth.zig). No browser: the run
 // fails, naming where it looked.
 import { launch } from './chromium.js'
 
-const [base] = process.argv.slice(2)
-if (process.argv.length !== 3) {
-  console.error('usage: node packages/client/test/recipe_one_source_of_truth.js <base url>')
+const [run, base] = process.argv.slice(2)
+if (process.argv.length !== 4 || !['saves', 'fails'].includes(run)) {
+  console.error('usage: node packages/client/test/recipe_one_source_of_truth.js saves|fails <base url>')
   process.exit(2)
 }
 const { browser, cdp, js, logs, newPage, close } = await launch()
@@ -73,7 +74,22 @@ async function saved(name, expected) {
   await shows(name, board, expected, other.js)
 }
 
-try {
+// The server says that nothing was changed, and the call rejects: only
+// the page's own code puts the card back, in its place.
+async function moveFails() {
+  const before = ['Salt', 'Bread Milk Jam', '']
+  await open({ cdp, js })
+  await shows('the board as it was left', board, before)
+  check('Milk is shown in its new list at once', await js(drag('Milk', 'done')),
+    ['Salt', 'Bread Jam', 'Milk'])
+  await shows('the server says nothing was changed',
+    `document.getElementById('kissly-failure')?.getAttribute('data-tiger-web-failure')`, 'failed')
+  await shows('the card is back, between the two it was between', board, before)
+  check('the page does not say that no answer came', await js(message), '')
+  await saved('which is what the database has', before)
+}
+
+async function saves() {
   await open({ cdp, js })
   await shows('an empty board', board, ['', '', ''])
   await js('window.not_reloaded = true')
@@ -130,6 +146,11 @@ try {
   // Chromium's own line of the connection that was cut.
   check('nothing else in the console',
     logs.filter((line) => !JSON.stringify(line).includes('ERR_INTERNET_DISCONNECTED')), [])
+}
+
+try {
+  if (run === 'saves') await saves()
+  else await moveFails()
 } catch (error) {
   results.push({ name: 'the run', pass: false })
   console.log(`FAIL  the run stopped: ${error.stack ?? error}`)

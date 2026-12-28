@@ -23,7 +23,12 @@
 //! `data-tiger-web-failure` (on `<body>` for a navigation, on the
 //! notice for the engine). It is how tests and tools tell a failure page
 //! from a handler's page (`outcome_of`): there is no response header
-//! for it, because the page is the one channel.
+//! for it, because the page is the one channel. The engine reads it too,
+//! and never the words, to tell the page's code whether its call was
+//! done, changed nothing, or is not known (`noticeSays` in
+//! packages/client/src/arrival.js): a new marker, or another meaning of
+//! one, is a change there. A call that got no answer has no notice from
+//! here; the engine shows one of its own, of this element's look.
 //!
 //! Not configurable by a project: every response is fixed at comptime.
 //!
@@ -1075,8 +1080,8 @@ pub fn declined_words(decline: protocol.RouteDecline) []const u8 {
             "about typed input belongs in the handle",
         .returned_nothing => "its route returned nothing: a path through it ends with no " ++
             "`return`. Return an object to run the action, or null to turn the request away",
-        .id_malformed => "its route returned an id that is not 32 lowercase hex digits, " ++
-            "so the action did not run: ",
+        .id_malformed => "its route returned an id that is none (one is 32 lowercase hex " ++
+            "digits, not all zero), so the action did not run: ",
         // No action's: said without a name, in the log alone.
         .no_match => "no route of the handlers takes this address",
     };
@@ -1097,33 +1102,29 @@ comptime {
     assert(declined_words_max <= protocol.failure_text_max);
 }
 
-/// The most bytes `write_engine_declined_development` takes of the
-/// actions' names: room for several of the longest.
-pub const declined_actions_max = 8 * (name_max + ", ".len);
 comptime {
-    assert(declined_actions_max + declined_words_max * escaped_growth_max + 64 <=
-        section_size_max);
+    assert(name_max + declined_words_max * escaped_growth_max + 64 <= section_size_max);
 }
 
-/// The engine's notice of a request every route turned away, in
+/// The engine's notice of a request its route turned away, in
 /// development: `write_engine`'s answer for `.not_done`, and in its
-/// element which `actions` they were and how they did, `words`
+/// element which `action` it was and how its route did, `words`
 /// (`declined_words`).
 pub fn write_engine_declined_development(
     buffer: []u8,
     build: u128,
     set_cookie: ?[]const u8,
     retry_ms: ?u32,
-    actions: []const u8,
+    action: []const u8,
     words: []const u8,
 ) u32 {
     assert(buffer.len >= engine_response_size_max);
     assert(words.len > 0);
     assert(words.len <= declined_words_max);
-    assert(actions.len > 0);
-    assert(actions.len <= declined_actions_max);
+    assert(action.len > 0);
+    assert(action.len <= name_max);
     const pos = sse.encode_headers(buffer, set_cookie, retry_ms);
-    const section: EngineSection = .{ .declined = .{ .actions = actions, .words = words } };
+    const section: EngineSection = .{ .declined = .{ .action = action, .words = words } };
     const event_len = engine_event_write(buffer[pos..], .not_done, build, null, section);
     assert(pos + event_len <= engine_response_size_max);
     return @intCast(pos + event_len);
@@ -1137,8 +1138,8 @@ const EngineSection = union(enum) {
     record: *const Development,
     /// A cross-site write refused (`refused_section_write`).
     refused: struct { cause: []const u8, headers: *const http.CrossSiteHeaders },
-    /// The actions whose routes turned the request away, and how.
-    declined: struct { actions: []const u8, words: []const u8 },
+    /// The action whose route turned the request away, and how.
+    declined: struct { action: []const u8, words: []const u8 },
 };
 
 /// Write the engine's notice as one `kissly` event under `build` at the
@@ -1200,7 +1201,7 @@ fn engine_event_write(
         .declined => |declined| {
             assert(notice == .not_done);
             element.raw("<p><code>");
-            element.escaped(declined.actions);
+            element.escaped(declined.action);
             element.raw("</code>: ");
             element.escaped(declined.words);
             element.raw("</p>");

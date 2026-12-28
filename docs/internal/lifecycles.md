@@ -356,8 +356,7 @@ a re-render would run its writes again).
 ## Records this page overrules, until they are brought up to date
 
 - Shared addresses and a route choosing the operation:
-  `decision-annotation-routing.md`; `docs/guide/prefetch.md` on the id
-  of all zeros and "the same queries on every request".
+  `decision-annotation-routing.md`; `docs/guide/prefetch.md` on "the same queries on every request".
 - `msg` in prefetch (now `ctx`): the guides and `decision-cron.md`.
 - "Each phase is a pure function" and the old phase names:
   `decision-user-space.md`.

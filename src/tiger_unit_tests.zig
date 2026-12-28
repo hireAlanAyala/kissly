@@ -56,6 +56,7 @@ comptime {
     _ = @import("annotation_render_checks_test.zig");
     _ = @import("annotation_handle_end.zig");
     _ = @import("annotation_get_writes.zig");
+    _ = @import("annotation_query_limit.zig");
     _ = @import("annotation_statuses.zig");
     _ = @import("annotation_audit.zig");
     _ = @import("audit_facts.zig");
@@ -142,6 +143,7 @@ comptime {
     _ = @import("framework/message_pool.zig");
     _ = @import("framework/multiversion.zig");
     _ = @import("framework/parse.zig");
+    _ = @import("framework/route_table.zig");
     _ = @import("framework/pending_dispatch.zig");
     _ = @import("framework/json_check.zig");
     _ = @import("framework/prefetch_params.zig");
@@ -203,6 +205,11 @@ comptime {
     _ = @import("check_notes.zig");
     _ = @import("check_audit.zig");
     _ = @import("check_audit_list.zig");
+    _ = @import("check_random.zig");
+    _ = @import("check_random_less.zig");
+    _ = @import("check_random_tables.zig");
+    _ = @import("check_random_inputs.zig");
+    _ = @import("check_random_steps.zig");
     _ = @import("replay_command.zig");
 
     // NOTE: framework/stdx/* files are intentionally NOT imported
@@ -376,6 +383,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_query_param.zig",
     "src/project_tests_sql_effects.zig",
     "src/project_tests_client.zig",
+    "src/project_tests_client_outcome.zig",
     "src/project_tests_assets.zig",
     "src/project_tests_accounts.zig",
     "src/project_tests_handle_answers.zig",

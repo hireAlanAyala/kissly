@@ -50,7 +50,10 @@ tiger-web check
 
 ```
 1 test passed, 5 steps
+6400 random requests in 32 runs: nothing went wrong
 ```
+
+The second line is about [requests you did not write](#requests-you-did-not-write).
 
 Your own `route`, `prefetch`, `handle` and `render` ran, with a real
 database made from your migrations. The server around them was
@@ -363,6 +366,86 @@ answered `ok`.
 A test you have never seen fail may be wrong. Break the rule in your
 handler, run `check`, and put it back.
 
+## Requests you did not write
+
+You test the mistakes you think of. When all of your tests pass, `check`
+sends 6,400 requests of its own, to find some you did not think of. You
+declare nothing for it: it learns from your tests what a page sends, and
+from the database which row each id names. It then sends that in other
+orders, twice, as someone else, with other amounts, longer lists, fields
+left out, and ids of rows that are gone or are another table's.
+
+This is the shop, where someone had forgotten that a stranger may send
+the id of an order that is not theirs:
+
+```
+failed: complete_order: an `assert` in it did not hold
+ --> tigerweb/check/found/complete_order_assert.test:8:23
+  |
+3 | zoe POST /products {"id": "$product_1", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+4 |     -> create_product ok
+5 | zoe POST /orders {"id": "$order_4", "items": [{"product_id": "$product_1", "quantity": 2}]}
+6 |     -> create_order ok
+7 | ann POST /orders/$order_4/complete {"result": "confirmed"}
+8 |     -> complete_order ok
+  |                       ^^ `complete_order` gave no status: an `assert` in it did not hold
+  |
+  = complete_order: [handle] .complete_order: assertion failed (at handlers/complete_order.ts:45:3)
+  = again: tiger-web replay tigerweb/check/runs/complete_order_assert 10ea073de9aa
+  = keep: mv tigerweb/check/found/complete_order_assert.test tests/
+```
+
+It came in a run of 200 requests. `check` took out every step it fails
+without, and wrote the three that are left as a test.
+
+Mend it, and run `check` again. Those it found are played first: one that
+still fails is shown again, and one that does not is said to hold.
+Then run the `mv`, and it is a test like your own. Read its last `->`
+line first: it is what your action answers now, and you know whether that
+is right. Change its first line to the rule it now holds.
+
+**What it can find** is what your code itself says is wrong:
+
+- an error thrown, or an `assert` that did not hold
+- a `route` that ends without a `return`. One that returns `null` has
+  refused the request, which is no mistake
+- a write the database refused, by a `CHECK`, a `UNIQUE` or a
+  `.expectRows`
+- a limit passed, such as [too many writes](reference-limits.md) in one
+  action
+- a handler that ended its process, or never answered
+- a handler that answers otherwise when it is asked the same again: it
+  keeps something in a variable from one request to the next, and in
+  production it would forget it at each restart. Your own tests are held
+  to this too
+
+**What it cannot find** is a wrong price or somebody else's order on a
+page. Nothing in the code says that these are wrong. An
+[`assert` or a constraint](where-a-rule-goes.md) says so, and each one
+you write is tried here from then on.
+
+It also says what none of its requests, and none of your tests, came to:
+
+```
+never sent     retry_payment: a test that sends it says what its data is
+never reached  create_order total_too_large
+```
+
+- **`never sent`**: no test sends this action, and it needs data. One test
+  of it, and it is tried in all of these ways.
+- **`never reached`**: a status your action can answer, and never did. It
+  is a refusal nobody has seen work, or one that cannot happen.
+  A status that only a worker's end brings needs a test that ends the
+  worker so.
+
+Neither fails `check`. A pass means that nothing went wrong in what was
+tried, and not that nothing can.
+
+The requests are the same each time for the same code and the same tests,
+on any machine. A change to either gives others. They add a few
+seconds to the check of the example shop, and most of a minute to that of
+a much bigger application. A run of tests you name sends none.
+
 ## What you need not test
 
 - **What the build refuses.** A path no action has, a status an action
@@ -405,8 +488,8 @@ mistakes are in what it was given, and in who was asked.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Every test passed |
-| 1 | A test failed, the build refused the project, or [`audit.txt`](#the-list-of-your-rules) waits for you |
+| 0 | Every test passed, and no request of its own went wrong |
+| 1 | A test or a request of its own failed, the build refused the project, or [`audit.txt`](#the-list-of-your-rules) waits for you |
 | 2 | A test was refused before it ran, none could be run, or there are none |
 
 A run gives the same output each time for the same code and tests: the
@@ -510,5 +593,6 @@ other programs do to your rows, or what a worker's own code does.
   nothing else.
 - **Speed, and the machine.** Many people at once, a full disk and a
   power cut are not here.
-- **What you have not written down.** `check` plays the stories you
-  tell it, and invents none.
+- **Rules you have not written down.** The requests `check` makes up
+  reach what your code says must not be. What it does not say, they pass
+  over.

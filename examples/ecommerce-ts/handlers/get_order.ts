@@ -91,7 +91,7 @@ function retry_button(status: string, payment_status: string): string {
 // arrive after the stream has taken the button away. `retryMessage` is
 // what the retry's render sends when it was refused; a new retry
 // empties it first.
-function orderPage(id: string, content: string): string {
+function orderPage(id: string | null, content: string): string {
   return `<!DOCTYPE html>
 <html>
 <head>

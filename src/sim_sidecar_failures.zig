@@ -168,8 +168,8 @@ const declined_cases = [_]Declined{
         .decline = .id_malformed,
         .id = "B3\n",
         .cause = .route_id_malformed,
-        .text = "its route returned an id that is not 32 lowercase hex digits, so the " ++
-            "action did not run: B3\\n",
+        .text = "its route returned an id that is none (one is 32 lowercase hex digits, not all " ++
+            "zero), so the action did not run: B3\\n",
     },
 };
 

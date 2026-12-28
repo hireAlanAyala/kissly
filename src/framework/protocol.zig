@@ -440,9 +440,8 @@ pub const queries_max = 16;
 /// calls the sidecar. What it bounds: the table of them the server is
 /// compiled with, for each action. Why 4: what most pages read; an
 /// action that asks for more takes a second call, in which the sidecar
-/// names its queries, and works the same (the build lists it, and why).
-/// A cron has no second call: one that asks for more is refused by the
-/// build (`cron_queries_too_many`), at its prefetch.
+/// names its queries, and works the same (the build lists a request's,
+/// and why; for a cron's nobody waits).
 pub const queries_ahead_max = 4;
 
 /// The most bytes of a two-trip prefetch's declarations, encoded:
@@ -959,16 +958,16 @@ pub const ResultFlag = enum(u8) {
     /// text (`parse_failure`, protocol 28). The same request would fail
     /// again.
     failure = 0x01,
-    /// No handler's `route` accepted the request the CALL carried: the
-    /// sidecar is healthy and the request is not one the app accepts.
+    /// The request the CALL carried is refused: the `route` its address
+    /// is for turned it away, or none is for it. The sidecar is healthy.
     /// Valid only in answer to a CALL that asked for `route`
     /// (route_prefetch, or handle_render with a route section). `data`
     /// is which action's, and how (`parse_route_declined`, protocol 28).
     route_declined = 0x02,
-    /// Answer to a handle_render CALL with a route section: the named
-    /// operation's `route` declined and another operation's accepted.
-    /// The data is that operation's route_prefetch result; the server
-    /// carries on as after a route_prefetch CALL.
+    /// Answer to a handle_render CALL with a route section: the rows it
+    /// carried are not the ones the operation's `prefetch` asks for once
+    /// its `route` has run. The data is its route_prefetch result; the
+    /// server carries on as after a route_prefetch CALL.
     rerouted = 0x03,
 };
 
@@ -1155,13 +1154,13 @@ pub fn build_failure(buf: []u8, failure: Failure) usize {
 /// How an action's `route` turned a request away: the first byte of a
 /// `route_declined` RESULT's data. Each is another thing to look at.
 pub const RouteDecline = enum(u8) {
-    /// It returned null (a Rust route, `None`): what a route says to a
-    /// request that is not its action's.
+    /// It returned null (a Rust route, `None`): how a route refuses a
+    /// request. No other route is asked.
     returned_null = 1,
     /// It returned nothing at all: a path through it with no `return`.
     returned_nothing = 2,
-    /// It returned an id that is not 32 lowercase hex digits. The data's
-    /// text is that id.
+    /// It returned an id that is none: not 32 lowercase hex digits, or
+    /// 32 zeros. The data's text is that id.
     id_malformed = 3,
     /// No route of the process's table takes this method and address,
     /// where the server's table had one: no action's.
@@ -1169,10 +1168,9 @@ pub const RouteDecline = enum(u8) {
 };
 
 /// A `route_declined` RESULT's data:
-/// `[decline: u8][operation: u16 BE][text_len: u16 BE][text]`. When
-/// several routes share an address and each turned it away, the first
-/// that did by a mistake (nothing returned, an id that is none), or the
-/// first: a null may be meant.
+/// `[decline: u8][operation: u16 BE][text_len: u16 BE][text]`. One
+/// route runs for a request, the one its address is for
+/// (`route_table.zig`), so there is one to name.
 pub const RouteDeclined = struct {
     decline: RouteDecline,
     /// The action whose route it was; 0 only for `no_match`.

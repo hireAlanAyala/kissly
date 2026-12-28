@@ -9,7 +9,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
     open: db.queryAll(`SELECT id, charge_id FROM orders
       WHERE payment = 'charging' AND asked_at < ?1 - 60000
-      ORDER BY asked_at LIMIT 8`, [ctx.now]),
+      ORDER BY asked_at LIMIT 4`, [ctx.now]),
   };
 }
 

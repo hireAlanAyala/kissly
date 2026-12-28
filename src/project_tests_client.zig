@@ -41,7 +41,7 @@ const counter_source =
     \\// [route] .show_counter
     \\// match GET /counter
     \\export function route(_req: RouteRequest): RouteResult | null {
-    \\  return { id: "0".repeat(32), data: {} };
+    \\  return { data: {} };
     \\}
     \\
     \\// [prefetch] .show_counter
@@ -177,7 +177,7 @@ const unparsed_source =
     \\// [route] .show_unparsed
     \\// match GET /unparsed
     \\export function route(_req: RouteRequest): RouteResult | null {
-    \\  return { id: "0".repeat(32), data: {} };
+    \\  return { data: {} };
     \\}
     \\
     \\// [prefetch] .show_unparsed

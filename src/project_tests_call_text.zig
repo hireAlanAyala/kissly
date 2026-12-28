@@ -41,7 +41,7 @@ const grade_item_source =
     \\export function route(req: RouteRequest): RouteResult | null {
     \\  const parsed = JSON.parse(req.body || "{}");
     \\  const score = Number(parsed.score || 0);
-    \\  return { id: "0".repeat(32), data: { score, mode: String(parsed.mode || "") } };
+    \\  return { data: { score, mode: String(parsed.mode || "") } };
     \\}
     \\
     \\// [prefetch] .grade_item

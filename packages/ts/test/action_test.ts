@@ -123,10 +123,19 @@ function thrown(fn: () => unknown): string {
     ["root, whose value is 0", ["root"], () => action.root(id, {}),
       "action.root: .root is not an action of this project's build"],
     ["an id too short", ["payment_charged"], () => action.payment_charged("abc", {}),
-      "action.payment_charged: the first argument is the id, 32 hex characters; got \"abc\""],
+      "action.payment_charged: the first argument is the id, 32 hex characters, not all " +
+        "zero; got \"abc\""],
     ["an id that is a number", ["payment_charged"],
       () => action.payment_charged(7 as any, {}),
-      "action.payment_charged: the first argument is the id, 32 hex characters; got 7"],
+      "action.payment_charged: the first argument is the id, 32 hex characters, not all " +
+        "zero; got 7"],
+    ["an id of zeros", ["payment_charged"], () => action.payment_charged("0".repeat(32), {}),
+      `action.payment_charged: the first argument is the id, 32 hex characters, not all zero; ` +
+        `got "${"0".repeat(32)}"`],
+    ["the id of an action with none", ["payment_charged"],
+      () => action.payment_charged(null, {}),
+      "action.payment_charged: the first argument is the id, 32 hex characters, not all " +
+        "zero; got null"],
     ["no data", ["payment_charged"], () => (action as any).payment_charged(id),
       "action.payment_charged: its last argument is left out; it is always given, empty when " +
         "there is nothing to say: action.payment_charged(id, {})"],

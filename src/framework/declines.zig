@@ -1,7 +1,7 @@
 //! The log lines of requests that an action's `route` turned away, of
 //! which any visitor can send as many as they like: a route that returns
-//! null says "not mine", and an id that is none is what the visitor
-//! wrote in the address or the body.
+//! null has refused what the request holds, and an id that is none is what
+//! the visitor wrote in the address or the body.
 //!
 //! In a minute, the first request that an action turned away in one way
 //! has its own line, and the rest are counted and said in one line at the

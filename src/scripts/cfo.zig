@@ -109,6 +109,7 @@ const Fuzzer = enum {
     prefetch_params,
     migrations,
     check_steps,
+    check_random,
     pack_name,
     pack_store,
     sidecar_answer,
@@ -146,6 +147,9 @@ const Fuzzer = enum {
     /// Whether the fuzzer is in `tiger-fuzz-sidecar`, the binary
     /// compiled with the sidecar simulation's project, not the shop's.
     fn sidecar(comptime fuzzer: Fuzzer) bool {
+        // Every name of one list, each compared a byte at a time, for
+        // every fuzzer the caller asks of.
+        @setEvalBranchQuota(10_000);
         for (fuzzer_registry.names_sidecar) |name| {
             if (std.mem.eql(u8, @tagName(fuzzer), name)) return true;
         }
@@ -205,6 +209,10 @@ const Fuzzer = enum {
         // A written test printed and parsed, and damaged texts: cheap per
         // event, and the one test of its parser against any bytes.
         .check_steps = 1,
+        // Runs of the requests `check` makes up, against a stand-in for a
+        // project: some milliseconds per event, and the one test that
+        // every run it makes can be kept as a written test.
+        .check_random = 1,
         // Names of files in a text, whole, cut and glued, against the
         // rule written the plain way: cheap per event, and the one
         // randomized test of what a visitor's text is searched with.

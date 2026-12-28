@@ -4,7 +4,11 @@ import { board } from "./get_board.js";
 // [route] .add_task
 // match POST /tasks/:id
 export function route(req: RouteRequest) {
-  return { id: req.params.id, data: JSON.parse(req.body) };
+  const { name } = JSON.parse(req.body);
+  // The form sends no other: it asks for a name, of 60 characters at most.
+  if (typeof name !== "string" || name === "" || name.length > 60) return null;
+  // Pasted text can hold a character no page may show.
+  return { id: req.params.id, data: { name: name.replace(/\p{Cc}/gu, " ") } };
 }
 
 // [prefetch] .add_task
@@ -17,6 +21,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 
 // [handle] .add_task
 export function handle(ctx: HandleContext, db: WriteDb) {
+  if (ctx.prefetched.tasks.some((task: any) => task.id === ctx.id)) return "added_before";
   if (ctx.prefetched.tasks.length >= 100) return "too_many";
   db.execute(`INSERT INTO tasks (id, name, col, place) VALUES (?1, ?2, 'todo',
     (SELECT coalesce(max(place), 0) + 1 FROM tasks))`, [ctx.id, ctx.data.name])
@@ -32,6 +37,9 @@ export function render(ctx: RenderContext, page: Page) {
       page.html(board([...ctx.prefetched.tasks, added]), {});
       return;
     }
+    case "added_before":
+      page.html(board(ctx.prefetched.tasks), {});
+      return;
     case "too_many":
       page.sig({ message: "The board holds a hundred tasks." });
       return;

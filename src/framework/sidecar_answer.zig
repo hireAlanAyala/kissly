@@ -1474,7 +1474,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             return null;
         }
 
-        /// A submitted operation's prefetch RESULT (the
+        /// A submitted operation's or a cron's prefetch RESULT (the
         /// `submitted_prefetch` CALL's): its declarations, whole, in
         /// the layout a route result's have after the body. Null when
         /// taken (`declarations_buf`, `declarations_len` set); the
@@ -1482,9 +1482,10 @@ pub fn SidecarAnswerType(comptime App: type) type {
         /// sent the CALL (`Workers.submitted_start`).
         pub fn parse_submitted_prefetch(slot: *Slot, data: []const u8, reference: u128) ?Refusal {
             assert(reference != 0);
-            assert(slot.worker_completes_op != 0);
-            assert(slot.is_mutation);
+            assert(slot.is_mutation == slot.operation.is_mutation());
             assert(slot.operation != .root);
+            // Pair: whose first CALL it is (`send_submitted_prefetch_for_slot`).
+            if (slot.worker_completes_op == 0) assert(App.is_cron(slot.operation));
             if (!declarations_take(slot, slot.operation, data, reference, "submitted_prefetch")) {
                 return .violation;
             }

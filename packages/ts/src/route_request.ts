@@ -2,12 +2,12 @@
 // what `prefetch`, `handle` and `render` see.
 //
 // The sidecar reaches `route` two ways: a route_prefetch CALL (2-RT),
-// where it tries every route in the table, and a handle_render CALL
-// that carries the request (1-RT), where the server already matched
-// the pattern. Both go through this file, so a request produces the
-// same handler input whichever way it arrived.
+// and a handle_render CALL that carries the request (1-RT) and names
+// its action. The address decides which action a request is for
+// (routing.ts, `routeFind`). Both go through this file, so a request
+// produces the same handler input whichever way it arrived.
 
-import { matchRoute } from "./routing.js";
+import { idParse, matchRoute } from "./routing.js";
 import { valueRefusal, writeTypedParam } from "./serde.js";
 import { params_max } from "./answer.js";
 import { cell_value_max, declined_id_max, type RouteDecline } from "./protocol_generated.js";
@@ -151,8 +151,7 @@ export function runRoute(
   outcomeKeysCheck(entry.operation, outcome);
   // Written, and undefined, "", 0, false or NaN: a parameter's name
   // misspelt, or a field the body did not hold. Read as no id, the action
-  // would run on id zero, the same row for every such request, and say
-  // nothing. None is an id left out, or null.
+  // would run on none and say nothing. None is an id left out, or null.
   if (Object.hasOwn(outcome, "id") && outcome.id !== null && !outcome.id) {
     throw placeSet(
       new Error(idEmptyWords(entry, params, outcome.id)), routeIdPlace(entry.operation));
@@ -237,37 +236,21 @@ function outcomeKeysCheck(operation: string, outcome: object): void {
   }
 }
 
-const idZero = "0".repeat(32);
-const idPattern = /^[0-9a-f]{32}$/;
-
 /** Whether `route` returned an id. Left out or null, it returned none,
- *  which is the zero id. `runRoute` refused the other values that are
+ *  and the handlers' `ctx.id` is null. `runRoute` refused the other values that are
  *  nothing. */
 function idPresent(outcome: RouteOutcome): boolean {
   return outcome.id !== undefined && outcome.id !== null;
 }
 
 /**
- * An id as `route` returns it, as a handler sees it: 32 lowercase hex
- * digits once its dashes are removed. Lowercase only, as the server
- * reads a path's `:id` (`id_parse`, src/framework/parse.zig). Null for
- * anything else, a value that is not a string included: no padding, no
- * digits dropped.
- */
-export function idParse(id: unknown): string | null {
-  if (typeof id !== "string") return null;
-  const digits = id.replace(/-/g, "");
-  return idPattern.test(digits) ? digits : null;
-}
-
-/**
- * The id a handler sees: 32 lowercase hex digits, no dashes, zero when
+ * The id a handler sees: 32 lowercase hex digits, no dashes, or null when
  * `route` returned none. The same string the id's 16 wire bytes decode
  * to. Only for an outcome `runRoute` accepted, which refused any other
  * id.
  */
-export function routedId(outcome: RouteOutcome): string {
-  if (!idPresent(outcome)) return idZero;
+export function routedId(outcome: RouteOutcome): string | null {
+  if (!idPresent(outcome)) return null;
   const id = idParse(outcome.id);
   assert(id !== null, "an id runRoute accepted");
   return id;
@@ -359,7 +342,7 @@ export function paramSize(value: unknown): number {
 /** The message a handler's own `prefetch` would be given: what `route`
  *  returned, and the operation's time and who is asking. */
 export interface RoutedMessage {
-  id: string;
+  id: string | null;
   data: unknown;
   now: number;
   visitor: string | null;
@@ -371,6 +354,7 @@ function paramValue(spec: PrefetchParamSpec, msg: RoutedMessage): unknown {
   const id = msg.id;
   const data: any = msg.data;
   switch (spec.source) {
+    // Null for none, which the server writes as NULL.
     case "id": return id;
     // The number itself, as `ctx.now`: the server wrote the same time
     // as an integer, so the bytes agree.

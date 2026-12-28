@@ -31,6 +31,7 @@ const ResponsePool = @import("response_pool.zig").ResponsePool;
 const Time = @import("time.zig").Time;
 const constants = @import("constants.zig");
 const project_shapes = @import("project.zig");
+const route_table = @import("route_table.zig");
 const marks = @import("marks.zig");
 const fw_worker = @import("worker.zig");
 const cron = @import("cron.zig");
@@ -1732,13 +1733,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// `submitted_prefetch`, whose RESULT is its prefetch's
         /// declarations, and wait for it. The slot is taken for the
         /// operation and the bus has room for it
-        /// (`Workers.submitted_send`): the CALL goes out.
+        /// (`Workers.submitted_send`): the CALL goes out. The same CALL
+        /// for a cron whose prefetch the sidecar runs
+        /// (`Workers.cron_run_declare`).
         pub fn send_submitted_prefetch_for_slot(server: *Server, slot: *PipelineSlot) void {
             assert(server.sidecar_bus_wired);
             assert(slot.stage == .idle);
-            assert(slot.kind == .submitted);
-            assert(slot.sidecar.is_mutation);
+            assert(slot.kind == .submitted or slot.kind == .cron);
             const msg = slot.msg();
+            assert(slot.sidecar.is_mutation == msg.operation.is_mutation());
             const sd = @import("sidecar_dispatch.zig");
             // The largest CALL fits the bus's frame.
             comptime assert(sd.call_header_size(sd.submitted_prefetch_name) +
@@ -1774,42 +1777,27 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             path_params: @import("parse.zig").RouteParams,
         };
 
-        /// Match HTTP method + path → operation using the compiled route
-        /// table. Pure pattern matching — no handler logic. A path whose
-        /// `:id` is not an id (`parse.route_params_id`) does not match
-        /// its pattern: the client's id names nothing, and is never
-        /// read as another id, so the request is unmapped unless a
-        /// later route matches it. A pattern with no `:id` gives the
-        /// zero id.
+        /// The operation a request is for, by its method and path alone
+        /// (`route_table.zig`): no handler runs. Null when no route
+        /// matches. A pattern with no `:id` gives zero, no id.
         pub fn native_route(method: http.Method, path: []const u8) ?RouteMatch {
             assert(path.len > 0);
             assert(path[0] == '/');
-            const parse = @import("parse.zig");
             const query_sep = std.mem.indexOfScalar(u8, path, '?');
             const clean_path = if (query_sep) |q| path[0..q] else path;
 
             @setEvalBranchQuota(project_shapes.branches_max);
-            inline for (App.routes) |route| {
-                if (method == route.method) {
-                    if (parse.match_route(clean_path, route.pattern)) |path_params| {
-                        if (parse.route_params_id(&path_params)) |matched_id| {
-                            return .{
-                                .operation = route.operation,
-                                .id = matched_id,
-                                .path_params = path_params,
-                            };
-                        }
-                    }
-                }
-            }
-            return null;
+            const found = route_table.find(App.routes, method, clean_path) orelse return null;
+            return .{
+                .operation = App.routes[found.index].operation,
+                .id = found.id,
+                .path_params = found.params,
+            };
         }
 
-        // Routes may share a method and pattern (GET /products: list
-        // or search, told apart by the handlers' `route` functions).
-        // `native_route` returns the first, and `try_dispatch` picks
-        // native or sidecar dispatch from it, so all of them must run
-        // in the same place.
+        // The build refuses two routes of one method and pattern
+        // (`route_shared`). A project file with a Zig handler and a
+        // sidecar's on one is refused here too.
         comptime {
             const handlers_gen = App.handler_dispatch;
             const route_pattern_max = @import("protocol.zig").route_pattern_max;
@@ -1990,17 +1978,21 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// A route result arrived: the operation whose `route` accepted
         /// the request, its id and body, and the queries its prefetch
-        /// declared. Or, for a submitted operation, its prefetch's
-        /// declarations alone: the server chose the operation, id and
-        /// body (`Workers.submitted_start`). Run them and send the
+        /// declared. Or, for a submitted operation or a cron, its
+        /// prefetch's declarations alone: the server chose the
+        /// operation, id and body (`Workers.submitted_start`,
+        /// `Workers.cron_run_declare`). Run them and send the
         /// handle_render CALL.
         fn shm_route_result(server: *Server, slot: *PipelineSlot, data: []const u8) void {
             assert(slot.stage == .route_prefetch_pending);
             assert(!slot.sidecar.route_requested);
             // A submitted operation writes, and is known to from the
-            // start; a request's operation is known from its route.
-            assert(slot.sidecar.is_mutation == (slot.kind == .submitted));
-            const refused = if (slot.kind == .submitted)
+            // start, as what a cron does is; a request's operation is
+            // known from its route.
+            const chosen = slot.kind == .submitted or slot.kind == .cron;
+            if (slot.kind == .submitted) assert(slot.sidecar.is_mutation);
+            if (!chosen) assert(!slot.sidecar.is_mutation);
+            const refused = if (chosen)
                 Workers.submitted_prefetch_result(server, slot, data)
             else
                 server.parse_route_prefetch_result_into_slot(slot, data);
@@ -2009,8 +2001,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 server.cancel_slot(slot, .out_of_dispatch, refused_outcome, failure);
                 return;
             }
-            // Routed to a read that shares its path with a mutation: the
-            // mutations after it do not wait for it.
+            // Routed to a read whose address a mutation's path matches
+            // too: the mutations after it do not wait for it.
             const left = !slot.sidecar.is_mutation and Mutations.leave(server, slot);
             slot.stage = .execute_route_prefetch;
             server.tracer.start(.{ .pipeline_stage = .{
@@ -2022,11 +2014,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (left) Mutations.resume_waiting(server);
         }
 
-        /// The server guessed the operation from the route pattern and
-        /// sent a 1-RT CALL; that operation's `route` declined and
-        /// another's accepted (two routes can share a pattern). The
-        /// rows the server prefetched were for the wrong operation:
-        /// drop them and carry on as after a route_prefetch CALL.
+        /// The server sent a 1-RT CALL with the rows it prefetched from
+        /// the address, and the operation's `route` gave its `prefetch`
+        /// something else to ask with. Drop those rows and carry on as
+        /// after a route_prefetch CALL.
         fn shm_on_rerouted(server: *Server, slot: *PipelineSlot, data: []const u8) void {
             const route_requested = switch (slot.stage) {
                 .handle_pending => slot.sidecar.route_requested,
@@ -2086,8 +2077,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             data: []const u8,
         ) void {
             const route_requested = switch (slot.stage) {
-                // A submitted operation's first CALL carries no route.
-                .route_prefetch_pending => slot.kind != .submitted,
+                // A submitted operation's first CALL carries no route,
+                // and neither does a cron's.
+                .route_prefetch_pending => slot.kind != .submitted and slot.kind != .cron,
                 .handle_pending => slot.sidecar.route_requested,
                 else => unreachable, // answer_frame asserts one of those two
             };
@@ -2101,7 +2093,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 });
                 return;
             }
-            // A submitted operation is never routed.
+            // Neither a submitted operation nor a cron is ever routed.
             assert(slot.connection != null);
             const declined = protocol.parse_route_declined(data);
             const operation = if (declined) |value| declined_operation(value) else null;

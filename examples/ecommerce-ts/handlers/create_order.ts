@@ -1,12 +1,7 @@
 import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
 import { assert, worker } from "tigerweb-node";
 import { answer, problem_list, refuse } from "./answer.js";
-import { any_problem } from "./limits.js";
-
-// The most products one order holds. A handle makes at most 21 writes,
-// and an order makes two per product (its inventory, its line) and one
-// more (the order): 10 × 2 + 1.
-const order_products_max = 10;
+import { any_problem, order_products_max } from "./limits.js";
 
 const hex32 = /^[0-9a-f]{32}$/;
 
@@ -60,7 +55,8 @@ export function route(req: RouteRequest): RouteResult | null {
 // as a table (`json_each`); each is still looked up by the key's
 // index. The parameter is made here from the route's data, so the
 // server cannot make it itself and this prefetch is run to learn it
-// (two round trips).
+// (two round trips). The query's LIMIT is `order_products_max`: an
+// order with more is refused whatever its rows.
 
 // [prefetch] .create_order
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
@@ -68,7 +64,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
     existing: db.query("SELECT id FROM orders WHERE id = ?1", [ctx.id]),
     products: db.queryAll(
-      "SELECT id, name, price_cents, inventory, active FROM products WHERE id IN (SELECT value FROM json_each(?1))",
+      "SELECT id, name, price_cents, inventory, active FROM products WHERE id IN (SELECT value FROM json_each(?1)) LIMIT 10",
       [ids],
     ),
   };

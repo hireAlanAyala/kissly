@@ -288,8 +288,8 @@ pub const met = [_]Limit{
     }),
     of(.database, protocol, "queries_ahead_max", .count, .{
         .what = "Queries of one prefetch the server runs before it calls the handler",
-        .why = "A request's prefetch with more takes a second call to the handler, which the " ++
-            "build says; a cron has no second call, and the build refuses it.",
+        .why = "A prefetch with more takes a second call to the handler and works the same; " ++
+            "the build lists the requests that do.",
     }),
     of(.database, protocol, "writes_max", .count, .{
         .what = "Writes one handle makes",

@@ -83,7 +83,8 @@ export function handle(_ctx: HandleContext): string {
 }
 ```
 
-- `// match GET /` is the address it answers.
+- `// match GET /` is the address it answers. Where two match one
+  address, fixed text wins: `/items/new` over `/items/:name`.
 - `// live` keeps open pages current. When any action writes to a table
   this one read, the server renders the page again and sends it to
   every browser that has it open. That is how the second window got its
@@ -157,7 +158,9 @@ from the address and the name from the body:
 // match POST /items/:id
 export function route(req: RouteRequest): RouteResult | null {
   const { name } = JSON.parse(req.body);
-  return { id: req.params.id, data: { name: String(name ?? "").trim() } };
+  // Pasted text can carry a control character, which no page may hold.
+  const text = String(name ?? "").replace(/[\x00-\x1f]/g, " ").trim();
+  return { id: req.params.id, data: { name: text } };
 }
 ```
 

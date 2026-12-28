@@ -1,0 +1,14 @@
+test: a note is saved at once, and its summary comes after
+
+ann POST /notes/$note {"text": "Buy milk. And tea."}
+    -> save_note ok
+    shows "Saved."
+ann GET /notes/$note/summary
+    -> note_summary ok
+    hides "In short"
+summarize $note ends summary_ready {"summary": "In short: Buy milk."}
+    given {"text": "Buy milk. And tea."}
+    -> ok
+ann GET /notes/$note/summary
+    -> note_summary ok
+    shows "In short: Buy milk."

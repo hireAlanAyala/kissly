@@ -317,6 +317,18 @@ fn example_route_b(kind: Kind) ?Example {
                 .at = "// match GET /orders",
             },
         },
+        .route_ambiguous => .{
+            .path = "src/yearly.ts",
+            .source = "// [route] .yearly_report\n// match GET /reports/yearly/:page\n",
+            .at = "// match GET /reports/yearly/:page",
+            .in = "[route] .yearly_report",
+            .name = "`/reports/yearly/print` is matched by `.print_report` too",
+            .related = .{
+                .path = "src/print.ts",
+                .source = "// [route] .print_report\n// match GET /reports/:year/print\n",
+                .at = "// match GET /reports/:year/print",
+            },
+        },
         .query_before_match => .{
             .path = ts,
             .source = "// [route] .search_orders\n// query q\n// match GET /orders\n",
@@ -880,6 +892,13 @@ fn example_code_a(kind: Kind) ?Example {
             .at = "body",
             .in = "[route] .get_order",
         },
+        .route_id_zeros => .{
+            .path = ts,
+            .source = "// [route] .search_orders\nexport function route(req) {\n" ++
+                "  return { id: \"0\".repeat(32), data: { q: req.params.q } };\n",
+            .at = "id",
+            .in = "[route] .search_orders",
+        },
         .route_params_returned => .{
             .path = ts,
             .source = "// [route] .get_order\nexport function route(req) {\n" ++
@@ -1049,6 +1068,22 @@ fn example_code_b(kind: Kind) ?Example {
             .at = "REPLACE INTO stock (id, n) VALUES (?1, ?2)",
             .in = "[handle] .place_order",
         },
+        .query_all_without_limit => .{
+            .path = ts,
+            .source = prefetch ++
+                "  return { lines: db.queryAll(\"SELECT id FROM lines WHERE order_id = ?1\", " ++
+                "[ctx.id]) };\n",
+            .at = "db.queryAll",
+            .in = "[prefetch] .get_order",
+        },
+        .query_all_limit_not_number => .{
+            .path = ts,
+            .source = prefetch ++
+                "  return { lines: db.queryAll(\"SELECT id FROM lines ORDER BY id LIMIT ?1\", " ++
+                "[50]) };\n",
+            .at = "?1",
+            .in = "[prefetch] .get_order",
+        },
         else => null,
     };
 }
@@ -1092,7 +1127,7 @@ fn example_queries(kind: Kind) ?Example {
         .sql_clock_read => .{
             .path = ts,
             .source = prefetch ++ "  return { late: db.queryAll(\"SELECT id FROM orders " ++
-                "WHERE state < CURRENT_TIMESTAMP\", []) };\n",
+                "WHERE state < CURRENT_TIMESTAMP LIMIT 5\", []) };\n",
             .at = "CURRENT_TIMESTAMP",
             .in = in,
             .name = "`CURRENT_TIMESTAMP` reads the clock",

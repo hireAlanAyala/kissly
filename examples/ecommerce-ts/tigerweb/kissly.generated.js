@@ -912,6 +912,8 @@ const module3 = (() => {
 //                 live action is answered by its stream's first event),
 //                 else null
 //   stream        { key, instance } for a stream's event, else null
+//   notice        null for an action's own answer; for the framework's
+//                 notice, what its marker says (`noticeSays`)
 //   items         the answer's list, in order: { kind } for a js, signals,
 //                 placement or removal item, or { kind: 'html', targets } with one target
 //                 per top-level element of its markup:
@@ -933,9 +935,13 @@ const module3 = (() => {
 //                markup where another stream drew), 'skip-out-of-date'), and
 //                { item, action: 'run' } for every other item, in its place
 //                among them
-//   resolve      the call's promise resolves: every answer the engine
-//                finished with, an ignored one too, but an event of a
-//                replaced stream (its call was resolved when it was replaced)
+//   outcome      what the answer says of the call it answers, and so how
+//                its promise ends: 'done' resolves it, 'nothing changed'
+//                and 'not known' reject it, saying which. An action's own
+//                answer is 'done' whatever status it gave, and when it is
+//                ignored too: the action was carried out. So is an answer
+//                rule 3 ignores, a notice too: a later call of the same
+//                read is on the page, and nothing is left to undo.
 //   stopStreams  close every stream and open none again
 //   report       an ignored answer development says: one the rules do not
 //                expect. Rules 1 and 3 and an instance's first event that
@@ -944,6 +950,22 @@ const module3 = (() => {
 //                the record keeps every decision with its reason.
 
 const failureId = 'kissly-failure'
+
+// What a notice of the framework says was done, by its marker (the value of
+// `data-tiger-web-failure`, src/framework/failure_page.zig), never by its
+// words. The server gives the four of the second group only where the
+// action's transaction was never begun or was rolled back, and the first
+// only after its commit. A marker that is none of these says nothing.
+function noticeSays(marker) {
+  switch (marker) {
+    case 'saved-not-shown': return 'done'
+    case 'nothing-applied':
+    case 'failed':
+    case 'not-done':
+    case 'out-of-date': return 'nothing changed'
+    default: return 'not known'
+  }
+}
 
 function initial(build) {
   assert(typeof build === 'string')
@@ -1026,6 +1048,7 @@ function isOpen(state, key) {
 function arrive(state, facts) {
   assert(facts.call === null || (facts.call.order > 0 && typeof facts.call.read === 'boolean'))
   assert(facts.stream === null || facts.stream.instance > 0)
+  assert(facts.notice === null || outcomes.includes(facts.notice))
   const next = copy(state)
 
   if (facts.build !== next.build) {
@@ -1034,7 +1057,10 @@ function arrive(state, facts) {
     const steps = markupSteps(facts, (target) =>
       target.kind === 'element' && target.id === failureId && target.onPage ? 'apply' :
         'skip-out-of-date')
-    return decided(next, true, 'an answer of another build: its notice alone', steps, true, true)
+    // Without a marker it is no notice: another build's own answer, which
+    // the server does not give, says nothing.
+    return decided(next, true, 'an answer of another build: its notice alone', steps,
+      facts.notice ?? 'not known', true)
   }
 
   const key = facts.stream === null ? null : facts.stream.key
@@ -1043,7 +1069,7 @@ function arrive(state, facts) {
     const current = !next.outOfDate && stream !== undefined && stream.open &&
       stream.instance === facts.stream.instance
     if (!current) return decided(next, false, 'rule 1: an event of a replaced or closed stream',
-      [], false, false)
+      [], 'not known', false)
   }
   // Whether this event is its instance's first: what it repeats is then
   // the page as it was loaded, reopened or called for (section 5).
@@ -1054,21 +1080,22 @@ function arrive(state, facts) {
     const applied = next.readApplied[facts.call.op]
     if (applied !== undefined && applied > facts.call.order) {
       return decided(next, false, 'rule 3: a later call of this read action was applied', [],
-        true, false)
+        'done', false)
     }
   }
+  const outcome = facts.notice ?? 'done'
 
   const steps = markupSteps(facts, (target) => targetAction(next, target, key))
   if (key !== null) claim(next, facts, steps, key)
   if (facts.call !== null && facts.call.read) next.readApplied[facts.call.op] = facts.call.order
 
   if (key !== null && next.streams[key].lastSum === facts.sum) {
-    if (first) return decided(next, false, sameSumFirst, [], true, false)
-    return decided(next, false, sameSumLater, [], true, false, true)
+    if (first) return decided(next, false, sameSumFirst, [], outcome, false)
+    return decided(next, false, sameSumLater, [], outcome, false, true)
   }
   if (key !== null)
     next.streams[key].lastSum = steps.every((step) => step.action === 'apply') ? facts.sum : null
-  return decided(next, true, 'applied', inOrder(facts, steps), true, false)
+  return decided(next, true, 'applied', inOrder(facts, steps), outcome, false)
 }
 
 // The markup steps with a run step for each other item, in the
@@ -1154,10 +1181,13 @@ const sameSumLater =
   'the same sum as the previous event of this stream instance (a server sends no unchanged ' +
   're-render)'
 
-function decided(state, apply, reason, steps, resolve, stopStreams, report = false) {
+const outcomes = ['done', 'nothing changed', 'not known']
+
+function decided(state, apply, reason, steps, outcome, stopStreams, report = false) {
+  assert(outcomes.includes(outcome))
   if (!apply) assert(steps.length === 0)
   if (apply) assert(!report)
-  return { state, decision: { apply, reason, steps, resolve, stopStreams, report } }
+  return { state, decision: { apply, reason, steps, outcome, stopStreams, report } }
 }
 
 function copy(state) {
@@ -1177,7 +1207,7 @@ function assert(ok) {
   if (!ok) throw new Error('kissly: arrival: an assertion failed')
 }
 
-return { failureId, initial, opened, closed, targetFacts, isOpen, arrive, unshown, placementAction, sameSumFirst, sameSumLater };
+return { failureId, noticeSays, initial, opened, closed, targetFacts, isOpen, arrive, unshown, placementAction, sameSumFirst, sameSumLater };
 })();
 // ./project.generated.js
 const module4 = (() => {
@@ -1407,7 +1437,7 @@ const arrival = module3;
 const { development, routes, handlers, texts, attrs, scripts, codes } = module4;
 
 // No reply (section 6): a call whose response has not begun within this
-// rejects with NoReply. A waiting policy, set beside the server's bound on a
+// rejects, not known to be done (NotConfirmed). A waiting policy, set beside the server's bound on a
 // whole request (10 s), its two CALLs of 5 s and the kernel's limits: a
 // response that began is waited for, since rejecting a slow answer invites
 // a second press of a write that was applied.
@@ -1451,6 +1481,11 @@ const streamSpreadPercent = 20
 // and by silence for over two minutes.
 const streamFailuresNotice = 2
 const liveNoticeText = 'This page is not receiving live updates.'
+// The notice of a call that got no answer and that the page does not catch.
+// A read saves nothing, so it is not told that something may be saved.
+const noAnswerHeading = 'No answer came.'
+const noAnswerWriteText = 'It is not known whether this was saved.'
+const noAnswerReadText = 'Please try again.'
 // The order of dispatch is a u32 in the CALL; 0 is no page. A page that has
 // made this many calls makes no more.
 const orderMax = 2 ** 32 - 1
@@ -1461,6 +1496,9 @@ const reportLinesMax = 50
 
 const htmlNamespace = 'http://www.w3.org/1999/xhtml'
 const failureId = arrival.failureId
+// What a notice of the framework says was done, on its element
+// (src/framework/failure_page.zig, `marker_attribute`).
+const failureMarker = 'data-tiger-web-failure'
 const handlerPrefix = 'data-k-h-'
 const attributePrefix = 'data-k-a-'
 const markerId = /^\s*(\d{1,9})\s*$/
@@ -1550,12 +1588,44 @@ function codeThrew(what, entry, error) {
 }
 
 // A promise of the page's code that failed with nobody waiting for it: an
-// async function a handler calls and does not await. The browser says it
-// on its console; in development the page says it too. A call with no
-// answer has its notice already (section 4).
+// async function a handler calls and does not await, and every call that
+// was not confirmed and not caught (`handlerRun` leaves those to come here).
+// The browser says it on its console, once. In development the page says
+// it too, but for a call: a visitor has the server's notice of one the
+// server answered, in every mode, and of one with no answer is given the
+// engine's own.
 function promiseLeft(event) {
-  if (event.reason instanceof NoReply) return
-  report('a promise that nobody waits for failed (`await` it, or catch it)', String(event.reason))
+  const error = event.reason
+  if (!(error instanceof NotConfirmed)) {
+    report('a promise that nobody waits for failed (`await` it, or catch it)', String(error))
+    return
+  }
+  remember(record.errors, error.message)
+  const read = unanswered.get(error)
+  if (read === undefined) return
+  // A page may answer for all its calls in one listener of its own, and
+  // says so as for any event, by `preventDefault()`. The engine's listener
+  // is the first, so it looks once every listener has run. No wait.
+  setTimeout(() => { if (!event.defaultPrevented) noAnswerShow(read) }, 0)
+}
+
+// The notice of a call that got no answer, in the element, the look and the
+// place of the server's (`engine_element_of` in
+// src/framework/failure_page.zig; browser_test.js holds the two alike). It
+// stays as those do, until another replaces it: a later call that succeeds
+// says nothing of whether this one was saved.
+function noAnswerShow(read) {
+  const paragraph = read ? noAnswerReadText : noAnswerWriteText
+  const { tops: [notice] } = markupParse(
+    `<div id="${failureId}" class="tiger-web-failure" role="alert" ` +
+    `${failureMarker}="no-answer" style="position:fixed;top:0;left:0;right:0;` +
+    'z-index:2147483647;padding:0.75rem 1rem;background:#fff4f4;color:#222;' +
+    'border-bottom:1px solid #d99;font-family:system-ui,sans-serif">' +
+    `<strong>${noAnswerHeading}</strong> ${paragraph}</div>`)
+  if (liveNoticeElement !== null) dom.remove(liveNoticeElement)
+  failureBoxKeep()
+  morph(dom.getElementById(document, failureId), notice, 'outer')
+  liveNotice()
 }
 
 // --- signals ---------------------------------------------------------------
@@ -1834,7 +1904,14 @@ function handlerRun(holder, self, event) {
     result = entry.f.call(self, signalsByName, functionsByName, action, event)
   } catch (error) { codeThrew('a handler', entry, error); return }
   if (result === false) event.preventDefault()
-  else if (result instanceof Promise) result.catch((error) => codeThrew('a handler', entry, error))
+  else if (result instanceof Promise) {
+    result.catch((error) => {
+      // No fault of the code's: left for the page's own listener, and the
+      // engine's (`promiseLeft`), as from a promise nobody waits for.
+      if (error instanceof NotConfirmed) throw error
+      codeThrew('a handler', entry, error)
+    })
+  }
 }
 
 function keptRun() {
@@ -2112,7 +2189,7 @@ const page = {
   isBody: (element) => element === dom.body(document),
 }
 
-function factsOf(answer, call, stream) {
+function factsOf(answer, notice, call, stream) {
   const parsed = []
   const items = []
   const brought = new Set() // ids an earlier item of this answer brings
@@ -2139,7 +2216,22 @@ function factsOf(answer, call, stream) {
       for (const element of dom.querySelectorAll(top, '[id]')) brought.add(dom.id(element))
     }
   })
-  return { parsed, facts: { build: answer.build, sum: answer.sum, call, stream, items } }
+  return { parsed, facts: { build: answer.build, sum: answer.sum, notice, call, stream, items } }
+}
+
+// What the framework's notice says, for an answer that is one: a single
+// html item, its single element, with the notice's id and its marker.
+// Null for any other answer. The text is looked at first, so that an
+// ordinary answer's markup is not parsed for this.
+function noticeOf(answer) {
+  const [item, second] = answer.items
+  if (item === undefined || second !== undefined || item.kind !== 'html') return null
+  if (!item.text.includes(failureMarker)) return null
+  const markup = markupParse(item.text)
+  const [top, other] = markup.tops
+  if (markup.document !== null || top === undefined || other !== undefined) return null
+  if (dom.id(top) !== failureId || !dom.hasAttribute(top, failureMarker)) return null
+  return arrival.noticeSays(dom.getAttribute(top, failureMarker))
 }
 
 // --- an answer, in one step (section 7) ------------------------------------
@@ -2235,6 +2327,7 @@ function effectApply(item) {
   // answer's order, and its failure is reported as a handler's is.
   if (result instanceof Promise) {
     result.catch((error) => {
+      if (error instanceof NotConfirmed) throw error
       failed('a js item\'s promise rejected (after the answer was applied)', error)
       report('a js item\'s promise rejected (after the answer was applied)', String(error))
     })
@@ -2356,17 +2449,23 @@ function placementApply(placement, key) {
 // One answer, in one uninterrupted step. `via` names how it came, for the
 // record. Returns the decision, always: an answer the engine could not
 // read off the page or decide on is said, and is an answer it is done with.
+// What it says was done stands all the same.
 function receive(answer, via, call, stream) {
-  try { return received(answer, via, call, stream) } catch (error) {
+  let outcome = 'not known'
+  try {
+    const notice = noticeOf(answer)
+    outcome = notice ?? 'done'
+    return received(answer, notice, via, call, stream)
+  } catch (error) {
     failed('an answer could not be applied', error)
-    return { apply: false, reason: 'could not be applied', steps: [], resolve: true,
+    return { apply: false, reason: 'could not be applied', steps: [], outcome,
       stopStreams: false, report: false }
   }
 }
 
-function received(answer, via, call, stream) {
+function received(answer, notice, via, call, stream) {
   const started = performance.now()
-  const { parsed, facts } = factsOf(answer, call, stream)
+  const { parsed, facts } = factsOf(answer, notice, call, stream)
   const result = arrival.arrive(state, facts)
   let decision = result.decision
   // An answer is applied whole or not at all: one whose signals scripts
@@ -2476,12 +2575,34 @@ function pageRead() {
 
 // --- calls (section 6) -----------------------------------------------------
 
-class NoReply extends Error {
-  constructor(message, detail) {
-    super(message)
-    this.name = 'NoReply'
-    this.detail = detail
+// What a call's promise rejects with: the action is not known to have been
+// done. `nothingChanged` is all it says to the page. True: the server said
+// that nothing was changed. False: nobody knows, and the action may have
+// been done. It says nothing of a status, a rule or a handler's words: an
+// outcome of the application's is its render's to show, and an action that
+// refused was carried out (its promise resolves).
+//
+// True is the server's word about the request it answered. A browser sends
+// a request again by itself when its connection closed before any byte of
+// a reply (section 6), and says so to nobody: were the first carried out
+// by a server that then died, and the second refused by the one started in
+// its place, the word would be the second's alone.
+class NotConfirmed extends Error {
+  constructor(name, why, nothingChanged) {
+    super(`action.${name}: ${why}; ${nothingChanged ? 'nothing was changed' :
+      'whether it was done is not known'}`)
+    this.name = 'NotConfirmed'
+    this.nothingChanged = nothingChanged
   }
+}
+
+// The errors of calls that got no answer -> whether the action is a read.
+// The engine's, never the page's: `noAnswerShow`.
+const unanswered = new WeakMap()
+function noAnswer(call, why) {
+  const error = new NotConfirmed(call.op, why, false)
+  unanswered.set(error, call.read)
+  return error
 }
 
 // The page's identity for its calls: drawn at load, never zero.
@@ -2605,15 +2726,24 @@ function callMake(call) {
   return { entry, promise }
 }
 
-// The one way a call ends: resolved when the engine finished with its
-// answer, rejected with the NoReply given.
-function settle(entry, noReply) {
+// The one way a call ends: resolved, or rejected with the NotConfirmed
+// given.
+function settle(entry, notConfirmed) {
   if (entry.settled) return
   entry.settled = true
   clearTimeout(entry.timer)
   callsOpen.delete(entry.call.order)
-  if (noReply === undefined) entry.resolve()
-  else entry.reject(noReply)
+  if (notConfirmed === undefined) entry.resolve()
+  else entry.reject(notConfirmed)
+}
+
+// What an answer the engine received settles its call with: nothing when
+// the action was done, else the NotConfirmed. The answer, a notice too, is
+// on the page by now: the code after the `await` runs after this step.
+function confirmation(name, decision) {
+  if (decision.outcome === 'done') return undefined
+  if (decision.outcome === 'nothing changed') return new NotConfirmed(name, 'it was not done', true)
+  return new NotConfirmed(name, `its answer does not say (${decision.reason})`, false)
 }
 
 // Development: a call riding on a stream is on a stream that will act (a
@@ -2628,14 +2758,14 @@ function callsCheck() {
     if (streams[stream.key] === stream && !stream.stopped && stream.riding === entry &&
       (stream.controller !== null || stream.timer !== null || stream.paused)) continue
     report('engine: a call was left with nothing to settle it', entry.call)
-    settle(entry, new NoReply(`action.${entry.call.op}: left unanswered by the engine`, 'engine'))
+    settle(entry, noAnswer(entry.call, 'left unanswered by the engine'))
   }
 }
 
 // A call of an action that is not live: one event on a response that
 // ends. Applied at the event's blank line, not at the response's end.
-// Every way out of it returns what settles the call: nothing (the engine
-// finished with its answer) or the NoReply.
+// Every way out of it returns what settles the call: nothing (the action
+// was done) or the NotConfirmed.
 async function callPlain(entry, request) {
   const name = entry.call.op
   const controller = new AbortController()
@@ -2644,8 +2774,8 @@ async function callPlain(entry, request) {
     // A response that began is waited for (section 6).
     if (begun) return
     controller.abort()
-    settle(entry, new NoReply(
-      `action.${name}: no response began within ${options.replyBeginMs} ms`, 'timeout'))
+    settle(entry, noAnswer(
+      entry.call, `no response began within ${options.replyBeginMs} ms`))
   }
   settle(entry, await plainAnswer(entry, request, controller, () => { begun = true }))
 }
@@ -2657,7 +2787,7 @@ async function plainAnswer(entry, request, controller, began) {
     response = await fetch(request.url, { ...request.init,
       headers: headersOf(request, entry.call.order, {}), signal: controller.signal })
   } catch {
-    return new NoReply(`action.${name}: the connection failed`, 'connection')
+    return noAnswer(entry.call, 'the connection failed')
   }
   const events = new EventReader()
   let how = 'ended'
@@ -2675,17 +2805,15 @@ async function plainAnswer(entry, request, controller, began) {
         if (event.event !== 'kissly') continue
         const answer = answerRead(event.data)
         reader.cancel().catch(() => {})
-        const decision = receive(answer, 'call', entry.call, null)
-        return decision.resolve ? undefined : new NoReply(
-          `action.${name}: its answer was not one the engine finishes with (${decision.reason})`,
-          'unresolved')
+        return confirmation(name, receive(answer, 'call', entry.call, null))
       }
     }
   } catch (error) {
     how = error instanceof WireError ? 'unreadable: ' + error.message : 'cut'
   }
-  return new NoReply(`action.${name}: the response ${how === 'ended' ? 'ended' : how === 'cut' ? 'was cut' : 'was ' + how} before its answer was whole`,
-    how + (events.partial ? ', with part of an event' : ', with no part of an event'))
+  const part = events.partial ? 'part' : 'none'
+  return noAnswer(entry.call, `the response ${how === 'ended' ? 'ended' : 'was ' + how} ` +
+    `before its answer was whole (${part} of it came)`)
 }
 
 // --- live streams (section 5) ----------------------------------------------
@@ -2737,13 +2865,16 @@ function streamQuiet(stream) {
 
 // Opens the stream of `key` with `request`, or replaces it: the server
 // takes the same key's request as the end of the old one. A call rides on
-// it, and its promise resolves at the stream's first event.
+// it, and is settled by the stream's first event.
 function streamOpen(key, request, { sum = null, ownsDocument = false, entry = null } = {}) {
   const previous = streams[key]
   if (previous !== undefined) {
     streamQuiet(previous)
     previous.stopped = true
-    // A live call replaced before its first event: the engine is done with it.
+    // A live call replaced before its first event resolves, though it was
+    // not answered: the page asked for something else in its place, a live
+    // action is a read, and a filter typed quickly is no failure. The
+    // call that replaced it says how it went.
     const replaced = riding(previous)
     if (replaced !== null) {
       remember(record.decisions, { via: 'stream', op: replaced.call.op,
@@ -2776,21 +2907,23 @@ function streamOpen(key, request, { sum = null, ownsDocument = false, entry = nu
 function callExpire(entry, stream) {
   if (stream.begun) { entry.expired = true; return }
   const connecting = stream.controller !== null
-  settle(entry, new NoReply(
-    `action.${entry.call.op}: no response began within ${options.replyBeginMs} ms`, 'timeout'))
+  settle(entry, noAnswer(
+    entry.call, `no response began within ${options.replyBeginMs} ms`))
   if (!connecting) return
   streamQuiet(stream)
   streamRetry(stream, 'ended')
 }
 
 // Another build's answer arrived: every stream is closed and none opens
-// again. A call riding on one is finished with.
+// again. A call riding on one was not answered, and will not be.
 function streamsStop() {
   for (const stream of Object.values(streams)) {
     streamQuiet(stream)
     stream.stopped = true
     const entry = riding(stream)
-    if (entry !== null) settle(entry)
+    if (entry !== null) {
+      settle(entry, new NotConfirmed(entry.call.op, 'the page is out of date', false))
+    }
     if (arrival.isOpen(state, stream.key)) state = arrival.closed(state, stream.key)
   }
   liveNotice()
@@ -2914,24 +3047,13 @@ function streamEvent(stream, instance, event) {
   const decision = receive(answer, 'stream', entry === null ? null : entry.call,
     { key: stream.key, instance })
   if (entry === null) return
-  settle(entry, decision.resolve ? undefined : new NoReply(
-    `action.${entry.call.op}: its stream was closed before its answer`, 'stream'))
+  settle(entry, confirmation(entry.call.op, decision))
   // A live call answered with the failure notice failed as any call
   // does: the server opened no stream and ended its answer. The call is
   // not sent again, and no stream of its key is opened again.
-  if (decision.resolve && streams[stream.key] === stream && !stream.stopped && noticeOnly(answer))
+  if (decision.outcome !== 'done' && streams[stream.key] === stream && !stream.stopped)
     streamDrop(stream, entry.call)
   callsCheck()
-}
-
-// The framework's failure notice alone: one html item, its one element.
-function noticeOnly(answer) {
-  const [item, second] = answer.items
-  if (item === undefined || second !== undefined || item.kind !== 'html') return false
-  const markup = markupParse(item.text)
-  const [top, other] = markup.tops
-  return markup.document === null && top !== undefined && other === undefined &&
-    dom.id(top) === failureId
 }
 
 function streamDrop(stream, call) {
@@ -2968,8 +3090,8 @@ function streamRetry(stream, ended) {
   if (arrival.isOpen(state, stream.key)) state = arrival.closed(state, stream.key)
   const entry = riding(stream)
   if (entry !== null && entry.expired) {
-    settle(entry, new NoReply(
-      `action.${entry.call.op}: no answer within ${options.replyBeginMs} ms`, 'stream'))
+    settle(entry, noAnswer(
+      entry.call, `no answer within ${options.replyBeginMs} ms`))
   }
   const wait = streamWait(stream)
   remember(record.waits, { key: stream.key, ended, failures: stream.failures, wait })
@@ -3194,7 +3316,7 @@ if (!second) {
   new MutationObserver((mutations) => {
     for (const mutation of mutations) for (const node of mutation.addedNodes) wireTree(node)
   }).observe(document, { childList: true, subtree: true })
-  if (development) addEventListener('unhandledrejection', promiseLeft)
+  addEventListener('unhandledrejection', promiseLeft)
   addEventListener('pagehide', pageHide)
   addEventListener('pageshow', pageShow)
   if (dom.readyState(document) === 'loading')

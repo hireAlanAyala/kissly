@@ -67,7 +67,9 @@ await action.get_inventory(null, { filter: "tea" });
 The promise resolves when its first page arrives, and its markup is
 drawn by its elements' ids. Called again with another filter, it
 replaces the stream it opened before. If its handler fails, the page
-shows the failure notice, as for any call, and no stream is opened.
+shows the failure notice and the call rejects, as any call does
+([when a call fails](after-a-write.md#when-a-call-fails)), and no
+stream is opened.
 
 Two live actions must not draw one inside the other's element: the
 first to draw keeps it, and the other's markup is not applied.
