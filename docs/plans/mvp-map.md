@@ -48,7 +48,7 @@ What it finds may change the order of 4 and 5.
 | Name | What it gives | State |
 |---|---|---|
 | Files, the rest | Parts 2 to 5, until an application can take a file end to end | building, the first thing now (owner, 2026-12-27) |
-| Webhooks | Another service calls an action, and is checked (`webhooks.md`) | next |
+| Webhooks | Another service calls an action, and is checked (`webhooks.md`) | after files; then a real application is built with both |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 | REPL | Run one action by hand; print it as a raw HTTP request (`repl-and-status.md`) | proposed |
 | Commands and files | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16) | next |
@@ -59,7 +59,7 @@ What it finds may change the order of 4 and 5.
 |---|---|---|
 | Written tests, auditor's list | Built (`action-tests.md`, `check.md`) | built |
 | Worker endings | `check` tries each way a worker can end | next |
-| A worker's own code | A test runs what a worker does, not only what it is told: a refund tried again with a new key pays twice, and no test sees it (`worker-code-tests.md`) | designed; the owner sees the syntax first |
+| A worker's own code | Put off: a worker carries, an action decides, so the decisions are where `check` sees them (`../internal/decision-workers-carry.md`) | off, until real applications ask for it |
 | Maybe | The developer names what must be tried | next |
 | Crashes | A crash, and the same request sent again | next |
 | Page tests | A page is tried without a browser (`page-tests.md`) | next |

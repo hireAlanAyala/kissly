@@ -356,6 +356,10 @@ bucket; a folder is for `dev` and tests only (the owner, the same day).
 
 From `syntax-audit.md` unless said otherwise.
 
+- [ ] The shop's `charge_payment` decides: it compares the amount and picks
+  between charged and declined. It is to carry the answer to one action,
+  `payment_answered`, and `docs/guide/workers.md` with it
+  (`../internal/decision-workers-carry.md`).
 - [ ] `ctx.dispatch` becomes `ctx.call` (owner, 2026-12-27): which call of
   which page this action is. "Dispatch" is our word, and in React it is
   something one does, not something one reads. Breaking: the SDK, the guide,
