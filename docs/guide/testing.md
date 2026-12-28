@@ -381,7 +381,8 @@ a worker that a retry asks for a second time is ended a second time. A
 request is repeated straight after its answer, after its worker ended,
 and after other requests wrote to its row. A repeat that only saves
 twice is not reported: say that it is wrong with a constraint or an
-`assert`, and it is.
+`assert`, and it is. A run ends quietly: the workers that still run are
+ended, and your crons run once more on what that left.
 
 This is the shop, where someone had forgotten that a stranger may send
 the id of an order that is not theirs:

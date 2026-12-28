@@ -80,6 +80,11 @@ const pursuit_requests_max = 3;
 /// for each.
 const cron_runs_max = 500;
 
+/// The most runs of crons the time at a run's quiet end gives, whatever
+/// the run has had: with a cron of every minute and one of every day,
+/// a day would be 1,440 runs for each of the 32 runs.
+const quiet_cron_runs_max = 64;
+
 const words = [_][]const u8{
     "alder", "birch", "cedar", "elm", "fir", "hazel", "maple", "oak", "pine", "willow",
 };
@@ -272,6 +277,8 @@ pub const Generator = struct {
     /// The last step made, when it is a request: its place in `sent`.
     request_last: ?u32 = null,
     pursuit: ?Pursuit = null,
+    /// The quiet end's time has passed.
+    quiet_passed: bool = false,
     cron_runs: u64 = 0,
     /// The steps being made: `let`s, then the one that uses them.
     made: std.ArrayListUnmanaged(Step) = .empty,
@@ -499,6 +506,61 @@ pub const Generator = struct {
         unreachable;
     }
 
+    /// The next step of a run's quiet end, when it sends no more
+    /// requests: a worker that still runs is ended, with the ending whose
+    /// turn it is, so that none is left to an answer nobody sees; when
+    /// none runs, time passes once, for the crons to run on what the ends
+    /// left. Then nothing.
+    pub fn quiet(
+        generator: *Generator,
+        names: []const Name,
+        running: []const Running,
+    ) ![]const Step {
+        generator.made = .empty;
+        generator.names = .empty;
+        try generator.names.appendSlice(generator.arena, names);
+        generator.pursuit = null;
+        for (running) |run| {
+            if (try generator.worker_end_last(run)) return generator.made.items;
+        }
+        if (generator.quiet_passed) return &.{};
+        generator.quiet_passed = true;
+        const after = generator.quiet_after() orelse return &.{};
+        try generator.step_add(.{ .after = after });
+        return generator.made.items;
+    }
+
+    /// The time after which every cron has run once; when that is more
+    /// runs than the quiet end may have, the time of the shortest. Null
+    /// when the project has no cron.
+    fn quiet_after(generator: *Generator) ?check_steps.After {
+        var longest: u64 = 0;
+        var shortest: u64 = std.math.maxInt(u64);
+        for (generator.cron_intervals_ms) |found| {
+            const interval = found orelse continue;
+            longest = @max(longest, interval);
+            shortest = @min(shortest, interval);
+        }
+        if (longest == 0) return null;
+        for ([_]u64{ longest, shortest }) |interval| {
+            const seconds = stdx.div_ceil(interval, std.time.ms_per_s);
+            var runs: u64 = 0;
+            for (generator.cron_intervals_ms) |found| {
+                runs += seconds * std.time.ms_per_s / (found orelse continue);
+            }
+            if (runs > quiet_cron_runs_max) continue;
+            assert(seconds <= check_steps.after_seconds_max);
+            if (seconds % std.time.s_per_hour == 0) {
+                return .{ .count = @intCast(seconds / std.time.s_per_hour), .unit = .h };
+            }
+            if (seconds % std.time.s_per_min == 0) {
+                return .{ .count = @intCast(seconds / std.time.s_per_min), .unit = .m };
+            }
+            return .{ .count = @intCast(seconds), .unit = .s };
+        }
+        return null;
+    }
+
     /// What a request did, when it wrote: the rows it named are those to
     /// act on next.
     pub fn observe(
@@ -704,8 +766,7 @@ pub const Generator = struct {
         const count: u32 = @intCast(generator.endings.workers[place].endings.len);
         const plan = &generator.workers[place];
         const how = (plan.planned + plan.given) % count;
-        if (!try generator.worker_end_how(chosen, how)) return false;
-        plan.given += 1;
+        if (!try generator.worker_end_last(chosen)) return false;
         if (generator.pursuit != null or !generator.chance(generator.twice)) return true;
         const row = try generator.row_of(chosen.id) orelse return true;
         const shift = (generator.run / count + plan.twice_given) % count;
@@ -721,6 +782,18 @@ pub const Generator = struct {
                 if (seen.place == place and seen.id == chosen.id) break seen.request;
             } else null,
         };
+        return true;
+    }
+
+    /// End this one with the ending whose turn it is, and nothing after.
+    fn worker_end_last(generator: *Generator, chosen: Running) !bool {
+        const place = generator.endings.index_of(chosen.worker).?;
+        const count: u32 = @intCast(generator.endings.workers[place].endings.len);
+        const plan = &generator.workers[place];
+        if (!try generator.worker_end_how(chosen, (plan.planned + plan.given) % count)) {
+            return false;
+        }
+        plan.given += 1;
         return true;
     }
 
@@ -2353,6 +2426,89 @@ test "random steps: a request is sent again where a repeat matters" {
         .seconds_left = 30,
     }));
     try testing.expectEqual(@as(?u32, 2), generator.pursuit.?.request);
+}
+
+test "random steps: a run's quiet end ends what runs, and the crons run once more" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = arena_state.allocator();
+    var database = try check_random_tables.TestDatabase.init(arena, tmp.dir, test_tables);
+    defer database.deinit();
+
+    var tables = try Tables.open(arena, database.path);
+    defer tables.close();
+
+    const inputs = try check_random_inputs.test_inputs(arena,
+        \\ann POST /orders {"id": "$order"}
+        \\    -> place_order ok
+    );
+    const endings = try Endings.make(arena, &.{.{
+        .name = "charge",
+        .failure = "charge_failed",
+        .named = &.{},
+    }}, &.{});
+    const id = "00000000000000000000000000000001";
+    const names = [_]Name{.{ .name = "mine", .value = .{ .text = id } }};
+    const running = [_]Running{
+        .{ .worker = "charge", .id = stdx.parse_uuid(id).?, .seconds_left = 30 },
+    };
+    const minute = std.time.ms_per_min;
+    const Case = struct { crons: []const ?u32, after: ?check_steps.After };
+    const cases = [_]Case{
+        // An hour: 60 runs of the cron of every minute, and the hour's.
+        .{ .crons = &.{ minute, null, 60 * minute }, .after = .{ .count = 1, .unit = .h } },
+        // A day would be 1,440 of them: a minute, and the day's waits.
+        .{ .crons = &.{ minute, 24 * 60 * minute }, .after = .{ .count = 1, .unit = .m } },
+        .{ .crons = &.{90 * std.time.ms_per_s}, .after = .{ .count = 90, .unit = .s } },
+        .{ .crons = &.{ null, null }, .after = null },
+    };
+    for (cases) |case| {
+        var generator = test_generator(arena, &inputs, &tables);
+        generator.endings = &endings;
+        generator.cron_intervals_ms = case.crons;
+        _ = try generator.stories();
+        try generator.begin();
+        generator.twice = 100;
+        generator.pursuit = .{
+            .place = 0,
+            .id = running[0].id,
+            .row = .{ .key = 0, .value = id, .who = "ann" },
+            .left = 2,
+            .kind = .late,
+        };
+
+        // What runs is ended as its turn says (run 0 is dealt `threw`),
+        // and nothing follows it: what was pursued is let go.
+        const ended = try generator.quiet(&names, &running);
+        try testing.expectEqual(@as(usize, 1), ended.len);
+        try testing.expect(ended[0].action.worker_end.ending == .threw);
+        try testing.expectEqual(@as(?Pursuit, null), generator.pursuit);
+        const next = try generator.quiet(&names, &running);
+        try testing.expect(next[0].action.worker_end.ending == .no_answer);
+
+        // Nothing runs: the crons' time, once.
+        const passed = try generator.quiet(&names, &.{});
+        if (case.after) |after| {
+            try testing.expectEqual(@as(usize, 1), passed.len);
+            try testing.expectEqual(after, passed[0].action.after);
+        } else try testing.expectEqual(@as(usize, 0), passed.len);
+        try testing.expectEqual(@as(usize, 0), (try generator.quiet(&names, &.{})).len);
+        // What began in that time is ended too; the time does not pass
+        // again.
+        try testing.expect((try generator.quiet(&names, &running))[0].action == .worker_end);
+        try testing.expectEqual(@as(usize, 0), (try generator.quiet(&names, &.{})).len);
+    }
+
+    // A worker whose id no step named cannot be ended by one: it is left.
+    var generator = test_generator(arena, &inputs, &tables);
+    generator.endings = &endings;
+    _ = try generator.stories();
+    try generator.begin();
+    try testing.expectEqual(@as(usize, 0), (try generator.quiet(&.{}, &running)).len);
 }
 
 test "random steps: data is written as a person spaces it" {

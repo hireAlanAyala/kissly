@@ -62,6 +62,11 @@ const StepRun = check_failure.StepRun;
 /// measured on; one long run did not (`docs/plans/check.md`).
 const run_requests = 200;
 
+/// The most steps of a run's quiet end: an end for each worker that may
+/// run at once, the crons' time, and as many again for what those ask
+/// for. What is left after them is left.
+const quiet_steps_max = 16;
+
 /// The runs of one `check`: in lanes, each a process of its own that
 /// makes its runs one after the other, on handlers' processes of its own.
 /// Why these numbers: a run takes a third of a second, and so does the
@@ -522,6 +527,21 @@ pub const Random = struct {
                     try random.asked.put(random.arena, random.endings.workers[place].name, {});
                 }
                 for (try generator.next(names, running)) |*step| {
+                    try run.steps.append(arena, step.*);
+                    if (!try random.step_play(&run, &generator)) break;
+                }
+            }
+            // The quiet end: no more requests. What still runs is ended,
+            // and the crons run once more. A step for each worker that
+            // may run at once, and as many again for what their ends and
+            // the crons ask for.
+            for (0..quiet_steps_max) |_| {
+                if (run.stopped) break;
+                if (run.steps.items.len == check_steps.steps_max) break;
+                const names = run.play.runner.values.names.const_slice();
+                const steps = try generator.quiet(names, try run.running(arena));
+                if (steps.len == 0) break;
+                for (steps) |*step| {
                     try run.steps.append(arena, step.*);
                     if (!try random.step_play(&run, &generator)) break;
                 }

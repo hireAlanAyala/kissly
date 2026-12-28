@@ -145,6 +145,7 @@ const Stats = struct {
     ends: u64 = 0,
     /// Of the runs' own: threw, no answer, timed out, named.
     ends_how: [4]u64 = @splat(0),
+    quiet_ends: u64 = 0,
     lets: u64 = 0,
     afters: u64 = 0,
     /// Rows the steps made, all told.
@@ -199,6 +200,7 @@ fn coverage_check(stats: *const Stats) void {
     assert(stats.ends > 0);
     // Each ending, whether a story shows it or not.
     for (stats.ends_how) |count| assert(count > 0);
+    assert(stats.quiet_ends > 0);
     assert(stats.lets > 0);
     assert(stats.afters > 0);
     assert(stats.orders > 0);
@@ -286,6 +288,7 @@ const Made = struct {
     /// The ends the run itself made, by how: threw, no answer, timed out,
     /// named.
     ends_how: [4]u64,
+    quiet_ends: u32,
 };
 
 /// A run, as `check_random.zig` makes one: each step played as soon as it
@@ -372,6 +375,30 @@ fn steps_make(
             );
         }
     }
+    // The quiet end: what runs is ended, the cron's time passes once, and
+    // then nothing is made. A worker is left only when no step can say
+    // its id.
+    var quiet_ends: u32 = 0;
+    var quiet_afters: u32 = 0;
+    for (0..64) |_| {
+        const names = stand.values.names.const_slice();
+        const quiet = try generator.quiet(names, try stand.running(arena));
+        if (quiet.len == 0) break;
+        assert(quiet.len == 1);
+        const outcome = try stand.play(&quiet[0]);
+        assert(outcome != .nothing);
+        try steps.append(arena, quiet[0]);
+        try outcomes.append(arena, outcome);
+        if (quiet[0].action == .worker_end) quiet_ends += 1;
+        if (quiet[0].action == .after) quiet_afters += 1;
+    } else unreachable;
+    for (try stand.running(arena)) |*left| {
+        const digits = try std.fmt.allocPrint(arena, "{x:0>32}", .{left.id});
+        for (stand.values.names.const_slice()) |*known| {
+            assert(!std.mem.eql(u8, known.value.text, digits));
+        }
+    }
+    assert(quiet_afters == 1);
     assert(steps.items.len > 0);
     return .{
         .steps = steps.items,
@@ -379,6 +406,7 @@ fn steps_make(
         .names = stand.values.names.count(),
         .orders = try stand.count("SELECT count(*) FROM orders"),
         .ends_how = ends_how,
+        .quiet_ends = quiet_ends,
     };
 }
 
@@ -388,6 +416,7 @@ fn stats_add(arena: std.mem.Allocator, stats: *Stats, made: *const Made) !void {
     stats.orders += made.orders;
     stats.names_most = @max(stats.names_most, made.names);
     for (&stats.ends_how, made.ends_how) |*count, more| count.* += more;
+    stats.quiet_ends += made.quiet_ends;
     var lamps: std.StringHashMapUnmanaged(void) = .empty;
     for (made.steps) |*step| switch (step.action) {
         .request => |*request| {

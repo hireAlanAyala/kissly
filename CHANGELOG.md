@@ -27,6 +27,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     to its row (a delivery come late); now and then from another person, which stands in for
     the browser that never got its answer. A repeat that only saves twice is not reported:
     whether that is wrong is yours to say, with a constraint or an `assert`.
+  - A run ends quietly. When it has sent its requests, every worker that still runs is ended,
+    and time passes once so that each cron runs on what the ends left: no work is left to an
+    answer nobody saw.
   - The server's error line for a failure action that did not commit (`dispatch held`) is
     printed as the found test is played, and no longer once for every random run that came
     to the same mistake.

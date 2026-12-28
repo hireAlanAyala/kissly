@@ -330,7 +330,13 @@ Taken from the advisers, the owner's to change:
 - [x] Workers' ends: every ending of every worker, 2026-12-28. See "What
       the workers' endings found".
 - [ ] `maybe`.
-- [ ] A crash and the request sent again, the quiet end.
+- [x] The request sent again, and the quiet end, 2026-12-28. No crash is
+      played: what a crash is to an application is a worker's ending and a
+      request sent again (`check-crashes-design`). See "Twice and late",
+      "The request again" and "The quiet end".
+- [ ] The `sent again` lines in `audit.txt`, and a line for a worker ended
+      by an action that answered another status than `ok` (nothing saved,
+      the failure action not run): facts, no judgement.
 - [ ] Runs that keep going until stopped.
 
 ## What the first version does
@@ -481,6 +487,36 @@ cancelled 7 to 11 times in a check: its charge must be declined first.
 
 A cancel that puts the stock back twice (it only saves twice) is not
 reported, by any of ten seeds; the shop as it is: nothing.
+
+### The quiet end
+
+Built 2026-12-28. When a run has sent its requests, each worker that
+still runs is ended, with the ending whose turn it is; then time passes
+once, as long as the longest cron's interval, so that each cron runs on
+what the ends left; and what began in that time is ended too. The design
+said a day of clock: with the shop's cron of every minute that is 1,440
+runs of it for each of the 32 runs, so the time is the longest interval
+when that is 64 runs of crons or fewer, and else the shortest.
+
+What it adds in the shop is small, and the design's fault for it cannot
+be planted: an action cannot know that its worker was still running at
+the end. Counted instead, ten seeds: a run ends most of its workers
+itself (four may run at once, and a followed one is ended), so the quiet
+end ends 0 to 5 more in a whole check, of about 150. 317 runs of 320 end
+with no dispatch left and none held; three leave two or three that no
+step can end (an id no step names, or two alike). A dispatch is held when
+a failure action does not commit, which is a mistake that is reported
+where it happens.
+
+Not covered by a test: that the runs call the quiet end. The generator's
+part has its unit test and the fuzzer plays it after every run of its
+own; the call in `run_make` is seen only in the counts above.
+
+All four steps together, ten seeds each: the six faults of the endings
+10, 10, 8, 6, 5, 2; the two of twice and late 10 and 8; the repeat after
+a cancel 7; the twelve 101 of 120; the shop as it is nothing. Time added
+to the shop's check: none that can be measured (medians of ten seeds,
+twice: 6.2 and 4.3 seconds before, 5.2 and 4.2 after, on a busy machine).
 
 ## What the test of the inputs found
 
