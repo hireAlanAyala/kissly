@@ -75,7 +75,13 @@ own gaps"):
 | Page tests | A page's own code runs in `check`, without a browser; it presses the buttons a page offers (`page-tests.md`) | building |
 | Honest `audit.txt` | A rule tested in one way only does not read as tested; a test ends without a wait tuned by hand | building |
 | Guide's gaps | Sign-in by mail, forms, never charging twice, limits that lock somebody out | built |
-| Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending | drafted, with the owner |
+| Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending, and TigerBeetle's practices for application code. A copy of the guide in `tigerweb/guide/` | accepted by the owner, 2026-12-28; building |
+| A cron that runs late | `end_overdue runs 20s late`: a test can stand between two crons; random requests make crons late by themselves | accepted by the owner, 2026-12-28; building |
+
+After the first four requests, two are done again with a **correctness
+agent** beside the main one (`specialist-agents.md`; owner, 2026-12-28): does
+an agent that knows only tests, `check` and `replay` leave fewer rules
+untested, while the main agent reads less?
 
 Then **clear errors** (`errors.md`, step 1 of 6 built), the ones that cost
 that agent the most first.
@@ -103,6 +109,8 @@ application without us?
 | Crashes | A crash, and the same request sent again | next |
 | Worker endings | `check` tries each way a worker can end | built |
 | Rule breaker | Leaves out each condition and names those no test noticed. Measured on the booking application: it would name 12 of the 36 faults that got through, 6 with a test one can write today, on a list of 139 lines | after the gaps above; its cheapest part only |
+| Database's floor | The nine promises without which nothing else holds, each with its test and its break (`database-guarantees.md`, steps 1 to 3) | designed |
+| Ordinary JavaScript | The build accepts it, and refuses a mistake that stands behind it (`mvp-2.md`, "The build's structure") | regular expressions: building |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 
 **Experiment 3: the same repair application**, with the faults that
@@ -110,7 +118,9 @@ survived stage 2 kept in a copy. Does `check` find by itself what the
 attackers had to find by hand?
 
 With it, the **Next.js comparison**: the repair application's brief, built
-on both, for the numbers the landing page wants.
+on both, for the numbers the landing page wants. The same specialist
+agents read both: is an application in our parts easier to judge
+(`mvp-2.md`)?
 
 ## Stage 4. What was missing
 
@@ -123,6 +133,10 @@ hold up in real use?
 
 **Someone else** runs it on their own computer.
 
+Before that, **problem reports by hand** (`problem-reports.md`; owner,
+2026-12-28): one command shows what a failure would send us, and sends it after
+a yes.
+
 ## After the first outside person
 
 Moved here by the owner, 2026-12-27: the experiments may change the
@@ -130,8 +144,7 @@ syntax, and each change would have to be made in every language.
 
 | Name | What it gives | State |
 |---|---|---|
-| Database promises, database adapter | What any database must keep, and SQLite's part set apart (`database-guarantees.md`, `../internal/decision-database-adapter.md`) | promises begun; before a language |
-| Shared core, Rust | One core under every language, then the second one (`multi-language-adapters.md`) | Rust stopped, until the owner says |
+| Problem reports, streamed | Where people get stuck, in development and on live sites, with their consent and never their data (`problem-reports.md`) | planned |
 | One durable thing | The database is all there is to keep; the server's own log goes (`one-durable-thing.md`) | designed |
 | Lost answers | Work that was sent and never heard of again. Until then an application needs a cron that asks again, as "Ask, don't trust" has | designed |
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | designed |
@@ -165,10 +178,35 @@ gave; tests of a worker's own code, until real applications ask
 
 ## MVP 3.0
 
+It begins with **the four contracts** (owner, 2026-12-28): not a new
+adapter, but one place for what each side must keep, so that Kissly stays right
+as it grows. Each is the same thing three times: a list of rules, for each rule
+the tests that hold it, and a deliberate break that a test must catch. A rule
+with no test is shown as open.
+
+| Name | What it gives | State |
+|---|---|---|
+| The readers' contract | What the build must accept and must refuse in handler code and SQL, one reader for each language (`mvp-2.md`, "The build's structure") | designed |
+| The database's contract | The rest of the 35 promises, SQLite's part set apart (`database-guarantees.md`) | begun |
+| The language's contract | How its process starts, answers and ends, and the bytes it sends (`multi-language-adapters.md`); held against TypeScript | designed |
+| The client's contract | What the page's side must keep, each with its test: an answer is whole, an older answer never covers a newer, a value is never read as markup. And where the server still speaks browser, written down (`../internal/decision-page-runner.md`) | the split is written; its list is not begun |
+| Shared core, then Rust | One core under every language, then the second one, held to the contracts | Rust stopped, until the owner says |
+
+Two parts do not wait (stage 3), as the first outside person meets them in 2.0:
+
+- the floor of the database's promises: "saved" is said only of what was
+  saved, and a saved thing survives a killed server;
+- ordinary JavaScript the build misreads, and the mistakes it hides.
+
+And one small thing keeps the client's side from growing together with the
+server's until then: `tidy` holds a list of the server's files that know HTML or
+the browser. A file that is not on it may not begin to; the list only shrinks.
+
+Then:
+
 | Name | What it gives | State |
 |---|---|---|
 | Client adapters | The page's side set apart from the server, as the database's and the languages' are, so that a client other than our browser engine can be driven by what the server sends; which one is not decided (`../internal/decision-page-runner.md`) | moved here by the owner, 2026-12-27 |
-| Page promises | What any client must keep, each with its test: the list such an adapter is held to | with it |
 
 Until then the rule that keeps it possible stands: the server sends what
 the page is to do, and the client decides nothing about the application.

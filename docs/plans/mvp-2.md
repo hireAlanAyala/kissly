@@ -526,6 +526,16 @@ longest pages are read whole by nobody: `sidecar-protocol.md` 10,700,
 `build-dev-deploy.md` 6,800, `failures.md` 6,300, `workers.md` 5,900. An
 agent pays for each page it opens, needed or not.
 
+Measured, 2026-12-28, after the owner worried about giving an agent what it
+does not need. The guide is now 100,900 words in 24 pages, and two pages
+are 40% of it: `build-errors.md` (30,000) and `sidecar-protocol.md`
+(10,800). The two agents that built the booking application took in about
+118,000 and 166,000 tokens from commands that read the guide, repeats
+included, and about 57,000 and 46,000 of those in their first 13 commands.
+Two cuts need no experiment and go with the project's agent file: the
+protocol leaves the guide, and `AGENTS.md` says to search the build errors,
+not read them. The rest waits for what experiment 1 shows.
+
 - [ ] **One page to begin with**: enough to build a first feature, and
   nothing else. It names the page to open for each thing that comes after.
 - [ ] **Sections**, in the order a developer meets them:
@@ -564,6 +574,14 @@ one source is read by several readers.
 - [ ] **A small set of projects with planted mistakes** through the real
   build, correct code beside each, the whole output kept in golden files.
   Proof: take each check's call away in turn; a golden file must change.
+- [ ] **Ordinary code, and a planted mistake behind it** (2026-12-28), in the
+  same set. Each form of JavaScript that text readers get wrong (a regular
+  expression with a quote, a brace or a backtick, a template in a template, a
+  comment in a template's hole, division) stands twice: alone, where the
+  build must accept it, and before a forbidden call on the same line, where
+  the build must still refuse the call. The regular expression failed both
+  ways, and `todo.md` had said so without either being tried. A language
+  adapter brings the same two lists for its own language.
 - [ ] **Two holes**: a file that does not parse is passed over by one check
   (`annotation_database_use.zig`), and two readers can disagree on where a
   function ends. Both become errors.
@@ -750,3 +768,45 @@ faults were business rules. What could have pointed at them:
       other service's clock where it gives one.
 - [ ] Guide, crons: when a cron leaves people until midnight, ask which other
       actions can end the same row sooner.
+- [ ] **A list cut off at its `LIMIT` says nothing** (TigerBeetle's adviser,
+      2026-12-28). The booking action decides "taken" from a list with
+      `LIMIT 25`; a 26th row would be left out in silence. Only the server
+      sees that a list came back full, so part of this is ours. `dev` and
+      `check` could say it: "`live` came back with 25 of 25 rows; were there
+      more?" A page of a long list is full on purpose, so first count on the
+      example applications how often it would speak for nothing. Until then
+      the guide and `AGENTS.md` ask for an `assert`.
+- [ ] **Speed, measured again** (owner, 2026-12-28), after files have landed.
+      Kissly, Express and Fastify, the same pages, data and save settings, on
+      one named rented machine, with one core and with two. The numbers
+      against Fastify are of April; none exists for Express, and the last one
+      for a single core was 2,700 a second. Everything needed to repeat it is
+      published with it. The docs' numbers are replaced then.
+- [x] **Agents that read a feature when it is whole**, one for each part
+      (owner's idea, 2026-12-28), are a step in `AGENTS.md`. Tried on the
+      booking application: four of them took under four minutes side by side;
+      one agent for everything took longer, found 3 things, and called the
+      pages clean where 6 were found. Six rules they said no test holds were
+      broken together, and all 127 tests passed. They name two of the fourth
+      attack's eight finds, so an attack stays. One application, one run each.
+- [ ] **Prove, or drop, that Kissly's parts suit specialist agents** (owner,
+      2026-12-28). The claim: every action has the same steps, the deciding
+      step gets all it needs handed to it, and outside calls are in workers
+      only, so an agent can judge one part by itself. With the Next.js
+      comparison of stage 3: the same readers on both applications, the same
+      faults planted in both, three runs each. Count the real findings, the
+      false alarms, the time and the tokens. Count apart the rules that span
+      several actions, where the split may work against us. Nothing is said
+      of it on the site before that. Convex, Elm and Redux split in part the
+      same way: look at them before claiming to be the only one.
+- [ ] **A list of where actions meet**: for each column, which actions change
+      it, which decide by it, which pages show it, and who calls whom. All of
+      it can be read from the SQL (a script did, 198 of 198 statements).
+      Tried on six readers of the booking application who looked only between
+      actions: 4, 4 and 2 of eight known faults with it, 1, 2 and 3 without.
+      Not shown to help, so not built. Its better use may be before a change:
+      who depends on this column? Try that in the year of changes.
+- [ ] **A comparison gives both sides the same help** (2026-12-28): the other
+      framework gets an `AGENTS.md` as good as ours, the same loop with its
+      own parts, and the version each run used is written down. Else we
+      measure our instructions and not our framework.

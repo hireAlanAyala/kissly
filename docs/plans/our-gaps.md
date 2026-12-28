@@ -12,8 +12,8 @@ building of the booking application, 16.3% and 14.7% in the second, two
 readers each).
 
 Each line has a case in `gaps/`: a small application, right and wrong, and
-what our tools must say of the two. One command tries them all, in about a
-minute:
+what our tools must say of the two. One command tries them all, in two or
+three minutes:
 
 ```
 bash src/scripts/gaps.sh
@@ -32,10 +32,10 @@ tool find it. It also fails when a line here and its case say another state.
 | Random requests go little further than the tests showed them | second building, tests taken away | none of 16 planted faults found; an `assert` a fault made false was reached in none of 4 cases | finds | open, no design. Worker endings, new, found 1 of 5 where the older tool found none. No small case is missed: see `gap.txt` of the line below; its case is an application of that width | none yet |
 | The same, in a small application: a rule written as an `assert`, broken after five requests by one person | made for the line above | nothing: it is found | finds, what an `assert` stops | closed: found by the requests `check` makes up | `gaps/assert-reached` |
 | A test cannot lose a worker without its end | both buildings | work that is never asked for again | finds | open: stage 3, crashes | `gaps/lost-worker` |
-| A test cannot stand at a second between two runs of a cron | both buildings | an offer taken at the moment it ends | finds | open, no design | `gaps/cron-second` |
+| A test cannot stand at a second between two runs of a cron | both buildings | an offer taken at the moment it ends | finds | open, being mended: `end_overdue runs 20s late` (owner, 2026-12-28) | `gaps/cron-second` |
 | A worker's own code runs in no test | both buildings | a lost answer taken for a no | finds | open; put off by the owner: a worker is kept small and decides nothing (`../internal/decision-workers-carry.md`) | `gaps/worker-code` |
-| The requests `check` makes up never let time pass | third attack | the failure page for a cancel after the end: an `assert` that 6,400 requests never reached | finds, what an `assert` stops | open, no design | `gaps/time-passes` |
-| What a person typed is written into a page as markup | both buildings | a room's name shown as markup | prevents | open; put off by the owner (escaping, `mvp-map.md`); ours by the edge, the owner to confirm | `gaps/markup` |
+| The requests `check` makes up never let time pass | third attack | the failure page for a cancel after the end: an `assert` that 6,400 requests never reached | finds, what an `assert` stops | open, no design; the late crons (`end_overdue runs 20s late`) are to be tried on it first | `gaps/time-passes` |
+| What a person typed is written into a page as markup | both buildings | a room's name shown as markup | prevents | open; put off by the owner (escaping, `mvp-map.md`); ours, as it is true of every application | `gaps/markup` |
 
 **Job** is which of the four jobs the tool behind the line does or is to do
 (`../internal/decision-grading-tools.md`, "Four jobs"): prevents, stops,

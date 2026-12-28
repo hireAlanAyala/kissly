@@ -6,6 +6,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#178](https://github.com/hireAlanAyala/tiger_web/pull/178)
+
+  Kissly's own gaps are cases that run. Each fault of ours that an experiment showed is a small
+  application in `gaps/`, right and wrong, and `bash src/scripts/gaps.sh` says which of them
+  `check` finds today. How a round finds, sorts and closes them: `docs/internal/gap-loop.md`.
+  For whoever works on Kissly; nothing changes for an application.
+
 - [#177](https://github.com/hireAlanAyala/tiger_web/pull/177)
 
   The guide answers what people met while building and mending a whole application.
