@@ -68,7 +68,18 @@ pub const panic = stdx.panic_bounded.panic;
 
 /// What the simulated server logs is not shown: a refused request or a
 /// handler that throws may be what a test is about. Errors are.
-pub const std_options: std.Options = .{ .log_level = .err };
+pub const std_options: std.Options = .{ .log_level = .err, .logFn = log_shown };
+
+/// A copy that makes random runs logs nothing: `check_random.lane_process`.
+fn log_shown(
+    comptime level: std.log.Level,
+    comptime scope: @Type(.enum_literal),
+    comptime format: []const u8,
+    args: anytype,
+) void {
+    if (check_random.lane_process) return;
+    std.log.defaultLog(level, scope, format, args);
+}
 
 const Arguments = struct {
     /// How the project's handlers are started, from its directory: the
@@ -183,7 +194,8 @@ fn error_text(err: anyerror) []const u8 {
             "file throws as it is loaded, or the SDK is not installed (npm install). " ++
             "`tiger-web dev` shows what it prints",
         error.RandomRunsEnded => "a process that sent random requests ended before it said what " ++
-            "it found: is the machine out of memory? Run `check` again",
+            "it found; how it ended is said above. Killed (signal 9), the machine is out of " ++
+            "memory: run `check` again. Anything else is Kissly's mistake, and not yours",
         error.FoundTestRefused => "a test made of a random run was refused: that is Kissly's " ++
             "mistake, and not yours",
         error.TestsTooMany => std.fmt.comptimePrint(

@@ -132,6 +132,85 @@ const ring_bell =
 ;
 const ring_bell_path = "src/ring_bell.ts";
 
+/// A worker, the action that asks for it, and the three its end runs.
+/// Its failure action was written for a failure that says nothing, and
+/// there is none: no test of the project ends the worker in a failure,
+/// so only the ends `check` gives it come to that.
+const send_note =
+    \\import { assert, worker, action } from "tigerweb-node";
+    \\import type { RouteRequest, HandleContext, WriteDb } from "tigerweb-node";
+    \\import type { RenderContext, Page, WorkerContext } from "tigerweb-node";
+    \\
+    \\// [route] .send_note
+    \\// match POST /notes/:id
+    \\export function route(req: RouteRequest) {
+    \\  return { id: req.params.id, data: JSON.parse(req.body) };
+    \\}
+    \\
+    \\// [prefetch] .send_note
+    \\export function prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .send_note
+    \\export function handle(ctx: HandleContext, db: WriteDb): string {
+    \\  db.execute(
+    \\    "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, 'noting', ?2)",
+    \\    [ctx.id, ctx.now],
+    \\  ).expectRows("any");
+    \\  worker.note(ctx.id, { text: String(ctx.data.text) });
+    \\  return "ok";
+    \\}
+    \\
+    \\// [render] .send_note
+    \\export function render(_ctx: RenderContext, page: Page): void {
+    \\  page.sig({ message: "Sending." });
+    \\}
+    \\
+    \\// [worker] .note
+    \\// timeout 30s
+    \\// failed .note_failed
+    \\export async function note(ctx: WorkerContext<{ text: string }>) {
+    \\  if (ctx.data.text === "") return action.note_lost(ctx.id, {});
+    \\  action.noted(ctx.id, { text: ctx.data.text });
+    \\}
+    \\
+    \\// [prefetch] .noted
+    \\export function noted_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .noted
+    \\export function noted(ctx: HandleContext, db: WriteDb): string {
+    \\  db.execute("UPDATE items SET name = 'noted' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  return "ok";
+    \\}
+    \\
+    \\// [prefetch] .note_lost
+    \\export function note_lost_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .note_lost
+    \\export function note_lost(ctx: HandleContext, db: WriteDb): string {
+    \\  db.execute("UPDATE items SET name = 'lost' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  return "ok";
+    \\}
+    \\
+    \\// [prefetch] .note_failed
+    \\export function note_failed_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .note_failed
+    \\export function note_failed(ctx: HandleContext, db: WriteDb): string {
+    \\  assert(ctx.data.reason === "");
+    \\  db.execute("UPDATE items SET name = 'unsent' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  return "ok";
+    \\}
+    \\
+;
+
 const day_test =
     \\test: a day in the shop
     \\
@@ -145,8 +224,18 @@ const day_test =
     \\    -> close_shop ok
     \\ann POST /bell {"loud": false}
     \\    -> ring_bell ok
+    \\ann POST /notes/$note {"text": "hello"}
+    \\    -> send_note ok
+    \\note $note ends noted {"text": "hello"}
+    \\    -> ok
     \\
 ;
+
+/// What the report says of the worker's ends, once nothing fails: every
+/// one a run was dealt was given, and the action no test ends it with is
+/// named.
+const never_ended = "never ended    note note_lost: a test that ends it so says what its " ++
+    "data is\n";
 
 const Mistake = struct {
     path: []const u8,
@@ -199,6 +288,19 @@ const mistakes = [_]Mistake{
         .to = "  if (ctx.prefetched.item.name === \"taken\") return \"not_found\";\n",
         .mended = "    -> take_item not_found\n",
     },
+    .{
+        .path = "src/send_note.ts",
+        .source = send_note,
+        .file = "note_failed_assert.test",
+        .name = "note_failed: an `assert` in it did not hold",
+        // Asked for, and ended in one of the three failures: which of
+        // them is the first run's that asked.
+        .steps = 2,
+        .last = "\n    -> note_failed ok\n",
+        .from = "  assert(ctx.data.reason === \"\");\n",
+        .to = "",
+        .mended = "    -> note_failed ok\n",
+    },
 };
 
 /// `dir` is the project's, with the scaffold's actions. The mistakes are
@@ -223,13 +325,13 @@ pub fn check(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
 
     const first = try check_run(shell, 1);
     errdefer std.debug.print("{s}\n{s}\n", .{ first.stdout, first.stderr });
-    try std.testing.expect(std.mem.endsWith(u8, first.stdout, ": 3 mistakes found\n"));
+    try std.testing.expect(std.mem.endsWith(u8, first.stdout, ": 4 mistakes found\n"));
     for (&mistakes) |*mistake| try mistake_expect(arena, dir, mistake, first.stdout);
     try std.testing.expectEqual(@as(u32, mistakes.len), try files_count(dir));
 
     // Played again: the same ones, from their files, and no new file.
     const second = try check_run(shell, 1);
-    try std.testing.expect(std.mem.endsWith(u8, second.stdout, ": 3 mistakes found\n"));
+    try std.testing.expect(std.mem.endsWith(u8, second.stdout, ": 4 mistakes found\n"));
     for (&mistakes) |*mistake| try mistake_expect(arena, dir, mistake, second.stdout);
     try std.testing.expectEqual(@as(u32, mistakes.len), try files_count(dir));
 
@@ -252,6 +354,8 @@ fn mended_expect(shell: *Shell, dir: std.fs.Dir) !void {
     }
     const third = try check_run(shell, 0);
     try std.testing.expect(std.mem.endsWith(u8, third.stdout, ": nothing went wrong\n"));
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, third.stdout, never_ended));
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, third.stdout, "never ended"));
     for (&mistakes) |*mistake| {
         const path = try shell.fmt("{s}/{s}", .{ found_path, mistake.file });
         const note = try shell.fmt(
@@ -312,5 +416,9 @@ fn check_run(shell: *Shell, exit: u8) !std.process.Child.RunResult {
     const result = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
     errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
+    // The server's own line for a failure action that did not commit is
+    // shown as the found test is played and shortened, and not once more
+    // for each run that came to it (some hundreds, past what is read).
+    try std.testing.expect(std.mem.count(u8, result.stderr, "dispatch held") < 100);
     return result;
 }
