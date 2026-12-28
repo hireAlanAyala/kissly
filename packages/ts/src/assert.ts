@@ -25,9 +25,27 @@
 import { phaseFail } from "./ambient.js";
 import { runFail } from "./action.js";
 import { assertionError } from "./failure.js";
+import { thrownPlace } from "./place.js";
 
 /** What a failed assertion's error is named. */
 export const assertion_name = "AssertionError";
+
+/** The places `assert` was called from since `assertsWatch`; null when
+ *  nobody watches, which is every process but those of `check`. */
+let seen: Set<string> | null = null;
+
+/** Note from now on which asserts run, for the list an auditor reads
+ *  (src/check_audit.zig). What is returned gives those not given before,
+ *  as `src/buy.ts:14:3`. */
+export function assertsWatch(): () => string[] {
+  const places = seen = new Set<string>();
+  let given = 0;
+  return () => {
+    const found = [...places].slice(given);
+    given = places.size;
+    return found;
+  };
+}
 
 /**
  * Fail unless `condition` is true. A condition is true or false: a
@@ -36,6 +54,7 @@ export const assertion_name = "AssertionError";
  * `any`.
  */
 export function assert(condition: boolean): asserts condition {
+  if (seen !== null) seenAdd(seen);
   if (condition === true) return;
   const given: unknown = condition;
   const error = new Error(given === false ? "assertion failed"
@@ -48,6 +67,11 @@ export function assert(condition: boolean): asserts condition {
   // neither (at import, in a script) it is only thrown.
   if (!phaseFail(error)) runFail(error);
   throw error;
+}
+
+function seenAdd(places: Set<string>): void {
+  const place = thrownPlace(new Error());
+  if (place !== "") places.add(place);
 }
 
 function kindOf(value: unknown): string {

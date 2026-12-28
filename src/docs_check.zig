@@ -50,6 +50,7 @@ const flags_foreign = [_]struct { flag: []const u8, whose: []const u8 }{
     .{ .flag = "--import", .whose = "node" },
     .{ .flag = "--test", .whose = "node" },
     .{ .flag = "--image", .whose = "CSS: a custom property" },
+    .{ .flag = "--exit-code", .whose = "git diff" },
     .{ .flag = "--no", .whose = "tsc: --noEmit, read up to its capital" },
 };
 
@@ -107,6 +108,11 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/where-a-rule-goes.md", .text = "1.4 seconds", .why = measurement },
     .{ .path = "docs/guide/where-a-rule-goes.md", .text = "1 ms", .why = example },
     .{ .path = "docs/guide/workers.md", .text = "4,080 bytes", .why = derived },
+    .{
+        .path = "docs/guide/testing.md",
+        .text = "error[step_new]",
+        .why = "what `check` says of its list (`check_audit_list.zig`), not the build",
+    },
     .{
         .path = "site/docs/13-dev-tools-and-the-cli.md",
         .text = "error[K012]",

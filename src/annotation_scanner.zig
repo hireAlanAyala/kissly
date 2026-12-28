@@ -93,7 +93,9 @@ const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_database_use = @import("annotation_database_use.zig");
 const annotation_get_writes = @import("annotation_get_writes.zig");
 const annotation_size = @import("annotation_size.zig");
+const annotation_audit = @import("annotation_audit.zig");
 const annotation_statuses = @import("annotation_statuses.zig");
+const audit_facts = @import("audit_facts.zig");
 const render_checks = @import("annotation_render_checks.zig");
 const handle_checks = @import("annotation_handle_checks.zig");
 const sql_calls = @import("annotation_sql.zig");
@@ -2007,6 +2009,10 @@ pub const ScanOptions = struct {
     /// read, and the project file says nothing of them, which is a
     /// project with no tables.
     schema_dir: ?[]const u8 = null,
+    /// Where the project's rules and who writes what are written, for the
+    /// list an auditor reads (`audit_facts.zig`): `tiger-web check` gives
+    /// it. Null: nowhere.
+    audit_path: ?[]const u8 = null,
 };
 
 /// After a scan given `client`, once the project's build hook has
@@ -2641,6 +2647,9 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     // after, each against its file, which joins the scan's files then.
     var assets: annotation_files.Assets = annotation_files.assets_none;
     var client: ?annotation_client.Result = null;
+    // The handler files and, once the client's checks have read them, what
+    // they import: the files with code.
+    var files_code = files.items.len;
     if (opts.client) |given| {
         assets = try annotation_files.assets_read(allocator);
         var client_options = given;
@@ -2657,7 +2666,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             error.ScanDirectoryRefused, error.ClientFileNotChecked => return error.BuildRefused,
             else => return err,
         };
-        const files_code = files.items.len;
+        files_code = files.items.len;
         try annotation_files.assets_report(allocator, &diagnostics, &files, assets);
         // The handler files and what they import, and no asset: a
         // script of the project's own may have a `page` of its own.
@@ -2684,6 +2693,16 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     // Summary: every diagnostic, once, sorted.
     const stdout = std.io.getStdOut().writer();
     try diagnostics_report(stderr, files.items, &diagnostics, errors);
+
+    if (opts.audit_path) |path| {
+        try audit_facts.write(path, &try annotation_audit.facts_of(
+            allocator,
+            annotations.items,
+            files.items[0..files_code],
+            op_statuses.items,
+            schema.schema,
+        ));
+    }
 
     try stdout.print("OK: {d} annotations in {s}/\n", .{
         annotations.items.len,

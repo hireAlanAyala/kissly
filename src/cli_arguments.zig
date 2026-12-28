@@ -119,8 +119,9 @@ pub const CheckArgs = struct {
         \\                                                 Play the project's tests, tests/*.test,
         \\                                                 or the ones named, against its handlers
         \\                                                 and a database, in the simulated server.
-        \\                                                 Exit 0: all passed; 1: one failed; 2:
-        \\                                                 one was refused, or there is none
+        \\                                                 Exit 0: all passed; 1: one failed, or
+        \\                                                 audit.txt waits for you; 2: one was
+        \\                                                 refused, or there is none
         \\
     ;
     pub const help = "Usage:\n" ++ usage ++ path_help ++
@@ -128,6 +129,9 @@ pub const CheckArgs = struct {
         \\  A refused test (one with a mistake in it) is said, and the others are
         \\  played. The results are on standard output; a refusal, a note and what a
         \\  build says are on standard error.
+        \\
+        \\  When all of the project's tests pass, its rules and what tested each are
+        \\  written to audit.txt, to be committed (docs/guide/testing.md).
         \\
     ;
 

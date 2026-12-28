@@ -23,6 +23,9 @@ pub fn check_expect(
     try check_tests_expect(shell, project, &.{}, exit, expected);
 }
 
+const audit_new = "note: audit.txt is new: the rules, which tests reach each, and the steps the " ++
+    "rows took. Read it and commit it\n";
+
 const Expected = struct { stdout: []const u8 = "", stderr: []const u8 = "" };
 
 /// The same of the tests named, or of all of them.
@@ -36,6 +39,12 @@ fn check_tests_expect(
     try shell.pushd(project);
     defer shell.popd();
 
+    // The tests of a project here come and go, which is what its list is
+    // there to notice (`audit_kept`): each run begins with none.
+    shell.cwd.deleteFile("audit.txt") catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    };
     const result = try shell.exec_raw("{cli} check {tests}", .{
         .cli = project_tests.cli_exe,
         .tests = tests,
@@ -49,7 +58,9 @@ fn check_tests_expect(
     if (expected.stderr.len == 0) {
         const stdout = try again_left_out(shell.arena.allocator(), result.stdout);
         try std.testing.expectEqualStrings(expected.stdout, stdout);
-        try std.testing.expectEqualStrings("", result.stderr);
+        // Only a run of all the tests, all of which passed, writes one.
+        const audit = exit == 0 and tests.len == 0;
+        try std.testing.expectEqualStrings(if (audit) audit_new else "", result.stderr);
         return;
     }
     try std.testing.expectEqualStrings(expected.stdout, result.stdout);
@@ -240,6 +251,8 @@ test "example shop: its rules, as its own tests state them" {
         if (std.mem.endsWith(u8, entry.name, ".test")) steps_tests += 1;
     }
     assert(steps_tests > 0);
+    const audit = try std.fs.cwd().readFileAlloc(arena, "examples/ecommerce-ts/audit.txt", 1 << 20);
+    try dir.writeFile(.{ .sub_path = "audit.txt", .data = audit });
 
     try shell.pushd(project);
     defer shell.popd();
@@ -256,6 +269,9 @@ test "example shop: its rules, as its own tests state them" {
         "note: not played: tests/money.test.ts\n",
     ));
     try std.testing.expect(std.mem.startsWith(u8, passed.stdout, expected));
+    // The list committed with the shop is that of its code and its tests:
+    // when it is not, `tiger-web check` there writes it again.
+    try audit_expect(arena, dir, audit);
 
     // The functions' own, in the language's tool (docs/guide/testing.md).
     try shell.exec("node --import tsx --test tests/money.test.ts", .{});
@@ -276,6 +292,80 @@ test "example shop: its rules, as its own tests state them" {
     try std.testing.expect(std.mem.startsWith(u8, failed.stdout, place));
     const count = try shell.fmt("\n1 of {d} tests failed\n", .{steps_tests});
     try std.testing.expect(std.mem.endsWith(u8, failed.stdout, count));
+    try audit_expect(arena, dir, audit);
+    try dir.writeFile(.{ .sub_path = path, .data = source });
+    try audit_kept(shell, dir);
+}
+
+fn audit_expect(arena: std.mem.Allocator, dir: std.fs.Dir, expected: []const u8) !void {
+    const text = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    try std.testing.expectEqualStrings(expected, text);
+}
+
+/// `tiger-web check` in the shell's directory, held to its exit code.
+/// What it says on standard error, but of the shop's test of functions.
+fn audit_run(shell: *Shell, exit: u8, arguments: []const []const u8) ![]const u8 {
+    const result = try shell.exec_raw("{cli} check {arguments}", .{
+        .cli = project_tests.cli_exe,
+        .arguments = arguments,
+    });
+    errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
+    return result.stderr;
+}
+
+/// A step a test takes for the first time, and what a test no longer
+/// reaches, wait for a person. In the shop, with two of its tests.
+fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
+    const arena = shell.arena.allocator();
+    const image = try dir.readFileAlloc(arena, "tests/image_of_another.test", 1 << 20);
+    try dir.deleteTree("tests");
+    try dir.deleteFile("audit.txt");
+    try dir.makeDir("tests");
+    try dir.writeFile(.{ .sub_path = "tests/image_of_another.test", .data = image });
+    try std.testing.expectEqualStrings(audit_new, try audit_run(shell, 0, &.{}));
+    try std.testing.expectEqualStrings("", try audit_run(shell, 0, &.{}));
+    const first = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    const step = "step     products.image_status processing -> failed image_failed";
+    try std.testing.expect(std.mem.indexOf(u8, first, step) == null);
+
+    // Its worker's end, in place of what the test says of another's.
+    const at = std.mem.indexOf(u8, image, "process_image $lamp").?;
+    try dir.writeFile(.{ .sub_path = "tests/image_lost.test", .data = try std.mem.concat(
+        arena,
+        u8,
+        &.{ image[0..at], "process_image $lamp ends threw\n    -> image_failed ok\n" },
+    ) });
+    // Named, it is played and nothing is said of the list.
+    const named = try audit_run(shell, 0, &.{"tests/image_lost.test"});
+    try std.testing.expectEqualStrings("", named);
+    try audit_expect(arena, dir, first);
+
+    const refused = try audit_run(shell, 1, &.{});
+    try std.testing.expectEqualStrings("error[step_new]: the tests took 1 step that audit.txt " ++
+        "does not have\n  " ++ step ++ " " ** 8 ++ "seen in image_lost.test\n" ++
+        "  = why: rows now go where none was seen to go: a person says whether they may\n" ++
+        "  = help: if they may: `mv tigerweb/check/audit.txt audit.txt`; if not, correct the " ++
+        "action\n", refused);
+    try audit_expect(arena, dir, first);
+    try dir.rename("tigerweb/check/audit.txt", "audit.txt");
+    try std.testing.expectEqualStrings("", try audit_run(shell, 0, &.{}));
+    const second = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    try std.testing.expect(std.mem.indexOf(u8, second, step) != null);
+
+    // The test gone, what only it reached is lost: the status and the step.
+    try dir.deleteFile("tests/image_lost.test");
+    const lost = try audit_run(shell, 1, &.{});
+    try std.testing.expect(std.mem.startsWith(u8, lost, "error[reach_lost]: no test reaches 2 " ++
+        "lines of audit.txt that one reached\n  rule     image_failed ok "));
+    try std.testing.expect(std.mem.indexOf(u8, lost, "\n  " ++ step) != null);
+    try audit_expect(arena, dir, second);
+
+    // With the list as it was, nothing waits any more.
+    try dir.writeFile(.{ .sub_path = "audit.txt", .data = first });
+    try std.testing.expectEqualStrings("", try audit_run(shell, 0, &.{}));
+    const waiting = dir.access("tigerweb/check/audit.txt", .{});
+    try std.testing.expectError(error.FileNotFound, waiting);
 }
 
 /// Three actions beside the scaffold's: an item that is its maker's, by
