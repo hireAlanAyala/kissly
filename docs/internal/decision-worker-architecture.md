@@ -161,12 +161,39 @@ action that asked for any worker. Two rules, both in `server_workers.zig`:
   operation's one dispatch cannot be refused, and counted at the second
   worker it would have no bound. The cost is that a chain shares its
   first worker's fate; the guide says so.
-- *Processes* (`run_has_room`): no worker runs in more than
-  (processes - 1) / 2 at once, at least one (`protocol.worker_runs_max`),
-  counted at the worker that runs, over every slot not free: a run that is
-  being stopped still has its process. `processes` is what the supervisor
-  keeps, not what is ready now, so a process that dies changes no
-  worker's share.
+- *Processes* (`run_has_room`, `protocol.worker_run_may`): a worker with
+  nothing running may take any free process; its second run starts only if
+  one is free after it, and each after that only if two are
+  (`worker_processes_kept`). Counted at the worker that runs, over every
+  slot not free: a run that is being stopped still has its process. A
+  process that died is not free until another is in its place. The oldest
+  dispatch that may run is next.
+
+What the rule guarantees, over every order in which the runs of five
+workers can start and end (a test in `protocol.zig` goes through them all,
+and holds this table):
+
+| Processes | States | One worker alone runs | Fewest workers that hold every process while another waits | The same with one process dead |
+|---|---|---|---|---|
+| 1 | 6 | 1 | 1 | 0 |
+| 2 | 16 | 1 | 2 | 1 |
+| 3 | 51 | 2 | 2 | 1 |
+| 4 | 86 | 2 | 3 | 2 |
+| 5 | 202 | 3 | 3 | 2 |
+| 6 | 392 | 4 | 3 | 2 |
+| 7 | 652 | 5 | 3 | 2 |
+| 8 | 1,062 | 6 | 3 | 2 |
+
+In one sentence: with 4 processes or more, all alive, a worker with
+nothing running waits only while three or more others hold every process,
+and one worker never holds more than all but two (with 4, two). The owner's
+side of it, stated and accepted (2026-12-27):
+
+- With 3 processes two workers can hold them all, two runs and one.
+- While a process is dead, two can: the free one died. The wait ends when
+  another is started in its place.
+- Beside a silent worker that holds all but two, a healthy one runs one at
+  a time, whatever `--workers` is: its second run would take the last.
 
 The place is not in the log: a dispatch's place follows from the entries
 before it (`resolve_recovered` gives the place of the dispatch an entry
@@ -177,7 +204,10 @@ dispatches with no place to count at: they count at the worker they are
 of.
 
 Rejected: *keep one process free of each worker's reach* (the first
-design): a second slow service takes it. *Count a chain at the worker it
+design): a second slow service takes it. *A cap*, at most
+(processes - 1) / 2 for one worker (built first, 2026-12-27): it left
+processes idle beside work that waited, and one busy worker ended half as
+many runs a second; the owner accepts no such loss. *Count a chain at the worker it
 came to*: no bound, above.
 
 **Separate SHM region.** Request handling (data plane) is bounded

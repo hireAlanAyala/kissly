@@ -5047,12 +5047,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 assert(dispatch.state == .ended);
                 assert(dispatch.in_slot);
             }
-            // No worker keeps more processes than its share of them.
-            for (&server.worker_dispatch.entries) |*entry| {
-                if (entry.state == .free) continue;
-                const runs = server.worker_dispatch.runs_of(entry.worker);
-                assert(runs <= server.processes.worker_runs_max());
-            }
         }
 
         /// A slot that runs a stream's render pairs with its place and

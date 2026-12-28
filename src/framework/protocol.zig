@@ -200,33 +200,56 @@ pub const worker_processes_max: u8 = 16;
 /// --workers`; `dev` starts 2). What it bounds: the runs in progress at
 /// once, one per process (`docs/internal/decision-worker-architecture.md`:
 /// the server stops a run by killing its process, so a process runs one
-/// run). Why 5: a worker runs in two of them at most
-/// (`worker_runs_max`), so two workers whose services do not answer
-/// leave one process for all the others; four would let one worker run
-/// in one process only. What going over gets: a dispatch with no idle
-/// process waits in the pending index, its timeout not yet counting;
-/// when its worker's places are full, a handle that asks for one more is
-/// refused with nothing applied. What it costs: a process's memory each,
-/// 55 MB with nothing to do and 80 MB at work (the example's, measured
-/// 2026-12-27 as what it does not share). Who checks: `start` refuses a count over
+/// run). Why 6: one busy worker alone runs in four of them
+/// (`worker_runs_alone`), as many as it had when every worker shared the
+/// 4 there were until 2026-12-27, and two are kept for the others. What
+/// going over gets: a dispatch with no idle process waits in the pending
+/// index, its timeout not yet counting; when its worker's places are
+/// full, a handle that asks for one more is refused with nothing
+/// applied. What it costs: a process's memory each, 55 MB with nothing
+/// to do and 80 MB at work (the example's, measured 2026-12-27 as what
+/// it does not share). Who checks: `start` refuses a count over
 /// `worker_processes_max`; a project with no worker starts none.
-pub const worker_processes_default: u8 = 5;
+pub const worker_processes_default: u8 = 6;
 
-/// How many of `processes` worker processes one worker may run in at
-/// once: under half of them, and one at the least. What it bounds: what
-/// a worker whose service does not answer can take from the others for
-/// as long as its timeout. Why under half and not all but one: with one
-/// left free, a second such worker takes it. Two such workers leave a
-/// process free from 3 processes on; three can fill them all, a stated
-/// limit whose cure is another `--workers`. With 1 or 2 processes the
-/// one at the least is all there is to give. What one more run gets: it
-/// waits, its timeout not yet counting, while another worker's dispatch
-/// is given the idle process. Who checks: `Workers.run_has_room` in
-/// `server_workers.zig`.
-pub fn worker_runs_max(processes: u8) u8 {
+/// The most processes the next run of one worker has to leave free for
+/// the others. What it bounds: what a worker whose service does not
+/// answer can take for as long as its timeout. Why 2: with one, a second
+/// such worker takes it; with two, only three or more can hold every
+/// process. Three can, whatever `--workers` is: a stated limit, which
+/// their timeouts end. What it costs: one busy worker alone never runs
+/// in the last two. Who checks: `worker_run_may`.
+pub const worker_processes_kept: u8 = 2;
+
+/// Whether a worker that runs in `runs` processes may run in one of the
+/// `free` ones too. Its first run needs a free process and no more, its
+/// second has to leave one free, and each after that two
+/// (`worker_processes_kept`): so a worker takes the processes no other
+/// uses, and the more it has the more it leaves. `free` is counted
+/// before the run starts. What a refusal gets: the dispatch waits, its
+/// timeout not yet counting, and another worker's may start.
+///
+/// What it guarantees is counted in the tests below, over every order of
+/// starts and ends. With 4 processes or more, all alive, a worker with
+/// nothing running waits only while three or more others hold every
+/// process. With 3, two can hold them all (two runs and one). With 1 or
+/// 2 a worker runs in one, and with 2 one other cannot stop it.
+/// Who asks: `Workers.run_has_room` in `server_workers.zig`.
+pub fn worker_run_may(runs: u8, free: u8) bool {
+    assert(runs + free <= worker_processes_max);
+    if (free == 0) return false;
+    return free - 1 >= @min(runs, worker_processes_kept);
+}
+
+/// In how many of `processes` one worker runs when no other does: all
+/// but two, from 4 processes on.
+pub fn worker_runs_alone(processes: u8) u8 {
     assert(processes <= worker_processes_max);
-    const runs: u8 = @max(1, (processes -| 1) / 2);
-    assert(runs == 1 or 2 * runs < processes);
+    var runs: u8 = 0;
+    // Bounded: each pass takes one of the processes.
+    while (worker_run_may(runs, processes - runs)) runs += 1;
+    assert(runs <= processes);
+    assert((runs == 0) == (processes == 0));
     return runs;
 }
 
@@ -265,10 +288,11 @@ pub const worker_timeout_min_ms = 1_000;
 /// dispatches of the worker that calls it are made. Each run holds
 /// its process for its whole timeout and the grace after it, up to 10
 /// minutes and 5 seconds at this most, while the dispatches waiting for
-/// a process hold their places: with 5 processes, two of them its own
-/// (`worker_runs_max`), the last of the 16 ends after eight such runs,
-/// about 80 minutes. Until the first ends, every handle that asks for
-/// that worker is refused, nothing applied; the other workers have their
+/// a process hold their places. Alone in four of the 6 processes
+/// (`worker_runs_alone`), the last of the 16 ends after four such runs,
+/// about 40 minutes; beside other silent workers that leave it one, after
+/// 16, about 160. Until the first ends, every handle that asks for that
+/// worker is refused, nothing applied; the other workers have their
 /// places and, one silent service or two, a process.
 /// Ten minutes gives a job that is long by nature (an image, a report,
 /// an export) its room. A job longer than that is several workers,
@@ -293,9 +317,11 @@ comptime {
     assert(worker_processes_max >= 1);
     assert(worker_processes_default >= 1);
     assert(worker_processes_default <= worker_processes_max);
-    // Two workers whose services do not answer leave a process free.
-    assert(2 * worker_runs_max(worker_processes_default) < worker_processes_default);
-    assert(worker_runs_max(worker_processes_default) == 2);
+    // One busy worker runs in as many as before each had places of its
+    // own, and leaves the rest what is kept for them.
+    assert(worker_runs_alone(worker_processes_default) == 4);
+    assert(worker_processes_kept >= 1);
+    assert(worker_processes_kept < worker_processes_default);
     assert(worker_stop_grace_ms > 0);
     assert(worker_stop_grace_ms == sidecar_response_timeout_ms);
     // The grace is short beside the longest timeout: a stop adds
@@ -1715,11 +1741,138 @@ pub fn operation_context_read(args: []const u8) ?OperationContext {
     return context;
 }
 
-test "worker_runs_max: under half of the processes, and one at the least" {
-    const expected = [_]u8{ 1, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7 };
-    comptime assert(expected.len == worker_processes_max + 1);
-    for (expected, 0..) |runs, processes| {
-        try std.testing.expectEqual(runs, worker_runs_max(@intCast(processes)));
+test "worker_run_may: the first run needs a process, the second leaves one, the next two" {
+    const least = [_]u8{ 1, 2, 3, 3, 3 };
+    for (least, 0..) |free_least, runs| {
+        for (0..9) |free| {
+            const may = worker_run_may(@intCast(runs), @intCast(free));
+            try std.testing.expectEqual(free >= free_least, may);
+        }
+    }
+    const alone = [_]u8{ 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 };
+    comptime assert(alone.len == worker_processes_max + 1);
+    for (alone, 0..) |runs, processes| {
+        try std.testing.expectEqual(runs, worker_runs_alone(@intCast(processes)));
+    }
+}
+
+/// The rule, over every state that some order of starts and ends of
+/// runs leads to: how many processes each of five workers runs in, and
+/// how many processes are gone, their places not yet started again. A
+/// dispatch that waits changes nothing until it starts, so every order
+/// of asks is among these.
+const RunsModel = struct {
+    const workers = 5;
+    const processes_most = 8;
+    const runs_values = processes_most + 1;
+    /// Each worker's runs, and whether a process is gone.
+    const states_max = std.math.powi(usize, runs_values, workers) catch unreachable;
+
+    const State = struct {
+        runs: [workers]u8 = @splat(0),
+        gone: u8 = 0,
+
+        fn busy(state: *const State) u8 {
+            var sum: u8 = 0;
+            for (state.runs) |runs| sum += runs;
+            return sum;
+        }
+
+        fn holders(state: *const State) u8 {
+            var count: u8 = 0;
+            for (state.runs) |runs| count += @intFromBool(runs > 0);
+            return count;
+        }
+
+        fn number(state: *const State) usize {
+            assert(state.gone <= 1);
+            var value: usize = state.gone;
+            for (state.runs) |runs| value = value * runs_values + runs;
+            return value;
+        }
+    };
+
+    processes: u8,
+    /// Whether one process at a time may be gone.
+    gone_most: u8,
+    seen: [2 * states_max]bool = @splat(false),
+    /// The states found, in the order found; those past `read` are to be
+    /// followed.
+    states: [4096]State = undefined,
+    states_count: u16 = 0,
+    runs_most: u8 = 0,
+    /// The fewest workers that hold every process while another, with
+    /// nothing running, has to wait.
+    holders_fewest: u8 = workers,
+
+    fn add(model: *RunsModel, state: State) void {
+        assert(state.busy() + state.gone <= model.processes);
+        if (model.seen[state.number()]) return;
+        model.seen[state.number()] = true;
+        model.states[model.states_count] = state;
+        model.states_count += 1;
+    }
+
+    fn explore(model: *RunsModel) !void {
+        model.add(.{});
+        var read: u16 = 0;
+        // Bounded: each pass reads one state, each found once.
+        while (read < model.states_count) : (read += 1) {
+            const state = model.states[read];
+            const free = model.processes - state.gone - state.busy();
+            for (0..workers) |worker| {
+                const runs = state.runs[worker];
+                model.runs_most = @max(model.runs_most, runs);
+                var next = state;
+                if (worker_run_may(runs, free)) {
+                    next.runs[worker] = runs + 1;
+                    model.add(next);
+                } else if (runs == 0) {
+                    // Only for want of a process: never beside one.
+                    try std.testing.expectEqual(@as(u8, 0), free);
+                    model.holders_fewest = @min(model.holders_fewest, state.holders());
+                }
+                if (runs == 0) continue;
+                next = state;
+                next.runs[worker] = runs - 1;
+                model.add(next);
+                // Its process dies, and its run ends with it.
+                next.gone += 1;
+                if (next.gone <= model.gone_most) model.add(next);
+            }
+            var next = state;
+            next.gone = 1 - state.gone;
+            const room = free > 0 or state.gone == 1;
+            if (room and next.gone <= model.gone_most) model.add(next);
+        }
+    }
+};
+
+test "worker_run_may: who can hold every process, over every order of starts and ends" {
+    // The table of `docs/internal/decision-worker-architecture.md`.
+    const Row = struct { states: u16, runs_most: u8, holders: u8, holders_gone: u8 };
+    const rows = [RunsModel.processes_most]Row{
+        .{ .states = 6, .runs_most = 1, .holders = 1, .holders_gone = 0 },
+        .{ .states = 16, .runs_most = 1, .holders = 2, .holders_gone = 1 },
+        .{ .states = 51, .runs_most = 2, .holders = 2, .holders_gone = 1 },
+        .{ .states = 86, .runs_most = 2, .holders = 3, .holders_gone = 2 },
+        .{ .states = 202, .runs_most = 3, .holders = 3, .holders_gone = 2 },
+        .{ .states = 392, .runs_most = 4, .holders = 3, .holders_gone = 2 },
+        .{ .states = 652, .runs_most = 5, .holders = 3, .holders_gone = 2 },
+        .{ .states = 1062, .runs_most = 6, .holders = 3, .holders_gone = 2 },
+    };
+    for (rows, 1..) |row, processes| {
+        var model: RunsModel = .{ .processes = @intCast(processes), .gone_most = 0 };
+        try model.explore();
+        try std.testing.expectEqual(row.states, model.states_count);
+        try std.testing.expectEqual(row.runs_most, model.runs_most);
+        try std.testing.expectEqual(worker_runs_alone(@intCast(processes)), model.runs_most);
+        try std.testing.expectEqual(row.holders, model.holders_fewest);
+
+        var model_gone: RunsModel = .{ .processes = @intCast(processes), .gone_most = 1 };
+        try model_gone.explore();
+        try std.testing.expectEqual(row.runs_most, model_gone.runs_most);
+        try std.testing.expectEqual(row.holders_gone, model_gone.holders_fewest);
     }
 }
 

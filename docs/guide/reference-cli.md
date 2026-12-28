@@ -223,7 +223,7 @@ Arguments, in order: `<data>`.
 | `--failures-inputs` | nothing | off |
 | `--failures-calls` | nothing | off |
 | `--failures-on-page` | nothing | off |
-| `--workers` | a number | 5 |
+| `--workers` | a number | 6 |
 
 Everything after `--` is the command that runs the sidecar.
 

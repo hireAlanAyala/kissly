@@ -389,7 +389,7 @@ its process, without failing a request or another worker.
 
 | | Worker processes |
 |---|---|
-| `tiger-web start` | 5, or `--workers=N`, 1 to 16 |
+| `tiger-web start` | 6, or `--workers=N`, 1 to 16 |
 | `tiger-web dev` | 2 |
 | A project with no worker | none, whatever the flag |
 
@@ -410,14 +410,29 @@ worker. A timer or module state a run leaves behind can reach into the
 next run whether it failed or not; `tiger-web replay --all` is what
 finds a handler that depends on it.
 
-**One worker runs in at most two of the five at once**, so that a
-worker whose service is slow does not take the processes of the others.
-The rule is half of the processes less one: 2 of 5, 3 of 7, 7 of 16,
-and never less than 1. An application with one worker therefore runs it
-twice at once, not five times. Work that is one kind and has to go faster
-needs more processes: `--workers=9` runs one worker 4 times at once.
-Under `dev` it is 1 of 2: a run that waits for a service keeps the next
-of the same worker waiting until it ends.
+**One worker uses the processes no other needs, and leaves some free.**
+Its first run needs a free process and no more. Its second starts only if
+one is still free after it, and each after that only if two are. So one
+busy worker runs four times at once in the six, and another worker's run
+finds a process at once:
+
+| `--workers` | One worker alone runs |
+|---|---|
+| 1 or 2 (`dev` has 2) | once at a time |
+| 3 or 4 | 2 at once |
+| 5 | 3 at once |
+| 6, the default | 4 at once |
+| more | all but two |
+
+Two things follow:
+
+- **Beside a worker whose service is silent, another runs one at a
+  time.** The silent one holds four of the six until its `// timeout`
+  ends a run. The next worker has a process, and its second run would
+  take the last one, so it waits. More processes do not help here, as the
+  silent one takes all but two of any number: a short `// timeout` does.
+- **A process that died is not free until another is started in its
+  place**, a moment later. Until then a run may wait that would not.
 
 When no process is free for it:
 
@@ -436,14 +451,14 @@ When no process is free for it:
   ```
 
 - **The oldest dispatch runs first** when a process comes free. One
-  whose worker already runs as often as it may is passed over.
+  whose worker has to leave the free processes to others is passed over.
 - **If no worker process is running at all**, dispatches wait without
   end, the places fill, and from then on every request that
   dispatches is refused the same way.
 
 **One slow service does not stop the others.** With a card company that
-never answers, `charge_card` fills its own 16 places and runs in its own
-two processes. A sign-in code is still sent, and a booking that asks for
+never answers, `charge_card` fills its own 16 places and runs in four of
+the six processes. A sign-in code is still sent, and a booking that asks for
 no worker is still taken. What each worker needs of you is a short
 `// timeout` when its service should answer quickly: it is what frees its
 places. Three things to know:
@@ -459,9 +474,9 @@ places. Three things to know:
   refused whole when either is full. A cron too, so write one cron for
   each kind of work that is owed: one that sends mail and refunds money
   does neither while the mail service is down.
-- **Three slow services at once still fill five processes**, two and two
-  and one, and the rest wait. Start the server with more
-  (`--workers=9`) when your application calls that many.
+- **Three silent services at once can hold every process**, and then the
+  rest wait. Two cannot. More processes do not change this, they only make
+  it take more runs: what ends it is a short `// timeout`.
 
 ## A worker's reads
 
@@ -699,8 +714,8 @@ What it cannot do, and you should plan for:
 | Queries by one run | 64 |
 | Time a worker has | its own `// timeout`, 1 second to 10 minutes, required |
 | Past it, before its process is killed | 5 seconds |
-| Worker processes | 5 under `start` (`--workers`, 1 to 16), 2 under `dev` |
-| Processes one worker runs in at once | half of the processes less one: 2 of 5, and at least 1 |
+| Worker processes | 6 under `start` (`--workers`, 1 to 16), 2 under `dev` |
+| Processes one worker runs in at once | all that are free, but its second run leaves one free and each after that two: 4 of 6 alone |
 | Dispatches of one worker waiting or running at once | 16, and 16 more held. Past that, the request whose handler asks for one more is refused and nothing of it is saved: the user gets the framework's failure page, saying nothing was changed and to try again |
 
 Past the first two the call throws, in the handler that made it.

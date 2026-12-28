@@ -314,7 +314,7 @@ pub fn SimulationType(comptime Driver: type) type {
         }
 
         fn processes_start(sim: *Simulation) void {
-            sim.server.processes.supervised_enable(sim.options.workers);
+            sim.server.processes.supervised_enable();
             sim.call_holders = @splat(.{});
             sim.process_start(&sim.requests, .requests, place_requests, client_requests);
             sim.worker_runs = @splat(null);
@@ -500,11 +500,11 @@ pub fn SimulationType(comptime Driver: type) type {
             for (index.entries[0..index.len]) |*dispatch| {
                 switch (dispatch.state) {
                     // It starts once a process is free, and its worker
-                    // runs in no more than it may.
+                    // leaves the others enough.
                     .pending => {
                         const worker: App.Operation = @enumFromInt(dispatch.operation);
-                        const room = Server.Workers.run_has_room(&sim.server, worker);
-                        if (room and sim.worker_idle()) return false;
+                        const free = sim.workers_idle();
+                        if (Server.Workers.run_has_room(&sim.server, worker, free)) return false;
                     },
                     .running => if (!sim.run_stands(dispatch.id)) return false,
                     // What it came to is submitted, unless its failure
@@ -515,11 +515,12 @@ pub fn SimulationType(comptime Driver: type) type {
             return true;
         }
 
-        fn worker_idle(sim: *const Simulation) bool {
+        fn workers_idle(sim: *const Simulation) u8 {
+            var count: u8 = 0;
             for (sim.workers[0..sim.options.workers]) |*worker| {
-                if (sim.server.worker_dispatch.idle(worker.process.id)) return true;
+                count += @intFromBool(sim.server.worker_dispatch.idle(worker.process.id));
             }
-            return false;
+            return count;
         }
 
         /// Whether the run of this dispatch is with a process, which was

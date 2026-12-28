@@ -552,12 +552,14 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(server.worker_dispatch.entry_of(process) == null);
         }
 
-        /// A worker process to give a run to: ready, and holding no
+        /// The worker processes a run can be given to, how many and the
+        /// first: ready, and holding no
         /// entry (`WorkerDispatch.idle`): no run is out to it, none of
         /// its answers waits, and none of its runs is being stopped. A
         /// process runs one run at a time (I7), so that stopping a run
         /// (killing its process) stops that run and nothing else.
-        pub fn worker_channel_idle(server: *const Server) ?*const SidecarChannel {
+        pub fn worker_channels_idle(server: *const Server) WorkerChannelsIdle {
+            var idle: WorkerChannelsIdle = .{ .count = 0, .first = null };
             for (&server.processes.channels) |*channel| {
                 if (!channel.ready) continue;
                 if (channel.role != .worker) continue;
@@ -565,10 +567,15 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // Reaped, its close not yet read: it runs nothing, and a
                 // run given it would wait for that close to end it.
                 if (channel.reaped) continue;
-                if (server.worker_dispatch.idle(channel.process)) return channel;
+                if (!server.worker_dispatch.idle(channel.process)) continue;
+                if (idle.first == null) idle.first = channel;
+                idle.count += 1;
             }
-            return null;
+            assert(idle.count <= constants.worker_processes_max);
+            return idle;
         }
+
+        const WorkerChannelsIdle = struct { count: u8, first: ?*const SidecarChannel };
 
         /// Give `pending` dispatches to idle worker processes, each in a
         /// free worker slot, in the order of the pending index. That is
@@ -578,7 +585,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// finds a process and a slot for it, so the order decides only
         /// which of several waiting goes first when processes are
         /// short. Stops when no process is idle or no slot is free, or
-        /// every worker waited for runs in as many processes as it may
+        /// every worker waited for has to leave the idle ones to others
         /// (`run_has_room`): the dispatch waits, pending, and its timeout
         /// counts from when it is sent.
         ///
@@ -600,14 +607,18 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             if (server.saves.refusal() != null) return;
             const index = server.pending_index;
             assert(index.len <= index.entries.len);
+            // Nearly always so, and asked at every poll: nothing waits,
+            // and no process is counted.
+            if (index.len == 0) return;
             // Bounded: each pass starts one run, and the last finds no
             // dispatch that may run or no process idle.
             for (0..index.entries.len + 1) |_| {
                 // First, for its cost: with every process in a run, no
                 // tick reads the index, which holds as many dispatches
                 // as the project's workers have places.
-                const channel = worker_channel_idle(server) orelse return;
-                const dispatch = pending_next(server) orelse return;
+                const idle = worker_channels_idle(server);
+                const channel = idle.first orelse return;
+                const dispatch = pending_next(server, idle.count) orelse return;
                 assert(dispatch.state == .pending);
                 // A worker's function is started at most once per
                 // dispatch (I2): nothing sets `running` back to
@@ -645,21 +656,24 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             } else unreachable;
         }
 
-        /// Whether `worker` may run in one more process: it runs in fewer
-        /// than its share of them (`constants.worker_runs_max`). A run
-        /// counts for as long as it keeps a process from the others: one
-        /// told to stop until its process has finished or is reaped too
+        /// Whether `worker` may run in one more process, `free` of them
+        /// idle: the more it runs in, the more it has to leave
+        /// (`constants.worker_run_may`). A run counts for as long as it
+        /// keeps a process from the others: one told to stop until its
+        /// process has finished or is reaped too
         /// (`WorkerDispatch.runs_of`). By the worker that runs, and not
-        /// the place it holds: the process waits for its service.
-        pub fn run_has_room(server: *const Server, worker: App.Operation) bool {
+        /// the place it holds: the process waits for its service. A
+        /// process that died is not free until another is started in its
+        /// place: until then the workers with runs may have fewer.
+        pub fn run_has_room(server: *const Server, worker: App.Operation, free: u8) bool {
             assert(worker.is_worker());
             const runs = server.worker_dispatch.runs_of(@intFromEnum(worker));
-            return runs < server.processes.worker_runs_max();
+            return constants.worker_run_may(runs, free);
         }
 
         /// The oldest dispatch whose run has not started (its id:
         /// `DispatchId.older`) and whose worker may run in one more
-        /// process (`run_has_room`), or null. Not the index's order, which a
+        /// of the `free` processes (`run_has_room`), or null. Not the index's order, which a
         /// resolve changes (`PendingIndex.resolve` moves the last entry
         /// into the place freed): in that order, a chain of workers,
         /// each dispatched into the place its predecessor's resolve
@@ -667,7 +681,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// dispatch behind it never ran while worker processes were
         /// fewer than the chains. Oldest first, as the operations of
         /// ended runs are submitted (`submitted_next`).
-        fn pending_next(server: *Server) ?*pd.PendingDispatch {
+        fn pending_next(server: *Server, free: u8) ?*pd.PendingDispatch {
             const index = server.pending_index;
             var oldest: ?*pd.PendingDispatch = null;
             for (index.entries[0..index.len]) |*dispatch| {
@@ -675,7 +689,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 if (oldest) |other| {
                     if (!dispatch.id.older(other.id)) continue;
                 }
-                if (!run_has_room(server, @enumFromInt(dispatch.operation))) continue;
+                if (!run_has_room(server, @enumFromInt(dispatch.operation), free)) continue;
                 oldest = dispatch;
             }
             return oldest;

@@ -288,8 +288,7 @@ signals it").
      ended, unless the worker puts that in its data. Not designed.
    - [x] **One worker can take every worker process** (found
      2026-12-10 of places; reworded 2026-12-17; built 2026-12-27: each
-     worker has its own places and a share of the processes, over it a
-     dispatch waits, `decision-worker-architecture.md`). The worker
+     worker has its own places and leaves processes to the others, `decision-worker-architecture.md`). The worker
      processes (4 by default then, `--workers`) were shared, and a worker with a long
      timeout calling a service that has gone down can hold all of them
      for its whole timeout (up to 10 minutes, then the grace before the

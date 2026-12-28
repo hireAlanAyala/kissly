@@ -214,10 +214,12 @@ whole reasoning is written beside it.
   its time ran out) before the loss is taken for its own doing:** 2. One loss
   can be an accident of a process many actions share; a second for the same
   dispatch is not. `submitted_lost_max`
-- **Worker processes, when `--workers` is not given:** 5. One worker runs in
-  under half of them at once, and in one at the least: in 2 of 5, so two
-  workers whose services do not answer leave a process for the rest.
+- **Worker processes, when `--workers` is not given:** 6. One busy worker runs
+  in 4 of them, and 2 are kept for the others' runs.
   `worker_processes_default`
+- **Worker processes the third run of one worker, and each after it, leaves
+  free; the second leaves one:** 2. So one worker whose service does not
+  answer, or two, leave a process for the rest. `worker_processes_kept`
 - **The most `--workers` may be:** 16. Each has its room in the workers'
   shared memory from the server's start, and is a runtime of the handlers'
   language. `worker_processes_max`

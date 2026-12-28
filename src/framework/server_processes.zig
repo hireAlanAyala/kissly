@@ -29,7 +29,6 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const constants = @import("constants.zig");
 const marks = @import("marks.zig");
 const protocol = @import("protocol.zig");
 // The server's scope: these lines are the server's, wherever they are.
@@ -136,7 +135,7 @@ pub const SidecarChannel = struct {
     handlers_fingerprint: u128 = 0,
     /// What the process runs, as its READY said: requests (handlers,
     /// in a pipeline slot: `ready_channel`), or one worker's run at a
-    /// time (`Workers.worker_channel_idle`). Never both: killing a
+    /// time (`Workers.worker_channels_idle`). Never both: killing a
     /// worker process to stop its run must stop nothing else.
     role: @import("protocol.zig").ProcessRole = .requests,
     /// This connection's process was asked killed (`sidecar_kill_record`),
@@ -235,36 +234,16 @@ pub fn SidecarProcessesType(comptime options: struct {
         /// (`sidecar_ready_attested`).
         supervised: SupervisedTableType(connections_max) = .{},
 
-        /// The worker processes its owner keeps running
-        /// (`supervised_enable`): those started, and those that are to be
-        /// started again.
-        supervised_workers: u8 = 0,
-
         /// The server's owner supervises its sidecar processes
-        /// (main.zig, before the first is started), `workers` of them
-        /// worker processes: from now on a
+        /// (main.zig, before the first is started): from now on a
         /// process pairs only if it is one of them
         /// (`sidecar_ready_attested`), and its kill is asked when it is
         /// given up on.
-        pub fn supervised_enable(processes: *SidecarProcesses, workers: u8) void {
+        pub fn supervised_enable(processes: *SidecarProcesses) void {
             assert(!processes.supervised.enabled);
-            assert(workers <= options.workers_max);
             for (processes.supervised.places) |place| assert(place == null);
             for (&processes.channels) |*channel| assert(!channel.ready);
             processes.supervised.enabled = true;
-            processes.supervised_workers = workers;
-        }
-
-        /// In how many worker processes one worker may run at once
-        /// (`constants.worker_runs_max`): of those the supervisor keeps
-        /// running, whether each runs now or is being started again, so
-        /// that a process that dies takes nothing from any worker's
-        /// share. (A server whose owner supervises nothing pairs no
-        /// worker process: none runs there.)
-        pub fn worker_runs_max(processes: *const SidecarProcesses) u8 {
-            assert(processes.supervised_workers <= options.workers_max);
-            if (!processes.supervised.enabled) assert(processes.supervised_workers == 0);
-            return constants.worker_runs_max(processes.supervised_workers);
         }
 
         /// The supervisor started `process`, its `index`th: told before
@@ -1107,7 +1086,7 @@ fn test_ready(process: u64, role: protocol.ProcessRole) protocol.ReadyPayload {
 test "processes: only a process started, from its own group and itself, is paired" {
     const testing = std.testing;
     var processes: TestProcesses = .{};
-    processes.supervised_enable(1);
+    processes.supervised_enable();
     processes.supervised_started(0, .{ .id = 11, .role = .requests, .group = 100 });
     processes.supervised_started(1, .{ .id = 12, .role = .worker, .group = 200 });
     const peer: Peer = .{ .group = 100, .pid = 100 };
@@ -1148,7 +1127,7 @@ test "processes: only a process started, from its own group and itself, is paire
 test "processes: a kill names the process of its connection, and is asked once" {
     const testing = std.testing;
     var processes: TestProcesses = .{};
-    processes.supervised_enable(1);
+    processes.supervised_enable();
     const roles = [_]protocol.ProcessRole{ .requests, .worker, .worker };
     for (roles, 0..) |role, place| {
         const index: u8 = @intCast(place);

@@ -59,8 +59,8 @@ the deadline is not read (`docs/guide/workers.md`, "How long a worker
 may run").
 
 Why a most: a running worker holds one of the server's worker
-processes (5 by default) for as long as it runs, and a dead outside
-service holds all that one worker may have (2 of 5) for the whole limit
+processes (6 by default) for as long as it runs, and a dead outside
+service holds all that one worker may have (4 of 6) for the whole limit
 and the grace; its dispatches wait in its 16 places, and once those are
 full every handle that asks for it is refused. (Until 2026-12-27 it held
 every process and every place, the other workers' too.) A run is started once (owner, 2026-12-13): one whose process

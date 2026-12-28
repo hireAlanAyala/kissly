@@ -1655,21 +1655,25 @@ const failing_workers = [_]Failing{
         "`// timeout`, or have the handle refuse before it asks\n",
     },
     .{
-        .written = "test: a worker that waits\n\n" ++ asks(8) ++
-            "answer $i8 ends threw\n    -> answer_failed ok\n",
+        .written = "test: a worker that waits\n\n" ++ asks(15) ++
+            "answer $i15 ends threw\n    -> answer_failed ok\n",
         .shown = 
         \\failed: a worker that waits
-        \\  --> {file}:19:1
+        \\  --> {file}:33:1
         \\   |
-        \\19 | answer $i8 ends threw
-        \\   | ^^^^^^ it waits to run: a worker runs 7 times at once here, and `answer` does already
+        \\33 | answer $i15 ends threw
+        \\
+    ++
+        "   | ^^^^^^ it waits to run: 14 of the 16 processes here are in a run, and what is " ++
+        "free is kept for the other workers\n" ++
         \\   |
         \\   = note:
         \\       say how one asked for before it ends, first
         \\
     ++
         "       running here: answer $i1, answer $i2, answer $i3, answer $i4, " ++
-        "answer $i5, answer $i6, answer $i7, answer $i8 (waits)\n",
+        "answer $i5, answer $i6, answer $i7, answer $i8, answer $i9, answer $i10, " ++
+        "answer $i11, answer $i12, answer $i13, answer $i14, answer $i15 (waits)\n",
     },
 };
 

@@ -414,8 +414,13 @@ pub const met = [_]Limit{
     }),
     of(.workers, protocol, "worker_processes_default", .count, .{
         .what = "Worker processes, when `--workers` is not given",
-        .why = "One worker runs in under half of them at once, and in one at the least: in 2 " ++
-            "of 5, so two workers whose services do not answer leave a process for the rest.",
+        .why = "One busy worker runs in 4 of them, and 2 are kept for the others' runs.",
+    }),
+    of(.workers, protocol, "worker_processes_kept", .count, .{
+        .what = "Worker processes the third run of one worker, and each after it, leaves " ++
+            "free; the second leaves one",
+        .why = "So one worker whose service does not answer, or two, leave a process for " ++
+            "the rest.",
     }),
     of(.workers, protocol, "worker_processes_max", .count, .{
         .what = "The most `--workers` may be",

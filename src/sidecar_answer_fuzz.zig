@@ -1772,7 +1772,7 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     // The fuzzer is the server's owner: it tells the server of each
     // process it starts (`supervised_tell`), and the server pairs no
     // other, and asks each kill by its id.
-    env.server.processes.supervised_enable(1);
+    env.server.processes.supervised_enable();
     client_connect(env);
 }
 

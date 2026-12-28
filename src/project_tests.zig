@@ -3854,7 +3854,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     try project_tests_secrets.check_cookie(&server);
 
     // The project has a worker: beside its sidecar, the server runs its
-    // worker processes, five unless told otherwise.
+    // worker processes, six unless told otherwise.
     const workers_first = try worker_pids_wait(&server, null);
 
     // The sidecar dies. The server starts another, which attaches to
@@ -3955,7 +3955,7 @@ test "scaffolded project: a server held up pairs every process that connected me
     // them all queued at its socket, and a process whose connect finds
     // no room there fails at once (EAGAIN) and exits before it pairs:
     // started again under another pid, its first start lost. Here the
-    // server is stopped while all six start, and resumed once each has
+    // server is stopped while all seven start, and resumed once each has
     // connected or failed to: every one of them pairs.
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -4208,7 +4208,7 @@ test "scaffolded project: dev kills a sidecar stuck in a handler and starts anot
 
 /// How many worker processes a supervised server starts when it is
 /// given no `--workers` (`constants.worker_processes_default`).
-const built_worker_processes = 5;
+const built_worker_processes = 6;
 
 /// Until the built server runs all its worker processes, each paired
 /// with it, none of them `gone` (one killed, whose place another takes).

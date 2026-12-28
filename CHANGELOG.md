@@ -13,20 +13,24 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Each worker has 16 places of its own, where all of them shared 16. With a bank that did not
     answer, sixteen customers' payments refused every action that asked for any worker: nobody
     could be sent a sign-in code.
-  - No worker runs in more than half of the worker processes less one: 2 of 5. A payment that waits
-    for ten minutes leaves processes for the other workers' runs.
+  - A worker leaves processes free for the others: its second run at once starts only if one is
+    still free after it, and each after that only if two are. A payment that waits for ten minutes
+    leaves two for the other workers' runs.
   - A worker that a named action asks for stays in the place of the worker before it, whatever its
     kind, so such an action is still never refused.
   - A refusal for room says which worker is full, what holds its places and what to do: in the log,
     in the failure record, on `dev`'s page and in a test's step. It said only that there was no
     room.
-  - Breaking: `start` runs 5 worker processes, not 4, each about 55 MB with nothing to do.
+  - A run that waits for a slow service no longer uses a core while it waits. With one service
+    silent, a machine with four cores answered 8,800 page reads a second; now 41,000.
+  - A worker asked for after a second or more with none starts about 3 ms after the answer, where it
+    took under 1 ms: a worker process with nothing to do looks for work less often.
+  - Breaking: `start` runs 6 worker processes, not 4, each about 55 MB with nothing to do.
     `--workers` changes it.
-  - Breaking: one worker alone runs 2 at once, where it ran 4. An application with one busy worker
-    ends fewer of its runs a second; `--workers=9` gives it 4 at once again. Under `dev`, which has
-    2 processes, a worker runs once at a time.
-  - Breaking: in `tiger-web check` a worker runs at most 7 times at once. A test that ends an eighth
-    before one of the seven is told that it waits to run.
+  - Breaking: with `--workers=4` one worker alone runs 2 at once, where it ran 4; 6, the default,
+    gives it 4. Under `dev`, which has 2 processes, a worker runs once at a time.
+  - Breaking: in `tiger-web check` one worker alone runs at most 14 times at once. A test that ends
+    a fifteenth before one of those is told that it waits to run.
 
 - [#171](https://github.com/hireAlanAyala/tiger_web/pull/171)
 

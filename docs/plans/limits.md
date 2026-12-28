@@ -67,7 +67,7 @@ worker's run: the data a worker names its operation with is at most
 `worker_failure_body_max`, 4,208, so the build refuses a project with
 a worker whose `body_max` is under 4,208 (since 2026-12-23, protocol
 21: 8,616 with what a run named, `named`, and the framework sizes a
-project's message for it with no setting); worker processes are 5 by
+project's message for it with no setting); worker processes are 6 by
 default (4 until 2026-12-27) and at most `worker_processes_max`, 16 (`--workers`); a
 process whose run is past its deadline is killed after
 `worker_stop_grace_ms`, which is `sidecar_response_timeout_ms` (5

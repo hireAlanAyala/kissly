@@ -2810,7 +2810,7 @@ test "worker: a process reaped before its close was read is given no run" {
     // The supervisor reaps a worker process before the server reads its
     // socket's close: its channel is still ready, and idle once its run
     // is taken. It runs nothing more, so no run is given it in between
-    // (`worker_channel_idle` skips a reaped channel): a run given it
+    // (`worker_channels_idle` skips a reaped channel): a run given it
     // would only wait for the close to end it, as one whose process
     // went with no answer, and its failure operation would run for a
     // worker that was never started. The run waits, pending, for a
@@ -2855,6 +2855,10 @@ test "worker: a process reaped before its close was read is given no run" {
     h.server.tick();
     h.worker_calls_take();
     try std.testing.expect(h.server.worker_dispatch.idle(process));
+    // Nor is it one of those another worker's run leaves free.
+    const idle = sidecar_harness.Server.Workers.worker_channels_idle(&h.server);
+    try std.testing.expectEqual(@as(u8, 0), idle.count);
+    try std.testing.expect(idle.first == null);
     for (&h.server.worker_dispatch.entries) |*entry| {
         if (entry.state == .free) continue;
         try std.testing.expect(!entry.dispatch_id().eql(waiting));

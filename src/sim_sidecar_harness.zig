@@ -134,10 +134,10 @@ comptime {
 /// process, when it has a log (`TestHarness.connect_sidecar`): two, so
 /// that one run can be out while another process is idle, and a test
 /// of the processes being full needs only two runs, of two workers (one
-/// runs in one of two processes at a time, `constants.worker_runs_max`).
+/// leaves the other free, `constants.worker_run_may`).
 pub const sim_worker_processes = 2;
 /// The most a test asks for (`worker_processes`): what a server starts
-/// by default, where one worker runs in two at once.
+/// by default, where one worker alone runs in four.
 pub const sim_worker_processes_max = protocol.worker_processes_default;
 /// The supervisor's places: the request processes, then the workers.
 pub const supervised_places = App.sidecar_count + sim_worker_processes;

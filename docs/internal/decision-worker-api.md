@@ -431,8 +431,8 @@ dispatch comes from the sidecar.
 - One worker SHM region, a slot for each process it may have
   (`worker_processes_max`, 16). No separate IO, CPU or memory pools:
   nothing in the workload asks for them, and each pool is another bound
-  to size and another state space to fuzz. Each worker has places and a
-  share of the processes since 2026-12-27
+  to size and another state space to fuzz. Each worker has places of
+  its own, and leaves processes to the others, since 2026-12-27
   (`decision-worker-architecture.md`, "One worker does not stop the
   others").
 - No automatic retries. Until 2026-12-17 two kinds of failure were

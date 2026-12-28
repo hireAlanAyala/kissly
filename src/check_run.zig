@@ -488,12 +488,13 @@ const Runner = struct {
             .one => |place| place,
             .waits => {
                 try runner.step_done(null);
-                const words = "it waits to run: a worker runs {d} times at once here, and " ++
-                    "`{s}` does already";
-                const failure = try runner.fail(index, end.worker, words, .{
-                    runner.sim.server.processes.worker_runs_max(),
-                    end.worker.text,
-                });
+                var busy: u8 = 0;
+                for (&runner.sim.server.worker_dispatch.entries) |*entry| {
+                    busy += @intFromBool(entry.state != .free);
+                }
+                const failure = try runner.fail(index, end.worker, "it waits to run: {d} of " ++
+                    "the {d} processes here are in a run, and what is free is kept for the " ++
+                    "other workers", .{ busy, runner.sim.options.workers });
                 return failure.noted(try std.fmt.allocPrint(
                     runner.arena,
                     "say how one asked for before it ends, first\n{s}",
@@ -610,8 +611,8 @@ const Runner = struct {
     /// are when not one.
     fn run_of(runner: *const Runner, worker: []const u8, id: u128) union(enum) {
         one: usize,
-        /// Asked for, and not begun: the worker runs as often as one may
-        /// (`Workers.run_has_room`).
+        /// Asked for, and not begun: no process is free, or the worker
+        /// has to leave those that are (`Workers.run_has_room`).
         waits,
         none: u32,
         several: u32,

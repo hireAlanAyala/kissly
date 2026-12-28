@@ -4,7 +4,7 @@
 //! With real processes, under the built server as a deployment starts
 //! it: a bank takes connections and never answers one. The worker that
 //! asks it fills its places (`protocol.worker_places_max`) and runs in
-//! no more processes than one worker may (`protocol.worker_runs_max`).
+//! the processes it may have alone (`protocol.worker_runs_alone`).
 //! The next request that asks for it is refused, and told why; the
 //! project's other worker is asked for and ends, and so do requests that
 //! ask for none. In the simulator every rule of this is checked alone
@@ -24,12 +24,17 @@ const Shell = @import("shell.zig");
 const ProjectServer = project_tests.ProjectServer;
 
 const places_max = protocol.worker_places_max;
-const runs_max = protocol.worker_runs_max(protocol.worker_processes_default);
+const runs_max = protocol.worker_runs_alone(protocol.worker_processes_default);
+
+/// How long the test waits for the bank's worker to run in all of them:
+/// a minute, for processes that are still being started.
+const bank_poll_ms = 50;
+const bank_polls_max = 1200;
 
 comptime {
     // The bank's worker leaves processes for the others.
     assert(runs_max >= 1);
-    assert(runs_max < protocol.worker_processes_default);
+    assert(runs_max == protocol.worker_processes_default - protocol.worker_processes_kept);
 }
 
 /// What the refused request's record and log line say of it.
@@ -91,6 +96,12 @@ test "scaffolded project: a worker whose service never answers takes no other wo
         errdefer std.debug.print("bought: {d}\n", .{number});
         try (try request_for(&server, "buy", number)).expect_ok();
     }
+    // It runs in every process it may have, before any other is asked for.
+    for (0..bank_polls_max) |_| {
+        const called = dir.readFileAlloc(shell.arena.allocator(), "bank-calls.log", 4096) catch "";
+        if (std.mem.count(u8, called, "called\n") == runs_max) break;
+        std.time.sleep(bank_poll_ms * std.time.ns_per_ms);
+    } else return error.BankNeverCalled;
     // One more is refused whole, and the log says which worker and why.
     // The items the others wrote are on the page; its is not.
     const refused = try request_for(&server, "buy", places_max);
@@ -108,7 +119,7 @@ test "scaffolded project: a worker whose service never answers takes no other wo
         try server.wait_until_body(.GET, "/", try shell.fmt("code sent to {x:0>32}", .{id}));
     }
 
-    // All the while the bank's worker ran as often as one worker may,
+    // All the while the bank's worker left the others' processes free,
     // and none of its runs has ended.
     const calls = try dir.readFileAlloc(shell.arena.allocator(), "bank-calls.log", 4096);
     try std.testing.expectEqual(runs_max, std.mem.count(u8, calls, "called\n"));

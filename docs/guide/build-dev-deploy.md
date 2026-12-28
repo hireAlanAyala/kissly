@@ -242,7 +242,7 @@ a server that is not of the files beside it.
   session of its own (`setsid`), or runs it in another container, has
   that process refused.
 - In a project with workers the server also starts worker processes,
-  5 unless `--workers=N` (1 to 16) says otherwise, each the same
+  6 unless `--workers=N` (1 to 16) says otherwise, each the same
   command with `TIGERWEB_ROLE=worker`; 2 under `dev`. A worker process runs one
   worker at a time and no request handler ([workers](workers.md),
   "Worker processes, and what waits when they are busy").

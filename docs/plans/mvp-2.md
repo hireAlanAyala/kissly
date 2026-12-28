@@ -253,8 +253,8 @@ records. What it asks of Kissly:
   build with "render has no body here": a wrong reason, and a wrong refusal.
 - [x] Sign-in mails took every worker's place, and refunds waited behind
   them: fair workers (`workers-places-and-lost-work.md`), two complaints.
-  Built 2026-12-27: each worker has its own 16 places and at most 2 of
-  the 5 processes.
+  Built 2026-12-27: each worker has its own 16 places, and leaves two of
+  the 6 processes to the others.
 - [ ] `check` passed the application with all 14 faults in it, and
   `audit.txt` pointed to none.
 - [ ] A test cannot take a value out of a page and send it back.

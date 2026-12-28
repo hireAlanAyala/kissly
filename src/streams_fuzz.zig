@@ -844,7 +844,7 @@ fn server_init(env: *Env, seed: u64) !void {
     // The fuzzer is the server's owner: it tells the server of each
     // sidecar process it starts (in `sidecar_connect`), and the server
     // pairs no other, and asks its kill by its id.
-    env.server.processes.supervised_enable(0);
+    env.server.processes.supervised_enable();
     for (0..env.swarm.clients_count) |index| {
         env.io.connect_client(index + 1, http_listen_fd);
     }

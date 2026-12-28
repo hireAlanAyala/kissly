@@ -1,9 +1,9 @@
-//! Sidecar simulation tests: a worker's places and its share of the
-//! worker processes. Each worker has `constants.worker_places_max`
+//! Sidecar simulation tests: a worker's places, and the worker
+//! processes it leaves to the others. Each worker has `constants.worker_places_max`
 //! places of its own, held by its dispatches and by the chains that
-//! began with one, and runs in at most `constants.worker_runs_max` of
-//! the processes at once: one whose service does not answer stops no
-//! other. `worker_lifecycle_fuzz.zig` interleaves the same rules at
+//! began with one, and leaves processes free for the others
+//! (`constants.worker_run_may`): one whose service does not answer
+//! stops no other. `worker_lifecycle_fuzz.zig` interleaves the same rules at
 //! random, against a model; a cron's refusal is in
 //! `sim_sidecar_cron.zig`, a Zig handle's in `sim_sidecar_native.zig`.
 
@@ -20,6 +20,8 @@ const TestHarness = sidecar_harness.TestHarness;
 const WorkerAnswer = sidecar_harness.WorkerAnswer;
 const worker_first = sidecar_harness.worker_operation;
 const worker_second = sidecar_harness.worker_operation_second;
+/// The project's third worker.
+const worker_third: App.Operation = .process_image;
 const testing = std.testing;
 
 const places = constants.worker_places_max;
@@ -225,56 +227,106 @@ fn index_empty(h: *TestHarness) bool {
     return h.server.pending_index.len == 0;
 }
 
-test "share: a worker runs in two of five processes; the others' work goes to the rest" {
-    var h: TestHarness = undefined;
+/// Every place of `worker` taken, and a while for its runs to start.
+fn fill(h: *TestHarness, worker: App.Operation) !void {
+    try ask_times(h, worker, places);
+    for (0..100) |_| h.tick_all();
+}
+
+fn free(h: *const TestHarness) u8 {
+    return sidecar_harness.Server.Workers.worker_channels_idle(&h.server).count;
+}
+
+/// The entry of a run of `worker` that waits for its service.
+fn run_index(h: *const TestHarness, worker: App.Operation) ?usize {
+    for (&h.server.worker_dispatch.entries, 0..) |*entry, index| {
+        if (entry.state != .in_flight) continue;
+        if (entry.worker == @intFromEnum(worker)) return index;
+    }
+    return null;
+}
+
+/// One run of `worker` ends, and a while for what follows.
+fn run_ends(h: *TestHarness, worker: App.Operation) void {
+    const index = run_index(h, worker).?;
+    const request_id = h.server.worker_dispatch.entries[index].request_id;
+    h.worker_answer_call(@intCast(index), request_id, .none);
+    for (0..100) |_| h.tick_all();
+}
+
+fn waiting(h: *const TestHarness, worker: App.Operation) u16 {
+    var count: u16 = 0;
+    for (h.server.pending_index.entries[0..h.server.pending_index.len]) |*dispatch| {
+        if (dispatch.state != .pending) continue;
+        count += @intFromBool(dispatch.operation == @intFromEnum(worker));
+    }
+    return count;
+}
+
+/// A server with the processes it starts by default.
+fn init_default(h: *TestHarness) !void {
     try h.init_options(.{
         .wal = true,
         .worker_processes = sidecar_harness.sim_worker_processes_max,
     });
+}
+
+test "processes: a worker takes those no other uses, and leaves two of six" {
+    var h: TestHarness = undefined;
+    try init_default(&h);
     defer h.deinit();
 
-    const share = constants.worker_runs_max(@intCast(h.workers.len));
-    try testing.expectEqual(@as(u8, 2), share);
+    try testing.expectEqual(@as(usize, 6), h.workers.len);
     h.connect_sidecar();
     h.connect_http();
     h.connect_workers();
 
-    // Every place of the first taken: two run, and three processes idle.
-    try ask_times(&h, worker_first, places);
+    // The first's service does not answer: four run.
+    try fill(&h, worker_first);
+    try testing.expectEqual(@as(u8, 4), runs(&h, worker_first));
+    try testing.expectEqual(@as(u8, 2), free(&h));
+
+    // The second's, asked for after all of those, starts at once; its
+    // next would leave none free, and waits. A third worker's starts.
+    try ask_times(&h, worker_second, 3);
     for (0..100) |_| h.tick_all();
-    try testing.expectEqual(share, runs(&h, worker_first));
+    try testing.expectEqual(@as(u8, 1), runs(&h, worker_second));
+    try testing.expectEqual(@as(u8, 1), free(&h));
 
-    // The second's, asked for after all of those, starts at once.
-    try ask_times(&h, worker_second, 1);
-    h.run_until(second_runs);
-    try testing.expectEqual(share, runs(&h, worker_first));
+    // One of the first's ends. Its next is the oldest that waits, and
+    // would leave one free, not two: the second's runs in its place.
+    run_ends(&h, worker_first);
+    try testing.expectEqual(@as(u8, 3), runs(&h, worker_first));
+    try testing.expectEqual(@as(u8, 2), runs(&h, worker_second));
+    try testing.expectEqual(@as(u8, 1), free(&h));
 
-    // Its own share, and no more: one process is left for a third.
-    try ask_times(&h, worker_second, places - 1);
+    // A third worker's takes the last.
+    try ask_times(&h, worker_third, 2);
     for (0..100) |_| h.tick_all();
-    try testing.expectEqual(share, runs(&h, worker_first));
-    try testing.expectEqual(share, runs(&h, worker_second));
-    try testing.expect(
-        sidecar_harness.Server.Workers.worker_channel_idle(&h.server) != null,
-    );
+    try testing.expectEqual(@as(u8, 1), runs(&h, worker_third));
+    try testing.expectEqual(@as(u8, 0), free(&h));
 
-    // A run ends, and the oldest of the first's that waits is next.
-    const oldest = oldest_waiting(&h, worker_first).?;
-    for (&h.server.worker_dispatch.entries, 0..) |*entry, index| {
-        if (entry.state != .in_flight) continue;
-        if (entry.worker != @intFromEnum(worker_first)) continue;
-        h.worker_answer_call(@intCast(index), entry.request_id, .none);
-        break;
-    }
-    for (0..TestHarness.max_wait_ticks) |_| {
-        h.tick_all();
-        if (h.server.pending_index.find(oldest).?.state == .running) break;
-    } else return error.TestUnexpectedResult;
-    try testing.expectEqual(share, runs(&h, worker_first));
+    // The second's and the third's end: the first's have what is left.
+    for (0..3) |_| run_ends(&h, worker_second);
+    for (0..2) |_| run_ends(&h, worker_third);
+    try testing.expectEqual(@as(u8, 4), runs(&h, worker_first));
+    try testing.expectEqual(@as(u8, 2), free(&h));
 }
 
-fn second_runs(h: *TestHarness) bool {
-    return runs(h, worker_second) == 1;
+test "processes: the oldest that waits is next" {
+    var h: TestHarness = undefined;
+    try init_default(&h);
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    h.connect_workers();
+    try fill(&h, worker_first);
+    for (0..3) |_| {
+        const oldest = oldest_waiting(&h, worker_first).?;
+        run_ends(&h, worker_first);
+        try testing.expect(h.server.pending_index.find(oldest).?.state == .running);
+    }
 }
 
 fn oldest_waiting(h: *TestHarness, worker: App.Operation) ?pd.DispatchId {
@@ -290,64 +342,81 @@ fn oldest_waiting(h: *TestHarness, worker: App.Operation) ?pd.DispatchId {
     return oldest;
 }
 
-test "share: a run told to stop counts until its process lets go" {
+test "processes: with one or two a worker runs in one, with three in two" {
+    for ([_]u8{ 1, 2, 3 }, [_]u8{ 1, 1, 2 }) |processes, runs_most| {
+        var h: TestHarness = undefined;
+        try h.init_options(.{ .wal = true, .worker_processes = processes });
+        defer h.deinit();
+
+        h.connect_sidecar();
+        h.connect_http();
+        h.connect_workers();
+        try ask_times(&h, worker_first, 5);
+        // It goes on to the last of them, never past what it may.
+        for (0..5) |done| {
+            for (0..100) |_| h.tick_all();
+            const left: u8 = @intCast(5 - done);
+            try testing.expectEqual(@min(left, runs_most), runs(&h, worker_first));
+            run_ends(&h, worker_first);
+        }
+        try testing.expectEqual(@as(u8, 0), runs(&h, worker_first));
+        try testing.expect(h.worker_lifecycle_settles());
+    }
+}
+
+test "processes: a run told to stop keeps its own until it lets go" {
     // The service does not answer and the function ignores its signal:
     // past the timeout the failure action runs, and the process is kept
     // until it finishes or is killed. Counted out at the timeout, each
-    // grace would give the worker two processes more.
+    // grace would give the worker more of the others'.
     var h: TestHarness = undefined;
-    try h.init_options(.{
-        .wal = true,
-        .worker_processes = sidecar_harness.sim_worker_processes_max,
-    });
+    try init_default(&h);
     defer h.deinit();
 
     h.connect_sidecar();
     h.connect_http();
     h.connect_workers();
-    try ask_times(&h, worker_first, 3);
-    h.run_until(TestHarness.two_workers_in_flight);
+    try ask_times(&h, worker_first, 5);
+    h.run_until(four_run);
     const timeout = App.worker_timeout_ticks(worker_first);
     for (0..timeout + 2) |_| {
         h.tick_all();
-        try testing.expect(runs(&h, worker_first) <= 2);
+        try testing.expect(runs(&h, worker_first) <= 4);
     }
-    // Both stopping, and the third waits beside three idle processes.
-    try testing.expectEqual(@as(u8, 2), runs(&h, worker_first));
+    // All four stopping, and the fifth waits beside two idle processes.
+    try testing.expectEqual(@as(u8, 4), runs(&h, worker_first));
     try testing.expectEqual(@as(u8, 0), h.workers_in_flight_count());
-    try testing.expect(oldest_waiting(&h, worker_first) != null);
+    try testing.expectEqual(@as(u8, 2), free(&h));
+    try testing.expectEqual(@as(u16, 1), waiting(&h, worker_first));
     for (0..constants.worker_stop_grace_ticks / 2) |_| {
         h.tick_all();
         try testing.expectEqual(@as(u8, 0), h.workers_in_flight_count());
     }
-    // One lets go: the third runs.
+    // One lets go, another is started in its place: the fifth runs.
     h.worker_stopped_answer(h.worker_stopping_index().?);
     h.run_until(TestHarness.worker_in_flight);
-    try testing.expect(oldest_waiting(&h, worker_first) == null);
+    try testing.expectEqual(@as(u16, 0), waiting(&h, worker_first));
 }
 
-test "share: by the worker that runs, not the place it holds" {
+fn four_run(h: *TestHarness) bool {
+    return runs(h, worker_first) == 4;
+}
+
+test "processes: counted at the worker that runs, not at the place it holds" {
     // The second worker, run in chains that began with the first: the
-    // processes wait for the second's service, and it is held to its
-    // share of them.
+    // processes wait for the second's service.
     var h: TestHarness = undefined;
-    try h.init_options(.{
-        .wal = true,
-        .worker_processes = sidecar_harness.sim_worker_processes_max,
-    });
+    try init_default(&h);
     defer h.deinit();
 
     h.connect_sidecar();
     h.connect_http();
     h.connect_workers();
-    for (0..3) |_| {
+    for (0..5) |_| {
         try ask_times(&h, worker_first, 1);
         h.run_until(first_unanswered);
         h.sidecar.submitted_dispatch_name = @tagName(worker_second);
-        const index = for (&h.server.worker_dispatch.entries, 0..) |*entry, at| {
-            if (entry.state != .in_flight) continue;
-            if (entry.worker == @intFromEnum(worker_first)) break at;
-        } else return error.TestUnexpectedResult;
+        const index = run_index(&h, worker_first).?;
         const request_id = h.server.worker_dispatch.entries[index].request_id;
         h.worker_answer_call(@intCast(index), request_id, answer_named);
         h.run_until(TestHarness.one_submitted_handled);
@@ -355,9 +424,10 @@ test "share: by the worker that runs, not the place it holds" {
         h.run_until(first_done);
     }
     for (0..100) |_| h.tick_all();
-    try testing.expectEqual(@as(u16, 3), placed(&h, worker_first));
+    try testing.expectEqual(@as(u16, 5), placed(&h, worker_first));
     try testing.expectEqual(@as(u8, 0), runs(&h, worker_first));
-    try testing.expectEqual(@as(u8, 2), runs(&h, worker_second));
+    try testing.expectEqual(@as(u8, 4), runs(&h, worker_second));
+    try testing.expectEqual(@as(u16, 1), waiting(&h, worker_second));
 }
 
 fn first_unanswered(h: *TestHarness) bool {
@@ -368,22 +438,22 @@ fn first_done(h: *TestHarness) bool {
     return runs(h, worker_first) == 0 and h.pipeline_idle();
 }
 
-test "share: a process that dies takes nothing of a worker's share" {
+test "processes: one that died is not free until another is in its place" {
     var h: TestHarness = undefined;
-    try h.init_options(.{
-        .wal = true,
-        .worker_processes = sidecar_harness.sim_worker_processes_max,
-    });
+    try init_default(&h);
     defer h.deinit();
 
     h.connect_sidecar();
     h.connect_http();
     h.connect_workers();
-    // Two of five gone: by those ready the share would be one of three.
     for (0..2) |index| h.worker_process_close(h.workers[index].process);
-    try ask_times(&h, worker_first, 3);
+    try ask_times(&h, worker_first, 4);
     h.run_until(TestHarness.two_workers_in_flight);
+    for (0..5) |_| h.tick_all();
     try testing.expectEqual(@as(u8, 2), runs(&h, worker_first));
+    try testing.expectEqual(@as(u8, 2), free(&h));
+    h.connect_workers();
+    h.run_until(four_run);
 }
 
 comptime {

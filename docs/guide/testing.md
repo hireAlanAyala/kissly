@@ -273,8 +273,9 @@ cannot be told apart in a test.
 
 A worker has 16 places here as on a server ([workers](workers.md)): the
 action that asks for a seventeenth is refused, and the step that failed
-says which worker was full. Of one worker, seven run at once and the rest
-wait, so end one of the first seven before the eighth.
+says which worker was full. A test has 16 worker processes, and one worker
+alone runs in 14 of them: end one of the first fourteen before the
+fifteenth.
 
 ## What a worker was told
 

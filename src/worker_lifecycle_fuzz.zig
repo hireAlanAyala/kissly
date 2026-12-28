@@ -16,7 +16,7 @@
 //! The setup. The sidecar simulation's harness (`sim_sidecar_harness.zig`),
 //! as its tests use it: a whole server over `SimIO`, SQLite in memory,
 //! a log on disk, the simulated request process and two worker
-//! processes, or, half the seeds, the five a server starts by default
+//! processes, or, half the seeds, the six a server starts by default
 //! (where one worker may run in two at once). In `tiger-fuzz-sidecar`, compiled with the sidecar
 //! simulation's project. The harness calls this fuzzer after every
 //! tick (`TestHarness.tick_observer`), the ticks its own helpers run
@@ -102,10 +102,10 @@
 //!   chain that began with it included, in memory and after a restart;
 //!   a request's dispatches are recorded only while each worker it asks
 //!   for has one left (`constants.worker_places_max`).
-//! - Processes: a worker is in at most its share of them
-//!   (`constants.worker_runs_max`), a run told to stop counted until its
-//!   process gives its entry back; and a dispatch does not wait while its
-//!   worker has a share left and a process is idle.
+//! - Processes: a worker's second run starts only if it leaves one free,
+//!   and each after that two (`constants.worker_run_may`), a run told to
+//!   stop counted until its process gives its entry back; and a dispatch
+//!   does not wait while its worker may run in a process that is idle.
 //!
 //! At the end the processes answer at once, the request process commits,
 //! the log is working and other code pairs: every dispatch must be
@@ -410,8 +410,8 @@ const Stats = struct {
     released_unseen: u64 = 0,
     deaths_at_commit: u64 = 0,
     log_offs: u64 = 0,
-    /// Ticks a dispatch waited beside an idle process, its worker in its
-    /// share of them; and entries that filled a worker's last place.
+    /// Ticks a dispatch waited beside an idle process, kept for the other
+    /// workers; and entries that filled a worker's last place.
     held_back: u64 = 0,
     places_filled: u64 = 0,
 };
@@ -1600,6 +1600,7 @@ fn model_find(env: *Env, id: pd.DispatchId) ?*Dispatch {
 /// only run of its dispatch (I2), given to a process in no run (I7).
 fn runs_observe(env: *Env) void {
     const entries = &env.h.server.worker_dispatch.entries;
+    starts_check(env);
     var seen = env.request_id_seen;
     for (entries, 0..) |*entry, slot| {
         if (entry.state == .free) continue;
@@ -1649,7 +1650,7 @@ fn runs_check(env: *Env) void {
             if (b.state != .free) assert(a.owner != b.owner);
         }
     }
-    shares_check(env);
+    waits_check(env);
     for (&env.runs, 0..) |*run_or_null, index| {
         const run = if (run_or_null.*) |*live| live else continue;
         if (!worker_connected(h, index)) continue;
@@ -1665,42 +1666,72 @@ fn runs_check(env: *Env) void {
     }
 }
 
-/// Each worker is in at most its share of the processes: by the runs the
-/// model knows of, whose functions may still be running, and by the
-/// server's entries. And a dispatch whose worker has a share left does
-/// not wait beside an idle process: a tick starts the runs it can, so one
-/// seen startable after several was passed over.
-fn shares_check(env: *Env) void {
+/// How many processes a run of a worker that has `runs` leaves free, at
+/// the least.
+fn left_least(runs: u8) u8 {
+    return if (runs >= 2) 2 else runs;
+}
+
+/// Each run that started since the last tick left the processes free that
+/// its worker has to leave: the starts are taken back, the newest first,
+/// from what the entries are now. A process is free here unless an entry
+/// has it, dead or not, and a run that ended since is not known: both
+/// make more of them free than there were, never fewer.
+fn starts_check(env: *Env) void {
     const h = &env.h;
-    const share = constants.worker_runs_max(@intCast(h.workers.len));
+    const entries = &h.server.worker_dispatch.entries;
+    var busy: u8 = 0;
+    for (entries) |*entry| busy += @intFromBool(entry.state != .free);
+    assert(busy <= h.workers.len);
+    var before: u64 = std.math.maxInt(u64);
+    // Bounded: each pass takes back one entry's start.
+    for (0..entries.len + 1) |_| {
+        var newest: ?*const @TypeOf(entries[0]) = null;
+        for (entries) |*entry| {
+            if (entry.state == .free or entry.request_id >= before) continue;
+            if (entry.request_id <= env.request_id_seen) continue;
+            if (newest) |other| {
+                if (entry.request_id < other.request_id) continue;
+            }
+            newest = entry;
+        }
+        const start = newest orelse return;
+        const free_after = h.workers.len - busy;
+        var runs: u8 = 0;
+        for (entries) |*entry| {
+            if (entry.state == .free or entry.request_id >= start.request_id) continue;
+            runs += @intFromBool(entry.worker == start.worker);
+        }
+        assert(free_after >= left_least(runs));
+        before = start.request_id;
+        busy -= 1;
+    } else unreachable;
+}
+
+/// A dispatch whose worker may run in a process that is idle does not
+/// wait: a tick starts the runs it can, so one seen startable after
+/// several was passed over.
+fn waits_check(env: *Env) void {
+    const h = &env.h;
+    const idle = harness.Server.Workers.worker_channels_idle(&h.server).count;
     var startable = false;
     var held_back = false;
     for (worker_names) |name| {
         const worker = std.meta.stringToEnum(App.Operation, name).?;
         var runs: u8 = 0;
-        for (&env.runs) |*run_or_null| {
-            const run = if (run_or_null.*) |*live| live else continue;
-            if (model_find(env, run.dispatch)) |dispatch| {
-                runs += @intFromBool(dispatch.worker == worker);
-            }
-        }
-        assert(runs <= share);
-        var entries: u8 = 0;
         for (&h.server.worker_dispatch.entries) |*entry| {
             if (entry.state == .free) continue;
-            entries += @intFromBool(entry.worker == @intFromEnum(worker));
+            runs += @intFromBool(entry.worker == @intFromEnum(worker));
         }
-        assert(entries <= share);
         const waits = for (env.dispatches[0..env.dispatches_count]) |*dispatch| {
             if (dispatch.worker != worker) continue;
             if (dispatch.runs == 0 and !dispatch.recovered) break true;
         } else false;
-        if (waits and entries < share) startable = true;
-        if (waits and entries == share) held_back = true;
+        if (!waits or idle == 0) continue;
+        if (idle - 1 >= left_least(runs)) startable = true else held_back = true;
     }
-    const idle = harness.Server.Workers.worker_channel_idle(&h.server) != null;
-    if (held_back and idle) env.stats.held_back += 1;
-    if (startable and idle and !h.wal.?.disabled) {
+    if (held_back) env.stats.held_back += 1;
+    if (startable and !h.wal.?.disabled) {
         env.startable_ticks += 1;
         assert(env.startable_ticks < 4);
     } else {

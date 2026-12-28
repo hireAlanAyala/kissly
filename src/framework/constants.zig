@@ -892,9 +892,9 @@ pub const worker_processes_default: u8 = protocol.worker_processes_default;
 /// bounds (the build and the SDK name it).
 pub const worker_processes_max: u8 = protocol.worker_processes_max;
 
-/// How many of the worker processes one worker may run in at once:
-/// `protocol.zig` holds it and says why.
-pub const worker_runs_max = protocol.worker_runs_max;
+/// Whether a worker may run in one more of the free worker processes:
+/// `protocol.zig` holds the rule and says why.
+pub const worker_run_may = protocol.worker_run_may;
 
 /// A worker's timeout: the least and the most a developer may set
 /// (`// timeout 2m`, required). `protocol.zig` holds them and says why
