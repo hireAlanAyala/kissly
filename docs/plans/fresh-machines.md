@@ -24,3 +24,21 @@ lost the last second, as the guide says.
 **Round 2** goes through the same list once the mends are in, with nothing
 asked, and must have no finding that stops, loses or misleads. Not tried yet: ARM;
 other systems on their own kernel; files in a bucket.
+
+## What may lie behind them
+
+The owner, 2026-12-28: is there a fix from first principles, or are these
+separate problems? Are we missing primitives? A design session is on it. The
+first reading, not yet tested:
+
+| Cause | What it would explain |
+|---|---|
+| The old version is stopped before the new one is proven | handlers that do not load, a failed migration, part of an update's wait |
+| What is known is said late, or not at all | the 30 seconds, the silent first build, the build that is killed |
+| The guide has a person put together parts that nobody checks | Node, the proxy, the firewall, permissions |
+| Nobody runs the guide's own commands, as its code examples are run | the commands that simply fail |
+
+If a word is missing it is the first: a new version proven beside the running
+one before it takes over, so that a bad one is an update refused and not a site
+that is down. Held to `../internal/decision-new-primitives.md`. A new word goes to
+the owner first. The mends above do not wait for this.
