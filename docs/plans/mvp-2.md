@@ -175,14 +175,15 @@ the three turns of mending. A third of the 23% was two faults mended since
 statuses). Labelled twice, 92% of the steps agreed: under five points
 between two runs means nothing. The costliest left, in this order:
 
-- [ ] Signing a person in, written out in every test: all four agents wrote
+- [x] Signing a person in, written out in every test: all four agents wrote
   a script to write it. Asked again of the TigerBeetle adviser: not actions
   that live in `tests/` (they drift from what production does), but a named
   list of steps that runs the real actions, `ann plays sign_in {...}`. No
   writes, conditions or lists within lists; every step says its status;
   only the person's cookie and the database carry over; a failure shows the
-  step and the line that played it. Approved by the owner, 2026-12-27;
-  being built.
+  step and the line that played it. Approved by the owner, 2026-12-27, and
+  built (`action-tests.md`). In the booking application the lines of the
+  tests went from 6,552 to 4,995.
 - [ ] The 16 places all workers share: fair workers, being built.
 - [ ] What the guide does not say, found by experiment: that no page shows
   an application of some size and how it is cut into actions, crons and
@@ -351,7 +352,8 @@ about 18 statuses crashed the build; and the errors that leave a developer
 stuck, of which a list is being made.
 
 Settled by the owner, 2026-12-27: checks and the steps of tests are
-repeated, not shared, and tests are not written before the code
+repeated, not shared, but for the way to where a test begins, such as
+signing in, and tests are not written before the code
 (`../internal/decision-repeat-checks.md`).
 
 ## Pages tested without a browser

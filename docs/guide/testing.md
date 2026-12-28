@@ -129,7 +129,7 @@ ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "invento
 - **`ann`** is a browser with its own cookie. Any lowercase word will
   do, and the first use of a new one is a new visitor. A person with two
   browsers is two names: `ann`, `phone`. To be signed in, she signs in,
-  as people do ("A value to use later", below).
+  as people do ("Steps that every test needs", below).
 - **`POST /products`** is the method and path that a `// match` line of
   yours answers. A query string may follow the path.
 - **`{...}`** is the data the page would send, on the same line. Leave
@@ -207,6 +207,46 @@ signed in from here on, as `ann` has the cookie she was given.
 
 `let` is also how to have a value that is wrong on purpose:
 `let wrong = SELECT printf('%06d', (code + 1) % 1000000) FROM login_codes`.
+
+## Steps that every test needs
+
+Most tests begin with somebody who signs in. Write those steps once, in a
+file of their own that ends in `.steps`. This is `tests/sign_in.steps`:
+
+```test
+steps: ask for a code by email, and give it back
+
+they POST /login/request {"email": "$email"}
+    -> request_login_code ok
+let code = SELECT code FROM login_codes WHERE email = $email
+they POST /login/verify {"email": "$email", "code": "$code"}
+    -> verify_login_code ok
+```
+
+A test plays them with one line, by the file's name:
+
+```test
+ann plays sign_in {"email": "ann@example.com"}
+phone plays sign_in {"email": "ann@example.com"}
+```
+
+- **`they`** is whoever plays the list: here `ann`, then `phone`. Nobody
+  else acts in it.
+- **`$email`** is the value the line gives by that name: a text, a number,
+  or a `$name` of the test. A list sees nothing else of the test, so an id
+  that its steps need is given too: `"order": "$order"`.
+- **What is left afterwards** is the person's cookie and the rows, as
+  after any steps. The list's `let` values are gone, so a test can play it
+  as often as it likes.
+
+The rest is as in a test. Each step says what it answers, and a list
+writes nothing to the database. A list does not play another list. When a
+step in one fails, you see that step and the line of the test that played
+it.
+
+**A test of signing in writes its steps out. Play a list only for what the
+test is not about.** Someone who reads the test sees one line where six
+steps were, so the rule the test is there for must not be among them.
 
 ## What a worker comes back with
 
@@ -540,7 +580,8 @@ step  orders.email_status order_email_sent  NOT SEEN: it writes this column, and
   constraint of your schema, and for each worker whether a test says what
   it was `given`. "Tested by" means that a test got there. It does not
   mean that the rule is right. A constraint has no test, because SQLite
-  refuses whatever breaks it.
+  refuses whatever breaks it. What a list of steps reached is "tested by
+  sign_in.steps", once, and not by each test that plays it.
 - **`writes`** and **`deletes`**: the actions whose SQL writes a column or
   deletes rows, tested or not. Look here after you fix a rule in one
   action: the others may need it too.

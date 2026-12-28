@@ -280,6 +280,10 @@ whole reasoning is written beside it.
   pass to see a session end. `step_operations_max`
 - **The time one `after` lets pass:** 366 days. Longer than anything the
   framework keeps. `after_seconds_max`
+- **Lists of steps of a project, the files `tests/*.steps`:** 100. Past that,
+  tests are read by looking lists up. `lists_max`
+- **The values one `plays` gives a list of steps:** 4,096 bytes (4 KiB). Each
+  is written wherever the list uses it. `play_values_size_max`
 - **People in one test:** 16. Each is a browser of its own; a story with more
   is not one a person follows. `people_max`
 - **`$names` in one test:** 256. A run of 200 requests that each make a row

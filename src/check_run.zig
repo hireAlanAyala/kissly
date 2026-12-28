@@ -339,6 +339,8 @@ pub const Runner = struct {
             .let => |*let| runner.let_play(let, index),
             .at => |at| runner.at_play(at, index),
             .after => |after| runner.after_play(after, index),
+            // Its list's steps are in its place (`check_lists.expand`).
+            .plays => unreachable,
         };
         const failure = played catch |err| {
             const words = try simulation_error(runner.arena, err, runner.sim.call_operation) orelse
@@ -941,7 +943,7 @@ pub const Runner = struct {
             const cell = rows.kept[0][0];
             if (cell == .blob) break :found "the value is a blob: take `hex(...)` of it";
             if (cell.value == .null) break :found "the value is null, which is equal to nothing";
-            runner.values.give(let.name.text, cell.value);
+            runner.values.give(let.name.text, let.shown orelse let.name.text, cell.value);
             return null;
         };
         var failure = try runner.fail(index, let.sql, "{s}", .{label});
@@ -1178,9 +1180,11 @@ pub const Values = struct {
         return null;
     }
 
-    pub fn give(values: *Values, name: []const u8, value: Value) void {
+    /// `shown` is what a failure calls it.
+    pub fn give(values: *Values, name: []const u8, shown: []const u8, value: Value) void {
         assert(values.get(name) == null);
-        values.names.push(.{ .name = name, .value = value });
+        assert(shown.len > 0);
+        values.names.push(.{ .name = name, .shown = shown, .value = value });
     }
 
     /// The value of a name in a request: a new id, the first time.
@@ -1189,7 +1193,7 @@ pub const Values = struct {
         const id: Value = .{ .text = try std.fmt.allocPrint(values.arena, "{x:0>32}", .{
             id_of(name),
         }) };
-        values.give(name, id);
+        values.give(name, name, id);
         return id;
     }
 

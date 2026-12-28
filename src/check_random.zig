@@ -32,7 +32,7 @@ const assert = std.debug.assert;
 const App = @import("app.zig");
 const audit_facts = @import("audit_facts.zig");
 const check_again = @import("check_again.zig");
-const check_before = @import("check_before.zig");
+const check_lists = @import("check_lists.zig");
 const check_failure = @import("check_failure.zig");
 const check_notes = @import("check_notes.zig");
 const check_play = @import("check_play.zig");
@@ -179,6 +179,8 @@ pub const Random = struct {
     /// The folder of the runs.
     runs: []const u8,
     handlers: []const u8,
+    /// The project's lists of steps.
+    lists: []const check_lists.List,
     inputs: *Inputs,
     facts: *const audit_facts.Facts,
     sim: *check_run.Simulation,
@@ -567,6 +569,7 @@ pub const Random = struct {
                     end.status = .{ .text = random.status_of(action, operation) };
                 },
                 .let, .at, .after, .expect => {},
+                .plays => unreachable,
             }
         }
         return filled;
@@ -652,15 +655,21 @@ pub const Random = struct {
         arena: std.mem.Allocator,
         path: []const u8,
     ) !?check_notes.File {
-        _ = random;
         const content = try std.fs.cwd().readFileAlloc(arena, path, check_steps.file_size_max);
         var storage = try App.Storage.init(":memory:");
         defer storage.deinit();
 
         var refusals: check_refusal.Refusals = .{};
-        const written = try check_steps.parse(arena, content, &refusals) orelse return null;
-        try check_before.BeforeType(App).check(arena, storage.db, &written, &refusals);
-        if (refusals.total > 0) return null;
+        // A person may have edited it, and played a list in it.
+        const read = try check_play.test_read(
+            arena,
+            &storage,
+            random.lists,
+            content,
+            &refusals,
+        );
+        const written = read.written orelse return null;
+        assert(refusals.total == 0);
         return .{ .path = path, .content = content, .written = written };
     }
 

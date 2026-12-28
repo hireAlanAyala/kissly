@@ -10,7 +10,8 @@
 //! is the server that ships.
 //!
 //! It reads the project's written tests (`tests/*.test`,
-//! `check_steps.zig`) and refuses those that ask for what the project
+//! `check_steps.zig`) and the lists of steps they play (`tests/*.steps`,
+//! `check_lists.zig`), and refuses those that ask for what the project
 //! does not have (`check_before.zig`): then none is run. It plays each
 //! (`check_run.zig`), in the order of their names, on a new database
 //! with a handlers' process of its own, and says of each that failed
@@ -46,6 +47,7 @@ const check_again = @import("check_again.zig");
 const check_audit = @import("check_audit.zig");
 const check_audit_list = @import("check_audit_list.zig");
 const check_before = @import("check_before.zig");
+const check_lists = @import("check_lists.zig");
 const check_notes = @import("check_notes.zig");
 const check_play = @import("check_play.zig");
 const check_random = @import("check_random.zig");
@@ -188,6 +190,10 @@ fn error_text(err: anyerror) []const u8 {
             "tests/ holds more than {d} tests",
             .{check_steps.tests_max},
         ),
+        error.ListsTooMany => std.fmt.comptimePrint(
+            "tests/ holds more than {d} lists of steps, files that end in .steps",
+            .{check_steps.lists_max},
+        ),
         error.LogNotReplayed, error.LogCutShort, error.RowsAlike, error.TableNotRead => "a " ++
             "test's log, replayed, does not give the test's database, so " ++ audit_path ++
             " was not written. This is a fault of tiger-web, not of the project",
@@ -214,7 +220,8 @@ fn run(
             "`    -> <the action's name> ok`\n");
         return .refused;
     }
-    const files = try tests_read(arena, paths);
+    const read = try tests_read(arena, &named);
+    const files = read.files;
     const refused: u32 = @intCast(paths.len - files.len);
     if (files.len == 0) {
         try std.io.getStdOut().writer().print("{d} of {d} {s} refused, nothing run\n", .{
@@ -241,6 +248,7 @@ fn run(
             .handlers = handlers_unseen,
         },
         .inputs = .{ .arena = arena },
+        .lists = read.lists,
         .ahead = .{ .tests_left = @intCast(files.len) },
         // Megabytes: too large for the stack.
         .sim = try arena.create(check_run.Simulation),
@@ -253,8 +261,8 @@ fn run(
     try suite.again.restart();
     for (files) |*file| try suite.notes.file_add(file);
     for (files) |*file| try suite.play(file);
-    try count_write(&suite, files, refused);
-    if (refused > 0) return .refused;
+    try count_write(&suite, &read, refused);
+    if (refused > 0 or read.lists_refused) return .refused;
     if (suite.failed > 0) return .failed;
     // Of some of the tests it would say of the others' rules that nothing
     // tests them.
@@ -280,7 +288,8 @@ fn handlers_seen(arena: std.mem.Allocator, arguments: *const Arguments) ![]const
 
 /// How many passed; and when all did, the notes on what may prove
 /// nothing.
-fn count_write(suite: *Suite, files: []const check_notes.File, refused: u32) !void {
+fn count_write(suite: *Suite, read: *const Read, refused: u32) !void {
+    const files = read.files;
     const total = files.len + refused;
     assert(suite.passed + suite.failed == files.len);
     var stdout = std.io.bufferedWriter(std.io.getStdOut().writer());
@@ -296,7 +305,7 @@ fn count_write(suite: *Suite, files: []const check_notes.File, refused: u32) !vo
             suite.failed, files.len, tests_word(files.len),
         });
     } else {
-        try suite.notes.write(stdout.writer(), files);
+        try suite.notes.write(stdout.writer(), files, read.lists_unplayed);
         try stdout.writer().print("{d} {s} passed, {d} {s}\n", .{
             files.len,   tests_word(files.len),
             suite.steps, build_diagnostic.plural(suite.steps, "step", "steps"),
@@ -366,6 +375,7 @@ const Suite = struct {
     again: check_again.Again,
     /// What the tests teach the requests `check` makes up.
     inputs: check_random_inputs.Inputs,
+    lists: []const check_lists.List,
     sim: *check_run.Simulation,
     frames: *[failure_record.frames_size]u8,
     passed: u32 = 0,
@@ -433,11 +443,16 @@ const Suite = struct {
             seed,
             checksum(file.content),
         }));
+        for (suite.lists) |*list| seed = checksum(std.mem.asBytes(&[_]u128{
+            seed,
+            checksum(list.content),
+        }));
         var random: check_random.Random = .{
             .allocator = suite.allocator,
             .arena = arena,
             .runs = suite.runs,
             .handlers = suite.again.handlers,
+            .lists = suite.lists,
             .inputs = &suite.inputs,
             .facts = facts,
             .sim = suite.sim,
@@ -569,35 +584,152 @@ fn tests_list(arena: std.mem.Allocator) ![]const []const u8 {
     return paths.items;
 }
 
-/// Read every test and check it against the project. Those that are not
-/// refused, in their order; each that is, is said on standard error.
-fn tests_read(arena: std.mem.Allocator, paths: []const []const u8) ![]const check_notes.File {
+/// What was read of `tests/`.
+const Read = struct {
+    /// The tests that are not refused, in their order.
+    files: []const check_notes.File,
+    lists: []const check_lists.List,
+    /// Of a run of all the tests: those no test plays.
+    lists_unplayed: []const *const check_lists.List,
+    /// One of them was refused, and said.
+    lists_refused: bool,
+};
+
+/// Read every test and check it against the project, and first the lists
+/// of steps they play. What is refused is said on standard error.
+fn tests_read(arena: std.mem.Allocator, named: *const Named) !Read {
+    const paths = named.paths;
     assert(paths.len > 0);
     assert(paths.len <= check_steps.tests_max);
     // The project's tables, and no row.
     var storage = try App.Storage.init(":memory:");
     defer storage.deinit();
 
+    const lists = try lists_read(arena, &storage);
+    const played = try arena.alloc(std.ArrayListUnmanaged([]const u8), lists.len);
+    @memset(played, .empty);
+
     var files: std.ArrayListUnmanaged(check_notes.File) = .empty;
-    var stderr = std.io.bufferedWriter(std.io.getStdErr().writer());
+    var refused: std.ArrayListUnmanaged(u8) = .empty;
     for (paths) |path| {
         const content = try file_read(arena, path);
         var refusals: check_refusal.Refusals = .{};
-        if (try check_steps.parse(arena, content, &refusals)) |written| {
-            try check_before.BeforeType(App).check(arena, storage.db, &written, &refusals);
-            if (refusals.total == 0) {
-                const file: check_notes.File =
-                    .{ .path = path, .content = content, .written = written };
-                try files.append(arena, file);
-                continue;
-            }
+        const read = try check_play.test_read(arena, &storage, lists, content, &refusals);
+        for (read.plays) |list| {
+            const index = @divExact(@intFromPtr(list) - @intFromPtr(lists.ptr), @sizeOf(
+                check_lists.List,
+            ));
+            const known = played[index].items;
+            if (known.len > 0 and std.mem.eql(u8, known[known.len - 1], path)) continue;
+            try played[index].append(arena, path);
         }
-        assert(refusals.total > 0);
-        try refusals.write(stderr.writer(), .{ .path = path, .content = content });
+        if (read.written) |written| {
+            assert(refusals.total == 0);
+            try files.append(arena, .{ .path = path, .content = content, .written = written });
+        } else if (refusals.total > 0) {
+            const file: build_diagnostic.File = .{ .path = path, .content = content };
+            try refusals.write(refused.writer(arena), file);
+        }
     }
+
+    var unplayed: std.ArrayListUnmanaged(*const check_lists.List) = .empty;
+    var lists_refused = false;
+    var stderr = std.io.bufferedWriter(std.io.getStdErr().writer());
+    for (lists, played) |*list, *tests| {
+        // Of the tests that were named, only what they play.
+        if (!named.all and tests.items.len == 0) continue;
+        if (tests.items.len == 0) try unplayed.append(arena, list);
+        if (list.refusals.total == 0) continue;
+        lists_refused = true;
+        try list.refusals.write(stderr.writer(), .{ .path = list.path, .content = list.content });
+        try list_refused_say(stderr.writer(), list, tests.items);
+    }
+    try stderr.writer().writeAll(refused.items);
     try stderr.flush();
-    return files.items;
+    return .{
+        .files = files.items,
+        .lists = lists,
+        .lists_unplayed = unplayed.items,
+        .lists_refused = lists_refused,
+    };
 }
+
+/// The most tests named that a refused list holds up.
+const tests_held_shown_max = 3;
+
+fn list_refused_say(
+    stderr: anytype,
+    list: *const check_lists.List,
+    tests: []const []const u8,
+) !void {
+    assert(list.refusals.total > 0);
+    if (tests.len == 0) return;
+    try stderr.print("{s}: not run, as {s} plays it: ", .{
+        list.path,
+        if (tests.len == 1) "this test" else "each of these tests",
+    });
+    for (tests[0..@min(tests.len, tests_held_shown_max)], 0..) |path, index| {
+        try stderr.print("{s}{s}", .{ if (index == 0) "" else ", ", path });
+    }
+    if (tests.len > tests_held_shown_max) {
+        try stderr.print(" and {d} more", .{tests.len - tests_held_shown_max});
+    }
+    try stderr.writeAll("\n\n");
+}
+
+/// The project's lists of steps, by the order of their names, each
+/// checked against the project.
+fn lists_read(arena: std.mem.Allocator, storage: *App.Storage) ![]const check_lists.List {
+    var dir = std.fs.cwd().openDir(tests_path, .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return &.{},
+        else => return err,
+    };
+    defer dir.close();
+
+    var paths: std.ArrayListUnmanaged([]const u8) = .empty;
+    var entries = dir.iterate();
+    while (try entries.next()) |entry| {
+        if (entry.kind == .directory) continue;
+        if (!std.mem.endsWith(u8, entry.name, lists_suffix)) continue;
+        if (paths.items.len == check_steps.lists_max) return error.ListsTooMany;
+        try paths.append(arena, try std.fs.path.join(arena, &.{ tests_path, entry.name }));
+    }
+    std.mem.sort([]const u8, paths.items, {}, path_before);
+
+    const lists = try arena.alloc(check_lists.List, paths.items.len);
+    for (lists, paths.items) |*list, path| {
+        const base = std.fs.path.basename(path);
+        list.* = .{
+            .name = base[0 .. base.len - lists_suffix.len],
+            .path = path,
+            .content = try file_read(arena, path),
+            .written = null,
+            .values = &.{},
+            .refusals = .{},
+        };
+        list.written = try check_steps.parse_list(arena, list.content, &list.refusals);
+        if (!check_steps.name_valid(list.name)) list.refusals.add(
+            .name_form,
+            .{ .text = "" },
+            "the file's name",
+            "a test plays a list by it, `ann plays sign_in`: name the file with lowercase " ++
+                "letters, digits and `_`, no digit first",
+        );
+        const written = &(list.written orelse continue);
+        list.values = try check_lists.values_used(arena, written.steps);
+        if (list.refusals.total > 0) continue;
+        try check_before.BeforeType(App).check_list(
+            arena,
+            storage.db,
+            written,
+            list.values,
+            &list.refusals,
+        );
+    }
+    return lists;
+}
+
+const lists_suffix = ".steps";
 
 /// A test's file, or as much of a longer one as shows that it is: the
 /// parser refuses it, by its size.

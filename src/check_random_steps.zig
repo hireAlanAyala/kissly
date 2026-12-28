@@ -309,6 +309,7 @@ pub const Generator = struct {
                 if (end.ending.named.data) |data| texts.push(data.text);
             },
             .expect, .at, .after => {},
+            .plays => unreachable,
         }
         for (texts.const_slice()) |text| {
             var pos: usize = 0;
@@ -890,7 +891,11 @@ pub const Generator = struct {
             where,
         });
         try generator.step_add(.{ .let = .{ .name = .{ .text = name }, .sql = .{ .text = sql } } });
-        try generator.names.append(arena, .{ .name = name, .value = .{ .text = value_found } });
+        try generator.names.append(arena, .{
+            .name = name,
+            .shown = name,
+            .value = .{ .text = value_found },
+        });
         return try std.mem.concat(arena, u8, &.{ "$", name });
     }
 
@@ -903,7 +908,11 @@ pub const Generator = struct {
             if (try generator.name_new(base)) |name| {
                 const number = check_run.Values.id_of(name);
                 const id = try std.fmt.allocPrint(arena, "{x:0>32}", .{number});
-                try generator.names.append(arena, .{ .name = name, .value = .{ .text = id } });
+                try generator.names.append(arena, .{
+                    .name = name,
+                    .shown = name,
+                    .value = .{ .text = id },
+                });
                 return std.mem.concat(arena, u8, &.{ "$", name });
             }
             // It has as many names as a test may: one it has.
@@ -1451,7 +1460,7 @@ fn story_action(
             return .{ .worker_end = copy };
         },
         .at, .after => return action.*,
-        .expect => unreachable,
+        .expect, .plays => unreachable,
     }
 }
 
@@ -1528,7 +1537,11 @@ test "random steps: a value is said so that another run has it too" {
     try testing.expectEqual(@as(usize, 0), generator.made.items.len);
 
     // Its id is a `$name`: the code is read by it, and named from then on.
-    try generator.names.append(arena, .{ .name = "mine", .value = .{ .text = id } });
+    try generator.names.append(arena, .{
+        .name = "mine",
+        .shown = "mine",
+        .value = .{ .text = id },
+    });
     try testing.expectEqualStrings("$mine", (try generator.text_of(&row, "id", id)).?);
     for (0..2) |_| {
         const text = try generator.text_of(&row, "code", "made-1");

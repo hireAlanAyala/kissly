@@ -6,6 +6,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  Tests sign a person in with one line.
+
+  - Steps that many tests begin with are written once, in `tests/sign_in.steps`, and a test plays
+    them: `ann plays sign_in {"email": "ann@example.com"}`. In the list `they` is whoever plays it,
+    and `$email` the value given. Only the person's cookie and the rows are left afterwards.
+  - The steps are your real actions, as in a test, and each says what it answers. A step that fails
+    in a list is shown with the line of the test that played it.
+  - `audit.txt` says `tested by sign_in.steps` once for what a list reaches, and not each test.
+  - `they` and `plays` are words of the format: a person of a test cannot be called either.
+  - Play a list only for what the test is not about ("Steps that every test needs", in testing.md).
+
 - [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
 
   A page's code knows whether its call was done.

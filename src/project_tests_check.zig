@@ -255,6 +255,28 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     }) |text| try check_expect(shell, project, 2, .{ .stderr = text });
 }
 
+test "scaffolded project: check plays lists of steps" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try dir.makeDir("tests");
+    try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
+    try lists_refused(shell, project, dir);
+    try dir.writeFile(.{ .sub_path = "src/keep_item.ts", .data = keep_item });
+    try dir.writeFile(.{ .sub_path = "src/list_kept.ts", .data = list_kept });
+    try lists_played(shell, project, dir);
+}
+
 test "example shop: its rules, as its own tests state them" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -577,6 +599,210 @@ fn tests_passing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         "note: tests/slips.test:12: `$lmap` is written once, and is a letter from `$lamp`: a " ++
         "name first seen in a request is a new id\n" ++
         "3 tests passed, 18 steps\n" });
+}
+
+/// A list of steps is played by whoever a line names, as often as it
+/// likes, and leaves nothing behind but the person's cookie and the rows;
+/// and what goes wrong in one is shown there, with the line that played it.
+fn lists_played(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    // Its `kept` is not the test's; `they` has the cookie of the person.
+    try dir.writeFile(.{ .sub_path = "tests/keep.steps", .data = 
+        \\steps: something is kept, and is the first
+        \\
+        \\they POST /kept/$item {"sure": true}
+        \\    -> keep_item ok
+        \\let kept = SELECT id FROM items WHERE id = $item
+        \\expect SELECT count(*) FROM items WHERE id = $kept
+        \\    -> 1
+        \\they GET /kept
+        \\    -> list_kept ok
+        \\    shows "You keep 1"
+        \\
+    });
+    defer dir.deleteFile("tests/keep.steps") catch {};
+
+    try dir.writeFile(.{ .sub_path = "tests/two.test", .data = 
+        \\test: two people keep one each
+        \\
+        \\let kept = SELECT 'the test''s'
+        \\ann plays keep {"item": "$ours"}
+        \\bob plays keep {"item": "$theirs"}
+        \\expect SELECT $kept, count(*) FROM items WHERE id IN ($ours, $theirs)
+        \\    -> "the test's", 2
+        \\
+    });
+    defer dir.deleteFile("tests/two.test") catch {};
+
+    // Counted as if they were written out.
+    try check_tests_expect(shell, project, &.{"tests/two.test"}, 0, .{
+        .stdout = "1 test passed, 10 steps\n",
+    });
+
+    try dir.writeFile(.{ .sub_path = "tests/twice.test", .data = 
+        \\test: one person keeps two
+        \\
+        \\ann plays keep {"item": "$ours"}
+        \\ann plays keep {"item": "$second"}
+        \\
+    });
+    defer dir.deleteFile("tests/twice.test") catch {};
+
+    try dir.writeFile(.{ .sub_path = "tests/wrote.test", .data = 
+        \\test: what a list wrote
+        \\
+        \\ann plays keep {"item": "$ours"}
+        \\expect SELECT count(*) FROM items
+        \\    -> 2
+        \\
+    });
+    defer dir.deleteFile("tests/wrote.test") catch {};
+
+    try check_tests_expect(shell, project, &.{"tests/twice.test"}, 1, .{ .stdout = 
+        \\failed: one person keeps two
+        \\  --> tests/keep.steps:10:11
+        \\   |
+        \\ 8 | they GET /kept
+        \\ 9 |     -> list_kept ok
+        \\10 |     shows "You keep 1"
+        \\   |           ^^^^^^^^^^^^ the page does not say it
+        \\   |
+        \\   = played: tests/twice.test:4: ann plays keep {"item": "$second"}
+        \\   = page: You keep 2
+        \\
+        \\1 of 1 test failed
+        \\
+    });
+
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const wrote = try shell.exec_raw("{cli} check tests/wrote.test", .{
+        .cli = project_tests.cli_exe,
+    });
+    errdefer std.debug.print("{s}\n{s}\n", .{ wrote.stdout, wrote.stderr });
+    for ([_][]const u8{
+        "\n --> tests/wrote.test:5:8\n",
+        "\n  = wrote: tests/keep.steps:3, played at tests/wrote.test:3, was the last to write " ++
+            "what this reads:\n      INSERT INTO items (id, name, created_at) VALUES ($ours, ",
+    }) |text| try std.testing.expect(std.mem.indexOf(u8, wrote.stdout, text) != null);
+}
+
+const unplayed_make = "note: tests/make.steps:1: no test plays `make`: `ann plays make` does, " ++
+    "and a list nobody needs is deleted\n";
+
+/// A list that is wrong is refused once, however many tests play it, and
+/// none of them is run; one that nobody plays is said.
+fn lists_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    try dir.writeFile(.{ .sub_path = "tests/make.steps", .data = 
+        \\steps: an item is made
+        \\
+        \\they POST /items/$item {"name": "$name"}
+        \\    -> create_item ok
+        \\
+    });
+    defer dir.deleteFile("tests/make.steps") catch {};
+    // Of the tests that are named, nobody asked.
+    try check_expect(shell, project, 0, .{
+        .stdout = unplayed_make ++ "1 test passed, 3 steps\n" ++
+            "6400 random requests in 32 runs: nothing went wrong\n",
+    });
+    try check_tests_expect(shell, project, &.{"tests/items.test"}, 0, .{
+        .stdout = "1 test passed, 3 steps\n",
+    });
+
+    try lists_audit(shell, project, dir);
+
+    try dir.writeFile(.{ .sub_path = "tests/made.test", .data = 
+        \\test: a list that is not there, a value short, and one too many
+        \\
+        \\ann plays maek {"item": "$lamp", "name": "Lamp"}
+        \\ann plays make {"item": "$lamp"}
+        \\ann plays make {"item": "$lamp", "name": "Lamp", "price": 5}
+        \\
+    });
+    defer dir.deleteFile("tests/made.test") catch {};
+
+    try lists_refused_expect(shell, project, &.{
+        " --> tests/made.test:3:11\n",
+        "= help: did you mean `make`? The project's lists: make\n",
+        "error[list_value_missing]",
+        " --> tests/made.test:4:11\n",
+        "error[list_value_unused]",
+        " --> tests/made.test:5:51\n",
+    });
+
+    try dir.writeFile(.{ .sub_path = "tests/make.steps", .data = 
+        \\steps: an item is made
+        \\
+        \\they POST /items/$item {"name": "$name"}
+        \\    -> create_item made
+        \\
+    });
+    try lists_refused_expect(shell, project, &.{
+        "error[status_never]",
+        " --> tests/make.steps:4:20\n",
+        "tests/make.steps: not run, as this test plays it: tests/made.test\n",
+    });
+}
+
+/// `tests/made.test` is refused, with each of these said.
+fn lists_refused_expect(
+    shell: *Shell,
+    project: []const u8,
+    said: []const []const u8,
+) !void {
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const result = try shell.exec_raw("{cli} check tests/made.test", .{
+        .cli = project_tests.cli_exe,
+    });
+    errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 2 }, result.term);
+    try std.testing.expectEqualStrings("1 of 1 test refused, nothing run\n", result.stdout);
+    for (said) |text| try std.testing.expect(std.mem.indexOf(u8, result.stderr, text) != null);
+}
+
+/// What only a list reaches is said of the list, once, and not of each
+/// test that plays it. What a test reaches itself is said of the test.
+fn lists_audit(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const arena = shell.arena.allocator();
+    try dir.writeFile(.{ .sub_path = "tests/slip.steps", .data = 
+        \\steps: a name is forgotten, then given
+        \\
+        \\they POST /items/$item {"name": ""}
+        \\    -> create_item name_missing
+        \\they POST /items/$item {"name": "Lamp"}
+        \\    -> create_item ok
+        \\
+    });
+    defer dir.deleteFile("tests/slip.steps") catch {};
+
+    const names = [_][]const u8{ "tests/slip_a.test", "tests/slip_b.test" };
+    for (names) |name| try dir.writeFile(.{ .sub_path = name, .data = 
+        \\test: a slip is put right
+        \\
+        \\ann plays slip {"item": "$lamp"}
+        \\
+    });
+    defer for (names) |name| dir.deleteFile(name) catch {};
+
+    try check_expect(shell, project, 0, .{ .stderr = audit_new, .stdout = unplayed_make ++
+        "3 tests passed, 7 steps\n6400 random requests in 32 runs: nothing went wrong\n" });
+    const audit = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    var found: u32 = 0;
+    var lines = std.mem.splitScalar(u8, audit, '\n');
+    while (lines.next()) |line| {
+        const tested = for ([_][2][]const u8{
+            .{ " create_item name_missing ", "tested by slip.steps" },
+            .{ " create_item ok ", "tested by items.test, slip.steps" },
+        }) |rule| {
+            if (std.mem.indexOf(u8, line, rule[0]) != null) break rule[1];
+        } else continue;
+        try std.testing.expect(std.mem.endsWith(u8, line, tested));
+        found += 1;
+    }
+    try std.testing.expectEqual(@as(u32, 2), found);
 }
 
 /// Every way a step fails, each on its line and with what was found; and
