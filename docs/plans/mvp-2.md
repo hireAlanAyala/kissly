@@ -276,18 +276,24 @@ no new one is needed. A key or a pointer reached the screen in 4 to 17 ms
 (median), 38 ms at worst, on a busy machine. A signal carried what was
 typed, dragged and drawn. Plain JavaScript did the rest: focus, measuring,
 and putting a dropped card in its new column. What the pages had to find
-out for themselves, worst first:
+out for themselves, worst first (how it felt, and what we do about
+each: `../internal/client-heavy-pages.md`):
 
 - [ ] A write that failed looks saved. The call's promise resolves on the
   framework's failure page too, so a page that shows a change at once and
   clears its mark after the `await` keeps showing what the database does
-  not have. It was designed so (`client-light-state.md`); whether it
-  should stay is with the advisers.
+  not have. It was designed so (`client-light-state.md`). Both advisers
+  say to change it: such a call rejects. Being built.
 - [ ] A call can reject, after 30 s with no answer, and the guide does not
   say so. Without a `catch` the page says "Saving" for good.
 - [ ] Two answers that cross, each drawing the whole table, leave the
   older value on the page. The guide is to teach the two ways out: answer
   with only what was written, or keep one call away at a time.
+  To be designed after that: the framework does a page's saves, and
+  shows their answers, in the order they were made (`ctx.dispatch` has
+  it already), and what a lost one holds up.
+- [ ] When these three are built, write the three pages again, and count the
+  lines and the mistakes.
 - [ ] A value typed again while its first save is away is lost, with no
   word, when every cell holds an input the answer draws.
 - [ ] One `saving` signal is right for one save. For several, a signal
