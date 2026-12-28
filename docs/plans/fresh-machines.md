@@ -39,6 +39,13 @@ Four causes hold thirteen of the sixteen findings.
 | What a command needs is found out by something else failing: the kernel, node, 47 seconds of compiling | One rule: a command checks what it needs before it downloads, compiles or changes anything, and refuses in its own words. Machines that each lack one thing hold it, in the same test | with the mends |
 | There is no release yet: no address, no version, the builder's folder inside | A release script | the owner says when |
 
+**Before anyone else runs it** (owner, 2026-12-28, open to all of these): the first
+three above, and **a stop that finishes the requests it holds**, for at most five
+seconds. An update cut off four saves; they may have been saved, and nobody was told.
+The rule, from the TigerBeetle adviser: *a stop may give answers, never safety.*
+It writes nothing a crash would not, leaves no mark, and waits for no worker; a
+crash stays what is tested. Building, after the start's order.
+
 **Weighed, and waiting:**
 
 - `tiger-web try --data=<folder>`: a new version's migrations tried on a copy of the
@@ -46,9 +53,6 @@ Four causes hold thirteen of the sixteen findings.
   new order cannot: a migration that fails on real rows, or takes minutes. A new
   word, for a mistake no application has met yet: after experiment 4, with
   the owner.
-- A stop that finishes the requests it holds, at most five seconds. An update cut
-  off four saves; each page said that no answer came. It would change "the
-  server is killed" (`../internal/decision-*`), so it is decided apart.
 
 **Not to be built:** a new version started beside the old one that then takes over.
 It sounds like the answer and is not: one server holds a database, the
