@@ -1,5 +1,8 @@
 # MVP 2.0: what is in progress, next, loose and put off
 
+**The map, in order and under simple names: `mvp-map.md`.** This page is
+the detail behind it.
+
 2026-12-26. The one list of what is left before someone else runs Kissly
 on their own computer, with tools that show their application is right.
 What it is all for: `../internal/mission.md`.
@@ -35,10 +38,13 @@ Each line points to where the thing is worked out. A line that says
 - [x] `tiger-web trace` says in the terminal where the time went: #149,
   merged 2026-12-27.
 - [x] The errors that leave a developer stuck: #155.
-- [x] Recipes in the docs, and the first: #157.
+- [x] Recipes in the docs, and the first: #157, made "Chaining actions"
+  in #161.
 - [x] Every SQL statement checked, and the database's promises listed: #158.
 - [x] A site's data in a folder, one server on it by any name: #159.
-- [x] The list an auditor reads, `audit.txt` (`check.md`).
+- [x] The list an auditor reads, `audit.txt` (`check.md`): #162.
+- [x] Backup, restore, and saves rescued when the database's file is
+  replaced or deleted (`keep-the-data.md`, step 4): #163.
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Merged 2026-12-27 in #141: the
   frame checksum, reading a browser's headers, the check of a page for
@@ -261,6 +267,29 @@ From `syntax-audit.md` unless said otherwise.
 
 - [ ] Webhooks, `// signed`, and an HTTP code chosen now and then,
   `// http` (`webhooks.md`), after the syntax items here.
+- [ ] **A command that prints an action as a raw HTTP request** (the owner,
+  2026-12-27), for a caller that is not a browser, such as another service.
+  The build knows the method, the address and its parameters; a call kept
+  by `dev` can give a real body. Printed as a `curl` line, plain text. The
+  command's name is not ruled. To settle with it, since such a caller meets
+  each of them:
+  - the answer is HTML or page events, made for a page, not data;
+  - a request that failed is answered 200 with a page, so the caller cannot
+    tell (`webhooks.md`, `// http`, is part of an answer);
+  - who the caller is: only the cookie names a user (`// signed` covers a
+    service that signs);
+  - the names of the body's fields are only as sure as the calls seen, until
+    an action's input is declared (`developer-primitives.md`).
+- [ ] **`status`: what the server is doing now** (proposed). Requests,
+  workers, crons, live pages, processes; the health address uses the same
+  facts. First of the three: the server guide needs it. The split between
+  these and the records: `repl-and-status.md`.
+- [ ] **`repl`: what an action would do** (the owner's goal of April 2026).
+  Run by name, address or reference, on given, made-up or recorded data, one
+  phase or all, nothing saved. The raw HTTP request above is one of its
+  options. After `check`'s random requests.
+- [ ] **Each phase's and query's time in the records the server keeps**, so
+  that a slow request can be explained afterwards. No new command.
 - [ ] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
   build refuses it.
 - [ ] Two routes that match one address: fixed text wins over a
@@ -313,8 +342,8 @@ The owner, 2026-12-27. What an error owes its reader:
 - [ ] **The database's guarantees, each with its proof**: 8 of 35 are
   proved today and none of the floor's nine whole. Decided:
   `database-guarantees.md`.
-- [ ] The page's side in the same form: what an answer on the page
-  promises, each with its test. After the database's. Why, and what a
+- [ ] MVP 3.0 (the owner, 2026-12-27): the page's side in the same form,
+  what an answer on the page promises, each with its test. Why, and what a
   runner that is not a browser would need:
   `../internal/decision-page-runner.md`.
 - [ ] Three things nobody holds with SQLite, found by listing what a

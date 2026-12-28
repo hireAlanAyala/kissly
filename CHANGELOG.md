@@ -6,6 +6,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#161](https://github.com/hireAlanAyala/tiger_web/pull/161)
+
+  The first recipe is "Chaining actions", and teaches what to do when a feature
+  is too big for one action: save where the job is, and let the next step pick it up.
+
 - [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
 
   `tiger-web check` writes down your application's rules, for the person who has to audit them.
