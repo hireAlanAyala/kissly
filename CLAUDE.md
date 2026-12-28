@@ -50,6 +50,10 @@ Rules distilled from concrete incidents. Each one cost hours or a commit to reve
 
 - **When adding a new fuzzer, register it in CFO too.** Wiring `foo_fuzz.zig` into `src/fuzz_tests.zig` is half the job — the fuzzer also needs an entry in `src/scripts/cfo.zig`'s `Fuzzer` enum and weights table, or it gets zero continuous-fuzzing coverage and rides on smoke-seed luck alone. CFO calls `tiger-fuzz {tag_name}`, so enum tags must match `fuzz_tests.zig` Fuzzers exactly. The 2026-04-30 audit found four boundary fuzzers (`message_bus`, `worker_dispatch`, `codec`, `render`) registered in `fuzz_tests.zig` but missing from CFO entirely, plus a stale `sidecar` entry that referenced a non-existent fuzzer (silently failing every CFO dispatch attempt for an unknown duration). The TB-shape testing-layer model — smoke for sanity, CFO for swarm coverage, VOPR/sim for correctness — only works when each layer is actually running. Verify `cfo.zig`'s roster matches `fuzz_tests.zig` whenever you touch either.
 
+## Grading anything made for developers
+
+**Before you measure, or believe a measurement of, a correctness tool, an experiment or a change for users of the framework, read `docs/internal/decision-grading-tools.md`.** A rule the developer did not think of, or a test they did not write, is theirs and never a miss of ours. Sort each fault into ours and theirs first, report the two apart, and count partial help. A total of both points at the wrong thing to build.
+
 ## Design Principles (from TigerBeetle)
 
 TB's design goals, in order: **Safety > Performance > Developer Experience.**
@@ -1005,7 +1009,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/hmac_session_benchmark.zig` | Primitive-tier — session cookie HMAC-SHA256 verify throughput |
 | `src/wal_parse_benchmark.zig` | Primitive-tier — WAL body parse (skip_writes_section + parse_one_dispatch) throughput |
 | `src/pack_name_benchmark.zig` | Primitive-tier — the search for names of uploaded files in an ordinary answer and in the dearest one |
-| `src/route_match_benchmark.zig` | Primitive-tier — full route-table iteration + `parse.match_route` throughput |
+| `src/route_match_benchmark.zig` | Primitive-tier — `route_table.find`, as a request is routed, over a fixed set of paths |
 | `src/benchmark_driver.zig` | `tiger-web benchmark` CLI — closed-loop HTTP load generator (SLA-tier) |
 | `examples/ecommerce-zig/benchmark_load.zig` | SLA-tier HTTP load generator (closed-loop) for the shop's requests — part of the shop's project; `benchmark_driver.zig` takes it from the project |
 
