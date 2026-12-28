@@ -72,8 +72,9 @@ pub const Watch = struct {
     identities: [3]Identity,
     page_size: u32,
     index: WalIndex,
-    /// The open -wal, to read its beginning. SQLite has no lock on it that
-    /// closing a descriptor would drop.
+    /// The open -wal, to read its beginning, and to ask how much room its
+    /// disk has. SQLite has no lock on it that closing a descriptor would
+    /// drop.
     wal_fd: posix.fd_t,
     /// The bytes the database's file has at the least: how large it was
     /// seen, unless another program has made the database smaller since
@@ -200,6 +201,15 @@ pub const Watch = struct {
         const size = posix.pread(watch.wal_fd, &header, 0) catch return true;
         if (size < header.len) return false;
         return std.mem.eql(u8, header[wal_salt_offset..][0..8], std.mem.asBytes(&salt));
+    }
+
+    /// The file as it was opened, by what tells one file from another:
+    /// for whoever looks for its locks (`disk.holder_find`).
+    pub fn stat_opened(watch: *const Watch, file: File) posix.Stat {
+        var stat = std.mem.zeroes(posix.Stat);
+        stat.dev = watch.identities[@intFromEnum(file)].device;
+        stat.ino = watch.identities[@intFromEnum(file)].inode;
+        return stat;
     }
 
     fn stat_of(watch: *const Watch, file: File) !posix.Stat {

@@ -452,13 +452,14 @@ test "WAL: a write that fails stops the writing, not the counting" {
         );
         try testing.expect(wal.disabled);
         try testing.expectEqual(@as(u64, 2), wal.op_unwritten_first);
-        wal.append_dispatch_end(
+        // The log is off: its place is taken, and it is not refused.
+        try testing.expect(wal.append_dispatch_end(
             .charge_payment,
             1002,
             .{ .op = 1, .index = 0 },
             .run_named_none,
             &scratch,
-        );
+        ));
         wt.append_writes(
             &wal,
             &marker,

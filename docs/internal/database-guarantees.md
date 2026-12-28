@@ -11,9 +11,9 @@ first, with what to do until it does.
 | | Held | In part | Open |
 |---|---|---|---|
 | The 35 promises | 13 | 18 | 4 |
-| Their claims | 58 | 4 | 24 |
+| Their claims | 59 | 4 | 24 |
 | The nine nobody can do without | 5 | 3 | 1 |
-| Their claims | 23 | 1 | 5 |
+| Their claims | 24 | 1 | 5 |
 
 The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 
@@ -305,7 +305,7 @@ not here yet.
 
 ### 4. "Saved" is said only when it is, and "nothing was changed" only when nothing was: held (one of the nine)
 
-- **held.** When the database refuses to finish a request's save, the server stops. The visitor's connection closes with no answer: never "saved", and never "nothing was changed", which nobody knows then.
+- **held.** When the database refuses to finish a request's save, and not for want of room, the server stops. The visitor's connection closes with no answer: never "saved", and never "nothing was changed", which nobody knows then.
   - the mistake: "guarantees: a request whose COMMIT returns an error is not answered, and the server stops" in `src/sim_sidecar_guarantees.zig`
   - the mistake: "saves: a COMMIT the disk refuses is never answered, and the next start has what was saved" in `src/integration_tests_saves.zig`
   - correct code: "guarantees: a request whose COMMIT succeeds is answered" in `src/sim_sidecar_guarantees.zig`
@@ -318,6 +318,11 @@ not here yet.
   - the mistake: "guarantees: a cron's run whose COMMIT returns an error stops the server" in `src/sim_sidecar_guarantees.zig`
   - correct code: "guarantees: a cron's run whose COMMIT succeeds is saved" in `src/sim_sidecar_guarantees.zig`
   - break: in `src/framework/storage.zig`, caught by "guarantees: a cron's run whose COMMIT returns an error stops the server"
+- **held.** When the disk has no room for a save, nothing of it is kept, the answer says that nothing was changed, and the server goes on.
+  - the mistake: "saves: no room for a log entry or a COMMIT: nothing is saved, and the site goes on" in `src/sim_sidecar_saves.zig`
+  - the mistake: "room: a disk that is full under the saves themselves ends no server, and loses none" in `src/integration_tests_room.zig`
+  - correct code: "room: under 64 MB saves are refused and pages answered; at 128 MB they go on" in `src/integration_tests_room.zig`
+  - break: in `src/framework/server.zig`, caught by "saves: no room for a log entry or a COMMIT: nothing is saved, and the site goes on"
 - **held.** When a write is refused, the answer says that nothing was changed, and nothing was.
   - the mistake: "sidecar: a write that fails rolls the request back and fails it" in `src/sim_sidecar_answers.zig`
   - the mistake: "failures: a request whose write breaks a CHECK: nothing applied, the constraint named" in `src/sim_sidecar_failures.zig`
@@ -351,7 +356,7 @@ not here yet.
   - correct code: "mutation turn: a read does not wait for a mutation in flight" in `src/sim_sidecar_concurrency.zig`
   - correct code: "concurrent: two-slot mutations both succeed" in `src/sim_sidecar_concurrency.zig`
   - break: in `src/framework/server_mutations.zig`, caught by "mutation turn: a second mutation's rows are not read while the first is in flight"
-- **held.** Each save has a later time than the one before it, also when the clock is set back.
+- **held.** Each save has a later time than the one before it, also when the clock is set back. Only a person can say otherwise, of a last save more than an hour ahead of the clock: `start --clock-is-right`.
   - the mistake: "mutation time: with the clock set back every write's is after the last, a read's is not" in `src/sim_sidecar_mutation_time.zig`
   - the mistake: "mutation time: an action a worker's run submitted, and a cron's run, go forward too" in `src/sim_sidecar_mutation_time.zig`
   - correct code: "mutation time: a mutation that does not commit leaves the last one's time" in `src/sim_sidecar_mutation_time.zig`

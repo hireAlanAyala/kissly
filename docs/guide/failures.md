@@ -140,10 +140,20 @@ it is:
 | `write_refused` | it cannot run this SQL: a table or column it does not have, a mistake in it | compare the names with your migrations |
 | `write_rows_unexpected` | it changed another number of rows than `.expectRows` said | read the rows first, and refuse |
 | `database_locked` | another program held the database for longer than the server waits (1 second) | end what that program does there. The browser is told that trying again can work |
-| `disk_full` | there is no room left on the disk | free some |
-| `database_fault` | the file or the disk failed | look at the disk: your code is not at fault |
+| `disk_full` | there is no room left on the disk, or under 64 MB of it | free some. The browser is told that trying again can work, and it does once 128 MB are free |
+| `database_not_writable` | the server may not write the file | its files are another user's, or its disk is read-only |
+| `database_damaged` | a part of the file was changed by something else | restore your last backup |
+| `not_a_database` | the file is not a database any more | restore your last backup |
+| `database_fault` | the disk failed | look at the disk (`dmesg`): your code is not at fault |
+| `clock_behind` | nothing: the last save is more than an hour ahead of the clock, and none is tried | [When the clock is wrong](build-dev-deploy.md#when-the-clock-is-wrong) |
 
-A query of a prefetch gets the last three as well. The record says what
+While the server takes no save, for a full disk, a lock or the clock, the
+first refused has its line and its record. The others are counted, in one
+line a minute, so that they do not push your real failures out of the
+record ([When it stops saving](build-dev-deploy.md#when-it-stops-saving)).
+
+A query of a prefetch gets those of the database's file as well: `database_locked` and
+the four after it. The record says what
 the database said, which write it was and its SQL:
 
 ```

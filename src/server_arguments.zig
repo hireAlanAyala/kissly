@@ -75,6 +75,10 @@ pub const StartArgs = struct {
         \\    --workers=<n>        Worker processes started with the command
         \\                         after --, 1 to 16 (4); none for a project
         \\                         with no worker
+        \\    --clock-is-right=<YYYY-MM-DD>
+        \\                         The clock is right and the last save's time,
+        \\                         ahead of it, is not: saves go on from the
+        \\                         clock's time. Holds on that day (UTC) only
         \\    --failures=<n>       Slots of the failure record, each one
         \\                         failure (256, at most 16384; 0 keeps none)
         \\    --failures-inputs    Keep each failure's CALL and answer, the
@@ -112,6 +116,11 @@ pub const StartArgs = struct {
     /// The database is there to be thrown away: made when there is none,
     /// in any place. `tiger-web dev` passes it.
     development: bool = false,
+    /// Today, in UTC, said by a person who has looked at the clock: the
+    /// last save is ahead of it and is what is wrong
+    /// (`main.clock_said_right`). A day and not a switch: left in a
+    /// deploy's command it says nothing of a clock that is wrong later.
+    @"clock-is-right": ?[]const u8 = null,
     /// Slots of the failure record, `tiger_web.db.failures`: each keeps one
     /// failure (`failure_record.zig`). 0 keeps none.
     failures: u32 = failure_record.slots_default,

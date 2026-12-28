@@ -92,14 +92,23 @@ ahead of the clock.
 ## After a restart
 
 No format changed. The log's entries hold the operation's time in whole
-seconds. The start takes the latest timestamp among the mutations'
-entries it keeps (`Wal.mutation_timestamp_s`) and treats the last
+seconds. The start takes the timestamp of the last mutation's
+entry it keeps (`Wal.mutation_timestamp_s`) and treats the last
 microsecond of that second as the last mutation's time, issued and
 committed (`StateMachine.mutations_resume`). The first mutation is then in the
 next second or later: a server restarted within the second it last
 wrote in runs up to a second ahead of its clock, and no more. The
-latest and not the last entry's, because a log from before this
-decision may hold times that went back.
+last entry's and not the latest (until 2026-12-27): the one way a
+mutation's time goes back is a person who says so, and the server
+started after it must not find the wrong time again (below).
+
+**A person can put it back** (2026-12-27). When the last mutation's time is
+more than an hour ahead of the clock the server takes no saves
+(`saves.zig`), and `start --clock-is-right=<today>` sets that time to the
+clock's before the first one (`Wal.clock_is_right`). The mutations after it
+are then earlier than some before it, which is what the person said: those
+have a wrong time. While the clock is less than an hour behind, the rules
+above are the whole of it.
 
 What that guarantees, for each case the start tells apart
 (`decision-wal-dispatch-crash.md`):
