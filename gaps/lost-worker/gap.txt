@@ -1,0 +1,9 @@
+open
+A test cannot lose a worker without its end.
+Seen in: both buildings of the booking application (the second: faults 32, 34, 39 and 111).
+When the machine stops, a worker's work is gone and no action is told: the row stays as the request left it. In a test a worker always ends: by the test's line, or by its timeout, and then its failure action runs.
+Right: the cron asks again about a payment that is unknown, and about one still `asking` after five minutes, whose worker must be lost.
+Wrong: only about one that is unknown. A payment whose worker was lost is never asked about again.
+Found when: a test that leaves a payment `asking` for five minutes fails on the wrong one.
+Today no test can leave it so.
+The wrong one is known to be wrong: by reading. A test that waits six minutes with the worker not ended is failed for the worker that still runs.

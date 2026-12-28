@@ -1,0 +1,13 @@
+test: a card company that does not answer is asked again, about the same charge
+
+ann POST /payments/$payment
+    -> pay ok
+ask_card $payment ends no answer
+    given {"key": "$payment"}
+    -> card_silent ok
+after 1m
+ask_card $payment ends card_paid {}
+    given {"key": "$payment"}
+    -> ok
+expect SELECT state FROM payments WHERE id = $payment
+    -> paid

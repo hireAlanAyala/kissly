@@ -1,0 +1,9 @@
+open
+The requests `check` makes up never let time pass.
+Seen in: the third attack on the second booking application, fault 9: cancelling after the end was answered with the failure page, by an `assert` that 6,400 requests never reached.
+Sorted as partly ours: the developer wrote the rule down, as an `assert`, and the guide says each one written is tried by the requests `check` makes up. A test of a late cancel would have found it too, and that test is the developer's.
+Right: a booking that has started is refused before the hours left are worked out.
+Wrong: the hours left are worked out first, and the `assert` that they are not below zero fails for a booking that has started.
+Found when: the wrong one fails with that `assert`, in a run where time passed.
+Today both pass: every made-up request comes at the second the run began.
+The wrong one is known to be wrong: a test that books five minutes ahead, waits six and cancels gets the failure page from it.

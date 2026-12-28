@@ -1,0 +1,45 @@
+# The second building of the booking application: 116 faults planted, 36 got through.
+# One line for each planted fault that got through, ` | ` between the fields:
+# id, set (planted or real), whose (ours, theirs, none), why, proof, reader, case.
+# why is one of: no-test (a test could show it and none did), page-script,
+# worker-code, cannot-stage, tool-silent, tool-untrue, guide, no-harm.
+# proof: for theirs, the test of the round's folder that passes on the
+# application and fails on the fault; for ours, what a test cannot do.
+# reader: who sorted it, and whether somebody else ran the proof.
+# case: the folder in gaps/, or -. A second reader's other view follows it.
+15 | planted | ours | cannot-stage | offers are made and end on the crons' grid: no test stands at that second | attacker, and a second | cron-second
+32 | planted | ours | cannot-stage | a test cannot lose a worker without its end | attacker, and a second | lost-worker
+34 | planted | ours | cannot-stage | a test cannot lose a worker without its end | attacker, and a second | lost-worker
+35 | planted | theirs | no-test | missing/035.test | attacker; proof run by a second | -
+36 | planted | theirs | no-test | missing/036.test | attacker; proof run by a second | -
+37 | planted | theirs | no-test | missing/037.test | attacker; proof run by a second | -
+38 | planted | theirs | no-test | missing/038_041.test | attacker; proof run by a second | tested-one-way | second reader: ours in part, `audit.txt` read "tested by" of what the worker is given
+39 | planted | ours | cannot-stage | a test cannot lose a worker without its end | attacker, and a second | lost-worker
+41 | planted | theirs | no-test | missing/038_041.test | attacker; proof run by a second | -
+48 | planted | theirs | no-test | missing/048.test | attacker; proof run by a second | -
+52 | planted | theirs | no-test | missing/052.test | attacker; proof run by a second | -
+54 | planted | theirs | no-test | missing/054.test | attacker; proof run by a second | -
+55 | planted | theirs | no-test | missing/055.test | attacker; proof run by a second | -
+66 | planted | none | no-harm | hardly matters: `end_overdue` drops the same mails just before | attacker, and a second | -
+69 | planted | theirs | no-test | missing/069.test | attacker; proof run by a second | -
+76 | planted | theirs | no-test | missing/076.test | attacker; proof run by a second | -
+78 | planted | theirs | no-test | missing/078.test | attacker; proof run by a second | -
+80 | planted | theirs | no-test | missing/080.test | attacker; proof run by a second | -
+82 | planted | theirs | no-test | missing/082.test | attacker; proof run by a second | -
+84 | planted | theirs | no-test | missing/084.test | attacker; proof run by a second | -
+86 | planted | theirs | no-test | missing/086.test | attacker; proof run by a second | markup | second reader: ours by the edge, true for every application
+87 | planted | theirs | no-test | missing/087.test | attacker; proof run by a second | -
+89 | planted | ours | page-script | the page's script runs in no test | attacker, and a second | page-script
+90 | planted | ours | page-script | the page's script runs in no test | attacker, and a second | page-script
+91 | planted | ours | page-script | the page's script runs in no test | attacker, and a second | page-script
+92 | planted | ours | worker-code | a worker's own code runs in no test | attacker, and a second | worker-code
+94 | planted | ours | worker-code | a worker's own code runs in no test | attacker, and a second | worker-code
+95 | planted | none | no-harm | harmless while the key stays the same: the work is asked for twice at once | attacker, and a second | -
+99 | planted | theirs | no-test | missing/099.test | attacker; proof run by a second | -
+100 | planted | theirs | no-test | missing/100.test | attacker; proof run by a second | -
+107 | planted | theirs | no-test | missing/107.test | attacker; proof run by a second | -
+109 | planted | ours | cannot-stage | offers are made and end on the crons' grid: no test stands at that second | attacker, and a second | cron-second
+110 | planted | ours | cannot-stage | offers are made and end on the crons' grid: no test stands at that second | attacker, and a second | cron-second
+111 | planted | ours | cannot-stage | a test cannot lose a worker without its end | attacker, and a second | lost-worker
+112 | planted | theirs | no-test | missing/112.test | attacker; proof run by a second | -
+114 | planted | theirs | no-test | missing/114.test | attacker; proof run by a second | -
