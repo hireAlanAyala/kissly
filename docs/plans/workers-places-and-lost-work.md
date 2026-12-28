@@ -83,7 +83,9 @@ test, and a fault planted in the recovery fuzzer:
 4. A run that named nothing has its row deleted at once.
 5. An answer is matched against every row, not only those with a place.
 6. A full disk is not the application's fault: the ending action is tried
-   again when there is room. Wrong today too.
+   again when there is room. Built 2026-12-27, in memory
+   (`decision-database.md`, "A server that takes no saves"): what is left
+   is a server that is stopped before there is room.
 7. A worker renamed by a deploy: its row has the failure action's name,
    and that runs. Today it is left for good.
 8. A row deleted by hand while its worker runs is a cancelled ask: it is

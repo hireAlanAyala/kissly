@@ -30,13 +30,13 @@
 
 import { readSync, writeSync } from "node:fs";
 import {
-  buildReadyFrame, failure_text_max, frame_max, ProcessRole, ready_frame_size, registryChecksum,
+  buildReadyFrame, frame_max, ProcessRole, ready_frame_size, registryChecksum,
   ResultFlag,
 } from "./protocol_generated.js";
 import { callFunctions, type AnswerCall } from "./dispatch.js";
-import { failureDataWrite } from "./failure.js";
+import { failure_data_max, failureDataWrite } from "./failure.js";
 import { leftInRequests, leftWords } from "./left.js";
-import { ownPaths, projectDirectory } from "./place.js";
+import { ownPaths, projectDirectory, thrownPlace } from "./place.js";
 
 /** The environment variable that names the descriptor answers go to. */
 export const replay_fd_variable = "TIGER_WEB_REPLAY_FD";
@@ -123,12 +123,12 @@ const result_prefix_size = 1 + 8 + 1;
 /** The answer in place of one whose handler left a promise that failed
  *  (left.ts): a failure of the action's, as a throw is. */
 function leftAnswer(answer: Uint8Array, reason: unknown): Uint8Array {
-  const result = new Uint8Array(result_prefix_size + 1 + failure_text_max);
+  const result = new Uint8Array(result_prefix_size + failure_data_max);
   // The tag and the request's id are the answer's own.
   result.set(answer.subarray(0, result_prefix_size - 1));
   result[result_prefix_size - 1] = ResultFlag.failure;
-  const text = new TextEncoder().encode(leftWords(reason));
-  return result.subarray(0, failureDataWrite(result, result_prefix_size, "threw", text));
+  return result.subarray(0, failureDataWrite(
+    result, result_prefix_size, "threw", thrownPlace(reason), leftWords(reason)));
 }
 
 /** Write the READY, then answer every CALL read from `input` on

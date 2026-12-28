@@ -154,7 +154,7 @@ const code_pages = [_][]const u8{
 /// or `src/`. Every page of `recipes_root` is here.
 const recipes_root = "site/docs/recipes/";
 const recipes = [_]struct { page: []const u8, app: []const u8 }{
-    .{ .page = "show-a-worker-is-running.md", .app = "examples/recipes/worker-progress" },
+    .{ .page = "chaining-actions.md", .app = "examples/recipes/chaining-actions" },
 };
 
 const code_languages = [_][]const u8{ "ts", "js", "html", "sql", "test" };
@@ -416,6 +416,32 @@ fn indented(arena: std.mem.Allocator, code: []const u8) ![]const u8 {
     return text.items;
 }
 
+/// The types a recipe's page leaves out, to be read in a minute. The app
+/// has them: the SDK's types for a phase's parameters, and what the
+/// compiler asks for beside them. Nothing else may differ.
+const recipe_types = [_][]const u8{
+    ": RouteRequest",
+    ": PrefetchContext",
+    ": PrefetchDb",
+    ": HandleContext",
+    ": WriteDb",
+    ": RenderContext",
+    ": Page",
+    ": WorkerContext",
+    ": Record<string, string>",
+    ": any",
+};
+
+fn types_removed(arena: std.mem.Allocator, file: []const u8) ![]const u8 {
+    var text = file;
+    for (recipe_types) |name| {
+        assert(std.mem.startsWith(u8, name, ": "));
+        text = try std.mem.replaceOwned(u8, arena, text, name, "");
+    }
+    assert(text.len <= file.len);
+    return text;
+}
+
 /// A page of `recipes_root` is in `recipes`, and its code in its app.
 fn recipe_check(arena: std.mem.Allocator, path: []const u8, text: []const u8) !void {
     assert(std.mem.startsWith(u8, path, recipes_root));
@@ -435,7 +461,8 @@ fn recipe_check(arena: std.mem.Allocator, path: []const u8, text: []const u8) !v
     var entries = src.iterate();
     while (try entries.next()) |entry| {
         if (entry.kind != .file) continue;
-        try files.append(try src.readFileAlloc(arena, entry.name, 1024 * 1024));
+        const file = try src.readFileAlloc(arena, entry.name, 1024 * 1024);
+        try files.append(try types_removed(arena, file));
     }
     assert(files.items.len > 1);
     try code_check(arena, path, text, files.items);

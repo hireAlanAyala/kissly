@@ -8,6 +8,7 @@ const Wal = wal_mod.WalType(Operation);
 const pd = @import("framework/pending_dispatch.zig");
 const wt = @import("wal_testing.zig");
 const checksum = @import("framework/checksum.zig").checksum;
+const protocol = @import("framework/protocol.zig");
 
 /// The log and the pending index are the framework's and take any
 /// project's operations. These are this file's own: two that dispatch,
@@ -451,13 +452,14 @@ test "WAL: a write that fails stops the writing, not the counting" {
         );
         try testing.expect(wal.disabled);
         try testing.expectEqual(@as(u64, 2), wal.op_unwritten_first);
-        wal.append_dispatch_end(
+        // The log is off: its place is taken, and it is not refused.
+        try testing.expect(wal.append_dispatch_end(
             .charge_payment,
             1002,
             .{ .op = 1, .index = 0 },
             .run_named_none,
             &scratch,
-        );
+        ));
         wt.append_writes(
             &wal,
             &marker,
@@ -1263,4 +1265,31 @@ test "skip_writes_section: a parameter that runs past the body is refused" {
     // Whole, the write is read to its end.
     const whole = [_]u8{ 0, 1, 'x', 1, text, 0, 2, 'a', 'b' };
     try testing.expectEqual(@as(?usize, whole.len), Wal.skip_writes_section(&whole, 1));
+}
+
+test "RunEnded: why a run failed is read back, and an older entry's is empty" {
+    var buf: [wal_mod.RunEnded.size_max]u8 = undefined;
+    const reason_longest = "w" ** protocol.failure_text_max;
+    for ([_][]const u8{ "card declined (at src/a.ts:1:2)", reason_longest }) |reason| {
+        const len = wal_mod.RunEnded.write(.{
+            .reference = 7,
+            .end = .{ .failed = .{ .ended = .threw } },
+            .data = reason,
+        }, &buf);
+        const version = wal_mod.format_version;
+        const read = wal_mod.RunEnded.read(version, buf[0..len]).?;
+        try testing.expectEqualStrings(reason, read.data);
+        try testing.expectEqual(.threw, read.end.failed.ended);
+        // A byte missing, a byte more: not an entry's body.
+        try testing.expectEqual(null, wal_mod.RunEnded.read(version, buf[0 .. len - 1]));
+        try testing.expectEqual(null, wal_mod.RunEnded.read(version, buf[0 .. len + 1]));
+        // One written before the reason ends after how it ended, and is
+        // of an older version alone.
+        const older = buf[0 .. 1 + 16 + 1];
+        const version_older = wal_mod.format_version_reason - 1;
+        const read_older = wal_mod.RunEnded.read(version_older, older).?;
+        try testing.expectEqualStrings("", read_older.data);
+        try testing.expectEqual(null, wal_mod.RunEnded.read(version, older));
+        try testing.expectEqual(null, wal_mod.RunEnded.read(version_older, buf[0..len]));
+    }
 }

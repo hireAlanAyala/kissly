@@ -91,6 +91,12 @@ const Workers = @import("framework/worker_dispatch.zig").WorkerDispatchType(4);
 /// A storage whose every query fails: the poll's code, not the database.
 const ProbeStorage = struct {
     pub const QueryMode = enum { query, query_all };
+    raw_fault: @import("framework/protocol.zig").SqlFault = .sql,
+
+    pub fn raw_error(_: anytype) []const u8 {
+        return "the test storage refused it";
+    }
+
     pub fn query_raw_worker(
         _: *const ProbeStorage,
         _: []const u8,

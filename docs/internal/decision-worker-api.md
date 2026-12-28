@@ -46,7 +46,7 @@ export async function charge_payment(ctx: WorkerContext, db: ReadDb) {
 // [handle] .payment_charged
 
 // [prefetch] .payment_failed        an ordinary operation, given
-// [handle] .payment_failed          { worker, ended, data }
+// [handle] .payment_failed          { worker, ended, reason, data }
 ```
 
 ## 1. Dispatch is `worker.<name>(id, body)` and returns nothing

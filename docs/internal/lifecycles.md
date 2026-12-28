@@ -96,7 +96,7 @@ with the id and data the worker gave and no visitor or user, and
 renders nothing. A run that returns having named none runs nothing.
 If it threw, ran past its `// timeout` or lost its process, the
 operation its `// failed` line names runs instead, given
-`{ worker, ended, data }`: the worker's name, how the run ended, and
+`{ worker, ended, reason, data }`: the worker's name, how the run ended, and
 the data that was dispatched; and, when the run named an operation
 that did not commit, `named`: that operation, its id and its data.
 
@@ -138,6 +138,7 @@ kind, `failure_record.kind_of`):
 |---|---|---|
 | not its doing (its request process closed, the time limit, a CALL not sent, the marker not written) | sent again; the second loss holds it | sent again; the second loss ends the run `operation_failed`, with `named` kept |
 | no log to record it in | waits for the restart, not counted | the same |
+| the server takes no saves (a full disk, a lock, the clock) | waits until it does, not counted | the same |
 | answered and refused | held | the run ends `operation_failed`, with `named` kept |
 
 It is never refused for room in the pending index. It dispatches at

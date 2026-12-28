@@ -43,6 +43,18 @@ const answer_named: WorkerAnswer = .{ .named = .{
     .data = named_data,
 } };
 
+/// Why, as the failure operation of a run that named `worker_named` is
+/// told it, when that did not commit.
+const reason_not_committed = "it named an action that did not commit: ." ++
+    @tagName(worker_named);
+/// The same, of a run the server's start found unfinished; of one past
+/// its `// timeout`; and of one whose process ended.
+const reason_restarted = "the server stopped before the worker's run ended: whether it ran " ++
+    "is not known";
+const reason_deadline = "it is stopped: it did not end within its `// timeout`, 30000 ms";
+const reason_deadline_long = "it is stopped: it did not end within its `// timeout`, 120000 ms";
+const reason_process_ended = "its process ended while it ran";
+
 /// The run's end is taken and what it submitted has run: nothing is
 /// pending and no pipeline slot is busy. Its worker slot may still be
 /// stopping (`worker_lifecycle_settled` asks that too).
@@ -52,15 +64,16 @@ fn submitted_settled(h: *TestHarness) bool {
 
 /// The body a failure operation is given for a run of `worker` that
 /// ended `ended`, written here and not by the code under test
-/// (`pd.failure_body_build`): `{ worker, ended, data }`, its data the
-/// dispatched body; and, for `operation_failed`, `named`, what the run
+/// (`pd.failure_body_build`): `{ worker, ended, reason, data }`, its data
+/// the dispatched body; and, for `operation_failed`, `named`, what the run
 /// named in these tests (`answer_named`), its id in 32 hex digits.
 fn failure_body_expected(
     buf: []u8,
     worker: App.Operation,
     ended: protocol.WorkerEnded,
+    reason: []const u8,
 ) []const u8 {
-    return failure_body_named_expected(buf, worker, ended, .{
+    return failure_body_named_expected(buf, worker, ended, reason, .{
         .operation = worker_named,
         .id = worker_dispatch_id,
         .data = named_data,
@@ -74,19 +87,23 @@ fn failure_body_named_expected(
     buf: []u8,
     worker: App.Operation,
     ended: protocol.WorkerEnded,
+    reason: []const u8,
     named: NamedExpected,
 ) []const u8 {
     if (ended != .operation_failed) {
-        return std.fmt.bufPrint(buf, "{{\"worker\":\"{s}\",\"ended\":\"{s}\",\"data\":{s}}}", .{
+        return std.fmt.bufPrint(buf, "{{\"worker\":\"{s}\",\"ended\":\"{s}\"," ++
+            "\"reason\":\"{s}\",\"data\":{s}}}", .{
             @tagName(worker),
             @tagName(ended),
+            reason,
             worker_dispatch_body,
         }) catch unreachable;
     }
     return std.fmt.bufPrint(buf, "{{\"worker\":\"{s}\",\"ended\":\"operation_failed\"," ++
-        "\"data\":{s},\"named\":{{\"operation\":\"{s}\"," ++
+        "\"reason\":\"{s}\",\"data\":{s},\"named\":{{\"operation\":\"{s}\"," ++
         "\"id\":\"{x:0>32}\",\"data\":{s}}}}}", .{
         @tagName(worker),
+        reason,
         worker_dispatch_body,
         @tagName(named.operation),
         named.id,
@@ -101,13 +118,19 @@ fn expect_failure_operation_committed(
     h: *TestHarness,
     worker: App.Operation,
     ended: protocol.WorkerEnded,
+    reason: []const u8,
     dispatch_op: u64,
 ) !void {
     const seen = &h.sidecar.submitted_handle_last.?;
     try std.testing.expectEqual(App.worker_failure(worker), seen.operation);
     try std.testing.expectEqual(worker_dispatch_id, seen.id);
     var buf: [protocol.worker_failure_body_max]u8 = undefined;
-    try std.testing.expectEqualStrings(failure_body_expected(&buf, worker, ended), seen.body());
+    try std.testing.expectEqualStrings(failure_body_expected(
+        &buf,
+        worker,
+        ended,
+        reason,
+    ), seen.body());
     const entry = try h.wal_entry_last();
     try std.testing.expectEqual(wal.EntryFlags.completion_failure, entry.entry_flags);
     try std.testing.expectEqual(dispatch_op, entry.completes_op);
@@ -329,7 +352,13 @@ test "worker: the dispatching request whose own log write fails is refused whole
     h.connect_sidecar();
     try std.testing.expect(h.worker_lifecycle_settles());
     try std.testing.expectEqual(@as(u32, 1), h.sidecar.submitted_handle_calls);
-    try expect_failure_operation_committed(&h, worker_operation, .no_answer, op_logged);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .no_answer,
+        reason_restarted,
+        op_logged,
+    );
 }
 
 /// Break the log and turn it off with a request whose one write is the
@@ -493,7 +522,13 @@ test "worker: the server dies at the COMMIT of a dispatching request; its worker
     try std.testing.expect(h.worker_lifecycle_settles());
     try std.testing.expectEqual(@as(u8, 1), h.worker_calls_of(id_committed));
     try std.testing.expectEqual(@as(u32, 1), h.sidecar.submitted_handle_calls);
-    try expect_failure_operation_committed(&h, worker_operation, .no_answer, op_committed);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .no_answer,
+        reason_restarted,
+        op_committed,
+    );
     for (0..TestHarness.max_wait_ticks) |_| {
         h.tick_all();
         try std.testing.expect(!h.worker_in_flight());
@@ -564,12 +599,21 @@ test "worker: a marker the database refuses fails the request, and nothing is di
     h.storage.script_execute_framework("CREATE TRIGGER refuse BEFORE UPDATE ON tiger_web_log " ++
         "BEGIN SELECT RAISE(FAIL, 'no room'); END;");
     const op_before = h.wal.?.op;
+    try h.failures_record(8, false);
     const mark = marks.check("log marker: write refused");
     h.sidecar.dispatch_worker_name = worker_name;
     h.inject_post();
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_hit();
     try resp.expect_failure(.failed);
+    // Its reason is on the request's own record, not in another line.
+    const record = h.failure_newest().?;
+    const cause: @import("framework/failure_record.zig").Cause = .commit_failed;
+    try std.testing.expectEqual(@intFromEnum(cause), record.cause);
+    try std.testing.expectEqualStrings(
+        "no room, in the server's own write of the log's place",
+        record.text(),
+    );
     h.sidecar.dispatch_worker_name = null;
     try std.testing.expectEqual(op_before, h.wal.?.op);
     try std.testing.expectEqual(@as(u8, 0), h.server.pending_index.len);
@@ -726,9 +770,9 @@ const Ending = enum { threw, deadline, process_closed };
 
 test "worker: a run that threw, passed its deadline or lost its process: its failure runs once" {
     // Each submits the worker's failure operation, for the dispatched
-    // id, given `{ worker, ended, data }` with the dispatched body,
-    // and it commits entry 4. The run's own failure is in the failure
-    // record, its text with it, and not in what the operation is given.
+    // id, given `{ worker, ended, reason, data }` with the dispatched
+    // body, and it commits entry 4. The reason is the text of the run's
+    // own failure, which is in the failure record too.
     // A process whose run threw keeps its process (the adapters'
     // contract, 2.7). One whose run was stopped is replaced: killed, and
     // another started before it runs again. One whose connection closed
@@ -749,7 +793,7 @@ test "worker: a run that threw, passed its deadline or lost its process: its fai
         switch (ending) {
             .threw => {
                 const failed = marks.check("worker failed: .");
-                h.worker_answer(.{ .threw = "card declined: do not parse me" });
+                h.worker_answer(.{ .threw = "card declined" });
                 h.run_until(submitted_settled);
                 try failed.expect_hit();
             },
@@ -763,10 +807,19 @@ test "worker: a run that threw, passed its deadline or lost its process: its fai
         h.run_until(submitted_settled);
 
         const ended: protocol.WorkerEnded = if (ending == .threw) .threw else .no_answer;
-        try expect_failure_operation_committed(&h, worker_operation, ended, op_dispatched);
+        const reason = switch (ending) {
+            .threw => "card declined",
+            .deadline => reason_deadline,
+            .process_closed => reason_process_ended,
+        };
+        try expect_failure_operation_committed(
+            &h,
+            worker_operation,
+            ended,
+            reason,
+            op_dispatched,
+        );
         try std.testing.expectEqual(handled_before + 1, h.sidecar.submitted_handle_calls);
-        const body = h.sidecar.submitted_handle_last.?.body();
-        try std.testing.expect(std.mem.indexOf(u8, body, "parse me") == null);
 
         const record = h.failure_newest().?;
         const cause: failure_record.Cause = switch (ending) {
@@ -823,7 +876,13 @@ test "worker: a stopped run's late answer is not read; its process is free only 
     const killed_id = worker_kill_id(&h, process);
     _ = try run_to_deadline(&h, index);
     h.run_until(submitted_settled);
-    try expect_failure_operation_committed(&h, worker_operation, .no_answer, op_first);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .no_answer,
+        reason_deadline,
+        op_first,
+    );
 
     // A QUERY it hands over is not answered, and it is waited on still.
     sidecar_harness.worker_query_write(&h, index, 0, "SELECT 1");
@@ -942,7 +1001,13 @@ test "worker: a restart with a dispatch unfinished: not run again, its failure o
     }
     try std.testing.expectEqual(@as(u8, 1), h.worker_calls_of(live.id));
     try std.testing.expectEqual(@as(u32, 1), h.sidecar.submitted_handle_calls);
-    try expect_failure_operation_committed(&h, worker_operation, .no_answer, op_dispatched);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .no_answer,
+        reason_restarted,
+        op_dispatched,
+    );
 
     try h.restart();
     try std.testing.expectEqual(@as(u8, 0), h.server.pending_index.len);
@@ -1048,6 +1113,7 @@ test "worker: the operation a run named is refused; its failure operation commit
             &h,
             worker_operation,
             .operation_failed,
+            reason_not_committed,
             op_dispatched,
         );
         try std.testing.expectEqual(prefetched_before + 2, h.sidecar.submitted_prefetch_calls);
@@ -1131,7 +1197,13 @@ test "worker: the operation a run named is lost twice: operation_failed, with na
         handled_before + constants.submitted_lost_max + 1,
         h.sidecar.submitted_handle_calls,
     );
-    try expect_failure_operation_committed(&h, worker_operation, .operation_failed, op_dispatched);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .operation_failed,
+        reason_not_committed,
+        op_dispatched,
+    );
 }
 
 test "worker: the failure operation is refused: held, not dead; new code or a restart sends it" {
@@ -1181,7 +1253,7 @@ test "worker: the failure operation is refused: held, not dead; new code or a re
     try std.testing.expect(h.worker_lifecycle_settles());
     try released.expect_hit();
     try std.testing.expectEqual(@as(u32, 2), h.sidecar.submitted_handle_calls);
-    try expect_failure_operation_committed(&h, worker_operation, .threw, op_threw);
+    try expect_failure_operation_committed(&h, worker_operation, .threw, "declined", op_threw);
     try std.testing.expectEqual(@as(u32, 1), h.failure_newest().?.attempt);
 
     // A run that named: its operation, then its failure operation, are
@@ -1203,7 +1275,13 @@ test "worker: the failure operation is refused: held, not dead; new code or a re
     try std.testing.expect(recovered.end.failed.named != null);
     h.connect_sidecar();
     try std.testing.expect(h.worker_lifecycle_settles());
-    try expect_failure_operation_committed(&h, worker_operation, .operation_failed, op_named);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .operation_failed,
+        reason_not_committed,
+        op_named,
+    );
     try h.restart();
     try std.testing.expectEqual(@as(u8, 0), h.server.pending_index.len);
 }
@@ -1255,7 +1333,7 @@ test "worker: the failure operation is lost twice: held, and no third CALL" {
     h.sidecar.handlers_fingerprint +%= 1;
     h.sidecar_replace();
     try std.testing.expect(h.worker_lifecycle_settles());
-    try expect_failure_operation_committed(&h, worker_operation, .threw, op_threw);
+    try expect_failure_operation_committed(&h, worker_operation, .threw, "declined", op_threw);
 }
 
 /// Where the request process dies under a failure operation: its first
@@ -1296,7 +1374,7 @@ test "worker: the request process dies under the failure operation: sent again, 
         try std.testing.expect(std.mem.indexOf(u8, lost.message(), "sidecar_closed") != null);
         try lost.expect_hit();
         try std.testing.expect(h.worker_lifecycle_settles());
-        try expect_failure_operation_committed(&h, worker_operation, .threw, op_threw);
+        try expect_failure_operation_committed(&h, worker_operation, .threw, "declined", op_threw);
         h.prepare_next_request();
     }
 }
@@ -1329,7 +1407,14 @@ test "worker: named data that is not JSON fails the run, as a violation; nothing
     try std.testing.expect(h.worker_lifecycle_settles());
     try std.testing.expect(std.mem.indexOf(u8, refused.message(), "not JSON") != null);
     try refused.expect_hit();
-    try expect_failure_operation_committed(&h, worker_operation, .threw, op_dispatched);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .threw,
+        "its answer is not one a worker may give: worker .charge_payment named " ++
+            ".payment_charged with data that is not JSON",
+        op_dispatched,
+    );
     try std.testing.expectEqual(@as(u32, 1), h.sidecar.submitted_handle_calls);
 }
 
@@ -1373,21 +1458,31 @@ test "worker: a RESULT naming what the worker may not, or that is no RESULT, fai
     h.connect_sidecar();
     h.connect_http();
 
-    const answers = [_]WorkerAnswer{
-        .{ .named = .{
-            .operation = worker_failure_operation,
-            .id = worker_dispatch_id,
-            .data = named_data,
-        } },
-        .{ .raw = result_unknown_operation },
-        .{ .raw = "\x00\x00" }, // cut short in the operation
-        .{ .raw = "\x00\x00\x00{}" }, // none, with bytes after
-        .{ .raw = "\x02" }, // route_declined: never a worker's
+    const violation_words = "its answer is not one a worker may give";
+    const answers = [_]struct { answer: WorkerAnswer, reason: []const u8 = violation_words }{
+        .{
+            .answer = .{ .named = .{
+                .operation = worker_failure_operation,
+                .id = worker_dispatch_id,
+                .data = named_data,
+            } },
+            .reason = violation_words ++ ": worker .charge_payment named action " ++
+                std.fmt.comptimePrint("{d}", .{@intFromEnum(worker_failure_operation)}) ++
+                " (.payment_failed), which its source does not name",
+        },
+        .{
+            .answer = .{ .raw = result_unknown_operation },
+            .reason = violation_words ++ ": worker .charge_payment named action 65535 " ++
+                "(.none), which its source does not name",
+        },
+        .{ .answer = .{ .raw = "\x00\x00" } }, // cut short in the operation
+        .{ .answer = .{ .raw = "\x00\x00\x00{}" } }, // none, with bytes after
+        .{ .answer = .{ .raw = "\x02" } }, // route_declined: never a worker's
     };
-    for (answers, 1..) |answer, runs| {
+    for (&answers, 1..) |*case, runs| {
         const op_dispatched = (try h.dispatch_worker()) - 1;
         const failed = marks.check("worker failed: .");
-        h.worker_answer(answer);
+        h.worker_answer(case.answer);
         try std.testing.expect(h.worker_lifecycle_settles());
         try failed.expect_hit();
 
@@ -1397,7 +1492,13 @@ test "worker: a RESULT naming what the worker may not, or that is no RESULT, fai
         const kind_run = @intFromEnum(failure_record.SlotKind.worker_run);
         try std.testing.expectEqual(kind_run, record.slot_kind);
         try std.testing.expectEqual(op_dispatched, record.dispatch_op);
-        try expect_failure_operation_committed(&h, worker_operation, .threw, op_dispatched);
+        try expect_failure_operation_committed(
+            &h,
+            worker_operation,
+            .threw,
+            case.reason,
+            op_dispatched,
+        );
         // Only the failure operation was submitted.
         try std.testing.expectEqual(runs, h.sidecar.submitted_prefetch_calls);
         h.prepare_next_request();
@@ -1424,7 +1525,14 @@ test "worker: a protocol 15 RESULT fails its run; nothing of it is read as data"
         @intFromEnum(failure_record.Cause.answer_violation),
         record.cause,
     );
-    try expect_failure_operation_committed(&h, worker_operation, .threw, op_dispatched);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .threw,
+        "its answer is not one a worker may give: worker .charge_payment named action 31522 " ++
+            "(.none), which its source does not name",
+        op_dispatched,
+    );
     try std.testing.expectEqual(@as(u32, 1), h.sidecar.submitted_prefetch_calls);
     const body = h.sidecar.submitted_prefetch_last.?.body();
     try std.testing.expect(std.mem.indexOf(u8, body, "ch_1") == null);
@@ -1458,7 +1566,7 @@ test "worker: two workers with one failure operation: each failure names its own
             h.tick_all();
             if (h.sidecar.submitted_handle_calls == handled and h.pipeline_idle()) break;
         } else return error.TestUnexpectedResult;
-        try expect_failure_operation_committed(&h, worker, .threw, op_dispatched);
+        try expect_failure_operation_committed(&h, worker, .threw, "no", op_dispatched);
         try std.testing.expectEqual(id.index, (try h.wal_entry_last()).completes_index);
     }
     try std.testing.expect(workers_seen[0] != workers_seen[1]);
@@ -1524,6 +1632,7 @@ test "worker: an operation with a route renders for a request, and not when a ru
         &buf,
         worker_operation,
         .operation_failed,
+        "it named an action that did not commit: ." ++ @tagName(worker_named_routed),
         .{ .operation = worker_named_routed, .id = 0x99, .data = data },
     ), seen_failure.body());
     const entry = try h.wal_entry_last();
@@ -1600,7 +1709,13 @@ test "worker: an operation a run named that dispatches two is refused; its failu
     h.sidecar.submitted_fan_out = 0;
     h.sidecar_replace_closed();
     try std.testing.expect(h.worker_lifecycle_settles());
-    try expect_failure_operation_committed(&h, worker_operation, .operation_failed, op_dispatched);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .operation_failed,
+        reason_not_committed,
+        op_dispatched,
+    );
 }
 
 test "worker: sixteen dispatches whose operations each dispatch: none waits for room" {
@@ -2033,7 +2148,13 @@ test "worker: one that asks one query more than it has fails, as one that threw"
         try std.testing.expect(h.worker_slot_cancelled(index));
         h.run_until(submitted_settled);
         try std.testing.expectEqual(handled_before + 1, h.sidecar.submitted_handle_calls);
-        try expect_failure_operation_committed(&h, worker_operation, .threw, op_dispatched);
+        try expect_failure_operation_committed(
+            &h,
+            worker_operation,
+            .threw,
+            "it asked more queries than a worker may",
+            op_dispatched,
+        );
         const cause = @intFromEnum(failure_record.Cause.worker_queries_too_many);
         try std.testing.expectEqual(cause, h.failure_newest().?.cause);
 
@@ -2095,7 +2216,13 @@ test "worker: named data of exactly the size limit is given whole; one byte over
     const op_over = (try h.dispatch_worker()) - 1;
     h.worker_answer(.{ .raw = result_data_over });
     try std.testing.expect(h.worker_lifecycle_settles());
-    try expect_failure_operation_committed(&h, worker_operation, .threw, op_over);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .threw,
+        "its answer is not one a worker may give",
+        op_over,
+    );
 }
 
 test "sidecar: a dispatch whose args hold no id is refused → failed" {
@@ -2184,7 +2311,8 @@ fn expect_ended_at_timeout(h: *TestHarness, index: u8, operation: App.Operation)
     try std.testing.expectEqual(App.worker_timeout_ticks(operation), entry.timeout_ticks);
     const id = try run_to_deadline(h, index);
     h.run_until(submitted_settled);
-    try expect_failure_operation_committed(h, operation, .no_answer, id.op);
+    const reason = if (operation == worker_operation) reason_deadline else reason_deadline_long;
+    try expect_failure_operation_committed(h, operation, .no_answer, reason, id.op);
     h.worker_stopped_answer(index);
     try std.testing.expect(h.worker_lifecycle_settles());
 }
@@ -2290,7 +2418,13 @@ test "worker: a frame on a worker process's socket after its READY ends its conn
     try std.testing.expectEqual(@as(usize, 1), h.kills().len);
     try std.testing.expectEqual(killed_id, h.kills()[0]);
     try std.testing.expect(h.worker_channel_index(process) == null);
-    try expect_failure_operation_committed(&h, worker_operation, .no_answer, op_dispatched);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .no_answer,
+        reason_process_ended,
+        op_dispatched,
+    );
     const cause = @intFromEnum(failure_record.Cause.worker_process_ended);
     try std.testing.expectEqual(cause, h.failure_newest().?.cause);
     try std.testing.expect(h.worker_lifecycle_settles());
@@ -2352,7 +2486,13 @@ fn worker_socket_broken(how: TestHarness.SocketBreak) !void {
     h.supervision_tick();
     try std.testing.expect(entry.state == .free);
     h.run_until(submitted_settled);
-    try expect_failure_operation_committed(&h, worker_operation, .no_answer, op_dispatched);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .no_answer,
+        reason_process_ended,
+        op_dispatched,
+    );
     const cause = @intFromEnum(failure_record.Cause.worker_process_ended);
     try std.testing.expectEqual(cause, h.failure_newest().?.cause);
     h.connect_workers();
@@ -2418,7 +2558,13 @@ test "worker: every sidecar process restarted: each given up on and killed; noth
     try response.expect_failure(.nothing_applied);
 
     h.run_until(submitted_settled);
-    try expect_failure_operation_committed(&h, worker_operation, .no_answer, op_dispatched);
+    try expect_failure_operation_committed(
+        &h,
+        worker_operation,
+        .no_answer,
+        reason_process_ended,
+        op_dispatched,
+    );
     const cause = @intFromEnum(failure_record.Cause.worker_process_ended);
     try std.testing.expectEqual(cause, h.failure_newest().?.cause);
     h.connect_workers();

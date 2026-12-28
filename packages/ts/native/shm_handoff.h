@@ -340,9 +340,10 @@ typedef enum {
   HANDOFF_QUERY_REFUSED = 2, // not this process's turn under `a`: nothing loaded or stored
 } handoff_stood;
 
-// QUERY_RESULT frame layout: [tag:1][request_id:8 BE][query_id:2 BE][row set]
+// QUERY_RESULT frame layout: [tag:1][request_id:8 BE][query_id:2 BE][outcome:1]
+//   [the row set, or why there is none]
 #define HANDOFF_TAG_QUERY_RESULT 0x13
-#define HANDOFF_QUERY_RESULT_HEADER 11
+#define HANDOFF_QUERY_RESULT_HEADER 12
 
 // While the process holds the slot the server stores only `cancel`
 // and, on its turn, `reply`: `assignment` and `owner` must still be

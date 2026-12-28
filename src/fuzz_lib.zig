@@ -15,6 +15,12 @@ pub const FuzzArgs = struct {
 /// if query_raw_worker is called (indicating a test bug).
 pub const DummyStorage = struct {
     pub const QueryMode = enum { query, query_all };
+    raw_fault: @import("framework/protocol.zig").SqlFault = .sql,
+
+    pub fn raw_error(_: anytype) []const u8 {
+        return "the test storage refused it";
+    }
+
     pub fn query_raw_worker(
         _: *const DummyStorage,
         _: []const u8,

@@ -437,6 +437,16 @@ fn named_random(fuzz: *Fuzz) protocol.WorkerResult {
     } };
 }
 
+/// A failure's place, any bytes of any length it may have.
+fn place_random(fuzz: *Fuzz) []const u8 {
+    const static = struct {
+        var buf: [protocol.failure_place_max]u8 = undefined;
+    };
+    const place = static.buf[0..fuzz.prng.int_inclusive(usize, static.buf.len)];
+    fuzz.prng.fill(place);
+    return place;
+}
+
 /// A run's process answers with a RESULT that is a worker's: it named
 /// nothing, it named one operation, or it failed, of any class.
 fn fuzz_answer(fuzz: *Fuzz) void {
@@ -448,7 +458,8 @@ fn fuzz_answer(fuzz: *Fuzz) void {
         .named => named_random(fuzz),
         .failed => .{ .failed = .{
             .class = fuzz.prng.enum_uniform(protocol.FailureClass),
-            .text = data_random(fuzz, len_random(fuzz, 0, constants.worker_result_max)),
+            .place = place_random(fuzz),
+            .text = data_random(fuzz, len_random(fuzz, 0, protocol.failure_text_max)),
         } },
     };
     const payload_len = protocol.build_worker_result(&payload, result);
@@ -475,7 +486,8 @@ fn fuzz_answer(fuzz: *Fuzz) void {
             assert(entry.result_kind == .failed);
             assert(entry.run_failure == .failed);
             assert(entry.result_class.? == failed.class);
-            assert(std.mem.eql(u8, entry.result_data_slice(), failed.text));
+            var said_buf: [protocol.failure_text_max]u8 = undefined;
+            assert(std.mem.eql(u8, entry.result_data_slice(), failed.said(&said_buf)));
             fuzz.counters.ends_threw += 1;
         },
     }
@@ -543,14 +555,18 @@ fn fuzz_answer_malformed(fuzz: *Fuzz) void {
             stdx.copy_disjoint(.exact, u8, buf[3..][0..len], data_random(fuzz, len));
             break :payload buf[0 .. 3 + len];
         },
-        // A failure's text past the limit, after its class byte (which
-        // does not count toward the limit).
+        // A failure's text past the limit, after its class and an empty
+        // place, its length as long as it is or as long as it may be.
         .threw_text_over => payload: {
             buf[0] = 1;
             buf[1] = @intFromEnum(fuzz.prng.enum_uniform(protocol.FailureClass));
-            const len = len_random(fuzz, constants.worker_result_max + 1, buf.len - 2);
-            stdx.copy_disjoint(.exact, u8, buf[2..][0..len], data_random(fuzz, len));
-            break :payload buf[0 .. 2 + len];
+            const head = 2 + 2 + 2;
+            const len = len_random(fuzz, protocol.failure_text_max + 1, buf.len - head);
+            std.mem.writeInt(u16, buf[2..4], 0, .big);
+            const said = if (fuzz.prng.boolean()) len else protocol.failure_text_max;
+            std.mem.writeInt(u16, buf[4..6], std.math.lossyCast(u16, said), .big);
+            stdx.copy_disjoint(.exact, u8, buf[head..][0..len], data_random(fuzz, len));
+            break :payload buf[0 .. head + len];
         },
     };
     assert(protocol.parse_worker_result(payload) == null);
@@ -727,11 +743,14 @@ fn refused_query(fuzz: *Fuzz, slot: u8) void {
 
     const over_limit = run.queries == constants.worker_queries_max;
     wd.poll_completions(&DummyStorage{}, fuzz.tick);
-    // Answered either way, on its turn: [tag][request_id][query_id], no
-    // row set, under reply = g + k.
+    // Answered either way, on its turn: [tag][request_id][query_id] and
+    // why there are no rows, under reply = g + k.
     assert(pair.header.reply == shm_layout.exchange(run.assignment, k));
     const answer = pair;
-    assert(answer.header.request_len == 1 + 8 + 2);
+    const answered = answer.request[0..answer.header.request_len];
+    const failed = protocol.parse_query_answer(answered[11..]).?.failed;
+    if (over_limit) assert(failed.fault == .limit);
+    assert(failed.text.len > 0);
     assert(answer.request[0] == @intFromEnum(protocol.CallTag.query_result));
     if (over_limit) {
         const entry = &wd.entries[slot];

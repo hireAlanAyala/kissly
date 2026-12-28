@@ -109,6 +109,8 @@ const Fuzzer = enum {
     prefetch_params,
     migrations,
     check_steps,
+    pack_name,
+    pack_store,
     sidecar_answer,
     mutation_turn,
     streams,
@@ -203,6 +205,14 @@ const Fuzzer = enum {
         // A written test printed and parsed, and damaged texts: cheap per
         // event, and the one test of its parser against any bytes.
         .check_steps = 1,
+        // Names of files in a text, whole, cut and glued, against the
+        // rule written the plain way: cheap per event, and the one
+        // randomized test of what a visitor's text is searched with.
+        .pack_name = 1,
+        // The simulator's store of files with its doubts and late
+        // effects, against what its answers prove: cheap per event, and
+        // the server's simulation will rest on it.
+        .pack_store = 2,
         // Every request through the whole server, with SQLite: the
         // slowest per event, and the boundary every sidecar answer
         // crosses.

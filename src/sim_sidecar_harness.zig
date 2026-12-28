@@ -376,10 +376,18 @@ pub const SimSidecar = struct {
     /// When set, a failure flag (`handle_fails`, `route_prefetch_fails`)
     /// carries this text, as the SDK's (`[phase] .operation: why`).
     fail_text: ?[]const u8,
-    /// The class a failure flag carries before its text (protocol 26),
-    /// `threw` unless a test sets another; null: none at all, a failure
-    /// no correct sidecar answers (`failure_data`).
+    /// The class a failure flag carries, `threw` unless a test sets
+    /// another; null: its text alone, a failure no correct sidecar
+    /// answers (`failure_data`).
     fail_class: ?protocol.FailureClass,
+    /// The place a failure flag carries (protocol 28).
+    fail_place: []const u8,
+    /// How a declined route did, and the id it returned when that was
+    /// how (`route_decline`).
+    decline: protocol.RouteDecline,
+    decline_id: []const u8,
+    /// When set, the data of a `route_declined` RESULT, as it is.
+    decline_raw: ?[]const u8,
 
     /// The last CALL this sidecar read and the RESULT it wrote for it,
     /// by checksum and length: what a failure record keeps of them.
@@ -566,8 +574,9 @@ pub const SimSidecar = struct {
         /// sidecar does this: there is no route to decline.
         unrouted_handle_render,
         /// A handle_render that carries a route section is answered
-        /// `rerouted`: the named operation's route declined, and the
-        /// operation `build_route_result` picks accepted.
+        /// `rerouted`, with the operation `build_route_result` picks: a
+        /// correct sidecar names the CALL's own, and the server takes
+        /// another's as an answer from outside.
         reroute,
         /// A CALL that carries no route (route_prefetch, or the 2-RT
         /// handle_render) is answered `rerouted`. No correct sidecar
@@ -645,6 +654,10 @@ pub const SimSidecar = struct {
             .route_prefetch_fails = false,
             .fail_text = null,
             .fail_class = .threw,
+            .fail_place = "",
+            .decline = .returned_null,
+            .decline_id = "",
+            .decline_raw = null,
             .call_last_checksum = 0,
             .call_last_len = 0,
             .answer_last_checksum = 0,
@@ -1047,7 +1060,7 @@ pub const SimSidecar = struct {
         // Build RESULT frame using protocol helper, write to SHM.
         var failure_buf: [failure_data_max]u8 = undefined;
         const data: []const u8 = if (flag == .route_declined)
-            ""
+            self.declined_data(&failure_buf, function, args, data_buf[0..data_pos])
         else if (flag == .failure)
             self.failure_data(&failure_buf, self.fail_text orelse data_buf[0..data_pos])
         else
@@ -1185,13 +1198,35 @@ pub const SimSidecar = struct {
         self.result_write(shm_slot, request_id, flag, data);
     }
 
-    /// The most bytes of a failure's data the simulated sidecar writes:
-    /// its class and a text past the limit the server reads
-    /// (`protocol.failure_text_max`), so that a long one is cut there.
-    const failure_data_max = 1 + protocol.failure_text_max + 64;
+    const failure_data_max = protocol.failure_data_max;
 
-    /// A failure's data as the SDK writes it (protocol 26): the class
-    /// byte (`fail_class`) and the text, cut to `failure_data_max`.
+    /// A declined route's data as the SDK writes it (protocol 28): the
+    /// action of the CALL, or, for a route_prefetch, the one whose route
+    /// result was built (`route_result`), and how it declined.
+    fn declined_data(
+        self: *const SimSidecar,
+        buf: *[failure_data_max]u8,
+        function: Function,
+        args: []const u8,
+        route_result: []const u8,
+    ) []const u8 {
+        if (self.decline_raw) |raw| return raw;
+        comptime assert(protocol.route_declined_data_max <= failure_data_max);
+        const operation = std.mem.readInt(protocol.OperationValue, switch (function) {
+            .handle_render => args[0..2],
+            .route_prefetch => route_result[0..2],
+            .submitted_prefetch => unreachable,
+        }, .big);
+        return buf[0..protocol.build_route_declined(buf, .{
+            .decline = self.decline,
+            .operation = if (self.decline == .no_match) 0 else operation,
+            .text = self.decline_id,
+        })];
+    }
+
+    /// A failure's data as the SDK writes it (protocol 28): the class
+    /// (`fail_class`), the place (`fail_place`), and the text cut to
+    /// `protocol.failure_text_max`.
     fn failure_data(
         self: *const SimSidecar,
         buf: *[failure_data_max]u8,
@@ -1202,10 +1237,11 @@ pub const SimSidecar = struct {
             stdx.copy_disjoint(.exact, u8, buf[0..len], text[0..len]);
             return buf[0..len];
         };
-        buf[0] = @intFromEnum(class);
-        const len = @min(text.len, buf.len - 1);
-        stdx.copy_disjoint(.exact, u8, buf[1..][0..len], text[0..len]);
-        return buf[0 .. 1 + len];
+        return buf[0..protocol.build_failure(buf, .{
+            .class = class,
+            .place = self.fail_place,
+            .text = protocol.text_cut(text, protocol.failure_text_max),
+        })];
     }
 
     /// Write a RESULT into the slot and tell the server.
@@ -1602,14 +1638,19 @@ pub const SimSidecar = struct {
     }
 
     /// The write that records a failure operation's body
-    /// (`submitted_failure_rows`): its body as a text literal.
+    /// (`submitted_failure_rows`): its body as a text literal, a quote in
+    /// it (a reason's) doubled.
     fn failure_row_sql(buf: []u8, body: []const u8) []const u8 {
-        assert(std.mem.indexOfScalar(u8, body, '\'') == null);
-        return std.fmt.bufPrint(
-            buf,
-            "INSERT INTO worker_failures_seen (body) VALUES ('{s}');",
-            .{body},
-        ) catch unreachable;
+        assert(body.len > 0);
+        var stream = std.io.fixedBufferStream(buf);
+        const writer = stream.writer();
+        writer.writeAll("INSERT INTO worker_failures_seen (body) VALUES ('") catch unreachable;
+        for (body) |byte| {
+            if (byte == '\'') writer.writeByte('\'') catch unreachable;
+            writer.writeByte(byte) catch unreachable;
+        }
+        writer.writeAll("');") catch unreachable;
+        return stream.getWritten();
     }
 
     fn build_handle_result(
@@ -1833,6 +1874,11 @@ pub const TestHarness = struct {
     /// these (`server_start`).
     worker_holders: [worker_slots]shm_process.Holder,
     worker_taken: [worker_slots]u64,
+    /// Why the last query of a worker did not run, as its QUERY_RESULT
+    /// said (`worker_query`): its text in `query_failed_buf`.
+    query_failed: protocol.SqlFault = undefined,
+    query_failed_buf: [protocol.query_failure_text_max]u8 = undefined,
+    query_failed_len: usize = 0,
     /// The failure record, in memory, for the tests that ask for it
     /// (`failures_record`): no file is made.
     failures: ?failure_record.Writer,
@@ -1881,13 +1927,18 @@ pub const TestHarness = struct {
 
     pub fn init_options(
         h: *TestHarness,
-        options: struct { wal: bool, supervised: bool = true },
+        options: struct {
+            wal: bool,
+            supervised: bool = true,
+            database: [:0]const u8 = ":memory:",
+        },
     ) !void {
         try h.init_with(std.testing.allocator, .{
             .wal = options.wal,
             .wal_path = wal_path_test(),
             .seed = std.testing.random_seed,
             .supervised = options.supervised,
+            .database = options.database,
         });
     }
 
@@ -1902,6 +1953,8 @@ pub const TestHarness = struct {
             wal_path: [:0]const u8,
             seed: u64,
             supervised: bool = true,
+            /// A file, for a test that opens it beside the server.
+            database: [:0]const u8 = ":memory:",
         },
     ) !void {
         h.allocator = allocator;
@@ -1910,7 +1963,7 @@ pub const TestHarness = struct {
         h.seed = options.seed;
         h.tick_observer = null;
         h.kills_observer = null;
-        h.storage = try Storage.init(":memory:");
+        h.storage = try Storage.init(options.database);
         h.os = SimOS.init(options.seed ^ 0x05);
         h.env_requests = std.process.EnvMap.init(allocator);
         h.env_workers = std.process.EnvMap.init(allocator);
@@ -3098,7 +3151,7 @@ pub const TestHarness = struct {
             )],
             .failed => |failed| payload_buf[0..protocol.build_worker_result(
                 &payload_buf,
-                .{ .failed = .{ .class = failed.class, .text = failed.text } },
+                .{ .failed = failed },
             )],
             .raw => |bytes| bytes,
         };
@@ -3448,7 +3501,7 @@ pub const WorkerAnswer = union(enum) {
     threw: []const u8,
     /// It failed, of any class (protocol 26): an assertion, a limit, a
     /// CALL it could not read, or a throw.
-    failed: struct { class: protocol.FailureClass, text: []const u8 },
+    failed: protocol.Failure,
     /// A RESULT's payload, from its flag on, as it is: an answer no
     /// correct worker host gives (`protocol.parse_worker_result`
     /// refuses it, or it names what the worker may not).
@@ -3487,7 +3540,8 @@ pub fn worker_query(h: *TestHarness, query_id: u16, sql: []const u8) bool {
     const assignment = h.worker_taken[index];
     const request_id = h.server.worker_dispatch.entries[index].request_id;
 
-    // QUERY_RESULT: [tag][request_id][query_id][row set, if it ran].
+    // QUERY_RESULT: [tag][request_id][query_id], then the rows, if it
+    // ran, or why it did not (`protocol.QueryAnswer`).
     const static = struct {
         var buf: [protocol.frame_max]u8 = undefined;
     };
@@ -3512,7 +3566,16 @@ pub fn worker_query(h: *TestHarness, query_id: u16, sql: []const u8) bool {
     } else @panic("worker_query: the server did not answer");
     assert(answer[0] == @intFromEnum(protocol.CallTag.query_result));
     assert(std.mem.readInt(u16, answer[9..11], .big) == query_id);
-    return answer.len > 1 + 8 + 2;
+    return switch (protocol.parse_query_answer(answer[11..]).?) {
+        .rows => true,
+        .failed => |failed| failed: {
+            h.query_failed = failed.fault;
+            const text = h.query_failed_buf[0..failed.text.len];
+            stdx.copy_disjoint(.exact, u8, text, failed.text);
+            h.query_failed_len = failed.text.len;
+            break :failed false;
+        },
+    };
 }
 
 /// Play the process of the run in worker slot `index` handing the turn

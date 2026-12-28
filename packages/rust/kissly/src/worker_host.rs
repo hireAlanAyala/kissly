@@ -20,11 +20,11 @@
 
 use crate::answer;
 use crate::boundary::{Assertions, Boundary, Phase};
-use crate::call::{query_result_read, worker_call_read};
+use crate::call::{QueryAnswered, query_result_read, worker_call_read};
 use crate::dispatch::assertions_check;
 use crate::failure::Refusal;
 use crate::glue::{self, RequestPhases, Runner};
-use crate::protocol_generated::{CallTag, FRAME_MAX, QueryMode};
+use crate::protocol_generated::{FRAME_MAX, QueryMode};
 use crate::rows::RowSet;
 use crate::value::Value;
 use crate::worker::{Named, Queries, QueryError, Signal, Unanswered, WorkerRun};
@@ -81,10 +81,6 @@ struct Asked<'t> {
     reply: Vec<u8>,
 }
 
-/// `[tag][request_id][query_id]`: a QUERY_RESULT that carries no row set,
-/// the server's word that it could not run the query.
-const QUERY_RESULT_HEADER: usize = 1 + 8 + 2;
-
 impl Queries for Asked<'_> {
     fn query(
         &mut self,
@@ -104,15 +100,6 @@ impl Queries for Asked<'_> {
             self.stopped = true;
             return Err(Unanswered::Error(QueryError::Stopped));
         }
-        let mut header = [0u8; QUERY_RESULT_HEADER];
-        header[0] = CallTag::QueryResult as u8;
-        header[1..9].copy_from_slice(&self.request_id.to_be_bytes());
-        header[9..].copy_from_slice(&id.to_be_bytes());
-        if self.reply == header {
-            return Err(Unanswered::Error(QueryError::Failed(
-                "the server could not run the query; its log says why".to_owned(),
-            )));
-        }
         let unread = |why: String| {
             Unanswered::Refused(Refusal::unreadable(format!(
                 "a worker's query: the server's answer {why}"
@@ -126,8 +113,15 @@ impl Queries for Asked<'_> {
                 result.request_id, result.query_id, self.request_id
             )));
         }
-        read(&result.rows);
-        Ok(())
+        match result.answered {
+            QueryAnswered::Rows(rows) => {
+                read(&rows);
+                Ok(())
+            }
+            QueryAnswered::Failed(_, why) => Err(Unanswered::Error(QueryError::Failed(format!(
+                "the database did not run the query: {why}"
+            )))),
+        }
     }
 }
 
@@ -210,7 +204,7 @@ impl WorkerProcess {
             Ok(call) => call,
             Err(unreadable) => {
                 let request_id = unreadable.request_id.unwrap_or(0);
-                answer::worker_failure(&mut self.out, request_id, &unreadable.refusal);
+                answer::failure(&mut self.out, request_id, &unreadable.refusal);
                 return Ended::Answered;
             }
         };
@@ -222,7 +216,7 @@ impl WorkerProcess {
         }
         let answered = named.and_then(|named| self.result(request_id, &named));
         if let Err(refusal) = answered {
-            answer::worker_failure(&mut self.out, request_id, &refusal);
+            answer::failure(&mut self.out, request_id, &refusal);
         }
         Ended::Answered
     }

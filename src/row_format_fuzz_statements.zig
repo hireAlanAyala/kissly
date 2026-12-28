@@ -190,7 +190,7 @@ pub const Pair = struct {
         // about tables that changed, the other after.
         if (params.count != text.parameters) return;
         assert(std.meta.eql(pair.kept.raw_refused, pair.fresh.raw_refused));
-        assert(pair.kept.raw_several_rows == pair.fresh.raw_several_rows);
+        if (kept == null) assert(pair.kept.raw_fault == pair.fresh.raw_fault);
     }
 
     fn write(pair: *Pair, prng: *PRNG) void {
@@ -213,6 +213,7 @@ pub const Pair = struct {
             if (pair.view_kept.record_count == protocol.writes_max) pair.transaction_end(true);
         } else {
             pair.stats.writes_failed += 1;
+            assert(pair.kept.raw_fault == pair.fresh.raw_fault);
             if (params.count == text.parameters) {
                 const said = pair.kept.write_failure();
                 assert(std.mem.eql(u8, said, pair.fresh.write_failure()));

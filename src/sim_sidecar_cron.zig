@@ -622,7 +622,7 @@ fn backoff_check(h: *TestHarness, failure: Failure) !void {
             .violation => .answer_violation,
             .timeout => .time_limit,
             .closed => .sidecar_closed,
-            .write => .write_failed,
+            .write => .write_constraint,
         };
         try std.testing.expectEqual(@intFromEnum(cause), record.cause);
         const wait_expected = purge_interval_ticks << @intCast(failures - 1);
@@ -722,7 +722,7 @@ test "cron: a run whose write breaks a CHECK applies nothing, its record names t
     const record = h.failure_newest().?;
     try std.testing.expectEqual(@intFromEnum(failure_record.SlotKind.cron), record.slot_kind);
     try std.testing.expectEqual(@intFromEnum(purge), record.operation);
-    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_failed), record.cause);
+    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_constraint), record.cause);
     try std.testing.expectEqual(@intFromEnum(failure_record.Kind.application), record.kind);
     try std.testing.expectEqualStrings(
         sidecar_harness.lamp_oversell_refused ++ ", in write 1: " ++ sidecar_harness.lamp_oversell,

@@ -378,6 +378,9 @@ const stamp_request_source =
 /// has to throw, passes a boolean and a fraction as parameters, and
 /// asks for one query more than a worker has; the operation it names
 /// writes a fraction and a boolean.
+///
+/// In the mode `query` that query's throw is the run's, and the failure
+/// action keeps the reason it is given.
 const stamp_item_source =
     \\import type {
     \\  HandleContext, WriteDb, WorkerContext, ReadDb, WorkerFailure,
@@ -391,6 +394,9 @@ const stamp_item_source =
     \\export async function stamp_item(ctx: WorkerContext, db: ReadDb) {
     \\  appendFileSync("worker-runs.log", `${ctx.data.mode || "stamp"}\n`);
     \\  if (ctx.data.mode === "fail") throw new Error("stamp refused");
+    \\  if (ctx.data.mode === "query") {
+    \\    await db.query("SELECT abs(-9223372036854775808) AS n WHERE ?1 <> 'x'", [ctx.id]);
+    \\  }
     \\  if (ctx.data.mode === "types") {
     \\    let threw = "no-error";
     \\    try {
@@ -440,7 +446,8 @@ const stamp_item_source =
     \\// [handle] .stamp_failed
     \\export function handle_failed(ctx: HandleContext, db: WriteDb): string {
     \\  const failure = ctx.data as WorkerFailure<{ mode?: string }>;
-    \\  const name = `failed:${failure.ended}:${failure.data.mode || "stamp"}`;
+    \\  const name = failure.data.mode === "query" ? `reason:${failure.reason}`
+    \\    : `failed:${failure.ended}:${failure.data.mode || "stamp"}`;
     \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", [name, ctx.id]).expectRows(1);
     \\  return "ok";
     \\}
@@ -448,7 +455,9 @@ const stamp_item_source =
 ;
 
 /// A request handler that dispatches a worker with a timeout of its
-/// own (below), or, in the mode `stuck`, one that never ends.
+/// own (below), or, in the mode `stuck`, one that never ends. Its route
+/// returns null with no id, nothing in the mode `nothing`, and otherwise
+/// the id as it was sent, whatever that is.
 const late_request_source =
     \\import type { RouteRequest, RouteResult, HandleContext, WriteDb, Page } from "tigerweb-node";
     \\import { worker } from "tigerweb-node";
@@ -459,6 +468,7 @@ const late_request_source =
     \\  const parsed = JSON.parse(req.body || "{}");
     \\  const id = String(parsed.id || "");
     \\  if (!id) return null;
+    \\  if (parsed.mode === "nothing") return undefined as unknown as null;
     \\  return { id, data: { id, mode: String(parsed.mode || "") } };
     \\}
     \\
@@ -809,14 +819,16 @@ comptime {
     _ = @import("project_tests_sql_effects.zig");
     _ = @import("project_tests_client.zig");
     _ = @import("project_tests_dev_refusal.zig");
+    _ = @import("project_tests_dev_end.zig");
     _ = @import("project_tests_accounts.zig");
     _ = @import("project_tests_handle_answers.zig");
     _ = @import("project_tests_first_app.zig");
-    _ = @import("project_tests_recipe_worker_progress.zig");
+    _ = @import("project_tests_recipe_chaining_actions.zig");
     _ = @import("project_tests_load_failure.zig");
     _ = @import("project_tests_assert.zig");
     _ = @import("project_tests_shop.zig");
     _ = @import("project_tests_whole_numbers.zig");
+    _ = @import("project_tests_reasons.zig");
 }
 
 test "scaffolded project: its own operations are executed and recorded" {
@@ -942,8 +954,8 @@ test "scaffolded project: its own operations are executed and recorded" {
         return error.TestUnexpectedResult;
     }
     try dev.wait_until_log_count("worker failed: .stamp_late (dispatch op=", 1);
-    try dev.wait_until_log_count("it ran past its `// timeout`, and is stopped. Its failure " ++
-        "action .late_failed is submitted", 1);
+    try dev.wait_until_log_count("it is stopped: it did not end within its `// timeout`, " ++
+        "2000 ms. Its failure action .late_failed is submitted", 1);
 
     // A handle that throws after it dispatched: the request fails and
     // its dispatch is discarded. The worker is not run (the log, read
@@ -2642,11 +2654,12 @@ test "example shop: an order is checked before it is placed" {
         "{\"id\":\"000000000000000000000000000000b3\"}",
         "{\"id\":\"000000000000000000000000000000b3\",\"items\":[{\"quantity\":1}]}",
     };
+    const declined = comptime failure_page.declined_words(.returned_null);
     for (refused) |body| {
         const answer = try dev.request_with_cookie(.POST, "/orders", body, cookie);
         // `dev` says which action's route it was.
         try std.testing.expectEqualStrings(
-            "invalid request\ncreate_order: " ++ failure_page.declined_words ++ "\n",
+            "invalid request\ncreate_order: " ++ declined ++ "\n",
             answer.response.body,
         );
     }
@@ -4616,7 +4629,7 @@ pub const ProjectServer = struct {
 
     /// The server `dev` runs: the CLI's child that runs `start`. Null
     /// while there is none (a rebuild between two).
-    fn dev_server_pid(dev: *const ProjectServer) !?std.posix.pid_t {
+    pub fn dev_server_pid(dev: *const ProjectServer) !?std.posix.pid_t {
         const arena = dev.shell.arena.allocator();
         const pid = dev.child.?.id;
         const path = try dev.shell.fmt("/proc/{d}/task/{d}/children", .{ pid, pid });

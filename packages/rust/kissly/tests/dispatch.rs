@@ -183,8 +183,8 @@ fn answer(table: &'static Table, frame: &[u8]) -> Vec<u8> {
 fn failure(answer: &[u8]) -> (FailureClass, String) {
     let (_, flag, data) = wire::result_read(answer).expect("a RESULT");
     assert!(flag == ResultFlag::Failure, "not a failure: {flag:?}");
-    let (class, text) = wire::failure_read(data).unwrap();
-    (class, String::from_utf8(text.to_vec()).unwrap())
+    let read = wire::failure_read(data).unwrap();
+    (read.class, read.said())
 }
 
 fn handled(answer: &[u8]) -> wire::HandleRead {
@@ -207,8 +207,9 @@ fn the_vectors_request_answered_as_the_vectors() {
     let trip = one_trip(project::PLACE_ORDER_VALUE, &body, &[0], &[]);
     let rerouted = vector_frame("handle_render's answer, rerouted: its prefetch asks for others");
     assert!(answer(&project::TABLE, &trip) == rerouted);
-    let declined = vector_frame("route_declined: no route accepted the request");
-    assert!(answer(&project::TABLE, &route_prefetch(1, "/nowhere", "")) == declined);
+    let nowhere = vector_frame("route_declined: no route takes the request");
+    assert!(answer(&project::TABLE, &route_prefetch(1, "/nowhere", "")) == nowhere);
+    let declined = vector_frame("route_declined: the action's route returned null");
     // The address is place_order's, whose route refuses this body: the
     // request is no other route's.
     assert!(answer(&project::TABLE, &route_prefetch(1, "/orders", "{}")) == declined);
@@ -294,7 +295,8 @@ fn two_trips_and_one_answer_alike() {
     assert!(flag == ResultFlag::Rerouted);
     // A route that declines on one trip: the request is refused.
     let trip = one_trip(project::PLACE_ORDER_VALUE, "{}", &parameters, sets);
-    assert!(process.answer(&trip) == vector_frame("route_declined: no route accepted the request"));
+    let declined = vector_frame("route_declined: the action's route returned null");
+    assert!(process.answer(&trip) == declined);
 }
 
 fn data_bytes() -> Vec<u8> {
@@ -457,7 +459,7 @@ fn a_failed_call_of_each_class_then_one_answered_as_the_first() {
     }
     // An assertion's place is its file and line, and its message, none.
     let (_, text) = failure(&answer(&project::TABLE, &failing()[1].0));
-    let place = format!("({}:{})", project::FILE, project::ASSERT_LINE + 1);
+    let place = format!("(at {}:{})", project::FILE, project::ASSERT_LINE + 1);
     assert!(
         text == format!("[handle] .place_order: assertion failed {place}"),
         "{text}"
@@ -469,20 +471,20 @@ fn a_failed_call_of_each_class_then_one_answered_as_the_first() {
     );
     // A panic on a line another file has an `assert!` on is threw.
     let (_, text) = failure(&answer(&project::TABLE, &failing()[0].0));
-    let place = format!("({}:{}:", project::FILE, project::THREW_LINE);
+    let place = format!("(at {}:{}:", project::FILE, project::THREW_LINE);
     assert!(text.contains(&place), "{text}");
 }
 
-/// A message longer than a failure's text: cut on a character, so that
-/// the place still fits, and read no further than that.
+/// A message longer than a failure's text: cut on a character, its place
+/// whole beside it, and read no further than that.
 #[test]
-fn a_long_message_is_cut_before_its_place() {
+fn a_long_message_is_cut_and_its_place_is_whole() {
     let (order, products) = place_rows();
     let sets: &[&[u8]] = &[&order, &products];
     let long = handle_render(1, project::PLACE_ORDER_VALUE, true, &body(case::LONG), sets);
     let mut process = process(&project::TABLE);
     let (class, text) = failure(process.answer(&long));
-    let (message, place) = text.rsplit_once(" (").unwrap();
+    let (message, place) = text.rsplit_once(" (at ").unwrap();
     let message = message.strip_prefix("[handle] .place_order: ").unwrap();
     assert!(class == FailureClass::Threw && message.chars().all(|c| c == 'é'));
     assert!(
@@ -490,8 +492,10 @@ fn a_long_message_is_cut_before_its_place() {
         "{place}"
     );
     // The last character that fits: one more é would not.
-    assert!(text.len() <= FAILURE_TEXT_MAX && text.len() + 2 > FAILURE_TEXT_MAX);
-    assert!(process.failed().is_some_and(|refusal| refusal.text == text));
+    let cut = "[handle] .place_order: ".len() + message.len();
+    assert!(cut <= FAILURE_TEXT_MAX && cut + 2 > FAILURE_TEXT_MAX);
+    let failed = process.failed().unwrap();
+    assert!(failed.text.len() == cut && place == format!("{})", failed.place));
 }
 
 #[test]

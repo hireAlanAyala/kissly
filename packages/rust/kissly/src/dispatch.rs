@@ -7,7 +7,8 @@
 //! - `route_prefetch`: the one route the request's address is for
 //!   (`route.rs`, `route_find`), and, when its `route` accepts, that
 //!   action's prefetch as a capture; the route result and its
-//!   declarations, or `route_declined`. No other route is tried.
+//!   declarations, or `route_declined`, which names the action whose
+//!   route returned `None`. No other route is tried.
 //! - `handle_render` with a route section (one trip): the same, for the
 //!   action the CALL names, which must be the one the address is for;
 //!   and the parameters the capture calls for compared byte for byte
@@ -216,6 +217,7 @@ struct Accepted {
 
 /// A one-trip CALL, once its action's route has run.
 enum Trip {
+    /// Its route returned `None`.
     Declined,
     Rerouted(Accepted),
     Handled(Handled, Handle<'static>),
@@ -288,30 +290,30 @@ impl Process {
     fn route_prefetch(&mut self, request_id: u64, call: &RoutePrefetch<'_>) -> Result<(), Refusal> {
         let table: &'static Table = self.table;
         let Some(entry) = table.route_of(call) else {
-            answer::route_declined(&mut self.out, request_id);
+            answer::route_declined(&mut self.out, request_id, None);
             return Ok(());
         };
         let operation = table.operations.iter().find(|o| o.name == entry.action);
         let operation = operation.expect("checked at start");
         let accepted = with_phases(operation, |phases| self.accepts(phases, &entry.route, call))?;
         let Some(accepted) = accepted else {
-            answer::route_declined(&mut self.out, request_id);
+            answer::route_declined(&mut self.out, request_id, Some(operation.value));
             return Ok(());
         };
         self.route_result(request_id, operation, &accepted, false)
     }
 
-    /// The route of `phases` on the request, when `route` matches it, and
-    /// then, when it accepts, its prefetch's capture.
+    /// The route of `phases` on the request, whose address is `route`'s
+    /// (`Table::route_of`), and, when it accepts, its prefetch's capture.
+    /// None: it returned `None`.
     fn accepts(
         &self,
         phases: &dyn RequestPhases,
         route: &Route,
         call: &RoutePrefetch<'_>,
     ) -> Result<Option<Accepted>, Refusal> {
-        let Some(request) = route.request(call.method, call.target, call.body) else {
-            return Ok(None);
-        };
+        let request = route.request(call.method, call.target, call.body);
+        let request = request.expect("found by its address");
         let action = phases.plan().action;
         let routed = self
             .boundary
@@ -426,7 +428,7 @@ impl Process {
         })?;
         match trip {
             Trip::Declined => {
-                answer::route_declined(&mut self.out, request_id);
+                answer::route_declined(&mut self.out, request_id, Some(operation.value));
                 Ok(())
             }
             Trip::Rerouted(accepted) => self.route_result(request_id, operation, &accepted, true),

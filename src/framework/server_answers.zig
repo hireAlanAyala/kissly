@@ -351,15 +351,27 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
 
         /// In development, answer a request whose address is an action's
         /// and whose route turned it away: `unmapped_respond`'s
-        /// answer, naming the action and what a null means
-        /// (`failure_page.declined_words`). False, and nothing done, in
+        /// answer, naming the action and how its route did
+        /// (`failure_page.declined_words`): `declined` as the handlers'
+        /// process said it, or null for a route the server runs itself (a
+        /// Zig handler's), which returned null. False, and nothing done, in
         /// production and for an address that is no action's.
-        pub fn declined_respond(server: *Server, conn: *Connection) bool {
+        pub fn declined_respond(
+            server: *Server,
+            conn: *Connection,
+            declined: ?Declined,
+        ) bool {
             if (server.failure_development == null) return false;
             assert(conn.state == .ready);
             const request = &conn.request.?;
-            const match = Server.native_route(request.method, request.path) orelse return false;
-            const name = @tagName(match.operation);
+            const one = declined orelse native: {
+                const match = Server.native_route(request.method, request.path) orelse
+                    return false;
+                break :native Declined{
+                    .action = @tagName(match.operation),
+                    .words = failure_page.declined_words(.returned_null),
+                };
+            };
 
             if (conn.client().engine() != null) {
                 const cookie_header = http_response.format_cookie_header(
@@ -372,24 +384,30 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                     App.engine_build,
                     if (cookie_header.len > 0) cookie_header.slice() else null,
                     Server.StreamRenders.poll_retry(server, conn),
-                    name,
+                    one.action,
+                    one.words,
                 );
                 server.respond(conn, 0, len, .close);
                 return true;
             }
             // Not a hot path: a developer's own request, turned away.
             const first = "invalid request\n";
-            const rest = ": " ++ failure_page.declined_words ++ "\n";
             const response = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 200 OK\r\n" ++
                 "Content-Type: text/plain\r\n" ++
                 "Content-Length: {d}\r\n" ++
                 "Connection: close\r\n" ++
                 "\r\n" ++
-                "{s}{s}{s}", .{
-                first.len + name.len + rest.len, first, name, rest,
-            }) catch unreachable; // A name is at most `name_max`.
+                "{s}{s}: {s}\n", .{
+                first.len + one.action.len + ": \n".len + one.words.len,
+                first,
+                one.action,
+                one.words,
+            }) catch unreachable; // A name is at most `name_max`, the words `declined_words_max`.
             server.respond(conn, 0, @intCast(response.len), .close);
             return true;
         }
+
+        /// The action whose route turned a request away, and how.
+        pub const Declined = struct { action: []const u8, words: []const u8 };
     };
 }

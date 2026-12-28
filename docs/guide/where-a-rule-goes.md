@@ -78,7 +78,7 @@ database said, which write it was and its SQL:
 ```
 action     .create_order
 stage      execute_writes
-cause      write_failed (application)
+cause      write_constraint (application)
 applied    nothing
 call took  under 10 ms
 error      CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1
@@ -512,7 +512,7 @@ async function add() {
   cannot carry a signal. If the action is to answer one, write the
   messages as markup, as the shop's `answer.ts` does.
 
-Under `tiger-web dev`, a request that every route returned `null` for is
+Under `tiger-web dev`, a request whose route returned `null` is
 answered with the action's name: "create_product: its route returned
 null: the page sent the wrong shape, or a rule about typed input belongs
 in the handle."

@@ -73,8 +73,8 @@ it cannot stay in a service file.
 **What SQLite says.** Full, locked by another program (named), not
 writable, damaged, not a database, and any other fault of the disk are six
 causes with six texts. None is put down to the handler's SQL. The wait for
-another program's lock goes from one second to two ticks: the whole site
-stands behind it.
+another program's lock stays one second, and only the first save waits it:
+two ticks refused honest saves (below).
 
 ## Where the reviewers differed, and what was chosen
 
@@ -108,8 +108,8 @@ the last backup, when the disk itself is lost.
 - [x] 3. The lock on the database's file; hard links refused.
 - [x] 4. The check each tick, and the copy; with it `backup` and
   `restore`.
-- [ ] 5. The floor of free space, and the causes, while running.
-- [ ] 6. The clock.
+- [x] 5. The floor of free space, and the causes, while running.
+- [x] 6. The clock.
 
 Each is tested by doing the harm to a real server: delete, rename, write
 over, fill, lock, and kill at every step of the copy and of a restore.
@@ -130,6 +130,7 @@ Tried with step 4 (2026-12-27):
   short write.** With the sqlite3 tool writing beside a server on an SSD:
   1 row, 100 times: 7 of 52 saves refused; 200,000 rows, 5 times: 12 of
   95. With one second none was refused, and the
-  longest save took 179 to 504 ms. For step 5 to weigh.
+  longest save took 179 to 504 ms. Weighed in step 5: one second, waited
+  once (`decision-database.md`, "A server that takes no saves").
 - **A backup in one step under saves without pause** refuses none and
   slows none; the `-wal` grew to 29 MB while 864 MB were read.

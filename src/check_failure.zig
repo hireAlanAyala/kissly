@@ -107,10 +107,17 @@ pub fn cause_words(cause: failure_record.Cause) []const u8 {
         .sidecar_limit => "it went over a limit",
         .query_failed => "a query of its prefetch failed",
         .query_several_rows => "a `db.query` of its prefetch found more than one row",
+        .write_constraint => "a rule of the table refused a write, and nothing of it is saved",
+        .write_refused => "the database cannot run a write of it, and nothing of it is saved",
+        .write_rows_unexpected => "a write changed another number of rows than it said, and " ++
+            "nothing of it is saved",
         .write_failed => "the database refused a write, and nothing of it is saved",
         .refusal_unkept => "it wrote, and then refused without `keep: true`",
         .status_unknown => "its status is not one the build read in it",
         .get_writes => "a GET wrote",
+        .route_null => "its route returned null",
+        .route_nothing => "its route returned nothing",
+        .route_id_malformed => "its route returned an id that is none",
         else => |other| @tagName(other),
     };
 }

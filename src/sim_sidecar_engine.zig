@@ -446,7 +446,7 @@ test "engine: an address no route takes is told this could not be done; a naviga
     try std.testing.expectEqualStrings("invalid request\n", plain.body);
 }
 
-test "engine: in development, a request every route declines is told which action, and why" {
+test "engine: in development, a request its route turns away is told which action, and why" {
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -455,9 +455,9 @@ test "engine: in development, a request every route declines is told which actio
     h.connect_http();
     h.failures_on_page("tiger_web.db");
     h.sidecar.route_decline = .routed;
-    const words = failure_page.declined_words;
+    const words = comptime failure_page.declined_words(.returned_null);
     comptime assert(std.mem.startsWith(u8, words, "its route returned null: the page sent " ++
-        "the wrong shape, or a rule about typed input belongs in the handle."));
+        "the wrong shape, or a rule about typed input belongs in the handle"));
     const path = "/products/aabbccdd11223344aabbccdd11223344";
 
     // The page's script: the notice, and in it the action and the words,
@@ -477,6 +477,20 @@ test "engine: in development, a request every route declines is told which actio
         "invalid request\nget_product: " ++ words ++ "\n",
         plain.body,
     );
+    h.prepare_next_request();
+
+    // An id that is none is shown, its markup escaped.
+    h.sidecar.decline = .id_malformed;
+    h.sidecar.decline_id = "<b>B3</b>";
+    h.io.inject_get_with_headers(TestHarness.http_slot, path, call_headers);
+    const malformed = h.wait_response() orelse return error.TestUnexpectedResult;
+    try notice_expect(malformed.body, .not_done);
+    try std.testing.expect(std.mem.indexOf(u8, malformed.body, "<b>B3") == null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        malformed.body,
+        "so the action did not run: &lt;b&gt;B3&lt;/b&gt;</p></div>",
+    ) != null);
     h.prepare_next_request();
 
     // An address that is no action's names none, though it is declined.

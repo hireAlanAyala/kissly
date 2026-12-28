@@ -159,7 +159,13 @@ whole reasoning is written beside it.
   SQL, each with a 4,000-character search bound, fit. `declarations_max`
 - **Free room on the database's disk:** 67,108,864 bytes (64 MiB). With less a
   start is refused, and the failure record is kept only when this much stays
-  free after it. `free_min`
+  free after it. A running server refuses saves, and answers pages. `free_min`
+- **Free room at which a running server that had too little saves again:**
+  134,217,728 bytes (128 MiB). Twice the least, so that a disk that stays
+  about there does not make it stop and go on every second. `free_resume`
+- **How far the last save may be ahead of the clock:** 1 hour. Past it one of
+  the two is wrong, and nothing is saved until the clock is set, or a person
+  says that it is right (`start --clock-is-right`). `clock_ahead_max_ms`
 
 ## Workers
 
@@ -181,7 +187,7 @@ whole reasoning is written beside it.
 - **The data a worker gives the action it names:** 4,096 bytes (4 KiB). It
   arrives as that action's body, so the project's `body_max` must hold it.
   `worker_result_max`
-- **The body of a worker's failure action:** 8,616 bytes. The framework makes
+- **The body of a worker's failure action:** 9,652 bytes. The framework makes
   room for it whatever the project's `body_max`, so no setting changes for it.
   `worker_failure_body_max`
 - **Queries one worker's run makes:** 64. A worker that asks for one more has

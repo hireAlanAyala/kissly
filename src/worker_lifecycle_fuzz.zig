@@ -109,6 +109,7 @@ const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 const fuzz = @import("fuzz_lib.zig");
 const constants = @import("framework/constants.zig");
+const checksum = @import("framework/checksum.zig").checksum;
 const wal = @import("framework/wal.zig");
 const pd = @import("framework/pending_dispatch.zig");
 const protocol = @import("framework/protocol.zig");
@@ -309,6 +310,9 @@ const Dispatch = struct {
     end: ?pd.PendingDispatch.End = null,
     /// The end the log holds for it (entry 5), which a restart keeps.
     end_logged: ?pd.PendingDispatch.End = null,
+    /// With `end_logged`: the checksum of the data beside it there, the
+    /// data named or why the run failed.
+    end_data_checksum: u128 = 0,
     /// Submissions seen, by any server.
     submitted_named: u32 = 0,
     submitted_failure: u32 = 0,
@@ -850,13 +854,11 @@ fn generation_begin(env: *Env) void {
         // ended with the server that ran it.
         if (dispatch.end_logged) |logged| {
             assert(end_eql(logged, pending.end));
-            if (pending.end_carries_data()) {
-                var buf: [64]u8 = undefined;
-                assert(std.mem.eql(u8, pending.end_data_slice(), named_data(&buf, dispatch.id)));
-            }
+            assert(checksum(pending.end_data_slice()) == dispatch.end_data_checksum);
         } else {
             assert(pending.end == .failed);
             assert(pending.end.failed.ended == .no_answer);
+            assert(pending.end_data_slice().len > 0);
         }
         dispatch.recovered = true;
         dispatch.end = pending.end;
@@ -1387,13 +1389,23 @@ fn log_observe(env: *Env) void {
     }
 }
 
+/// The end keeps the data of an operation the run named; any other that
+/// is written, why it failed.
+fn end_names(end: pd.PendingDispatch.End) bool {
+    return switch (end) {
+        .none => unreachable,
+        .named => true,
+        .failed => |failed| failed.named != null,
+    };
+}
+
 /// An entry 5: how a run ended, recorded as the end was set (I3). The
 /// first is what the run answered (or no_answer, for one the server
 /// ended at its start); a later one only its named operation failing
 /// for good, what it named kept; the data byte for byte.
 fn run_ended_seen(env: *Env, header: *const EntryHeader, body: []const u8) void {
     const dispatch = model_find(env, header.completes()).?;
-    const ended = wal.RunEnded.read(body).?;
+    const ended = wal.RunEnded.read(header.version, body).?;
     // Its reference, while the index holds it (an entry that resolves
     // it may follow in the same tick).
     if (env.h.server.pending_index.find(dispatch.id)) |pending| {
@@ -1420,11 +1432,15 @@ fn run_ended_seen(env: *Env, header: *const EntryHeader, body: []const u8) void 
             .none => unreachable,
         }
     }
-    if (ended.data.len > 0) {
-        var buf: [64]u8 = undefined;
+    var buf: [64]u8 = undefined;
+    if (end_names(ended.end)) {
         assert(std.mem.eql(u8, ended.data, named_data(&buf, dispatch.id)));
+    } else {
+        // Why it failed, which a server started after it gives as it is.
+        assert(ended.data.len > 0);
     }
     dispatch.end_logged = ended.end;
+    dispatch.end_data_checksum = checksum(ended.data);
     env.stats.runs_ended += 1;
     // A restart right after it, now and then.
     if (!env.draining and !env.h.storage.test_died and env.prng.chance(PRNG.ratio(1, 16))) {
@@ -1757,8 +1773,9 @@ fn submitted_begin(env: *Env, slot_index: usize) void {
 }
 
 /// I6: the failure operation's body, byte for byte: the worker, how its
-/// run ended, the data it was dispatched with and, when the operation
-/// it named did not commit, what it named.
+/// run ended and why (which the dispatch keeps, and the log), the data it
+/// was dispatched with and, when the operation it named did not commit,
+/// what it named.
 fn failure_body_check(
     dispatch: *const Dispatch,
     pending: *const pd.PendingDispatch,
@@ -1769,13 +1786,24 @@ fn failure_body_check(
     var args_buf: [128]u8 = undefined;
     const args = dispatch_args(&args_buf, dispatch.post, dispatch.sub);
     const dispatched = args[pd.dispatch_args_id_size..];
+    // The words of these runs need no escape in JSON.
+    const uncommitted = failed.ended == .operation_failed;
+    const reason_begins = if (uncommitted) "it named an action that did not commit: ." else "";
+    const reason = if (uncommitted) @tagName(dispatch.named) else pending.end_data_slice();
+    assert(std.mem.indexOfAny(u8, reason, "\"\\\n") == null);
     var expected_buf: [protocol.worker_failure_body_max]u8 = undefined;
     var expected = std.fmt.bufPrint(
         &expected_buf,
-        "{{\"worker\":\"{s}\",\"ended\":\"{s}\",\"data\":{s}",
-        .{ @tagName(dispatch.worker), @tagName(failed.ended), dispatched },
+        "{{\"worker\":\"{s}\",\"ended\":\"{s}\",\"reason\":\"{s}{s}\",\"data\":{s}",
+        .{
+            @tagName(dispatch.worker),
+            @tagName(failed.ended),
+            reason_begins,
+            reason,
+            dispatched,
+        },
     ) catch unreachable;
-    if (failed.ended == .operation_failed) {
+    if (uncommitted) {
         const named = failed.named.?;
         assert(named.operation == @intFromEnum(dispatch.named));
         assert(named.id == named_id);

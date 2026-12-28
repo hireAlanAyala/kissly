@@ -19,7 +19,7 @@
 import { routeFind } from "./routing.js";
 import {
   methodNames, routedBodyJson, routedId, runRoute,
-  type RequestContext, type RouteEntry, type RouteOutcome,
+  type RequestContext, type RouteDeclined, type RouteEntry, type RouteOutcome,
   prefetchParamsMatch, type PrefetchQuerySpec,
 } from "./route_request.js";
 import { capturePrefetch, type PrefetchCapture } from "./prefetch_capture.js";
@@ -35,16 +35,17 @@ import {
 import { HandlerRandom } from "./random.js";
 import { pageMake, pageSeal, type RenderItem } from "./items.js";
 import {
-  ResultFlag, failure_text_max, frame_max, body_max_default, operation_context_size,
+  ResultFlag, RouteDecline, failure_text_max, frame_max, body_max_default, declined_id_max,
+  operation_context_size,
 } from "./protocol_generated.js";
 import { DispatchScope, runHandle } from "./worker.js";
 import { ambientInstall, phaseRun } from "./ambient.js";
 import { parametersRefusal } from "./arguments.js";
 import { loadFailureText } from "./load_failure.js";
 import { actionRuns } from "./left.js";
-import { thrownPlace } from "./place.js";
+import { placeSaid, thrownPlace } from "./place.js";
 import {
-  failureClassOf, failureDataWrite, phaseError, textCut, unreadableError,
+  failure_data_max, failureClassOf, failureDataWrite, phaseError, textCut, unreadableError,
 } from "./failure.js";
 import { existsSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -559,6 +560,7 @@ for (const [name, val] of Object.entries(OperationValues)) {
 // 6=submitted_prefetch (the first trip of an operation a worker submitted,
 // and of a cron that takes two)
 function answerCall(funcIndex: number, requestId: bigint, args: Uint8Array): Uint8Array {
+  _declines.length = 0;
   try {
     if (funcIndex < 4 || funcIndex > 6) {
       return failureResult(requestId, `unknown function index ${funcIndex}`, null);
@@ -578,19 +580,16 @@ function answerCall(funcIndex: number, requestId: bigint, args: Uint8Array): Uin
     }
   } catch (e: any) {
     // Where it was thrown, for whoever reads the server's log: the
-    // first line of the stack that is the project's. A long message is
-    // cut before it, and never the place.
-    const place = thrownPlace(e);
-    const words = textCut(
-      _encoder.encode(String(e?.message ?? e)), failure_text_max - Buffer.byteLength(place));
-    return failureResult(requestId, `${_decoder.decode(words)}${place}`, e);
+    // first line of the stack that is the project's.
+    const words = textCut(_encoder.encode(String(e?.message ?? e)), failure_text_max);
+    return failureResult(requestId, _decoder.decode(words), e, thrownPlace(e));
   }
 }
 
 // --- Result builder ---
 
 // Why a CALL could not be answered. The reason goes to the server with
-// the failure, after its class (protocol 26, failure.ts): the class of
+// the failure, with its class and its place (failure.ts): the class of
 // what was thrown, or, with nothing thrown, `call_unreadable`, a CALL
 // this SDK could not make sense of, before any handler ran. The text is
 // cut, on a character, to what a RESULT carries of it: the server's log
@@ -598,15 +597,42 @@ function answerCall(funcIndex: number, requestId: bigint, args: Uint8Array): Uin
 // failed. It is told to `report` too, for someone watching this
 // process, with what was thrown when something was. Whatever the class,
 // this process answers its next CALL as if this one had not been.
-function failureResult(requestId: bigint, reason: string, error: unknown = null): Uint8Array {
-  report(reason, error);
+function failureResult(
+  requestId: bigint, reason: string, error: unknown = null, place = "",
+): Uint8Array {
+  report(`${reason}${placeSaid(place)}`, error);
   const failureClass = error === null ? "call_unreadable" : failureClassOf(error);
-  const length = failureDataWrite(_failureBuf, 0, failureClass, _encoder.encode(reason));
+  const length = failureDataWrite(_failureBuf, 0, failureClass, place, reason);
   return buildResult(requestId, FLAG_FAILURE, _failureBuf.subarray(0, length));
 }
 
-// A failure's data, [class][text], before it is copied into the RESULT.
-const _failureBuf = new Uint8Array(1 + failure_text_max);
+// A failure's data, before it is copied into the RESULT.
+const _failureBuf = new Uint8Array(failure_data_max);
+
+// The route that turned the CALL's request away, and how
+// (route_request.ts, `runRoute`): at most one, as one route runs for a
+// request. Emptied for each CALL.
+const _declines: RouteDeclined[] = [];
+
+// The request is refused. The answer names the action whose route turned
+// it away, and how: it returned null, or nothing, or an id that is none.
+// With none, no route takes this address. [decline: u8][operation: u16 BE][id_len: u16 BE][id]
+function declinedResult(requestId: bigint): Uint8Array {
+  assert(_declines.length <= 1, "one route runs for a request");
+  const declined = _declines.length === 0 ? undefined : _declines[0];
+  const id = declined === undefined ? _noBytes : declined.id;
+  assert(id.length <= declined_id_max, "an id is cut where it is read");
+  const operation = declined === undefined ? 0 : OperationValues[declined.operation];
+  const data = new Uint8Array(1 + 2 + 2 + id.length);
+  const dv = new DataView(data.buffer);
+  data[0] = RouteDecline[declined === undefined ? "no_match" : declined.decline];
+  dv.setUint16(1, operation, false);
+  dv.setUint16(3, id.length, false);
+  data.set(id, 5);
+  return buildResult(requestId, FLAG_ROUTE_DECLINED, data);
+}
+
+const _noBytes = new Uint8Array(0);
 
 // Pre-allocated response buffer — reused across calls (single-threaded).
 // Layout: [tag:1][request_id:8 BE][flag:1][payload...]
@@ -673,12 +699,12 @@ function routePrefetch(
   requestId: bigint, context: RequestContext, methodStr: string, path: string, body: string,
 ): Uint8Array {
   const route = routeFind(routeTable, methodStr, path);
-  if (route === null) return buildResult(requestId, FLAG_ROUTE_DECLINED, new Uint8Array(0));
+  if (route === null) return declinedResult(requestId);
   // A route names a request, which has a route (`registryCheck`).
   const routeFn = phases[route.operation].route;
   assert(typeof routeFn === "function", `${route.operation} has a route`);
-  const outcome = runRoute(route, routeFn, methodStr, path, body, context);
-  if (outcome === null) return buildResult(requestId, FLAG_ROUTE_DECLINED, new Uint8Array(0));
+  const outcome = runRoute(route, routeFn, methodStr, path, body, context, _declines);
+  if (outcome === null) return declinedResult(requestId);
   return prefetchResult(requestId, context, route.operation, outcome, FLAG_SUCCESS);
 }
 
@@ -858,8 +884,8 @@ function dispatchHandleRender(
     }
     const routeFn = entry.route;
     assert(typeof routeFn === "function", `${opName} has a route`);
-    const outcome = runRoute(route, routeFn, routeMethod, routePath, bodyStr, context);
-    if (outcome === null) return buildResult(requestId, FLAG_ROUTE_DECLINED, new Uint8Array(0));
+    const outcome = runRoute(route, routeFn, routeMethod, routePath, bodyStr, context, _declines);
+    if (outcome === null) return declinedResult(requestId);
     id = routedId(outcome);
     // The same limit as on two trips (`routeAnswerEncode`), though this
     // body never reaches the server.

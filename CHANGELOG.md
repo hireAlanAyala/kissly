@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#TBD](https://github.com/hireAlanAyala/tiger_web/pulls)
+- [#169](https://github.com/hireAlanAyala/tiger_web/pull/169)
 
   Rules of the handlers' syntax that were decided and not yet held to.
 
@@ -26,6 +26,61 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `:id`. In Rust it was an `Option` already.
   - A cron's `prefetch` may compute what it asks with, `[ctx.now - 86_400_000]`, and may make more
     than 4 queries, as a request's may. The build refused both.
+
+- [#168](https://github.com/hireAlanAyala/tiger_web/pull/168)
+
+  A server that cannot save goes on answering pages, says what is wrong once, and saves again by
+  itself.
+
+  - With under 64 MB free on the disk a running server refuses saves, and takes them again at 128
+    MB. A disk that was full stopped the server at each save.
+  - While another program holds the database's lock, only the first save waits for it, one second.
+    Every save did, and the whole site with it.
+  - When the last save is more than an hour ahead of the clock, nothing is saved until the clock is
+    set, or `start --clock-is-right=<today>` says that it is right. New saves took the wrong time
+    of the last one, for as long as the clock was behind it. A clock that jumps ahead by more than
+    an hour is said in the log.
+  - What a worker's run ended with, and a cron's run, wait until saves are taken again. After two
+    tries the worker's result was given up.
+  - A database that may not be written, one that is damaged and one that is no database any more
+    are causes of their own in the failure record. All were `database_fault`.
+
+- [#167](https://github.com/hireAlanAyala/tiger_web/pull/167)
+
+  An error says nothing false, and its reason is where the error is.
+
+  - `schema reset` that cannot delete a file says first that the database is already emptied. It
+    said only that a file could not be deleted.
+  - `tiger-web dev` ends quietly when its server is stopped with it (a closed terminal, a service
+    manager). It printed a stack trace of our own code.
+  - A save that fails says which of six things stopped it: a rule of the table, SQL the database
+    cannot run, another number of rows, a locked database, a full disk, a disk that fails. Every
+    one had the advice about constraints and column types, and the cause `write_failed`.
+  - A failed query, of a prefetch or a worker, has its reason in its own line and record. It was
+    in the line before, which named no request. A worker's `db.query` throws with the reason; it
+    said to look in the server's log.
+  - A worker's failure action is given why the run failed: `ctx.data.reason`, what was thrown and
+    at which line. It was given only `threw`, `no_answer` or `operation_failed`.
+  - A `route` that ran and turned the request away is said in the log, by which of three it did:
+    returned `null`, returned nothing, or returned an id that is not one. There was no line and no
+    record, and `dev` had one text for all three. `dev` records them all. A deployed server records
+    the second, a mistake; a visitor can send the other two without end, so there they are only
+    logged: in a minute, the first of each action and a count of the rest. The browser is told what
+    it was.
+  - Asking for addresses that do not exist does not fill the log: in a minute, the first has its
+    line and the rest are counted. There was a line for each.
+  - Breaking: a `route` in TypeScript that returns `0`, `""` or `false` fails. It was read as
+    `null`.
+  - Breaking: protocol 28. A failure carries its place beside its text, `route_declined` says how
+    and by which action, and a worker's query that did not run is answered with its reason. The
+    write-ahead log is format 7; older logs are read.
+  - Every line of the log about a request or a worker begins with its reference and names the
+    action.
+
+- [#161](https://github.com/hireAlanAyala/tiger_web/pull/161)
+
+  The first recipe is "Chaining actions", and teaches what to do when a feature
+  is too big for one action: save where the job is, and let the next step pick it up.
 
 - [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
 

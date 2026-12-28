@@ -134,7 +134,7 @@ test "2-RT: the second CALL carries no route, it was already run" {
     try std.testing.expect(h.sidecar.route_seen == null);
 }
 
-test "1-RT: the named operation's route declines, another's accepts → rerouted" {
+test "1-RT: a reroute that names another operation is judged as that one's" {
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -143,8 +143,8 @@ test "1-RT: the named operation's route declines, another's accepts → rerouted
     h.connect_http();
 
     // The server guesses update_product from PUT /products/:id, a
-    // mutation, and prefetches for it. The sidecar answers that
-    // list_products' route is the one that accepted: a read.
+    // mutation, and prefetches for it. The sidecar, whose table does not
+    // agree, answers with list_products' route result: a read.
     assert(App.Operation.update_product.is_mutation());
     assert(!App.Operation.list_products.is_mutation());
     h.sidecar.route_decline = .reroute;
@@ -320,7 +320,7 @@ test "1-RT: a request the handler's route declines is answered as unmapped" {
     assert(App.Operation.update_product.is_mutation());
     h.sidecar.route_decline = .routed;
 
-    const mark = marks.check("sidecar: route declined");
+    const mark = marks.check("turned away");
     const failures_before = sidecar_harness.failures_counted(&h);
     const path = "/products/aabbccdd11223344aabbccdd11223344";
     h.io.inject_put(TestHarness.http_slot, path, "{\"name\":\"Widget\"}");
@@ -371,6 +371,8 @@ test "ids: a path whose :id is not an id is unmapped, and the sidecar is not ask
     const failures_before = sidecar_harness.failures_counted(&h);
     for (paths, 0..) |path, index| {
         if (index > 0) h.prepare_next_request();
+        // Its own line, as the first of a minute has (`declines.zig`).
+        h.server.declines = .{};
         const mark = marks.check("unmapped request");
         h.io.inject_get(TestHarness.http_slot, path);
         const resp = h.wait_response() orelse return error.TestUnexpectedResult;
@@ -434,7 +436,7 @@ test "2-RT: a request no handler's route accepts is answered as unmapped" {
     h.connect_http();
     h.sidecar.route_decline = .routed;
 
-    const mark = marks.check("sidecar: route declined");
+    const mark = marks.check("turned away");
     h.io.inject_post(TestHarness.http_slot, two_trips_path, "{\"q\":\"anything\"}");
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_hit();
@@ -458,7 +460,7 @@ test "sidecar: declining a route it was never given is refused → failed" {
 
     // 2-RT: the route already ran and accepted. A second CALL answered
     // with `route_declined` is a sidecar defect, not a bad request.
-    const mark = marks.check("sidecar: route declined");
+    const mark = marks.check("turned away");
     h.io.inject_post(TestHarness.http_slot, two_trips_path, "{\"q\":\"anything\"}");
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_not_hit();

@@ -349,12 +349,14 @@ OPTIONS
     # then turn's store; its look for the reply: cancel, reply. The
     # server's publish: owner, then assignment; its stop: cancel, one
     # store; its poll of a region: done and turn, and the stores of a
-    # reclaim (assignment) and of a query's reply.
+    # reclaim (assignment) and of a query's reply, in a function of its
+    # own or not, as the compiler chooses.
     disasm_count "$work/zig.dis" process_worker_query 3 1
     disasm_count "$work/zig.dis" process_worker_reply 2 0
     disasm_count "$work/zig.dis" server_worker_dispatch 0 2
     disasm_count "$work/zig.dis" server_worker_stop 0 1
-    disasm_count "$work/zig.dis" server_worker_poll 2 2
+    disasm_count "$work/zig.dis" server_worker_poll 2 2 \
+        'framework\.worker_dispatch\..*\.poll_completions.*' pattern
     echo "--- C, aarch64"
     for optimize in -O2 -O3; do
         ./zig/zig cc -target aarch64-linux-gnu "$optimize" -c -I "$native" \

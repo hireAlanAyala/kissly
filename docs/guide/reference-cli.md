@@ -114,6 +114,10 @@ Usage:
     --workers=<n>        Worker processes started with the command
                          after --, 1 to 16 (4); none for a project
                          with no worker
+    --clock-is-right=<YYYY-MM-DD>
+                         The clock is right and the last save's time,
+                         ahead of it, is not: saves go on from the
+                         clock's time. Holds on that day (UTC) only
     --failures=<n>       Slots of the failure record, each one
                          failure (256, at most 16384; 0 keeps none)
     --failures-inputs    Keep each failure's CALL and answer, the
@@ -214,6 +218,7 @@ Arguments, in order: `<data>`.
 | `--sidecar` | text | not set |
 | `--data` | text | not set |
 | `--development` | nothing | off |
+| `--clock-is-right` | text | not set |
 | `--failures` | a number | 256 |
 | `--failures-inputs` | nothing | off |
 | `--failures-calls` | nothing | off |

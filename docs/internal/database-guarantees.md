@@ -10,10 +10,10 @@ first, with what to do until it does.
 
 | | Held | In part | Open |
 |---|---|---|---|
-| The 35 promises | 13 | 18 | 4 |
-| Their claims | 58 | 4 | 24 |
+| The 35 promises | 14 | 17 | 4 |
+| Their claims | 60 | 4 | 23 |
 | The nine nobody can do without | 5 | 3 | 1 |
-| Their claims | 23 | 1 | 5 |
+| Their claims | 24 | 1 | 5 |
 
 The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 
@@ -58,14 +58,6 @@ The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 - Today: The last time is read from the server's own log at a start (promise 3 says what that means).
 - Until then: Keep the files beside the database with it.
 - Waits for: the time as a row of the database, when the log is removed.
-
-### 7. A failure is given its true cause
-
-**While it serves, a full disk, a lock and a damaged file are reported as what they are.**
-
-- Today: They are reported as a write of your application that failed. SQLite's own words are in the failure's record (`tiger-web failures`), the kind beside them is wrong.
-- Until then: When a failure's text says that the database or disk is full, locked or malformed, look at the machine and not at your code.
-- Waits for: the causes while serving, which the work on starts and backups makes.
 
 ### 9. What an action read is still true when it saves
 
@@ -305,7 +297,7 @@ not here yet.
 
 ### 4. "Saved" is said only when it is, and "nothing was changed" only when nothing was: held (one of the nine)
 
-- **held.** When the database refuses to finish a request's save, the server stops. The visitor's connection closes with no answer: never "saved", and never "nothing was changed", which nobody knows then.
+- **held.** When the database refuses to finish a request's save, and not for want of room, the server stops. The visitor's connection closes with no answer: never "saved", and never "nothing was changed", which nobody knows then.
   - the mistake: "guarantees: a request whose COMMIT returns an error is not answered, and the server stops" in `src/sim_sidecar_guarantees.zig`
   - the mistake: "saves: a COMMIT the disk refuses is never answered, and the next start has what was saved" in `src/integration_tests_saves.zig`
   - correct code: "guarantees: a request whose COMMIT succeeds is answered" in `src/sim_sidecar_guarantees.zig`
@@ -318,6 +310,11 @@ not here yet.
   - the mistake: "guarantees: a cron's run whose COMMIT returns an error stops the server" in `src/sim_sidecar_guarantees.zig`
   - correct code: "guarantees: a cron's run whose COMMIT succeeds is saved" in `src/sim_sidecar_guarantees.zig`
   - break: in `src/framework/storage.zig`, caught by "guarantees: a cron's run whose COMMIT returns an error stops the server"
+- **held.** When the disk has no room for a save, nothing of it is kept, the answer says that nothing was changed, and the server goes on.
+  - the mistake: "saves: no room for a log entry or a COMMIT: nothing is saved, and the site goes on" in `src/sim_sidecar_saves.zig`
+  - the mistake: "room: a disk that is full under the saves themselves ends no server, and loses none" in `src/integration_tests_room.zig`
+  - correct code: "room: under 64 MB saves are refused and pages answered; at 128 MB they go on" in `src/integration_tests_room.zig`
+  - break: in `src/framework/server.zig`, caught by "saves: no room for a log entry or a COMMIT: nothing is saved, and the site goes on"
 - **held.** When a write is refused, the answer says that nothing was changed, and nothing was.
   - the mistake: "sidecar: a write that fails rolls the request back and fails it" in `src/sim_sidecar_answers.zig`
   - the mistake: "failures: a request whose write breaks a CHECK: nothing applied, the constraint named" in `src/sim_sidecar_failures.zig`
@@ -351,7 +348,7 @@ not here yet.
   - correct code: "mutation turn: a read does not wait for a mutation in flight" in `src/sim_sidecar_concurrency.zig`
   - correct code: "concurrent: two-slot mutations both succeed" in `src/sim_sidecar_concurrency.zig`
   - break: in `src/framework/server_mutations.zig`, caught by "mutation turn: a second mutation's rows are not read while the first is in flight"
-- **held.** Each save has a later time than the one before it, also when the clock is set back.
+- **held.** Each save has a later time than the one before it, also when the clock is set back. Only a person can say otherwise, of a last save more than an hour ahead of the clock: `start --clock-is-right`.
   - the mistake: "mutation time: with the clock set back every write's is after the last, a read's is not" in `src/sim_sidecar_mutation_time.zig`
   - the mistake: "mutation time: an action a worker's run submitted, and a cron's run, go forward too" in `src/sim_sidecar_mutation_time.zig`
   - correct code: "mutation time: a mutation that does not commit leaves the last one's time" in `src/sim_sidecar_mutation_time.zig`
@@ -359,7 +356,7 @@ not here yet.
 - **open.** That holds over a restart.
   - as it is today: "mutation time: after a restart the first write's is after every one the log holds" in `src/sim_sidecar_mutation_time.zig`
 
-### 7. A failure is given its true cause: in part
+### 7. A failure is given its true cause: held
 
 - **held.** A start that cannot use its database says why: a full disk, a lock, a file it may not write, a file that is no database, rows a migration does not allow.
   - the mistake: "sqlite: each fault of the disk is told apart, and none is made of the SQL's" in `src/framework/sqlite.zig`
@@ -378,8 +375,16 @@ not here yet.
   - the mistake: "execute_raw: a refused write says what SQLite said, which write, and its SQL" in `src/framework/storage.zig`
   - correct code: "failures: a request that succeeds is not recorded, and has no reference" in `src/sim_sidecar_failures.zig`
   - break: in `src/framework/storage.zig`, caught by "failures: a request whose write breaks a CHECK: nothing applied, the constraint named"
-- **open.** While it serves, a full disk, a lock and a damaged file are reported as what they are.
-  - as it is today: "guarantees: a write the full disk refuses is told apart by its words alone" in `src/database_guarantees_test.zig`
+- **held.** While it serves, a query or a write that met a full disk, another program's lock, or a damaged file or failing disk is reported as that, with SQLite's words, and not as your application's mistake.
+  - the mistake: "failures: a save that cannot be made is told by SQLite's own code, and nothing remains" in `src/sim_sidecar_failures.zig`
+  - the mistake: "guarantees: a write the full disk refuses is the disk's, not the application's" in `src/database_guarantees_test.zig`
+  - the mistake: "guarantees: a damaged file is the database's fault, in a query and in a write" in `src/database_guarantees_test.zig`
+  - correct code: "failures: a request whose write breaks a CHECK: nothing applied, the constraint named" in `src/sim_sidecar_failures.zig`
+  - correct code: "failures: a named operation that meets a locked database is sent again, and commits" in `src/sim_sidecar_failures.zig`
+  - break: in `src/framework/sqlite.zig`, caught by "guarantees: a write the full disk refuses is the disk's, not the application's"
+  - break: in `src/framework/sqlite.zig`, caught by "failures: a save that cannot be made is told by SQLite's own code, and nothing remains"
+  - break: in `src/framework/sqlite.zig`, caught by "guarantees: a damaged file is the database's fault, in a query and in a write"
+  - break: in `src/framework/failure_record.zig`, caught by "failures: a save that cannot be made is told by SQLite's own code, and nothing remains"
 
 ### 8. All the rows given to one handler are of one moment: open (one of the nine)
 

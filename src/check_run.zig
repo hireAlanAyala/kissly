@@ -376,6 +376,11 @@ const Runner = struct {
                 "the data, misspelt, or not what it takes", .{expected.action.text});
             return failure;
         };
+        // Its route turned the request away: which way is said below,
+        // in the words its record holds.
+        if (operation.answer == .failed and operation.answer.failed.cause.declined()) {
+            return try runner.fail(index, expected.action, "no action took it", .{});
+        }
         const same_action = std.mem.eql(u8, operation.action, expected.action.text);
         if (!same_action) {
             var failure = try runner.fail(index, expected.action, "`{s}` answered: {s}", .{

@@ -196,15 +196,16 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
   function answerEncode(frame: Frame, named: Map<string, Field>, out: Uint8Array): number | null {
     const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
     const flag = named.get("flag")!.value;
-    // A failure, [class][text] (protocol 26): the worker host's writer,
-    // and the request sidecar's (failure.ts), each the same bytes.
+    // A failure, [class][place][text] (protocol 28): the worker host's
+    // writer, and the request sidecar's (failure.ts), the same bytes.
     if (flag === ResultFlag.failure) {
       const failureClass = failureClassNames[named.get("failure.class")!.value];
-      const text = bytesOf(named, "failure.text");
+      const place = new TextDecoder().decode(bytesOf(named, "failure.place"));
+      const text = new TextDecoder().decode(bytesOf(named, "failure.text"));
       if (frame.answers === "worker") {
-        return workerResultEncode(out, 0, { kind: "failed", failureClass, text });
+        return workerResultEncode(out, 0, { kind: "failed", failureClass, place, text });
       }
-      return failureDataWrite(out, 0, failureClass, text);
+      return failureDataWrite(out, 0, failureClass, place, text);
     }
     if (flag === ResultFlag.route_declined) return null;
     if (named.has("route_result.operation")) {

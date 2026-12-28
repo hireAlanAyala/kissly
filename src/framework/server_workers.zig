@@ -348,6 +348,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// (`wire_sidecar`, `wire_sidecar_test`): the failure record is
         /// set by then, and nothing is dispatched before.
         pub fn recovered_end(server: *Server) void {
+            const restarted_reason = "the server stopped before the worker's run ended: " ++
+                "whether it ran is not known";
             assert(server.sidecar_bus_wired);
             assert(server.tick_count == 0);
             const index = &server.pending_index;
@@ -383,7 +385,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                     continue;
                 }
                 assert(dispatch.reference == 0);
-                dispatch.end_set(.{ .failed = .{ .ended = .no_answer } }, "");
+                dispatch.end_set(.{ .failed = .{ .ended = .no_answer } }, restarted_reason);
                 dispatch.reference = Server.Failures.reference_take(server);
                 run_ended_append(server, dispatch);
                 Server.Failures.worker_run_failed(server, .{
@@ -505,6 +507,9 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             if (server.sidecar_kill_waits()) return;
             // A run's end could not be recorded (`log_off`).
             if (log_off(server)) return;
+            // What it came to could not be saved (`server_saves.zig`): it
+            // is not begun, and waits as it does for a process.
+            if (server.saves.refusal() != null) return;
             const index = &server.pending_index;
             assert(index.len <= index.entries.len);
             // Bounded: each pass starts one run, and the last finds no
@@ -631,7 +636,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                         .{ .failed = .{ .ended = .threw } },
                         "",
                         failure_record.Cause.of_class(entry.result_class.?, true),
-                        text[0..@min(text.len, protocol.failure_text_max)],
+                        text,
                         call_ticks,
                     );
                 },
@@ -675,6 +680,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                     entry,
                     .threw,
                     cause,
+                    "",
                     entry.answered_tick -% entry.dispatched_tick,
                 );
             }
@@ -787,8 +793,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// The end of one run: the pending dispatch is `ended` (I3:
         /// once), and the worker slot is done with it: nothing that
         /// arrives later for the run is read. A failed run has a
-        /// failure record and a warning, `cause` saying why; any other
-        /// end is not a failure, and has neither.
+        /// failure record and a warning, `cause` saying why, and the
+        /// dispatch keeps the same words for its failure operation
+        /// (`failure_reason`); any other end is not a failure, and has
+        /// none of these. `data` is a named operation's, else empty.
         fn run_end(
             server: *Server,
             id: pd.DispatchId,
@@ -802,11 +810,18 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(text.len <= protocol.failure_text_max);
             assert((cause != null) == (end == .failed));
             if (cause == null) assert(text.len == 0);
+            assert((data.len > 0) == (end == .named));
             const dispatch = server.pending_index.find_mut(id).?;
             assert(dispatch.state == .running);
             assert(!dispatch.recovered);
             assert(!dispatch.in_slot);
-            dispatch.end_set(end, data);
+            if (cause) |failed_cause| {
+                // Here, so that a run that did not fail does not fill it.
+                var reason_buf: [protocol.failure_text_max]u8 = undefined;
+                dispatch.end_set(end, failure_reason(&reason_buf, failed_cause, text));
+            } else {
+                dispatch.end_set(end, data);
+            }
             assert(dispatch.state == .ended);
             // Recorded as it is set: a restart submits what the run came
             // to. A run that named none is resolved by entry 3 in the
@@ -867,7 +882,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             const wal = server.wal orelse return;
             assert(server.state_machine.now_ms > 0);
             const op_before = wal.op;
-            wal.append_run_ended(
+            const written = wal.append_run_ended(
                 @enumFromInt(dispatch.operation),
                 @divFloor(server.state_machine.now_ms, std.time.ms_per_s),
                 dispatch.id,
@@ -879,7 +894,32 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 &server.wal_scratch,
             );
             // Pair: the entry appended is kind 5, naming this dispatch.
-            assert(wal.op == op_before + 1);
+            assert(wal.op == op_before + @intFromBool(written));
+            // No room for it: the end is kept here, and what it came to is
+            // submitted when saves are taken again. Only a server that
+            // ends before that has lost it (`no_answer`).
+            if (!written) Server.Saving.log_found_full(server);
+        }
+
+        /// Why a run failed, as its failure operation is told it: what
+        /// the worker said (`text`), or the server's words where the
+        /// worker said nothing, with what `text` adds to them.
+        fn failure_reason(
+            buffer: *[protocol.failure_text_max]u8,
+            cause: failure_record.Cause,
+            text: []const u8,
+        ) []const u8 {
+            if (cause.answered_by_sidecar() and text.len > 0) return text;
+            var stream = std.io.fixedBufferStream(buffer);
+            const writer = stream.writer();
+            // A full buffer cuts it: the record holds the text whole.
+            if (text.len == 0) {
+                writer.writeAll(cause_said(cause)) catch {};
+            } else {
+                writer.print("{s}: {s}", .{ cause_said(cause), text }) catch {};
+            }
+            assert(stream.pos > 0);
+            return protocol.text_stopped(stream.getWritten());
         }
 
         /// Why a run failed, in the words of its warning.
@@ -889,7 +929,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 .sidecar_assertion => "an assertion failed",
                 .sidecar_limit => "its SDK refused a limit at the call",
                 .sidecar_call_unreadable => "its SDK could not read its CALL",
-                .worker_deadline => "it ran past its `// timeout`, and is stopped",
+                .worker_deadline => "it is stopped",
                 .worker_process_ended => "its process ended while it ran",
                 .worker_queries_too_many => "it asked more queries than a worker may",
                 .answer_violation => "its answer is not one a worker may give",
@@ -914,7 +954,12 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 assert(entry.timeout_ticks == App.worker_timeout_ticks(worker));
                 const call_ticks = server.tick_count -% entry.dispatched_tick;
                 assert(call_ticks >= entry.timeout_ticks);
-                run_stop(server, entry, .no_answer, .worker_deadline, call_ticks);
+                const deadline_words = "it did not end within its `// timeout`, ";
+                var text_buf: [deadline_words.len + 20 + " ms".len]u8 = undefined;
+                const text = std.fmt.bufPrint(&text_buf, deadline_words ++ "{d} ms", .{
+                    @as(u64, entry.timeout_ticks) * constants.tick_ms,
+                }) catch unreachable; // A u64 has 20 digits at most.
+                run_stop(server, entry, .no_answer, .worker_deadline, text, call_ticks);
             }
             // Bounded: each pass marks one entry `kill_asked`.
             while (server.worker_dispatch.stop_overdue(server.tick_count)) |entry| {
@@ -923,10 +968,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // The run's end is its deadline, or a query cut short;
                 // the words are the deadline's, which
                 // `project_tests.zig` waits for.
-                log.mark.warn("ref={x:0>32}: worker process {d}: did not stop within {d} ms " ++
-                    "of its run's deadline: it is killed", .{
+                log.mark.warn("ref={x:0>32}: worker .{s}: its process did not stop within " ++
+                    "{d} ms of its run's deadline: it is killed", .{
                     entry.reference,
-                    entry.owner,
+                    entry.name(),
                     @as(u64, constants.worker_stop_grace_ticks) * constants.tick_ms,
                 });
                 Server.Processes.sidecar_kill_ask(server, entry.owner);
@@ -946,12 +991,13 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             entry: *WorkerDispatch.Entry,
             ended: protocol.WorkerEnded,
             cause: failure_record.Cause,
+            text: []const u8,
             call_ticks: u32,
         ) void {
             assert(entry.state == .in_flight);
             comptime assert(constants.worker_stop_grace_ticks > 0);
             const end: pd.PendingDispatch.End = .{ .failed = .{ .ended = ended } };
-            run_end(server, entry.dispatch_id(), end, "", cause, "", call_ticks);
+            run_end(server, entry.dispatch_id(), end, "", cause, text, call_ticks);
             server.worker_dispatch.stop(
                 entry,
                 server.tick_count,
@@ -981,6 +1027,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!server.commit_dispatch_entered);
             if (comptime !App.has_workers) return;
             if (log_off(server)) return;
+            // Its operation saves, whatever it is (`server_saves.zig`).
+            if (server.saves.refusal() != null) return;
             // Runs that named none need neither a slot nor a process:
             // resolved first, so that none waits behind an operation
             // that does. Bounded: each pass resolves one, and the last
@@ -995,9 +1043,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // resolve reorders, and Zig may pass an argument by
                 // reference.
                 const id: pd.DispatchId = .{ .op = dispatch.id.op, .index = dispatch.id.index };
-                dispatch_end(server, id, .run_named_none);
-                // Its entry was the log's last.
-                if (log_off(server)) return;
+                if (!dispatch_end(server, id, .run_named_none)) return;
             } else unreachable;
             // Bounded: each pass puts one in a slot, which is not
             // looked at again.
@@ -1087,6 +1133,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             return true;
         }
 
+        const named_failed_words = "it named an action that did not commit: .";
+        const reason_unlogged = "not known: the run ended under an older server, whose log " ++
+            "does not say why";
+
         /// The message of the operation submitted for `dispatch` into
         /// `msg`, and its body's length:
         ///
@@ -1103,6 +1153,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             const worker: App.Operation = @enumFromInt(dispatch.operation);
             assert(worker.is_worker());
             var failure_body: [protocol.worker_failure_body_max]u8 = undefined;
+            var reason_buf: [named_failed_words.len + protocol.operation_name_max]u8 = undefined;
             var operation: App.Operation = .root;
             var id: u128 = 0;
             const body: []const u8 = switch (dispatch.end) {
@@ -1120,10 +1171,21 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                         .id = call.id,
                         .data = dispatch.end_data_slice(),
                     } else null;
+                    // What the named operation met is its own record's:
+                    // this one failed only in that it did not commit.
+                    const reason = if (named) |call|
+                        std.fmt.bufPrint(&reason_buf, named_failed_words ++ "{s}", .{
+                            call.operation,
+                        }) catch unreachable // The names are at most `operation_name_max`.
+                    else if (dispatch.end_data_slice().len > 0)
+                        dispatch.end_data_slice()
+                    else
+                        reason_unlogged;
                     const len = pd.failure_body_build(
                         &failure_body,
                         dispatch.name_slice(),
                         failed.ended,
+                        reason,
                         dispatch.body_slice(),
                         named,
                     );
@@ -1234,6 +1296,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// | not its doing (infra.)  | lost: sent again; at | lost: sent again; at the |
         /// |                         | the most, held       | most, `end_fail_named`   |
         /// | `no_log`                | waits for a restart  | waits for a restart      |
+        /// | no save is taken now    | waits until one is   | waits until one is       |
         /// | answered and refused    | held                 | `end_fail_named`         |
         ///
         /// The time limit is not its doing: one request process runs
@@ -1269,7 +1332,14 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // Nothing is sent while the log is off: the restart
                 // sends it (`log_off`).
                 .no_log => assert(log_off(server)),
-                else => switch (failure_record.kind_of(cause)) {
+                // Owed still, in the index, whose places bound them: it is
+                // sent when saves are taken again (`submitted_start`), and
+                // this one is not counted against it.
+                else => if (Server.Saving.waits(server, cause)) {
+                    log.debug("worker op={d} index={d}: waits until saves are taken", .{
+                        id.op, id.index,
+                    });
+                } else switch (failure_record.kind_of(cause)) {
                     .infrastructure => submitted_lost(server, slot, dispatch, cause),
                     .application, .limit, .protocol => submitted_refused(server, slot, dispatch),
                 },
@@ -1286,9 +1356,13 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             cause: failure_record.Cause,
         ) void {
             // A slot's causes of this kind: a CALL not sent, its process
-            // closed or past the time limit, the marker not written.
+            // closed or past the time limit, the marker not written, the
+            // database locked, full or failing.
             assert(cause == .send_failed or cause == .sidecar_closed or
-                cause == .time_limit or cause == .commit_failed);
+                cause == .time_limit or cause == .commit_failed or
+                cause == .database_locked or cause == .disk_full or
+                cause == .database_fault or cause == .database_not_writable or
+                cause == .database_damaged or cause == .not_a_database);
             assert(dispatch.lost < constants.submitted_lost_max);
             dispatch.lost += 1;
             if (dispatch.lost < constants.submitted_lost_max) {
@@ -1388,7 +1462,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// after `submitted_start`, an owed dispatch implies that a
         /// mutation waits for those in flight to end, no pipeline slot
         /// is idle, no request process is ready, the bus cannot take the
-        /// CALL, or the log is off. Needs no history.
+        /// CALL, the log is off, or no save is taken. Needs no history.
         pub fn submitted_owed_check(server: *Server) void {
             comptime assert(constants.verify);
             if (comptime !App.has_workers) return;
@@ -1397,6 +1471,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 if (dispatch.owed()) break dispatch;
             } else return;
             if (log_off(server)) return;
+            if (server.saves.refusal() != null) return;
             assert(owed.end != .none); // Resolved by `submitted_start`.
             if (submitted_held(server)) return;
             const bus = &server.shm_bus;
@@ -1410,8 +1485,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// and resolved (I1). When the log stops taking writes at this
         /// one, it is not resolved: nothing worker-related takes effect
         /// without its entry, and the next start ends it as one the log
-        /// left unfinished.
-        fn dispatch_end(server: *Server, id: pd.DispatchId, end: wal_file.DispatchEnd) void {
+        /// left unfinished. Nor when the disk has no room for the entry:
+        /// it is owed still, and ended when saves are taken again. False
+        /// for either.
+        fn dispatch_end(server: *Server, id: pd.DispatchId, end: wal_file.DispatchEnd) bool {
             assert(end == .run_named_none);
             const dispatch = server.pending_index.find(id).?;
             assert(dispatch.state == .ended);
@@ -1423,17 +1500,19 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // Not an operation's: the server's own record, at the
                 // server's time.
                 assert(server.state_machine.now_ms > 0);
-                wal.append_dispatch_end(
+                const written = wal.append_dispatch_end(
                     worker,
                     @divFloor(server.state_machine.now_ms, std.time.ms_per_s),
                     id,
                     end,
                     &server.wal_scratch,
                 );
-                if (wal.disabled) return;
+                if (!written) Server.Saving.log_found_full(server);
+                if (!written or wal.disabled) return false;
             }
             server.pending_index.resolve(id);
             assert(server.pending_index.find(id) == null);
+            return true;
         }
 
         /// Start the cron that is due, if one is and it can run now:
@@ -1458,6 +1537,9 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             const operation = App.crons[index];
             const declares = App.prefetch_specs[@intFromEnum(operation)] == null;
             const barrier = operation.is_mutation() and !declares;
+            // It stays due. One that only reads and comes after it waits
+            // with it: it has nobody to show what it read.
+            if (operation.is_mutation() and server.saves.refusal() != null) return;
             if (barrier and server.mutation_queue.count > 0) {
                 server.mutation_cron_waits = true;
                 return;
@@ -1593,13 +1675,16 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(server.cron_schedule.running == null);
             const wait_ms = @as(u64, finished.wait_ticks) * constants.tick_ms;
             switch (outcome) {
-                .applied => log.debug("cron .{s}: {s}, {d} ticks", .{
+                .applied => log.debug("ref={x:0>32}: cron .{s}: {s}, {d} ticks", .{
+                    slot.reference,
                     name,
                     @tagName(slot.sidecar.handle_status),
                     finished.duration_ticks,
                 }),
                 .failed => log.mark.warn("ref={x:0>32}: cron .{s}: failed, {d} in a row; it " ++
                     "runs again in {d} ms", .{ slot.reference, name, finished.failures, wait_ms }),
+                .unsaved => log.debug("ref={x:0>32}: cron .{s}: runs again when saves are " ++
+                    "taken", .{ slot.reference, name }),
                 .no_room => log.mark.warn("ref={x:0>32}: cron .{s}: its answer was refused " ++
                     "for what the server lacks now (a place for its workers or a buffer, or " ++
                     "a log to record its workers in), nothing applied; it runs again in {d} " ++

@@ -314,6 +314,10 @@ interface WorkerFailureCommon<D, E extends WorkerEnded> {
   /** The worker's name. Several workers may share one failure action. */
   worker: string;
   ended: E;
+  /** Why, in words, for whoever reads it: what the worker threw and where,
+   *  or what the server says of a run that threw nothing. At most 1024
+   *  bytes, and never empty. Words to show or keep, not to decide by. */
+  reason: string;
   /** The data the worker was dispatched with. */
   data: D;
 }
