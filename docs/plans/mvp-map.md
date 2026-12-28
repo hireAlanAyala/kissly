@@ -183,6 +183,13 @@ An experiment that shows one of these is needed moves it to stage 4.
   Temporal, Restate, DBOS, VoltDB), as the claim is "our runtime, this
   combination" and never "the first deterministic runtime".
 
+- **An API that does not churn, as SQLite's** (owner, 2026-12-28: "I do plan to
+  be like SQLite on API churn"). Until the first outside person the experiments
+  may still change words; from then on an application, its database, its
+  tests and its start command go on working with every later version. What
+  holds it: applications of each earlier version kept, built and checked
+  with every new one. To be settled before that person starts: which parts
+  are promised (handlers, tests, the command, the files on disk), and what is not.
 - Two more recipes: forms, lists.
 - Live on an element in place of a whole page (`live-element.md`): parked;
   to be settled, or said to be unsettled, before anyone outside starts.
