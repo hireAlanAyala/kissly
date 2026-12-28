@@ -116,7 +116,12 @@ What it asks of Kissly, most important first:
    worker that used a new key for each try of a refund, which pays twice.
    Ruled by the owner, 2026-12-27: `given {...}` under the worker's end
    (`action-tests.md`). Merged: #150.
-   The worker's own code needs an answer too.
+   - [ ] **The worker's own code runs in no test**, so the second of the
+     two is still unseen. No design yet; it needs one of its own.
+     `given` states what a worker was asked for, `check`'s workers' ends
+     state how it ended, and neither runs what is between. To settle:
+     what stands in for the outside service, and how a test says that a
+     second try must not do the thing twice.
 2. [ ] **Nothing says which rules have no test that would notice.** This
    is what pays for repeating checks (`decision-repeat-checks.md`). The
    auditor's page names a refusal no test reached. `check`, left running,

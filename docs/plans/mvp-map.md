@@ -56,6 +56,7 @@ What it finds may change the order of 4 and 5.
 |---|---|---|
 | Written tests, auditor's list | Built (`action-tests.md`, `check.md`) | built |
 | Worker endings | `check` tries each way a worker can end | next |
+| A worker's own code | A test runs what a worker does, not only what it is told: a refund tried again with a new key pays twice, and no test sees it (`mvp-2.md`, the booking application's first point) | open, to be designed |
 | Maybe | The developer names what must be tried | next |
 | Crashes | A crash, and the same request sent again | next |
 | Page tests | A page is tried without a browser (`page-tests.md`) | next |
