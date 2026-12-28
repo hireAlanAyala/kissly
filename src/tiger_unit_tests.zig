@@ -387,6 +387,8 @@ const excluded_files = [_][]const u8{
     "src/project_tests_places.zig",
     "src/project_tests_first_app.zig",
     "src/project_tests_recipe_chaining_actions.zig",
+    "src/project_tests_recipe_one_source_of_truth.zig",
+    "src/project_tests_recipe_ask_dont_trust.zig",
     "src/project_tests_load_failure.zig",
     "src/project_tests_size.zig",
     "src/project_tests_assert.zig",

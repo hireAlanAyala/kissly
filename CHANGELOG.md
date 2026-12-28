@@ -28,6 +28,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Breaking: in `tiger-web check` a worker runs at most 7 times at once. A test that ends an eighth
     before one of the seven is told that it waits to run.
 
+- [#171](https://github.com/hireAlanAyala/tiger_web/pull/171)
+
+  Two more recipes. "One source of truth": the server owns the data and draws the page, and the
+  browser draws first only when a hand is on it. "Ask, don't trust": another service's message is a
+  reason to ask it, never the answer, so a false one, a repeated one and a lost one do no harm.
+
+  - An action with `// match DELETE` can be called from a page. The page sends its data as a body,
+    as with every write, and the server closed the connection of a DELETE that had one, with no
+    answer.
+  - A page of its own says why a worker is kept small.
+
 - [#168](https://github.com/hireAlanAyala/tiger_web/pull/168)
 
   A server that cannot save goes on answering pages, says what is wrong once, and saves again by

@@ -493,10 +493,10 @@ const late_request_source =
 ;
 
 /// A worker with a timeout of its own, 2 seconds, whose function takes
-/// longer (6 seconds) and stops when its signal says the time is up.
+/// longer (a minute) and stops when its signal says the time is up.
 /// The operation that runs when it fails writes into the item how it
 /// ended, `no_answer`: at its timeout, 2 seconds after the dispatch,
-/// not at 6.
+/// not at 60.
 ///
 /// Beside it, a worker that heeds no signal and never ends: its process
 /// is killed when the grace after its timeout is up, and started again.
@@ -509,7 +509,7 @@ const stamp_late_source =
     \\// failed .late_failed
     \\export async function stamp_late(ctx: WorkerContext) {
     \\  await new Promise((resolve, reject) => {
-    \\    const timer = setTimeout(resolve, 6000);
+    \\    const timer = setTimeout(resolve, 60_000);
     \\    ctx.signal.addEventListener("abort", () => {
     \\      clearTimeout(timer);
     \\      reject(ctx.signal.reason);
@@ -822,6 +822,8 @@ comptime {
     _ = @import("project_tests_handle_answers.zig");
     _ = @import("project_tests_first_app.zig");
     _ = @import("project_tests_recipe_chaining_actions.zig");
+    _ = @import("project_tests_recipe_one_source_of_truth.zig");
+    _ = @import("project_tests_recipe_ask_dont_trust.zig");
     _ = @import("project_tests_load_failure.zig");
     _ = @import("project_tests_assert.zig");
     _ = @import("project_tests_shop.zig");
@@ -932,9 +934,10 @@ test "scaffolded project: its own operations are executed and recorded" {
     try dev.wait_until_log_count("it threw: stamp refused (at src/stamp_item.ts:12:39). " ++
         "Its failure action .stamp_failed is submitted", 1);
 
-    // A worker past its own timeout (2 s; its function takes 6): its
+    // A worker past its own timeout (2 s; its function takes 60): its
     // failure operation is told no answer came when the 2 seconds are
-    // up, not 6.
+    // up, not 60. Told apart by half a minute, since a busy machine is
+    // seconds late (5.4 s with four gates at once, 2026-12-27).
     //
     // The 2 s count from when the run is given to a worker process, not
     // from the POST: a run waits for a ready process first. The process
@@ -948,7 +951,7 @@ test "scaffolded project: its own operations are executed and recorded" {
     try late.expect_ok();
     try dev.wait_until_body(.GET, "/", "late:no_answer");
     const late_ms = std.time.milliTimestamp() - late_start_ms;
-    if (late_ms < 2_000 or late_ms > 5_000) {
+    if (late_ms < 2_000 or late_ms > 30_000) {
         std.debug.print("the late worker's failure action ran after {d} ms\n", .{late_ms});
         return error.TestUnexpectedResult;
     }
