@@ -248,6 +248,7 @@ the page is to do, and the client decides nothing about the application.
 
 ## After the MVP, or put off by the owner
 
-`// writes:` on a handle. A database without SQL. Types. Escaping in
+`// writes:` on a handle. Plugins: actions packaged
+to be shared between projects (`../internal/decision-vocabulary.md`). A database without SQL. Types. Escaping in
 TypeScript. Forms without JavaScript. macOS. A license, the README, the
 first release and its install. The framework's own fuzzing round the clock.
