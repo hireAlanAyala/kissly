@@ -764,3 +764,10 @@ faults were business rules. What could have pointed at them:
       against Fastify are of April; none exists for Express, and the last one
       for a single core was 2,700 a second. Everything needed to repeat it is
       published with it. The docs' numbers are replaced then.
+- [x] **Agents that read a feature when it is whole**, one for each part
+      (owner's idea, 2026-12-28), are a step in `AGENTS.md`. Tried on the
+      booking application: four of them took under four minutes side by side;
+      one agent for everything took longer, found 3 things, and called the
+      pages clean where 6 were found. Six rules they said no test holds were
+      broken together, and all 127 tests passed. They name two of the fourth
+      attack's eight finds, so an attack stays. One application, one run each.
