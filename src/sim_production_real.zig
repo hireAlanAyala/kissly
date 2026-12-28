@@ -48,7 +48,7 @@ const file_size_max = 64 * 1024 * 1024;
 /// Where the workers' shared memory (`WorkerDispatchType.Region`) keeps
 /// each slot's assignment.
 const WorkerRegion = struct {
-    const slots_max = constants.in_flight_workers_max;
+    const slots_max = constants.worker_processes_max;
     const SlotPair = shm_layout.HandoffSlotType(constants.frame_max);
 
     fn assignment_offset(index: usize) u64 {
@@ -273,7 +273,7 @@ pub const Production = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --port=0 --data=\"$2\" " ++
+            "exec \"$0\" start --address=127.0.0.1 --port=0 --data=\"$2\" " ++
                 "--workers=1 " ++
                 "--failures=calls " ++
                 ">\"$1.port\" 2>>\"$1.server.log\"",
@@ -360,9 +360,9 @@ pub const Production = struct {
     /// its end in the log, and a tick has passed since (`tick_wait`).
     fn settle(production: *Production) !void {
         const log_path = try production.arena.dupeZ(u8, try production.path(".wal"));
-        const pending = try production.arena.create(App.Wal.PendingIndex);
+        const pending = try App.Wal.PendingIndex.create(production.arena);
         for (0..polls_max) |_| {
-            pending.* = .{};
+            pending.len = 0;
             _ = try App.Wal.inspect(log_path, pending);
             if (pending.len == 0) break;
             std.time.sleep(poll_ms * std.time.ns_per_ms);
@@ -398,7 +398,11 @@ pub const Production = struct {
         for (0..polls_max) |_| {
             // A copy: the step reads them again, as its own.
             var records = production.records;
-            _ = try records.read(production.arena);
+            _ = records.read(production.arena) catch |err| switch (err) {
+                // The server is writing it.
+                error.RecordTorn => {},
+                else => return err,
+            };
             if (records.next > production.records.next) return;
             std.time.sleep(poll_ms * std.time.ns_per_ms);
         }

@@ -1,0 +1,17 @@
+test: a message that says "paid" changes nothing, and the bank's answer does
+
+ann POST /orders/$order {"charge": "ch_1"}
+    -> start_payment ok
+bank POST /bank {"charge": "ch_1", "status": "succeeded"}
+    -> bank_event ok
+ann GET /orders/$order
+    -> get_order ok
+    shows "charging"
+ask_bank $order ends payment_answered {"status": "succeeded"}
+    given {"charge": "ch_1"}
+    -> ok
+ann GET /orders/$order
+    -> get_order ok
+    shows "paid"
+bank POST /bank {"charge": "ch_1"}
+    -> bank_event ok

@@ -38,7 +38,7 @@ pub fn steps_standing(
                 .let => |*let| std.mem.eql(u8, let.name.text, name.*),
                 .worker_end => |*end| !std.mem.eql(u8, end.id.text, name.*) and
                     !lets.contains(name.*),
-                .at, .after, .expect => unreachable,
+                .at, .after, .expect, .plays => unreachable,
             };
             if (!new) break false;
         } else true;
@@ -109,6 +109,7 @@ pub fn step_names_add(
             if (end.ending == .named) if (end.ending.named.data) |data| texts.push(data.text);
         },
         .at, .after, .expect => {},
+        .plays => unreachable,
     }
     for (texts.const_slice()) |text| {
         var pos: usize = 0;

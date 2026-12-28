@@ -89,6 +89,14 @@ pub const Holder = struct {
 /// busy machine has a few thousand locks. A lock past it is not named.
 const locks_size_max = 256 * 1024;
 
+/// How many times /proc/locks is read before nobody is named. The kernel
+/// gives it a page at a time, and a lock that ends between two pages
+/// moves those after it up: one that is held is then in neither page.
+/// With four programs that lock and unlock without a pause, one read in
+/// sixty missed a given lock. A read is 0.5 ms, and all are made only
+/// when no holder is seen, on a refusal.
+const locks_reads_max = 16;
+
 /// Whose lock: SQLite's are fcntl(2)'s, and a server's is flock(2)'s
 /// (`database_lock.zig`). `sqlite_writer` is the one lock of SQLite's
 /// that keeps every other program from writing: each program that has the
@@ -106,10 +114,9 @@ const writer_lock_byte = 120;
 /// Opens none of the files: closing one would drop SQLite's locks.
 pub fn holder_find(files: []const std.posix.Stat, kind: LockKind) ?Holder {
     if (builtin.os.tag != .linux) return null;
-    var buffer: [locks_size_max]u8 = undefined;
-    const locks = std.fs.cwd().readFile("/proc/locks", &buffer) catch return null;
     const self: u32 = @intCast(std.os.linux.getpid());
-    const pid = holder_pid(locks, files, kind, self) orelse return null;
+    var locks: LocksFile = .{};
+    const pid = holder_pid_retry(&locks, files, kind, self) orelse return null;
 
     var holder: Holder = .{ .pid = pid };
     var path_buffer: [32]u8 = undefined;
@@ -122,6 +129,28 @@ pub fn holder_find(files: []const std.posix.Stat, kind: LockKind) ?Holder {
     }
     holder.name_len = @intCast(text.len);
     return holder;
+}
+
+const LocksFile = struct {
+    buffer: [locks_size_max]u8 = undefined,
+
+    fn read(file: *LocksFile) ?[]const u8 {
+        return std.fs.cwd().readFile("/proc/locks", &file.buffer) catch null;
+    }
+};
+
+/// `source` is a `LocksFile`, or a test's.
+fn holder_pid_retry(
+    source: anytype,
+    files: []const std.posix.Stat,
+    kind: LockKind,
+    self: u32,
+) ?u32 {
+    for (0..locks_reads_max) |_| {
+        const locks = source.read() orelse return null;
+        if (holder_pid(locks, files, kind, self)) |pid| return pid;
+    }
+    return null;
 }
 
 /// A line is `1: POSIX  ADVISORY  WRITE 1234 08:02:1311 0 EOF`
@@ -218,4 +247,31 @@ test "disk: who holds a lock, from /proc/locks" {
     file.ino = 1311;
     try std.testing.expectEqual(@as(?u32, null), holder_pid(locks, &.{file}, .server, 1));
     try std.testing.expectEqual(@as(?u32, null), holder_pid("", &.{file}, .server, 1));
+}
+
+test "disk: a holder that a read of /proc/locks missed is looked for again" {
+    const Source = struct {
+        reads: u32 = 0,
+        /// How many reads miss the lock.
+        misses: u32,
+
+        fn read(source: *@This()) ?[]const u8 {
+            source.reads += 1;
+            if (source.reads <= source.misses) return "1: FLOCK  ADVISORY  WRITE 73 08:02:9 0 EOF";
+            return "1: FLOCK  ADVISORY  WRITE 74 08:02:1312 0 EOF";
+        }
+    };
+    var file = std.mem.zeroes(std.posix.Stat);
+    file.dev = 0x802;
+    file.ino = 1312;
+
+    var first: Source = .{ .misses = 0 };
+    try std.testing.expectEqual(74, holder_pid_retry(&first, &.{file}, .server, 1));
+    try std.testing.expectEqual(1, first.reads);
+    var last: Source = .{ .misses = locks_reads_max - 1 };
+    try std.testing.expectEqual(74, holder_pid_retry(&last, &.{file}, .server, 1));
+    // Nobody has it: the reads end.
+    var none: Source = .{ .misses = locks_reads_max };
+    try std.testing.expectEqual(null, holder_pid_retry(&none, &.{file}, .server, 1));
+    try std.testing.expectEqual(locks_reads_max, none.reads);
 }

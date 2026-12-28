@@ -21,6 +21,7 @@ so. When it says
 
 ```
   Tiger Web running on http://localhost:38211
+  Only this machine reaches it. For a phone, or in a container: --address=0.0.0.0
   Watching src/ for changes...
 ```
 
@@ -122,7 +123,9 @@ There is little here that is not plain HTML and JavaScript:
 - `sig name = "";` makes a **signal**: a variable the page shows. It
   holds a string, a number or a boolean.
 - `{{name}}` shows it, in text or in an attribute. When the signal
-  changes, what shows it changes.
+  changes, what shows it changes. It stands in the file that has the
+  `sig`: a function of another file can write markup for several pages, such
+  as the options of a list, and not the `{{name}}`.
 - `oninput="name = this.value"` is an ordinary handler. Setting a
   signal is ordinary assignment.
 - `action.create_item(id, data)` calls the action on the server. Every
@@ -433,6 +436,8 @@ and the handler makes it polite. Put `[ctx.id, ctx.visitor]` back.
   each time you change something.
 - [What you do not have to think about](what-is-taken-care-of.md): races,
   crashes, architecture, and where each of those ends.
+- [An application in parts](an-application-in-parts.md): how a larger one
+  is cut into actions, workers and crons.
 - [Where a rule goes](where-a-rule-goes.md): the schema, a handler, or
   the page.
 - [After a write](after-a-write.md): everything `page` can do, and how
@@ -442,8 +447,10 @@ and the handler makes it polite. Put `[ctx.id, ctx.visitor]` back.
 - [Workers](workers.md): sending an email, charging a card, anything
   that waits.
 - [Your own files](assets.md): a stylesheet, an image.
-- [Build, develop and deploy](build-dev-deploy.md): putting it on a
-  server.
+- [Putting a site on the internet](on-the-internet.md): a server of your
+  own, https, backups, updates.
+- [Build, develop and deploy](build-dev-deploy.md): what `dev`, `build`
+  and `start` do.
 - [What the build says when it refuses](build-errors.md): every error,
   with an example.
 

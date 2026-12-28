@@ -6,41 +6,47 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
 
   A project has one shape, and `tiger-web dev` alone starts it.
 
   - `dev` and `build` install the project's packages when they are missing or out of date. After
     `tiger-web new`, or a fresh clone, there is one command to type.
   - Breaking: `tiger-web start` runs your handlers itself. It took the command after `--`, the same
-    line in every project; it takes none, and says so.
+    line in every project; it takes none, and says so. Type now
+    `tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop`, in your service's file
+    and in your Dockerfile's `CMD` too (there `--address=0.0.0.0`).
   - Breaking: `.tigerweb` has no `build` and no `start` line, and names the version of `tiger-web`
-    the project is built with: `version = 0.1.0`. Another version refuses to build it.
-  - Breaking: actions are in `src/`. `dev`, `build` and `check` take no folder.
+    the project is built with. Delete the two lines and write `version = 0.1.0`. Another version
+    refuses to build it.
+  - Breaking: actions are in `src/`: `git mv handlers src`. `dev`, `build` and `check` take no
+    folder: `tiger-web dev`.
   - Breaking: `operations.json` is at the project's root. `mv tigerweb/operations.json .` in a
-    project you have. Everything in `tigerweb/` is generated: do not commit it.
+    project you have. Everything in `tigerweb/` is generated: do not commit it
+    (`git rm -r --cached tigerweb`, and `tigerweb/` in `.gitignore`).
   - Breaking: `package.json` names the framework's package as `"tigerweb-node":
     "file:tigerweb/node"`, a folder that `tiger-web` writes. `npm ci` no longer removes it.
   - Every command works from any folder inside the project.
 
-- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
 
   Every command knows the project's data, and each choice of a command is one flag.
 
   - `tiger-web failures`, `replay` and `schema reset` read the data of `.tigerweb` when you name no
     folder: `tiger-web replay 3f9a0c51`. `--data=<folder>` names another.
-  - Breaking: they take no folder as a plain word. It was `tiger-web failures . 3f9a0c51`.
+  - Breaking: they take no folder as a plain word. It was `tiger-web failures . 3f9a0c51`;
+    type `tiger-web failures 3f9a0c51`, or `--data=.` before the reference.
   - Breaking: `start --log=warn|info|debug|trace`. It was `--log-quiet`, `--log-debug`, and
     `--log-debug --log-trace`.
   - Breaking: `start --failures=failures|inputs|calls`. It was `--failures-inputs` and
     `--failures-calls`, and `--failures=<n>` was a count: that is `failures_max = <n>` in
     `.tigerweb`, read at each start, so a change of it needs no build.
   - Breaking: a failure's page shows its record on a server started with `--development`, and on no
-    other. `--failures-on-page` is gone.
+    other. `--failures-on-page` is gone; type `--development`, never on a server users reach.
   - Breaking: `benchmark` needs `--ops`, and loads only a server started with `--development`: it
     writes thousands of rows, and they stay.
 
-- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
 
   A call kept as text is a test.
 
@@ -53,10 +59,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - `tiger-web replay <folder>` runs every text in it, and exits 1 when any differs.
   - Breaking: `failures --export=<file>.json` writes a record, as any other name does.
     `--export-text` writes the text.
-  - Breaking: `failures --raw` is gone.
-  - Breaking: a text of an older `tiger-web` (`"tiger_web_call": 3`) is refused.
+  - Breaking: `failures --raw` is gone. Type `--export-text=<file>`.
+  - Breaking: a text of an older `tiger-web` (`"tiger_web_call": 3`) is refused. Write it again from
+    its record with `--export-text`.
 
-- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
 
   `ctx.call` says which call of which page an action is.
 
@@ -65,7 +72,120 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     new one. The type is `CallOrder`, which was `DispatchOrder`, in the Rust crate too.
   - Breaking: a call kept as text has it as `call`, and its version is 5.
 
-- [#172](https://github.com/hireAlanAyala/tiger_web/pull/172)
+- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+
+  A server says at its start what it does that you did not ask for.
+
+  - Its first lines say what is logged, that nothing is traced, and which failures are kept, on how
+    many MB of the disk and whether with what users sent. Each names the flag that changes it.
+  - The guide has every default in one table, with what to use for a real site and why ("Which
+    options to give", in on-the-internet.md).
+  - `tiger-web dev --address=0.0.0.0` lets a phone or a container reach `dev`. Without it only your
+    own machine does, and `dev` says so.
+
+- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+
+  `dev`, `check` and `replay` run beside each other.
+
+  - A file you save is built while tests run: `check` plays a copy of the build to its end, whatever
+    is saved meanwhile. `dev` could show the failure page until the next save.
+  - `replay` runs a copy too. With `dev` building beside it, `replay --all` could run two versions
+    of your handlers.
+  - A second `check` waits for the first, and says so.
+
+- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+
+  The recipe "One source of truth" puts back two cards that were moved at once.
+
+  - When both moves failed, one card stayed where the database does not have it. Each goes back to
+    its place. If you copied the recipe, copy its `drop` again.
+
+- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+
+  The benchmark `route_match` measures how a request's route is found.
+
+  - It tried every route and went on past the first match, which no request does. Do not compare its
+    figures with those from before.
+
+- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
+
+  Tests sign a person in with one line.
+
+  - Steps that many tests begin with are written once, in `tests/sign_in.steps`, and a test plays
+    them: `ann plays sign_in {"email": "ann@example.com"}`. In the list `they` is whoever plays it,
+    and `$email` the value given. Only the person's cookie and the rows are left afterwards.
+  - The steps are your real actions, as in a test, and each says what it answers. A step that fails
+    in a list is shown with the line of the test that played it.
+  - `audit.txt` says `tested by sign_in.steps` once for what a list reaches, and not each test.
+  - `they` and `plays` are words of the format: a person of a test cannot be called either.
+  - Play a list only for what the test is not about ("Steps that every test needs", in testing.md).
+
+- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
+
+  One worker whose service is slow or silent no longer stops the others.
+
+  - Each worker has 16 places of its own, where all of them shared 16. With a bank that did not
+    answer, sixteen customers' payments refused every action that asked for any worker: nobody
+    could be sent a sign-in code.
+  - A worker leaves processes free for the others: its second run at once starts only if one is
+    still free after it, and each after that only if two are. A payment that waits for ten minutes
+    leaves two for the other workers' runs.
+  - A worker that a named action asks for stays in the place of the worker before it, whatever its
+    kind, so such an action is still never refused.
+  - A refusal for room says which worker is full, what holds its places and what to do: in the log,
+    in the failure record, on `dev`'s page and in a test's step. It said only that there was no
+    room.
+  - A run that waits for a slow service no longer uses a core while it waits. With one service
+    silent, a machine with four cores answered 8,800 page reads a second; now 41,000.
+  - A worker asked for after a second or more with none starts about 3 ms after the answer, where it
+    took under 1 ms: a worker process with nothing to do looks for work less often.
+  - Breaking: `start` runs 6 worker processes, not 4, each about 55 MB with nothing to do.
+    `--workers` changes it.
+  - Breaking: with `--workers=4` one worker alone runs 2 at once, where it ran 4; 6, the default,
+    gives it 4. Under `dev`, which has 2 processes, a worker runs once at a time.
+  - Breaking: in `tiger-web check` one worker alone runs at most 14 times at once. A test that ends
+    a fifteenth before one of those is told that it waits to run.
+
+- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
+
+  The guide says what people building a whole application had to find out.
+
+  - A page shows how an application of some size is cut into actions, workers and crons, with one
+    example followed from end to end ("An application in parts").
+  - The guide says how to give staff and customers different rights, work in local time, refuse
+    times that overlap, ask again for a charge whose answer never came, and move a project to a
+    newer Kissly.
+  - A new project takes imports that end in `.ts`, and type-checks its `tests` folder. In a project
+    you have, set `noEmit` and `allowImportingTsExtensions` in `tsconfig.json`.
+  - `tiger-web check` no longer notes names of one or two letters as one letter apart.
+
+- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
+
+  A site's first start is safe, and what goes wrong in it is said once.
+
+  - Breaking: `start` refuses to run without `--address=<ip>`, the address it listens on. Every
+    start of a site must now give it, and until it does the server says how and does not run. Give
+    `--address=127.0.0.1` with the proxy on the same machine, which we recommend; in a container
+    `--address=0.0.0.0`, in your Dockerfile's `CMD` too; with the proxy on another machine, this
+    machine's private address. It listened on every address, so a site was reached past its proxy,
+    without https. `tiger-web dev` is now reached from its own machine only, not from a phone.
+  - Breaking: `start` refuses to run without `SECRET_KEY`, and with the key that is in our source.
+    It ran on that one with a warning, and anybody could sign in as anybody. Make a key once with
+    `openssl rand -hex 16`, and give it to the server as `SECRET_KEY`, the same at every start.
+    `tiger-web dev`, and a start with `--development`, need none. What is missing of the data
+    folder, the address and the key is said in one go.
+  - Whoever comes while a server starts is held until your handlers are ready, and gets the page.
+    They got the failure page for about a second. Handlers that are not ready in 30 seconds end the
+    start, with their own error as its last words; it went on, and every page failed.
+  - `create` and `restore` say the whole command that runs the site. It was said without the part
+    that runs your handlers, and every page failed.
+  - A server started outside the project's folder, or without the framework's package in
+    `node_modules`, says so and does not start. It ran, every page failed, and Node's own error
+    came again at each retry.
+  - `tiger-web trace` says which folder the server could not write in, as which user, and why. It
+    said "Unexpected".
+
+- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
 
   A page's code knows whether its call was done.
 
@@ -82,8 +202,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The guide says what a call that fails means for the page, and how to mark several saves at once
     ("When a call fails", in after-a-write.md). Clear such a mark in `finally`.
   - The help of `sql_too_long` says that a list is given as its JSON text.
+  - "In use by another server" names that server on a busy machine too, where it sometimes did not.
 
-- [#171](https://github.com/hireAlanAyala/tiger_web/pull/171)
+- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
 
   `tiger-web check` tries what you did not think of.
 
@@ -99,7 +220,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     answers a call of your own tests otherwise when it is asked the same again: it keeps something
     in a variable from one request to the next.
 
-- [#170](https://github.com/hireAlanAyala/tiger_web/pull/170)
+- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
 
   Rules of the handlers' syntax that were decided and not yet held to.
 
@@ -119,6 +240,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `:id`. In Rust it was an `Option` already.
   - A cron's `prefetch` may compute what it asks with, `[ctx.now - 86_400_000]`, and may make more
     than 4 queries, as a request's may. The build refused both.
+
+- [#171](https://github.com/hireAlanAyala/tiger_web/pull/171)
+
+  Two more recipes. "One source of truth": the server owns the data and draws the page, and the
+  browser draws first only when a hand is on it. "Ask, don't trust": another service's message is a
+  reason to ask it, never the answer, so a false one, a repeated one and a lost one do no harm.
+
+  - An action with `// match DELETE` can be called from a page. The page sends its data as a body,
+    as with every write, and the server closed the connection of a DELETE that had one, with no
+    answer.
+  - A page of its own says why a worker is kept small.
 
 - [#168](https://github.com/hireAlanAyala/tiger_web/pull/168)
 

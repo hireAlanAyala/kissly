@@ -890,13 +890,15 @@ pub const Writer = struct {
             .sequence_next = 0,
         };
         writer.sequence_next = sequence_scan(writer.target, writer.slot_count);
-        log.info("{s}: {d} slots, inputs {s}, calls {s}, {s}, next record {d}", .{
+        // What it takes of the disk, and what of the users' is in it.
+        log.info("{s}: the newest {d} {s} are kept (failures_max in .tigerweb), in {s}{d} MB; " ++
+            "what users sent with them is {s} (--failures)", .{
             path,
             writer.slot_count,
-            if (writer.inputs) "kept" else "not kept",
-            if (writer.calls) "kept" else "not kept",
-            if (writer.reserved) "reserved" else "sparse",
-            writer.sequence_next,
+            if (writer.calls) "calls, failed or not," else "failures",
+            if (writer.reserved) "" else "at most ",
+            std.math.divCeil(u64, file_size(writer.slot_count), disk.mb) catch unreachable,
+            if (writer.inputs) "kept too" else "not kept",
         });
         return writer;
     }

@@ -45,7 +45,8 @@ const Shop = struct {
         defer settings.close();
 
         try settings.writeAll("failures_max = 0\n");
-        const script = "trap '' XFSZ; cd \"$1\" && exec \"$0\" start --port=0 --data=.";
+        const script = "trap '' XFSZ; export SECRET_KEY=0123456789abcdef0123456789abcdef; " ++
+            "cd \"$1\" && exec \"$0\" start --address=127.0.0.1 --port=0 --data=.";
         var server = std.process.Child.init(
             &.{ "sh", "-c", script, tiger_web, data },
             std.testing.allocator,

@@ -32,7 +32,7 @@ const assert = std.debug.assert;
 const App = @import("app.zig");
 const audit_facts = @import("audit_facts.zig");
 const check_again = @import("check_again.zig");
-const check_before = @import("check_before.zig");
+const check_lists = @import("check_lists.zig");
 const check_failure = @import("check_failure.zig");
 const check_notes = @import("check_notes.zig");
 const check_play = @import("check_play.zig");
@@ -179,6 +179,8 @@ pub const Random = struct {
     /// The folder of the runs.
     runs: []const u8,
     handlers: []const u8,
+    /// The project's lists of steps.
+    lists: []const check_lists.List,
     inputs: *Inputs,
     facts: *const audit_facts.Facts,
     sim: *check_run.Simulation,
@@ -231,10 +233,8 @@ pub const Random = struct {
     // The lanes
     // =================================================================
 
-    /// Run them all, as many at once as there are cores, then take what
-    /// each found, in their order: which was done first is not seen. Taken
-    /// after the last is begun: each is a copy of this process, which
-    /// counts and starts processes of its own as it takes.
+    /// Run them all, as many at once as there are cores, and take what
+    /// each found, in their order: which was done first is not seen.
     fn lanes_run(random: *Random) !void {
         const cores = std.Thread.getCpuCount() catch 1;
         var pids: [lanes_count]std.posix.pid_t = undefined;
@@ -257,6 +257,8 @@ pub const Random = struct {
             if (!std.posix.W.IFEXITED(status)) return error.RandomRunsEnded;
             if (std.posix.W.EXITSTATUS(status) != 0) return error.RandomRunsEnded;
         }
+        // Only now: a lane begun after another was taken, on a machine
+        // with fewer cores than lanes, would be a copy with its counts.
         for (0..lanes_count) |number| try random.lane_take(@intCast(number));
     }
 
@@ -270,10 +272,10 @@ pub const Random = struct {
         const pid = try std.posix.fork();
         if (pid != 0) return pid;
 
+        assert(random.requests == 0);
         random.runs = runs;
         // The processes there are are the first one's to ask and to end.
         assert(random.kept == null);
-        assert(random.requests == 0);
         random.again.process = null;
         random.lane_make(number) catch |err| {
             std.io.getStdErr().writer().print("error: random requests: {s}\n", .{
@@ -567,6 +569,7 @@ pub const Random = struct {
                     end.status = .{ .text = random.status_of(action, operation) };
                 },
                 .let, .at, .after, .expect => {},
+                .plays => unreachable,
             }
         }
         return filled;
@@ -652,15 +655,21 @@ pub const Random = struct {
         arena: std.mem.Allocator,
         path: []const u8,
     ) !?check_notes.File {
-        _ = random;
         const content = try std.fs.cwd().readFileAlloc(arena, path, check_steps.file_size_max);
         var storage = try App.Storage.init(":memory:");
         defer storage.deinit();
 
         var refusals: check_refusal.Refusals = .{};
-        const written = try check_steps.parse(arena, content, &refusals) orelse return null;
-        try check_before.BeforeType(App).check(arena, storage.db, &written, &refusals);
-        if (refusals.total > 0) return null;
+        // A person may have edited it, and played a list in it.
+        const read = try check_play.test_read(
+            arena,
+            &storage,
+            random.lists,
+            content,
+            &refusals,
+        );
+        const written = read.written orelse return null;
+        assert(refusals.total == 0);
         return .{ .path = path, .content = content, .written = written };
     }
 
@@ -756,32 +765,15 @@ pub const Random = struct {
     fn report_write(random: *Random) !void {
         var buffered = std.io.bufferedWriter(std.io.getStdOut().writer());
         const writer = buffered.writer();
-        const untested = random.untested.keys();
-        for (untested[0..@min(untested.len, unreached_shown_max)]) |action| {
-            try writer.print("never sent     {s}: a test that sends it says what its data is\n", .{
-                action,
-            });
-        }
-        if (untested.len > unreached_shown_max) {
-            try writer.print("never sent     {d} more: grep \"NOT TESTED\" audit.txt\n", .{
-                untested.len - unreached_shown_max,
-            });
-        }
-        var unreached: u32 = 0;
+        var unreached: std.ArrayListUnmanaged([]const u8) = .empty;
         for (random.facts.statuses) |*known| {
             const key = try std.mem.concat(random.arena, u8, &.{ known.action, " ", known.status });
             if (random.reached.contains(key)) continue;
             // Said above, of all its statuses.
             if (random.untested.contains(known.action)) continue;
-            unreached += 1;
-            if (unreached > unreached_shown_max) continue;
-            try writer.print("never reached  {s}\n", .{key});
+            try unreached.append(random.arena, key);
         }
-        if (unreached > unreached_shown_max) {
-            try writer.print("never reached  {d} more: grep \"NOT TESTED\" audit.txt\n", .{
-                unreached - unreached_shown_max,
-            });
-        }
+        try missed_write(writer, random.untested.keys(), unreached.items);
         try writer.print("{d} random requests in {d} runs: ", .{ random.requests, runs_count });
         const count = random.known.items.len;
         if (count == 0) {
@@ -794,6 +786,34 @@ pub const Random = struct {
         try buffered.flush();
     }
 };
+
+/// The actions nothing sent and the statuses nothing reached: of each the
+/// first `unreached_shown_max`, and how many more.
+fn missed_write(
+    writer: anytype,
+    untested: []const []const u8,
+    unreached: []const []const u8,
+) !void {
+    const max = unreached_shown_max;
+    for (untested[0..@min(untested.len, max)]) |action| {
+        try writer.print("never sent     {s}: a test that sends it says what its data is\n", .{
+            action,
+        });
+    }
+    if (untested.len > max) {
+        try writer.print("never sent     {d} more: grep \"NOT TESTED\" audit.txt\n", .{
+            untested.len - max,
+        });
+    }
+    for (unreached[0..@min(unreached.len, max)]) |key| {
+        try writer.print("never reached  {s}\n", .{key});
+    }
+    if (unreached.len > max) {
+        try writer.print("never reached  {d} more: grep \"NOT TESTED\" audit.txt\n", .{
+            unreached.len - max,
+        });
+    }
+}
 
 /// The operation that answered a request; null when no action took it.
 fn request_answer(run: *const StepRun) ?*const check_failure.Operation {
@@ -1192,6 +1212,34 @@ const Shorter = struct {
 // =====================================================================
 
 const testing = std.testing;
+
+test "random: what was missed is a screen: twenty of each kind, and how many more" {
+    const sent = "never sent     pay: a test that sends it says what its data is\n";
+    const reached = "never reached  pay refused\n";
+    const sent_more = "never sent     {d} more: grep \"NOT TESTED\" audit.txt\n";
+    const reached_more = "never reached  {d} more: grep \"NOT TESTED\" audit.txt\n";
+    const max = unreached_shown_max;
+
+    for ([_][2]u32{ .{ 0, 0 }, .{ 1, 0 }, .{ 0, 1 }, .{ max, max }, .{
+        max + 1, max,
+    }, .{ max, max + 1 }, .{ 3 * max, 2 * max } }) |counts| {
+        var expected = std.ArrayList(u8).init(testing.allocator);
+        defer expected.deinit();
+
+        var written = std.ArrayList(u8).init(testing.allocator);
+        defer written.deinit();
+
+        for (0..@min(counts[0], max)) |_| try expected.appendSlice(sent);
+        if (counts[0] > max) try expected.writer().print(sent_more, .{counts[0] - max});
+        for (0..@min(counts[1], max)) |_| try expected.appendSlice(reached);
+        if (counts[1] > max) try expected.writer().print(reached_more, .{counts[1] - max});
+
+        const actions: [3 * max][]const u8 = @splat("pay");
+        const keys: [3 * max][]const u8 = @splat("pay refused");
+        try missed_write(written.writer(), actions[0..counts[0]], keys[0..counts[1]]);
+        try testing.expectEqualStrings(expected.items, written.items);
+    }
+}
 
 test "random: a mistake is known again by its words, whatever its ids" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);

@@ -245,7 +245,7 @@ gives up names a cause; `kind_of` maps each to its kind.
 | `not_a_database` | infrastructure | the database's first page is no database's (`SQLITE_NOTADB`; as above) |
 | `database_fault` | infrastructure | the database's disk or the memory failed a query or a write, in any other way (added 2026-12-27) |
 | `clock_behind` | infrastructure | a save not tried: the last one is more than an hour ahead of the clock (added 2026-12-27) |
-| `no_room` | infrastructure | no room now (pending index, large response buffers) |
+| `no_room` | infrastructure | no room now: a worker whose 16 places are taken, or no large response buffer free; the text says which, and names the worker (since 2026-12-27) |
 | `no_log` | infrastructure | a dispatch with no log to record it |
 | `send_failed` | infrastructure | the CALL not sent |
 | `sidecar_closed` | infrastructure | the sidecar's connection closed with the CALL unanswered |

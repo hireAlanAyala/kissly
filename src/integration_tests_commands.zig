@@ -133,7 +133,7 @@ test "start: --log says what is logged, each level with what the one before it h
 fn start_of(site: *Site, flag: []const u8) ![]const []const u8 {
     const arena = site.arena();
     const data = try std.fmt.allocPrint(arena, "--data={s}", .{site.folder});
-    return arena.dupe([]const u8, &.{ "start", "--port=0", data, flag });
+    return arena.dupe([]const u8, &.{ "start", "--address=127.0.0.1", "--port=0", data, flag });
 }
 
 test "start: how many failures are kept is .tigerweb's, and --failures says what of each" {

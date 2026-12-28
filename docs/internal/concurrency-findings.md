@@ -253,3 +253,51 @@ What it says, on this machine:
 Not shown: other hardware. Every figure here is one 28-core machine
 with one NVMe drive.
 
+## How often a worker process looks for work (2026-12-28)
+
+A worker process finds its next run, and the server's stop of the one it
+has, by looking at shared memory. Two costs of that were found while the
+number of processes went from 4 to 6 (`worker_processes_default`). Both
+measured on a rented machine with nothing else on it (four cores of an AMD
+EPYC Genoa, eight threads: the server, the sidecar, the load and the
+workers on cores of their own), old and new in turn. A figure is a median,
+with the least and the most in brackets.
+
+**With nothing to do, six processes took 7% of the site.** Each looked
+every millisecond: page reads fell by 7.6% and transfers by 7.2% against 4
+processes (12 pairs). After a second with no run a process now looks every
+5 ms (`idle_long_after_ms`, `idle_long_wait_ms` in
+`packages/ts/src/worker_host.ts`): reads +2.3%, transfers +3.5% (8 pairs),
+so nothing is lost. The price is the start of a run on a site that asks
+for one now and then, from the answer to the person until the worker's
+first line:
+
+| | Median | 90% | 99% | Most |
+|---|---|---|---|---|
+| Orders 1.3 s apart, before (160) | 0.6 ms | 1.0 | 1.5 | 1.7 |
+| Orders 1.3 s apart, now (160) | 2.8 ms | 4.9 | 5.2 | 5.6 |
+| Orders 0.1 s apart, before (200) | 0.6 ms | 1.0 | 2.2 | 7.1 |
+| Orders 0.1 s apart, now (200) | 0.6 ms | 1.0 | 2.7 | 3.2 |
+
+Why 5 ms: nobody sees 2 ms on work that is done after the answer, and a
+longer look gains nothing, since at 5 no loss is left to measure. Why a
+second: a worker asked for more often than that keeps the quick look.
+
+**With a run on, a process took a whole core.** It looked without a pause
+until its run ended, also while that run only waited for a service. With
+one service silent and the worker's places full, page reads were 8,782 a
+second where the same machine gives 43,594, and transfers 3,231 of 17,180:
+one silent bank slowed the whole site to a fifth, before the six processes
+as after. Now a process in a run looks every millisecond, for the stop
+alone, and the end of its run wakes it at once (`WorkerHost.freed`).
+
+| While one service is silent, a second (5 pairs) | Before | Now |
+|---|---|---|
+| Page reads | 8,782 (8,409 to 8,857) | 41,019 (39,154 to 42,441) |
+| Transfers | 3,231 (3,219 to 3,369) | 15,883 (15,594 to 16,095) |
+
+A process that sleeps notices a timer of its own up to a millisecond late.
+So a worker that is nothing but `setTimeout(10)` ends 6.6% fewer runs a
+second (396.9, now 370.7). A service's answer wakes the process itself:
+with one that answers over a socket after 10 ms the same worker ended 340.5
+a second and now ends 339.3 (8 pairs, -1.3% to +0.7%).

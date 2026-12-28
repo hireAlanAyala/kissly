@@ -135,7 +135,7 @@ pub const SidecarChannel = struct {
     handlers_fingerprint: u128 = 0,
     /// What the process runs, as its READY said: requests (handlers,
     /// in a pipeline slot: `ready_channel`), or one worker's run at a
-    /// time (`Workers.worker_channel_idle`). Never both: killing a
+    /// time (`Workers.worker_channels_idle`). Never both: killing a
     /// worker process to stop its run must stop nothing else.
     role: @import("protocol.zig").ProcessRole = .requests,
     /// This connection's process was asked killed (`sidecar_kill_record`),
@@ -891,10 +891,12 @@ pub fn ServerProcessesType(comptime Server: type) type {
                 assert(bus.owner_states[index] == .gone);
                 log.mark.warn("sidecar: request slot {d} is quarantined: its CALL was out " ++
                     "to process 0x{x}, which is gone, and this server did not start it " ++
-                    "(--sidecar without --), so it cannot see it end. The slot is not " ++
+                    "(--sidecar), so it cannot see it end. The slot is not " ++
                     "used again while this server runs ({d} of {d} quarantined). Start " ++
-                    "the server with its sidecar's command after -- to have slots back " ++
-                    "when a process ends", .{ index, process, quarantined, slots_count });
+                    "the server without --sidecar, and it starts its own processes and " ++
+                    "has the slots back when one ends", .{
+                    index, process, quarantined, slots_count,
+                });
             }
             if (quarantined < slots_count) return;
             log.mark.err("sidecar: every request slot is quarantined ({d}): the server " ++

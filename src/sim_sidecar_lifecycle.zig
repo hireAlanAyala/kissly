@@ -194,6 +194,25 @@ test "sidecar: requests are answered up to the assignment numbers' limit" {
     try std.testing.expect(last_done);
 }
 
+test "sidecar: a server that takes no callers yet holds them, and then answers each" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    // As main.zig starts it (`first_start.zig`), with no process ready.
+    h.server.accepting = false;
+    h.io.connect_client(TestHarness.http_slot, TestHarness.http_listen_fd);
+    h.inject_post();
+    for (0..100) |_| h.tick_all();
+    try std.testing.expect(!h.io.clients[TestHarness.http_slot].accepted);
+    try std.testing.expectEqual(0, h.server.connections_used);
+
+    h.connect_sidecar();
+    h.server.accepting = true;
+    const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+    try resp.expect_ok();
+}
+
 test "sidecar: down at startup → nothing applied" {
     var h: TestHarness = undefined;
     try h.init();

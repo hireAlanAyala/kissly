@@ -42,8 +42,8 @@ pub const texts = .{
     .workers_too_many = error_text(
         print("a project has more than {d} workers", .{protocol.workers_max}),
         print("worker {d} and on", .{protocol.workers_max + 1}),
-        print("the server runs at most {d} workers at once, whatever their kind, and is " ++
-            "compiled with a table of what each may name", .{protocol.in_flight_workers_max}),
+        print("the server keeps room for {d} dispatches of every worker from its start, and " ++
+            "is compiled with a table of what each may name", .{protocol.worker_places_max}),
         "let one worker serve several kinds of work, told apart by the body it is given",
     ),
     .worker_name_too_long = error_text(

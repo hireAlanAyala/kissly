@@ -19,6 +19,11 @@ import { fileURLToPath } from "node:url";
  *  run them from beside it. */
 const sdk_directory = dirname(fileURLToPath(import.meta.url));
 
+/** Where the build's files are that this process runs, from the project's
+ *  directory: `tigerweb`, or the copy of it that `check` and `replay` run
+ *  (src/build_lock.zig). */
+export const build_directory = process.env.TIGERWEB_BUILD ?? "tigerweb";
+
 /** The causes said after a message, each the last one's: Node's `fetch`
  *  has one, and a wrapper of a wrapper two. */
 const causes_max = 4;
@@ -35,13 +40,14 @@ export function projectPath(path: string, project: string): string | null {
   if (inside[0] === ".." || inside.includes("node_modules")) return null;
   // The SDK, by its links followed (`sdk_directory`).
   if (inside[0] === "tigerweb" && inside[1] === "node") return null;
-  if (inside[0] === "tigerweb" && inside[1] === "run") inside.splice(0, 2);
-  return inside.join("/");
+  const own = inside.join("/");
+  const copied = `${build_directory}/run/`;
+  return own.startsWith(copied) ? own.slice(copied.length) : own;
 }
 
 /** `text` with the copy's paths as the project's own. */
 export function ownPaths(text: string, project: string): string {
-  return text.replaceAll(join(project, "tigerweb/run") + sep, "").replaceAll(project + sep, "");
+  return text.replaceAll(join(project, build_directory, "run") + sep, "").replaceAll(project + sep, "");
 }
 
 /** The directory the project's files are named from, as the loader names
@@ -99,7 +105,7 @@ export function thrownPlace(error: unknown): string {
 export function routeIdPlace(operation: string): string {
   try {
     const project = projectDirectory();
-    const registry = readFileSync(join(project, "tigerweb/handlers.generated.ts"), "utf8");
+    const registry = readFileSync(join(project, build_directory, "handlers.generated.ts"), "utf8");
     // The registry names each function's file (codegen.ts).
     const bound = registry.split("\n").find((line) => line.includes(` as route__${operation} }`));
     const file = bound === undefined ? null : /from "\.\/run\/([^"]+)"/.exec(bound);

@@ -85,26 +85,35 @@ pub const FailuresKept = enum {
 
 pub const StartArgs = struct {
     const usage =
-        \\  tiger-web start     --data=<folder> [options]
+        \\  tiger-web start     --address=<ip> --data=<folder> [options]
         \\
     ;
     const about =
         \\  start      Run the server. It starts the processes that run the
-        \\             project's handlers, and starts each again when it ends
+        \\             project's handlers, and starts each again when it ends.
+        \\             Without --development the server needs a key of 32 bytes
+        \\             in SECRET_KEY: openssl rand -hex 16 makes one
+        \\    --address=<ip>       The address to listen on. Always given, but with
+        \\                         --development, whose own is 127.0.0.1.
+        \\                         127.0.0.1: this machine only, for a proxy on
+        \\                         it (recommended). 0.0.0.0: every address, in a
+        \\                         container. Or one address of the machine
         \\    --port=<n>           The port to listen on (3000)
         \\    --data=<folder>      The folder the site's data is in, made once with
         \\                         create. Always given: a start makes no
         \\                         database
         \\    --development        The data is there to be thrown away: a database
         \\                         is made when there is none, in any folder,
-        \\                         and a failure's page shows its record.
+        \\                         a failure's page shows its record, and
+        \\                         SECRET_KEY and --address may be left out.
         \\                         dev passes it: never on a server users reach
         \\    --sidecar=<path>     The processes that run the handlers are
         \\                         started by something else, and connect to
         \\                         this Unix socket
         \\    --workers=<n>        Processes that each run one worker at a time,
-        \\                         1 to 16 (4); none for a project with no
-        \\                         worker
+        \\                         1 to 16 (6); none for a project with no
+        \\                         worker. Of one worker at most 16 runs go
+        \\                         on or wait
         \\    --clock-is-right=<YYYY-MM-DD>
         \\                         The clock is right and the last save's time,
         \\                         ahead of it, is not: saves go on from the
@@ -127,6 +136,9 @@ pub const StartArgs = struct {
     ;
     pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
+    /// Optional here so that a start without one says what it is for
+    /// (`start_address.zig`).
+    address: ?[]const u8 = null,
     port: u16 = 3000,
     log: LogLevel = .info,
     /// Trace from the start: what `tiger-web trace` asks of a running
@@ -303,7 +315,7 @@ pub const ReplayArgs = struct {
         \\
     ;
     const about =
-        \\  replay     The project's handlers, as they are now, given a record's
+        \\  replay     The project's handlers, as last built, given a record's
         \\             CALLs again (every CALL of the reference, or --call=<n>):
         \\             what they print, then whether they answer as recorded,
         \\             and what differs. Opens no database, applies nothing,

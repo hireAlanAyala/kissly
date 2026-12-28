@@ -34,6 +34,7 @@ const Shell = @import("shell.zig");
 const EntryHeader = @import("framework/wal.zig").EntryHeader;
 const project_tests_items = @import("project_tests_items.zig");
 const project_tests_secrets = @import("project_tests_secrets.zig");
+const project_tests_start = @import("project_tests_start.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const failure_page = @import("framework/failure_page.zig");
 const failure_record = @import("framework/failure_record.zig");
@@ -493,10 +494,10 @@ const late_request_source =
 ;
 
 /// A worker with a timeout of its own, 2 seconds, whose function takes
-/// longer (6 seconds) and stops when its signal says the time is up.
+/// longer (a minute) and stops when its signal says the time is up.
 /// The operation that runs when it fails writes into the item how it
 /// ended, `no_answer`: at its timeout, 2 seconds after the dispatch,
-/// not at 6.
+/// not at 60.
 ///
 /// Beside it, a worker that heeds no signal and never ends: its process
 /// is killed when the grace after its timeout is up, and started again.
@@ -509,7 +510,7 @@ const stamp_late_source =
     \\// failed .late_failed
     \\export async function stamp_late(ctx: WorkerContext) {
     \\  await new Promise((resolve, reject) => {
-    \\    const timer = setTimeout(resolve, 6000);
+    \\    const timer = setTimeout(resolve, 60_000);
     \\    ctx.signal.addEventListener("abort", () => {
     \\      clearTimeout(timer);
     \\      reject(ctx.signal.reason);
@@ -808,6 +809,7 @@ comptime {
     _ = @import("project_tests_shape.zig");
     _ = @import("project_tests_size.zig");
     _ = @import("project_tests_check.zig");
+    _ = @import("project_tests_check_beside_dev.zig");
     _ = @import("project_tests_assets.zig");
     _ = @import("project_tests_fingerprint.zig");
     _ = @import("project_tests_call_text.zig");
@@ -826,11 +828,14 @@ comptime {
     _ = @import("project_tests_handle_answers.zig");
     _ = @import("project_tests_first_app.zig");
     _ = @import("project_tests_recipe_chaining_actions.zig");
+    _ = @import("project_tests_recipe_one_source_of_truth.zig");
+    _ = @import("project_tests_recipe_ask_dont_trust.zig");
     _ = @import("project_tests_load_failure.zig");
     _ = @import("project_tests_assert.zig");
     _ = @import("project_tests_shop.zig");
     _ = @import("project_tests_whole_numbers.zig");
     _ = @import("project_tests_reasons.zig");
+    _ = @import("project_tests_places.zig");
 }
 
 test "scaffolded project: its own operations are executed and recorded" {
@@ -935,9 +940,10 @@ test "scaffolded project: its own operations are executed and recorded" {
     try dev.wait_until_log_count("it threw: stamp refused (at src/stamp_item.ts:12:39). " ++
         "Its failure action .stamp_failed is submitted", 1);
 
-    // A worker past its own timeout (2 s; its function takes 6): its
+    // A worker past its own timeout (2 s; its function takes 60): its
     // failure operation is told no answer came when the 2 seconds are
-    // up, not 6.
+    // up, not 60. Told apart by half a minute, since a busy machine is
+    // seconds late (5.4 s with four gates at once, 2026-12-27).
     //
     // The 2 s count from when the run is given to a worker process, not
     // from the POST: a run waits for a ready process first. The process
@@ -951,7 +957,7 @@ test "scaffolded project: its own operations are executed and recorded" {
     try late.expect_ok();
     try dev.wait_until_body(.GET, "/", "late:no_answer");
     const late_ms = std.time.milliTimestamp() - late_start_ms;
-    if (late_ms < 2_000 or late_ms > 5_000) {
+    if (late_ms < 2_000 or late_ms > 30_000) {
         std.debug.print("the late worker's failure action ran after {d} ms\n", .{late_ms});
         return error.TestUnexpectedResult;
     }
@@ -3379,6 +3385,11 @@ test "scaffolded project: dev reloads an edited handler and rebuilds for a new o
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
+    // Of this machine only, and it says so.
+    try said_at(&dev, "Only this machine reaches it. For a phone, or in a container: " ++
+        "--address=0.0.0.0");
+    try std.testing.expect(!try address_reached("127.0.0.2", dev.port));
+
     const list_before = try dev.request(.GET, "/", null);
     try std.testing.expect(std.mem.indexOf(u8, list_before.body, "No items yet") != null);
 
@@ -3423,6 +3434,33 @@ test "scaffolded project: dev reloads an edited handler and rebuilds for a new o
     const log_text = try dev.log_read();
     try std.testing.expect(std.mem.indexOf(u8, log_text, "panic") == null);
     try std.testing.expect(std.mem.indexOf(u8, log_text, "[server]  exited") == null);
+
+    // For a phone: every address, as 127.0.0.2 is another of the machine.
+    dev.stop();
+    try shell.env.put("DEV_FLAGS", "--address=0.0.0.0");
+    dev = try ProjectServer.start(shell, project);
+    try dev.wait_until_serving();
+    try said_at(&dev, "Every machine of your network reaches it, at this machine's address");
+    try std.testing.expect(try address_reached("127.0.0.2", dev.port));
+}
+
+/// `dev` says where the site is, and in the next line who reaches it.
+fn said_at(dev: *ProjectServer, reached: []const u8) !void {
+    const line = try dev.shell.fmt("Tiger Web running on http://localhost:{d}\n  {s}\n", .{
+        dev.port, reached,
+    });
+    try dev.wait_until_log_count(line, 1);
+}
+
+/// Whether something listens on `ip` at `port`.
+fn address_reached(ip: []const u8, port: u16) !bool {
+    const address = try std.net.Address.parseIp(ip, port);
+    const stream = std.net.tcpConnectToAddress(address) catch |err| switch (err) {
+        error.ConnectionRefused => return false,
+        else => return err,
+    };
+    stream.close();
+    return true;
 }
 
 test "scaffolded project: a sidecar restart fails a running worker and reruns none" {
@@ -3464,14 +3502,7 @@ test "scaffolded project: a sidecar restart fails a running worker and reruns no
     try dev.wait_until_body(.GET, "/", "-stamped\"}");
     try std.testing.expectEqual(@as(u32, 1), try worker_runs_count(shell, dir, "stamp"));
 
-    // A second is started and is still running (it waits ten seconds)
-    // when the processes are replaced.
-    const slow = "{\"id\":\"" ++ item_id ++ "\",\"mode\":\"slow\"}";
-    const slow_response = try dev.request(.POST, "/stamp", slow);
-    try slow_response.expect_ok();
-    try worker_runs_wait(shell, dir, "slow", 1);
-
-    // A third runs beside it and fails: it finished too.
+    // A second runs and fails: it finished too.
     const other_id = "00000000000000000000000000000b0b";
     const other = try dev.request(
         .POST,
@@ -3484,6 +3515,13 @@ test "scaffolded project: a sidecar restart fails a running worker and reruns no
     try failing_response.expect_ok();
     try dev.wait_until_body(.GET, "/", "failed:threw:fail");
     try std.testing.expectEqual(@as(u32, 1), try worker_runs_count(shell, dir, "fail"));
+
+    // A third is started and is still running (it waits ten seconds)
+    // when the processes are replaced.
+    const slow = "{\"id\":\"" ++ item_id ++ "\",\"mode\":\"slow\"}";
+    const slow_response = try dev.request(.POST, "/stamp", slow);
+    try slow_response.expect_ok();
+    try worker_runs_wait(shell, dir, "slow", 1);
 
     // The slow one's process ends under it: no answer, and its failure
     // operation says so.
@@ -3522,9 +3560,10 @@ test "scaffolded project: dev's server restarts a worker process it killed at a 
     // A worker that heeds no signal and never ends. At its timeout (1 s)
     // the server ends its run `no_answer` and its failure operation runs;
     // 5 s on, its process has not stopped, and the server kills its
-    // group and starts it again: a later worker still runs. Both of
-    // dev's two worker processes are taken this way, so the later one
-    // runs in a process started again.
+    // group and starts it again: a later worker still runs. Twice over:
+    // the second run waits for the first one's process to be gone, as
+    // `dev` runs one of a worker at once, and takes the other process,
+    // or the first one's place, started again.
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);
@@ -3576,7 +3615,7 @@ test "scaffolded project: dev's server restarts a worker process it killed at a 
     try dev.wait_until_log_count("of its run's deadline: it is killed", stuck_ids.len);
     try dev.wait_until_log_count("killed (SIGKILL), as the server asked", stuck_ids.len);
 
-    // A later worker runs, in a process started again.
+    // A later worker runs.
     const created = try dev.request(
         .POST,
         "/",
@@ -3858,7 +3897,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     try project_tests_secrets.check_cookie(&server);
 
     // The project has a worker: beside its sidecar, the server runs its
-    // worker processes, four unless told otherwise.
+    // worker processes, six unless told otherwise.
     const workers_first = try worker_pids_wait(&server, null);
 
     // The sidecar dies. The server starts another, which attaches to
@@ -3959,7 +3998,7 @@ test "scaffolded project: a server held up pairs every process that connected me
     // them all queued at its socket, and a process whose connect finds
     // no room there fails at once (EAGAIN) and exits before it pairs:
     // started again under another pid, its first start lost. Here the
-    // server is stopped while all five start, and resumed once each has
+    // server is stopped while all seven start, and resumed once each has
     // connected or failed to: every one of them pairs.
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -4093,6 +4132,7 @@ test "scaffolded project: a `node` that is a process around node's own stops the
 
         try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
+    try project_tests_start.check(shell, project);
 
     const arena = shell.arena.allocator();
     const node = std.mem.trim(u8, try shell.exec_stdout("node -p process.execPath", .{}), "\n");
@@ -4201,7 +4241,7 @@ test "scaffolded project: dev kills a sidecar stuck in a handler and starts anot
 
 /// How many worker processes a supervised server starts when it is
 /// given no `--workers` (`constants.worker_processes_default`).
-const built_worker_processes = 4;
+const built_worker_processes = 6;
 
 /// Until the built server runs all its worker processes, each paired
 /// with it, none of them `gone` (one killed, whose place another takes).
@@ -4229,12 +4269,45 @@ fn worker_pids_wait(
     return error.WorkerProcessesNeverRan;
 }
 
+/// A file of one process under /proc. Null when the process ended, before
+/// it was read or while it was: the kernel says so with ENOENT when it is
+/// opened, and with ESRCH from then on, which the standard library takes
+/// for a fault and prints a stack trace of. Null too for a process of
+/// another user (EACCES), which is none of a test's.
+fn proc_read(arena: std.mem.Allocator, path: []const u8) !?[]const u8 {
+    assert(std.mem.startsWith(u8, path, "/proc/"));
+    const linux = std.os.linux;
+    const opened = linux.open(try arena.dupeZ(u8, path), .{ .CLOEXEC = true }, 0);
+    switch (linux.E.init(opened)) {
+        .SUCCESS => {},
+        .NOENT, .SRCH, .ACCES, .PERM => return null,
+        else => return error.ProcNotOpened,
+    }
+    const fd: std.posix.fd_t = @intCast(opened);
+    defer std.posix.close(fd);
+
+    var text = std.ArrayList(u8).init(arena);
+    var buffer: [16 * 1024]u8 = undefined;
+    // An environment and a command line hold at most a few megabytes.
+    for (0..1024) |_| {
+        const size = linux.read(fd, &buffer, buffer.len);
+        switch (linux.E.init(size)) {
+            .SUCCESS => {},
+            .INTR => continue,
+            .SRCH, .ACCES, .PERM => return null,
+            else => return error.ProcNotRead,
+        }
+        if (size == 0) return text.items;
+        try text.appendSlice(buffer[0..size]);
+    }
+    return error.ProcFileTooLong;
+}
+
 /// The id process `pid` was started with (`TIGERWEB_PROCESS`, which it
 /// says in READY). Null for one that ended (or ends while it is read).
 fn process_id_read(shell: *Shell, pid: std.posix.pid_t) !?u64 {
     const path = try shell.fmt("/proc/{d}/environ", .{pid});
-    const environ = std.fs.cwd().readFileAlloc(shell.arena.allocator(), path, 1 << 20) catch
-        return null;
+    const environ = try proc_read(shell.arena.allocator(), path) orelse return null;
     const prefix = "TIGERWEB_PROCESS=";
     var variables = std.mem.splitScalar(u8, environ, 0);
     while (variables.next()) |variable| {
@@ -4252,8 +4325,7 @@ fn process_id_read(shell: *Shell, pid: std.posix.pid_t) !?u64 {
 fn process_role_is(shell: *Shell, pid: std.posix.pid_t, role: []const u8) !bool {
     assert(role.len > 0);
     const path = try shell.fmt("/proc/{d}/environ", .{pid});
-    const environ = std.fs.cwd().readFileAlloc(shell.arena.allocator(), path, 1 << 20) catch
-        return false;
+    const environ = try proc_read(shell.arena.allocator(), path) orelse return false;
     const wanted = try shell.fmt("TIGERWEB_ROLE={s}", .{role});
     var variables = std.mem.splitScalar(u8, environ, 0);
     while (variables.next()) |variable| {
@@ -4475,8 +4547,11 @@ pub const Response = struct {
         return failure_page.outcome_of(response.body);
     }
 
-    /// A handler's page, not the framework's failure page.
+    /// A handler's page: not the framework's failure page, nor its answer
+    /// to a request no route takes, which is a 200 as every answer is.
     pub fn expect_ok(response: Response) !void {
+        errdefer std.debug.print("\n--- no handler's page ---\n{s}\n", .{response.body});
+        try std.testing.expect(!std.mem.startsWith(u8, response.body, "invalid request\n"));
         try std.testing.expectEqual(std.http.Status.ok, response.status);
         try std.testing.expectEqual(@as(?failure_page.Outcome, null), response.failure());
     }
@@ -4484,6 +4559,9 @@ pub const Response = struct {
     /// The framework's failure page for `outcome`, as a navigation gets
     /// it.
     pub fn expect_failure(response: Response, outcome: failure_page.Outcome) !void {
+        errdefer std.debug.print("\n--- the page, and not `{s}` ---\n{s}\n", .{
+            @tagName(outcome), response.body,
+        });
         try std.testing.expectEqual(std.http.Status.ok, response.status);
         try std.testing.expectEqual(@as(?failure_page.Outcome, outcome), response.failure());
         try std.testing.expect(std.mem.startsWith(u8, response.body, "<!DOCTYPE html>"));
@@ -4509,7 +4587,8 @@ pub const ProjectServer = struct {
         return start_in(shell, project, ".");
     }
 
-    /// `tiger-web dev` typed in `folder`, one of the project's.
+    /// `tiger-web dev` typed in `folder`, one of the project's. More of
+    /// its flags are in the environment, as `DEV_FLAGS`.
     pub fn start_in(shell: *Shell, project: []const u8, folder: []const u8) !ProjectServer {
         // A second start in the same project: not the first one's port,
         // read from its log before the new process has emptied it.
@@ -4521,7 +4600,8 @@ pub const ProjectServer = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" exec \"$0\" dev --port=0 >\"$3\" 2>&1",
+            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" exec \"$0\" dev --port=0 $DEV_FLAGS " ++
+                ">\"$3\" 2>&1",
             cli_exe,
             zig_exe,
             try toolchain_cache(shell),
@@ -4635,13 +4715,12 @@ pub const ProjectServer = struct {
         const arena = dev.shell.arena.allocator();
         const pid = dev.child.?.id;
         const path = try dev.shell.fmt("/proc/{d}/task/{d}/children", .{ pid, pid });
-        const text = try std.fs.cwd().readFileAlloc(arena, path, 4096);
+        const text = try proc_read(arena, path) orelse return null;
         var pids = std.mem.tokenizeScalar(u8, text, ' ');
         while (pids.next()) |child_text| {
             const child = try std.fmt.parseInt(std.posix.pid_t, child_text, 10);
             const cmdline_path = try dev.shell.fmt("/proc/{d}/cmdline", .{child});
-            const cmdline = std.fs.cwd().readFileAlloc(arena, cmdline_path, 64 * 1024) catch
-                continue;
+            const cmdline = try proc_read(arena, cmdline_path) orelse continue;
             if (std.mem.indexOf(u8, cmdline, "tigerweb/dev/") == null) continue;
             if (std.mem.indexOf(u8, cmdline, "\x00start\x00") == null) continue;
             return child;
@@ -4675,10 +4754,7 @@ pub const ProjectServer = struct {
     fn children_read(shell: *Shell, parent: std.posix.pid_t) ![]const std.posix.pid_t {
         const arena = shell.arena.allocator();
         const path = try shell.fmt("/proc/{d}/task/{d}/children", .{ parent, parent });
-        const text = std.fs.cwd().readFileAlloc(arena, path, 4096) catch |err| switch (err) {
-            error.FileNotFound => return &.{},
-            else => return err,
-        };
+        const text = try proc_read(arena, path) orelse return &.{};
         var children = std.ArrayList(std.posix.pid_t).init(arena);
         var pids = std.mem.tokenizeScalar(u8, text, ' ');
         while (pids.next()) |child_text| {
@@ -4703,8 +4779,7 @@ pub const ProjectServer = struct {
             const pid = std.fmt.parseInt(std.posix.pid_t, entry.name, 10) catch continue;
             const cmdline_path = try dev.shell.fmt("/proc/{d}/cmdline", .{pid});
             // A process may end while it is read.
-            const cmdline = std.fs.cwd().readFileAlloc(arena, cmdline_path, 64 * 1024) catch
-                continue;
+            const cmdline = try proc_read(arena, cmdline_path) orelse continue;
             if (std.mem.indexOf(u8, cmdline, "tigerweb-sidecar") == null) continue;
             var cwd_buffer: [std.fs.max_path_bytes]u8 = undefined;
             const cwd_path = try dev.shell.fmt("/proc/{d}/cwd", .{pid});

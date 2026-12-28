@@ -19,6 +19,7 @@ import {
   left_fails_variable, replayHello, replayReport, replayServe, replay_fd_variable,
 } from "../replay.js";
 import { handlersFingerprint } from "../fingerprint.js";
+import { build_directory } from "../place.js";
 
 const fdText = process.env[replay_fd_variable] ?? "";
 const fd = Number(fdText);
@@ -28,7 +29,7 @@ if (!/^[0-9]+$/.test(fdText) || fd < 3) {
   process.exit(2);
 }
 
-const genPath = resolve(process.cwd(), "tigerweb/handlers.generated.ts");
+const genPath = resolve(process.cwd(), build_directory, "handlers.generated.ts");
 
 // The code this process answers with, as the live sidecar states its own
 // (fingerprint.ts): replay compares it with the record's.

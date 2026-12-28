@@ -32,14 +32,18 @@ const assert = std.debug.assert;
 const scanner = @import("src/annotation_scanner.zig");
 const annotation_migrations = @import("src/annotation_migrations.zig");
 const client_closure = @import("src/client_closure.zig");
+const first_start = @import("src/framework/first_start.zig");
 const http = @import("src/framework/http.zig");
 const failure_record = @import("src/framework/failure_record.zig");
 const protocol = @import("src/framework/protocol.zig");
 const admin = @import("src/framework/admin.zig");
 const secrets = @import("src/framework/secrets.zig");
+const start_address = @import("src/start_address.zig");
 const toolchain = @import("src/toolchain.zig");
 const data_folder = @import("src/data_folder.zig");
 const dev_machine = @import("src/dev_machine.zig");
+const build_lock = @import("src/build_lock.zig");
+const BuildLock = build_lock.BuildLock;
 const project_root = @import("src/project_root.zig");
 const project_settings = @import("src/project_settings.zig");
 const project_tools = @import("src/project_tools.zig");
@@ -296,13 +300,16 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     const replay = std.mem.eql(u8, argv[1], "replay");
     const release_exists = path_exists(server_release_path);
     const dev_exists = path_exists(server_dev_path);
-    const server_path = if (replay)
-        replay_build(gpa, argv)
+    const replay_built = if (replay) replay_build(gpa, argv) else null;
+    const server_path = if (replay_built) |built|
+        built.program
     else if (check_record(argv))
         check_program_path
     else
         server_for(either, release_exists, dev_exists) orelse {
-            if (either) {
+            if (!path_exists(project_root.settings_name)) {
+                stderr.writeAll(no_project) catch {};
+            } else if (either) {
                 stderr.print(
                     "error: no server at {s} or {s}: '{s}' is a command of this project's " ++
                         "server.\nBuild it or run it first: tiger-web build, or tiger-web dev\n",
@@ -326,6 +333,11 @@ fn server_forward(gpa: std.mem.Allocator) !void {
         if (std.mem.startsWith(u8, argument, "--handlers")) break true;
     } else false;
     const handlers_add = replay and !handlers_given;
+    var handlers_buffer: [512]u8 = undefined;
+    const handlers = if (handlers_add)
+        try replay_handlers(replay_built.?.copy, check_record(argv), &handlers_buffer)
+    else
+        "";
 
     const server_argv = try gpa.alloc([]const u8, argv.len + @intFromBool(handlers_add));
     defer gpa.free(server_argv);
@@ -333,10 +345,7 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     server_argv[0] = server_path;
     server_argv[1] = argv[1];
     // A flag before the positional arguments, where the server reads it.
-    if (handlers_add) server_argv[2] = if (check_record(argv))
-        "--handlers=" ++ check_handlers_typescript
-    else
-        "--handlers=" ++ replay_handlers_typescript;
+    if (handlers_add) server_argv[2] = handlers;
     const rest_at = 2 + @as(usize, @intFromBool(handlers_add));
     for (argv[2..], server_argv[rest_at..]) |argument, *target| target.* = argument;
 
@@ -345,12 +354,14 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     std.process.exit(1);
 }
 
-/// Build the project's source as it is now, for `replay`: somebody edits
-/// a fix and gives the failure to it again, and handlers of an older build
-/// would answer that nothing changed. One build for every CALL of the run.
-/// Returns the program that reads the record, which must know the actions
-/// the handlers have; exits 2, replay's "refused", when the build refuses.
-fn replay_build(gpa: std.mem.Allocator, argv: []const [:0]const u8) []const u8 {
+/// Build the project's source as it is now, for `replay`, and take a copy
+/// of the build to play: somebody edits a fix and gives the failure to it
+/// again, and handlers of an older build would answer that nothing
+/// changed; and `dev` may build another while this one plays, which
+/// starts a process for each CALL of `--all` (`build_lock.zig`). One
+/// build, and one copy, for the whole run. Exits 2, replay's "refused",
+/// when the build refuses.
+fn replay_build(gpa: std.mem.Allocator, argv: []const [:0]const u8) ReplayBuild {
     return replay_build_try(gpa, check_record(argv)) catch |err| {
         switch (err) {
             // Said by who refused it.
@@ -367,7 +378,15 @@ fn replay_build(gpa: std.mem.Allocator, argv: []const [:0]const u8) []const u8 {
     };
 }
 
-fn replay_build_try(gpa: std.mem.Allocator, of_check: bool) ![]const u8 {
+const ReplayBuild = struct {
+    /// The program that reads the record: it must know the actions the
+    /// handlers have.
+    program: []const u8,
+    /// The copy's folder.
+    copy: []const u8,
+};
+
+fn replay_build_try(gpa: std.mem.Allocator, of_check: bool) !ReplayBuild {
     var built: std.Thread.ResetEvent = .{};
     const note = try std.Thread.spawn(.{}, replay_build_note, .{&built});
     defer {
@@ -387,7 +406,22 @@ fn replay_build_try(gpa: std.mem.Allocator, of_check: bool) ![]const u8 {
         if (setenv(node_options_variable, given, 1) != 0) @panic("setenv: out of memory");
     };
 
-    try project_generate_quiet(gpa, null);
+    // A folder no other `replay` has. Taken before the build's lock, as a
+    // `check` does: a wait for the last of them holds up no `dev`.
+    try project_there();
+    const replay = try replay_folder_take();
+    // Held until this process becomes the program (`exec` closes it), so
+    // that no other build puts another in its place first.
+    const lock = try project_generate_quiet(gpa, null);
+    errdefer lock.release();
+
+    const program = try replay_program(gpa, of_check);
+    if (!try build_lock.copy(gpa, replay.path)) unreachable; // Just built.
+    try replay.lock.keep();
+    return .{ .program = program, .copy = replay.path };
+}
+
+fn replay_program(gpa: std.mem.Allocator, of_check: bool) ![]const u8 {
     if (of_check) {
         try server_compile(gpa, .check, .Debug, .baseline);
         return check_program_path;
@@ -397,6 +431,15 @@ fn replay_build_try(gpa: std.mem.Allocator, of_check: bool) ![]const u8 {
     if (server_current(gpa)) return server_release_path;
     try server_compile(gpa, .server, .Debug, .baseline);
     return server_dev_path;
+}
+
+/// The flag that gives `replay` its handlers' command, run from the copy.
+fn replay_handlers(copy: []const u8, record_checks: bool, buffer: []u8) ![]const u8 {
+    return std.fmt.bufPrint(buffer, "--handlers=export {s}={s}; {s}", .{
+        build_lock.copy_variable,
+        copy,
+        if (record_checks) check_handlers_typescript else replay_handlers_typescript,
+    });
 }
 
 const node_options_variable = "NODE_OPTIONS";
@@ -613,10 +656,12 @@ const server_dev_path = "tigerweb/dev/bin/tiger-web";
 
 fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
     const stdout = std.io.getStdOut().writer();
-    try project_generate(gpa, .{
+    const lock = try project_generate(gpa, .{
         .registry_check = args.check,
         .development = false,
     });
+    defer lock.release();
+
     try server_compile(gpa, .server, .ReleaseSafe, args.cpu);
     const digest = manifest_digest() orelse return error.ManifestInvalid;
     try std.fs.cwd().writeFile(.{ .sub_path = server_digest_path, .data = &digest });
@@ -630,7 +675,9 @@ fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
 /// (`src/annotation_client.zig`), and the module that binds the handlers
 /// (`packages/ts/src/codegen.ts`). First the framework's package and the
 /// project's own are put in place, so that a fresh clone needs no
-/// command before this one.
+/// command before this one. No other command writes them until the lock
+/// returned is released: the caller holds it until nothing reads them
+/// that must have these.
 fn project_generate(
     gpa: std.mem.Allocator,
     options: struct {
@@ -638,8 +685,10 @@ fn project_generate(
         development: bool,
         /// As the scanner's (`ScanOptions`); its folder is made.
         audit_path: ?[]const u8 = null,
+        /// Set, a wait for another command's lock ends: `Interrupted`.
+        stop: ?*const std.atomic.Value(bool) = null,
     },
-) !void {
+) !BuildLock {
     // Arena for scanner (allocates freely, freed after scan completes).
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
@@ -654,6 +703,9 @@ fn project_generate(
     if (!version_expected(&settings)) return error.ProjectRefused;
     if (!actions_dir_there()) return error.ProjectRefused;
     if (registry_misplaced()) return error.ProjectRefused;
+
+    const lock = try build_lock_take(build_lock.build_path, options.stop);
+    errdefer lock.release();
 
     try packages_ready(gpa);
     if (options.audit_path) |audit_path| {
@@ -674,10 +726,7 @@ fn project_generate(
     }) catch |err| switch (err) {
         // The scan says itself what it cannot read: this is a write.
         error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
-            stderr.print("error: cannot write in tigerweb/, or operations.json: {s}\n" ++
-                "  = help: it may belong to another user, from a build as root or in a " ++
-                "container\n", .{folder_error(err)}) catch {};
-            return error.ProjectRefused;
+            return generated_refused(err);
         },
         else => return err,
     };
@@ -688,6 +737,53 @@ fn project_generate(
     // Step 3: the copy of the handlers the scan made, put in place of
     // the one that ran, now that the module importing it is written.
     try scanner.client_swap(allocator, .{ .development = options.development });
+    return lock;
+}
+
+/// A lock in `tigerweb/` (`build_lock.zig`), which is made when it is
+/// not there.
+fn build_lock_take(path: []const u8, stop: ?*const std.atomic.Value(bool)) !BuildLock {
+    std.fs.cwd().makeDir("tigerweb") catch |err| switch (err) {
+        error.PathAlreadyExists => {},
+        else => return err,
+    };
+    const lock = lock: {
+        // Asked first, for a file system that cannot be written: the
+        // open of the lock does not name that error.
+        std.fs.cwd().access("tigerweb", .{ .mode = .read_write }) catch |err| break :lock err;
+        break :lock BuildLock.take(path, stop);
+    } catch |err| switch (err) {
+        error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
+            return generated_refused(err);
+        },
+        else => return err,
+    };
+    return lock orelse error.Interrupted;
+}
+
+/// A `replay`'s folder, refused as a lock is (`build_lock_take`).
+fn replay_folder_take() !build_lock.Replay {
+    std.fs.cwd().makeDir("tigerweb") catch |err| switch (err) {
+        error.PathAlreadyExists => {},
+        else => return err,
+    };
+    const replay = replay: {
+        std.fs.cwd().access("tigerweb", .{ .mode = .read_write }) catch |err| break :replay err;
+        break :replay build_lock.replay_take();
+    };
+    return replay catch |err| switch (err) {
+        error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
+            return generated_refused(err);
+        },
+        else => return err,
+    };
+}
+
+fn generated_refused(err: anyerror) error{ProjectRefused} {
+    stderr.print("error: cannot write in tigerweb/, or operations.json: {s}\n" ++
+        "  = help: it may belong to another user, from a build as root or in a " ++
+        "container\n", .{folder_error(err)}) catch {};
+    return error.ProjectRefused;
 }
 
 /// Have what runs the handlers in the project: Node, the framework's
@@ -867,19 +963,32 @@ fn cmd_check(
     gpa: std.mem.Allocator,
     tests: []const [:0]const u8,
 ) !void {
-    try project_generate_quiet(gpa, check_facts_path);
-    try server_compile(gpa, .check, .Debug, .baseline);
+    // Its folder is one `check`'s at a time. Taken before the build's lock,
+    // so that a `check` that waits holds up no `dev`.
+    try project_there();
+    const check_lock = try build_lock_take(build_lock.check_path, null);
+    {
+        // Held to here and no longer: `dev` builds while the tests play,
+        // which run a copy.
+        const lock = try project_generate_quiet(gpa, check_facts_path);
+        defer lock.release();
+
+        try server_compile(gpa, .check, .Debug, .baseline);
+        if (!try build_lock.copy(gpa, build_lock.check_copy_path)) unreachable; // Just built.
+    }
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
     defer argv.deinit(gpa);
 
     try argv.appendSlice(gpa, &.{
         check_program_path,
-        "--handlers=" ++ check_handlers_typescript,
+        "--handlers=export " ++ build_lock.copy_variable ++ "=" ++
+            build_lock.check_copy_path ++ "; " ++ check_handlers_typescript,
         "--runs=" ++ check_runs_path,
         "--facts=" ++ check_facts_path,
         "--",
     });
     for (tests) |name| try argv.append(gpa, name);
+    try check_lock.keep();
     const err = std.process.execv(gpa, argv.items);
     stderr.print("error: could not run {s}: {}\n", .{ check_program_path, err }) catch {};
     return error.CommandFailed;
@@ -888,8 +997,9 @@ fn cmd_check(
 /// Generate the project's files for a command that is not the build: what
 /// a build says of a project it accepts is not said, as `check` and
 /// `replay` are run again and again, and their output is their own. What
-/// it refuses is said, on standard error.
-fn project_generate_quiet(gpa: std.mem.Allocator, audit_path: ?[]const u8) !void {
+/// it refuses is said, on standard error, and so is a project of no
+/// action, which has nothing to run.
+fn project_generate_quiet(gpa: std.mem.Allocator, audit_path: ?[]const u8) !BuildLock {
     const stdout = try std.posix.dup(std.posix.STDOUT_FILENO);
     defer std.posix.close(stdout);
 
@@ -899,11 +1009,17 @@ fn project_generate_quiet(gpa: std.mem.Allocator, audit_path: ?[]const u8) !void
     try std.posix.dup2(nowhere.handle, std.posix.STDOUT_FILENO);
     defer std.posix.dup2(stdout, std.posix.STDOUT_FILENO) catch unreachable;
 
-    try project_generate(gpa, .{
+    const lock = try project_generate(gpa, .{
         .registry_check = false,
         .development = client_development(gpa),
         .audit_path = audit_path,
     });
+    if (path_exists(build_lock.run_path)) return lock;
+    lock.release();
+    stderr.writeAll("error: there is no action in " ++ actions_dir ++ "/\n" ++
+        "  = why: a test and a recorded call each run the project's actions\n" ++
+        "  = help: write one: docs/guide/your-first-app.md\n") catch {};
+    return error.ProjectRefused;
 }
 
 /// Whether the client file now in the project is `dev`'s. `check` and
@@ -934,16 +1050,36 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
     else
         null;
 
+    // The server refuses it too, but only after the build.
+    const address = switch (start_address.read(args.address, args.port, true)) {
+        .address => |address| address,
+        .refused => |refusal| {
+            start_address.refusal_write(stderr, refusal) catch {};
+            return error.CommandFailed;
+        },
+    };
     if (dev_refused(gpa)) std.process.exit(1);
     const settings = settings_read(gpa) orelse return error.ProjectRefused;
     defer gpa.free(settings.content);
 
-    try project_generate(gpa, .{ .registry_check = false, .development = true });
-    // Watched from before the first compile, which takes the longest: a
-    // file saved during it is a change the loop below then finds.
-    var watcher = try FileWatcher.init(gpa, actions_dir);
-    try stdout.print("[server]  building...\n", .{});
-    try server_compile(gpa, .server, .Debug, .baseline);
+    var watcher: FileWatcher = undefined;
+    var build: [build_digest_len]u8 = undefined;
+    var workers_run: bool = undefined;
+    {
+        const lock = try project_generate(gpa, .{
+            .registry_check = false,
+            .development = true,
+        });
+        defer lock.release();
+
+        // Watched from before the first compile, which takes the longest:
+        // a file saved during it is a change the loop below then finds.
+        watcher = try FileWatcher.init(gpa, actions_dir);
+        try stdout.print("[server]  building...\n", .{});
+        try server_compile(gpa, .server, .Debug, .baseline);
+        build = manifest_digest() orelse return error.ManifestInvalid;
+        workers_run = try manifest_has_worker(gpa);
+    }
 
     // Handlers reach the signal's flag, not the server: installed
     // before it exists, so there is no moment at which a Ctrl-C leaves
@@ -956,7 +1092,10 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
         .data = settings.data(),
         .failures_none = (settings.failures_max(stderr) catch null) == 0,
         .port = args.port,
-        .workers_run = try manifest_has_worker(gpa),
+        .address = address,
+        .address_given = args.address,
+        .build = build,
+        .workers_run = workers_run,
         .server = null,
         .starting = null,
         .running_said = false,
@@ -1016,9 +1155,9 @@ comptime {
 const admin_answer_timeout_s = 5;
 
 /// How long the handlers may take to be ready before `dev` says that
-/// they are not. They take a fifth of a second to a second; ten times
-/// that is a cold disk at worst, or a module that waits for something.
-const handlers_slow_s = 10;
+/// they are not: as long as the server holds who asks for a page
+/// (`first_start.zig`, which says why the number).
+const handlers_slow_s: u64 = first_start.first_start_development_max_ms / std.time.ms_per_s;
 
 /// How often `dev` asks whether they are, while they are starting: a
 /// person does not notice it, and the server reads its admin socket
@@ -1056,14 +1195,24 @@ const DevProcesses = struct {
     /// got. Later servers are started on that same port, so the address
     /// printed at the start stays true across rebuilds.
     port: u16,
+    /// Where the server listens: its port is `port`, once that is known.
+    address: std.net.Address,
+    /// `--address` as given, for each server that is started.
+    address_given: ?[]const u8,
+    /// The digest of the build the server was compiled from. Kept here,
+    /// not read from the files at a change: `check` may have written them
+    /// again since.
+    build: [build_digest_len]u8,
     /// The project has a worker (`manifest_has_worker`), as of the last
     /// scan: the server starts its worker processes (it reads the same
     /// fact from its build, `App.has_workers`).
     workers_run: bool,
     server: ?ServerChild,
     /// The handlers are starting: their process has not told the server
-    /// that it is ready, so every page is the failure page. Null once it
-    /// has (`ready_check`).
+    /// that it is ready. A server that was just started holds who asks for
+    /// a page until it is, or has failed (`first_start.zig`); after a
+    /// reload of the handlers alone, every page is the failure page. Null
+    /// once it is ready (`ready_check`).
     starting: ?Starting,
     /// The address was printed as one that serves pages.
     running_said: bool,
@@ -1084,10 +1233,12 @@ const DevProcesses = struct {
         assert(dev.server == null);
         dev.server = try ServerChild.spawn(dev.gpa, .{
             .port = dev.port,
+            .address = dev.address_given,
             .data = dev.data,
             .failures_none = dev.failures_none,
         });
         dev.port = dev.server.?.port;
+        dev.address.setPort(dev.port);
     }
 
     /// `start`, and `ready_check` says when the handlers are ready, and
@@ -1193,11 +1344,12 @@ const DevProcesses = struct {
                 dev.running_said = true;
                 try stdout_say(
                     \\
-                    \\  Tiger Web running on http://localhost:{d}
+                    \\  Tiger Web running on {}
+                    \\  {}
                     \\  Watching src/ for changes...
                     \\
                     \\
-                , .{dev.port});
+                , .{ dev.url(), start_address.DevReached{ .address = dev.address } });
             },
             .failed => {
                 if (starting.failed_said) return;
@@ -1205,9 +1357,9 @@ const DevProcesses = struct {
                 try stdout_say(
                     \\[sidecar] your handlers did not start: the process that runs them ended,
                     \\          and what it said is above. Until they start, every page of
-                    \\          http://localhost:{d} is "Something went wrong". Save a fix in src/.
+                    \\          {} is "Something went wrong". Save a fix in src/.
                     \\
-                , .{dev.port});
+                , .{dev.url()});
             },
             .starting => {
                 const waited_ns = std.time.nanoTimestamp() - starting.since_ns;
@@ -1216,12 +1368,16 @@ const DevProcesses = struct {
                 starting.slow_said = true;
                 try stdout_say(
                     \\[sidecar] your handlers are not ready after {d} s. Until they are, every page
-                    \\          of http://localhost:{d} is "Something went wrong". Code that runs as
+                    \\          of {} is "Something went wrong". Code that runs as
                     \\          a handler file loads (outside its functions) can hold them up.
                     \\
-                , .{ handlers_slow_s, dev.port });
+                , .{ handlers_slow_s, dev.url() });
             },
         }
+    }
+
+    fn url(dev: *const DevProcesses) start_address.DevUrl {
+        return .{ .address = dev.address };
     }
 
     fn reloaded_print(dev: *const DevProcesses, reloaded: Reloaded) !void {
@@ -1284,6 +1440,8 @@ const ServerChild = struct {
     const Options = struct {
         /// 0 lets the server pick one.
         port: u16,
+        /// Null: this machine's own (`--development`).
+        address: ?[]const u8,
         data: []const u8,
         failures_none: bool,
     };
@@ -1303,9 +1461,13 @@ const ServerChild = struct {
         };
         var port_buf: [16]u8 = undefined;
         var data_buf: [256]u8 = undefined;
+        var address_buf: [128]u8 = undefined;
         const argv = [_][]const u8{
             server_dev_path,
             "start",
+            std.fmt.bufPrint(&address_buf, "--address={s}", .{
+                options.address orelse "127.0.0.1",
+            }) catch return error.AddressTooLong,
             std.fmt.bufPrint(&port_buf, "--port={d}", .{port}) catch unreachable,
             std.fmt.bufPrint(&data_buf, "--data={s}", .{options.data}) catch
                 return error.DataPathTooLong,
@@ -1364,7 +1526,7 @@ const ServerChild = struct {
     }
 
     /// The first line the server writes to stdout is its port, written
-    /// when it is ready (`emit_readiness_signal` in main.zig). End of
+    /// once its port is its own (`emit_port` in main.zig). End of
     /// file first means it exited; why is on stderr, which it shares
     /// with this process. No timeout: one of the two always happens.
     fn read_ready_port(stdout: std.fs.File) !u16 {
@@ -1473,6 +1635,7 @@ fn dev_watch_loop(
         );
         dev_reload(gpa, dev) catch |err| switch (err) {
             error.ServerBuildFailed, error.ScanFailed => {
+                if (shutdown_requested.load(.acquire)) return;
                 try stdout.print("[watch]   build failed — {s}\n", .{
                     if (dev.server == null)
                         "no server is running"
@@ -1519,18 +1682,18 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
 }
 
 /// A source file changed. Rescan, and sort the change by what it did
-/// to the project file the server is compiled with:
+/// to the build's digest, which covers the project file the server is
+/// compiled with, and the manifest:
 ///
-/// - the same bytes: only handler bodies changed, which live in the
+/// - the same: only handler bodies changed, which live in the
 ///   sidecar. Restart the sidecar.
-/// - different bytes: an operation, status, route or prefetch query
+/// - another: an operation, status, route or prefetch query
 ///   changed, which are compiled into the server. Compile it, then
-///   restart both. The file ends with the build's digest, which also
-///   covers the manifest: a change the server does not read (a bound
+///   restart both. A change the server does not read (a bound
 ///   function's name, a handler's file) recompiles it too, so the
 ///   server and the table are always of one build.
 ///
-/// The scanner is deterministic, so "the same bytes" is the whole test.
+/// The scanner is deterministic, so "the same digest" is the whole test.
 /// If the scan or the compile fails, nothing is restarted: the server
 /// and the sidecar that are running still agree with each other.
 ///
@@ -1540,24 +1703,23 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
 ///
 /// What was restarted is said once it serves (`DevProcesses.ready_check`).
 fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
-    const before = try std.fs.cwd().readFileAlloc(gpa, project_file_path, generated_size_max);
-    defer gpa.free(before);
-
-    project_generate(gpa, .{
+    const lock = project_generate(gpa, .{
         .registry_check = false,
         .development = true,
+        .stop = &shutdown_requested,
     }) catch return error.ScanFailed;
+    defer lock.release();
+
     // Read now, taken when the processes are restarted: a compile that
     // fails leaves the processes, and what they were started for, as
     // they are.
     const workers_run = try manifest_has_worker(gpa);
 
-    const after = try std.fs.cwd().readFileAlloc(gpa, project_file_path, generated_size_max);
-    defer gpa.free(after);
+    const build = manifest_digest() orelse return error.ManifestInvalid;
 
-    if (std.mem.eql(u8, before, after) and dev.server != null) {
-        // The project file ends with the digest of the manifest too: the
-        // same bytes are the same annotations, a worker's among them.
+    if (std.mem.eql(u8, &dev.build, &build) and dev.server != null) {
+        // The digest covers the manifest: the same one is the same
+        // annotations, a worker's among them.
         assert(workers_run == dev.workers_run);
         try dev.sidecars_restart();
         dev.starting = .{ .since_ns = std.time.nanoTimestamp(), .reloaded = .sidecar };
@@ -1566,6 +1728,7 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
 
     try server_compile(gpa, .server, .Debug, .baseline);
     dev.stop();
+    dev.build = build;
     dev.workers_run = workers_run;
     try dev.start_or_wait(.server_and_sidecar);
 }
@@ -1574,14 +1737,22 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
 // The project's .tigerweb
 // =============================================================
 
+const no_project = "error: there is no .tigerweb file here or in a folder above, so this is " ++
+    "not in a project\n" ++
+    "  = help: go to the project's folder, or make a project: `tiger-web new --ts my-app`\n";
+
+/// Before a command makes a file: outside a project it makes none.
+fn project_there() error{ProjectRefused}!void {
+    if (path_exists(project_root.settings_name)) return;
+    stderr.writeAll(no_project) catch {};
+    return error.ProjectRefused;
+}
+
 /// The project's settings, or null, and why is said.
 fn settings_read(allocator: std.mem.Allocator) ?project_settings.Settings {
     const read = project_settings.read(allocator, stderr) catch return null;
     return read orelse {
-        stderr.writeAll("error: there is no .tigerweb file here or in a folder above, so this " ++
-            "is not in a project\n" ++
-            "  = help: go to the project's folder, or make a project: " ++
-            "`tiger-web new --ts my-app`\n") catch {};
+        stderr.writeAll(no_project) catch {};
         return null;
     };
 }

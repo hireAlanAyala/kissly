@@ -32,6 +32,7 @@ const tiger_web_handlers: []const u8 = @import("test_options").tiger_web_handler
 // A start and the files of its database, and what a server keeps of its
 // saves, each in a file of its own.
 comptime {
+    _ = @import("integration_tests_address.zig");
     _ = @import("integration_tests_commands.zig");
     _ = @import("integration_tests_data.zig");
     _ = @import("integration_tests_keep.zig");
@@ -645,7 +646,7 @@ test "start: a sidecar socket path that is too long is refused, not a crash" {
     // error that says so. It was an assertion failure.
     const path = "/" ++ "a" ** 120 ++ ".sock";
     const result = try shell.exec_raw(
-        "{tiger_web} start --port=0 --data=unused --sidecar={path}",
+        "{tiger_web} start --development --port=0 --data=unused --sidecar={path}",
         .{ .tiger_web = tiger_web, .path = path },
     );
     errdefer said_print(result);
@@ -1048,8 +1049,9 @@ test "start: a log that is not this database's is refused, and both files are ke
     // in the log. Neither a start nor a `create` begins a new one there.
     try cwd.makePath(data_new);
     try cwd.copyFile(data_a ++ log, cwd, data_new ++ log, .{});
+    try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
     const commands = [_][]const []const u8{
-        &.{ "start", "--port=0", "--data=" ++ data_new },
+        &.{ "start", "--address=127.0.0.1", "--port=0", "--data=" ++ data_new },
         &.{ "create", data_new },
     };
     for (commands) |command| {

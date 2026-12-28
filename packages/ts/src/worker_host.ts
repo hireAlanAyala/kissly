@@ -160,6 +160,9 @@ export class WorkerHost {
   private run: Run | null = null;
   /** Set when a run the server stopped ends: no run starts after it. */
   private ended: WorkerCall | null = null;
+  /** Called when a run has ended and its slot is finished: the process
+   *  can take the next. */
+  freed: () => void = () => {};
 
   constructor(
     slots: WorkerSlots,
@@ -285,6 +288,11 @@ export class WorkerHost {
     assert(this.run === run, "a process runs one run at a time");
     assert(this.ended === null, "no run starts after one the server stopped");
     this.run = null;
+    this.slotFinish(run, result);
+    this.freed();
+  }
+
+  private slotFinish(run: Run, result: WorkerResult): void {
     if (!this.slots.cancelled(run.call)) {
       // A failure, of any class, is reported already (`execute`), and
       // the process takes its next run (the header says why).
@@ -533,6 +541,38 @@ function workerContext(
   return { id, data: data as Record<string, unknown>, signal };
 }
 
+/** How long a worker process waits before it looks at its slots again:
+ * a look is what it costs a machine to keep the process.
+ *
+ * With no run: at once for `idle_after_ms`, so that a busy worker's next
+ * run waits for nothing; then every 1 ms; and after a second every 5 ms.
+ * Why 5: a server starts six such processes (`worker_processes_default`),
+ * and six that look every millisecond took 7% of the reads and the writes
+ * of a machine with four cores (2026-12-28), where 5 ms took none. What it
+ * costs: a run given to a process that had none for a second starts 2.8 ms
+ * after its asking, at most 5.6, where it was 0.6 and 1.7. Why a second: a worker asked for every now and then keeps
+ * the quick look, and only a site that asks for none pays.
+ *
+ * With a run: every 1 ms. The process takes no other until it ends, and
+ * the end does not wait for a look (`WorkerHost.freed`): only the
+ * server's stop does. It looked without a pause, a core for each run, and
+ * four runs that waited for a silent service took four fifths of that
+ * machine's reads. What it costs: a `setTimeout` of the worker's own fires
+ * up to a millisecond later; a service's answer wakes the process itself.
+ * The figures: docs/internal/concurrency-findings.md, 2026-12-28. */
+export const idle_long_after_ms = 1_000;
+export const idle_wait_ms = 1;
+export const idle_long_wait_ms = 5;
+export const run_wait_ms = 1;
+
+/** The wait before the next look, 0 for at once: `idle_ms` after the last
+ * run, or while one is on. */
+export function lookWait(running: boolean, idle_ms: number): number {
+  if (running) return run_wait_ms;
+  if (idle_ms < idle_after_ms) return 0;
+  return idle_ms < idle_long_after_ms ? idle_wait_ms : idle_long_wait_ms;
+}
+
 /** Start a worker process: open the worker region, send READY with the
  *  role `worker` and the id the server started it with (`processId`,
  *  from `TIGERWEB_PROCESS`: a server pairs a worker process only if it
@@ -551,18 +591,29 @@ export function createWorkerHost(
     controlConnect(socketPath, readyPayload(registry, processId, handlersFingerprint,
       ProcessRole.worker));
   }
-  // Adaptive, as the request loop is (shm_client.ts), and never idle
-  // while a run is on: its stop is seen at the next look.
+  // Adaptive, as the request loop is (shm_client.ts).
   let lastWork = performance.now();
+  let timer: ReturnType<typeof setTimeout> | null = null;
   const loop = () => {
+    timer = null;
     if (host.spent) {
       // The exit the header describes: not a failure of the process.
       console.error("[worker] exiting after a run the server stopped");
       process.exit(0);
     }
-    if (host.poll() || host.running) lastWork = performance.now();
-    if (performance.now() - lastWork >= idle_after_ms) setTimeout(loop, 1);
+    if (host.poll()) lastWork = performance.now();
+    const wait = lookWait(host.running, performance.now() - lastWork);
+    if (wait > 0) timer = setTimeout(loop, wait);
     else setImmediate(loop);
+  };
+  // A run ended: the next is looked for at once. With no timer the loop
+  // is on its way already.
+  host.freed = () => {
+    lastWork = performance.now();
+    if (timer === null) return;
+    clearTimeout(timer);
+    timer = null;
+    setImmediate(loop);
   };
   setImmediate(loop);
 }

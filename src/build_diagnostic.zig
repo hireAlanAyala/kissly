@@ -1539,9 +1539,9 @@ const texts_worker = .{
             protocol.worker_timeout_max_ms / minutes,
         }),
         "too long",
-        std.fmt.comptimePrint("a running worker holds one of the server's {d} places " ++
-            "for workers while it runs, and while every place is held no other worker runs", .{
-            protocol.in_flight_workers_max,
+        std.fmt.comptimePrint("a running worker holds one of its {d} places, and a process " ++
+            "every worker of the project shares, for as long as it runs", .{
+            protocol.worker_places_max,
         }),
         "split the job into workers that each name an action that dispatches the " ++
             "next, each " ++ timeout_range,
@@ -2174,7 +2174,9 @@ const texts_sql = .{
         query_limit_why,
         "end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. " ++
             "Rows past it are not read, so where they are to be seen the page asks for the " ++
-            "next ones: `docs/guide/pagination.md`. One row, a COUNT among them, is `db.query`",
+            "next ones: `docs/guide/pagination.md`. An action that acts on every row asks for " ++
+            "one more than it takes, and refuses when it comes. One row, a COUNT among them, is " ++
+            "`db.query`",
     ),
     .query_all_limit_not_number = error_text(
         "a `LIMIT` is not a number written out",

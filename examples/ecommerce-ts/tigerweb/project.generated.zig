@@ -383,7 +383,7 @@ pub fn prefetch_specs(comptime PrefetchSpec: type) [40]?PrefetchSpec {
                 .key = "order",
             },
             .{
-                .sql = "SELECT product_id, quantity FROM order_items WHERE order_id = ?1 LIMIT 10",
+                .sql = "SELECT product_id, quantity FROM order_items WHERE order_id = ?1 LIMIT 11",
                 .mode = .query_all,
                 .params = &.{.{ .source = .id, .field = "", .int_val = 0 }},
                 .key = "items",
@@ -397,7 +397,7 @@ pub fn prefetch_specs(comptime PrefetchSpec: type) [40]?PrefetchSpec {
                 .key = "order",
             },
             .{
-                .sql = "SELECT product_id, quantity FROM order_items WHERE order_id = ?1 LIMIT 10",
+                .sql = "SELECT product_id, quantity FROM order_items WHERE order_id = ?1 LIMIT 11",
                 .mode = .query_all,
                 .params = &.{.{ .source = .id, .field = "", .int_val = 0 }},
                 .key = "items",
@@ -907,4 +907,4 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
 /// and of the manifest written with it, as the scanner computed it.
 /// A sidecar states in READY the digest of the build its table was
 /// generated in, and the server refuses a sidecar of another build.
-pub const build_digest: u128 = 0x019fe897389101fe70c7249b2db6a385;
+pub const build_digest: u128 = 0x7a77d8ce266a68f7ec2b14470d15d940;

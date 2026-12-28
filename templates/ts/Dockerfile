@@ -9,8 +9,12 @@
 # Once, to make the database, and then to run the site on it:
 #
 #   docker run --rm -v myapp-data:/data myapp ./tigerweb/bin/tiger-web create /data
-#   docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
+#   docker run -p 127.0.0.1:3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 #       --security-opt seccomp=unconfined myapp
+#
+# The port is published to this machine alone, for a proxy on it that
+# speaks https. With -p 3000:3000 everybody reaches the server, past a
+# firewall such as ufw too: Docker sends that traffic around it.
 #
 # The server does its network I/O through io_uring, which the default
 # seccomp profile of Docker and Podman does not let a container use.
@@ -41,8 +45,10 @@ EXPOSE 3000
 # ten seconds before doing the same.
 STOPSIGNAL SIGKILL
 
+# --address=0.0.0.0 is every address of the container: on 127.0.0.1 the
+# published port would reach nobody.
 # The server applies the migrations the database lacks, then serves;
 # they are compiled into it.
 # It starts the processes that run the handlers, with this image's
 # `node`, and starts one again when it dies.
-CMD ["./tigerweb/bin/tiger-web", "start", "--port=3000", "--data=/data"]
+CMD ["./tigerweb/bin/tiger-web", "start", "--address=0.0.0.0", "--port=3000", "--data=/data"]

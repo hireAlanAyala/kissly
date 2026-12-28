@@ -923,7 +923,7 @@ error[workers_too_many]: a project has more than 256 workers
   |    ^^^^^^^^^^^^^^^^^^^^^^ worker 257 and on
   |
   = in: [worker] .send_receipt
-  = why: the server runs at most 16 workers at once, whatever their kind, and is compiled with a table of what each may name
+  = why: the server keeps room for 16 dispatches of every worker from its start, and is compiled with a table of what each may name
   = help: let one worker serve several kinds of work, told apart by the body it is given
 ```
 
@@ -1123,7 +1123,7 @@ error[worker_timeout_too_long]: a worker's timeout is over 10 minutes
   |            ^^^ too long
   |
   = in: [worker] .charge_payment
-  = why: a running worker holds one of the server's 16 places for workers while it runs, and while every place is held no other worker runs
+  = why: a running worker holds one of its 16 places, and a process every worker of the project shares, for as long as it runs
   = help: split the job into workers that each name an action that dispatches the next, each from 1s to 10m
 ```
 
@@ -2580,7 +2580,7 @@ error[query_all_without_limit]: a `db.queryAll` has no `LIMIT`
   |
   = in: [prefetch] .get_order
   = why: a table grows, and a list with no fixed length grows with it until its rows are more than an action may read: it works for a year, and then fails for everybody
-  = help: end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. Rows past it are not read, so where they are to be seen the page asks for the next ones: `docs/guide/pagination.md`. One row, a COUNT among them, is `db.query`
+  = help: end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. Rows past it are not read, so where they are to be seen the page asks for the next ones: `docs/guide/pagination.md`. An action that acts on every row asks for one more than it takes, and refuses when it comes. One row, a COUNT among them, is `db.query`
 ```
 
 ## `query_all_limit_not_number`

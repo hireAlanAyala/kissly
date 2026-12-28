@@ -149,7 +149,7 @@ test "deterministic replay — same seed same result" {
             1,
             time_sim.time(),
             null,
-            .{},
+            null,
         );
         server.wire_connections();
         defer server.deinit(std.testing.allocator);
@@ -190,7 +190,7 @@ test "pipelining — back-to-back requests on one connection" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -234,7 +234,7 @@ test "requests together: two and three in one write, each answered in order" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -320,7 +320,7 @@ fn native_page_connection(comptime request_line_rest: []const u8, keep: bool) !v
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -369,7 +369,7 @@ test "connection drops and reconnects — state machine survives" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -419,7 +419,7 @@ test "timeout — partial request triggers close" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -481,7 +481,7 @@ test "mark: disconnect triggers recv peer closed" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -514,7 +514,7 @@ test "mark: send fault triggers send error" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -555,7 +555,7 @@ test "mark: disconnected client triggers recv close" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -596,7 +596,7 @@ test "mark: garbage bytes trigger invalid HTTP" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -635,7 +635,7 @@ test "a request target without a leading / closes its connection, and the server
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -695,7 +695,7 @@ test "headers: at most max_header_size bytes, however the bytes arrive" {
             1,
             time_sim.time(),
             null,
-            .{},
+            null,
         );
         server.wire_connections();
         defer server.deinit(std.testing.allocator);
@@ -750,7 +750,7 @@ test "request body: the shop's limit is the default, 4,096 bytes" {
             1,
             time_sim.time(),
             null,
-            .{},
+            null,
         );
         server.wire_connections();
         defer server.deinit(std.testing.allocator);
@@ -817,7 +817,7 @@ test "mark: unknown route triggers unmapped request" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -860,7 +860,7 @@ test "unmapped: requests no route takes do not fill the log, whatever addresses 
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -938,7 +938,7 @@ test "first request without cookie gets identity + Set-Cookie" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -976,7 +976,7 @@ test "request with valid cookie — no Set-Cookie header" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1015,7 +1015,7 @@ test "cross-site: a write from another site is refused and changes nothing; othe
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1113,7 +1113,7 @@ test "no engine: the engine's headers name no engine call: a navigation" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1177,7 +1177,7 @@ test "mark: accept failure logs warning" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1213,7 +1213,7 @@ test "storage busy fault — prefetch retries next tick then succeeds" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1268,7 +1268,7 @@ test "storage err fault — renders dashboard page" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1315,7 +1315,7 @@ test "concurrent connections — busy client deferred, ready client served" {
         2,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1373,7 +1373,7 @@ test "interleaved writes — update and delete same entity across connections" {
         2,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1449,7 +1449,7 @@ test "operation time: a native handler's ctx.fw.now is the operation's time, in 
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1514,7 +1514,7 @@ test "two-phase order — create on client 0, complete on client 1" {
         2,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1580,7 +1580,7 @@ test "two-phase order — failed completion restores inventory" {
         2,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1641,7 +1641,7 @@ test "two-phase order — completion after timeout expires" {
         2,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1705,7 +1705,7 @@ test "two-phase order — idempotent same-result retry" {
         2,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1775,7 +1775,7 @@ test "two-phase order — poll pending then complete (worker pattern)" {
         2,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1847,7 +1847,7 @@ test "cancel order — client cancels, worker completion rejected" {
         2,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -1916,7 +1916,7 @@ test "cancel order — cancel already confirmed is rejected" {
         2,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -2647,7 +2647,7 @@ fn run_fuzz(seed: u64) !void {
             1,
             time_sim.time(),
             null,
-            .{},
+            null,
         );
         server.wire_connections();
         defer server.deinit(std.testing.allocator);
@@ -2711,7 +2711,7 @@ test "list_products ?q= — empty database returns no matches" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -2746,7 +2746,7 @@ test "list_products ?q= — finds matching product by name" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -2784,7 +2784,7 @@ test "list_collections — empty database returns 200" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -2817,7 +2817,7 @@ test "list_collections — created collection appears in list" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -2855,7 +2855,7 @@ test "get_collection — missing renders not-found body (always-200)" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -2891,7 +2891,7 @@ test "get_collection — happy path returns 200 with collection name" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -2929,7 +2929,7 @@ test "list_orders — empty database returns 200" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -2962,7 +2962,7 @@ test "page_load_login — GET /login returns 200 with form" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);
@@ -2996,7 +2996,7 @@ test "add_collection_member — product added appears in collection" {
         1,
         time_sim.time(),
         null,
-        .{},
+        null,
     );
     server.wire_connections();
     defer server.deinit(std.testing.allocator);

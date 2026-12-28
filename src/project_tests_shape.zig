@@ -79,6 +79,22 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
         try shell.exec("npm ci --prefer-offline --no-audit --no-fund", .{});
         try shell.exec("test -f node_modules/tigerweb-node/src/index.ts", .{});
     }
+
+    // Without an action there is nothing to run, though the build before
+    // had some.
+    try dir.deleteTree("src");
+    try dir.makeDir("src");
+    const none = "error: there is no action in src/\n" ++
+        "  = why: a test and a recorded call each run the project's actions\n" ++
+        "  = help: write one: docs/guide/your-first-app.md\n";
+    try refused(shell, clone, "check", none);
+    try shell.pushd(clone);
+    defer shell.popd();
+
+    const replay = try shell.exec_raw("{cli} replay 3f9a0c51", .{ .cli = project_tests.cli_exe });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 2 }, replay.term);
+    // After a note, when the build took long.
+    try std.testing.expectStringEndsWith(replay.stderr, none);
 }
 
 /// The bytes of the line npm adds to the template's lockfile at its first
@@ -196,9 +212,12 @@ test "scaffolded project: what projects had before is refused, with what is writ
 
     // Outside a project.
     const above = std.fs.path.dirname(project).?;
-    try refused(shell, above, "build", "error: there is no .tigerweb file here or in a folder " ++
-        "above, so this is not in a project\n" ++
-        "  = help: go to the project's folder, or make a project: `tiger-web new --ts my-app`\n");
+    for ([_][]const u8{ "build", "failures", "benchmark --ops=x:1" }) |command| {
+        try refused(shell, above, command, "error: there is no .tigerweb file here or in a " ++
+            "folder above, so this is not in a project\n" ++
+            "  = help: go to the project's folder, or make a project: " ++
+            "`tiger-web new --ts my-app`\n");
+    }
 
     // None of it wrote a thing.
     try std.testing.expectError(error.FileNotFound, dir.access("tigerweb/node", .{}));

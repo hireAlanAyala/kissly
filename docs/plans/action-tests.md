@@ -47,9 +47,13 @@ expect SELECT inventory FROM products WHERE id = $lamp
 - **`let code = SELECT ...`** a value to use later.
 - **`at 2026-12-26 10:00`, `after 10m`** the clock, which stands still
   otherwise.
+- **`ann plays sign_in {"email": "..."}`** the steps of
+  `tests/sign_in.steps`, done by Ann (owner, 2026-12-27).
 
-Never added: loops, conditions, arithmetic, includes, patterns, a step
-that writes to the database, a handler replaced by a stub. An application
+Never added: loops, conditions, arithmetic, patterns, a step that writes
+to the database, a handler replaced by a stub. "Includes" stood in this
+list too. A list of steps is one, amended openly: why, in
+`../internal/decision-repeat-checks.md`. An application
 that outgrows this gets a client in its own language over the same
 runner; the format does not grow.
 
@@ -136,6 +140,21 @@ each can be widened later without breaking a test.
   run that passed, and fails nothing: a `hides` whose text no page of any
   test said; a field that an action only ever refused; an action never
   answered `ok`; a `$name` written once that is a letter from another.
+- A list of steps (`tests/<name>.steps`, in `tests/` itself) begins
+  `steps: ...`, and its person is `they`, whom only a list has. Nobody
+  else acts in it, and it plays no list. It is given texts, numbers and
+  `$names`; `true`, `null`, lists and objects are refused.
+- Every `$name` of a list is one of its own `let`s or a value it is given.
+  A new id is given as well, `"order": "$order"`: made in the list, a
+  value forgotten would silently become an id.
+- A list's steps are put in the test's place of the line that plays them
+  before the run (`src/check_lists.zig`), with each value written as JSON,
+  SQL or a path writes it, and its `let`s under names of their own. So the
+  runner, the requests `check` makes up and the count of steps have only
+  steps, and know no lists.
+- `audit.txt` names the list, once, for what its steps reached: `tested by
+  sign_in.steps`. Twenty tests that sign in are not twenty tests of it,
+  and a rule that only a list reaches is found by its name.
 - Each test has a new database and a handlers' process of its own, in UTC
   and `en_US`. What a failed test left stays in `tigerweb/check/runs/`,
   where `replay` and `failures` read it.
@@ -149,6 +168,10 @@ test gives one for.
 
 ## Order
 
+- [x] A list of steps that tests play (`src/check_lists.zig`): parser,
+      printer, checks, failures, notes, `audit.txt`, the round-trip
+      fuzzer, the guide, and the shop's two tests that sign a person in
+      twice.
 - [ ] `given`: parser, printer, checks before the run, runner, notes, the
       round-trip fuzzer, the guide, and the shop's tests that start a
       worker.

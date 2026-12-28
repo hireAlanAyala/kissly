@@ -146,6 +146,16 @@ pub const Route = project_shapes.RouteType(Operation);
 /// first (the first match is the winner).
 pub const routes: []const Route = project.routes(Route);
 
+/// Whether a request can need the handlers' process: false when every
+/// route's handler is in Zig, in the server itself.
+pub const routes_need_sidecar: bool = need: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    for (routes) |route| {
+        if (handler_dispatch.is_sidecar_operation(route.operation)) break :need true;
+    }
+    break :need false;
+};
+
 comptime {
     project_shapes.size_check(Operation, Status);
     project_shapes.routes_check(routes);

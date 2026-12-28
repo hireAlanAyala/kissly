@@ -117,7 +117,7 @@ test "room: a disk that is full under the saves themselves ends no server, and l
     try site.start(&.{});
     var said: Said = .{ .site = &site };
     var refused: u32 = 0;
-    for (0..6) |_| {
+    for (0..6) |round| {
         try site.save_many(prng.range_inclusive(u32, 1, 40));
         // Full between two looks at the disk, a second apart: the save
         // finds it, in one file or the other, and not the server.
@@ -138,8 +138,10 @@ test "room: a disk that is full under the saves themselves ends no server, and l
             if (try site.save()) break;
             std.time.sleep(50 * std.time.ns_per_ms);
         }
-        // Killed with a disk just full, now and then: one history.
-        if (prng.boolean()) continue;
+        // Killed with a disk just full, now and then: one history. Every
+        // third time at least: a server that finds no room again waits
+        // twice as long before it tries, soon longer than `wait` does.
+        if (round % 3 < 2 and prng.boolean()) continue;
         try site.kill();
         try site.start(&.{});
         try site.saved_check();

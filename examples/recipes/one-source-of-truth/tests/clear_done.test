@@ -1,0 +1,16 @@
+test: Clear done takes the done tasks away, and no other
+
+ann POST /tasks/$tea {"name": "Tea"}
+    -> add_task ok
+ann POST /tasks/$milk {"name": "Milk"}
+    -> add_task ok
+ann PUT /tasks/$tea {"to": "done"}
+    -> move_task ok
+ann DELETE /tasks/done {}
+    -> clear_done ok
+    shows "Milk"
+    hides "Tea"
+ann GET /board
+    -> get_board ok
+    shows "Milk"
+    hides "Tea"

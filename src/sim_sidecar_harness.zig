@@ -134,8 +134,12 @@ comptime {
 /// How many worker processes the harness starts beside its request
 /// process, when it has a log (`TestHarness.connect_sidecar`): two, so
 /// that one run can be out while another process is idle, and a test
-/// of the processes being full needs only two runs.
+/// of the processes being full needs only two runs, of two workers (one
+/// leaves the other free, `constants.worker_run_may`).
 pub const sim_worker_processes = 2;
+/// The most a test asks for (`worker_processes`): what a server starts
+/// by default, where one worker alone runs in four.
+pub const sim_worker_processes_max = protocol.worker_processes_default;
 /// The supervisor's places: the request processes, then the workers.
 pub const supervised_places = App.sidecar_count + sim_worker_processes;
 /// What the simulated handler dispatches: an id and a JSON body
@@ -506,6 +510,8 @@ pub const SimSidecar = struct {
     cron_write_sql: ?[]const u8,
     /// When set, a cron's answer dispatches this worker.
     cron_dispatch_name: ?[]const u8,
+    /// With it, a second one.
+    cron_dispatch_name_second: ?[]const u8,
     /// The last cron CALL, past the first `cron_seen_max` too.
     cron_last: ?CronSeen,
     /// What each CALL was for, the first `calls_order_max` of every
@@ -696,6 +702,7 @@ pub const SimSidecar = struct {
             .cron_answer = .ok,
             .cron_write_sql = null,
             .cron_dispatch_name = null,
+            .cron_dispatch_name_second = null,
             .cron_last = null,
             .calls_order = undefined,
             .calls_order_count = 0,
@@ -1183,7 +1190,10 @@ pub const SimSidecar = struct {
         data_pos += build_handle_result(
             &data_buf,
             if (scripted) self.cron_session else .none,
-            .{ if (scripted) self.cron_dispatch_name else null, null },
+            if (scripted)
+                .{ self.cron_dispatch_name, self.cron_dispatch_name_second }
+            else
+                .{ null, null },
             .{ worker_dispatch_args, worker_dispatch_args },
             if (scripted) self.cron_write_sql else null,
             null,
@@ -1733,8 +1743,8 @@ const SimWorkerProcess = struct {
     const handlers_fingerprint: u128 = 0xf1f2_0000_0000_0000_0000_0000_0000_7700;
 
     fn init(io: *SimIO, os: *SimOS, index: usize, listen_fd: SimIO.fd_t) SimWorkerProcess {
-        assert(index < sim_worker_processes);
-        comptime assert(SimIO.max_clients - sim_worker_processes >= SimIO.client_small_first);
+        assert(index < sim_worker_processes_max);
+        comptime assert(SimIO.max_clients - sim_worker_processes_max >= SimIO.client_small_first);
         return .{
             .io = io,
             .os = os,
@@ -1828,7 +1838,8 @@ pub const TestHarness = struct {
     sidecar_b: SimSidecar, // standby (hot standby tests)
     /// The worker processes, connected when the harness has a log
     /// (`connect_sidecar`).
-    workers: [sim_worker_processes]SimWorkerProcess,
+    workers: []SimWorkerProcess,
+    workers_buf: [sim_worker_processes_max]SimWorkerProcess,
     /// Every worker CALL the server has sent, by the dispatch it is a
     /// run of (`worker_calls_take`): a worker's function is started at
     /// most once per dispatch (I2), across restarts too.
@@ -1891,7 +1902,7 @@ pub const TestHarness = struct {
     /// refused: a test of several has several.
     const killed_max = 64;
     const worker_calls_max = 64;
-    const worker_slots = @import("framework/constants.zig").in_flight_workers_max;
+    const worker_slots = @import("framework/constants.zig").worker_processes_max;
 
     const WorkerCall = struct {
         server_generation: u32,
@@ -1930,6 +1941,7 @@ pub const TestHarness = struct {
         options: struct {
             wal: bool,
             supervised: bool = true,
+            worker_processes: u8 = sim_worker_processes,
             database: [:0]const u8 = ":memory:",
         },
     ) !void {
@@ -1938,6 +1950,7 @@ pub const TestHarness = struct {
             .wal_path = wal_path_test(),
             .seed = std.testing.random_seed,
             .supervised = options.supervised,
+            .worker_processes = options.worker_processes,
             .database = options.database,
         });
     }
@@ -1953,12 +1966,15 @@ pub const TestHarness = struct {
             wal_path: [:0]const u8,
             seed: u64,
             supervised: bool = true,
+            worker_processes: u8 = sim_worker_processes,
             /// A file, for a test that opens it beside the server.
             database: [:0]const u8 = ":memory:",
         },
     ) !void {
         h.allocator = allocator;
         h.supervised = options.supervised;
+        assert(options.worker_processes >= 1);
+        h.workers = h.workers_buf[0..options.worker_processes];
         h.wal_path = options.wal_path;
         h.seed = options.seed;
         h.tick_observer = null;
@@ -1996,11 +2012,11 @@ pub const TestHarness = struct {
         h.sm = StateMachine.init(&h.storage, 0, test_key);
         h.tracer = try Trace.Tracer.init(h.allocator, h.time_sim.time(), .{});
 
-        var pending_index = App.Wal.PendingIndex{};
+        const pending_index = try App.Wal.PendingIndex.create(h.allocator);
         assert(h.wal == null);
         if (wal) {
             const lineage = seed_prng.int(u128) | 1;
-            h.wal = try App.Wal.open(h.wal_path, &pending_index, &h.storage, lineage);
+            h.wal = try App.Wal.open(h.wal_path, pending_index, &h.storage, lineage);
         }
         h.storage.test_log_fd = if (h.wal) |*log_file| log_file.fd else null;
 
@@ -2035,7 +2051,7 @@ pub const TestHarness = struct {
             sidecar_listen_fd,
             1,
         );
-        for (&h.workers, 0..) |*worker, index| {
+        for (h.workers, 0..) |*worker, index| {
             worker.* = SimWorkerProcess.init(&h.io, &h.os, index, sidecar_listen_fd);
         }
         h.worker_holders = @splat(.{});
@@ -2053,7 +2069,7 @@ pub const TestHarness = struct {
             for ([_]*SimSidecar{ &h.sidecar, &h.sidecar_b }) |sidecar| {
                 h.unsupervised_start(sidecar);
             }
-            for (&h.workers) |*worker| {
+            for (h.workers) |*worker| {
                 const pid = h.os.stranger_start();
                 worker.process = h.os.id_draw() | 1;
                 worker.os_serial = h.os.process_of_pid(pid).?.serial;
@@ -2071,7 +2087,7 @@ pub const TestHarness = struct {
             &h.env_requests,
             &h.env_workers,
             App.sidecar_count,
-            sim_worker_processes,
+            @intCast(h.workers.len),
         );
         h.supervision = Supervision.init(&h.server, supervisor);
         try h.supervision.start(&h.server);
@@ -2103,7 +2119,7 @@ pub const TestHarness = struct {
         if (h.io.clients[sidecar_slot_b].connected) {
             h.sidecar_b.disconnect();
         }
-        for (&h.workers) |*worker| {
+        for (h.workers) |*worker| {
             if (worker.connected()) worker.disconnect();
         }
         // A server that stopped itself is not ticked again (main.zig
@@ -2127,7 +2143,7 @@ pub const TestHarness = struct {
             for ([_]u64{ h.sidecar.os_serial, h.sidecar_b.os_serial }) |serial| {
                 if (h.os.running(serial)) |process| h.os.exit(process.pid);
             }
-            for (&h.workers) |*worker| {
+            for (h.workers) |*worker| {
                 if (h.os.running(worker.os_serial)) |process| h.os.exit(process.pid);
             }
         }
@@ -2311,7 +2327,7 @@ pub const TestHarness = struct {
     /// One whose process ended waits for its place to be started again
     /// (`actors_follow`).
     pub fn connect_workers(h: *TestHarness) void {
-        for (&h.workers, 0..) |*worker, index| {
+        for (h.workers, 0..) |*worker, index| {
             if (worker.connected()) continue;
             for (0..max_wait_ticks) |_| {
                 if (h.os.running(worker.os_serial) != null) break;
@@ -2410,7 +2426,7 @@ pub const TestHarness = struct {
     /// socket, where after its READY it has nothing to say.
     pub fn worker_socket_frame(h: *TestHarness, process: u64, payload: []const u8) void {
         assert(payload.len > 0);
-        const worker = for (&h.workers) |*worker| {
+        const worker = for (h.workers) |*worker| {
             if (worker.process == process) break worker;
         } else unreachable;
         assert(worker.connected());
@@ -2428,7 +2444,7 @@ pub const TestHarness = struct {
     /// refuses as it reads them: it closes the connection itself, and
     /// the process, which wrote them, runs on until it is killed.
     pub fn worker_socket_break(h: *TestHarness, process: u64, how: SocketBreak) void {
-        const worker = for (&h.workers) |*worker| {
+        const worker = for (h.workers) |*worker| {
             if (worker.process == process) break worker;
         } else unreachable;
         assert(worker.connected());
@@ -2474,7 +2490,7 @@ pub const TestHarness = struct {
     /// polled first.
     pub fn worker_process_close_read(h: *TestHarness, process: u64) void {
         assert(process != 0);
-        const worker: *SimWorkerProcess = for (&h.workers) |*worker| {
+        const worker: *SimWorkerProcess = for (h.workers) |*worker| {
             if (worker.process == process) break worker;
         } else unreachable;
         assert(worker.connected());
@@ -2489,7 +2505,7 @@ pub const TestHarness = struct {
 
     pub fn worker_process_close(h: *TestHarness, process: u64) void {
         assert(process != 0);
-        const live: ?*SimWorkerProcess = for (&h.workers) |*worker| {
+        const live: ?*SimWorkerProcess = for (h.workers) |*worker| {
             if (worker.process == process) break worker;
         } else null;
         if (live) |worker| {
@@ -2881,7 +2897,7 @@ pub const TestHarness = struct {
             sidecar.enabled = false;
             sidecar.process_new(process.id, h.os.process_of_pid(process.child.?).?.serial);
         }
-        for (&h.workers) |*worker| {
+        for (h.workers) |*worker| {
             const process = &processes[worker.place];
             if (worker.os_serial != 0 and h.os.running(worker.os_serial) == null) {
                 if (worker.connected()) worker.disconnect();
@@ -2919,7 +2935,7 @@ pub const TestHarness = struct {
         const pid: std.posix.pid_t = pid: {
             if (client_index == h.sidecar.slot) break :pid h.sidecar.connected_pid;
             if (client_index == h.sidecar_b.slot) break :pid h.sidecar_b.connected_pid;
-            for (&h.workers) |*worker| {
+            for (h.workers) |*worker| {
                 if (client_index == worker.client) break :pid worker.connected_pid;
             }
             return null;
@@ -2980,7 +2996,7 @@ pub const TestHarness = struct {
             if (sidecar.process != process) continue;
             if (h.os.running(sidecar.os_serial) != null) return false;
         }
-        for (&h.workers) |*worker| {
+        for (h.workers) |*worker| {
             if (worker.process != process) continue;
             if (h.os.running(worker.os_serial) != null) return false;
         }
@@ -3988,15 +4004,16 @@ pub fn expect_rows_inserted(h: *TestHarness, code_lens: []const usize) !void {
     try std.testing.expectEqual(@as(i64, @intCast(code_lens.len)), rows_count(h));
 }
 
-/// Requests whose handlers dispatch two workers each, until the table
-/// of pending dispatches is full.
+/// How many dispatches `fill_pending_index` leaves: every place of two
+/// workers.
+pub const filled_max = 2 * constants.worker_places_max;
+
+/// Requests whose handlers dispatch two workers each, until each of the
+/// two has all its places taken.
 pub fn fill_pending_index(h: *TestHarness) !void {
-    // The places dispatches in flight share; the rest are held ones'.
-    const pending_max = constants.in_flight_workers_max;
-    comptime assert(constants.in_flight_workers_max % 2 == 0);
     h.sidecar.dispatch_worker_name = worker_name;
     h.sidecar.dispatch_worker_name_second = worker_name_second;
-    for (0..pending_max / 2) |_| {
+    for (0..constants.worker_places_max) |_| {
         h.inject_post();
         const resp = h.wait_response() orelse return error.TestUnexpectedResult;
         try resp.expect_ok();
@@ -4004,5 +4021,5 @@ pub fn fill_pending_index(h: *TestHarness) !void {
     }
     h.sidecar.dispatch_worker_name = null;
     h.sidecar.dispatch_worker_name_second = null;
-    try std.testing.expectEqual(pending_max, @as(usize, h.server.pending_index.len));
+    try std.testing.expectEqual(filled_max, h.server.pending_index.len);
 }

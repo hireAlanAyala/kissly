@@ -204,6 +204,46 @@ test "scaffolded project: dev says it serves only when it does, and when it does
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, log, said_failed));
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, log, said_slow));
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, log, "running on"));
+    dev.stop();
+    try dev_first_start(shell, project, dir, path, source);
+}
+
+/// `dev` started on handlers that do not load at once: its server answers
+/// as soon as they failed, with a page that says why; and holds who asks
+/// while they load late, until `dev` says that they are slow.
+fn dev_first_start(
+    shell: *Shell,
+    project: []const u8,
+    dir: std.fs.Dir,
+    path: []const u8,
+    source: []const u8,
+) !void {
+    try dir.writeFile(.{
+        .sub_path = path,
+        .data = try edited(shell, source, "throw new Error(\"not today\");\n"),
+    });
+    var dev = try ProjectServer.start(shell, project);
+    defer dev.stop();
+
+    try dev.wait_until_log_count(said_failed, 1);
+    const failed = try dev.request(.GET, "/", null);
+    try failed.expect_failure(.nothing_applied);
+    try dir.writeFile(.{ .sub_path = path, .data = source });
+    try dev.wait_until_log_count("running on", 1);
+    dev.stop();
+
+    try dir.writeFile(.{
+        .sub_path = path,
+        .data = try edited(shell, source, "await new Promise((r) => setTimeout(r, 14_000));\n"),
+    });
+    dev = try ProjectServer.start(shell, project);
+    // The port is known from here on.
+    try dev.wait_until_log_count(said_slow, 1);
+    const early = try dev.request(.GET, "/", null);
+    try early.expect_failure(.nothing_applied);
+    try dev.wait_until_log_count("running on", 1);
+    const page = try dev.request(.GET, "/", null);
+    try page.expect_ok();
 }
 
 /// The page's source with other words in it, and `last` after it.

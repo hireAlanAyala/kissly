@@ -176,7 +176,16 @@ const Shop = struct {
         path: []const u8,
         payload: []const u8,
     ) !void {
-        try shop.expect(method, path, payload, "invalid request\n");
+        const answer = try shop.dev.request_with_cookie(method, path, payload, shop.cookie);
+        const body = answer.response.body;
+        errdefer std.debug.print("{s} {s} {s}\nnot refused: {s}\n", .{
+            @tagName(method),
+            path,
+            payload[0..@min(payload.len, 200)],
+            body[0..@min(body.len, 2000)],
+        });
+        try std.testing.expectEqual(std.http.Status.ok, answer.response.status);
+        try std.testing.expect(std.mem.startsWith(u8, body, "invalid request\n"));
     }
 
     fn product_create(shop: *const Shop, id: []const u8, price_cents: u64, stock: u64) !void {
@@ -360,34 +369,15 @@ test "example shop: how an order ends, by what became of its payment" {
     try shop.product_create(declined, price_declined, 5);
     try shop.product_create(declined_other, price_declined, 5);
 
-    // Charged, or perhaps charged: neither cancelled nor failed, and the
-    // person is told which it is. Nothing of the order or the stock
-    // changes.
-    const Case = struct {
-        product: []const u8,
-        order: []const u8,
-        payment: []const u8,
-        ends: []const u8,
-        confirm: ?[]const u8,
-        retry: []const u8,
-    };
     const not_paid = "The order is not paid, and cannot be confirmed";
     const not_retryable = "The payment is not one to try again";
-    for ([_]Case{
+    for ([_]OrderKept{
         .{
             .product = paid,
             .order = id_prefix ++ "b1",
             .payment = "paid",
             .ends = "The order is paid, and cannot ",
             .confirm = null,
-            .retry = not_retryable,
-        },
-        .{
-            .product = charging,
-            .order = id_prefix ++ "b3",
-            .payment = "charging",
-            .ends = "The payment is being taken: try again in a moment",
-            .confirm = not_paid,
             .retry = not_retryable,
         },
         .{
@@ -398,16 +388,7 @@ test "example shop: how an order ends, by what became of its payment" {
             .confirm = not_paid,
             .retry = "Trying the payment again",
         },
-    }) |case| {
-        try shop.order_place(case.order, &.{.{ .product = case.product, .quantity = 1 }});
-        try shop.payment_wait(case.order, case.payment);
-        try shop.order_act(case.order, .cancel, case.ends);
-        try shop.order_act(case.order, .fail, case.ends);
-        if (case.confirm) |refused| try shop.order_act(case.order, .confirm, refused);
-        try shop.expect_order(case.order, "pending", case.payment);
-        try shop.expect_stock(case.product, 4);
-        try shop.order_act(case.order, .retry, case.retry);
-    }
+    }) |case| try order_kept_check(&shop, case);
 
     // A paid order is confirmed, and the answer shows it so. It then
     // ends no other way, and is not charged again.
@@ -464,6 +445,40 @@ test "example shop: how an order ends, by what became of its payment" {
     try shop.order_act(order_failed, .fail, "&mdash; failed &mdash;");
     try shop.expect_stock(declined, 5);
     try shop.expect(.GET, "/products/" ++ declined, null, "Product not found");
+
+    // Last: its worker answers nothing until its timeout, and `dev` runs
+    // one of a worker at once, so no other payment would end meanwhile.
+    try order_kept_check(&shop, .{
+        .product = charging,
+        .order = id_prefix ++ "b3",
+        .payment = "charging",
+        .ends = "The payment is being taken: try again in a moment",
+        .confirm = not_paid,
+        .retry = not_retryable,
+    });
+}
+
+/// An order charged, or perhaps charged: neither cancelled nor failed,
+/// and the person is told which it is. Nothing of the order or the stock
+/// changes.
+const OrderKept = struct {
+    product: []const u8,
+    order: []const u8,
+    payment: []const u8,
+    ends: []const u8,
+    confirm: ?[]const u8,
+    retry: []const u8,
+};
+
+fn order_kept_check(shop: *Shop, kept: OrderKept) !void {
+    try shop.order_place(kept.order, &.{.{ .product = kept.product, .quantity = 1 }});
+    try shop.payment_wait(kept.order, kept.payment);
+    try shop.order_act(kept.order, .cancel, kept.ends);
+    try shop.order_act(kept.order, .fail, kept.ends);
+    if (kept.confirm) |refused| try shop.order_act(kept.order, .confirm, refused);
+    try shop.expect_order(kept.order, "pending", kept.payment);
+    try shop.expect_stock(kept.product, 4);
+    try shop.order_act(kept.order, .retry, kept.retry);
 }
 
 test "example shop: a login code takes five wrong guesses, and a new code starts again" {

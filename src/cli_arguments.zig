@@ -87,18 +87,23 @@ pub const BuildArgs = struct {
 
 pub const DevArgs = struct {
     const usage =
-        \\  tiger-web dev [--port=N] [--timeout=N]
+        \\  tiger-web dev [--address=<ip>] [--port=N] [--timeout=N]
         \\                                                 Build + server + sidecar + watch + reload
         \\
     ;
     pub const help = "Usage:\n" ++ usage ++
         \\
+        \\    --address=<ip>       The address to listen on. Otherwise 127.0.0.1, which
+        \\                         only this machine reaches. 0.0.0.0: every address,
+        \\                         for a phone on your network, or in a container
         \\    --port=N             The port to listen on. Otherwise a free one is
         \\                         picked, and the address is printed
         \\    --timeout=N          Stop after N seconds
         \\
     ;
 
+    /// As `start`'s (`start_address.zig`).
+    address: ?[]const u8 = null,
     /// Server port (0 = random).
     port: u16 = 0,
     /// Exit after this many seconds (for CI/testing). 0 = run forever.
