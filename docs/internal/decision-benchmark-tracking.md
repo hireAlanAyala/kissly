@@ -294,6 +294,33 @@ has context the CI system doesn't — they know whether a commit is
 touching the hot path, they know whether the CI runner image changed
 that week, they know whether a dependency bumped.
 
+## When a number jumps: first the machine, then the code
+
+GitHub does not promise the same processor for each run, and the
+tracker does not record which one it was. So a jump on the tracker is
+a question, not yet a slowdown. Before looking for a commit to blame:
+
+1. Look at the runs around it. If the same code has read as high
+   before, the jump says nothing about the last commit.
+2. Look at the other benchmarks of the same run. If several rose
+   together, suspect the machine.
+3. Build both commits and run them in turn on one machine, many rounds.
+4. Count the instructions of both (`valgrind`). The same count means
+   that the code does the same work.
+
+**The case behind this (2026-12-28).** `route_match` read 873 ns, and
+it looked as if a commit had made it slower. None had. Five builds
+run in turn on one machine took 294 to 322 ns, with the same machine
+code for the benchmark and the same count of instructions, 213.4
+million. On the tracker the same code had read anything from 259 to
+883 ns.
+
+The likely cause is GitHub's mix of processors. That is inferred from
+the other figures of those runs: 873 was never reproduced. One more
+thing misled: 6ab70c7a had changed what the benchmark measures and kept
+its name, so its history joined two different measurements. **A
+benchmark that changes what it measures gets a new name.**
+
 ## Why one ci.yml, not a separate workflow
 
 TB puts the devhub upload job in their existing `ci.yml`, gated by

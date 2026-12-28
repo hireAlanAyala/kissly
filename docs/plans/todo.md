@@ -2347,17 +2347,15 @@ a dashboard. Document the output format so translators are trivial.
 
 ## The route benchmark's alarm was false (2026-12-28)
 
-An alarm said that matching a route had become slower. It had not: the
-old and the new build run the same number of instructions. GitHub gives
-its jobs different processors, and the times compared came from two of
-them.
+What happened, and how to check such an alarm:
+`docs/internal/decision-benchmark-tracking.md`, "When a number jumps:
+first the machine, then the code".
 
-- [ ] Record the processor's model beside every benchmark number.
-- [ ] Raise the alarm on the count of instructions, not on time. Where
-  a machine cannot count them, compare times from one processor model
-  only.
-- [ ] Rename the metric to say what it measures: the whole route table
-  walked, not one match.
+- [ ] Record the processor's model with each run on the tracker.
+- [ ] Track the count of instructions beside the time, and look at that
+  first.
+- [ ] Give `route_match` a new name on the tracker, so that its history
+  starts at 6ab70c7a, which changed what the benchmark measures.
 
 ## Storage boundary gaps (from audit)
 
