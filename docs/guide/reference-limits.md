@@ -182,7 +182,7 @@ whole reasoning is written beside it.
 - **The data a worker gives the action it names:** 4,096 bytes (4 KiB). It
   arrives as that action's body, so the project's `body_max` must hold it.
   `worker_result_max`
-- **The body of a worker's failure action:** 8,616 bytes. The framework makes
+- **The body of a worker's failure action:** 9,652 bytes. The framework makes
   room for it whatever the project's `body_max`, so no setting changes for it.
   `worker_failure_body_max`
 - **Queries one worker's run makes:** 64. A worker that asks for one more has

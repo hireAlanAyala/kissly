@@ -118,10 +118,28 @@ pub const submitted_dispatches_max = 1;
 pub const worker_name_max = 64;
 pub const worker_args_max = 4096;
 pub const worker_result_max = 4096;
-/// The most bytes of reason a RESULT with the failure flag carries for
-/// the server's log. A sidecar cuts a longer one; the server reads no
-/// more than this.
+/// The most bytes of a failure's text, on every boundary it crosses: a
+/// RESULT with the failure flag, a request's or a worker's, the failure
+/// record and the log's entry of how a run ended. An SDK cuts a longer
+/// one on a character before it writes it, and the server refuses a
+/// RESULT that carries more. 1,024 holds a message, the causes under it
+/// and a statement's SQL; a stack is not carried, the place is.
 pub const failure_text_max = 1024;
+/// The most bytes of a failure's place, `src/job.ts:14:22`: the file from
+/// the project's directory, the line and the column. It bounds the
+/// second part of a failure's data. 512 holds a path of 490 bytes and a
+/// line and column of ten digits each. An SDK whose place is longer
+/// keeps its end, which holds the file's name and the line; the server
+/// refuses a RESULT that carries more. Half of `failure_text_max`, so
+/// that the two on one line (`Failure.said`) leave the text at least
+/// 506 bytes.
+pub const failure_place_max = 512;
+/// The most bytes of reason a QUERY_RESULT carries when its query did
+/// not run: SQLite's words or the server's, without the SQL, which the
+/// worker's own SDK has. SQLite's longest name a table or a column (its
+/// messages quote one), and a longer one is cut
+/// (`WorkerDispatch.QueryFailure`).
+pub const query_failure_text_max = 256;
 /// The most queries one worker may make. A worker that asks for one
 /// more has failed: the server answers no more of them.
 pub const worker_queries_max = 64;
@@ -755,7 +773,16 @@ pub const CallTag = enum(u8) {
 /// first eight bytes, milliseconds before (`now_us`,
 /// `operation_context_size`, still 92). The SDK gives a handler both:
 /// `now`, whole milliseconds rounded down, and `now_us`.
-pub const protocol_version: u16 = 27;
+/// Version 28 is a failure's facts, each with its size, over every
+/// boundary. A RESULT with the failure flag carries `[class: u8]
+/// [place_len: u16 BE][place][text_len: u16 BE][text]` (`Failure`),
+/// where the place was words at the text's end. A QUERY_RESULT says
+/// after its query id what follows: rows, or why there are none
+/// (`QueryAnswer`), where a failed query was a frame cut short. And
+/// `route_declined` says which action's route turned the request away,
+/// and how (`RouteDeclined`), where it said nothing. A worker's failure
+/// data has its `reason` (`worker_failure_envelope`).
+pub const protocol_version: u16 = 28;
 
 /// tag(1) + version(2) + registry_checksum(4) + process(8) +
 /// handlers_fingerprint(16) + build_digest(16) + role(1).
@@ -928,20 +955,51 @@ pub const ResultFlag = enum(u8) {
     success = 0x00,
     /// The sidecar ran the CALL and refused it (a handler threw, an
     /// assertion of the SDK's failed, a limit refused at the call, a
-    /// CALL it could not read); `data` is the failure's class and the
-    /// reason, for the log (`parse_failure`, protocol 26). The same
-    /// request would fail again.
+    /// CALL it could not read); `data` is the failure's class, place and
+    /// text (`parse_failure`, protocol 28). The same request would fail
+    /// again.
     failure = 0x01,
     /// No handler's `route` accepted the request the CALL carried: the
     /// sidecar is healthy and the request is not one the app accepts.
     /// Valid only in answer to a CALL that asked for `route`
-    /// (route_prefetch, or handle_render with a route section).
+    /// (route_prefetch, or handle_render with a route section). `data`
+    /// is which action's, and how (`parse_route_declined`, protocol 28).
     route_declined = 0x02,
     /// Answer to a handle_render CALL with a route section: the named
     /// operation's `route` declined and another operation's accepted.
     /// The data is that operation's route_prefetch result; the server
     /// carries on as after a route_prefetch CALL.
     rerouted = 0x03,
+};
+
+/// Why a statement of the project's did not run: a handler's query or
+/// write, or a worker's `db.query`. Told by SQLite's own code
+/// (`sqlite.sql_fault_of`) or by the server's check that refused it. Each is
+/// another thing to do, so each is told apart
+/// (`failure_record.Cause.of_query`, `of_write`). A QUERY_RESULT carries
+/// it as a byte (`QueryAnswer`), whose 0 is an answer with rows: the
+/// values start at 1.
+pub const SqlFault = enum(u8) {
+    /// The SQL cannot be run as it is written: a name the database does
+    /// not have, a mistake in it, not a read (or not a write), its
+    /// parameters, or something only the server may do.
+    sql = 1,
+    /// A rule of the table refused the row: CHECK, UNIQUE, NOT NULL, a
+    /// foreign key, a trigger's RAISE, a value of another type.
+    constraint = 2,
+    /// A query for one row found a second.
+    several_rows = 3,
+    /// A write changed another number of rows than it said.
+    rows_unexpected = 4,
+    /// What a query found is more than the row format or its room holds.
+    limit = 5,
+    /// Another connection holds the lock the statement needs, and held
+    /// it for as long as SQLite waited.
+    locked = 6,
+    /// The disk, or the database's own limit of pages, is full.
+    disk_full = 7,
+    /// The file, the disk or the memory, and not the statement.
+    database = 8,
 };
 
 /// Why a phase, or a worker's run, failed, in every language: the first
@@ -965,20 +1023,194 @@ pub const FailureClass = enum(u8) {
     call_unreadable = 4,
 };
 
-/// A failure's data, read: its class and its text, cut to
-/// `failure_text_max` bytes (the class byte is not counted). Null: no
-/// class byte, or one that is no class: an answer no correct sidecar
-/// gives.
+/// A failure, as a RESULT with the failure flag carries it, a request's
+/// or a worker's: `[class: u8][place_len: u16 BE][place]
+/// [text_len: u16 BE][text]`. Three facts, each in its own place with its
+/// size, so that no reader looks for one in another's words.
 pub const Failure = struct {
     class: FailureClass,
+    /// The project's own file, line and column (`src/job.ts:14:22`), or
+    /// empty when nothing of the project's was on the stack.
+    place: []const u8 = "",
     text: []const u8,
+
+    /// The most bytes `said` adds around a place: ` (at ` and `)`.
+    const said_place_words = " (at ".len + ")".len;
+
+    /// The bytes of its data.
+    pub fn size(failure: *const Failure) usize {
+        assert(failure.place.len <= failure_place_max);
+        assert(failure.text.len <= failure_text_max);
+        return 1 + 2 + failure.place.len + 2 + failure.text.len;
+    }
+
+    /// The text and then its place, `why (at src/job.ts:14:22)`, on one
+    /// line for the log and the record, in at most `failure_text_max`
+    /// bytes. A long text is cut before the place, on a character, and
+    /// the place never: it is what says which line to open.
+    pub fn said(failure: *const Failure, buffer: *[failure_text_max]u8) []const u8 {
+        assert(failure.place.len <= failure_place_max);
+        assert(failure.text.len <= failure_text_max);
+        const place_size: usize = if (failure.place.len == 0)
+            0
+        else
+            failure.place.len + said_place_words;
+        comptime assert(failure_place_max + said_place_words < failure_text_max);
+        const text = text_cut(failure.text, failure_text_max - place_size);
+        const parts: [4][]const u8 = if (failure.place.len == 0)
+            .{ text, "", "", "" }
+        else
+            .{ text, " (at ", failure.place, ")" };
+        var pos: usize = 0;
+        for (parts) |part| {
+            stdx.copy_disjoint(.exact, u8, buffer[pos..][0..part.len], part);
+            pos += part.len;
+        }
+        assert(pos == text.len + place_size);
+        return buffer[0..pos];
+    }
 };
 
+/// The most bytes of a failure's data: 1,541.
+pub const failure_data_max = 1 + 2 + failure_place_max + 2 + failure_text_max;
+
+comptime {
+    assert(failure_data_max == 1_541);
+    assert(failure_data_max < worker_result_max);
+    assert(failure_place_max * 2 <= failure_text_max);
+}
+
+/// `text` in at most `max` bytes, cut on a character: no UTF-8 sequence
+/// is left half.
+pub fn text_cut(text: []const u8, max: usize) []const u8 {
+    if (text.len <= max) return text;
+    var end = max;
+    // A continuation byte at the cut belongs to the character before it.
+    while (end > 0 and text[end] & 0xc0 == 0x80) end -= 1;
+    return text[0..end];
+}
+
+/// `text`, written into a buffer that may have filled on the way, without
+/// the character it stopped in the middle of. (`text_cut` reads the byte
+/// after the cut, which here was never written.)
+pub fn text_stopped(text: []const u8) []const u8 {
+    var lead = text.len;
+    for (0..4) |_| {
+        if (lead == 0) return text;
+        lead -= 1;
+        if (text[lead] & 0xc0 != 0x80) break;
+    }
+    // Not UTF-8 at all: nothing here is half of a character.
+    const len = std.unicode.utf8ByteSequenceLength(text[lead]) catch return text;
+    return if (text.len - lead < len) text[0..lead] else text;
+}
+
+/// `[len: u16 BE][bytes]` at `pos` of `data`, at most `max` bytes, or
+/// null. `pos` is moved past it.
+fn sized_read(data: []const u8, pos: *usize, max: usize) ?[]const u8 {
+    assert(pos.* <= data.len);
+    if (data.len - pos.* < 2) return null;
+    const len = std.mem.readInt(u16, data[pos.*..][0..2], .big);
+    if (len > max) return null;
+    if (data.len - pos.* - 2 < len) return null;
+    const bytes = data[pos.* + 2 ..][0..len];
+    pos.* += 2 + bytes.len;
+    return bytes;
+}
+
+fn sized_write(buf: []u8, bytes: []const u8) usize {
+    assert(bytes.len <= std.math.maxInt(u16));
+    assert(buf.len >= 2 + bytes.len);
+    std.mem.writeInt(u16, buf[0..2], @intCast(bytes.len), .big);
+    stdx.copy_disjoint(.exact, u8, buf[2..][0..bytes.len], bytes);
+    return 2 + bytes.len;
+}
+
+/// Read a failure's data. Null for what no correct sidecar gives: no
+/// class or a byte that is none, a length past its most or past the
+/// data, bytes after the text. A failure over a limit is refused, never
+/// cut: every SDK cuts its own.
 pub fn parse_failure(data: []const u8) ?Failure {
     if (data.len < 1) return null;
     const class = std.meta.intToEnum(FailureClass, data[0]) catch return null;
-    const text = data[1..];
-    return .{ .class = class, .text = text[0..@min(text.len, failure_text_max)] };
+    var pos: usize = 1;
+    const place = sized_read(data, &pos, failure_place_max) orelse return null;
+    const text = sized_read(data, &pos, failure_text_max) orelse return null;
+    if (pos != data.len) return null;
+    return .{ .class = class, .place = place, .text = text };
+}
+
+/// Write a failure's data into `buf`, and return its length.
+pub fn build_failure(buf: []u8, failure: Failure) usize {
+    const size = failure.size();
+    assert(buf.len >= size);
+    buf[0] = @intFromEnum(failure.class);
+    var pos: usize = 1;
+    pos += sized_write(buf[pos..], failure.place);
+    pos += sized_write(buf[pos..], failure.text);
+    assert(pos == size);
+    return pos;
+}
+
+/// How an action's `route` turned a request away: the first byte of a
+/// `route_declined` RESULT's data. Each is another thing to look at.
+pub const RouteDecline = enum(u8) {
+    /// It returned null (a Rust route, `None`): what a route says to a
+    /// request that is not its action's.
+    returned_null = 1,
+    /// It returned nothing at all: a path through it with no `return`.
+    returned_nothing = 2,
+    /// It returned an id that is not 32 lowercase hex digits. The data's
+    /// text is that id.
+    id_malformed = 3,
+    /// No route of the process's table takes this method and address,
+    /// where the server's table had one: no action's.
+    no_match = 4,
+};
+
+/// A `route_declined` RESULT's data:
+/// `[decline: u8][operation: u16 BE][text_len: u16 BE][text]`. When
+/// several routes share an address and each turned it away, the first
+/// that did by a mistake (nothing returned, an id that is none), or the
+/// first: a null may be meant.
+pub const RouteDeclined = struct {
+    decline: RouteDecline,
+    /// The action whose route it was; 0 only for `no_match`.
+    operation: OperationValue,
+    /// The id returned, for `id_malformed`, cut to `declined_id_max`; else empty.
+    text: []const u8 = "",
+};
+
+/// The most bytes shown of an id that is not one: twice an id's 32
+/// digits, enough for a dashed UUID or a name to be told by.
+pub const declined_id_max = 64;
+
+pub const route_declined_data_max = 1 + 2 + 2 + declined_id_max;
+
+/// Read a `route_declined` RESULT's data. Null for what no correct
+/// sidecar gives.
+pub fn parse_route_declined(data: []const u8) ?RouteDeclined {
+    if (data.len < 1 + 2) return null;
+    const decline = std.meta.intToEnum(RouteDecline, data[0]) catch return null;
+    const operation = std.mem.readInt(OperationValue, data[1..3], .big);
+    if ((operation == 0) != (decline == .no_match)) return null;
+    var pos: usize = 3;
+    const text = sized_read(data, &pos, declined_id_max) orelse return null;
+    if (pos != data.len) return null;
+    if ((text.len > 0) != (decline == .id_malformed)) return null;
+    return .{ .decline = decline, .operation = operation, .text = text };
+}
+
+/// Write a `route_declined` RESULT's data into `buf`, and return its
+/// length.
+pub fn build_route_declined(buf: []u8, declined: RouteDeclined) usize {
+    assert((declined.operation == 0) == (declined.decline == .no_match));
+    assert((declined.text.len > 0) == (declined.decline == .id_malformed));
+    assert(declined.text.len <= declined_id_max);
+    assert(buf.len >= 1 + 2 + 2 + declined.text.len);
+    buf[0] = @intFromEnum(declined.decline);
+    std.mem.writeInt(OperationValue, buf[1..3], declined.operation, .big);
+    return 3 + sized_write(buf[3..], declined.text);
 }
 
 /// How a worker's run failed, as its failure operation is told: the
@@ -1001,7 +1233,7 @@ pub const WorkerEnded = enum(u8) {
 /// The data a worker's failure operation is given, around the body
 /// that was dispatched:
 ///
-///   {"worker":"<name>","ended":"<WorkerEnded tag>","data":<body>}
+///   {"worker":"<name>","ended":"<WorkerEnded tag>","reason":"<why>","data":<body>}
 ///
 /// and, when the run named an operation that did not commit (`ended`
 /// is `operation_failed`), what it named, before the closing brace:
@@ -1009,18 +1241,21 @@ pub const WorkerEnded = enum(u8) {
 ///   ,"named":{"operation":"<name>","id":"<32 hex>","data":<data>}
 ///
 /// A worker's and an operation's name are ASCII the scanner checked,
-/// an `ended` is a tag and the id is hex, so none is escaped. Both
+/// an `ended` is a tag and the id is hex, so none is escaped. The
+/// `reason` is any text, a thrown message or SQLite's words: it is
+/// escaped, and cut to `worker_failure_reason_max` bytes as escaped. Both
 /// data are JSON, checked where they entered the server
 /// (`json_check.zig`), so the body always parses.
 /// `worker_failure_body_max` is the most bytes of all of it, derived
 /// here from the two envelopes' literal bytes, the longest `ended`,
-/// the longest names, a dispatch's args less their 16-byte id, and a
+/// the longest names and reason, a dispatch's args less their 16-byte id, and a
 /// worker's most data. What it bounds: the body of the operation
 /// submitted for a failed run, which the server writes into a message.
 /// Who keeps the room: the framework sizes a project's message for it
 /// when the project has a worker (`app.zig`); no project setting
 /// changes for it. The SDK reads it from the vectors.
-pub const worker_failure_envelope = "{\"worker\":\"\",\"ended\":\"\",\"data\":}";
+pub const worker_failure_envelope =
+    "{\"worker\":\"\",\"ended\":\"\",\"reason\":\"\",\"data\":}";
 pub const worker_failure_named_envelope = ",\"named\":{\"operation\":\"\",\"id\":\"\",\"data\":}";
 
 /// The longest name an operation can have: the scanner's bound
@@ -1029,6 +1264,14 @@ pub const worker_failure_named_envelope = ",\"named\":{\"operation\":\"\",\"id\"
 /// built (`server_workers.zig`). The longest worker name is
 /// `worker_name_max`.
 pub const operation_name_max = 255;
+
+/// The most bytes of the failure body's `reason`, between its quotes:
+/// what a failure's text is (`failure_text_max`), counted after its
+/// quotes, backslashes and control characters are escaped, so that the
+/// body's size does not follow from what the text holds. A longer one is
+/// cut there, on a character (`failure_reason_write` in
+/// `pending_dispatch.zig`); the failure record holds it whole.
+pub const worker_failure_reason_max = failure_text_max;
 
 /// The hex digits of a u128 id in the failure body.
 pub const worker_failure_id_hex_size = 32;
@@ -1040,17 +1283,18 @@ pub const worker_failure_ended_longest: usize = longest: {
 };
 
 pub const worker_failure_body_max: u32 = worker_failure_envelope.len +
-    worker_failure_ended_longest + worker_name_max + (worker_args_max - 16) +
+    worker_failure_ended_longest + worker_name_max + worker_failure_reason_max +
+    (worker_args_max - 16) +
     worker_failure_named_envelope.len + operation_name_max + worker_failure_id_hex_size +
     worker_result_max;
 
 comptime {
     // The bytes the envelopes add, counted by hand once, so that a
-    // change to them is seen: 32 and 41.
-    assert(worker_failure_envelope.len == 32);
+    // change to them is seen: 44 and 41.
+    assert(worker_failure_envelope.len == 44);
     assert(worker_failure_named_envelope.len == 41);
     assert(worker_failure_ended_longest == "operation_failed".len);
-    assert(worker_failure_body_max == 8_616);
+    assert(worker_failure_body_max == 9_652);
     // Its length goes on the wire in two bytes, as any body's.
     assert(worker_failure_body_max <= std.math.maxInt(u16));
     assert(worker_failure_body_max > worker_result_max);
@@ -1538,39 +1782,101 @@ pub fn build_result(buf: []u8, request_id: u64, flag: ResultFlag, data: []const 
     return pos;
 }
 
-/// The bytes of a QUERY_RESULT before its row set: tag, request id and
-/// query id.
-pub const query_result_header_size = 1 + 8 + 2;
+/// What a QUERY_RESULT carries after its query id: a byte that is 0 and
+/// the rows, or the byte of why there are none (`SqlFault`) and the
+/// reason, `[text_len: u16 BE][text]`.
+pub const QueryAnswer = union(enum) {
+    rows: []const u8,
+    failed: struct { fault: SqlFault, text: []const u8 },
+};
 
-/// Write a QUERY_RESULT's header into buf. Returns the offset after it,
-/// where the row set lies: a caller that writes the rows there first
-/// (`worker_dispatch.zig`) copies nothing.
-pub fn query_result_header_write(buf: []u8, request_id: u64, query_id: u16) usize {
+const query_answer_rows: u8 = 0;
+
+/// The bytes of a QUERY_RESULT before its row set: tag, request id,
+/// query id, and the byte that says rows follow.
+pub const query_result_header_size = 1 + 8 + 2 + 1;
+
+/// The most bytes of a QUERY_RESULT that says why its query failed.
+pub const query_result_failed_max = query_result_header_size + 2 + query_failure_text_max;
+
+comptime {
+    for (std.enums.values(SqlFault)) |fault| {
+        assert(@intFromEnum(fault) != query_answer_rows);
+    }
+}
+
+fn query_result_prefix_write(buf: []u8, request_id: u64, query_id: u16, what: u8) usize {
     assert(buf.len >= query_result_header_size);
-    var pos: usize = 0;
-    buf[pos] = @intFromEnum(CallTag.query_result);
-    pos += 1;
-    std.mem.writeInt(u64, buf[pos..][0..8], request_id, .big);
-    pos += 8;
-    std.mem.writeInt(u16, buf[pos..][0..2], query_id, .big);
-    pos += 2;
-    assert(pos == query_result_header_size);
-    return pos;
+    buf[0] = @intFromEnum(CallTag.query_result);
+    std.mem.writeInt(u64, buf[1..9], request_id, .big);
+    std.mem.writeInt(u16, buf[9..11], query_id, .big);
+    buf[11] = what;
+    return query_result_header_size;
+}
+
+/// Write the header of a QUERY_RESULT with rows into buf. Returns the
+/// offset after it, where the row set lies: a caller that writes the
+/// rows there first (`worker_dispatch.zig`) copies nothing.
+pub fn query_result_header_write(buf: []u8, request_id: u64, query_id: u16) usize {
+    return query_result_prefix_write(buf, request_id, query_id, query_answer_rows);
+}
+
+/// Write the QUERY_RESULT of a query that failed into buf, and return
+/// its length.
+pub fn query_result_failed_write(
+    buf: []u8,
+    request_id: u64,
+    query_id: u16,
+    fault: SqlFault,
+    text: []const u8,
+) usize {
+    // A reason is always there: a failure that says nothing is a bug.
+    assert(text.len > 0);
+    assert(text.len <= query_failure_text_max);
+    const pos = query_result_prefix_write(buf, request_id, query_id, @intFromEnum(fault));
+    return pos + sized_write(buf[pos..], text);
 }
 
 /// Build a QUERY_RESULT frame in buf. Returns the payload length.
-/// Layout: [tag: u8][request_id: u64 BE][query_id: u16 BE][row_set...]
-pub fn build_query_result(buf: []u8, request_id: u64, query_id: u16, row_set: []const u8) ?usize {
-    const total = query_result_header_size + row_set.len;
-    if (total > buf.len) return null;
-    if (total > frame_max) return null;
-
-    var pos = query_result_header_write(buf, request_id, query_id);
-    if (row_set.len > 0) {
-        stdx.copy_disjoint(.exact, u8, buf[pos..][0..row_set.len], row_set);
-        pos += row_set.len;
+pub fn build_query_result(
+    buf: []u8,
+    request_id: u64,
+    query_id: u16,
+    answer: QueryAnswer,
+) ?usize {
+    switch (answer) {
+        .rows => |row_set| {
+            const total = query_result_header_size + row_set.len;
+            if (total > buf.len) return null;
+            if (total > frame_max) return null;
+            const pos = query_result_header_write(buf, request_id, query_id);
+            stdx.copy_disjoint(.exact, u8, buf[pos..][0..row_set.len], row_set);
+            return total;
+        },
+        .failed => |failed| {
+            if (query_result_header_size + 2 + failed.text.len > buf.len) return null;
+            return query_result_failed_write(
+                buf,
+                request_id,
+                query_id,
+                failed.fault,
+                failed.text,
+            );
+        },
     }
-    return pos;
+}
+
+/// What a QUERY_RESULT says, from its byte after the query id on. Null
+/// when it is not one. The SDKs read it; here for what checks them.
+pub fn parse_query_answer(bytes: []const u8) ?QueryAnswer {
+    if (bytes.len < 1) return null;
+    if (bytes[0] == query_answer_rows) return .{ .rows = bytes[1..] };
+    const fault = std.meta.intToEnum(SqlFault, bytes[0]) catch return null;
+    var pos: usize = 1;
+    const text = sized_read(bytes, &pos, query_failure_text_max) orelse return null;
+    if (pos != bytes.len) return null;
+    if (text.len == 0) return null;
+    return .{ .failed = .{ .fault = fault, .text = text } };
 }
 
 /// Parse a frame received from the sidecar. Returns the tag, request_id,
@@ -1614,9 +1920,8 @@ pub fn parse_result_payload(payload: []const u8) ?ResultPayload {
 ///   success  [flag: 0x00][operation: u16 BE]
 ///            operation == 0 (root): nothing follows; the run named none.
 ///            operation != 0: [id: u128 LE][data: JSON, 2 to worker_result_max bytes]
-///   failure  [flag: 0x01][class: u8][text: 0 to worker_result_max bytes]
+///   failure  [flag: 0x01], then as a request's (`Failure`)
 ///
-/// (the class byte since protocol 26: `FailureClass`)
 /// The operation crosses as its value, as a CALL's does; READY's
 /// registry checksum is what makes the two sides agree on the values.
 /// Whether the value names an operation, and one this worker's source
@@ -1629,9 +1934,9 @@ pub const WorkerResult = union(enum) {
     none,
     /// The run named one operation, with the id and data it gave it.
     named: struct { operation: OperationValue, id: u128, data: []const u8 },
-    /// The run failed (`FailureClass`): its class and text, for the
-    /// log and the failure record.
-    failed: struct { class: FailureClass, text: []const u8 },
+    /// The run failed: why, for the log, the failure record and the
+    /// worker's failure operation.
+    failed: Failure,
 };
 
 /// A named result's bytes before its data: flag, operation, id.
@@ -1645,28 +1950,24 @@ pub const worker_result_payload_max = worker_result_named_prefix_size + worker_r
 
 comptime {
     assert(worker_result_payload_max == 4_115);
-    assert(2 + worker_result_max < worker_result_payload_max);
+    assert(1 + failure_data_max < worker_result_payload_max);
     assert(worker_result_data_min <= worker_result_max);
 }
 
 /// Null: not a worker's RESULT. A flag a worker cannot give, a success
 /// shorter than its operation, bytes after an operation of 0, a named
 /// one with its id cut short, data under 2 bytes or over
-/// `worker_result_max`, a failure with no class or one that is no
-/// class, a failure's text over `worker_result_max`. A result over a
-/// limit is refused, never cut: half a document is not what the worker
-/// gave.
+/// `worker_result_max`, a failure that is not one (`parse_failure`). A
+/// result over a limit is refused, never cut: half a document is not
+/// what the worker gave.
 pub fn parse_worker_result(payload: []const u8) ?WorkerResult {
     if (payload.len < 1) return null;
     const flag = std.meta.intToEnum(ResultFlag, payload[0]) catch return null;
     switch (flag) {
         .success => {},
         .failure => {
-            if (payload.len < 1 + 1) return null;
-            const class = std.meta.intToEnum(FailureClass, payload[1]) catch return null;
-            const text = payload[2..];
-            if (text.len > worker_result_max) return null;
-            return .{ .failed = .{ .class = class, .text = text } };
+            const failure = parse_failure(payload[1..]) orelse return null;
+            return .{ .failed = failure };
         },
         .route_declined, .rerouted => return null,
     }
@@ -1712,13 +2013,8 @@ pub fn build_worker_result(buf: []u8, result: WorkerResult) usize {
             break :written named_size;
         },
         .failed => |failed| written: {
-            assert(failed.text.len <= worker_result_max);
-            assert(buf.len >= 2 + failed.text.len);
             buf[0] = @intFromEnum(ResultFlag.failure);
-            buf[1] = @intFromEnum(failed.class);
-            const text_target = buf[2..][0..failed.text.len];
-            if (failed.text.len > 0) stdx.copy_disjoint(.exact, u8, text_target, failed.text);
-            break :written 2 + failed.text.len;
+            break :written 1 + build_failure(buf[1..], failed);
         },
     };
     assert(size <= worker_result_payload_max);
@@ -2042,6 +2338,29 @@ test "cross-language primitives vector: type tags, constants, CRC spec, as commi
     }
     w.writeAll("},\n") catch unreachable;
 
+    // Why a statement did not run, the byte of a QUERY_RESULT that has
+    // no rows, and how a route turned a request away (protocol 28).
+    w.writeAll("  \"sql_faults\": {") catch unreachable;
+    {
+        var first = true;
+        inline for (@typeInfo(SqlFault).@"enum".fields) |f| {
+            if (!first) w.writeAll(",") catch unreachable;
+            first = false;
+            w.print("\"{s}\":{d}", .{ f.name, f.value }) catch unreachable;
+        }
+    }
+    w.writeAll("},\n") catch unreachable;
+    w.writeAll("  \"route_declines\": {") catch unreachable;
+    {
+        var first = true;
+        inline for (@typeInfo(RouteDecline).@"enum".fields) |f| {
+            if (!first) w.writeAll(",") catch unreachable;
+            first = false;
+            w.print("\"{s}\":{d}", .{ f.name, f.value }) catch unreachable;
+        }
+    }
+    w.writeAll("},\n") catch unreachable;
+
     // Query modes.
     w.writeAll("  \"query_modes\": {") catch unreachable;
     {
@@ -2100,6 +2419,8 @@ test "cross-language primitives vector: type tags, constants, CRC spec, as commi
         "\"worker_name_max\":{d}," ++
         "\"worker_args_max\":{d},\"worker_result_max\":{d}," ++
         "\"worker_queries_max\":{d},\"failure_text_max\":{d}," ++
+        "\"failure_place_max\":{d},\"query_failure_text_max\":{d}," ++
+        "\"declined_id_max\":{d}," ++
         "\"queries_max\":{d},\"declarations_max\":{d}," ++
         // The default body limit (`http.body_max`): a project that sets
         // none has it, and the SDK refuses a route body over it at the
@@ -2142,6 +2463,9 @@ test "cross-language primitives vector: type tags, constants, CRC spec, as commi
         worker_result_max,
         worker_queries_max,
         failure_text_max,
+        failure_place_max,
+        query_failure_text_max,
+        declined_id_max,
         queries_max,
         declarations_max,
         @import("http.zig").body_max,
@@ -2209,31 +2533,125 @@ test "RESULT parse — failure" {
     const result = parse_result_payload(&payload) orelse unreachable;
     try std.testing.expectEqual(ResultFlag.failure, result.flag);
     try std.testing.expectEqual(@as(usize, 0), result.data.len);
-    // No class byte: not a failure of protocol 26.
+    // No class byte: not a failure.
     try std.testing.expect(parse_failure(result.data) == null);
 }
 
-test "a failure's class and text (protocol 26)" {
-    // Every class, read back; its text after it.
+test "a failure's class, place and text (protocol 28)" {
+    var data: [failure_data_max + 1]u8 = undefined;
+    // Every class, read back with its place and its text.
     for (std.enums.values(FailureClass)) |class| {
-        const data = [_]u8{@intFromEnum(class)} ++ "why".*;
-        const failure = parse_failure(&data).?;
+        const len = build_failure(&data, .{
+            .class = class,
+            .place = "src/job.ts:14:22",
+            .text = "why",
+        });
+        const failure = parse_failure(data[0..len]).?;
         try std.testing.expectEqual(class, failure.class);
+        try std.testing.expectEqualStrings("src/job.ts:14:22", failure.place);
         try std.testing.expectEqualStrings("why", failure.text);
+        // Cut short anywhere, or with a byte after it: refused.
+        for (0..len) |cut| try std.testing.expect(parse_failure(data[0..cut]) == null);
+        data[len] = 'x';
+        try std.testing.expect(parse_failure(data[0 .. len + 1]) == null);
     }
-    // A class byte alone: an empty text.
-    const alone = parse_failure(&.{@intFromEnum(FailureClass.assertion)}).?;
-    try std.testing.expectEqualStrings("", alone.text);
-    // No class, or a byte that is none: refused.
-    try std.testing.expect(parse_failure("") == null);
-    for ([_]u8{ 0, 5, 0xff }) |byte| try std.testing.expect(parse_failure(&.{byte}) == null);
-    // The class byte is not counted in the text's limit: at the limit the
-    // text is whole; past it, it is cut to the limit.
-    var data: [1 + failure_text_max + 1]u8 = @splat('x');
-    data[0] = @intFromEnum(FailureClass.threw);
-    const at_limit = parse_failure(data[0 .. 1 + failure_text_max]).?;
-    try std.testing.expectEqual(@as(usize, failure_text_max), at_limit.text.len);
-    try std.testing.expectEqual(@as(usize, failure_text_max), parse_failure(&data).?.text.len);
+    // Neither place nor text.
+    const least = [_]u8{ @intFromEnum(FailureClass.assertion), 0, 0, 0, 0 };
+    try std.testing.expectEqualStrings("", parse_failure(&least).?.text);
+    try std.testing.expectEqualStrings("", parse_failure(&least).?.place);
+    // A byte that is no class: refused. So is protocol 27's layout.
+    for ([_]u8{ 0, 5, 0xff }) |byte| {
+        try std.testing.expect(parse_failure(&.{ byte, 0, 0, 0, 0 }) == null);
+    }
+    try std.testing.expect(parse_failure("\x01why") == null);
+    // Each length at its most is read whole, and one past it refused.
+    const place_most: [failure_place_max]u8 = @splat('p');
+    const text_most: [failure_text_max]u8 = @splat('t');
+    const len = build_failure(&data, .{
+        .class = .threw,
+        .place = &place_most,
+        .text = &text_most,
+    });
+    try std.testing.expectEqual(@as(usize, failure_data_max), len);
+    try std.testing.expectEqualStrings(&text_most, parse_failure(data[0..len]).?.text);
+    data[failure_data_max] = 't';
+    std.mem.writeInt(u16, data[1 + 2 + failure_place_max ..][0..2], failure_text_max + 1, .big);
+    try std.testing.expect(parse_failure(&data) == null);
+}
+
+test "a failure on one line: its text, cut, and its place, whole" {
+    var buffer: [failure_text_max]u8 = undefined;
+    const short: Failure = .{ .class = .threw, .place = "a.ts:1:2", .text = "why" };
+    try std.testing.expectEqualStrings("why (at a.ts:1:2)", short.said(&buffer));
+    const nowhere: Failure = .{ .class = .threw, .text = "why" };
+    try std.testing.expectEqualStrings("why", nowhere.said(&buffer));
+    // 512 characters of two bytes: the last that would be cut in half
+    // is left out, so the line is a byte short of its most.
+    const long = "é" ** (failure_text_max / 2);
+    inline for (.{ "a.ts:1:2", "a.ts:1:22" }) |place| {
+        const cut: Failure = .{ .class = .threw, .place = place, .text = long };
+        const said = cut.said(&buffer);
+        try std.testing.expect(said.len <= failure_text_max);
+        try std.testing.expect(said.len >= failure_text_max - 1);
+        try std.testing.expect(std.unicode.utf8ValidateSlice(said));
+        try std.testing.expect(std.mem.endsWith(u8, said, place ++ ")"));
+    }
+}
+
+test "a text a full buffer stopped ends on a whole character" {
+    const cases = [_]struct { text: []const u8, whole: []const u8 }{
+        .{ .text = "", .whole = "" },
+        .{ .text = "may", .whole = "may" },
+        .{ .text = "aé", .whole = "aé" },
+        .{ .text = "a€", .whole = "a€" },
+        .{ .text = "a\xc3", .whole = "a" },
+        .{ .text = "a\xe2\x82", .whole = "a" },
+        .{ .text = "a\xf0\x9f\x98", .whole = "a" },
+        .{ .text = "\xf0", .whole = "" },
+        .{ .text = "a\xff", .whole = "a\xff" },
+        .{ .text = "\x80\x80\x80\x80\x80", .whole = "\x80\x80\x80\x80\x80" },
+    };
+    for (cases) |case| {
+        try std.testing.expectEqualStrings(case.whole, text_stopped(case.text));
+        const cut = text_cut(case.text, case.text.len);
+        try std.testing.expectEqualStrings(case.text, cut);
+    }
+}
+
+test "a declined route's data (protocol 28)" {
+    var data: [route_declined_data_max + 1]u8 = undefined;
+    const id_most: [declined_id_max]u8 = @splat('f');
+    const cases = [_]RouteDeclined{
+        .{ .decline = .returned_null, .operation = 7 },
+        .{ .decline = .returned_nothing, .operation = 0x0114 },
+        .{ .decline = .id_malformed, .operation = 7, .text = "B3" },
+        .{ .decline = .id_malformed, .operation = 7, .text = &id_most },
+        .{ .decline = .no_match, .operation = 0 },
+    };
+    for (cases) |declined| {
+        const len = build_route_declined(&data, declined);
+        const parsed = parse_route_declined(data[0..len]).?;
+        try std.testing.expectEqual(declined.decline, parsed.decline);
+        try std.testing.expectEqual(declined.operation, parsed.operation);
+        try std.testing.expectEqualStrings(declined.text, parsed.text);
+        for (0..len) |cut| try std.testing.expect(parse_route_declined(data[0..cut]) == null);
+        data[len] = 0;
+        try std.testing.expect(parse_route_declined(data[0 .. len + 1]) == null);
+    }
+    const refused = [_][]const u8{
+        // Protocol 27's: nothing.
+        "",
+        // No decline, or one that is none.
+        "\x00\x00\x07\x00\x00",
+        "\x05\x00\x07\x00\x00",
+        // No action, where one declined; an action, where none did.
+        "\x01\x00\x00\x00\x00",
+        "\x04\x00\x07\x00\x00",
+        // An id with none said, and one said with no fault of it.
+        "\x03\x00\x07\x00\x00",
+        "\x01\x00\x07\x00\x01x",
+    };
+    for (refused) |bytes| try std.testing.expect(parse_route_declined(bytes) == null);
 }
 
 test "sidecar frame parse — RESULT" {
@@ -2272,13 +2690,37 @@ test "sidecar frame parse — QUERY" {
 }
 
 test "QUERY_RESULT frame build" {
-    var buf: [64]u8 = undefined;
+    var buf: [query_result_failed_max]u8 = undefined;
     const row_data = "row_set_bytes";
-    const len = build_query_result(&buf, 7, 42, row_data) orelse unreachable;
+    const len = build_query_result(&buf, 7, 42, .{ .rows = row_data }) orelse unreachable;
     try std.testing.expectEqual(@as(u8, @intFromEnum(CallTag.query_result)), buf[0]);
     try std.testing.expectEqual(@as(u64, 7), std.mem.readInt(u64, buf[1..9], .big));
     try std.testing.expectEqual(@as(u16, 42), std.mem.readInt(u16, buf[9..11], .big));
-    try std.testing.expectEqualStrings("row_set_bytes", buf[11..len]);
+    try std.testing.expectEqual(@as(u8, 0), buf[11]);
+    try std.testing.expectEqualStrings("row_set_bytes", buf[12..len]);
+    try std.testing.expectEqualStrings(row_data, parse_query_answer(buf[11..len]).?.rows);
+}
+
+test "QUERY_RESULT of a query that failed: its fault and its reason (protocol 28)" {
+    var buf: [query_result_failed_max]u8 = undefined;
+    const text_most: [query_failure_text_max]u8 = @splat('w');
+    for (std.enums.values(SqlFault)) |fault| {
+        for ([_][]const u8{ "no such column: qty", &text_most }) |text| {
+            const len = build_query_result(&buf, 7, 42, .{
+                .failed = .{ .fault = fault, .text = text },
+            }).?;
+            try std.testing.expectEqual(@as(usize, 12 + 2) + text.len, len);
+            const parsed = parse_query_answer(buf[11..len]).?.failed;
+            try std.testing.expectEqual(fault, parsed.fault);
+            try std.testing.expectEqualStrings(text, parsed.text);
+            for (12..len) |cut| try std.testing.expect(parse_query_answer(buf[11..cut]) == null);
+        }
+    }
+    // Protocol 27's: nothing after the query id. A fault that is none,
+    // and one with no reason.
+    for ([_][]const u8{ "", "\x09\x00\x01x", "\x01\x00\x00" }) |bytes| {
+        try std.testing.expect(parse_query_answer(bytes) == null);
+    }
 }
 
 test "parse rejects invalid sidecar tag" {
@@ -2391,6 +2833,8 @@ const WorkerResultVector = struct {
         id: ?[]const u8 = null,
         /// A named result's data, or a failure's text.
         data: ?[]const u8 = null,
+        /// A failure's place.
+        place: []const u8 = "",
         /// A failure's class (`FailureClass`), by its name.
         class: ?[]const u8 = null,
     };
@@ -2411,7 +2855,11 @@ const WorkerResultVector = struct {
         }
         try std.testing.expectEqualStrings("failed", expected.kind);
         const class = std.meta.stringToEnum(FailureClass, expected.class.?).?;
-        return .{ .failed = .{ .class = class, .text = expected.data.? } };
+        return .{ .failed = .{
+            .class = class,
+            .place = expected.place,
+            .text = expected.data.?,
+        } };
     }
 };
 
@@ -2426,6 +2874,7 @@ fn expect_worker_result(expected: WorkerResult, actual: WorkerResult) !void {
         },
         .failed => |failed| {
             try std.testing.expectEqual(failed.class, actual.failed.class);
+            try std.testing.expectEqualStrings(failed.place, actual.failed.place);
             try std.testing.expectEqualStrings(failed.text, actual.failed.text);
         },
     }
@@ -2491,9 +2940,10 @@ test "worker RESULT: each limit, at it and one past it" {
 
     const failed_len = build_worker_result(&buffer, .{ .failed = .{
         .class = .threw,
-        .text = &data_max,
+        .place = data_max[0..failure_place_max],
+        .text = data_max[0..failure_text_max],
     } });
-    try std.testing.expectEqual(@as(usize, 2 + worker_result_max), failed_len);
+    try std.testing.expectEqual(@as(usize, 1 + failure_data_max), failed_len);
     try std.testing.expect(parse_worker_result(buffer[0..failed_len]) != null);
     buffer[failed_len] = 'a';
     try std.testing.expect(parse_worker_result(buffer[0 .. failed_len + 1]) == null);
@@ -2516,7 +2966,7 @@ test "submitted_prefetch args: the layout, the context read back, the most" {
     const body_max = @import("http.zig").body_max;
     const seed: handler_random.Seed = .{0x5e} ** handler_random.seed_size;
     var buffer: [sidecar_dispatch.submitted_prefetch_args_max(body_max)]u8 = undefined;
-    const body = "{\"worker\":\"charge\",\"ended\":\"threw\",\"data\":{}}";
+    const body = "{\"worker\":\"charge\",\"ended\":\"threw\",\"reason\":\"why\",\"data\":{}}";
     const args_len = sidecar_dispatch.build_submitted_prefetch_args(&buffer, &.{
         .context = .{
             .now_us = 1_765_000_000_123,
@@ -2620,9 +3070,8 @@ comptime {
     //               + sql + mode(1) + param_count(1).
     const query_header_min = 1 + 8 + 2 + 2;
     assert(query_header_min == 13);
-    // QUERY_RESULT header: tag(1) + request_id(8) + query_id(2) = 11 bytes minimum
-    const qr_header_min = 1 + 8 + 2;
-    assert(qr_header_min == 11);
+    // QUERY_RESULT header: tag(1) + request_id(8) + query_id(2) + outcome(1)
+    assert(query_result_header_size == 12);
     // Result flags
     assert(@intFromEnum(ResultFlag.success) == 0x00);
     assert(@intFromEnum(ResultFlag.failure) == 0x01);
@@ -2903,7 +3352,7 @@ test "build_result — overflow returns null" {
 test "QUERY_RESULT build round-trip" {
     var buf: [64]u8 = undefined;
     const row_set = "fake_rows";
-    const len = build_query_result(&buf, 7, 3, row_set) orelse unreachable;
+    const len = build_query_result(&buf, 7, 3, .{ .rows = row_set }) orelse unreachable;
     const frame = buf[0..len];
 
     // QUERY_RESULT is sent by the server to the sidecar, not received
@@ -2912,7 +3361,9 @@ test "QUERY_RESULT build round-trip" {
     try std.testing.expectEqual(@as(u8, 0x13), frame[0]); // tag
     try std.testing.expectEqual(@as(u64, 7), std.mem.readInt(u64, frame[1..9], .big)); // request_id
     try std.testing.expectEqual(@as(u16, 3), std.mem.readInt(u16, frame[9..11], .big)); // query_id
-    try std.testing.expectEqualStrings(row_set, frame[11..20]); // payload
+    try std.testing.expectEqual(@as(u8, 0), frame[11]); // it ran
+    try std.testing.expectEqualStrings(row_set, frame[12..]);
+    try std.testing.expectEqualStrings(row_set, parse_query_answer(frame[11..]).?.rows);
 }
 
 test "handle RESULT payload format" {

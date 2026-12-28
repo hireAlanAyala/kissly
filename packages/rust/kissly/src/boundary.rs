@@ -18,9 +18,9 @@
 //! that panics with a public `Refusal` of its choosing is `threw`.
 //!
 //! The record is one fixed buffer on the thread that runs the phases:
-//! the hook writes `[phase] .action: `, as much of the message as leaves
-//! room for the place, and the place, with no allocation, and reads a
-//! long message only as far as it fits.
+//! the hook writes `[phase] .action: ` and as much of the message as
+//! fits, and the place beside it, with no allocation, and reads a long
+//! message only as far as it fits.
 //!
 //! Where the SDK cannot say what happened in a phase it does not answer:
 //! the process aborts, and the server fails the CALLs it held ("process
@@ -44,8 +44,8 @@ use std::panic::{self, AssertUnwindSafe, Location, PanicHookInfo};
 use std::sync::{Once, OnceLock};
 
 use crate::db::Refused;
-use crate::failure::{Refusal, text_cut};
-use crate::protocol_generated::{FAILURE_TEXT_MAX, FailureClass, WORKER_RESULT_MAX};
+use crate::failure::{Refusal, place_cut, text_cut};
+use crate::protocol_generated::{FAILURE_PLACE_MAX, FAILURE_TEXT_MAX, FailureClass};
 
 /// The lines of the `assert!`s in one file of the project, as rustc
 /// names the file in a panic's place (`src/todos.rs`): written by the
@@ -83,29 +83,20 @@ pub(crate) fn prefix(phase: Phase, action: &str) -> String {
     format!("[{}] .{action}", phase.name())
 }
 
-/// The most bytes of a failure's text the record holds: a worker's
-/// RESULT carries up to `WORKER_RESULT_MAX`, a request's answer
-/// `FAILURE_TEXT_MAX`, and each boundary records up to its own.
-const RECORD_MAX: usize = WORKER_RESULT_MAX;
-const _: () = assert!(FAILURE_TEXT_MAX <= RECORD_MAX);
-
-/// A failure's text in a fixed buffer, cut on a character at `limit`:
-/// once a write is cut, the rest of that part is dropped, never a
-/// later piece of it appended after the cut.
-struct Text {
-    bytes: [u8; RECORD_MAX],
+/// A text of a failure's in a fixed buffer, cut on a character at `MAX`
+/// bytes: once a write is cut, the rest is dropped, never a later piece
+/// of it appended after the cut.
+struct Text<const MAX: usize> {
+    bytes: [u8; MAX],
     length: usize,
-    limit: usize,
     cut: bool,
 }
 
-impl Text {
-    const fn new(limit: usize) -> Text {
-        assert!(limit <= RECORD_MAX);
+impl<const MAX: usize> Text<MAX> {
+    const fn new() -> Text<MAX> {
         Text {
-            bytes: [0; RECORD_MAX],
+            bytes: [0; MAX],
             length: 0,
-            limit,
             cut: false,
         }
     }
@@ -113,24 +104,15 @@ impl Text {
     fn as_str(&self) -> &str {
         std::str::from_utf8(&self.bytes[..self.length]).expect("cut on a character")
     }
-
-    /// `part`, cut so that `after` more bytes fit after it.
-    fn part(&mut self, part: &str, after: usize) {
-        let limit = self.limit;
-        self.limit = limit.saturating_sub(after).max(self.length);
-        _ = self.write_str(part);
-        self.limit = limit;
-        self.cut = false;
-    }
 }
 
-impl fmt::Write for Text {
+impl<const MAX: usize> fmt::Write for Text<MAX> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         if self.cut {
             return Ok(());
         }
-        assert!(self.length <= self.limit);
-        let piece = text_cut(text, self.limit - self.length);
+        assert!(self.length <= MAX);
+        let piece = text_cut(text, MAX - self.length);
         self.bytes[self.length..self.length + piece.len()].copy_from_slice(piece.as_bytes());
         self.length += piece.len();
         self.cut = piece.len() < text.len();
@@ -138,37 +120,28 @@ impl fmt::Write for Text {
     }
 }
 
-/// The bytes a `Display` writes, counted.
-struct Count(usize);
+/// The most bytes of `:line:column`, two u32s.
+const LINE_MAX: usize = 22;
 
-impl fmt::Write for Count {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        self.0 += text.len();
-        Ok(())
+/// A panic's place: `file:line`, or with its column for a `threw` (an
+/// assertion and a limit are named by their line). A file's path too
+/// long for the room loses its first folders, never its line.
+fn place_of(at: &Location<'_>, column: bool) -> Text<FAILURE_PLACE_MAX> {
+    let mut place = Text::new();
+    let file = place_cut(at.file(), FAILURE_PLACE_MAX - LINE_MAX);
+    _ = write!(place, "{file}:{}", at.line());
+    if column {
+        _ = write!(place, ":{}", at.column());
     }
-}
-
-/// A panic's place, after its text: ` (file:line)`, or with its column
-/// for a `threw` (an assertion and a limit are named by their line).
-struct Place<'l> {
-    at: &'l Location<'l>,
-    column: bool,
-}
-
-impl fmt::Display for Place<'_> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, " ({}:{}", self.at.file(), self.at.line())?;
-        if self.column {
-            write!(formatter, ":{}", self.at.column())?;
-        }
-        formatter.write_str(")")
-    }
+    assert!(!place.cut);
+    place
 }
 
 /// A phase's first failure, as the hook recorded it.
 struct Record {
     class: FailureClass,
-    text: Text,
+    text: Text<FAILURE_TEXT_MAX>,
+    place: Text<FAILURE_PLACE_MAX>,
 }
 
 /// The boundary's state on the thread that runs the phases.
@@ -178,8 +151,6 @@ struct State {
     phase: Cell<Phase>,
     action: Cell<&'static str>,
     assertions: Cell<&'static [Assertions]>,
-    /// The most bytes of the running boundary's failure text.
-    text_max: Cell<usize>,
     /// The phase's first failure, recorded by the hook.
     record: RefCell<Option<Record>>,
     /// The hook saw the probe.
@@ -193,7 +164,6 @@ thread_local! {
             phase: Cell::new(Phase::Route),
             action: Cell::new(""),
             assertions: Cell::new(&[]),
-            text_max: Cell::new(FAILURE_TEXT_MAX),
             record: RefCell::new(None),
             probed: Cell::new(false),
         }
@@ -235,10 +205,10 @@ fn hook(info: &PanicHookInfo<'_>) {
     });
 }
 
-/// A panic's failure, by its payload and place, its text after the
-/// phase and action `state` names.
+/// A panic's failure, by its payload, its text after the phase and
+/// action `state` names, and its place.
 fn recorded(payload: &(dyn Any + Send), at: Option<&Location<'_>>, state: &State) -> Record {
-    let mut text = Text::new(state.text_max.get());
+    let mut text = Text::new();
     _ = write!(
         text,
         "[{}] .{}: ",
@@ -246,10 +216,11 @@ fn recorded(payload: &(dyn Any + Send), at: Option<&Location<'_>>, state: &State
         state.action.get()
     );
     let Some(at) = at else {
-        text.part("a panic with no place", 0);
+        _ = text.write_str("a panic with no place");
         return Record {
             class: FailureClass::Threw,
             text,
+            place: Text::new(),
         };
     };
     let (class, message, column) = if let Some(Refused(refusal)) = payload.downcast_ref::<Refused>()
@@ -262,13 +233,12 @@ fn recorded(payload: &(dyn Any + Send), at: Option<&Location<'_>>, state: &State
         let message = payload_text(payload).unwrap_or("a panic whose payload is not text");
         (FailureClass::Threw, message, true)
     };
-    let place = Place { at, column };
-    let mut count = Count(0);
-    _ = write!(count, "{place}");
-    // The message cut to leave the place room: the place is the record's.
-    text.part(message, count.0);
-    _ = write!(text, "{place}");
-    Record { class, text }
+    _ = text.write_str(message);
+    Record {
+        class,
+        text,
+        place: place_of(at, column),
+    }
 }
 
 fn payload_text(payload: &(dyn Any + Send)) -> Option<&str> {
@@ -332,27 +302,24 @@ pub(crate) struct Boundary {
     /// Code the build's lints do not reach runs in the phases: the hook
     /// is probed after every phase.
     probe_after: bool,
-    /// The most bytes of a failure's text.
-    text_max: usize,
 }
 
 impl Boundary {
     /// A request process's: probed after every phase when the project
     /// lists dependencies.
     pub(crate) fn requests(assertions: &'static [Assertions], dependencies: bool) -> Boundary {
-        Boundary::new(assertions, dependencies, FAILURE_TEXT_MAX)
+        Boundary::new(assertions, dependencies)
     }
 
     /// A worker process's: the workers crate has none of pass 1's lints,
     /// so a run may set the hook or catch its own panic, and the hook is
     /// probed after every run.
     pub(crate) fn worker(assertions: &'static [Assertions]) -> Boundary {
-        Boundary::new(assertions, true, WORKER_RESULT_MAX)
+        Boundary::new(assertions, true)
     }
 
     /// Installs the SDK's hook, once a process, and checks it is there.
-    fn new(assertions: &'static [Assertions], probe_after: bool, text_max: usize) -> Boundary {
-        assert!(text_max <= RECORD_MAX);
+    fn new(assertions: &'static [Assertions], probe_after: bool) -> Boundary {
         INSTALL.call_once(|| {
             let previous = panic::take_hook();
             assert!(PREVIOUS.set(previous).is_ok());
@@ -364,7 +331,6 @@ impl Boundary {
         Boundary {
             assertions,
             probe_after,
-            text_max,
         }
     }
 
@@ -396,7 +362,6 @@ impl Boundary {
             state.phase.set(phase);
             state.action.set(action);
             state.assertions.set(self.assertions);
-            state.text_max.set(self.text_max);
             state.armed.set(true);
         });
         let result = panic::catch_unwind(AssertUnwindSafe(body));
@@ -419,6 +384,7 @@ impl Boundary {
                 return Err(Refusal {
                     class: record.class,
                     text: record.text.as_str().to_owned(),
+                    place: record.place.as_str().to_owned(),
                 });
             }
             (None, Some(Ok(value))) => return Ok(value),
@@ -435,8 +401,7 @@ impl Boundary {
 #[cfg(test)]
 pub(crate) fn refused_at(call: impl FnOnce()) -> (Refusal, u32) {
     let boundary = Boundary::requests(&[], false);
-    let mut line = 0;
-    let refusal = boundary
+    let mut refusal = boundary
         .run(Phase::Handle, "test", || {
             call();
             Ok(())
@@ -446,13 +411,8 @@ pub(crate) fn refused_at(call: impl FnOnce()) -> (Refusal, u32) {
         .text
         .strip_prefix("[handle] .test: ")
         .expect("the boundary's prefix");
-    let (text, at) = text.rsplit_once(" (").expect("a place");
-    if let Some((_, number)) = at.trim_end_matches(')').rsplit_once(':') {
-        line = number.parse().expect("a line");
-    }
-    let refusal = Refusal {
-        class: refusal.class,
-        text: text.to_owned(),
-    };
+    refusal.text = text.to_owned();
+    let (_, line) = refusal.place.rsplit_once(':').expect("a place");
+    let line = line.parse().expect("a line");
     (refusal, line)
 }

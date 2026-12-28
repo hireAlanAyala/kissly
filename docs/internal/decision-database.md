@@ -282,7 +282,7 @@ statement and do what SQLite's do for a worker's.
 
 **What a refusal gets**: the operation fails, nothing committed, and its
 record says what to write (`SideEffect.words`): cause `query_failed` or
-`write_failed`. A Zig handler's SQL stops the server, as its failed write
+`write_refused`. A Zig handler's SQL stops the server, as its failed write
 does: its `query` answers null for a row that is not there, and that may
 not also mean this.
 

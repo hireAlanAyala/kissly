@@ -28,7 +28,9 @@ use kissly::call::{self, Call};
 use kissly::failure::Refusal;
 use kissly::html::Html;
 use kissly::items::{Js, Page, Place, Signals};
-use kissly::protocol_generated::{FailureClass, ItemKind, QueryMode, ResultFlag};
+use kissly::protocol_generated::{
+    FAILURE_PLACE_MAX, FAILURE_TEXT_MAX, FailureClass, ItemKind, QueryMode, ResultFlag,
+};
 use kissly::value::Value;
 use kissly::{Id, Method};
 
@@ -257,7 +259,7 @@ fn corpus() -> Vec<(Kind, Vec<u8>)> {
         };
         corpus.push((kind, bytes));
     }
-    assert!(corpus.len() == 7);
+    assert!(corpus.len() == 8);
     corpus
 }
 
@@ -332,8 +334,7 @@ fn verdict(kind: Kind, frame: &[u8]) -> bool {
         },
         Kind::QueryResult => match call::query_result_read(frame) {
             Ok(result) => {
-                let again =
-                    wire::query_result_encode(result.request_id, result.query_id, &result.rows);
+                let again = wire::query_result_encode(&result);
                 assert!(again == frame);
                 true
             }
@@ -737,29 +738,22 @@ fn worker_results_and_failures_read_back() {
 
         let class = *prng.pick(&FailureClass::ALL);
         let text = text(prng, 1_500);
+        let place = self::text(prng, 700);
         let refusal = Refusal {
             class,
             text: text.clone(),
+            place: place.clone(),
         };
-        answer::worker_failure(&mut out, 6, &refusal);
-        let (_, flag, data) = wire::result_read(&out).unwrap();
-        let Some(wire::WorkerResultRead::Failed {
-            class: read,
-            text: cut,
-        }) = wire::worker_result_read(flag, data)
-        else {
-            panic!("a failure");
-        };
-        assert!(read == class && cut == text.as_bytes());
-
         answer::failure(&mut out, 6, &refusal);
         let (_, flag, data) = wire::result_read(&out).unwrap();
         assert!(flag == ResultFlag::Failure);
-        let (read, cut) = wire::failure_read(data).unwrap();
-        assert!(read == class);
-        assert!(cut.len() <= wire::FAILURE_TEXT_READ);
-        assert!(text.as_bytes().starts_with(cut));
-        assert!(std::str::from_utf8(cut).is_ok());
-        assert!(text.len() <= wire::FAILURE_TEXT_READ || cut.len() + 4 > wire::FAILURE_TEXT_READ);
+        let read = wire::failure_read(data).unwrap();
+        assert!(read.class == class);
+        // As much of the text's start and of the place's end as fits.
+        assert!(text.starts_with(&read.text) && place.ends_with(&read.place));
+        assert!(text == read.text || read.text.len() + 4 > FAILURE_TEXT_MAX);
+        assert!(place == read.place || read.place.len() + 4 > FAILURE_PLACE_MAX);
+        let worker = wire::worker_result_read(flag, data);
+        assert!(worker == Some(wire::WorkerResultRead::Failed(read)));
     });
 }

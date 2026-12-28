@@ -143,6 +143,16 @@ const Death = enum { none, before_log, at_commit, after_commit };
 const EndKind = enum(u8) { none, named, threw, operation_failed };
 
 const end_named_data = "{\"charge_id\":\"ch_1\"}";
+/// Why the run that threw failed, which the log keeps with it.
+const end_threw_reason = "no such column: \"qty\" (at src/charge.ts:14:22)";
+
+fn end_data_of(kind: EndKind) []const u8 {
+    return switch (kind) {
+        .none => unreachable,
+        .threw => end_threw_reason,
+        .named, .operation_failed => end_named_data,
+    };
+}
 const end_named: pd.PendingDispatch.Named = .{ .operation = 1, .id = 0xc4a7 };
 
 fn end_of(kind: EndKind) pd.PendingDispatch.End {
@@ -571,12 +581,11 @@ fn run_ended(env: *Env) !void {
         .threw, .operation_failed => return,
     };
     const op = env.wal.op;
-    const data: []const u8 = if (end == .threw) "" else end_named_data;
     env.wal.append_run_ended(
         .fuzz_worker,
         env.clock_s,
         .{ .op = env.pending[at], .index = 0 },
-        .{ .reference = 0x7e5, .end = end_of(end), .data = data },
+        .{ .reference = 0x7e5, .end = end_of(end), .data = end_data_of(end) },
         &env.scratch,
     );
     env.pending_ends[at] = end;
@@ -881,9 +890,8 @@ fn verify(env: *Env) void {
         if (end == .none) {
             assert(held.state == .pending);
         } else {
-            const data: []const u8 = if (end == .threw) "" else end_named_data;
             assert(held.state == .ended);
-            assert(std.mem.eql(u8, held.end_data_slice(), data));
+            assert(std.mem.eql(u8, held.end_data_slice(), end_data_of(end)));
             assert(held.reference == 0x7e5);
         }
     }

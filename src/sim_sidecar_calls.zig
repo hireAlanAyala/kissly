@@ -436,7 +436,7 @@ test "calls: an answer taken whose writes fail leaves the failure's record alone
     try response.expect_failure(.failed);
     try std.testing.expectEqual(@as(u32, 1), h.failures_count());
     const header = h.failure_newest().?;
-    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_failed), header.cause);
+    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.write_constraint), header.cause);
     try std.testing.expectEqual(@intFromEnum(failure_record.Stage.execute_writes), header.stage);
     try std.testing.expectEqual(@as(u8, 1), header.call_number);
     try expect_frames(&h, &header, seen_last(&h));

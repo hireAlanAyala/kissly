@@ -1,6 +1,11 @@
-// A failure's class (protocol 26): why a phase, or a worker's run,
-// failed, in every language. A RESULT with the failure flag carries
-// `[class: u8][text]` (src/framework/protocol.zig, `FailureClass`):
+// A failure, as a RESULT with the failure flag carries it (protocol 28,
+// src/framework/protocol.zig, `Failure`):
+//
+//   [class: u8][place_len: u16 BE][place][text_len: u16 BE][text]
+//
+// The place is the line of the project's to open (`src/a.ts:14:22`), and
+// empty when none is known. The class says why a phase, or a worker's
+// run, failed, in every language:
 //
 //   threw            the handler's code failed in any way but the SDK's
 //                    assert: a throw of any type
@@ -17,8 +22,8 @@
 // this one had not been (src/framework/server.zig; the adapters'
 // contract, 2.7).
 
-import { FailureClass, failure_text_max } from "./protocol_generated.js";
-import { thrownWords } from "./place.js";
+import { FailureClass, failure_place_max, failure_text_max } from "./protocol_generated.js";
+import { placeCarry, thrownWords } from "./place.js";
 
 export type FailureClassName = keyof typeof FailureClass;
 
@@ -70,6 +75,7 @@ export function phaseError(phase: string, operation: string, e: unknown, note = 
   const frames = typeof stack === "string"
     ? stack.split("\n").filter((line) => /^\s+at /.test(line)) : [];
   error.stack = [error.message, ...frames].join("\n");
+  placeCarry(error, e);
   // What it was: an assertion, a limit refused at the call, or a throw.
   return failureClassCarry(error, e);
 }
@@ -85,16 +91,36 @@ export function textCut(text: Uint8Array, max: number): Uint8Array {
   return text.subarray(0, end);
 }
 
-/** A failure's data, `[class][text]`, at `start` in `buf`; the text cut
- *  on a character to `textMax` bytes (`failure_text_max` for a CALL of
- *  the request region, `worker_result_max` for a worker's run): the
- *  class byte is not counted. Returns where it ends. */
+/** The end of `place` in at most `failure_place_max` bytes, on a
+ *  character: its line, and as much of its path as there is room for. */
+function placeCut(place: Uint8Array): Uint8Array {
+  if (place.length <= failure_place_max) return place;
+  let start = place.length - failure_place_max;
+  while (start < place.length && (place[start] & 0xc0) === 0x80) start += 1;
+  return place.subarray(start);
+}
+
+/** The most bytes of a failure's data. */
+export const failure_data_max = 1 + 2 + failure_place_max + 2 + failure_text_max;
+
+const encoder = new TextEncoder();
+
+/** A failure's data at `start` in `buf`, which has room for
+ *  `failure_data_max`: its class, its place, and its text, cut on a
+ *  character to `failure_text_max` bytes. The server refuses one that is
+ *  longer, so both are cut here. Returns where it ends. */
 export function failureDataWrite(
-  buf: Uint8Array, start: number, failureClass: FailureClassName, text: Uint8Array,
-  textMax: number = failure_text_max,
+  buf: Uint8Array, start: number, failureClass: FailureClassName, place: string, text: string,
 ): number {
-  const cut = textCut(text, textMax);
-  buf[start] = FailureClass[failureClass];
-  buf.set(cut, start + 1);
-  return start + 1 + cut.length;
+  let pos = start;
+  buf[pos] = FailureClass[failureClass]; pos += 1;
+  const placed = placeCut(encoder.encode(place));
+  const cut = textCut(encoder.encode(text), failure_text_max);
+  for (const part of [placed, cut]) {
+    buf[pos] = part.length >> 8;
+    buf[pos + 1] = part.length & 0xff;
+    buf.set(part, pos + 2);
+    pos += 2 + part.length;
+  }
+  return pos;
 }

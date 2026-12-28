@@ -75,9 +75,12 @@ pub const PendingDispatch = struct {
     recovered: bool = false,
     /// Valid when `state == .ended`.
     end: End = .none,
-    /// The data of the operation the run named: with an end that is
-    /// `named`, or `failed` with `named` (`end_fail_named` keeps it).
-    /// `end_data_len` is 0 for other ends.
+    /// With an end that is `named`, or `failed` with `named`
+    /// (`end_fail_named` keeps it): the data of the operation the run
+    /// named. With any other that is `failed`: why, in words, for the
+    /// failure operation's `reason`; empty when the end was read from a
+    /// log that did not hold it (`wal.format_version_reason`). With
+    /// `none`, empty.
     end_data: [constants.worker_result_max]u8 = undefined,
     end_data_len: u16 = 0,
     /// A pipeline slot is running the operation submitted for it.
@@ -189,7 +192,7 @@ pub const PendingDispatch = struct {
                 if (failed.named) |named| {
                     return named.operation != 0 and named_data_valid(data);
                 }
-                return data.len == 0;
+                return data.len <= protocol.failure_text_max;
             },
         }
     }
@@ -201,8 +204,8 @@ pub const PendingDispatch = struct {
     /// The run has come to its end: a RESULT, its deadline, its
     /// process's close; or, for a dispatch read from the log at start
     /// with no end there, the server that ran it stopping
-    /// (`no_answer`). `data` is a named operation's, and empty for any
-    /// other end. Set once (I3): only `end_fail_named` changes it
+    /// (`no_answer`). `data` is a named operation's, or why the run
+    /// failed (`end_data`), and empty for `none`. Set once (I3): only `end_fail_named` changes it
     /// afterwards.
     pub fn end_set(self: *PendingDispatch, end: End, data: []const u8) void {
         assert(!self.in_slot);
@@ -224,7 +227,8 @@ pub const PendingDispatch = struct {
             },
             .none => assert(data.len == 0),
             .failed => |failed| {
-                assert(data.len == 0);
+                assert(data.len > 0);
+                assert(data.len <= protocol.failure_text_max);
                 // Only a named operation that did not commit is
                 // `operation_failed` (`end_fail_named`): a run never
                 // ends so.
@@ -322,12 +326,12 @@ pub const PendingDispatch = struct {
     pub fn end_data_slice(self: *const PendingDispatch) []const u8 {
         assert(self.state == .ended);
         assert(self.end_data_len <= constants.worker_result_max);
-        if (!self.end_carries_data()) assert(self.end_data_len == 0);
+        if (self.end == .none) assert(self.end_data_len == 0);
         return self.end_data[0..self.end_data_len];
     }
 
     /// The end names an operation, whose data the dispatch keeps.
-    pub fn end_carries_data(self: *const PendingDispatch) bool {
+    fn end_names(self: *const PendingDispatch) bool {
         return switch (self.end) {
             .none => false,
             .named => true,
@@ -379,7 +383,8 @@ pub const PendingDispatch = struct {
             assert(self.lost == 0);
             return;
         }
-        assert((self.end_data_len > 0) == self.end_carries_data());
+        if (self.end_names()) assert(self.end_data_len > 0);
+        if (self.end == .none) assert(self.end_data_len == 0);
         switch (self.end) {
             .none => assert(self.lost == 0),
             .named => assert(self.lost < constants.submitted_lost_max),
@@ -408,7 +413,7 @@ pub const FailureNamed = struct {
 
 /// The body of a worker's failure operation, into `buf`:
 ///
-///   {"worker":"<name>","ended":"<tag>","data":<body>}
+///   {"worker":"<name>","ended":"<tag>","reason":"<why>","data":<body>}
 ///
 /// with, when `named` is given (`ended` is `operation_failed`),
 /// `,"named":{"operation":"<op>","id":"<32 hex>","data":<data>}`
@@ -417,11 +422,13 @@ pub const FailureNamed = struct {
 /// `named.data` the worker's, each copied as it is: both were checked
 /// to be JSON where they entered the server (`json_check.zig`), so the
 /// body parses. `name` and the named operation's name are operation
-/// names (`worker_operation`), so they need no escaping.
+/// names (`worker_operation`), so they need no escaping. `reason` is any
+/// text (`failure_reason_write`).
 pub fn failure_body_build(
     buf: []u8,
     name: []const u8,
     ended: protocol.WorkerEnded,
+    reason: []const u8,
     body: []const u8,
     named: ?FailureNamed,
 ) usize {
@@ -434,8 +441,11 @@ pub fn failure_body_build(
         for (name) |byte| assert(byte != '"' and byte != '\\');
     }
     const tag = @tagName(ended);
+    var reason_buf: [protocol.worker_failure_reason_max]u8 = undefined;
+    const reason_json = failure_reason_write(&reason_buf, reason);
     const parts = [_][]const u8{
-        "{\"worker\":\"", name, "\",\"ended\":\"", tag, "\",\"data\":", body,
+        "{\"worker\":\"",   name,        "\",\"ended\":\"", tag,
+        "\",\"reason\":\"", reason_json, "\",\"data\":",    body,
     };
     var pos: usize = 0;
     for (parts) |part| {
@@ -468,9 +478,51 @@ pub fn failure_body_build(
     buf[pos] = '}';
     pos += 1;
     assert(pos <= protocol.worker_failure_body_max);
-    assert(pos == name.len + tag.len + body.len + protocol.worker_failure_envelope.len +
-        named_size);
+    assert(pos == name.len + tag.len + reason_json.len + body.len +
+        protocol.worker_failure_envelope.len + named_size);
     return pos;
+}
+
+/// `reason` as the inside of a JSON string, in `buf`: quotes,
+/// backslashes and control characters escaped, a byte that is no UTF-8
+/// as `?`, cut on a character to `protocol.worker_failure_reason_max`
+/// bytes as escaped.
+fn failure_reason_write(
+    buf: *[protocol.worker_failure_reason_max]u8,
+    reason: []const u8,
+) []const u8 {
+    assert(reason.len <= protocol.failure_text_max);
+    const hex = "0123456789abcdef";
+    var pos: usize = 0;
+    var index: usize = 0;
+    while (index < reason.len) {
+        const byte = reason[index];
+        var escape: [6]u8 = undefined;
+        var taken: usize = 1;
+        const part: []const u8 = switch (byte) {
+            '"' => "\\\"",
+            '\\' => "\\\\",
+            '\n' => "\\n",
+            0x00...0x09, 0x0b...0x1f => part: {
+                escape = .{ '\\', 'u', '0', '0', hex[byte >> 4], hex[byte & 0xf] };
+                break :part &escape;
+            },
+            else => part: {
+                const len = std.unicode.utf8ByteSequenceLength(byte) catch break :part "?";
+                if (index + len > reason.len) break :part "?";
+                const character = reason[index..][0..len];
+                if (!std.unicode.utf8ValidateSlice(character)) break :part "?";
+                taken = len;
+                break :part character;
+            },
+        };
+        if (pos + part.len > buf.len) break;
+        stdx.copy_disjoint(.exact, u8, buf[pos..][0..part.len], part);
+        pos += part.len;
+        index += taken;
+    }
+    assert(pos <= buf.len);
+    return buf[0..pos];
 }
 
 pub fn PendingIndexType(comptime max_in_flight: u8) type {
@@ -793,7 +845,7 @@ test "PendingDispatch: a run's end, and a named operation that did not commit" {
     for ([_]protocol.WorkerEnded{ .threw, .no_answer }) |ended| {
         var failed = make_test_dispatch(11, "charge_payment");
         failed.state = .running;
-        failed.end_set(.{ .failed = .{ .ended = ended } }, "");
+        failed.end_set(.{ .failed = .{ .ended = ended } }, "why");
         failed.invariants();
         const expected: PendingDispatch.End = .{ .failed = .{ .ended = ended } };
         try std.testing.expectEqual(expected, failed.end);
@@ -804,7 +856,7 @@ test "PendingDispatch: a recovered dispatch ends with no answer, from pending" {
     var dispatch = make_test_dispatch(10, "charge_payment");
     dispatch.recovered = true;
     dispatch.invariants();
-    dispatch.end_set(.{ .failed = .{ .ended = .no_answer } }, "");
+    dispatch.end_set(.{ .failed = .{ .ended = .no_answer } }, "it is gone");
     dispatch.invariants();
     try std.testing.expectEqual(PendingDispatch.State.ended, dispatch.state);
 
@@ -813,7 +865,7 @@ test "PendingDispatch: a recovered dispatch ends with no answer, from pending" {
     assert(index.add(make_test_dispatch(10, "charge_payment")));
     const entry = index.find_mut(.{ .op = 10, .index = 0 }).?;
     entry.recovered = true;
-    entry.end_set(.{ .failed = .{ .ended = .no_answer } }, "");
+    entry.end_set(.{ .failed = .{ .ended = .no_answer } }, "it is gone");
     index.invariants();
     index.resolve(.{ .op = 10, .index = 0 });
     try std.testing.expectEqual(@as(u8, 0), index.len);
@@ -851,19 +903,21 @@ test "PendingDispatch: the end entry 5 gives, read back in the log's order" {
 
     // A failure sets it once.
     var threw = make_test_dispatch(11, "charge_payment");
-    try std.testing.expect(threw.end_recovered(.{ .failed = .{ .ended = .threw } }, ""));
+    try std.testing.expect(threw.end_recovered(.{ .failed = .{ .ended = .threw } }, "why"));
+    try std.testing.expectEqualStrings("why", threw.end_data_slice());
     threw.invariants();
     try std.testing.expect(!threw.end_recovered(.{ .failed = .{ .ended = .no_answer } }, ""));
 
     // Ends no run comes to, or with data they cannot have, are refused
     // and change nothing.
     var other = make_test_dispatch(12, "charge_payment");
+    const reason_long = [_]u8{'w'} ** (protocol.failure_text_max + 1);
     const refused = [_]struct { end: PendingDispatch.End, data: []const u8 }{
         .{ .end = .none, .data = "" },
         .{ .end = .{ .named = .{ .operation = 0, .id = 1 } }, .data = data },
         .{ .end = .{ .named = named }, .data = "" },
         .{ .end = .{ .named = named }, .data = "1" },
-        .{ .end = .{ .failed = .{ .ended = .threw } }, .data = "{}" },
+        .{ .end = .{ .failed = .{ .ended = .threw } }, .data = &reason_long },
         .{ .end = .{ .failed = .{ .ended = .operation_failed } }, .data = "" },
         .{ .end = .{ .failed = .{ .ended = .threw, .named = named } }, .data = data },
     };
@@ -881,6 +935,7 @@ test "failure_body_build: the body at its largest fits" {
     const body_max = constants.worker_args_max - dispatch_args_id_size;
     const body = [_]u8{'1'} ** body_max;
     const data = [_]u8{'2'} ** constants.worker_result_max;
+    const reason = [_]u8{'w'} ** protocol.failure_text_max;
 
     // Every tag at the largest name and body; `operation_failed` with
     // the largest named call, which is the largest body of all.
@@ -890,7 +945,7 @@ test "failure_body_build: the body at its largest fits" {
             .id = std.math.maxInt(u128),
             .data = &data,
         } else null;
-        const len = failure_body_build(&buf, &name, ended, &body, named);
+        const len = failure_body_build(&buf, &name, ended, &reason, &body, named);
         try std.testing.expect(len <= protocol.worker_failure_body_max);
         try std.testing.expect(std.mem.startsWith(u8, buf[0..len], "{\"worker\":\"www"));
         if (named == null) {
@@ -902,25 +957,46 @@ test "failure_body_build: the body at its largest fits" {
     }
 
     // The layout, at its smallest.
-    const small = failure_body_build(&buf, "charge_payment", .threw, "{}", null);
+    const why = "no such column: \"qty\"\n\x01\\ é\xff";
+    const small = failure_body_build(&buf, "charge_payment", .threw, why, "{}", null);
     try std.testing.expectEqualSlices(
         u8,
-        "{\"worker\":\"charge_payment\",\"ended\":\"threw\",\"data\":{}}",
+        "{\"worker\":\"charge_payment\",\"ended\":\"threw\"," ++
+            "\"reason\":\"no such column: \\\"qty\\\"\\n\\u0001\\\\ é?\",\"data\":{}}",
         buf[0..small],
     );
-    const failed = failure_body_build(&buf, "a", .operation_failed, "[1]", .{
+    const failed = failure_body_build(&buf, "a", .operation_failed, "why", "[1]", .{
         .operation = "payment_charged",
         .id = 0x0f0e0d0c0b0a09080706050403020100,
         .data = "{\"charge_id\":\"ch_1\"}",
     });
     try std.testing.expectEqualSlices(
         u8,
-        "{\"worker\":\"a\",\"ended\":\"operation_failed\",\"data\":[1]," ++
+        "{\"worker\":\"a\",\"ended\":\"operation_failed\",\"reason\":\"why\",\"data\":[1]," ++
             "\"named\":{\"operation\":\"payment_charged\"," ++
             "\"id\":\"0f0e0d0c0b0a09080706050403020100\"," ++
             "\"data\":{\"charge_id\":\"ch_1\"}}}",
         buf[0..failed],
     );
+}
+
+test "failure_reason_write: cut on a character, and never past its most" {
+    var buf: [protocol.worker_failure_reason_max]u8 = undefined;
+    // Every byte escaped into six: 170 of them, and no part of the next.
+    const controls: [protocol.failure_text_max]u8 = @splat(0x01);
+    const escaped = failure_reason_write(&buf, &controls);
+    try std.testing.expectEqual(@as(usize, 6 * 170), escaped.len);
+    try std.testing.expect(std.mem.endsWith(u8, escaped, "\\u0001"));
+    // A character of two bytes that would be cut in half is left out.
+    const long = "\"" ++ "é" ** 511;
+    comptime assert(long.len == protocol.failure_text_max - 1);
+    const cut = failure_reason_write(&buf, long);
+    try std.testing.expectEqual(@as(usize, protocol.worker_failure_reason_max), cut.len);
+    const longer = failure_reason_write(&buf, long ++ "x");
+    try std.testing.expectEqualSlices(u8, cut, longer);
+    // A character cut short at the end of the text is not one.
+    try std.testing.expectEqualStrings("a?", failure_reason_write(&buf, "a\xc3"));
+    try std.testing.expectEqualStrings("", failure_reason_write(&buf, ""));
 }
 
 test "PendingIndex: the dispatches of one entry are separate" {
@@ -940,7 +1016,7 @@ test "PendingIndex: the dispatches of one entry are separate" {
 
     const resolved = index.find_mut(.{ .op = 10, .index = 0 }).?;
     resolved.state = .running;
-    resolved.end_set(.{ .failed = .{ .ended = .threw } }, "");
+    resolved.end_set(.{ .failed = .{ .ended = .threw } }, "why");
     index.resolve(.{ .op = 10, .index = 0 });
     try std.testing.expectEqual(@as(u8, 1), index.len);
     try std.testing.expect(index.find(.{ .op = 10, .index = 0 }) == null);

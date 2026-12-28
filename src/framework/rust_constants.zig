@@ -108,8 +108,23 @@ const constants = [_]Constant{
     ),
     constant(
         "failure_text_max",
-        "The most bytes of a failure's text, after its class byte.",
+        "The most bytes of a failure's text.",
         protocol.failure_text_max,
+    ),
+    constant(
+        "failure_place_max",
+        "The most bytes of a failure's place.",
+        protocol.failure_place_max,
+    ),
+    constant(
+        "query_failure_text_max",
+        "The most bytes of the reason a query did not run.",
+        protocol.query_failure_text_max,
+    ),
+    constant(
+        "declined_id_max",
+        "The most bytes of the id a declined route gave.",
+        protocol.declined_id_max,
     ),
     constant("queries_max", "The most queries of one prefetch.", protocol.queries_max),
     constant(
@@ -189,6 +204,16 @@ const enums = [_]Enum{
         .type = protocol.FailureClass,
         .rust_name = "FailureClass",
         .doc = "A failure's class, the first byte of its data (protocol 26).",
+    },
+    .{
+        .type = protocol.SqlFault,
+        .rust_name = "SqlFault",
+        .doc = "Why a query did not run, the byte after a QUERY_RESULT's query id (0: it did).",
+    },
+    .{
+        .type = protocol.RouteDecline,
+        .rust_name = "RouteDecline",
+        .doc = "How a route turned a request away, the first byte of its data (protocol 28).",
     },
     .{ .type = protocol.QueryMode, .rust_name = "QueryMode", .doc = "A query's mode." },
     .{

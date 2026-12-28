@@ -15,6 +15,7 @@
 // Run: npx tsx packages/ts/test/sidecar_limits_test.ts
 
 import net from "node:net";
+import { declinedRead, failureRead, failureSaid } from "./failure_data.ts";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -25,7 +26,7 @@ import { assert } from "../src/assert.ts";
 import { createSidecar, type SidecarRegistry } from "../src/sidecar.ts";
 import { crcFrame, REGION_OFFSETS } from "../src/shm_layout.ts";
 import {
-  buildCallFrame, cell_value_max, declarations_max, FailureClass, frame_max,
+  buildCallFrame, cell_value_max, declarations_max, declined_id_max, frame_max,
   operation_context_size, page_max, ItemKind, items_max, ProcessRole, queries_max, HandoffRegion,
   ResultFlag, sql_max, writes_max,
 } from "../src/protocol_generated.ts";
@@ -364,6 +365,21 @@ const handlers: Record<string, any> = {
     handle: () => "ok",
     render: (_ctx: any, p: any) => p.html("routed", {}),
   },
+  // Two routes of one address, each turning it away in the way the
+  // address names; `_too` in the second alone.
+  route_declines: {
+    route: (req: any) => ({ nothing: [undefined], zero: [0], id: [{ id: "B3" }], id_number: [{ id: 5 }],
+      id_long: [{ id: "é".repeat(100) }] } as any)[req.params.how]?.[0] ??
+      (req.params.how === "nothing" ? undefined : null),
+    handle: () => "ok",
+    render: (_ctx: any, p: any) => p.html("never", {}),
+  },
+  route_declines_too: {
+    route: (req: any) => req.params.how === "nothing_too" ? undefined
+      : req.params.how === "id_too" ? { id: "b3" } : null,
+    handle: () => "ok",
+    render: (_ctx: any, p: any) => p.html("never", {}),
+  },
   // Renders that return something: a render writes on page and returns
   // nothing.
   render_object: { handle: () => "ok", render: () => ({ page: "x" }) },
@@ -447,6 +463,11 @@ const registry: SidecarRegistry = {
     },
     { method: "post", pattern: "/time", operation: "time_phases", query_params: [] },
     { method: "post", pattern: "/ids/:id", operation: "route_id", query_params: [] },
+    { method: "post", pattern: "/declines/:how", operation: "route_declines", query_params: [] },
+    {
+      method: "post", pattern: "/declines/:how", operation: "route_declines_too",
+      query_params: [],
+    },
   ],
   prefetchKeyMap: table({
     rows: [{ key: "a", mode: "query" }, { key: "b", mode: "queryAll" }],
@@ -468,7 +489,7 @@ const registry: SidecarRegistry = {
   // query has one parameter, the operation's time.
   prefetchParams: table({
     prefetch_undefined: [{ params: [{ source: "body_field", field: "nmae" }] }],
-    route_body: [], route_id: [], time_phases: [{ params: [{ source: "now" }] }],
+    route_body: [], route_id: [], route_declines: [], time_phases: [{ params: [{ source: "now" }] }],
   }),
   OperationValues: table(OperationValues),
   // A project's own body limit (`body_max` in .tigerweb), not the default.
@@ -721,17 +742,16 @@ async function handle(operation: string) {
   return call("handle_render", handleRenderArgs(operation, 0, []));
 }
 
-/** A failure's text, after its class (protocol 26). */
+/** A failure's text, and its place after it (protocol 28). */
 function failure(answer: { flag: number; data: Uint8Array }): string {
   return answer.flag === ResultFlag.failure
-    ? decoder.decode(answer.data.subarray(1)) : `(flag ${answer.flag})`;
+    ? failureSaid(answer.data) : `(flag ${answer.flag})`;
 }
 
 /** A failure's class, by its name (failure.ts), or what the answer is. */
 function failureClass(answer: { flag: number; data: Uint8Array }): string {
   if (answer.flag !== ResultFlag.failure) return `(flag ${answer.flag})`;
-  const name = Object.entries(FailureClass).find(([, value]) => value === answer.data[0]);
-  return name === undefined ? `(class ${answer.data[0]})` : name[0];
+  return failureRead(answer.data).class;
 }
 
 /** The write count of a successful handle answer with status "ok". */
@@ -1225,6 +1245,45 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
     check(`one trip: id ${bad} is a route that does not match`,
       one.flag === ResultFlag.route_declined, failure(one));
   }
+}
+
+// --- A route that turns a request away says which action's it is, and
+// how, on either trip (protocol 28): null, nothing at all, or an id that
+// is none, with the id. A mistake is said before another route's null;
+// of nulls, the first. An address with no route says so.
+{
+  const cases: Array<[string, string, string, string]> = [
+    ["null", "route_declines", "returned_null", ""],
+    ["nothing", "route_declines", "returned_nothing", ""],
+    ["id", "route_declines", "id_malformed", "B3"],
+    ["id_number", "route_declines", "id_malformed", "5"],
+    ["id_long", "route_declines", "id_malformed", "é".repeat(declined_id_max / 2)],
+    ["nothing_too", "route_declines_too", "returned_nothing", ""],
+    ["id_too", "route_declines_too", "id_malformed", "b3"],
+  ];
+  for (const [how, operation, decline, id] of cases) {
+    const path = `/declines/${how}`;
+    const expected = JSON.stringify({ decline, operation: OperationValues[operation], id });
+    for (const [trips, answer] of [
+      ["two trips", await call("route_prefetch", routePrefetchArgs(path))],
+      ["one trip", await call("handle_render", handleRenderRoutedArgs("route_declines", path))],
+    ] as const) {
+      check(`${trips}: ${path} is .${operation}'s, ${decline}`,
+        answer.flag === ResultFlag.route_declined &&
+          JSON.stringify(declinedRead(answer.data)) === expected,
+        answer.flag === ResultFlag.route_declined
+          ? JSON.stringify(declinedRead(answer.data)) : failure(answer));
+    }
+  }
+  const nowhere = await call("route_prefetch", routePrefetchArgs("/nowhere"));
+  check("an address with no route names no action", nowhere.flag === ResultFlag.route_declined &&
+    JSON.stringify(declinedRead(nowhere.data)) ===
+      JSON.stringify({ decline: "no_match", operation: 0, id: "" }), failure(nowhere));
+  // None of the three: `return count` of a count that is 0.
+  const zero = await call("route_prefetch", routePrefetchArgs("/declines/zero"));
+  check("a route that returns 0 fails, and says what a route returns", failure(zero).startsWith(
+    "[route] .route_declines: route returned 0: a route returns an object to run the action, " +
+      "or null to turn the request away"), failure(zero));
 }
 
 // --- A render writes its answer on page and returns nothing. A value

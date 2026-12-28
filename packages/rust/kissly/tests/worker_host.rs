@@ -3,7 +3,7 @@
 //! test's own (`Turns`), against `frames.json`'s worker frames byte for
 //! byte; a run that fails, then one answered as in a fresh process; the
 //! limit of a run's queries; a run the server stops, and none after it;
-//! a long message cut before its place; and, in children of this binary
+//! a long message cut and its place whole; and, in children of this binary
 //! (`worker_child`), a run that replaces the panic hook ending the
 //! process.
 
@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use json::vector;
 use kissly::__kissly_glue::{Ended, Stopped, Turns, WorkerProcess};
 use kissly::Id;
-use kissly::protocol_generated::{FailureClass, ResultFlag, WORKER_QUERIES_MAX, WORKER_RESULT_MAX};
+use kissly::protocol_generated::{FAILURE_TEXT_MAX, FailureClass, ResultFlag, WORKER_QUERIES_MAX};
 
 fn vector_frame(name: &str) -> Vec<u8> {
     let frames = vector("frames.json").get("frames").items();
@@ -71,11 +71,16 @@ impl Turns for Server {
 /// The vectors' QUERY_RESULT for the query `query`: its row set, after
 /// that query's own request and query ids.
 fn stock(query: &[u8]) -> Result<Vec<u8>, Stopped> {
-    let vector = vector_frame("QUERY_RESULT: a worker's query answered");
+    Ok(answered(query, "QUERY_RESULT: a worker's query answered"))
+}
+
+/// The vectors' frame `name`, as the answer to `query`.
+fn answered(query: &[u8], name: &str) -> Vec<u8> {
+    let vector = vector_frame(name);
     let mut answer = query[..11].to_vec();
     answer[0] = vector[0];
     answer.extend_from_slice(&vector[11..]);
-    Ok(answer)
+    answer
 }
 
 fn charge(request_id: u64, amount: i64) -> Vec<u8> {
@@ -98,8 +103,8 @@ fn run(frame: &[u8], server: &mut Server) -> (Ended, Vec<u8>) {
 fn failure(answer: &[u8]) -> (FailureClass, String) {
     let (_, flag, data) = wire::result_read(answer).expect("a RESULT");
     assert!(flag == ResultFlag::Failure, "not a failure: {flag:?}");
-    let (class, text) = wire::failure_read(data).unwrap();
-    (class, String::from_utf8(text.to_vec()).unwrap())
+    let read = wire::failure_read(data).unwrap();
+    (read.class, read.said())
 }
 
 #[test]
@@ -185,17 +190,26 @@ fn a_failed_run_then_one_answered_as_the_first() {
 
 #[test]
 fn the_servers_answers_to_a_query() {
-    // No row set: the server could not run it, and the worker reads why.
-    let mut server = Server::new(Box::new(|query: &[u8]| {
-        let mut header = query[..11].to_vec();
-        header[0] = 0x13;
-        Ok(header)
-    }));
+    // It did not run, and the worker reads why.
+    let refused = "QUERY_RESULT: a worker's query that did not run, and why";
+    let mut server = Server::new(Box::new(|query: &[u8]| Ok(answered(query, refused))));
     let (class, text) = failure(&run(&charge(3, 1), &mut server).1);
     assert!(
-        class == FailureClass::Threw && text.contains("could not run the query"),
+        class == FailureClass::Threw && text.contains("no such column: qty"),
         "{text}"
     );
+    // An outcome that is none, one with no reason, and the answer of
+    // protocol 27, which had neither: each unreadable, never no rows.
+    for tail in [&[9, 0, 1, b'x'][..], &[1, 0, 0], &[]] {
+        let mut server = Server::new(Box::new(|query: &[u8]| {
+            let mut answer = answered(query, refused);
+            answer.truncate(11);
+            answer.extend_from_slice(tail);
+            Ok(answer)
+        }));
+        let (class, text) = failure(&run(&charge(3, 1), &mut server).1);
+        assert!(class == FailureClass::CallUnreadable, "{text}");
+    }
     // The answer of another query: the server broke the turns.
     let mut server = Server::new(Box::new(|query: &[u8]| {
         let mut answer = stock(query)?;
@@ -244,16 +258,17 @@ fn no_run_after_one_the_server_stopped() {
 }
 
 #[test]
-fn a_long_message_is_cut_before_its_place() {
+fn a_long_message_is_cut_and_its_place_is_whole() {
     let (class, text) = failure(&run(&charge(5, -6), &mut Server::new(Box::new(stock))).1);
-    let (message, place) = text.rsplit_once(" (").unwrap();
+    let (message, place) = text.rsplit_once(" (at ").unwrap();
     let message = message.strip_prefix("[worker] .charge_payment: ").unwrap();
     assert!(class == FailureClass::Threw && message.chars().all(|c| c == 'x'));
     assert!(
         place.starts_with(project::FILE) && place.ends_with(')'),
         "{place}"
     );
-    assert!(text.len() == WORKER_RESULT_MAX);
+    let message = "[worker] .charge_payment: ".len() + message.len();
+    assert!(message == FAILURE_TEXT_MAX);
 }
 
 /// A worker's crate has no lints: a run that replaces the hook ends the

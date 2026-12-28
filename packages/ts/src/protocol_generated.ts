@@ -37,6 +37,24 @@ export const FailureClass = {
   call_unreadable: 4,
 } as const;
 
+export const SqlFault = {
+  sql: 1,
+  constraint: 2,
+  several_rows: 3,
+  rows_unexpected: 4,
+  limit: 5,
+  locked: 6,
+  disk_full: 7,
+  database: 8,
+} as const;
+
+export const RouteDecline = {
+  returned_null: 1,
+  returned_nothing: 2,
+  id_malformed: 3,
+  no_match: 4,
+} as const;
+
 export const QueryMode = {
   query: 0,
   query_all: 1,
@@ -71,7 +89,7 @@ export const column_name_max = 128;
 export const cell_value_max = 65535;
 export const sql_max = 4096;
 export const writes_max = 21;
-export const protocol_version = 27;
+export const protocol_version = 28;
 export const ready_frame_size = 48;
 export const dispatches_per_handle_max = 4;
 export const submitted_dispatches_max = 1;
@@ -80,13 +98,16 @@ export const worker_args_max = 4096;
 export const worker_result_max = 4096;
 export const worker_queries_max = 64;
 export const failure_text_max = 1024;
+export const failure_place_max = 512;
+export const query_failure_text_max = 256;
+export const declined_id_max = 64;
 export const queries_max = 16;
 export const declarations_max = 131072;
 export const body_max_default = 4096;
 export const page_max = 130320;
 export const operation_context_size = 92;
 export const worker_processes_max = 16;
-export const worker_failure_body_max = 8616;
+export const worker_failure_body_max = 9652;
 export const items_max = 16;
 export const json_depth_max = 16;
 export const selector_max = 256;

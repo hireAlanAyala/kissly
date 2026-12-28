@@ -1,5 +1,7 @@
-//! Why a CALL failed, as its answer says it (protocol 26): a class and a
-//! text, `[class: u8][text]` after the failure flag. `limit` is the SDK's
+//! Why a CALL failed, as its answer says it (protocol 28): a class, a
+//! place in the project's source (empty when there is none to give) and
+//! a text, `[class: u8][place_len: u16 BE][place][text_len: u16 BE]
+//! [text]` after the failure flag. `limit` is the SDK's
 //! refusal of a limit of the wire's at the call that met it, its text
 //! naming the constant; `call_unreadable` is a CALL the SDK could not
 //! read, before any handler ran; `threw` is anything else of the
@@ -10,11 +12,13 @@ use std::fmt;
 
 use crate::protocol_generated::FailureClass;
 
-/// A failure: its class, and its text for the server's log.
+/// A failure: its class, its text for the server's log, and where in the
+/// project's source it happened (`src/todos.rs:12`), or nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusal {
     pub class: FailureClass,
     pub text: String,
+    pub place: String,
 }
 
 impl Refusal {
@@ -23,6 +27,7 @@ impl Refusal {
         Refusal {
             class: FailureClass::Limit,
             text: text.into(),
+            place: String::new(),
         }
     }
 
@@ -31,6 +36,7 @@ impl Refusal {
         Refusal {
             class: FailureClass::CallUnreadable,
             text: text.into(),
+            place: String::new(),
         }
     }
 
@@ -40,6 +46,7 @@ impl Refusal {
         Refusal {
             class: FailureClass::Threw,
             text: text.into(),
+            place: String::new(),
         }
     }
 
@@ -49,13 +56,18 @@ impl Refusal {
         Refusal {
             class: self.class,
             text: format!("{prefix}: {}", self.text),
+            place: self.place,
         }
     }
 }
 
 impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{} ({})", self.text, self.class.name())
+        write!(formatter, "{}", self.text)?;
+        if !self.place.is_empty() {
+            write!(formatter, " (at {})", self.place)?;
+        }
+        write!(formatter, " ({})", self.class.name())
     }
 }
 
@@ -75,9 +87,24 @@ pub fn text_cut(text: &str, max: usize) -> &str {
     &text[..end]
 }
 
+/// `place` in at most `max` bytes, its end kept: the file's name and its
+/// line are there, and a long path loses its first folders.
+pub fn place_cut(place: &str, max: usize) -> &str {
+    if place.len() <= max {
+        return place;
+    }
+    let mut start = place.len() - max;
+    // A character is at most 4 bytes: the loop runs at most 3 times.
+    while !place.is_char_boundary(start) {
+        start += 1;
+    }
+    assert!(place.len() - start <= max);
+    &place[start..]
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Refusal, text_cut};
+    use super::{Refusal, place_cut, text_cut};
     use crate::protocol_generated::FailureClass;
 
     #[test]
@@ -90,6 +117,17 @@ mod tests {
         assert!(text_cut("😀", 3).is_empty());
         assert!(text_cut("x😀", 4) == "x");
         assert!(text_cut("", 0).is_empty());
+    }
+
+    #[test]
+    fn a_place_keeps_its_end() {
+        assert!(place_cut("src/a.rs:1", 10) == "src/a.rs:1");
+        assert!(place_cut("src/a.rs:1", 6) == "a.rs:1");
+        assert!(place_cut("é:1", 3) == ":1");
+        let mut refusal = Refusal::threw("t");
+        assert!(refusal.to_string() == "t (threw)");
+        refusal.place = "src/a.rs:1".to_owned();
+        assert!(refusal.within("p").to_string() == "p: t (at src/a.rs:1) (threw)");
     }
 
     #[test]

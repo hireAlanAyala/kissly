@@ -116,7 +116,7 @@ test "example shop: a handler that oversells is stopped by the schema's CHECK" {
         return error.TestUnexpectedResult;
     for ([_][]const u8{
         "Nothing was changed.",
-        "cause      write_failed (application)&#10;applied    nothing",
+        "cause      write_constraint (application)&#10;applied    nothing",
         "&#10;error      " ++ refused_text,
     }) |part| {
         if (std.mem.indexOf(u8, oversold.body, part) == null) {
@@ -150,7 +150,7 @@ test "example shop: a handler that oversells is stopped by the schema's CHECK" {
         });
         try project_tests.replay_expect(shown, 0, &.{
             try shell.fmt("reference         {s}\n", .{hex}),
-            "write_failed",
+            "write_constraint",
             "application",
             "failure text      " ++ refused_text ++ "\n",
         }, &.{});
@@ -163,10 +163,10 @@ test "example shop: a handler that oversells is stopped by the schema's CHECK" {
             .reference = hex,
         });
         try project_tests.replay_expect(replayed, 0, &.{
-            "failed at execute_writes: write_failed (application)",
+            "failed at execute_writes: write_constraint (application)",
             "failure text      " ++ refused_text ++ "\n",
             "same: the handlers answer as they did. What failed came after their answer",
-            "(write_failed)",
+            "(write_constraint)",
         }, &.{"different"});
     }
 }

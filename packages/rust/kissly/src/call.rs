@@ -16,7 +16,9 @@ use std::num::NonZeroU32;
 
 use crate::failure::Refusal;
 use crate::id::Id;
-use crate::protocol_generated::{CallTag, RANDOM_SEED_SIZE, WORKER_NAME_MAX};
+use crate::protocol_generated::{
+    CallTag, QUERY_FAILURE_TEXT_MAX, RANDOM_SEED_SIZE, SqlFault, WORKER_NAME_MAX,
+};
 use crate::rows::RowSet;
 
 /// The longest name of a CALL (`function_name_max` in `protocol.zig`).
@@ -312,12 +314,23 @@ pub struct WorkerCall<'a> {
 }
 
 /// The answer to a worker's query:
-/// `[tag: QUERY_RESULT][request_id: u64 BE][query_id: u16 BE][row set]`.
+/// `[tag: QUERY_RESULT][request_id: u64 BE][query_id: u16 BE]
+/// [outcome: u8]`, then, for outcome 0, the row set, and for a
+/// `SqlFault`, why the query did not run: `[text_len: u16 BE][text]`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QueryResult<'a> {
     pub request_id: u64,
     pub query_id: u16,
-    pub rows: RowSet<'a>,
+    pub answered: QueryAnswered<'a>,
+}
+
+/// What the server made of a worker's query.
+#[derive(Clone, Debug, PartialEq)]
+pub enum QueryAnswered<'a> {
+    Rows(RowSet<'a>),
+    /// It did not run: what stopped it, and the database's own words,
+    /// never empty.
+    Failed(SqlFault, &'a str),
 }
 
 /// A frame's tag and request id, then a CALL's name.
@@ -534,17 +547,37 @@ pub fn query_result_read<'a>(frame: &'a [u8]) -> Result<QueryResult<'a>, Unreada
     let request_id = header(&mut reader, CallTag::QueryResult)?;
     let read = |reader: &mut Reader<'a>| -> Result<_, Refusal> {
         let query_id = reader.u16("a QUERY_RESULT's query id")?;
-        let rows = RowSet::read(reader)?;
+        let answered = query_answered_read(reader)?;
         reader.end("a QUERY_RESULT")?;
-        Ok((query_id, rows))
+        Ok((query_id, answered))
     };
-    let (query_id, rows) = read(&mut reader).map_err(|refusal| Unreadable {
+    let (query_id, answered) = read(&mut reader).map_err(|refusal| Unreadable {
         request_id: Some(request_id),
         refusal,
     })?;
     Ok(QueryResult {
         request_id,
         query_id,
-        rows,
+        answered,
     })
+}
+
+fn query_answered_read<'a>(reader: &mut Reader<'a>) -> Result<QueryAnswered<'a>, Refusal> {
+    let outcome = reader.u8("a QUERY_RESULT's outcome")?;
+    if outcome == 0 {
+        return Ok(QueryAnswered::Rows(RowSet::read(reader)?));
+    }
+    let Some(fault) = SqlFault::from_value(outcome) else {
+        return Err(Refusal::unreadable(format!(
+            "a QUERY_RESULT's outcome is {outcome}, which is none"
+        )));
+    };
+    let text = reader.text16("a QUERY_RESULT's reason")?;
+    if text.is_empty() || text.len() > QUERY_FAILURE_TEXT_MAX {
+        return Err(Refusal::unreadable(format!(
+            "a QUERY_RESULT's reason is {} bytes; it is 1 to {QUERY_FAILURE_TEXT_MAX}",
+            text.len()
+        )));
+    }
+    Ok(QueryAnswered::Failed(fault, text))
 }

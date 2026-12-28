@@ -62,6 +62,21 @@ for (const [name, value] of Object.entries(primitives.failure_classes)) {
 }
 out += `} as const;\n\n`;
 
+// Why a query did not run, the byte after a QUERY_RESULT's query id (0: it
+// did), and how a route turned a request away, the first byte of a
+// route_declined RESULT's data (protocol 28).
+out += `export const SqlFault = {\n`;
+for (const [name, value] of Object.entries(primitives.sql_faults)) {
+  out += `  ${name}: ${value},\n`;
+}
+out += `} as const;\n\n`;
+
+out += `export const RouteDecline = {\n`;
+for (const [name, value] of Object.entries(primitives.route_declines)) {
+  out += `  ${name}: ${value},\n`;
+}
+out += `} as const;\n\n`;
+
 out += `export const QueryMode = {\n`;
 for (const [name, value] of Object.entries(primitives.query_modes)) {
   out += `  ${name}: ${value},\n`;

@@ -8,14 +8,18 @@
 //! - the declarations alone (a submitted_prefetch's): `[query_count]`,
 //!   per query `[mode][sql_len: u16 BE][sql][parameter_count][values]`,
 //!   then `[key_count]`, per key `[key_len: u8][key][mode]`;
-//! - `route_declined`, no data;
+//! - `route_declined`: `[decline: u8][operation: u16 BE][id_len: u16 BE]
+//!   [id]`, how, by which action's route (0 when none takes the request),
+//!   and the id it gave, which here is always empty: a Rust route's id is
+//!   an `Id`, never a text that is none;
 //! - a handle answer: `[status_len: u16 BE][status][session][user: u128
 //!   LE, when the session names one][keep][write_count]`, per write
 //!   `[rows kind][rows: u32 BE]`, the writes, `[dispatch_count]`, per
 //!   dispatch `[name_len: u8][name][args_len: u16 BE][id: u128 LE][data]`,
 //!   then `[item_count]`, per item `[kind][len: u32 BE][bytes]`;
-//! - a failure: `[class][text]`, the text cut on a character to
-//!   `FAILURE_TEXT_MAX` bytes (`WORKER_RESULT_MAX` for a worker's run);
+//! - a failure, a worker's run's too: `[class: u8][place_len: u16 BE]
+//!   [place][text_len: u16 BE][text]`, the text cut on a character to
+//!   `FAILURE_TEXT_MAX` bytes, the place to the last `FAILURE_PLACE_MAX`;
 //! - a worker's: `[operation: u16 BE]`, 0 for none, else `[id: u128 LE]
 //!   [data]`.
 //!
@@ -23,14 +27,16 @@
 //! `limit` (`Declarations::push`, `Writes::push`, `Dispatches::push`,
 //! `items::Page`); what is known only once the answer is whole (a frame
 //! over `FRAME_MAX`, route data over the project's body limit) is refused
-//! here. Nothing is cut but a failure's text.
+//! here. Nothing is cut but a failure's text
+//! and place.
 
-use crate::failure::{Refusal, text_cut};
+use crate::failure::{Refusal, place_cut, text_cut};
 use crate::id::Id;
 use crate::protocol_generated::{
-    CallTag, DECLARATIONS_MAX, DISPATCHES_PER_HANDLE_MAX, FAILURE_TEXT_MAX, FRAME_MAX, ITEMS_MAX,
-    ItemKind, PROTOCOL_VERSION, ProcessRole, QUERIES_MAX, QueryMode, READY_FRAME_SIZE, ResultFlag,
-    SUBMITTED_DISPATCHES_MAX, WORKER_ARGS_MAX, WORKER_NAME_MAX, WORKER_RESULT_MAX, WRITES_MAX,
+    CallTag, DECLARATIONS_MAX, DISPATCHES_PER_HANDLE_MAX, FAILURE_PLACE_MAX, FAILURE_TEXT_MAX,
+    FRAME_MAX, ITEMS_MAX, ItemKind, PROTOCOL_VERSION, ProcessRole, QUERIES_MAX, QueryMode,
+    READY_FRAME_SIZE, ResultFlag, RouteDecline, SUBMITTED_DISPATCHES_MAX, WORKER_ARGS_MAX,
+    WORKER_NAME_MAX, WORKER_RESULT_MAX, WRITES_MAX,
 };
 use crate::value::{Value, statement_check};
 
@@ -212,9 +218,18 @@ pub fn route_result(
     frame_end(out, "the route result")
 }
 
-/// No route accepted the request.
-pub fn route_declined(out: &mut Vec<u8>, request_id: u64) {
+/// No route accepted the request: the route of the action `declined`
+/// returned `None`, or, with none, no route takes the request at all.
+pub fn route_declined(out: &mut Vec<u8>, request_id: u64, declined: Option<u16>) {
+    let (decline, operation) = match declined {
+        Some(operation) => (RouteDecline::ReturnedNull, operation),
+        None => (RouteDecline::NoMatch, 0),
+    };
+    assert!(declined != Some(0));
     result_begin(out, request_id, ResultFlag::RouteDeclined);
+    out.push(decline as u8);
+    out.extend_from_slice(&operation.to_be_bytes());
+    bytes16(out, b"");
 }
 
 /// A submitted_prefetch's answer: its declarations alone.
@@ -228,12 +243,13 @@ pub fn declarations(
     frame_end(out, "the declarations")
 }
 
-/// A request's failure: its class, and its text cut to
-/// `FAILURE_TEXT_MAX`.
+/// A failure, of a request or of a worker's run: its class, its place
+/// and its text, each cut to its limit.
 pub fn failure(out: &mut Vec<u8>, request_id: u64, refusal: &Refusal) {
     result_begin(out, request_id, ResultFlag::Failure);
     out.push(refusal.class as u8);
-    out.extend_from_slice(text_cut(&refusal.text, FAILURE_TEXT_MAX).as_bytes());
+    bytes16(out, place_cut(&refusal.place, FAILURE_PLACE_MAX).as_bytes());
+    bytes16(out, text_cut(&refusal.text, FAILURE_TEXT_MAX).as_bytes());
 }
 
 /// What a write says of the rows it changes (`.expect_rows`).
@@ -474,14 +490,6 @@ pub fn worker_named(
     out.extend_from_slice(&id_bytes(id));
     out.extend_from_slice(data.as_bytes());
     Ok(())
-}
-
-/// A worker's run that failed: its class, and its text cut to
-/// `WORKER_RESULT_MAX`.
-pub fn worker_failure(out: &mut Vec<u8>, request_id: u64, refusal: &Refusal) {
-    result_begin(out, request_id, ResultFlag::Failure);
-    out.push(refusal.class as u8);
-    out.extend_from_slice(text_cut(&refusal.text, WORKER_RESULT_MAX).as_bytes());
 }
 
 /// A worker's query: `[tag: QUERY][request_id: u64 BE][query_id: u16 BE]

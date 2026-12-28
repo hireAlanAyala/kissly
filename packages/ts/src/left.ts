@@ -9,7 +9,7 @@
 // and said as what is known, since a promise may have been left by one
 // before.
 
-import { thrownPlace, thrownWords } from "./place.js";
+import { placeSaid, thrownPlace, thrownWords } from "./place.js";
 
 let action_last = "";
 
@@ -20,16 +20,16 @@ export function actionRuns(action: string): void {
 }
 
 /** The failure of a promise that was left, on one line, as a phase's is
- *  written: for a CALL's answer. */
+ *  written: for a CALL's answer, beside its place (`thrownPlace`). */
 export function leftWords(reason: unknown): string {
   return `[action] .${action_last}: a promise failed that nobody waits for: ` +
-    `${thrownWords(reason)}${thrownPlace(reason)}`;
+    thrownWords(reason);
 }
 
 /** The same for the log, with the action, why and what to write. */
 function leftText(title: string, reason: unknown, why: string, help: string): string {
   const after = action_last === "" ? "" : `  = after: .${action_last}, the last to run\n`;
-  return `error: ${title}: ${thrownWords(reason)}${thrownPlace(reason)}\n${after}` +
+  return `error: ${title}: ${thrownWords(reason)}${placeSaid(thrownPlace(reason))}\n${after}` +
     `  = why: ${why}\n  = help: ${help}`;
 }
 

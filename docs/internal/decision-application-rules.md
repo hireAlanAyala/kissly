@@ -224,7 +224,8 @@ Only what makes option 1 visible and safe; no new API.
   bytes): `CHECK constraint failed: product_inventory_not_negative, in
   write 1: UPDATE products SET inventory = inventory - ?2 ...`
   (`Storage.write_failure`). Before, the record said only
-  `write_failed`, with no text.
+  `write_failed`, with no text. (Since 2026-12-27 the cause is
+  `write_constraint`: `decision-failure-record.md`.)
 - A write whose conflict clause is ROLLBACK (`UPDATE OR ROLLBACK`, or
   `ON CONFLICT ROLLBACK` in a schema) ends SQLite's transaction itself;
   the server's rollback then asserted a transaction was open and the

@@ -96,7 +96,7 @@ with the id and data the worker gave and no visitor or user, and
 renders nothing. A run that returns having named none runs nothing.
 If it threw, ran past its `// timeout` or lost its process, the
 operation its `// failed` line names runs instead, given
-`{ worker, ended, data }`: the worker's name, how the run ended, and
+`{ worker, ended, reason, data }`: the worker's name, how the run ended, and
 the data that was dispatched; and, when the run named an operation
 that did not commit, `named`: that operation, its id and its data.
 

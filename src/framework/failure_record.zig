@@ -198,13 +198,17 @@ pub const Cause = enum(u8) {
     /// refuses, a value over the cell limit, rows that do not fit).
     query_failed = 4,
     /// A handler's write failed; the transaction was rolled back.
+    /// Written by servers before the write's own causes (30 to 35),
+    /// for whatever stopped it: kept, so that their records read as what
+    /// they were.
     write_failed = 5,
     /// A Zig handle's writes or dispatches over a limit.
     handle_refused = 6,
     /// A Zig render's page larger than a response carries.
     page_too_large = 7,
     /// A committed handle's revocation or the log's marker could not
-    /// be written.
+    /// be written, and it was not the disk, its room or a lock
+    /// (`of_own_write`).
     commit_failed = 8,
     /// The server lacks room now: the pending index, the large
     /// response buffers.
@@ -286,6 +290,125 @@ pub const Cause = enum(u8) {
     /// its SDK could not read the CALL, and ran no handler code. No
     /// correct server sends such a CALL to a correct SDK.
     sidecar_call_unreadable = 29,
+    /// A rule of the table refused a handler's write: a CHECK, UNIQUE,
+    /// NOT NULL or foreign key, or a trigger's. The text has SQLite's
+    /// words for it, which name the rule. As for every cause of a write,
+    /// the transaction was rolled back.
+    write_constraint = 30,
+    /// The database cannot run a handler's write as it is written: a
+    /// table or column it does not have, a mistake in the SQL, a
+    /// statement that is no write, or one that asks for the clock.
+    write_refused = 31,
+    /// A handler's write changed another number of rows than it said
+    /// (`.expectRows`).
+    write_rows_unexpected = 32,
+    /// Another program held the database's lock for as long as SQLite
+    /// waits (`busy_timeout`), so a query or a write did not run. Tried
+    /// again, it can.
+    database_locked = 33,
+    /// The disk the database is on, or the database's own limit, is
+    /// full: a write did not run.
+    disk_full = 34,
+    /// The database's file, its disk or the memory failed a query or a
+    /// write: nothing in the SQL.
+    database_fault = 35,
+    /// An action's `route` returned null for a request to its address
+    /// (`protocol.RouteDecline`, protocol 28; before it, no record): the
+    /// request was answered as one no route takes. A route may mean it.
+    /// Its text says how the server read it, as for the two after it.
+    route_null = 36,
+    /// An action's `route` returned nothing: a path through it has no
+    /// `return`. Answered as `route_null` is.
+    route_nothing = 37,
+    /// An action's `route` returned an id that is not 32 lowercase hex
+    /// digits, which its text shows. Answered as `route_null` is.
+    route_id_malformed = 38,
+
+    /// The cause of a route that turned a request away, or null when no
+    /// action's did: nothing is recorded of an address no route takes.
+    pub fn of_decline(decline: protocol.RouteDecline) ?Cause {
+        return switch (decline) {
+            .returned_null => .route_null,
+            .returned_nothing => .route_nothing,
+            .id_malformed => .route_id_malformed,
+            .no_match => null,
+        };
+    }
+
+    /// Of `of_decline`.
+    pub fn declined(cause: Cause) bool {
+        return switch (cause) {
+            .route_null, .route_nothing, .route_id_malformed => true,
+            else => false,
+        };
+    }
+
+    /// Of `declined`, those a visitor can cause at will and that may be
+    /// no mistake of the route's: null is how it says "not mine", and an
+    /// id that is none is what the address or the body held. Recorded
+    /// only where every CALL is.
+    pub fn of_visitor(cause: Cause) bool {
+        return switch (cause) {
+            .route_null, .route_id_malformed => true,
+            else => false,
+        };
+    }
+
+    /// The cause of a handler's write that failed.
+    pub fn of_write(fault: protocol.SqlFault) Cause {
+        return switch (fault) {
+            .constraint => .write_constraint,
+            .sql, .limit => .write_refused,
+            .rows_unexpected => .write_rows_unexpected,
+            .locked => .database_locked,
+            .disk_full => .disk_full,
+            .database => .database_fault,
+            // A query's.
+            .several_rows => unreachable,
+        };
+    }
+
+    /// The cause of a write of the server's own, in a handle's
+    /// transaction, that failed.
+    pub fn of_own_write(fault: protocol.SqlFault) Cause {
+        return switch (fault) {
+            .locked => .database_locked,
+            .disk_full => .disk_full,
+            .database => .database_fault,
+            .constraint, .sql => .commit_failed,
+            .limit, .rows_unexpected, .several_rows => unreachable,
+        };
+    }
+
+    /// The cause of a prefetch's query that failed.
+    pub fn of_query(fault: protocol.SqlFault) Cause {
+        return switch (fault) {
+            .sql, .constraint, .limit => .query_failed,
+            .several_rows => .query_several_rows,
+            .locked => .database_locked,
+            .disk_full => .disk_full,
+            .database => .database_fault,
+            // A write's.
+            .rows_unexpected => unreachable,
+        };
+    }
+
+    /// The text of these is the database's or the server's, about the
+    /// statement that did not run: which, why, and its SQL. Always there.
+    pub fn of_statement(cause: Cause) bool {
+        return switch (cause) {
+            .query_several_rows,
+            .commit_failed,
+            .write_constraint,
+            .write_refused,
+            .write_rows_unexpected,
+            .database_locked,
+            .disk_full,
+            .database_fault,
+            => true,
+            else => false,
+        };
+    }
 
     /// The cause of a failure the sidecar answered, by its class
     /// (`protocol.FailureClass`): a worker's run's (`worker`) or a
@@ -337,9 +460,15 @@ pub fn kind_of(cause: Cause) Kind {
         .status_unknown,
         .get_writes,
         .write_failed,
+        .write_constraint,
+        .write_refused,
+        .write_rows_unexpected,
         .worker_failed,
         .refusal_unkept,
         .sidecar_assertion,
+        .route_null,
+        .route_nothing,
+        .route_id_malformed,
         => .application,
         .answer_over_limit,
         .handle_refused,
@@ -361,6 +490,9 @@ pub fn kind_of(cause: Cause) Kind {
         .worker_process_ended,
         .worker_server_restarted,
         .request_deadline,
+        .database_locked,
+        .disk_full,
+        .database_fault,
         => .infrastructure,
     };
 }

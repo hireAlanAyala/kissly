@@ -1013,9 +1013,9 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/storage.zig",
-                        .text = "else => std.mem.sliceTo(c.sqlite3_errmsg(self.db), " ++
-                            "0),\n                    };",
-                        .wrong = "else => \"the write failed\",\n                    };",
+                        .text = "self.raw_failed(fault, site, \"{s}\", " ++
+                            ".{c.sqlite3_errmsg(self.db)});",
+                        .wrong = "self.raw_failed(fault, site, \"the write failed\", .{});",
                         .fails = .{
                             .file = sim_failures,
                             .name = "failures: a request whose write breaks a CHECK: nothing " ++
@@ -1025,22 +1025,82 @@ pub const guarantees = [_]Guarantee{
                 },
             },
             .{
-                .says = "While it serves, a full disk, a lock and a damaged file are reported " ++
-                    "as what they are.",
-                .missing = .{
-                    .kind = .not_so,
-                    .happens = "They are reported as a write of your application that failed. " ++
-                        "SQLite's own words are in the failure's record (`tiger-web " ++
-                        "failures`), the kind beside them is wrong.",
-                    .meanwhile = "When a failure's text says that the database or disk is " ++
-                        "full, locked or malformed, look at the machine and not at your code.",
-                    .waits = "the causes while serving, which the work on starts and backups " ++
-                        "makes",
-                    .today = &.{
-                        .{
+                .says = "While it serves, a query or a write that met a full disk, another " ++
+                    "program's lock, or a damaged file or failing disk is reported as that, " ++
+                    "with SQLite's words, and not as your application's mistake.",
+                .mistakes = &.{
+                    .{
+                        .file = sim_failures,
+                        .name = "failures: a save that cannot be made is told by SQLite's own " ++
+                            "code, and nothing remains",
+                    },
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a write the full disk refuses is the disk's, " ++
+                            "not the application's",
+                    },
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: a damaged file is the database's fault, in a " ++
+                            "query and in a write",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = sim_failures,
+                        .name = "failures: a request whose write breaks a CHECK: nothing " ++
+                            "applied, the constraint named",
+                    },
+                    .{
+                        .file = sim_failures,
+                        .name = "failures: a named operation that meets a locked database is " ++
+                            "sent again, and commits",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/sqlite.zig",
+                        .text = ".disk_full => .disk_full,\n        .not_writable",
+                        .wrong = ".disk_full => .sql,\n        .not_writable",
+                        .fails = .{
                             .file = unit_guarantees,
-                            .name = "guarantees: a write the full disk refuses is told apart " ++
-                                "by its words alone",
+                            .name = "guarantees: a write the full disk refuses is the disk's, " ++
+                                "not the application's",
+                        },
+                    },
+                    .{
+                        .file = "src/framework/sqlite.zig",
+                        .text = "if (fault_of(db)) |fault| return switch (fault) {\n        " ++
+                            ".locked => .locked,",
+                        .wrong = "if (fault_of(db)) |fault| return switch (fault) {\n        " ++
+                            ".locked => .sql,",
+                        .fails = .{
+                            .file = sim_failures,
+                            .name = "failures: a save that cannot be made is told by SQLite's " ++
+                                "own code, and nothing remains",
+                        },
+                    },
+                    .{
+                        .file = "src/framework/sqlite.zig",
+                        .text = ".disk_error => .database,",
+                        .wrong = ".disk_error => .sql,",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: a damaged file is the database's fault, in a " ++
+                                "query and in a write",
+                        },
+                    },
+                    .{
+                        .file = "src/framework/failure_record.zig",
+                        .text = ".locked => .database_locked,\n            " ++
+                            ".disk_full => .disk_full,\n            " ++
+                            ".database => .database_fault,\n            // A query's.",
+                        .wrong = ".locked, .disk_full, .database => .write_refused,\n" ++
+                            "            // A query's.",
+                        .fails = .{
+                            .file = sim_failures,
+                            .name = "failures: a save that cannot be made is told by SQLite's " ++
+                                "own code, and nothing remains",
                         },
                     },
                 },
@@ -1200,9 +1260,9 @@ pub const guarantees = [_]Guarantee{
                     .{
                         .file = "src/framework/storage.zig",
                         .text = "if (c.sqlite3_stmt_readonly(real_stmt) == 0) " ++
-                            "{\n                log.mark",
+                            "{\n                self.raw_failed",
                         .wrong = "if (c.sqlite3_column_count(real_stmt) == 0) " ++
-                            "{\n                log.mark",
+                            "{\n                self.raw_failed",
                         .fails = .{
                             .file = unit_guarantees,
                             .name = "guarantees: a query that writes is refused by the server, " ++
@@ -1258,9 +1318,9 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/storage.zig",
-                        .text = "pos.* = query_raw_value(out_buf, pos.*, column, value) orelse " ++
-                            "return null;",
-                        .wrong = "pos.* = query_raw_value(out_buf, pos.*, column, value) " ++
+                        .text = "pos.* = self.query_raw_value(out_buf, pos.*, column, value) " ++
+                            "orelse return null;",
+                        .wrong = "pos.* = self.query_raw_value(out_buf, pos.*, column, value) " ++
                             "orelse return row_count;",
                         .fails = .{
                             .file = storage,
@@ -1317,9 +1377,10 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/storage.zig",
-                        .text = "self.raw_several_rows = true;\n                        " ++
-                            "log.mark.warn(\"query_raw: a query for one row found a second\", " ++
-                            ".{});\n                        return null;",
+                        .text = "self.raw_failed(.several_rows, \"query_raw\", " ++
+                            "\"a query for one row, \" ++\n                            " ++
+                            "\"found a second (read a list with queryAll)\", .{});\n" ++
+                            "                        return null;",
                         .wrong = "break;",
                         .fails = .{
                             .file = statement_cache,
@@ -2146,9 +2207,9 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/storage.zig",
-                        .text = "else => std.mem.sliceTo(c.sqlite3_errmsg(self.db), " ++
-                            "0),\n                    };",
-                        .wrong = "else => \"the write failed\",\n                    };",
+                        .text = "self.raw_failed(fault, site, \"{s}\", " ++
+                            ".{c.sqlite3_errmsg(self.db)});",
+                        .wrong = "self.raw_failed(fault, site, \"the write failed\", .{});",
                         .fails = .{
                             .file = sim_failures,
                             .name = "failures: a request whose write breaks a CHECK: nothing " ++
@@ -2172,9 +2233,9 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/storage.zig",
-                        .text = "else => std.mem.sliceTo(c.sqlite3_errmsg(self.db), " ++
-                            "0),\n                    };",
-                        .wrong = "else => \"the write failed\",\n                    };",
+                        .text = "self.raw_failed(fault, site, \"{s}\", " ++
+                            ".{c.sqlite3_errmsg(self.db)});",
+                        .wrong = "self.raw_failed(fault, site, \"the write failed\", .{});",
                         .fails = .{
                             .file = unit_guarantees,
                             .name = "guarantees: a NOT NULL broken by a write is refused, and " ++
@@ -2294,8 +2355,8 @@ pub const guarantees = [_]Guarantee{
                     .{
                         .file = "src/framework/storage.zig",
                         .text = "if (c.sqlite3_stmt_readonly(real_stmt) != 0) " ++
-                            "{\n                log.mark",
-                        .wrong = "if (false) {\n                log.mark",
+                            "{\n                self.raw_failed",
+                        .wrong = "if (false) {\n                self.raw_failed",
                         .fails = .{
                             .file = unit_guarantees,
                             .name = "guarantees: no statement of a handler begins, ends or " ++

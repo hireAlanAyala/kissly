@@ -118,11 +118,11 @@ static void *process(void *arg) {
         if (reply == HANDOFF_REPLY_REFUSED) abort();
         if (reply == HANDOFF_REPLY_STOPPED) {
           stopped = 1;
-        } else if (reply == HANDOFF_BROKEN || answer_len != 15) {
+        } else if (reply == HANDOFF_BROKEN || answer_len != 16) {
           atomic_fetch_add(&process_bad, 1);
         } else {
           uint32_t rows;
-          memcpy(&rows, copy + 11, 4);
+          memcpy(&rows, copy + HANDOFF_QUERY_RESULT_HEADER, 4);
           if (rows != rows_of(request_id, q)) atomic_fetch_add(&process_bad, 1);
         }
       }
@@ -271,8 +271,9 @@ int main(int argc, char **argv) {
       request[9] = (uint8_t)(query_id >> 8);
       request[10] = (uint8_t)query_id;
       uint32_t rows = rows_of(request_ids[i], query_id);
-      memcpy(request + 11, &rows, 4);
-      uint32_t answer_len = 15;
+      request[11] = 0;
+      memcpy(request + HANDOFF_QUERY_RESULT_HEADER, &rows, 4);
+      uint32_t answer_len = HANDOFF_QUERY_RESULT_HEADER + 4;
       uint32_t answer_crc = handoff_crc_frame(request, answer_len);
       memcpy(slot.header + HANDOFF_REQUEST_LEN, &answer_len, 4);
       memcpy(slot.header + HANDOFF_REQUEST_CRC, &answer_crc, 4);

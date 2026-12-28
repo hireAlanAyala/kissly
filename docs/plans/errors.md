@@ -9,13 +9,14 @@ Each step is worth having alone. The false ones first, then the lost, then
 what keeps the rest from growing. The old texts are changed as their code
 is worked on, not in one sweep.
 
-- [ ] 1. **Nothing false, nothing lost.**
+- [x] 1. **Nothing false, nothing lost.**
   - A save that fails is told by SQLite's own code: a rule of the table, a
-    wrong name, a locked database, a full disk. Today all four get the
-    advice about constraints.
+    wrong name, a locked database, a full disk.
   - A worker's failed query carries its reason to the worker, the record
-    and the failure action. Today it is in a log line that names nothing.
-  - A route that gives nothing usable is recorded, its three causes apart.
+    and the failure action.
+  - A route that gives nothing usable is said, its three causes apart. What
+    a visitor can cause at will (null, an id that is none) is recorded only
+    where every CALL is, and its log lines are bounded.
   - A log line about a request or a worker begins with its reference and
     names its action.
   - It is one change of the protocol: the class of a failure, its place
@@ -44,15 +45,13 @@ Later, if it is asked for: a page's failing script reported in production.
 
 What is left of the 114, 2026-12-27. A line goes when its test is there.
 
-With step 1:
-- `schema reset` that cannot delete a file does not say that the log is
-  already emptied. It is about data, so it goes first.
-- "Its route returned null", one text for three causes, with no line.
-- A worker's failed query: the reason is in another line of the log.
+Step 1 is done, and these are left of what it met:
+- A route that turned a request away: no line of the `return`.
 - A save that breaks a rule of a table: no line of the `db.execute`
   (step 3), and not the values.
 - A handler that loops for ever is recorded as the surroundings' fault.
-- A worker past its `// timeout`: not how long it waited, nor its line.
+- A worker past its `// timeout`: how long it waited is said, not its
+  line.
 - A refused start does not say that nothing was changed.
 
 In the build: `db.query` for a list passes, and fails at its first run; a

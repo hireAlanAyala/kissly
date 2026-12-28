@@ -15,6 +15,7 @@
 //
 // Run: npx tsx packages/ts/test/worker_host_test.ts (Linux: /dev/shm)
 
+import { failureRead, failureSaid } from "./failure_data.ts";
 import { AsyncResource } from "node:async_hooks";
 import { spawnSync } from "node:child_process";
 import { unlinkSync, writeFileSync } from "node:fs";
@@ -26,7 +27,7 @@ import { assert } from "../src/assert.ts";
 import { crcFrame } from "../src/shm_layout.ts";
 import { shmAddon } from "../src/shm_client.ts";
 import {
-  buildCallFrame, FailureClass, failure_text_max, HandoffRegion, ResultFlag, worker_queries_max,
+  buildCallFrame, FailureClass, failure_text_max, HandoffRegion, ResultFlag, SqlFault, worker_queries_max,
   worker_result_max,
 } from "../src/protocol_generated.ts";
 
@@ -291,7 +292,7 @@ function rowSet(values: (number | bigint)[]): Buffer {
 
 /** Play the server for a slot, on its turn (`turn = g + k`, the next k):
  *  answer the QUERY with a row set of the query's one integer parameter
- *  (or none), with no row set for SQL with a `WHERE x`, or with 2^53 + 1
+ *  (or none), with why there is none for SQL with a `WHERE x`, or with 2^53 + 1
  *  for SQL that names `huge`; add its SQL
  *  to `queries`; then `reply = g + k`. */
 function serverAnswer(region: Region, slot: number, queries: string[]): void {
@@ -311,11 +312,13 @@ function serverAnswer(region: Region, slot: number, queries: string[]): void {
   const paramCount = frame[13 + sqlLength + 1];
   const param = paramCount === 1 ? Number(frame.readBigInt64LE(13 + sqlLength + 3)) : 1;
   queries.push(sql);
-  const resultHeader = Buffer.alloc(1 + 8 + 2);
+  const fails = sql.includes("WHERE x");
+  const resultHeader = Buffer.alloc(1 + 8 + 2 + 1);
   resultHeader[0] = 0x13;
   resultHeader.writeBigUInt64BE(requestId, 1);
   resultHeader.writeUInt16BE(queryId, 9);
-  const rows = sql.includes("WHERE x") ? Buffer.alloc(0)
+  resultHeader[11] = fails ? SqlFault.sql : 0;
+  const rows = fails ? Buffer.from("\0\x11no such column: x")
     : sql.includes("huge") ? rowSet([2n ** 53n + 1n]) : rowSet([param, param + 1]);
   requestWrite(region, slot, Buffer.concat([resultHeader, rows]));
   region.answered[slot] += 1;
@@ -422,7 +425,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
     dispatch(region, 0, mine, requestId, name, data);
     await pump(host, () => !host.running && resultOf(region, 0, requestId) !== null);
     const result = resultOf(region, 0, requestId);
-    const text = result === null ? "" : decoder.decode(result.subarray(2));
+    const text = result === null ? "" : failureSaid(result.subarray(1));
     check(what, result !== null && result[0] === ResultFlag.failure &&
       result[1] === FailureClass[failureClass] && textOk(text),
       `${result?.[1]} ${text}`);
@@ -485,9 +488,10 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   dispatch(region, 0, mine, 46n, "long", "{}");
   await pump(host, () => !host.running && resultOf(region, 0, 46n) !== null);
   const cut = resultOf(region, 0, 46n);
-  check("a long failure is cut to what the record holds, after its class, and not its place",
-    cut !== null && cut.length === 2 + failure_text_max &&
-      /x \(at packages\/ts\/test\/worker_host_test\.ts:\d+:\d+\)$/.test(decoder.decode(cut)),
+  const read = cut === null ? null : failureRead(cut.subarray(1));
+  check("a long failure is cut to what the record holds, and not its place",
+    read !== null && read.text === "x".repeat(failure_text_max) &&
+      /^packages\/ts\/test\/worker_host_test\.ts:\d+:\d+$/.test(read.place),
     String(cut?.length));
 }
 
@@ -513,8 +517,9 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
     JSON.stringify(seen.row));
   check("queryAll: every row", JSON.stringify(seen.rows) === "[{\"n\":1},{\"n\":2}]",
     JSON.stringify(seen.rows));
-  check("a query the server could not run rejects", String(seen.refused).startsWith(
-    "db.query failed (the server's log says why)"), String(seen.refused));
+  check("a query the server could not run rejects, with the reason and the SQL",
+    seen.refused === "db.query: no such column: x: SELECT n FROM t WHERE x",
+    String(seen.refused));
 }
 
 // --- A row's whole number a JS number does not hold exactly: the query
@@ -525,7 +530,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   await pump(host, () => !host.running && resultOf(region, 1, 55n) !== null,
     { region, slot: 1, queries: [] });
   const result = resultOf(region, 1, 55n);
-  const text = result === null ? "" : decoder.decode(result.subarray(2));
+  const text = result === null ? "" : failureSaid(result.subarray(1));
   check("a whole number it would round fails the run, naming the query, column and value",
     result !== null && result[0] === ResultFlag.failure && result[1] === FailureClass.limit &&
       text.startsWith("db.query: a row of `SELECT n FROM huge` has 9007199254740993 in column " +
@@ -541,7 +546,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   await pump(host, () => !host.running && resultOf(region, 1, 52n) !== null,
     { region, slot: 1, queries: [] });
   const result = resultOf(region, 1, 52n);
-  const text = result === null ? "" : decoder.decode(result.subarray(2));
+  const text = result === null ? "" : failureSaid(result.subarray(1));
   check("a column the query did not return fails the run, naming the query",
     result !== null && result[0] === ResultFlag.failure && result[1] === FailureClass.threw &&
       text.startsWith('a row of `SELECT n FROM t` has no column "nn"; it has n (at packages/'), text);
@@ -731,7 +736,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   const g = dispatch(region, 0, mine, 64n, "asks_broken", "{}");
   await pump(host, () => word(region, 0, HandoffRegion.turn) === g + 1n);
   // Another query's id.
-  const frame = Buffer.alloc(1 + 8 + 2);
+  const frame = Buffer.alloc(1 + 8 + 2 + 1);
   frame[0] = 0x13;
   frame.writeBigUInt64BE(64n, 1);
   frame.writeUInt16BE(7, 9);

@@ -44,6 +44,8 @@ fn primitives_enums() {
     enum_check!(primitives, "call_tags", protocol::CallTag);
     enum_check!(primitives, "result_flags", protocol::ResultFlag);
     enum_check!(primitives, "failure_classes", protocol::FailureClass);
+    enum_check!(primitives, "sql_faults", protocol::SqlFault);
+    enum_check!(primitives, "route_declines", protocol::RouteDecline);
     enum_check!(primitives, "query_modes", protocol::QueryMode);
     enum_check!(primitives, "worker_ended", protocol::WorkerEnded);
     enum_check!(primitives, "process_roles", protocol::ProcessRole);
@@ -52,7 +54,7 @@ fn primitives_enums() {
 
 #[test]
 fn primitives_constants() {
-    let constants: [(&str, u128); 26] = [
+    let constants: [(&str, u128); 29] = [
         ("frame_max", protocol::FRAME_MAX as u128),
         ("columns_max", protocol::COLUMNS_MAX as u128),
         ("column_name_max", protocol::COLUMN_NAME_MAX as u128),
@@ -74,6 +76,12 @@ fn primitives_constants() {
         ("worker_result_max", protocol::WORKER_RESULT_MAX as u128),
         ("worker_queries_max", protocol::WORKER_QUERIES_MAX as u128),
         ("failure_text_max", protocol::FAILURE_TEXT_MAX as u128),
+        ("failure_place_max", protocol::FAILURE_PLACE_MAX as u128),
+        (
+            "query_failure_text_max",
+            protocol::QUERY_FAILURE_TEXT_MAX as u128,
+        ),
+        ("declined_id_max", protocol::DECLINED_ID_MAX as u128),
         ("queries_max", protocol::QUERIES_MAX as u128),
         ("declarations_max", protocol::DECLARATIONS_MAX as u128),
         ("body_max_default", protocol::BODY_MAX_DEFAULT as u128),

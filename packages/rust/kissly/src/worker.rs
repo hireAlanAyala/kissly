@@ -68,8 +68,8 @@ impl<D> WorkerCtx<D> {
 pub enum QueryError {
     /// The run was stopped (`ctx.signal`); every query after is refused.
     Stopped,
-    /// The server refused the query (SQL the database refused, a
-    /// write): why.
+    /// The query did not run (a name no table has, a write, a locked
+    /// database): why, in the database's own words.
     Failed(String),
 }
 

@@ -183,6 +183,7 @@ comptime {
     _ = @import("framework/checksum.zig");
     _ = @import("framework/cron.zig");
     _ = @import("framework/cross_site.zig");
+    _ = @import("framework/declines.zig");
     _ = @import("framework/live.zig");
     _ = @import("framework/server_streams.zig");
     _ = @import("framework/server_mutations.zig");
@@ -376,6 +377,8 @@ const excluded_files = [_][]const u8{
     "src/project_tests_handle_answers.zig",
     "src/project_tests_migrations.zig",
     "src/project_tests_dev_refusal.zig",
+    "src/project_tests_dev_end.zig",
+    "src/project_tests_reasons.zig",
     "src/project_tests_first_app.zig",
     "src/project_tests_recipe_chaining_actions.zig",
     "src/project_tests_load_failure.zig",
