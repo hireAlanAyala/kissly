@@ -9,7 +9,11 @@
 //!   (`call_argument_left_out`), and one argument too many
 //!   (`call_argument_extra`);
 //! - a worker's `pack(bytes)` and `unpack(name)`, where the file imports
-//!   them, in the same way;
+//!   them, in the same way; and a `pack` whose options, written in the
+//!   call, do not say who may see the file (`worker_pack_access_missing`).
+//!   Options it cannot read there, as a variable's, are left to their type
+//!   and to the SDK, which refuses the call when it is made
+//!   (packages/ts/src/pack.ts);
 //! - `db.query`, `db.queryAll` and `db.execute` whose parameters are not
 //!   one list written in place (`sql_parameters_not_list`): none, a
 //!   value on its own, several. The list is written in place, `[...]`,
@@ -226,15 +230,70 @@ fn packs_check(checker: *const Checker, function: ts.Node, arguments: ts.Node) !
     const called = checker.file.content[function.start()..function.end()];
     for (checker.packs, packs_words) |imported, word| {
         if (!eql(called, imported orelse continue)) continue;
-        return shape_check(checker, .{
+        const call: Call = .{
             .name = called,
             .shape = .{
                 .first = if (eql(word, "pack")) "bytes" else "name",
                 .last = "options",
             },
             .arguments = arguments,
-        }, function);
+        };
+        if (eql(word, "pack") and try pack_access_check(checker, call, function)) return;
+        return shape_check(checker, call, function);
     }
+}
+
+/// Whether a worker's `pack` was refused because it does not say who may
+/// see the file. Refused is only what is certain from the call: its
+/// options are left out, or every name in them can be read and none is
+/// `public`.
+fn pack_access_check(checker: *const Checker, call: Call, function: ts.Node) !bool {
+    const content = checker.file.content;
+    var given: [arguments_count + 1]ts.Node = undefined;
+    const count = arguments_read(call.arguments, &given);
+    for (given[0..count]) |argument| if (eql(argument.kind(), "spread_element")) return false;
+
+    // The type as the call gives it, for the call shown.
+    var file_type: []const u8 = "\"image/jpeg\"";
+    if (count >= arguments_count) {
+        const options = given[1];
+        if (!eql(options.kind(), "object")) return false;
+        for (0..options.named_count()) |index| {
+            const option = options.named_child(@intCast(index));
+            if (eql(option.kind(), "comment")) continue;
+            const name = option_name(content, option) orelse return false;
+            if (eql(name, "public")) return false;
+            if (!eql(name, "type")) continue;
+            const value = option.child_by_field("value") orelse option;
+            file_type = shown(content, value, file_type);
+        }
+    }
+    const bytes = if (count == 0) call.shape.first else shown(content, given[0], call.shape.first);
+    try refuse(
+        checker,
+        .worker_pack_access_missing,
+        span_of(function),
+        "",
+        "{s}({s}, {{ type: {s}, public: false }})",
+        .{ call.name, bytes, file_type },
+    );
+    return true;
+}
+
+/// The name of one option of an object written in place, or null where it
+/// is known only when it runs: `...options`, `[name]: true`, or a name
+/// with an escape in it.
+fn option_name(content: []const u8, option: ts.Node) ?[]const u8 {
+    const named = if (eql(option.kind(), "pair"))
+        option.child_by_field("key") orelse return null
+    else if (eql(option.kind(), "shorthand_property_identifier"))
+        option
+    else
+        return null;
+    const text = content[named.start()..named.end()];
+    if (std.mem.indexOfScalar(u8, text, '\\') != null) return null;
+    if (eql(named.kind(), "computed_property_name")) return null;
+    return std.mem.trim(u8, text, "'\"");
 }
 
 fn shape_check(checker: *const Checker, call: Call, function: ts.Node) !void {

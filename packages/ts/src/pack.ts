@@ -36,9 +36,11 @@ import { plainObject } from "./items.js";
 export interface Packed {
   /** The content type, as `"image/jpeg"`: the name ends as it says. */
   readonly type: string;
-  /** Anyone who has the name may see it, in a page: `<img src>`. Left
-   *  out, the file is private, and shown by `page.pack` alone. */
-  readonly public?: boolean;
+  /** Who may see it, always said. `false`: private, shown only by an
+   *  action whose render answers `page.pack`. `true`: anyone who has the
+   *  name may, in a page: `<img src>`. A file kept as one never becomes
+   *  the other. `false` unless anybody with the address may see it. */
+  readonly public: boolean;
 }
 
 /** How long to wait before each further try. Two: a store that could not
@@ -77,21 +79,25 @@ export async function unpack(name: string, options: Record<string, never>): Prom
 /** Keep `bytes` in the store, and give the name to save in a row. */
 export async function pack(bytes: Uint8Array, packed: Packed): Promise<string> {
   const what = "pack(bytes, options)";
-  const example = `pack(bytes, { type: "image/jpeg" })`;
+  const example = `pack(bytes, { type: "image/jpeg", public: false })`;
   const refusal = argumentsRefusal(example, arguments.length, packed);
   if (refusal !== null) throw new Error(`${what}: ${refusal}`);
   if (!(bytes instanceof Uint8Array)) {
     throw new Error(`${what}: bytes is ${described(bytes)}; it is a Uint8Array, as a Buffer is. ` +
       `Text is given as new TextEncoder().encode(text)`);
   }
-  optionsCheck(what, packed, ["type", "public"], `it is { type: "image/jpeg" }, with ` +
-    `public: true for a file that anyone may see`);
+  optionsCheck(what, packed, ["type", "public"], `it is { type: "image/jpeg", public: false }`);
   if (typeof packed.type !== "string") {
     throw new Error(`${what}: type is ${described(packed.type)}; it is the file's content ` +
       `type: ${example}`);
   }
-  if (packed.public !== undefined && typeof packed.public !== "boolean") {
-    throw new Error(`${what}: public is ${described(packed.public)}; it is true or false`);
+  // No default. The build says so first (`worker_pack_access_missing`)
+  // where the options are written in the call, and the type everywhere.
+  if (typeof packed.public !== "boolean") {
+    const said = packed.public === undefined ? "" : `: public is ${described(packed.public)}`;
+    throw new Error(`${what}: it is not said who may see the file${said}. Write public: false, ` +
+      `for one that only an action of yours shows, or public: true, for one that anybody who ` +
+      `has its address may see: ${example}`);
   }
   const files = runFiles("pack");
   // As it is now: the store is asked more than once, and the worker may

@@ -1997,6 +1997,24 @@ error[sql_parameters_not_list]: a statement's parameters are not one list
           db.query("SELECT * FROM orders WHERE id = ?1", [ctx.id])
 ```
 
+## `worker_pack_access_missing`
+
+a worker packs a file and does not say who may see it.
+
+```
+error[worker_pack_access_missing]: a worker packs a file and does not say who may see it
+ --> src/orders.ts:3:23
+  |
+2 | export async function shrink_photo(ctx, db) {
+3 |   const small = await pack(photo, { type: "image/jpeg" });
+  |                       ^^^^ neither `public: true` nor `public: false`
+  |
+  = in: [worker] .shrink_photo
+  = why: a public file is shown to anybody who has its address, with nothing asked. A private one is shown only by an action of yours (`page.pack`), which decides who sees it. A file kept as one never becomes the other, so there is no default
+  = help: write `public: false`. Write `public: true` only where anybody with the address may see the file, as for a product's photo:
+          pack(photo, { type: "image/jpeg", public: false })
+```
+
 ## `worker_db_not_named`
 
 a worker's second parameter is not named `db`.

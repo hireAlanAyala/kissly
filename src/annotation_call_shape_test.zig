@@ -214,8 +214,8 @@ test "call shape: a worker's files, by the names the file imports" {
         \\export async function t(ctx, db) {
         \\  const photo = await open(ctx.data.url);
         \\  await pack(photo);
-        \\  await pack(photo, { type: "image/png" }, 1);
-        \\  await pack(photo, { type: "image/png" });
+        \\  await pack(photo, { type: "image/png", public: true }, 1);
+        \\  await pack(photo, { type: "image/png", public: false });
         \\  await unpack(ctx.data.url);
         \\}
     , &.{
@@ -224,7 +224,11 @@ test "call shape: a worker's files, by the names the file imports" {
             .at = "open",
             .write = "open(ctx.data.url, {})",
         },
-        .{ .kind = .call_argument_left_out, .at = "pack", .write = "pack(photo, {})" },
+        .{
+            .kind = .worker_pack_access_missing,
+            .at = "pack",
+            .write = "pack(photo, { type: \"image/jpeg\", public: false })",
+        },
         .{ .kind = .call_argument_extra, .at = "1", .write = "pack(bytes, options)" },
     });
     // One of the project's own.
@@ -232,6 +236,59 @@ test "call shape: a worker's files, by the names the file imports" {
         \\import { pack } from "./archive.ts";
         \\export const packed = pack("x");
     , &.{});
+}
+
+test "call shape: a worker says who may see a file it packs" {
+    const missing: Kind = .worker_pack_access_missing;
+    try test_check(
+        \\import { pack as keep } from "tigerweb-node";
+        \\await keep();
+        \\await keep(a, {});
+        \\await keep(b, { type: "image/png" });
+        \\await keep(c, { type });
+        \\await keep(d, { "type": kind_of(d), /* public: true */ }, 1);
+    , &.{
+        .{
+            .kind = missing,
+            .at = "keep",
+            .write = "keep(bytes, { type: \"image/jpeg\", public: false })",
+        },
+        .{
+            .kind = missing,
+            .at = "keep",
+            .write = "keep(a, { type: \"image/jpeg\", public: false })",
+        },
+        .{
+            .kind = missing,
+            .at = "keep",
+            .write = "keep(b, { type: \"image/png\", public: false })",
+        },
+        .{ .kind = missing, .at = "keep", .write = "keep(c, { type: type, public: false })" },
+        .{
+            .kind = missing,
+            .at = "keep",
+            .write = "keep(d, { type: kind_of(d), public: false })",
+        },
+    });
+    // Said; or not to be read here, and the SDK's to refuse.
+    try test_check(
+        \\import { pack, unpack } from "tigerweb-node";
+        \\await pack(a, { type: "image/png", public: false });
+        \\await pack(a, { "public": true, type: "image/png" });
+        \\await pack(a, { 'public': shared, type: "image/png" });
+        \\await pack(a, { "p\\u0075blic": true, type: "image/png" });
+        \\await pack(a, { type: "image/png", ...options });
+        \\await pack(a, { type: "image/png", ["public"]: true });
+        \\await pack(a, options);
+        \\await pack(...both);
+        \\await pack(a, ...options);
+        \\await unpack(name, {});
+    , &.{});
+    // Options it cannot read are still two arguments and no third.
+    try test_check(
+        \\import { pack } from "tigerweb-node";
+        \\await pack(a, options, 1);
+    , &.{.{ .kind = .call_argument_extra, .at = "1", .write = "pack(bytes, options)" }});
 }
 
 fn uses_pack(content: []const u8) !bool {

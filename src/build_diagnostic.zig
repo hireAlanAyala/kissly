@@ -795,6 +795,7 @@ pub const Kind = enum(u16) {
     call_argument_left_out,
     call_argument_extra,
     sql_parameters_not_list,
+    worker_pack_access_missing,
     // What a worker reads.
     worker_db_not_named,
     worker_db_not_called,
@@ -1922,6 +1923,15 @@ const texts_sdk = .{
             "the one taken for the other would run another statement",
         "write the list in the call, `[]` when there is none, and spread one made before, " ++
             "`[...ids]`:",
+    ),
+    .worker_pack_access_missing = error_text(
+        "a worker packs a file and does not say who may see it",
+        "neither `public: true` nor `public: false`",
+        "a public file is shown to anybody who has its address, with nothing asked. A private " ++
+            "one is shown only by an action of yours (`page.pack`), which decides who sees it. " ++
+            "A file kept as one never becomes the other, so there is no default",
+        "write `public: false`. Write `public: true` only where anybody with the address may " ++
+            "see the file, as for a product's photo:",
     ),
 };
 

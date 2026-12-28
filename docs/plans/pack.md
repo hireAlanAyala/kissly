@@ -8,7 +8,7 @@ are deleted, after two hours; one address; both stores in MVP 2.0, the
 folder first and the cloud last (the last two changed: 4, 6 and 7 below).
 
 **Changed by the owner, 2026-12-28: who may see a file is always said.**
-There is no default, in a page nor in a test:
+There is no default, in a page, a worker or a test:
 
 - In a page the build refuses `pack(file)` and `pack(file, {})`, and a
   value that it cannot read as one of the two words, until the call says
@@ -16,6 +16,13 @@ There is no default, in a page nor in a test:
   anybody with the address may see the file.
 - In a test the step says it too: `ann packs $photo jpg 48213 private`, or
   `public`. A line without it is refused.
+- In a worker, the same ruling applied to its own `pack`, the same day:
+  `pack(bytes, { type: "image/jpeg", public: false })`. Without `public`
+  it is a type error, the build refuses it where the options are written
+  in the call (`worker_pack_access_missing`), and the call throws before
+  the server or the store is asked. A value that is worked out is allowed,
+  as a worker may be told by its data. No worker's own code runs in
+  `check`, so nothing there reaches the call.
 
 The reason: no hidden defaults. A choice with consequences is said, and
 the recommendation is documented. Where the text below has `pack(file, {})` in a page, this holds.

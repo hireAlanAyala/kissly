@@ -11,10 +11,10 @@ There are three words, `pack`, `unpack` and `page.pack`:
 |---|---|---|
 | in a page | `pack(input.files[0], { public: false })` | the file's name, in your action's data |
 | in a worker | `await unpack(name, {})` | the file's bytes |
-| in a worker | `await pack(bytes, { type: "image/jpeg" })` | a new file's name |
+| in a worker | `await pack(bytes, { type: "image/jpeg", public: false })` | a new file's name |
 | in a render | `page.pack(name, {})` | the file, as the answer |
 
-Where a page packs a file it always says who may see it:
+Where a page or a worker packs a file it always says who may see it:
 
 - `{ public: false }`: a **private** file is shown by an action of
   yours, which decides who may see it.
@@ -23,8 +23,11 @@ Where a page packs a file it always says who may see it:
 
 Write `{ public: false }` unless anybody with the address may see the
 file, as a product's photo. There is no default, because a file sent as
-one can never become the other: the build refuses a `pack` that leaves
-it out, and one whose value is not `true` or `false` in the call itself.
+one can never become the other. The build refuses a `pack` that leaves
+it out, and in a page one whose value is not `true` or `false` in the
+call itself. In a worker the value may be worked out, and the call throws
+when it is neither. The build does not read the calls in a `.js` file of
+your assets: there too, the call itself throws.
 
 The code on this page is one app, `examples/files`.
 

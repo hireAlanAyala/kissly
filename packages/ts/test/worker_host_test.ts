@@ -965,8 +965,11 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
     run.asked[0].headers["content-encoding"] === "identity" &&
     run.asked[0].headers["if-none-match"] === "*" &&
     run.asked[0].headers["content-length"] === "5", JSON.stringify(run.asked));
-  run = await filesRun(() => pack(bytes, { type: "image/jpeg" }), [{ status: 200 }]);
-  check("pack: private when nothing is said", run.queries.at(-1)!.endsWith("010000000000000000"),
+  check("pack: public is asked for as 1", run.queries.at(-1)!.endsWith("010100000000000000"),
+    run.queries.at(-1));
+  run = await filesRun(() => pack(bytes, { type: "image/jpeg", public: false }),
+    [{ status: 200 }]);
+  check("pack: private is asked for as 0", run.queries.at(-1)!.endsWith("010000000000000000"),
     run.queries.at(-1));
 
   // A buffer the worker writes over while the store is asked again.
@@ -993,8 +996,10 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
     ["pack: text is no bytes", () => pack("text" as any, jpeg), [], 0, /bytes is a string/],
     ["pack: options left out", () => (pack as any)(bytes), [], 0, /last argument is left out/],
     ["pack: a type is given", () => pack(bytes, {} as any), [], 0, /type is undefined/],
+    ["pack: who may see it is said", () => pack(bytes, { type: "a" } as any), [], 0,
+      /not said who may see the file\. Write public: false, .* or public: true, /],
     ["pack: public is a boolean", () => pack(bytes, { type: "a", public: "no" } as any), [], 0,
-      /public is a string/],
+      /not said who may see the file: public is a string/],
     ["pack: no other option", () => pack(bytes, { type: "a", private: true } as any), [], 0,
       /options has "private"/],
     ["unpack: options left out", () => (unpack as any)(name), [], 0, /last argument is left out/],

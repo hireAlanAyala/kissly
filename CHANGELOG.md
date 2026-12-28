@@ -17,7 +17,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     for what anybody with the address may see: its name is its address. A `{ public: false }` file
     is shown by an action of yours, whose render answers with `page.pack(name, {})`.
   - A worker reads it with `await unpack(name, {})` and makes another with
-    `await pack(bytes, { type: "image/jpeg" })`.
+    `await pack(bytes, { type: "image/jpeg", public: false })`, where it says who may see it too.
   - A file that no action saves within an hour is deleted.
   - `tiger-web dev` keeps files in a folder beside the database. A real site keeps them in a
     bucket: give `start` also `--pack=https://<endpoint>/<bucket>`, with `PACK_KEY_ID` and
