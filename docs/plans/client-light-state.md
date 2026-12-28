@@ -179,16 +179,21 @@ export function render(ctx: RenderContext, page: Page) {
   handler. For a formula used more than once, an ordinary function.
 - **`operation.<name>(id, data)`**: lowercase, generated from the
   server's operations a browser may call, shaped as the server's own.
-  It dispatches. Its promise resolves, with no value, when an answer
-  has been applied to the page, whatever the answer says: the
-  framework's failure page is an answer. It rejects only when no
-  answer came; nothing is sent again. There is no status in the
-  browser to branch on.
+  It dispatches. Its promise resolves, with no value, when the
+  operation is known to have been carried out and its answer has been
+  applied, whatever status it gave: a refusal of the application's is
+  an answer. It rejects when the server said that nothing was changed,
+  and when nobody knows; the error says which of the two and no more
+  ("Failures"). Nothing is sent again. There is no status in the
+  browser to branch on. (Until 2026-12-27 the framework's failure page
+  resolved it too. A page that shows a change at once and clears its
+  "saving" mark after the `await`, the way everybody writes it, then
+  showed for good what the database did not have.)
 - **`genId()`**: a new id for a record the page is about to create, in
   the shape a route takes one (`operation.add_item(genId(), { name })`).
 - **What follows from an outcome is the render's to send.** After
-  `await` goes only what is true of any answer, such as a button
-  enabled again.
+  `await` goes only what is true of every status, and in `finally`
+  what is true of every end, such as a button enabled again.
 - **A native `<form>`** is kept for Enter, autofill, password managers
   and the browser's validation; the engine stops the browser's own
   submit.
@@ -372,7 +377,7 @@ each travels, and the reasons, are in `client-travel.md`; the rules:
    piece it is redrawn, then the promise resolves. A piece that cannot
    be applied stops the rest (chosen, the owner's to change;
    `docs/internal/decision-render-writes-to-page.md`). It resolves for
-   an answer that was ignored too. (Before 2026-12-24: markup first,
+   an operation's answer that was ignored too: it was carried out. (Before 2026-12-24: markup first,
    then the `signals` and `js`.)
 6. **A stream's event identical to the last from that stream is
    skipped**, by `sum`: the first event after a navigation repeats
@@ -404,6 +409,9 @@ ruled.
 
 ## The order of dispatch
 
+(Stays: a line for a page's saves was designed and parked, 2026-12-27:
+`saves-in-order.md`.)
+
 There is no gate and no queue: a call is sent when it is made, and two
 writes in flight may cross. What they do to each other is the
 application's. Each call carries where it stands in the order its page
@@ -426,17 +434,37 @@ By the teapot, every answer means the server produced an answer, not
 that the operation succeeded; the page says whether it did.
 
 - **The server answered that it failed.** Its answer is the
-  framework's failure page, applied like any answer, and the promise
-  resolves. The notice goes into the element with the id
+  framework's failure page, applied like any answer, and then the
+  promise rejects with an `Error` named `"NotConfirmed"` whose
+  `nothingChanged` is true. The engine reads the notice's marker
+  (`data-tiger-web-failure`), never its words. One notice is of an
+  operation that was done, "saved, but the page could not be shown":
+  the promise resolves. The notice goes into the element with the id
   `kissly-failure` (the engine keeps one at the end of the body unless
   the page has its own), replaced, never appended again. A page of
   another build, and an address no route takes, are answered the same
   way, each with its own notice.
-- **No answer came.** The promise rejects with an `Error` named
-  `"NoReply"`. What the page shows then is the developer's code in the
-  browser ("a page or toast"): a `catch`, or one `unhandledrejection`
-  listener. The engine gives up when the connection fails or no
-  response has begun within 30 seconds.
+- **No answer came.** The promise rejects with the same error, its
+  `nothingChanged` false: nobody knows. What the page shows then is the
+  developer's code in the browser ("a page or toast"): a `catch`, or
+  one `unhandledrejection` listener that calls `preventDefault()`. A
+  page with neither is given the engine's own notice in
+  `kissly-failure`: no answer came, and it is not known whether this
+  was saved (of a read: try again). (Until 2026-12-27 it was left to
+  the developer alone, and a page with no `catch` said nothing: the
+  visitor was left with "Saving" for good. The owner asked for the
+  notice.) It stays until another takes its place, as every notice
+  does: a later call that succeeds says nothing of this one. The engine
+  gives up when the connection fails or no response has begun within 30
+  seconds.
+- **One error, one fact.** `nothingChanged` is all the browser is told.
+  A status, a rule's name or a handler's words in it would be a second
+  way to answer, beside the render. A marker the engine does not know
+  is "nobody knows".
+- **A call that is a read and that another took the place of resolves**:
+  an older read's answer, a notice too, that a later one outran, and a
+  live call replaced before its first event. The page has or awaits
+  what it asked for last, and nothing is left to undo.
 
 ## Markup, the policy and the build's rewrite
 
@@ -664,8 +692,12 @@ of its own, after the engine.
   is safe; made at each press, it makes a second record.
 - An id read from the page is a string; a row's id is its record's,
   never its position.
-- After `await` goes only what is true of any answer; what follows
-  from an outcome is the render's to send.
+- After `await` goes only what is true of every status; what follows
+  from an outcome is the render's to send. A mark such as "saving" is
+  cleared in `finally`.
+- A call rejects when it was not done or nobody knows. Nothing was
+  changed: put back what the page showed. Not known: put nothing back,
+  send nothing again, keep what was typed.
 - Text typed while a save is in flight is the developer's. An explicit
   `page.sig({ body: "" })` means that and nothing less. Either empty
   the box in the handler as the call is made
@@ -763,9 +795,11 @@ owner's to change:
 - **The order of dispatch** is `ctx.dispatch`: `{ page, order }`, or
   null when no page dispatched the operation.
 - **No reply** is the promise's rejection, with an `Error` whose
-  `name` is `"NoReply"`. The page's own feature is JavaScript's:
+  `name` is `"NotConfirmed"` (`"NoReply"` until 2026-12-27) and whose
+  `nothingChanged` is false. The page's own feature is JavaScript's:
   `try`/`catch` around a call, or one `unhandledrejection` listener
-  for the page. Nothing of ours.
+  for the page. A page with neither gets the engine's notice, so that
+  no visitor is left with nothing ("Failures").
 - **An operation with no record** is called with `null` for its id:
   `operation.search_products(null, { q })`. One shape for every call.
 - **Where the advisers agreed and nothing was ruled**, their answer is

@@ -274,6 +274,97 @@ needs its script, and the failure record names the cause
 page's script, write its markup alone when `ctx.dispatch` is null,
 which it is for every request no call of the page's script made.
 
+## When a call fails
+
+`await action.<name>(...)` goes on when the action was carried out.
+A status of yours, a refusal too, is an action carried out: its
+`render` says what happened. So is an action that was saved and whose
+page could not be shown: the framework's notice says so.
+
+Otherwise the call rejects, and the error says one thing:
+
+- `error.nothingChanged` is `true`: the server said that nothing was
+  changed. The handler threw, a rule of the table stopped the write,
+  what was sent is too large, or the page is older than the server.
+  Put back what the page showed.
+- `error.nothingChanged` is not `true`: nobody knows. No answer began
+  within 30 seconds, or the connection was lost. The action may have
+  been done, or may still be running. Do not put anything back, and do
+  not send it again by yourself. Keep what was typed, say that it is
+  not known, and read the page again to see.
+
+```html
+<script type="kissly">sig shown = ${value(task.list)};
+sig saving = false;
+sig said = "";
+async function move(list) {
+  const before = shown;
+  shown = list; saving = true; said = "";
+  try {
+    await action.move_task(id, { list });
+  } catch (error) {
+    if (error.nothingChanged === true) shown = before;
+    else said = "No answer came. Load the page again to see where it is.";
+  } finally {
+    saving = false;
+  }
+}</script>
+```
+
+Clear the mark in `finally`, so that it ends on every path. A line
+after the `await`, outside it, is reached only when the action was
+carried out.
+
+A page that does not catch a call still tells the visitor. The
+framework's notice is on the page before the call rejects, and when no
+answer came the page's script puts one there: "No answer came. It is
+not known whether this was saved." It stays until another notice takes
+its place, since a later call that works says nothing of this one. A
+page that catches the error shows its own words, and gets no notice
+where no answer came. The console names the action. Nothing is sent
+again.
+
+The error has no status and no reason in it. What the visitor may do
+about an outcome is a status of the handler, which its `render` shows.
+An `assert`, and a rule of the table, are for mistakes in the code
+([where a rule goes](where-a-rule-goes.md)): if a visitor can cause
+it, return a status.
+
+### Several saves at once
+
+One `saving` signal is right for one save at a time. With two, the
+first to end clears the mark of the other. Keep a list. A signal holds
+a boolean, a number or text, so the list is kept as text, and each
+call takes out its own:
+
+```html
+<script type="kissly">sig saving = "[]";
+const unsaved = () => JSON.parse(saving);
+async function rename(id, name) {
+  saving = JSON.stringify([...unsaved(), id]);
+  try {
+    await action.rename_task(id, { name });
+  } finally {
+    saving = JSON.stringify(unsaved().filter((one) => one !== id));
+  }
+}</script>
+```
+
+Two calls may be answered in either order. If each answer draws the
+whole list, the older one drawn last puts an old value back. Let the
+answer hold only what the action wrote, or send one call at a time and
+keep the rest until it is answered.
+
+### Sending a list
+
+A query's parameter is one value, not an array. Give a list as JSON
+text, and let SQL read it:
+
+```ts
+const wanted = JSON.stringify(ctx.data.ids);
+return { tasks: db.queryAll("SELECT id, name FROM tasks WHERE id IN (SELECT value FROM json_each(?1)) LIMIT 50", [wanted]) };
+```
+
 ## In short
 
 | You want | Do |
@@ -282,3 +373,4 @@ which it is for every request no call of the page's script made.
 | to show the record after the write | a read action, live or asked for after the answer |
 | to show a number or id made at the write | make it in the handler, not in the database |
 | to know whether a row was there | prefetch it and return a status |
+| to know whether a write was done | `await` the call; `catch` it for the rest |

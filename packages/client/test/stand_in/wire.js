@@ -160,6 +160,12 @@ export const noticeWording = {
   not_done: { heading: 'This could not be done', paragraph: 'Nothing was changed.', marker: 'not-done' },
   file_expired: { heading: 'A file was added too long ago', paragraph: 'Nothing was changed. Please add the file again.', marker: 'failed' },
   file_private: { heading: 'This is the address of a private file', paragraph: 'Nothing was changed. Add the file itself.', marker: 'failed' },
+  // The engine's own two, which no server gives: a write's, and a read's.
+  no_answer: { heading: 'No answer came.', paragraph: 'It is not known whether this was saved.', marker: 'no-answer' },
+  no_answer_read: { heading: 'No answer came.', paragraph: 'Please try again.', marker: 'no-answer' },
+  // A notice nobody gives: words that say one thing, and a marker the
+  // engine does not know.
+  unknown: { heading: 'This could not be done', paragraph: 'Nothing was changed.', marker: 'of-another-time' },
 }
 
 // The engine's notice: one html item, the element of

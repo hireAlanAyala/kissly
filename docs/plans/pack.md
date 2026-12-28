@@ -280,7 +280,7 @@ What differs, and who could notice:
 1. **Pass.** The engine draws 128 random bits once for each `pack` value and asks the server: `POST /kissly-pack` with size, type
    and public or not. The server checks the cookie, the cross-site rule and the limits, counts the bytes against the hour, and
    answers a pass. Arithmetic only. A refusal here is the server's answer, so it is the framework's failure page with its own notice
-   ("too large", "the store is full": nothing applied) and the promise resolves, as today (read: `client-light-state.md`).
+   ("too large", "the store is full": nothing applied) and the promise rejects, nothing changed (read: `client-light-state.md`).
 2. **Bytes.** Folder: a PUT to the same address; the server admits it and hands the connection to the store process. Cloud: a PUT
    straight to the bucket, at the address the pass holds.
 3. **Finished.** The store process answers the finished name. Folder: after its syncs, as the PUT's answer. Cloud: the engine asks
@@ -302,8 +302,8 @@ A project that never calls `pack` is compiled without the search.
 A worker's `pack` makes a name of its own kind: the developer's code made it, no attacker did, so it has no hour and never expires,
 because its name can wait in the log for days behind a held dispatch (TigerBeetle, 3.1).
 
-If the upload fails or is cut, the action was certainly not sent: the promise rejects with an `Error` named `"NotSent"`, apart from
-`"NoReply"`, which means nobody knows. Several packs in one call: any failure, no action.
+If the upload fails or is cut, the action was certainly not sent: the promise rejects with the engine's one error, `NotConfirmed`,
+its `nothingChanged` true (false means nobody knows). Several packs in one call: any failure, no action.
 
 ## 3. What is deleted, and by whom
 

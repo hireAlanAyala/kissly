@@ -3,7 +3,8 @@
 When a request fails, your user sees the framework's failure page. It
 says only what is known: that nothing was changed, that it failed, or
 that it was saved and cannot be shown. It never shows why. The why is
-kept for you, under a reference the page shows.
+kept for you, under a reference the page shows. What your page's own
+code is told is in [when a call fails](after-a-write.md#when-a-call-fails).
 
 Under `tiger-web dev` the page shows you the why as well: what your
 handler threw, and the two commands that read and replay it (below,
@@ -241,8 +242,8 @@ Keep them: they are what a report needs. It ends within 5 seconds, by
 SIGABRT, even when nobody reads what it writes; on a slow machine the end
 of the lines may be cut, and the addresses after `stack:` never are. Until
 then it holds its port and its database, so run it under something that
-starts it again when it has ended (systemd's `Restart=always`, a
-container's restart policy).
+starts it again when it has ended ([systemd](on-the-internet.md#4-run-it-with-systemd)'s
+`Restart=always`, a container's restart policy).
 
 ## The failure record: `tiger-web failures`
 

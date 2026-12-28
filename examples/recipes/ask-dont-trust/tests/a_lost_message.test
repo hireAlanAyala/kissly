@@ -1,0 +1,16 @@
+test: when no message comes, and the bank is silent, it is asked again
+
+ann POST /orders/$order {"charge": "ch_1"}
+    -> start_payment ok
+after 2m
+ask_bank $order ends no answer
+    -> bank_silent ok
+after 2m
+ask_bank $order ends payment_answered {"status": "pending"}
+    -> still_open
+after 2m
+ask_bank $order ends payment_answered {"status": "declined"}
+    -> ok
+ann GET /orders/$order
+    -> get_order ok
+    shows "declined"

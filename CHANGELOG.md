@@ -6,7 +6,26 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#170](https://github.com/hireAlanAyala/tiger_web/pull/170)
+- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
+
+  A page's code knows whether its call was done.
+
+  - Breaking: `await action.<name>(...)` rejects when the server says that nothing was changed: the
+    handler threw, a rule of the table stopped the write, what was sent is too large, the page is
+    out of date. It resolved, and a page that shows a change at once and clears its "saving" mark
+    after the `await` then showed for good what the database does not have. A status of your own, a
+    refusal too, resolves as before, and so does "saved, but the page could not be shown".
+  - Breaking: the error is `NotConfirmed`, for no answer too. It was `NoReply`, and its `detail` is
+    gone. It says one thing, `nothingChanged`: `true`, put back what the page showed; `false`,
+    nobody knows, so put nothing back and send nothing again.
+  - A call that gets no answer and that the page does not catch tells the visitor: "No answer came.
+    It is not known whether this was saved." The page said nothing.
+  - The guide says what a call that fails means for the page, and how to mark several saves at once
+    ("When a call fails", in after-a-write.md). Clear such a mark in `finally`.
+  - The help of `sql_too_long` says that a list is given as its JSON text.
+  - "In use by another server" names that server on a busy machine too, where it sometimes did not.
+
+- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
 
   `tiger-web check` tries what you did not think of.
 
@@ -22,7 +41,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     answers a call of your own tests otherwise when it is asked the same again: it keeps something
     in a variable from one request to the next.
 
-- [#169](https://github.com/hireAlanAyala/tiger_web/pull/169)
+- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
 
   Rules of the handlers' syntax that were decided and not yet held to.
 
@@ -42,6 +61,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `:id`. In Rust it was an `Option` already.
   - A cron's `prefetch` may compute what it asks with, `[ctx.now - 86_400_000]`, and may make more
     than 4 queries, as a request's may. The build refused both.
+- [#171](https://github.com/hireAlanAyala/tiger_web/pull/171)
+
+  Two more recipes. "One source of truth": the server owns the data and draws the page, and the
+  browser draws first only when a hand is on it. "Ask, don't trust": another service's message is a
+  reason to ask it, never the answer, so a false one, a repeated one and a lost one do no harm.
+
+  - An action with `// match DELETE` can be called from a page. The page sends its data as a body,
+    as with every write, and the server closed the connection of a DELETE that had one, with no
+    answer.
+  - A page of its own says why a worker is kept small.
 
 - [#168](https://github.com/hireAlanAyala/tiger_web/pull/168)
 

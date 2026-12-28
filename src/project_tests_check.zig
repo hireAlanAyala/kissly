@@ -29,6 +29,33 @@ const audit_new = "note: audit.txt is new: the rules, which tests reach each, an
 
 const Expected = struct { stdout: []const u8 = "", stderr: []const u8 = "" };
 
+const items_passed: Expected = .{
+    .stdout = "1 test passed, 3 steps\n" ++
+        "6400 random requests in 32 runs: nothing went wrong\n",
+};
+
+/// `check_expect` of a check that has four cores, as a small machine has:
+/// what this process may run on, its children may.
+fn cores_few_expect(shell: *Shell, project: []const u8, expected: Expected) !void {
+    if (builtin.os.tag != .linux) return;
+    const cores = try std.posix.sched_getaffinity(0);
+    var few = std.mem.zeroes(std.posix.cpu_set_t);
+    var kept: u32 = 0;
+    for (cores, &few) |word, *word_few| {
+        var left = word;
+        while (left != 0 and kept < 4) : (kept += 1) {
+            const lowest = left & (~left +% 1);
+            word_few.* |= lowest;
+            left ^= lowest;
+        }
+    }
+    assert(kept > 0);
+    try std.os.linux.sched_setaffinity(0, &few);
+    defer std.os.linux.sched_setaffinity(0, &cores) catch unreachable;
+
+    try check_expect(shell, project, 0, expected);
+}
+
 /// The same of the tests named, or of all of them.
 fn check_tests_expect(
     shell: *Shell,
@@ -146,11 +173,10 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     try check_expect(shell, project, 2, .{ .stderr = "nothing checked: the project has no tests" });
     try dir.makeDir("tests");
     try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
-    // Requests of its own too, and the same twice.
-    for (0..2) |_| try check_expect(shell, project, 0, .{
-        .stdout = "1 test passed, 3 steps\n" ++
-            "6400 random requests in 32 runs: nothing went wrong\n",
-    });
+    // Requests of its own too, and the same twice, the second time with
+    // fewer cores than the lanes they are made in.
+    try check_expect(shell, project, 0, items_passed);
+    try cores_few_expect(shell, project, items_passed);
     try dir.writeFile(.{ .sub_path = "src/keep_item.ts", .data = keep_item });
     try dir.writeFile(.{ .sub_path = "src/drop_item.ts", .data = drop_item });
     try dir.writeFile(.{ .sub_path = "src/list_kept.ts", .data = list_kept });

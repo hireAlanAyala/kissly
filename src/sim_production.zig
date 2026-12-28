@@ -752,6 +752,22 @@ const Reached = struct {
     }
 };
 
+/// The project compiled into this binary, before the example was built
+/// again, is the one the build wrote. One of another build has another
+/// engine digest: the production server answers its calls that the page is
+/// out of date, and steps far from the cause differ.
+fn project_current(arena: std.mem.Allocator) !void {
+    const path = project_path ++ "/tigerweb/project.generated.zig";
+    const text = try std.fs.cwd().readFileAlloc(arena, path, 4 * 1024 * 1024);
+    const digest = std.fmt.comptimePrint("build_digest: u128 = 0x{x:0>32};", .{
+        tiger_web.app.build_digest,
+    });
+    if (std.mem.indexOf(u8, text, digest) != null) return;
+    std.debug.print("the example's generated files were out of date, and are written now " ++
+        "({s}): run this again, and commit them\n", .{project_path ++ "/tigerweb"});
+    return error.ExampleOutOfDate;
+}
+
 test "production and simulation: the same requests, the same answers, log and database" {
     // As `project_tests.zig`'s: the server's shared memory and its
     // worker process are found where Linux keeps them.
@@ -763,6 +779,7 @@ test "production and simulation: the same requests, the same answers, log and da
     std.testing.log_level = .err;
     const arena = shell.arena.allocator();
     try Production.build(shell);
+    try project_current(arena);
     const given = shell.env_get_option(steps_variable);
     const text = if (given) |path|
         try std.fs.cwd().readFileAlloc(arena, path, 64 * 1024 * 1024)

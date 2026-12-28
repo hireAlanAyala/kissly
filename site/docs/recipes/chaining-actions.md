@@ -19,7 +19,11 @@ The first saves the note and starts a worker:
 // [route] .save_note
 // match POST /notes/:id
 export function route(req) {
-  return { id: req.params.id, data: JSON.parse(req.body) };
+  const { text } = JSON.parse(req.body);
+  if (typeof text !== "string") return null;
+  // Pasted text can hold control characters, which no page may.
+  const clean = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, " ");
+  return { id: req.params.id, data: { text: clean } };
 }
 
 // [prefetch] .save_note

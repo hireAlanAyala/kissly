@@ -19,7 +19,6 @@
 269328 memset x2 backup_command.workers_beside  # command: `backup` and `restore`, the index the log is read into
 269328 memset x1 main.server_run  # startup: the index the log is read into
 269328 memcpy x1 framework.server.ServerType.init  # startup: the index of dispatches read from the log, given to the server
-262144 memset x1 framework.disk.holder_find  # startup: a refusal of a locked database, the locks read to name who holds it; failure: the first save that waited a second for a lock
 262144 memset x1 framework.server.ServerType.wire_sidecar  # startup: the server's copy of a worker's answer, allocated once
 262144 memset x1 main.failures_reference_run  # command: `failures --export` of a CALL as text
 262144 memset x1 main.replay_run  # command: `replay` of a CALL as text

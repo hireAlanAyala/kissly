@@ -1,80 +1,57 @@
-# Scaling Beyond One Core
+# When one server is not enough
 
-Tiger-web is single-threaded by design — no locks, no races, no
-shared state. One process handles ~55,000 req/s on one core. For
-most applications, this is more than enough.
+Most sites never need this page. One server answers thousands of requests
+a second, and a site that is slow is usually waiting for one query or one
+handler: [find which](build-dev-deploy.md#when-a-page-is-slow) first.
 
-When it isn't, run multiple processes. Each process gets its own
-core and its own SQLite database. A reverse proxy distributes
-requests across them.
+## What one server does
 
-## Process per core
+The server runs on one core of the machine, and your handlers on a
+second. A third and more help only if you have [workers](workers.md): each
+worker process runs one worker at a time (`--workers`).
 
-```bash
-# Start 4 processes on 4 ports, each with its own database
-for i in 0 1 2 3; do
-  tiger-web create /var/lib/shop-$i
-done
-for i in 0 1 2 3; do
-  tiger-web start --port=$((3000+i)) --data=/var/lib/shop-$i -- sh -c '...' &
-done
+On a fast desktop machine the example shop answered between 14,000 and
+84,000 requests a second: the most for a page of one row, the least for an
+order that is saved. A small rented server does less. Changes are made
+[one at a time](what-is-taken-care-of.md#races), so what limits a busy
+site first is how many it saves, not how many pages it shows.
+
+What a site needs is less than it seems. Pages of 5KB, sent at 50MB a
+second, are 10,000 pages a second, or 864 million a day.
+
+## More than one server
+
+Divide the site, so that each part has a server and a database of its own.
+Each part is a whole site: its folder, its port, its unit, its backup
+([Putting a site on the internet](on-the-internet.md)).
+
+**Divide by customer.** Each customer's rows are in one part, and no page
+needs two. It suits a product that companies sign up for. Give each part a
+name, and the proxy sends each name to its server:
+
 ```
-
-## Load balancer (Nginx)
-
-```nginx
-upstream tiger {
-    server 127.0.0.1:3000;
-    server 127.0.0.1:3001;
-    server 127.0.0.1:3002;
-    server 127.0.0.1:3003;
+north.example.com {
+    reverse_proxy 127.0.0.1:3000
 }
 
-server {
-    listen 80;
-    location / {
-        proxy_pass http://tiger;
-    }
+south.example.com {
+    reverse_proxy 127.0.0.1:3001
 }
 ```
 
-## Sharding strategies
+A person is signed in on one name only: the cookie is not sent to another.
 
-Each process has its own SQLite database. Requests must be routed
-to the process that owns the data.
+Not possible today:
 
-**By tenant/customer.** Each customer's data lives in one shard.
-Route by customer ID (cookie, subdomain, or URL prefix). No
-cross-shard queries needed — a customer only sees their own data.
-Best for SaaS, multi-tenant ecommerce.
+- **Taking turns** (round robin) between servers. Each has its own
+  database, so a person would see their order on one page and not on the
+  next.
+- **Two servers on one database.** The second is refused.
+- **A copy that answers reads**, or takes over when the first is lost. The
+  server has none. A tool that copies the database as it changes and keeps a
+  table of its own in it (Litestream does) stops your site at its next
+  start: the tables are not as your migrations left them. Use
+  [`backup`](build-dev-deploy.md#backups).
 
-**By function.** Products on shard 0-1, orders on shard 2-3. Route
-by URL path. Cross-shard queries needed for "order contains product"
-— handle at the application level or export to an analytics database.
-
-**Round-robin.** Stateless requests (no user session) go to any
-process. Each process has a full copy of the database. Writes go to
-one primary, reads go to any replica. Requires replication — not
-built into tiger-web. Use Litestream or LiteFS.
-
-## Why this works
-
-SQLite is designed for this. One database per unit of isolation is
-the documented deployment model. Each process has exclusive access
-to its database — no connection pooling, no lock contention, no
-WAL conflicts.
-
-4 processes × 55,000 req/s = 220,000 req/s on a 4-core machine.
-This exceeds most multi-threaded Rust frameworks (actix-web does
-~80-120K on 4 cores with PostgreSQL) because there's no shared
-state overhead.
-
-## When NOT to shard
-
-If your traffic is under 50,000 req/s, one process is enough.
-Sharding adds operational complexity (multiple databases, routing
-logic, cross-shard queries). Don't shard until you need to.
-
-50,000 req/s at 1KB per response is 50MB/s of traffic. At an
-average page size of 5KB, that's 10,000 page views per second —
-864 million page views per day. Most websites never reach this.
+Dividing costs you: more than one database to change and back up, and no
+page that shows all customers at once. Do it when a measurement says so.

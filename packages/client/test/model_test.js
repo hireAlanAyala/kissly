@@ -14,7 +14,7 @@
 // The model decides, apart from the function, what each answer must do,
 // and every decision is checked against it:
 //   rule 1  an event of a replaced or closed instance is ignored and
-//           resolves nothing; the current one's are applied in order
+//           confirms nothing; the current one's are applied in order
 //   rule 2  markup for an element a stream drew, inside one or holding one
 //           is not applied but by that stream; no element a stream drew
 //           changes but by its stream's events
@@ -27,7 +27,10 @@
 //           and signals items in the list's order
 //   sum     a current stream's event repeating the last it applied runs
 //           nothing
-//   end     every call's promise resolved; the live element shows the
+//   notice  a call answered with the framework's notice is settled by its
+//           marker, whether or not the answer was applied; any other is
+//           done
+//   end     every call's promise settled; the live element shows the
 //           stream's newest render, unless a call removed it before the
 //           stream first drew it and put a copy back after (counted:
 //           the stream draws it again at its next change)
@@ -144,8 +147,8 @@ function runOne(run) {
   }
   const targetFacts = (target) =>
     arrival.targetFacts(state, page, target.kind === 'document' ? null : target.id ?? '', new Set())
-  const factsOf = (sum, buildOf, call, stream, items) => ({
-    build: buildOf, sum, call, stream,
+  const factsOf = (sum, buildOf, marker, call, stream, items) => ({
+    build: buildOf, sum, notice: marker === null ? null : arrival.noticeSays(marker), call, stream,
     items: items.map((item) => (item.kind === 'html' ? { kind: 'html', targets: item.targets.map(targetFacts) } : { kind: item.kind })),
   })
 
@@ -238,19 +241,23 @@ function runOne(run) {
     if (!read && op !== 'fail' && op !== 'restyle') commit()
     const call = { order, op, resolved: false, live: false }
     calls.push(call)
-    answers.push({ call: { op, order, read }, items: itemsOf(op, id), sum: hash(`${op}#${order}`), record: call, build: build })
+    answers.push({ call: { op, order, read }, items: itemsOf(op, id), sum: hash(`${op}#${order}`), record: call, build: build,
+      marker: op === 'fail' ? random.pick(Object.keys(markers)) : null })
     trace.push(`${step}:${op}(${id ?? ''})#${order}`)
   }
 
   function answerDeliver(index, step) {
     const answer = answers.splice(index, 1)[0]
     const { op, order: o, read } = answer.call
-    const result = arrival.arrive(state, factsOf(answer.sum, answer.build, answer.call, null, answer.items))
+    const result = arrival.arrive(state, factsOf(answer.sum, answer.build, answer.marker, answer.call, null, answer.items))
     state = result.state
     const decision = result.decision
     counts.decisions++
     trace.push(`${step}:answer ${op}#${o}->${decision.apply ? 'apply' : 'ignore'}`)
-    if (!decision.resolve) fail(step, `promise: ${op}#${o} answered and not resolved`)
+    // Another build's answer that is no notice says nothing of its call.
+    const expected = answer.marker !== null ? markers[answer.marker] :
+      answer.build === build ? 'done' : 'not known'
+    if (decision.outcome !== expected) fail(step, `promise: ${op}#${o} answered with ${answer.marker}: ${decision.outcome}, not ${expected}`)
     answer.record.resolved = true
     if (answer.build !== build) return outOfDateCheck(step, answer, decision)
     const older = read && newestRead[op] !== undefined && newestRead[op] > o
@@ -285,7 +292,7 @@ function runOne(run) {
     connection.lastSent = event.sum
     const items = documentMode ? [{ kind: 'html', targets: [{ kind: 'document' }] }, { kind: 'js' }] : [element('inv', descendantsOf('inv')), { kind: 'js' }]
     const isCurrent = connection === current && connection.alive && !outOfDate
-    const facts = factsOf(event.sum, build, event.call, { key: liveKey, instance: connection.instance }, items)
+    const facts = factsOf(event.sum, build, null, event.call, { key: liveKey, instance: connection.instance }, items)
     const result = arrival.arrive(state, facts)
     state = result.state
     const decision = result.decision
@@ -294,7 +301,7 @@ function runOne(run) {
     if (!isCurrent) {
       counts.ignoredRule1++
       if (decision.apply) fail(step, 'rule 1: an event of a replaced or closed instance applied')
-      if (decision.resolve) fail(step, 'rule 1: an event of a replaced or closed instance resolved a call')
+      if (decision.outcome !== 'not known') fail(step, 'rule 1: an event of a replaced or closed instance settled a call')
       if (decision.report) fail(step, 'report: rule 1\'s ordinary ignore said as unexpected')
       return
     }
@@ -326,7 +333,7 @@ function runOne(run) {
     }
     if (event.call !== null) {
       const call = calls.find((c) => c.order === event.call.order)
-      if (!decision.resolve) fail(step, `promise: the live call #${event.call.order} answered by its stream and not resolved`)
+      if (decision.outcome !== 'done') fail(step, `promise: the live call #${event.call.order} answered by its stream and not resolved`)
       call.resolved = true
     }
   }
@@ -353,7 +360,8 @@ function runOne(run) {
     order += 1
     const call = { order, op: 'fail', resolved: false, live: false }
     calls.push(call)
-    answers.push({ call: { op: 'fail', order, read: false }, items: [element(arrival.failureId), { kind: 'js' }], sum: hash(`old#${order}`), record: call, build: otherBuild })
+    answers.push({ call: { op: 'fail', order, read: false }, items: [element(arrival.failureId), { kind: 'js' }], sum: hash(`old#${order}`), record: call, build: otherBuild,
+      marker: random.pick([null, ...Object.keys(markers)]) })
     trace.push(`${step}:deploy#${order}`)
   }
 
@@ -377,8 +385,8 @@ function runOne(run) {
   }
   for (const call of calls) {
     // A live call whose stream was ended by another build's answer is
-    // resolved by the engine when it stops its streams.
-    if (!call.resolved && !(outOfDate && call.live)) fail(step, `promise: ${call.op}#${call.order} never resolved`)
+    // rejected by the engine when it stops its streams.
+    if (!call.resolved && !(outOfDate && call.live)) fail(step, `promise: ${call.op}#${call.order} never settled`)
   }
   if (current !== null && current.alive && !outOfDate) {
     const newest = renderOf(current.filter)
@@ -388,6 +396,13 @@ function runOne(run) {
   }
 }
 
+// The notices' markers (src/framework/failure_page.zig), one no server
+// writes, and what each says of the call it answers.
+const markers = {
+  'saved-not-shown': 'done', 'nothing-applied': 'nothing changed', failed: 'nothing changed',
+  'not-done': 'nothing changed', 'out-of-date': 'nothing changed', 'of-another-time': 'not known',
+}
+
 for (let run = 0; run < runs; run++) runOne(run)
 
 // What the random runs never make: a server that sends one instance the
@@ -395,7 +410,7 @@ for (let run = 0; run < runs; run++) runOne(run)
 // unreported; the instance's second, equal to it, is skipped and reported.
 {
   const items = [{ kind: 'js' }]
-  const event = { build, sum: hash('repeat'), call: null, stream: { key: 'get_board', instance: 1 }, items }
+  const event = { build, sum: hash('repeat'), notice: null, call: null, stream: { key: 'get_board', instance: 1 }, items }
   let state = arrival.opened(arrival.initial(build), 'get_board', { sum: event.sum, ownsDocument: true }).state
   const first = arrival.arrive(state, event)
   state = first.state

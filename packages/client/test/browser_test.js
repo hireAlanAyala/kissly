@@ -35,6 +35,7 @@
 //      frame's load as the parser, a handler or an answer inserts it, a
 //      focus at once
 //   V  an answer's pieces in the order written, and one that fails
+//   X  what each answer says was done, and a call the page does not catch
 //   I  the policy over every page above, and the console
 import fs from 'node:fs'
 import os from 'node:os'
@@ -42,6 +43,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { bundle } from '../bundle.js'
 import { standIn, hostile, policy } from './stand_in/server.js'
+import { noticeItems } from './stand_in/wire.js'
 import * as itemsPage from './stand_in/pages/items.js'
 import { pageMake, pageSeal } from './sdk.js'
 import * as chromium from './chromium.js'
@@ -136,10 +138,13 @@ async function open(url) {
 let promises = 0
 async function start(expression) {
   const n = ++promises
-  await js(`(() => { const n = ${n}; window.__promises[n] = 'pending'; try { (${expression}).then(() => { window.__promises[n] = 'resolved' }, (e) => { window.__promises[n] = 'rejected:' + e.name + ':' + (e.detail || e.message) }) } catch (e) { window.__promises[n] = 'threw:' + e.name + ':' + e.message } })()`)
+  await js(`(() => { const n = ${n}; window.__promises[n] = 'pending'; try { (${expression}).then(() => { window.__promises[n] = 'resolved' }, (e) => { window.__promises[n] = 'rejected: ' + e.name + (Object.keys(e).sort().join() === 'name,nothingChanged' ? '' : ' WITH ' + Object.keys(e)) + ' ' + e.nothingChanged + ': ' + e.message }) } catch (e) { window.__promises[n] = 'threw:' + e.name + ':' + e.message } })()`)
   return n
 }
 const promise = (n) => js(`window.__promises[${n}]`)
+// How a call that was not confirmed is told: `why`, in the engine's words.
+const unknown = (name, why) => `rejected: NotConfirmed false: action.${name}: ${why}; whether it was done is not known`
+const unchanged = (name) => `rejected: NotConfirmed true: action.${name}: it was not done; nothing was changed`
 async function settle(n, ms) { await until(`window.__promises[${n}] !== 'pending'`, `promise ${n}`, ms); return promise(n) }
 const text = (selector) => js(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? null`)
 const record = 'kissly.debug.record'
@@ -202,6 +207,7 @@ try {
   if (runs('U')) await sectionU()
   if (runs('V')) await sectionV()
   if (runs('W')) await sectionW()
+  if (runs('X')) await sectionX()
   if (runs('I')) await sectionI()
 } catch (error) {
   results.push({ section, name: 'the run', pass: false })
@@ -422,12 +428,12 @@ async function sectionE() {
   let n = await start(`kissly.action.search(null, { q: 'ab' })`)
   await control.waitHeld((i) => i.op === 'search')
   control.release(control.held((i) => i.op === 'search')[0], { cut: true })
-  check('closed mid-way (a body with no length: its end to the browser): nothing applied; the promise rejects with NoReply', [await settle(n), await js(`document.getElementById('results').children.length`), await js(`kissly.debug.value('resultsFor')`)], ['rejected:NoReply:ended, with part of an event', 0, ''])
+  check('closed mid-way (a body with no length: its end to the browser): nothing applied; the promise rejects, not known', [await settle(n), await js(`document.getElementById('results').children.length`), await js(`kissly.debug.value('resultsFor')`)], [unknown('search', 'the response ended before its answer was whole (part of it came)'), 0, ''])
   control.hold((i) => i.op === 'search', { once: true })
   n = await start(`kissly.action.search(null, { q: 'ab' })`)
   await control.waitHeld((i) => i.op === 'search')
   control.release(control.held((i) => i.op === 'search')[0], { cut: true, reset: true })
-  check('reset mid-way (a proxy, the network): nothing applied; the promise rejects with NoReply', [await settle(n), await js(`document.getElementById('results').children.length`), await js(`kissly.debug.value('resultsFor')`)], ['rejected:NoReply:cut, with part of an event', 0, ''])
+  check('reset mid-way (a proxy, the network): nothing applied; the promise rejects, not known', [await settle(n), await js(`document.getElementById('results').children.length`), await js(`kissly.debug.value('resultsFor')`)], [unknown('search', 'the response was cut before its answer was whole (part of it came)'), 0, ''])
   const calls = (op) => ctl.log.filter((l) => l.kind === 'call' && l.op === op).length
   let c0 = calls('search')
   // The browser sends a request again by itself only on a connection it
@@ -446,19 +452,19 @@ async function sectionE() {
     n = await start(`kissly.action.board_add(null, { text: 'once' })`)
     check('... a POST too: the write runs twice, which only the action\'s own rows can tell (section 6)', [await settle(n), calls('board_add') - c0, ctl.db.board.cards.length - cards0], ['resolved', 2, 2])
   } else {
-    check('closed before any byte of a reply, once: this browser does not send the GET again: NoReply', [await settle(n), calls('search') - c0], ['rejected:NoReply:connection', 1])
+    check('closed before any byte of a reply, once: this browser does not send the GET again: not known', [await settle(n), calls('search') - c0], [unknown('search', 'the connection failed'), 1])
     c0 = calls('board_add')
     const cards0 = ctl.db.board.cards.length
     await idleConnection()
     control.hold((i) => i.op === 'board_add', { once: true, drop: true })
     n = await start(`kissly.action.board_add(null, { text: 'once' })`)
-    check('... nor a POST: the write ran once, and the page is not told whether it did', [await settle(n), calls('board_add') - c0, ctl.db.board.cards.length - cards0], ['rejected:NoReply:connection', 1, 1])
+    check('... nor a POST: the write ran once, and the page is not told whether it did', [await settle(n), calls('board_add') - c0, ctl.db.board.cards.length - cards0], [unknown('board_add', 'the connection failed'), 1, 1])
   }
   c0 = calls('search')
   await idleConnection()
   control.hold((i) => i.op === 'search', { times: differs.sends, drop: true })
   n = await start(`kissly.action.search(null, { q: 'ab' })`)
-  check(`closed before any byte ${differs.sends} times (every resend of this browser too): NoReply, after ${differs.sends} requests`, [await settle(n), calls('search') - c0], ['rejected:NoReply:connection', differs.sends])
+  check(`closed before any byte ${differs.sends} times (every resend of this browser too): not known, after ${differs.sends} requests`, [await settle(n), calls('search') - c0], [unknown('search', 'the connection failed'), differs.sends])
   await js('kissly.debug.options.replyBeginMs = 300')
   control.hold((i) => i.op === 'search', { once: true, early: true })
   n = await start(`kissly.action.search(null, { q: 'abc' })`)
@@ -470,7 +476,7 @@ async function sectionE() {
   control.hold((i) => i.op === 'search', { once: true })
   n = await start(`kissly.action.search(null, { q: 'b' })`)
   await control.waitHeld((i) => i.op === 'search')
-  check('no response begun within the time: NoReply', await settle(n, 3000), 'rejected:NoReply:timeout')
+  check('no response begun within the time: not known', await settle(n, 3000), unknown('search', 'no response began within 300 ms'))
   const b0 = await decisions()
   control.release(control.held((i) => i.op === 'search')[0])
   await sleep(200)
@@ -513,10 +519,10 @@ async function sectionF() {
   await open('/shop')
   let n = await start(`kissly.action.fail(null, {})`); await settle(n)
   n = await start(`kissly.action.fail(null, {})`)
-  check('a failure\'s promise resolves (the teapot)', await settle(n), 'resolved')
+  check('a failure\'s promise rejects: nothing was changed', await settle(n), unchanged('fail'))
   check('two failures in a row leave one notice, the second, at the end of <body>', await js(`({ count: document.querySelectorAll('#kissly-failure').length, text: document.getElementById('kissly-failure').textContent, last: document.body.lastElementChild.id })`), { count: 1, text: `This could not be done Nothing was changed. Trying again will not help. Reference: ${ctl.references.toString(16).padStart(32, '0')}`, last: 'kissly-failure' })
   n = await start(`kissly.action.gone(null, {})`)
-  check('an address no route takes: "This could not be done", resolved', [await settle(n), await text('#kissly-failure')], ['resolved', 'This could not be done Nothing was changed.'])
+  check('an address no route takes: "This could not be done", rejected', [await settle(n), await text('#kissly-failure')], [unchanged('gone'), 'This could not be done Nothing was changed.'])
   await open('/own-failure')
   n = await start(`kissly.action.fail(null, {})`); await settle(n)
   check('a page with its own #kissly-failure gets the notice there', await js(`({ count: document.querySelectorAll('#kissly-failure').length, after: document.getElementById('kissly-failure').previousElementSibling.id, text: document.getElementById('kissly-failure').textContent.includes('Trying again will not help.') })`), { count: 1, after: 'top', text: true })
@@ -532,7 +538,7 @@ async function sectionF() {
   let r0 = requests()
   ctl.build = 'f'.repeat(32)
   n = await start(`kissly.action.board_add(null, { text: 'late' })`)
-  check('a page of another build: its call is not run, the out-of-date notice, resolved', [await settle(n), await text('#kissly-failure'), ctl.db.board.cards.some((c) => c.text === 'late')], ['resolved', 'This page is out of date. Nothing was changed. Reload to continue.', false])
+  check('a page of another build: its call is not run, the out-of-date notice, rejected', [await settle(n), await text('#kissly-failure'), ctl.db.board.cards.some((c) => c.text === 'late')], [unchanged('board_add'), 'This page is out of date. Nothing was changed. Reload to continue.', false])
   control.kill()
   await sleep(500)
   check('... and its stream is not opened again', requests() - r0, 0)
@@ -625,20 +631,20 @@ async function sectionG() {
     [waiting, await settle(n), [...new Set(ctl.log.slice(l1).filter((l) => l.kind === 'stream-request').map((l) => l.order))].map((o) => o > 0), await js(`document.getElementById('inventory').dataset.filter`)],
     ['pending', 'resolved', [true], 'ban'])
   // A live call whose first page cannot be given is a call that failed:
-  // its notice, then the end of the answer. The promise resolves, the
+  // its notice, then the end of the answer. The promise rejects, the
   // call is not sent again, and no stream of its key is opened again.
   ctl.throwIn.add('get_inventory')
   const l2 = ctl.log.length
   n = await start(`kissly.action.get_inventory(null, { filter: 'thrown' })`)
-  const resolved = await settle(n)
+  const settled = await settle(n)
   await sleep(600)
   ctl.throwIn.delete('get_inventory')
   const after = ctl.log.slice(l2)
-  check('a live call that failed: resolved, its notice shown, sent once, no stream opened again',
-    [resolved, await js(`document.getElementById('kissly-failure')?.dataset.tigerWebFailure ?? null`),
+  check('a live call that failed: rejected, its notice shown, sent once, no stream opened again',
+    [settled, await js(`document.getElementById('kissly-failure')?.dataset.tigerWebFailure ?? null`),
       after.filter((l) => l.kind === 'stream-request').length, after.filter((l) => l.kind === 'stream-call-failed').length,
       await js(`${record}.decisions.at(-1).reason`), await js(`kissly.debug.state().streams.get_inventory?.open ?? null`)],
-    ['resolved', 'failed', 1, 1, 'a live call answered with the notice: no stream opened', false])
+    [unchanged('get_inventory'), 'failed', 1, 1, 'a live call answered with the notice: no stream opened', false])
   // A stream's request answered once, as the server answers one over
   // HTTP/1.0: the `retry` beside its event is the wait before the engine
   // asks again. The engine's own wait is 50 ms here; the server says 600.
@@ -914,7 +920,7 @@ async function sectionM() {
   control.hold((i) => i.op === 'search', { once: true, headersOnly: true })
   let n = await start(`kissly.action.search(null, { q: 'a' })`)
   await control.waitHeld((i) => i.op === 'search')
-  check('headers and no byte of a body within the time to begin: NoReply, in every browser', await settle(n, 3000).catch(() => 'pending'), 'rejected:NoReply:timeout')
+  check('headers and no byte of a body within the time to begin: not known, in every browser', await settle(n, 3000).catch(() => 'pending'), unknown('search', 'no response began within 400 ms'))
   control.release(control.held((i) => i.op === 'search')[0])
   // A live call whose response began and whose first event does not come.
   control.hold((i) => i.kind === 'first' && i.op === 'get_inventory', { once: true })
@@ -929,26 +935,26 @@ async function sectionM() {
   check('a live call whose stream began (a heartbeat) and has not answered is waited for past the time to begin', await promise(n), 'pending')
   control.kill()
   control.release(control.held((i) => i.kind === 'first')[0])
-  check('... and when that response ends without the answer, its time being up, the call has no reply', await settle(n, 3000).catch(() => 'pending'), 'rejected:NoReply:stream')
+  check('... and when that response ends without the answer, its time being up, the call has no reply', await settle(n, 3000).catch(() => 'pending'), unknown('get_inventory', 'no answer within 400 ms'))
   await until(`document.getElementById('inventory').dataset.filter === 'slow'`, 'the stream, opened again')
   check('... while its stream goes on as the page\'s: opened again with order 0, and drawn', ctl.log.slice(l0).filter((l) => l.kind === 'stream-request').map((l) => l.order > 0), [true, false])
   // A stream refused past the call's time.
   ctl.streamsPerVisitor = 0; ctl.refuseRetryMs = 100
   l0 = ctl.log.length
   n = await start(`kissly.action.get_inventory(null, { filter: 'ban' })`)
-  check('a live call refused for room past its time to begin: NoReply', await settle(n, 3000).catch(() => 'pending'), 'rejected:NoReply:timeout')
+  check('a live call refused for room past its time to begin: not known', await settle(n, 3000).catch(() => 'pending'), unknown('get_inventory', 'no response began within 400 ms'))
   ctl.streamsPerVisitor = 4
   await until(`document.getElementById('inventory').dataset.filter === 'ban'`, 'the stream, given room')
   // The page goes into the back/forward cache with a live call just made.
   await js(`dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))`)
   l0 = ctl.log.length
   n = await start(`kissly.action.get_inventory(null, { filter: 'che' })`)
-  check('a live call made as the page is put away (nothing is opened there): NoReply when its time is up, not a promise left for good', [await settle(n, 3000).catch(() => 'pending'), ctl.log.slice(l0).filter((l) => l.kind === 'stream-request').length], ['rejected:NoReply:timeout', 0])
+  check('a live call made as the page is put away (nothing is opened there): not known when its time is up, not a promise left for good', [await settle(n, 3000).catch(() => 'pending'), ctl.log.slice(l0).filter((l) => l.kind === 'stream-request').length], [unknown('get_inventory', 'no response began within 400 ms'), 0])
   await js(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`)
   await until(`document.getElementById('inventory').dataset.filter === 'che'`, 'the stream at the return')
   check('... and its stream is opened when the page comes back, as the page\'s', ctl.log.slice(l0).filter((l) => l.kind === 'stream-request').map((l) => l.order), [0])
   // Another build: the open stream is closed by the engine, a call riding
-  // on one is finished with, and a live call made after it still settles.
+  // on one is told so, and a live call made after it still settles.
   await js('kissly.debug.options.replyBeginMs = 30000')
   control.hold((i) => i.kind === 'first' && i.op === 'get_inventory', { once: true })
   const riding = await start(`kissly.action.get_inventory(null, { filter: 'a' })`)
@@ -956,14 +962,14 @@ async function sectionM() {
   l0 = ctl.log.length
   ctl.build = 'f'.repeat(32)
   n = await start(`kissly.action.restock(null, {})`)
-  check('an answer of another build: the call it answers resolves, and a live call riding on a stream with it', [await settle(n), await settle(riding, 2000).catch(() => 'pending')], ['resolved', 'resolved'])
+  check('an answer of another build: the call it answers rejects, and a live call riding on a stream with it, which nobody answered', [await settle(n), await settle(riding, 2000).catch(() => 'pending')], [unchanged('restock'), unknown('get_inventory', 'the page is out of date')])
   await untilServer(() => ctl.log.slice(l0).some((l) => l.kind === 'stream-close'), 'the stream\'s close', 2000).catch(() => {})
   check('... and the engine closes the stream it had open', ctl.log.slice(l0).filter((l) => l.kind === 'stream-close').map((l) => l.why), ['client'])
   l0 = ctl.log.length
   n = await start(`kissly.action.get_inventory(null, { filter: 'b' })`)
-  check('a live call made after the page learnt it is out of date goes as any call, opens no stream, and resolves with the notice',
+  check('a live call made after the page learnt it is out of date goes as any call, opens no stream, and rejects with the notice',
     [await settle(n, 2000).catch(() => 'pending'), ctl.log.slice(l0).map((l) => l.kind), await text('#kissly-failure')],
-    ['resolved', ['call'], 'This page is out of date. Nothing was changed. Reload to continue.'])
+    [unchanged('get_inventory'), ['call'], 'This page is out of date. Nothing was changed. Reload to continue.'])
   ctl.build = ctl.engineBuild
   // An answer the engine cannot apply: under a policy that lets no string
   // become markup, parsing it throws.
@@ -975,9 +981,126 @@ async function sectionM() {
   check('a call whose answer cannot be applied still settles', await settle(n, 2000).catch(() => 'pending'), 'resolved')
   n = await start(`kissly.action.get_inventory(null, { filter: '' })`)
   check('... and a live call whose first event cannot be applied', await settle(n, 2000).catch(() => 'pending'), 'resolved')
-  if (trusted) check('... each said on the console', (await js(`${record}.errors`)).length, 2)
+  // Whether it is the framework's notice cannot be read either: its marker
+  // is in the text, and says nothing until it is read off the element.
+  n = await start(`kissly.action.fail(null, {})`)
+  check('... a notice that cannot be read: not known', await settle(n, 2000).catch(() => 'pending'), trusted ? unknown('fail', 'its answer does not say (could not be applied)') : unchanged('fail'))
+  if (trusted) check('... each said on the console', (await js(`${record}.errors`)).length, 3)
   await harvest(current)
   current = null
+}
+
+// The one fact a page is given of a call that was not confirmed, for each
+// notice of the framework, by its marker; and what is said of one that the
+// page does not catch.
+async function sectionX() {
+  section = 'X'
+  control.reset(); streamRetryMs = 100
+  await open('/board')
+  const cards = () => ctl.db.board.cards.length
+  // What a `catch` or the line after the `await` finds on the page.
+  await js(`window.__then = () => document.getElementById('kissly-failure')?.dataset.tigerWebFailure ?? null`)
+  const add = async (notice) => {
+    if (notice === null) ctl.noticeFor.delete('board_add')
+    else ctl.noticeFor.set('board_add', notice)
+    await js(`document.getElementById('kissly-failure').replaceWith(Object.assign(document.createElement('div'), { id: 'kissly-failure' }))`)
+    const before = cards()
+    const l0 = ctl.log.length
+    const n = await start(`kissly.action.board_add(null, { text: 'x' }).finally(() => { window.__found = window.__then() })`)
+    const settled = await settle(n)
+    await sleep(50)
+    return [settled, await js('window.__found'), cards() - before, ctl.log.slice(l0).filter((l) => l.kind === 'call').length]
+  }
+  check('its own answer: done', await add(null), ['resolved', null, 1, 1])
+  check('"nothing was changed, try again": rejected, the notice on the page before the page\'s code runs, sent once', await add('nothing_applied'), [unchanged('board_add'), 'nothing-applied', 0, 1])
+  check('"this could not be done": the same', await add('failed'), [unchanged('board_add'), 'failed', 0, 1])
+  check('... no route took it', await add('not_done'), [unchanged('board_add'), 'not-done', 0, 1])
+  check('"saved, and the page could not be shown": it was done, so it resolves, the notice on the page', await add('saved_not_shown'), ['resolved', 'saved-not-shown', 1, 1])
+  check('a marker the engine does not know, whatever its words say: not known', await add('unknown'), [unknown('board_add', 'its answer does not say (applied)'), 'of-another-time', 0, 1])
+  ctl.noticeFor.clear()
+  // A read that failed, its notice outrun by a later call's answer: nothing
+  // is left to undo.
+  await open('/shop')
+  control.hold((i) => i.op === 'search', { times: 2 })
+  ctl.noticeFor.set('search', 'failed')
+  const first = await start(`kissly.action.search(null, { q: 'a' })`)
+  await control.waitHeld((i) => i.op === 'search')
+  ctl.noticeFor.clear()
+  const second = await start(`kissly.action.search(null, { q: 'ab' })`)
+  await control.waitHeld((i) => i.op === 'search', 2)
+  const [older, newer] = control.held((i) => i.op === 'search')
+  control.release(newer); await settle(second)
+  control.release(older)
+  check('a read answered after a later call of it: ignored, and resolved', [await settle(first), await text('#results-for'), await text('#kissly-failure')], ['resolved', 'ab', ''])
+
+  // Not caught. What the console says of these is this section's own.
+  const dropSaid = () => { for (let i = logs.length - 1; i >= 0; i--) if (/action\.(fail|save_note|search)/.test(logs[i])) logs.splice(i, 1) }
+  await open('/events')
+  const said = (from) => logs.slice(from).filter((line) => /action\.(fail|save_note)/.test(line))
+  let from = logs.length
+  await js(`document.getElementById('uncaught').click()`)
+  await until(`document.getElementById('kissly-failure').textContent !== ''`, 'the notice')
+  await sleep(200)
+  check('a handler that does not catch it: the console says it once, naming the action',
+    [said(from).length, said(from)[0]?.includes('action.fail: it was not done; nothing was changed')], [1, true])
+  // An element as its attributes, in the order of their names, and what is in it.
+  const told = `((e) => [[...e.attributes].map((a) => a.name + '=' + a.value).sort(), e.innerHTML])`
+  const notices = () => js(`[...document.querySelectorAll('[data-tiger-web-failure]')].map(${told})`)
+  check('... the visitor sees the server\'s one notice, and the page says no fault of the code\'s; the line after the `await` did not run',
+    [(await notices()).length, await js(`document.getElementById('kissly-failure').dataset.tigerWebFailure`), await js(`document.getElementById('kissly-development')`), (await text('#seen')).includes('done')], [1, 'failed', null, false])
+  // No answer. The notice as the browser writes it out, of the element the
+  // stand-in writes in the server's look (held to the server's own bytes
+  // by vectors_test.js).
+  const written = (notice) => js(`(() => { const t = document.createElement('template'); t.innerHTML = ${JSON.stringify(noticeItems(notice, null)[0].text)}; return ${told}(t.content.firstElementChild) })()`)
+  // Every send of it, the browser's own second one too, until `mended`.
+  let rule = null
+  const cut = (op) => { rule = control.hold((i) => i.op === op, { drop: true }) }
+  const mended = () => { control.unhold(rule); rule = null }
+  from = logs.length
+  cut('fail')
+  await js(`document.getElementById('uncaught').click()`)
+  await until(`document.getElementById('kissly-failure').textContent.startsWith('No answer')`, 'the notice of no answer')
+  mended()
+  await sleep(200)
+  check('... with no answer: the engine\'s own notice in the server\'s place and look, and the console once',
+    [await notices(), said(from).length], [[await written('no_answer')], 1])
+  const l1 = ctl.log.length
+  check('... a later call that succeeds leaves it: that one says nothing of whether this one was saved',
+    [await settle(await start(`kissly.action.search(null, { q: 'a' })`)), await notices(), ctl.log.slice(l1).length], ['resolved', [await written('no_answer')], 1])
+  cut('search')
+  await js(`void kissly.action.search(null, { q: 'a' })`)
+  await until(`document.getElementById('kissly-failure').textContent.includes('try again')`, 'the notice of a read')
+  mended()
+  check('... a read saves nothing, and is told to try again', await notices(), [await written('no_answer_read')])
+  dropSaid()
+  await open('/events')
+  cut('fail')
+  await js(`kissly.action.fail(null, {}).catch((error) => { window.__caught = error.nothingChanged })`)
+  await until(`window.__caught !== undefined`, 'the page\'s catch')
+  mended()
+  await sleep(200)
+  check('... a page that catches it says what it says: no notice', [await js('window.__caught'), await notices()], [false, []])
+  await js(`addEventListener('unhandledrejection', (event) => { window.__left = event.reason.name; event.preventDefault() })`)
+  cut('fail')
+  from = logs.length
+  await js(`document.getElementById('uncaught').click()`)
+  await until(`window.__left !== undefined`, 'the page\'s own listener')
+  mended()
+  await sleep(200)
+  check('... nor for a page that answers for all its calls in one listener, a handler\'s that awaits too', [await js('window.__left'), await notices(), said(from).length], ['NotConfirmed', [], 0])
+  dropSaid()
+  // A function a handler calls and does not await: the browser says it.
+  await open('/note')
+  ctl.noticeFor.set('save_note', 'failed')
+  await js(`document.querySelector('textarea').value = 'kept'; document.querySelector('textarea').dispatchEvent(new Event('input', { bubbles: true }))`)
+  from = logs.length
+  await js(`document.querySelector('form').requestSubmit()`)
+  await until(`document.getElementById('kissly-failure').textContent !== ''`, 'the notice')
+  await sleep(200)
+  check('a function the handler does not await: the console once, `finally` ran, what was typed stays, nothing sent again',
+    [said(from).length, await js(`kissly.debug.value('sending')`), await js(`kissly.debug.value('body')`), ctl.log.filter((l) => l.op === 'save_note').length], [1, false, 'kept', 1])
+  ctl.noticeFor.clear()
+  dropSaid()
 }
 
 async function sectionN() {

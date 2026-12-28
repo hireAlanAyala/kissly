@@ -67,7 +67,9 @@ await action.get_inventory(null, { filter: "tea" });
 The promise resolves when its first page arrives, and its markup is
 drawn by its elements' ids. Called again with another filter, it
 replaces the stream it opened before. If its handler fails, the page
-shows the failure notice, as for any call, and no stream is opened.
+shows the failure notice and the call rejects, as any call does
+([when a call fails](after-a-write.md#when-a-call-fails)), and no
+stream is opened.
 
 Two live actions must not draw one inside the other's element: the
 first to draw keeps it, and the other's markup is not applied.
@@ -177,10 +179,12 @@ the page is told to ask again, as for any first render that fails.
   again.
 - A stream that has been silent for 70 seconds is closed by the page
   and opened again: the server writes something at least every 30.
-- After a deploy the page is of an older build than the server. At
-  its next request it says "This page is out of date. Nothing was
-  changed. Reload to continue.", and it opens no stream again until it
-  is reloaded.
+- After a deploy that changed the scripts of your pages, or moved them
+  to other lines of their files, or changed an action's address, an open
+  page is out of date. At its next request it says "This page is out of
+  date. Nothing was changed. Reload to continue.", and it opens no stream
+  again until it is reloaded. After any other deploy open pages go on
+  working, and a live one shows what the new version renders.
 - A page left by a link closes its streams, and one that comes back
   from the browser's back/forward cache opens them again.
 

@@ -2529,7 +2529,7 @@ error[sql_too_long]: SQL is longer than the server runs
   |
   = in: [prefetch] .get_order
   = why: the server runs a statement of at most 4096 bytes, and refuses a longer one when it is run
-  = help: write a shorter statement: a list of values is one parameter, `WHERE id IN (SELECT value FROM json_each(?1))`
+  = help: write a shorter statement: a list of values is given as one parameter, its JSON text (`JSON.stringify(list)`), and read with `WHERE id IN (SELECT value FROM json_each(?1))`
 ```
 
 ## `write_replace`
@@ -2563,7 +2563,7 @@ error[query_all_without_limit]: a `db.queryAll` has no `LIMIT`
   |
   = in: [prefetch] .get_order
   = why: a table grows, and a list with no fixed length grows with it until its rows are more than an action may read: it works for a year, and then fails for everybody
-  = help: end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. Rows past it are not read, so where they are to be seen the page asks for the next ones: `docs/guide/pagination.md`. One row, a COUNT among them, is `db.query`
+  = help: end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. Rows past it are not read, so where they are to be seen the page asks for the next ones: `docs/guide/pagination.md`. An action that acts on every row asks for one more than it takes, and refuses when it comes. One row, a COUNT among them, is `db.query`
 ```
 
 ## `query_all_limit_not_number`

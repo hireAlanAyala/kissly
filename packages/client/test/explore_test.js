@@ -107,7 +107,7 @@ function explorer(bounds) {
   function factsOf(w, sum, call, stream, items) {
     const page = pageOf(w)
     return {
-      build: BUILD, sum, call, stream,
+      build: BUILD, sum, notice: null, call, stream,
       items: items.map((item) => item.kind !== 'html' ? { kind: item.kind } : {
         kind: 'html',
         targets: item.targets.map((tg) => arrival.targetFacts(w.state, page, tg.kind === 'document' ? null : tg.id, new Set())),
@@ -196,7 +196,7 @@ function explorer(bounds) {
     const r = arrival.arrive(w.state, factsOf(w, ans.sum, ans.call, null, items))
     w.state = r.state
     const d = r.decision
-    if (!d.resolve) violate('P4 an answered call is not resolved', `${ans.call.op}#${ans.order}`)
+    if (d.outcome !== 'done') violate('P4 an answered call is not resolved', `${ans.call.op}#${ans.order}`)
     w.calls.find((c) => c.order === ans.order).resolved = true
     const older = ans.call.read && w.newestRead[ans.call.op] !== undefined && w.newestRead[ans.call.op] > ans.order
     if (older) { if (d.apply) violate('P3 rule 3: an older read applied after a newer', ans.sum); return }
@@ -217,11 +217,11 @@ function explorer(bounds) {
     const isCurrent = w.conns[w.current[c.key]] === c && c.alive
     if (!isCurrent) {
       if (d.apply) violate('P1 rule 1: an event of a replaced or closed instance applied', `${c.key} instance ${c.instance}`)
-      if (d.resolve) violate('P1 rule 1: an event of a replaced instance resolved a call', `${c.key} instance ${c.instance}`)
+      if (d.outcome !== 'not known') violate('P1 rule 1: an event of a replaced instance resolved a call', `${c.key} instance ${c.instance}`)
       return
     }
     if (ev.call !== null) {
-      if (!d.resolve) violate('P4 a live call answered by its stream is not resolved', `#${ev.call.order}`)
+      if (d.outcome !== 'done') violate('P4 a live call answered by its stream is not resolved', `#${ev.call.order}`)
       w.calls.find((x) => x.order === ev.call.order).resolved = true
     }
     if (!d.apply) return // skipped by its sum, or rule 3: P6 checks what that left

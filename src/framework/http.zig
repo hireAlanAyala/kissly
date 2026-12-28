@@ -184,7 +184,7 @@ pub const ParseResult = union(enum) {
         head: bool,
         /// Raw path from the request line (points into buf). Includes leading /.
         path: []const u8,
-        /// Body bytes (points into buf). Empty for GET/DELETE.
+        /// Body bytes (points into buf). Empty for GET.
         body: []const u8,
         /// Total bytes consumed from the buffer.
         total_len: u32,
@@ -734,15 +734,17 @@ pub fn parse_request(buf: []const u8, request_body_max: u32) ParseResult {
 
     // Validate method/body constraints.
     switch (method) {
-        .get, .delete => {
+        .get => {
             if (content_length != 0) return .invalid;
         },
         .put => {
             if (content_length == 0) return .invalid;
             if (content_length > request_body_max) return body_too_large(content_length, engine);
         },
-        .post => {
-            // POST may have no body (e.g., action endpoints with IDs in URL).
+        .post, .delete => {
+            // Either may have no body (e.g., action endpoints with IDs in
+            // URL). A page's call of a DELETE action has one, as each of
+            // its writes has: its data, `{}` when there is none.
             if (content_length > request_body_max) return body_too_large(content_length, engine);
         },
     }
@@ -1048,6 +1050,28 @@ test "parse DELETE request" {
     const result = parse_request(req, body_max);
     try std.testing.expect(result == .complete);
     try std.testing.expectEqual(result.complete.method, .delete);
+    try std.testing.expectEqual(result.complete.body.len, 0);
+}
+
+test "parse DELETE request with the body a page's call sends" {
+    const req = "DELETE /key HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}";
+    const result = parse_request(req, body_max);
+    try std.testing.expect(result == .complete);
+    try std.testing.expectEqual(result.complete.method, .delete);
+    try std.testing.expectEqualSlices(u8, result.complete.body, "{}");
+    try std.testing.expectEqual(result.complete.total_len, req.len);
+
+    // Held to a write's limit, and read whole.
+    const cut = parse_request(req[0 .. req.len - 1], body_max);
+    try std.testing.expect(cut == .incomplete);
+    const large = std.fmt.comptimePrint(
+        "DELETE /key HTTP/1.1\r\nContent-Length: {d}\r\n\r\n",
+        .{body_max + 1},
+    );
+    try std.testing.expect(parse_request(large, body_max) == .too_large);
+    // A GET's is still refused.
+    const get = parse_request("GET /key HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}", body_max);
+    try std.testing.expect(get == .invalid);
 }
 
 test "incomplete — no header end" {
