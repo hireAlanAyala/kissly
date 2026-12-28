@@ -327,7 +327,8 @@ Taken from the advisers, the owner's to change:
       first version does".
 - [ ] A step a random run takes that `audit.txt` does not have fails (rule
       3 of the list an auditor reads).
-- [ ] Workers' ends.
+- [x] Workers' ends: every ending of every worker, 2026-12-28. See "What
+      the workers' endings found".
 - [ ] `maybe`.
 - [ ] A crash and the request sent again, the quiet end.
 - [ ] Runs that keep going until stopped.
@@ -372,6 +373,59 @@ other twelve break a rule about money, time or words that no `assert`
 states, and those a request cannot show by itself. Every seed found one or
 two that the list does not have: an id used again that the database
 refuses, when a login code is asked for or a room is closed.
+
+## What the workers' endings found
+
+Built 2026-12-28 (`src/check_random_endings.zig`), the first step of "a
+worker's every ending, and the request sent again". Every worker a request
+asks for is ended `threw`, `no answer` and `timed out`, and in each action
+it names that a test ends it with, with that test's data. A run is dealt
+the ending it gives a worker first, and gives the next one to each it ends
+after: two of the 32 runs at least begin with each.
+
+Two things were wrong before it, and both hid what an ending finds:
+
+- **A mistake in an action a worker's end runs was passed over.** A run
+  left out an end whose action did not answer `ok`, and the mistake with
+  it. Of five faults planted in such actions the check before this found
+  none, in ten seeds.
+- **Two orders were told the same charge.** A test's `{"charge_id":
+  "ch_1"}` was given to every order a run ended so; the shop's index of
+  charges refused the second, and that was reported as the shop's mistake
+  (3 seeds of 10). What a worker's data makes new is now made new for each
+  end, as a request's is.
+
+Six faults planted at once in the shop's `payment_*`, `image_*` and
+`order_email_*` actions, each needing one ending, ten seeds:
+
+| Fault | Needs | Found |
+|---|---|---|
+| `payment_failed` asserts | a failed charge of an order over 200.00 | 10 |
+| `image_failed` asserts | `no answer` | 10 |
+| `payment_declined` asserts | a declined order of three lines | 6 |
+| `order_email_failed` asserts | `no answer` | 4 |
+| `payment_charged` writes no row | a charged order over 200.00 | 3 |
+| `image_failed` writes no row | `threw`, a product with none in stock | 1 |
+
+The design asked for 8 of 10 each, and its own three faults (an order
+still pending, a cancelled order, an empty reason) cannot be planted: the
+shop refuses a cancel while a charge runs, and a worker's data is not
+changed (ruled). Why four fall short was looked for before anything was
+changed, by counting each run's ends: a check ends `charge_payment` about
+130 times, `process_image` about 15 and `send_order_email` 1 to 3, since
+few runs complete an order. An ending is given often enough only where the
+worker is asked for often enough, and a fault that also needs a rare row
+needs both at once. Three ways of dealing (the dealt ending first and then
+the run's own weights; the dealt ending most of the time; in turn) came to
+the same within what ten seeds can tell, so the simplest was kept. What
+moves these is more ends, which the quiet end adds, and reaching deeper
+rows, which is the generator's.
+
+The twelve faults of the first version, measured again: 101 of 120 before
+and 101 after (10, 8, 10, 10, 11, 11, 10, 10, 11, 10), eight found by
+every seed as before. The shop as it is: nothing, ten seeds. Time: none
+that can be measured (ten seeds twice, processor seconds 31.3 and 29.5
+before, 29.9 and 30.6 after).
 
 ## What the test of the inputs found
 

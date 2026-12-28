@@ -19,6 +19,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const check_before = @import("check_before.zig");
+const check_random_endings = @import("check_random_endings.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
 const check_random_less = @import("check_random_less.zig");
 const check_random_steps = @import("check_random_steps.zig");
@@ -46,6 +47,9 @@ const turns_usual = 60;
 /// Those of one run in twenty: more than `check` makes, so that the
 /// `$names` of a test are used up.
 const turns_long = 400;
+
+/// The runs of one `check`, whose workers' ends are dealt among them.
+const runs_count = 32;
 
 /// What the stand-in has of a project.
 const Project = struct {
@@ -94,7 +98,8 @@ const tables_sql =
     \\CREATE TABLE lamps (id TEXT PRIMARY KEY, name TEXT NOT NULL,
     \\  stock INTEGER CHECK (stock BETWEEN 0 AND 100));
     \\CREATE TABLE orders (id TEXT PRIMARY KEY, state TEXT CHECK (state IN ('open', 'paid')),
-    \\  note TEXT);
+    \\  note TEXT, charge TEXT NOT NULL DEFAULT '');
+    \\CREATE UNIQUE INDEX charge_once ON orders (charge) WHERE charge != '';
     \\CREATE TABLE lines (order_id TEXT, lamp_id TEXT, quantity INTEGER,
     \\  PRIMARY KEY (order_id, lamp_id));
     \\CREATE TABLE receipts (id TEXT PRIMARY KEY, shop TEXT NOT NULL, order_id TEXT NOT NULL UNIQUE,
@@ -138,6 +143,8 @@ const Stats = struct {
     steps: u64 = 0,
     requests: u64 = 0,
     ends: u64 = 0,
+    /// Of the runs' own: threw, no answer, timed out, named.
+    ends_how: [4]u64 = @splat(0),
     lets: u64 = 0,
     afters: u64 = 0,
     /// Rows the steps made, all told.
@@ -161,12 +168,21 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
     defer learned_arena.deinit();
 
     const inputs = try inputs_learn(learned_arena.allocator(), dir);
+    const endings = try check_random_endings.Endings.make(learned_arena.allocator(), &.{.{
+        .name = "charge",
+        .failure = "charge_failed",
+        .named = &.{"charged"},
+    }}, inputs.worker_ends.items);
+    // The three failed ones, and the one a story shows.
+    assert(endings.workers[0].endings.len == 4);
+    assert(endings.workers[0].unshown.len == 0);
+    assert(endings.planned_twice(runs_count));
     var stats: Stats = .{};
     for (0..events_max) |_| {
         var arena_state = std.heap.ArenaAllocator.init(allocator);
         defer arena_state.deinit();
 
-        try event_run(arena_state.allocator(), &prng, dir, &inputs, &stats);
+        try event_run(arena_state.allocator(), &prng, dir, &inputs, &endings, &stats);
     }
     log.info("check_random fuzz: runs={d} steps={d} requests={d} ends={d} lets={d} afters={d} " ++
         "orders={d} lists_long={d} names_most={d} ids_shared={d}", .{
@@ -181,6 +197,8 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
 fn coverage_check(stats: *const Stats) void {
     assert(stats.requests > 0);
     assert(stats.ends > 0);
+    // Each ending, whether a story shows it or not.
+    for (stats.ends_how) |count| assert(count > 0);
     assert(stats.lets > 0);
     assert(stats.afters > 0);
     assert(stats.orders > 0);
@@ -215,14 +233,16 @@ fn event_run(
     prng: *PRNG,
     dir: []const u8,
     inputs: *const check_random_inputs.Inputs,
+    endings: *const check_random_endings.Endings,
     stats: *Stats,
 ) !void {
     const seed = prng.int(u64);
     const turns: u32 = if (prng.chance(PRNG.ratio(1, 20))) turns_long else turns_usual;
     var server_random = PRNG.from_seed(prng.int(u64));
     var server_same = server_random;
-    const made = try steps_make(arena, seed, turns, dir, inputs, &server_random);
-    const again = try steps_make(arena, seed, turns, dir, inputs, &server_same);
+    const made = try steps_make(arena, seed, turns, dir, inputs, endings, &server_random);
+    const again = try steps_make(arena, seed, turns, dir, inputs, endings, &server_same);
+    for (made.ends_how, again.ends_how) |count, count_again| assert(count == count_again);
     const text = try steps_print(arena, made.steps);
     assert(std.mem.eql(u8, text, try steps_print(arena, again.steps)));
 
@@ -258,7 +278,15 @@ fn outcomes_check(
     for (written.steps, outcomes) |*step, outcome| assert(try stand.play(step) == outcome);
 }
 
-const Made = struct { steps: []const Step, outcomes: []const Outcome, names: usize, orders: u32 };
+const Made = struct {
+    steps: []const Step,
+    outcomes: []const Outcome,
+    names: usize,
+    orders: u32,
+    /// The ends the run itself made, by how: threw, no answer, timed out,
+    /// named.
+    ends_how: [4]u64,
+};
 
 /// A run, as `check_random.zig` makes one: each step played as soon as it
 /// is made, and those that did nothing left out.
@@ -268,6 +296,7 @@ fn steps_make(
     turns: u32,
     dir: []const u8,
     inputs: *const check_random_inputs.Inputs,
+    endings: *const check_random_endings.Endings,
     server_random: *PRNG,
 ) !Made {
     var stand: Stand = undefined;
@@ -284,16 +313,28 @@ fn steps_make(
         .tables = &tables,
         .request_body_max = Project.request_body_max,
         .cron_intervals_ms = &.{ null, 60 * std.time.ms_per_s },
+        .endings = endings,
+        .run = @intCast(seed % runs_count),
     };
+    // The place of an ending among its worker's is that of its count.
+    const planned = endings.planned(0, generator.run);
+    assert(endings.workers[0].endings[3] == .named);
+    var ends_how: [4]u64 = @splat(0);
     var steps: std.ArrayListUnmanaged(Step) = .empty;
     var outcomes: std.ArrayListUnmanaged(Outcome) = .empty;
     const first = try generator.stories();
     try generator.begin();
-    for (first) |*step| {
-        const outcome = try stand.play(step);
-        if (outcome == .nothing) break;
-        try steps.append(arena, step.*);
-        try outcomes.append(arena, outcome);
+    stories: for (first) |*step| {
+        const own: []const Step = if (step.action == .worker_end)
+            try generator.story_end(stand.values.names.const_slice(), &step.action.worker_end)
+        else
+            step[0..1];
+        for (own) |*made| {
+            const outcome = try stand.play(made);
+            if (outcome == .nothing) break :stories;
+            try steps.append(arena, made.*);
+            try outcomes.append(arena, outcome);
+        }
     }
     for (0..turns) |_| {
         const names = stand.values.names.const_slice();
@@ -304,6 +345,22 @@ fn steps_make(
             if (outcome == .nothing) break;
             try steps.append(arena, step.*);
             try outcomes.append(arena, outcome);
+            if (step.action == .worker_end) {
+                const how: u32 = switch (step.action.worker_end.ending) {
+                    .threw => 0,
+                    .no_answer => 1,
+                    .timed_out => 2,
+                    .named => 3,
+                };
+                const none = ends_how[0] + ends_how[1] + ends_how[2] + ends_how[3] == 0;
+                // The first is the one this run was dealt; a run that
+                // has had its time loses the process instead.
+                if (none and how != planned) {
+                    assert(planned == 2);
+                    assert(how == 1);
+                }
+                ends_how[how] += 1;
+            }
             if (outcome != .wrote) continue;
             if (step.action != .request) continue;
             const request = &step.action.request;
@@ -321,6 +378,7 @@ fn steps_make(
         .outcomes = outcomes.items,
         .names = stand.values.names.count(),
         .orders = try stand.count("SELECT count(*) FROM orders"),
+        .ends_how = ends_how,
     };
 }
 
@@ -329,6 +387,7 @@ fn stats_add(arena: std.mem.Allocator, stats: *Stats, made: *const Made) !void {
     stats.steps += made.steps.len;
     stats.orders += made.orders;
     stats.names_most = @max(stats.names_most, made.names);
+    for (&stats.ends_how, made.ends_how) |*count, more| count.* += more;
     var lamps: std.StringHashMapUnmanaged(void) = .empty;
     for (made.steps) |*step| switch (step.action) {
         .request => |*request| {
@@ -458,7 +517,7 @@ const Stand = struct {
                 _ = stand.charges.orderedRemove(index);
                 try stand.write("UPDATE orders SET state = 'paid' WHERE id = ?1", &.{id});
                 if (end.ending == .named) if (end.ending.named.data) |data| {
-                    _ = try stand.values.data_filled(data.text);
+                    try stand.charged(id, try stand.values.data_filled(data.text));
                 };
                 return .wrote;
             },
@@ -470,6 +529,20 @@ const Stand = struct {
             .at, .after => return .read,
             .expect => unreachable,
         }
+    }
+
+    /// The charge the worker says it made, which the table lets one
+    /// order have: a run whose ends said the same of two would fail
+    /// here.
+    fn charged(stand: *Stand, id: []const u8, data: []const u8) !void {
+        const learned = if (stand.learn) |inputs|
+            try inputs.request_before(stand.arena, "", data)
+        else
+            null;
+        const body = try check_random_inputs.json_read(stand.arena, data);
+        const reference = text_field(&body, "reference").?;
+        try stand.write("UPDATE orders SET charge = ?2 WHERE id = ?1", &.{ id, reference });
+        if (stand.learn) |inputs| try inputs.request_after("charged", learned.?);
     }
 
     fn value(stand: *const Stand, name: []const u8) ?[]const u8 {
@@ -554,7 +627,7 @@ const Stand = struct {
         const order = stdx.parse_uuid(id) orelse return;
         const changes = c.sqlite3_total_changes(stand.db);
         try stand.write(
-            "INSERT OR IGNORE INTO orders VALUES (?1, 'open', ?2)",
+            "INSERT OR IGNORE INTO orders (id, state, note) VALUES (?1, 'open', ?2)",
             &.{ id, text_field(body, "note") orelse "" },
         );
         if (c.sqlite3_total_changes(stand.db) == changes) return;

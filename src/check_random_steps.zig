@@ -29,6 +29,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const check_failure = @import("check_failure.zig");
+const check_random_endings = @import("check_random_endings.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
 const check_random_tables = @import("check_random_tables.zig");
 const check_run = @import("check_run.zig");
@@ -38,6 +39,7 @@ const stdx = @import("stdx");
 
 const json = std.json;
 const Action = check_random_inputs.Action;
+const Endings = check_random_endings.Endings;
 const Inputs = check_random_inputs.Inputs;
 const KeySet = check_random_tables.KeySet;
 const Name = check_failure.Name;
@@ -161,6 +163,18 @@ const Context = struct {
 /// A worker that runs, as the server has it.
 pub const Running = struct { worker: []const u8, id: u128, seconds_left: u64 };
 
+/// How a run ends one of the build's workers.
+const WorkerPlan = struct {
+    /// The ending this run was dealt (`Endings.planned`): the first it
+    /// gives the worker.
+    planned: u32,
+    /// How many of the worker it has ended. Each gets the ending after
+    /// the last one's, round and round: a worker that few requests ask
+    /// for is ended a handful of times in a whole check, and chance
+    /// would give that handful one ending twice and another never.
+    given: u32 = 0,
+};
+
 pub const Generator = struct {
     /// The run's.
     arena: std.mem.Allocator,
@@ -170,6 +184,10 @@ pub const Generator = struct {
     request_body_max: u32,
     /// By operation; null for one that is no cron.
     cron_intervals_ms: []const ?u32,
+    endings: *const Endings,
+    /// Which of the check's runs this is: its workers' first ends are
+    /// dealt by it.
+    run: u32,
 
     choices: []Choice = &.{},
     ways: std.enums.EnumArray(Way, u32) = .initFill(10),
@@ -185,12 +203,16 @@ pub const Generator = struct {
 
     names: std.ArrayListUnmanaged(Name) = .empty,
     names_made: u32 = 0,
+    /// The texts made for what a worker makes: each has its number.
+    texts_made: u32 = 0,
     /// The texts that are the same in every run of these steps.
     fixed: std.StringHashMapUnmanaged(void) = .empty,
     known: std.ArrayListUnmanaged(Known) = .empty,
     touched: std.ArrayListUnmanaged(Touched) = .empty,
     sent: std.ArrayListUnmanaged(Request) = .empty,
     plan: ?Plan = null,
+    /// By the place of each worker in `endings`.
+    workers: []WorkerPlan = &.{},
     cron_runs: u64 = 0,
     /// The steps being made: `let`s, then the one that uses them.
     made: std.ArrayListUnmanaged(Step) = .empty,
@@ -221,12 +243,24 @@ pub const Generator = struct {
             total += choice.weight;
         }
         generator.choices = choices;
+        try generator.workers_begin();
         // A story's actions at least: a test sends one.
         if (total == 0) for (choices) |*choice| {
             if (choice.action.templates.items.len > 0) choice.weight = 1;
         };
         for (generator.inputs.texts.keys()) |text| try generator.fixed.put(arena, text, {});
         for (0..generator.tables.keys.len) |key| try generator.rows_fixed_add(@intCast(key));
+    }
+
+    fn workers_begin(generator: *Generator) !void {
+        const arena = generator.arena;
+        assert(generator.workers.len == 0);
+        const workers = try arena.alloc(WorkerPlan, generator.endings.workers.len);
+        for (workers, generator.endings.workers, 0..) |*plan, *worker, index| {
+            plan.* = .{ .planned = generator.endings.planned(@intCast(index), generator.run) };
+            assert(plan.planned < worker.endings.len);
+        }
+        generator.workers = workers;
     }
 
     fn rows_fixed_add(generator: *Generator, key: u32) !void {
@@ -449,48 +483,151 @@ pub const Generator = struct {
         return true;
     }
 
-    /// End a worker as a test ends one of its kind; false when none does,
-    /// or it is not known what its id is called.
+    /// End a worker: the first of its kind as this run was dealt, each
+    /// after it with the next of its endings. False when it is not known
+    /// what its id is called.
     fn worker_end(generator: *Generator, running: []const Running) !bool {
         const arena = generator.arena;
-        const chosen = running[generator.prng.index(running)];
-        var fitting: std.ArrayListUnmanaged(*const check_random_inputs.WorkerEnd) = .empty;
-        for (generator.inputs.worker_ends.items) |*end| {
-            if (std.mem.eql(u8, end.worker, chosen.worker)) try fitting.append(arena, end);
-        }
-        if (fitting.items.len == 0) return false;
-        const template = fitting.items[generator.prng.index(fitting.items)];
-        if (template.ending == .timed_out) {
-            if (!generator.time_passes(chosen.seconds_left)) return false;
-        }
+        const chosen = generator.running_choose(running);
+        const place = generator.endings.index_of(chosen.worker).?;
+        const worker = &generator.endings.workers[place];
+        const plan = &generator.workers[place];
         const digits = try std.fmt.allocPrint(arena, "{x:0>32}", .{chosen.id});
         const id = check_failure.name_of(generator.names.items, digits) orelse return false;
 
-        var ending = template.ending;
-        if (template.data) |data| {
-            const action = generator.inputs.actions.getPtr(ending.named.action.text) orelse
-                return false;
-            var context: Context = .{
-                .action = action,
-                .vary = 0,
-                .junk = 0,
-                .worker = true,
-                .worker_id = try std.mem.concat(arena, u8, &.{ "$", id }),
-            };
-            try context.used.put(arena, digits, {});
-            // What the test calls the worker's id is this one's.
-            const own = try name_replaced(arena, data, template.id, id);
-            const value = try generator.value_make(&context, "body", own);
-            ending.named.data = .{ .text = try data_text(arena, value) };
-        }
+        var how = worker.endings[(plan.planned + plan.given) % worker.endings.len];
+        plan.given += 1;
+        // The run has had its time: the application is told the same of
+        // one whose process was lost.
+        if (how == .timed_out and !generator.time_passes(chosen.seconds_left)) how = .no_answer;
+        const failure: check_steps.Word = .{ .text = worker.failure };
+        const ending: check_steps.Ending = switch (how) {
+            .threw => .{ .threw = failure },
+            .no_answer => .{ .no_answer = failure },
+            .timed_out => .{ .timed_out = failure },
+            .named => |action| try generator.ending_named(worker.name, action, id, digits),
+        };
         try generator.step_add(.{ .worker_end = .{
-            .worker = .{ .text = template.worker },
+            .worker = .{ .text = worker.name },
             .id = .{ .text = id },
             .ending = ending,
             .given = null,
             .status = .{ .text = "ok" },
         } });
         return true;
+    }
+
+    /// One whose kind has not had the ending it was dealt, when there is
+    /// one: the plan first.
+    fn running_choose(generator: *Generator, running: []const Running) Running {
+        assert(running.len > 0);
+        var first: u32 = 0;
+        for (running) |*run| {
+            const place = generator.endings.index_of(run.worker).?;
+            if (generator.workers[place].given == 0) first += 1;
+        }
+        if (first == 0) return running[generator.prng.index(running)];
+        var nth = generator.prng.int_inclusive(u32, first - 1);
+        for (running) |*run| {
+            const place = generator.endings.index_of(run.worker).?;
+            if (generator.workers[place].given > 0) continue;
+            if (nth == 0) return run.*;
+            nth -= 1;
+        }
+        unreachable;
+    }
+
+    /// An action the worker names, with the data of one of the tests
+    /// that end it so: the ids renamed to this run's, nothing else
+    /// changed.
+    fn ending_named(
+        generator: *Generator,
+        worker: []const u8,
+        action_name: []const u8,
+        id: []const u8,
+        digits: []const u8,
+    ) !check_steps.Ending {
+        const arena = generator.arena;
+        var fitting: std.ArrayListUnmanaged(*const check_random_inputs.WorkerEnd) = .empty;
+        for (generator.inputs.worker_ends.items) |*end| {
+            if (end.ending != .named) continue;
+            if (!std.mem.eql(u8, end.worker, worker)) continue;
+            if (!std.mem.eql(u8, end.ending.named.action.text, action_name)) continue;
+            try fitting.append(arena, end);
+        }
+        // It is among the worker's endings because a test shows it.
+        assert(fitting.items.len > 0);
+        const template = fitting.items[generator.prng.index(fitting.items)];
+        var ending = template.ending;
+        const data = template.data orelse return ending;
+        // What the test calls the worker's id is this one's.
+        const own = try name_replaced(arena, data, template.id, id);
+        ending.named.data = .{ .text = try generator.worker_data(action_name, own, id, digits) };
+        return ending;
+    }
+
+    /// The data a worker gives the action it names, from a test's: the
+    /// rows it names are this run's, and what it makes (a charge's id,
+    /// which the table lets one order have) is made anew, so that no two
+    /// ends of a run say the same. `id` is the worker's, as the data
+    /// names it.
+    fn worker_data(
+        generator: *Generator,
+        action_name: []const u8,
+        data: json.Value,
+        id: []const u8,
+        digits: []const u8,
+    ) ![]const u8 {
+        const arena = generator.arena;
+        // Nothing was learned of an action whose data names no row: its
+        // ids are then new ones.
+        const action = generator.inputs.actions.getPtr(action_name) orelse unlearned: {
+            const unlearned = try arena.create(Action);
+            unlearned.* = .{ .name = action_name, .fields = .init(arena) };
+            break :unlearned unlearned;
+        };
+        var context: Context = .{
+            .action = action,
+            .vary = 0,
+            .junk = 0,
+            .worker = true,
+            .worker_id = try std.mem.concat(arena, u8, &.{ "$", id }),
+        };
+        try context.used.put(arena, digits, {});
+        return data_text(arena, try generator.value_make(&context, "body", data));
+    }
+
+    /// A written test's end of a worker, as a run that begins with that
+    /// test plays it: its data made this run's, as that of an end of the
+    /// run's own is, after the `let`s that needs. Written as it is in
+    /// two tests, one charge would be two orders' here, and the table's
+    /// refusal a mistake of the run's and not of the application's.
+    /// `names` are the run's, with their values.
+    pub fn story_end(
+        generator: *Generator,
+        names: []const Name,
+        end: *const check_steps.WorkerEnd,
+    ) ![]const Step {
+        generator.made = .empty;
+        generator.names = .empty;
+        try generator.names.appendSlice(generator.arena, names);
+        var copy = end.*;
+        // With no value, no request of the run named it: the step will
+        // do nothing, as it is.
+        const digits: ?[]const u8 = for (names) |*name| {
+            if (!std.mem.eql(u8, name.name, end.id.text)) continue;
+            if (name.value == .text) break name.value.text;
+        } else null;
+        if (digits != null and end.ending == .named) if (end.ending.named.data) |data| {
+            copy.ending.named.data = .{ .text = try generator.worker_data(
+                end.ending.named.action.text,
+                try check_random_inputs.json_read(generator.arena, data.text),
+                end.id.text,
+                digits.?,
+            ) };
+        };
+        try generator.step_add(.{ .worker_end = copy });
+        return generator.made.items;
     }
 
     /// Null when it chose to make rows first (`plan`): ask again.
@@ -748,7 +885,7 @@ pub const Generator = struct {
         };
         const key = generator.key_random(found.keys);
         if (context.worker) return if (found.fresh)
-            try generator.invented(recorded, key)
+            try generator.worker_made(recorded, key)
         else
             try generator.existing_text(context, key) orelse try generator.invented(recorded, key);
         if (context.focus) |focus| if (!found.fresh and found.keys.is_set(focus.key)) {
@@ -916,6 +1053,29 @@ pub const Generator = struct {
         return generator.fixed_text("{s}{d}{s}", .{
             generator.word(), generator.prng.int_inclusive(u32, 999), recorded[end..],
         });
+    }
+
+    /// A value a worker makes, for a key that takes it once: `ch_1` of a
+    /// test is `oak4_1` here, and no other end of this run says it. By
+    /// count and not by chance: the same charge given to two orders is a
+    /// mistake of the run's, and would be shown as the application's.
+    fn worker_made(generator: *Generator, recorded: []const u8, key: u32) ![]const u8 {
+        if (check_random_inputs.id_or_name(recorded)) return generator.invented(recorded, key);
+        const end = for (recorded, 0..) |byte, index| {
+            if (!std.ascii.isAlphanumeric(byte)) break index;
+        } else recorded.len;
+        // Bounded: each number is new, and a text of the tests may have
+        // one of them.
+        for (0..generator.fixed.count() + 1) |_| {
+            generator.texts_made += 1;
+            const text = try std.fmt.allocPrint(generator.arena, "{s}{d}{s}", .{
+                generator.word(), generator.texts_made, recorded[end..],
+            });
+            if (generator.fixed.contains(text)) continue;
+            try generator.fixed.put(generator.arena, text, {});
+            return text;
+        }
+        unreachable;
     }
 
     /// A text made here, of its own: the same in every run.
@@ -1495,6 +1655,8 @@ fn test_generator(arena: std.mem.Allocator, inputs: *const Inputs, tables: *Tabl
         .tables = tables,
         .request_body_max = 4096,
         .cron_intervals_ms = &.{},
+        .endings = &.{ .workers = &.{} },
+        .run = 0,
     };
 }
 
@@ -1585,6 +1747,111 @@ test "random steps: the row an action needs is made first" {
     // There is one: nothing is to be made.
     try database.execute("INSERT INTO lamps VALUES ('" ++ lamp ++ "')");
     try testing.expectEqual(@as(?Plan, null), try generator.row_missing(&light, "ann"));
+}
+
+test "random steps: a worker's first end is the one its run was dealt" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = arena_state.allocator();
+    var database = try check_random_tables.TestDatabase.init(arena, tmp.dir, test_tables);
+    defer database.deinit();
+
+    var tables = try Tables.open(arena, database.path);
+    defer tables.close();
+
+    const inputs = try check_random_inputs.test_inputs(arena,
+        \\ann POST /orders {"id": "$order"}
+        \\    -> place_order ok
+        \\charge $order ends charged {"order": "$order", "reference": "ch_1"}
+        \\    -> ok
+    );
+    const endings = try Endings.make(arena, &.{.{
+        .name = "charge",
+        .failure = "charge_failed",
+        .named = &.{ "charged", "declined" },
+    }}, inputs.worker_ends.items);
+    // No test ends it `declined`: it is not among them.
+    try testing.expectEqual(@as(usize, 4), endings.workers[0].endings.len);
+
+    const id = "00000000000000000000000000000001";
+    const running = [_]Running{
+        .{ .worker = "charge", .id = stdx.parse_uuid(id).?, .seconds_left = 30 },
+    };
+    // A cron of every second: 30 seconds are 30 of the runs a run may
+    // have, so that the time of a second `timed out` may not pass.
+    const crons = [_]?u32{std.time.ms_per_s};
+    const expected = [_][]const u8{ "threw", "no answer", "timed out", "charged" };
+    var seen = [_]u32{0} ** expected.len;
+    for (0..8) |run| {
+        var generator = test_generator(arena, &inputs, &tables);
+        generator.endings = &endings;
+        generator.run = @intCast(run);
+        generator.cron_intervals_ms = &crons;
+        generator.prng = PRNG.from_seed(run);
+        try generator.begin();
+        try generator.names.append(arena, .{ .name = "mine", .value = .{ .text = id } });
+
+        // The first is the one the run was dealt.
+        try testing.expect(try generator.worker_end(&running));
+        const first = &generator.made.items[0].action.worker_end;
+        try testing.expectEqualStrings("charge", first.worker.text);
+        try testing.expectEqualStrings("mine", first.id.text);
+        const how = endings.workers[0].endings[endings.planned(0, @intCast(run))];
+        try testing.expectEqualStrings(expected[run % expected.len], how.words());
+        switch (first.ending) {
+            .threw => |action| {
+                try testing.expect(how == .threw);
+                try testing.expectEqualStrings("charge_failed", action.text);
+            },
+            .no_answer => try testing.expect(how == .no_answer),
+            .timed_out => try testing.expect(how == .timed_out),
+            // The test's data, and its id this run's.
+            .named => |named| {
+                try testing.expectEqualStrings("charged", named.action.text);
+                try testing.expectEqualStrings(
+                    "{\"order\": \"$mine\", \"reference\": \"ch_1\"}",
+                    named.data.?.text,
+                );
+            },
+        }
+        // Those after it: each ending in its turn, so four more ends are
+        // every ending once; `timed out` only while the run has the time
+        // for it, and `no answer` when it has not.
+        generator.cron_runs = cron_runs_max - 45;
+        var timed_out: u32 = 0;
+        for (1..41) |nth| {
+            generator.made = .empty;
+            try testing.expect(try generator.worker_end(&running));
+            const end = &generator.made.items[0].action.worker_end;
+            const tag: u32 = switch (end.ending) {
+                .threw => 0,
+                .no_answer => 1,
+                .timed_out => 2,
+                .named => 3,
+            };
+            seen[tag] += 1;
+            const turn: u32 = @intCast((run + nth) % expected.len);
+            if (turn != 2) try testing.expectEqual(turn, tag);
+            if (turn == 2) try testing.expect(tag == 2 or tag == 1);
+            if (tag == 2) timed_out += 1;
+        }
+        // 45 of a cron's runs are left: one more worker's 30 seconds.
+        try testing.expectEqual(@as(u32, 1), timed_out);
+        try testing.expect(generator.cron_runs <= cron_runs_max);
+    }
+    for (seen) |count| try testing.expect(count > 0);
+
+    // An id no step has named cannot be written: nothing is ended.
+    var generator = test_generator(arena, &inputs, &tables);
+    generator.endings = &endings;
+    try generator.begin();
+    try testing.expect(!try generator.worker_end(&running));
+    try testing.expectEqual(@as(usize, 0), generator.made.items.len);
+    try testing.expectEqual(@as(u32, 0), generator.workers[0].given);
 }
 
 test "random steps: data is written as a person spaces it" {

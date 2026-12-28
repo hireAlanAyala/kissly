@@ -6,6 +6,20 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  `tiger-web check` ends every worker in every way it can end.
+
+  - A worker that one of its requests asks for is ended `threw`, `no answer` and `timed out`,
+    whether a test of yours ends it so or not, and in each action it names that a test ends it
+    with, with that test's data. Each ending is given first in two of the 32 runs at least, and
+    a run gives a worker its endings in turn. Your failure action, and the actions a worker
+    names, are tried on rows you did not think of.
+  - A mistake in an action that a worker's end runs is found. It was passed over: a run left out
+    an end whose action did not answer `ok`, and what that action had done wrong with it.
+  - The report names the ends no run gave, on `never ended` lines: an action a worker names that
+    no test ends it with, and a worker none of the requests asked for.
+
 - [#172](https://github.com/hireAlanAyala/tiger_web/pull/172)
 
   A page's code knows whether its call was done.

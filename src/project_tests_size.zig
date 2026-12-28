@@ -357,7 +357,10 @@ test "a project at every limit of its size at once builds, starts and answers" {
     const checked = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
     errdefer std.debug.print("{s}\n{s}\n", .{ checked.stdout, checked.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, checked.term);
-    const passed = "1 test passed, 4 steps\nnever sent ";
+    // Which of the two comes first is the draw of the seed, which takes
+    // in the SDK's source: an action a run happened to send is not
+    // `never sent`.
+    const passed = "1 test passed, 4 steps\nnever ";
     try std.testing.expect(std.mem.startsWith(u8, checked.stdout, passed));
     const right = "\n6400 random requests in 32 runs: nothing went wrong\n";
     try std.testing.expect(std.mem.endsWith(u8, checked.stdout, right));

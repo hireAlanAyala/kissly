@@ -36,6 +36,7 @@ const check_before = @import("check_before.zig");
 const check_failure = @import("check_failure.zig");
 const check_notes = @import("check_notes.zig");
 const check_play = @import("check_play.zig");
+const check_random_endings = @import("check_random_endings.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
 const check_random_less = @import("check_random_less.zig");
 const check_random_steps = @import("check_random_steps.zig");
@@ -153,6 +154,10 @@ const Lane = struct {
     requests: u32,
     /// The statuses reached, `<action> <status>`.
     reached: []const []const u8,
+    /// The workers its requests asked for, and how each was ended:
+    /// `<worker> <ending>`, as a step says it.
+    asked: []const []const u8,
+    ended: []const []const u8,
     findings: []const Finding,
 
     /// A mistake and the run that made it, as a test's text.
@@ -186,8 +191,14 @@ pub const Random = struct {
     again: *check_again.Again,
     seed: u64,
 
+    /// Each worker's endings, and the run each is dealt to.
+    endings: check_random_endings.Endings = .{ .workers = &.{} },
     /// `<action> <status>`, by the tests and by the runs.
     reached: std.StringHashMapUnmanaged(void) = .empty,
+    /// The workers the runs asked for, and `<worker> <ending>` of each
+    /// end they gave one.
+    asked: std.StringHashMapUnmanaged(void) = .empty,
+    ended: std.StringHashMapUnmanaged(void) = .empty,
     /// The actions no test sends, in the order of the routes, but those
     /// that answered a request without data.
     untested: std.StringArrayHashMapUnmanaged(http.Method) = .empty,
@@ -207,6 +218,7 @@ pub const Random = struct {
         try random.found_files_play();
         try random.routes_add();
         if (random.inputs.actions.count() == 0) return random.shown == 0;
+        try random.endings_make();
         try random.lanes_run();
         try random.report_write();
         assert(random.known.items.len >= random.shown);
@@ -225,6 +237,29 @@ pub const Random = struct {
             try random.inputs.route_add(name, route.method, route.pattern);
             try random.untested.put(random.arena, name, route.method);
         }
+    }
+
+    /// Every worker of the build, with the ends the tests show of it.
+    fn endings_make(random: *Random) !void {
+        const arena = random.arena;
+        assert(random.endings.workers.len == 0);
+        var built: std.ArrayListUnmanaged(check_random_endings.Built) = .empty;
+        for (App.worker_failures, App.worker_operations, 0..) |failure_maybe, named, index| {
+            const failure = failure_maybe orelse continue;
+            const worker: App.Operation = @enumFromInt(index);
+            const names = try arena.alloc([]const u8, named.len);
+            for (names, named) |*name, action| name.* = @tagName(action);
+            try built.append(arena, .{
+                .name = @tagName(worker),
+                .failure = @tagName(failure),
+                .named = names,
+            });
+        }
+        random.endings = try check_random_endings.Endings.make(
+            arena,
+            built.items,
+            random.inputs.worker_ends.items,
+        );
     }
 
     // =================================================================
@@ -251,12 +286,13 @@ pub const Random = struct {
                 continue;
             }
             const status = std.posix.waitpid(pids[ended], 0).status;
-            const number = ended;
             ended += 1;
             if (!std.posix.W.IFEXITED(status)) return error.RandomRunsEnded;
             if (std.posix.W.EXITSTATUS(status) != 0) return error.RandomRunsEnded;
-            try random.lane_take(number);
         }
+        // Only now: a lane begun after another was taken, on a machine
+        // with fewer cores than lanes, would be a copy with its counts.
+        for (0..lanes_count) |number| try random.lane_take(@intCast(number));
     }
 
     /// A copy of this process, with all that the tests taught it. Its
@@ -269,6 +305,7 @@ pub const Random = struct {
         const pid = try std.posix.fork();
         if (pid != 0) return pid;
 
+        assert(random.requests == 0);
         random.runs = runs;
         // The processes there are are the first one's to ask and to end.
         assert(random.kept == null);
@@ -294,6 +331,8 @@ pub const Random = struct {
         defer random.deinit();
 
         random.reached = .empty;
+        assert(random.asked.count() == 0);
+        assert(random.ended.count() == 0);
         var findings: std.ArrayListUnmanaged(Lane.Finding) = .empty;
         for (0..lane_runs) |index| {
             const run_number = number * lane_runs + @as(u32, @intCast(index));
@@ -315,16 +354,25 @@ pub const Random = struct {
                 });
             }
         }
-        var reached: std.ArrayListUnmanaged([]const u8) = .empty;
-        var keys = random.reached.keyIterator();
-        while (keys.next()) |key| try reached.append(arena, key.*);
         const text = try json.stringifyAlloc(arena, Lane{
             .requests = random.requests,
-            .reached = reached.items,
+            .reached = try keys_of(arena, &random.reached),
+            .asked = try keys_of(arena, &random.asked),
+            .ended = try keys_of(arena, &random.ended),
             .findings = findings.items,
         }, .{});
         const path = try lane_path(arena, random.runs);
         try std.fs.cwd().writeFile(.{ .sub_path = path, .data = text });
+    }
+
+    fn keys_of(
+        arena: std.mem.Allocator,
+        set: *const std.StringHashMapUnmanaged(void),
+    ) ![]const []const u8 {
+        var found: std.ArrayListUnmanaged([]const u8) = .empty;
+        var keys = set.keyIterator();
+        while (keys.next()) |key| try found.append(arena, key.*);
+        return found.items;
     }
 
     /// An action no test sends, sent without its data, threw: that its
@@ -352,6 +400,12 @@ pub const Random = struct {
         for (lane.reached) |key| {
             const action = key[0..std.mem.indexOfScalar(u8, key, ' ').?];
             try random.reached_add(action, key[action.len + 1 ..]);
+        }
+        for (lane.asked) |key| {
+            try random.asked.put(random.arena, try random.arena.dupe(u8, key), {});
+        }
+        for (lane.ended) |key| {
+            try random.ended.put(random.arena, try random.arena.dupe(u8, key), {});
         }
         for (lane.findings) |*found| {
             var refusals: check_refusal.Refusals = .{};
@@ -425,6 +479,8 @@ pub const Random = struct {
             .tables = &tables,
             .request_body_max = App.request_body_max,
             .cron_intervals_ms = &App.cron_intervals_ms,
+            .endings = &random.endings,
+            .run = number,
         };
         const stories = try generator.stories();
         // Its first step may say when it begins.
@@ -437,15 +493,29 @@ pub const Random = struct {
             defer tables.close();
 
             try generator.begin();
-            for (stories, 0..) |*step, index| {
-                if (index >= first.len) try run.steps.append(arena, step.*);
-                // The database is not the one its test had: what follows
-                // may stand on what this step did not find.
-                if (!try random.step_play(&run, &generator)) break;
+            stories: for (stories, 0..) |*step, index| {
+                // A worker's end says what this run's rows are, and no
+                // charge another test's end said: `story_end`.
+                const own: []const Step = if (step.action == .worker_end) own: {
+                    assert(index >= first.len);
+                    const names = run.play.runner.values.names.const_slice();
+                    break :own try generator.story_end(names, &step.action.worker_end);
+                } else step[0..1];
+                for (own) |*made| {
+                    if (index >= first.len) try run.steps.append(arena, made.*);
+                    // The database is not the one its test had: what
+                    // follows may stand on what this step did not find.
+                    if (!try random.step_play(&run, &generator)) break :stories;
+                }
             }
             while (run.goes_on()) {
                 const names = run.play.runner.values.names.const_slice();
-                for (try generator.next(names, try run.running(arena))) |*step| {
+                const running = try run.running(arena);
+                for (running) |*asked| {
+                    const place = random.endings.index_of(asked.worker).?;
+                    try random.asked.put(random.arena, random.endings.workers[place].name, {});
+                }
+                for (try generator.next(names, running)) |*step| {
                     try run.steps.append(arena, step.*);
                     if (!try random.step_play(&run, &generator)) break;
                 }
@@ -478,12 +548,24 @@ pub const Random = struct {
         }
         if (!good or run.stopped) return false;
         const step = &run.steps.items[index];
+        if (step.action == .worker_end) try random.ended_add(&step.action.worker_end);
         if (step.action != .request) return true;
         if (random.sim.storage.commits.counter == commits_before) return true;
         const sent = &run.play.runner.sent.?;
         const operation = run.answer_of(index).?;
         try generator.observe(step.action.request.who.text, operation.action, sent.path, sent.body);
         return true;
+    }
+
+    fn ended_add(random: *Random, end: *const check_steps.WorkerEnd) !void {
+        const how: check_random_endings.How = switch (end.ending) {
+            .threw => .threw,
+            .no_answer => .no_answer,
+            .timed_out => .timed_out,
+            .named => |named| .{ .named = named.action.text },
+        };
+        const key = try std.mem.concat(random.arena, u8, &.{ end.worker.text, " ", how.words() });
+        try random.ended.put(random.arena, key, {});
     }
 
     fn reached_add(random: *Random, action: []const u8, status: []const u8) !void {
@@ -751,6 +833,40 @@ pub const Random = struct {
     // The report
     // =================================================================
 
+    /// The endings no run gave a worker: an action it names that no test
+    /// ends it with, which has no data to be played with; and those the
+    /// runs did not come to, because none asked for the worker, or too
+    /// few of them for every ending's turn to come.
+    fn report_endings(random: *Random, writer: anytype) !void {
+        var lines: u32 = 0;
+        for (random.endings.workers) |*worker| {
+            for (worker.unshown) |action| {
+                lines += 1;
+                if (lines > unreached_shown_max) continue;
+                try ending_line(writer, worker.name, action, "a test that ends it so says " ++
+                    "what its data is");
+            }
+            if (!random.asked.contains(worker.name)) {
+                lines += 1;
+                if (lines > unreached_shown_max) continue;
+                try ending_line(writer, worker.name, "", "no run asked for it");
+                continue;
+            }
+            for (worker.endings) |how| {
+                const key = try std.mem.concat(random.arena, u8, &.{
+                    worker.name, " ", how.words(),
+                });
+                if (random.ended.contains(key)) continue;
+                lines += 1;
+                if (lines > unreached_shown_max) continue;
+                try ending_line(writer, worker.name, how.words(), "too few runs asked for it");
+            }
+        }
+        if (lines > unreached_shown_max) {
+            try writer.print("never ended    {d} more\n", .{lines - unreached_shown_max});
+        }
+    }
+
     fn report_write(random: *Random) !void {
         var buffered = std.io.bufferedWriter(std.io.getStdOut().writer());
         const writer = buffered.writer();
@@ -780,6 +896,7 @@ pub const Random = struct {
                 unreached - unreached_shown_max,
             });
         }
+        try random.report_endings(writer);
         try writer.print("{d} random requests in {d} runs: ", .{ random.requests, runs_count });
         const count = random.known.items.len;
         if (count == 0) {
@@ -792,6 +909,13 @@ pub const Random = struct {
         try buffered.flush();
     }
 };
+
+/// The line of an ending no run gave, and why.
+fn ending_line(writer: anytype, worker: []const u8, how: []const u8, why: []const u8) !void {
+    try writer.print("never ended    {s}{s}{s}: {s}\n", .{
+        worker, if (how.len > 0) " " else "", how, why,
+    });
+}
 
 /// The operation that answered a request; null when no action took it.
 fn request_answer(run: *const StepRun) ?*const check_failure.Operation {

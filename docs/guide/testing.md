@@ -373,7 +373,9 @@ sends 6,400 requests of its own, to find some you did not think of. You
 declare nothing for it: it learns from your tests what a page sends, and
 from the database which row each id names. It then sends that in other
 orders, twice, as someone else, with other amounts, longer lists, fields
-left out, and ids of rows that are gone or are another table's.
+left out, and ids of rows that are gone or are another table's. A worker
+they ask for is ended in each way it can end, whether a test of yours
+ends it so or not.
 
 This is the shop, where someone had forgotten that a stranger may send
 the id of an order that is not theirs:
@@ -404,7 +406,8 @@ Then run the `mv`, and it is a test like your own. Read its last `->`
 line first: it is what your action answers now, and you know whether that
 is right. Change its first line to the rule it now holds.
 
-**What it can find** is what your code itself says is wrong:
+**What it can find** is what your code itself says is wrong, in an
+action a request runs and in one a worker's end runs:
 
 - an error thrown, or an `assert` that did not hold
 - a `route` that ends without a `return`. One that returns `null` has
@@ -429,14 +432,21 @@ It also says what none of its requests, and none of your tests, came to:
 ```
 never sent     retry_payment: a test that sends it says what its data is
 never reached  create_order total_too_large
+never ended    send_order_email order_email_sent: a test that ends it so says what its data is
 ```
 
 - **`never sent`**: no test sends this action, and it needs data. One test
   of it, and it is tried in all of these ways.
 - **`never reached`**: a status your action can answer, and never did. It
   is a refusal nobody has seen work, or one that cannot happen.
-  A status that only a worker's end brings needs a test that ends the
-  worker so.
+- **`never ended`**: a way a worker can end that none of its requests'
+  workers was ended in. The three failures need nothing from you: every
+  worker is ended `threw`, `no answer` and `timed out`, so your failure
+  action meets rows you did not think of. An action the worker names is
+  played with the data of a test that ends it so, the ids changed to the
+  run's own, and with nothing else changed: what a bank answers is not
+  made up. With no such test it is not played, and is named here. The
+  line also names a worker none of the requests asked for.
 
 Neither fails `check`. A pass means that nothing went wrong in what was
 tried, and not that nothing can.
