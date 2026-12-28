@@ -240,6 +240,30 @@ records. What it asks of Kissly:
 - [ ] Notes that say nothing is wrong bury the lines that matter in what
   `check` prints.
 
+**Turn 2** (2026-12-27): 9 complaints, all fixed by the agent's word; by the
+attacker's own tests 8 are, and the ninth rule is kept in two of the three
+actions it holds for. `check` passed with that. Framework: 13% of the
+effort, by the agent's estimate. What it asks of Kissly beside turn 1's:
+
+- [ ] **A rule kept in some of the actions that write the same thing.**
+  `audit.txt` names every action that ends a hold, and nothing points at
+  the one a new rule left out. Both turns had one.
+- [ ] Fair workers again, the worst find of the turn: one person whose bank
+  is silent takes all 16 places, and nobody can book or sign in. The
+  application now counts for itself, which it should not have to.
+- [ ] The step of a test that ends in `no_room` does not say what that is.
+- [ ] A test that names a new status is refused by the build on the code
+  before the fix, so it cannot be seen to fail there.
+- [ ] The note "written once, a letter from" was shown 18 times and was
+  never right.
+
+**The interface trial** (asked for by the owner, 2026-12-27, running): the
+browser's side was tried with drag and drop once, before its engine was
+built, and never with a table or a drawing. Three pages in a real browser,
+two people on each, a slow connection, a refused change, an update in the
+middle of a word, a drag or a stroke. What it finds is evidence for
+`live-element.md`, and goes before the comparison with Next.js.
+
 **The planted faults are the measure of `check`.** The 88 edits are kept,
 with the application, its tests and the 14 failing ones. After each new
 tool (`given`, the auditor's page, random requests, breaking each rule,

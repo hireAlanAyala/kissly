@@ -36,7 +36,8 @@ Built, building, next (decided, not begun), open (not decided).
 
 | Name | What it gives | State |
 |---|---|---|
-| Attack and fix | Three turns on the booking application: what still gets through | turn 1 done: 14 of 14 fixed; turn 2 running |
+| Attack and fix | Three turns on the booking application: what still gets through | turn 1: 14 of 14 fixed; turn 2: 8 of 9, and a ninth kept in two places of three; turn 3 next |
+| Interface trial | A table edited in place, a board dragged about, a drawing, two people on each: what is awkward (`mvp-2.md`) | running |
 
 What it finds may change the order of 4 and 5.
 
