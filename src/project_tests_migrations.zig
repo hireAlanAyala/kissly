@@ -292,7 +292,7 @@ const list_weights_source =
     \\
     \\// [prefetch] .list_items
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { items: db.queryAll("SELECT id, name, weight FROM items ORDER BY id LIMIT ?1", [50]) };
+    \\  return { items: db.queryAll("SELECT id, name, weight FROM items ORDER BY id LIMIT 50", []) };
     \\}
     \\
     \\// [handle] .list_items

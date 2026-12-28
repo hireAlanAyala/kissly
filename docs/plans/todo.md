@@ -683,7 +683,7 @@ awkward:
   rendered once and sent to all who have it open. What stays is the cost
   of each save times those who watch, so the promise is narrow: a small
   piece of a page, of saved data that changes now and then
-  (`site/docs/recipes/show-a-worker-is-running.md` uses it so).
+  (`site/docs/recipes/chaining-actions.md` uses it so).
 
 The owner has parked live ("ignore live for now"; live may be switched
 off). When it is picked up, settle these four on a real page before
@@ -1254,8 +1254,9 @@ written twice. What each would delete is said with it.
 The review of the example's handlers found bugs of the shop's own, now
 fixed in the example. These were seen on the way and are open:
 
-- [ ] **A request with no id still becomes the id of all zeros in the
-  server and the SDK.** The example now refuses such an id in its own
+- [x] **A request with no id still becomes the id of all zeros in the
+  server and the SDK.** Fixed 2026-12-27: `ctx.id` is `null`, a query
+  given it is given NULL, and 32 zeros are no id. As it was: The example now refuses such an id in its own
   routes. Whether the framework should refuse it is proposed in
   `developer-primitives.md` ("What the example's bugs ask of the
   framework"). The present behaviour is tested (2026-12-12): the

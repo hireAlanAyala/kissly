@@ -308,9 +308,9 @@ pub fn prefetch_specs(comptime PrefetchSpec: type) [40]?PrefetchSpec {
         } }, // .get_collection
         .{ .queries = &.{
             .{
-                .sql = "SELECT id, name, active FROM collections WHERE active = 1 ORDER BY id LIMIT ?1",
+                .sql = "SELECT id, name, active FROM collections WHERE active = 1 ORDER BY id LIMIT 50",
                 .mode = .query_all,
-                .params = &.{.{ .source = .literal_int, .field = "", .int_val = 50 }},
+                .params = &.{},
                 .key = "collections",
             },
         } }, // .list_collections
@@ -369,9 +369,9 @@ pub fn prefetch_specs(comptime PrefetchSpec: type) [40]?PrefetchSpec {
         } }, // .get_order
         .{ .queries = &.{
             .{
-                .sql = "SELECT id, total_cents, items_len, status, timeout_at, payment_ref FROM orders WHERE visitor = ?1 OR user_id = ?2 ORDER BY id LIMIT ?3",
+                .sql = "SELECT id, total_cents, items_len, status, timeout_at, payment_ref FROM orders WHERE visitor = ?1 OR user_id = ?2 ORDER BY id LIMIT 50",
                 .mode = .query_all,
-                .params = &.{ .{ .source = .visitor, .field = "", .int_val = 0 }, .{ .source = .user, .field = "", .int_val = 0 }, .{ .source = .literal_int, .field = "", .int_val = 50 } },
+                .params = &.{ .{ .source = .visitor, .field = "", .int_val = 0 }, .{ .source = .user, .field = "", .int_val = 0 } },
                 .key = "orders",
             },
         } }, // .list_orders
@@ -383,7 +383,7 @@ pub fn prefetch_specs(comptime PrefetchSpec: type) [40]?PrefetchSpec {
                 .key = "order",
             },
             .{
-                .sql = "SELECT product_id, quantity FROM order_items WHERE order_id = ?1",
+                .sql = "SELECT product_id, quantity FROM order_items WHERE order_id = ?1 LIMIT 10",
                 .mode = .query_all,
                 .params = &.{.{ .source = .id, .field = "", .int_val = 0 }},
                 .key = "items",
@@ -397,7 +397,7 @@ pub fn prefetch_specs(comptime PrefetchSpec: type) [40]?PrefetchSpec {
                 .key = "order",
             },
             .{
-                .sql = "SELECT product_id, quantity FROM order_items WHERE order_id = ?1",
+                .sql = "SELECT product_id, quantity FROM order_items WHERE order_id = ?1 LIMIT 10",
                 .mode = .query_all,
                 .params = &.{.{ .source = .id, .field = "", .int_val = 0 }},
                 .key = "items",
@@ -406,21 +406,21 @@ pub fn prefetch_specs(comptime PrefetchSpec: type) [40]?PrefetchSpec {
         .{ .queries = &.{} }, // .search_products — no prefetch
         .{ .queries = &.{
             .{
-                .sql = "SELECT id, name, price_cents, inventory, version FROM products WHERE active = 1 ORDER BY id LIMIT ?1",
+                .sql = "SELECT id, name, price_cents, inventory, version FROM products WHERE active = 1 ORDER BY id LIMIT 50",
                 .mode = .query_all,
-                .params = &.{.{ .source = .literal_int, .field = "", .int_val = 50 }},
+                .params = &.{},
                 .key = "products",
             },
             .{
-                .sql = "SELECT id, name, active FROM collections WHERE active = 1 ORDER BY id LIMIT ?1",
+                .sql = "SELECT id, name, active FROM collections WHERE active = 1 ORDER BY id LIMIT 50",
                 .mode = .query_all,
-                .params = &.{.{ .source = .literal_int, .field = "", .int_val = 50 }},
+                .params = &.{},
                 .key = "collections",
             },
             .{
-                .sql = "SELECT id, total_cents, items_len, status, timeout_at, payment_ref FROM orders WHERE visitor = ?1 OR user_id = ?2 ORDER BY id LIMIT ?3",
+                .sql = "SELECT id, total_cents, items_len, status, timeout_at, payment_ref FROM orders WHERE visitor = ?1 OR user_id = ?2 ORDER BY id LIMIT 50",
                 .mode = .query_all,
-                .params = &.{ .{ .source = .visitor, .field = "", .int_val = 0 }, .{ .source = .user, .field = "", .int_val = 0 }, .{ .source = .literal_int, .field = "", .int_val = 50 } },
+                .params = &.{ .{ .source = .visitor, .field = "", .int_val = 0 }, .{ .source = .user, .field = "", .int_val = 0 } },
                 .key = "orders",
             },
         } }, // .page_load_dashboard
@@ -907,4 +907,4 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
 /// and of the manifest written with it, as the scanner computed it.
 /// A sidecar states in READY the digest of the build its table was
 /// generated in, and the server refuses a sidecar of another build.
-pub const build_digest: u128 = 0xee68b42915561e2020c0ba26914520f9;
+pub const build_digest: u128 = 0xe1a774fcedc7f4cae20ee5c384baf270;

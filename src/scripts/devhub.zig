@@ -600,6 +600,7 @@ const coverage_events_max = .{
     .prefetch_params = 100_000, // Bytes through the parameter builder: no server, no file.
     .migrations = 5_000, // Its default: files, and a sync for each commit.
     .check_steps = 10_000, // Its default: no file and no server.
+    .check_random = 500, // The least at which its coverage asserts hold.
     .pack_name = 50_000, // Texts in memory: under 4 s without kcov.
     .pack_store = 20_000, // The store in memory: under a second without kcov.
     // Each event is a request through the whole server: fewer of them.

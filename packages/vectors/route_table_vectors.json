@@ -1,0 +1,34 @@
+{
+  "_comment": "Which route a request is for. Written by src/framework/route_table.zig; the routes are in the order the build writes them.",
+  "routes": [
+    {"action": "draft_lines", "method": "get", "pattern": "/orders/draft/lines"},
+    {"action": "order_lines", "method": "get", "pattern": "/orders/:id/lines"},
+    {"action": "about", "method": "get", "pattern": "/pages/about"},
+    {"action": "order_part", "method": "get", "pattern": "/orders/:ref/:part"},
+    {"action": "change_page", "method": "post", "pattern": "/pages/:name"},
+    {"action": "get_page", "method": "get", "pattern": "/pages/:name"},
+    {"action": "home", "method": "get", "pattern": "/"}
+  ],
+  "requests": [
+    {"method": "get", "target": "/", "action": "home"},
+    {"method": "get", "target": "/?page=2", "action": "home"},
+    {"method": "get", "target": "/pages/about", "action": "about"},
+    {"method": "get", "target": "/pages/about?from=mail", "action": "about"},
+    {"method": "get", "target": "/pages/abouts", "action": "get_page"},
+    {"method": "get", "target": "/pages/About", "action": "get_page"},
+    {"method": "post", "target": "/pages/about", "action": "change_page"},
+    {"method": "put", "target": "/pages/about", "action": null},
+    {"method": "get", "target": "/orders/draft/lines", "action": "draft_lines"},
+    {"method": "get", "target": "/orders/0123456789abcdef0123456789abcdef/lines", "action": "order_lines"},
+    {"method": "get", "target": "/orders/01234567-89ab-cdef-0123-456789abcdef/lines", "action": "order_lines"},
+    {"method": "get", "target": "/orders/0123456789abcdef0123456789abcdef/notes", "action": "order_part"},
+    {"method": "get", "target": "/orders/draft/notes", "action": "order_part"},
+    {"method": "get", "target": "/orders/12/lines", "action": "order_part"},
+    {"method": "get", "target": "/orders/0123456789ABCDEF0123456789ABCDEF/lines", "action": "order_part"},
+    {"method": "get", "target": "/orders/00000000000000000000000000000000/lines", "action": "order_part"},
+    {"method": "get", "target": "/pages", "action": null},
+    {"method": "get", "target": "/pages/", "action": null},
+    {"method": "get", "target": "/pages/about/", "action": null},
+    {"method": "get", "target": "/orders/draft", "action": null}
+  ]
+}

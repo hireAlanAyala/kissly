@@ -87,8 +87,9 @@ export function runHandle<C, D, R>(
 }
 
 const encoder = new TextEncoder();
-/** An id as a handler writes one: 32 hex characters. */
-export const idPattern = /^[0-9a-fA-F]{32}$/;
+/** An id as a handler writes one: 32 hex characters, not all zero
+ *  (that is how no id is written on the wire). */
+export const idPattern = /^(?!0{32}$)[0-9a-fA-F]{32}$/;
 const idSize = 16;
 
 /** An id as the wire carries it: 16 bytes, little-endian. For a string
@@ -188,7 +189,7 @@ function dispatch(name: string, id: unknown, data: unknown): void {
   }
   if (typeof id !== "string" || !idPattern.test(id)) {
     throw new Error(
-      `worker.${name}: the first argument is the id, 32 hex characters; ` +
+      `worker.${name}: the first argument is the id, 32 hex characters, not all zero; ` +
       `got ${JSON.stringify(id)}`);
   }
   // The limits are the server's (protocol_generated.ts): a dispatch

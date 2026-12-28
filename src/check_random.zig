@@ -1,0 +1,1260 @@
+//! The requests of its own that `tiger-web check` sends, once every
+//! written test has passed (`docs/plans/check.md`): random ones, from
+//! one seed, in runs on a new database each, against the project's own
+//! handlers in the simulated server.
+//!
+//! What it can know is wrong, without a rule of the application's:
+//!
+//!   - an action that gave no status for a reason of its own code's: it
+//!     threw, an `assert` in it did not hold, the database refused a
+//!     write by a constraint, it went over a limit;
+//!   - a handler that ended its process or never answered;
+//!   - the same CALL answered otherwise when it is given again
+//!     (`check_again.zig`).
+//!
+//! That a page or a row is wrong it cannot know: an `assert` or a
+//! constraint has to say so.
+//!
+//! A run that finds one is shortened, each step taken out that it fails
+//! without, and written as a test (`found_path`), which is then played as
+//! any written test is, on a new process, and shown as one that failed.
+//! It is kept by moving it to `tests/`. Those found before and not yet
+//! kept are played first at the next check: still failing, they are
+//! shown again; and once they do not, that is said.
+//!
+//! The seed is made of the project's code and its tests: the same ones
+//! give the same requests and the same words, on any machine, and a
+//! change to either gives others.
+
+const std = @import("std");
+const assert = std.debug.assert;
+
+const App = @import("app.zig");
+const audit_facts = @import("audit_facts.zig");
+const check_again = @import("check_again.zig");
+const check_before = @import("check_before.zig");
+const check_failure = @import("check_failure.zig");
+const check_notes = @import("check_notes.zig");
+const check_play = @import("check_play.zig");
+const check_random_inputs = @import("check_random_inputs.zig");
+const check_random_less = @import("check_random_less.zig");
+const check_random_steps = @import("check_random_steps.zig");
+const check_random_tables = @import("check_random_tables.zig");
+const check_refusal = @import("check_refusal.zig");
+const check_run = @import("check_run.zig");
+const check_steps = @import("check_steps.zig");
+const constants = @import("framework/constants.zig");
+const data_folder = @import("data_folder.zig");
+const failure_record = @import("framework/failure_record.zig");
+const http = @import("framework/http.zig");
+const replay = @import("replay_command.zig");
+const stdx = @import("stdx");
+
+const json = std.json;
+const Inputs = check_random_inputs.Inputs;
+const PRNG = stdx.PRNG;
+const Step = check_steps.Step;
+const StepRun = check_failure.StepRun;
+
+/// The requests of a run. A run of 200, on a database of its own and with
+/// its own choice of actions, reached every bug the generator was
+/// measured on; one long run did not (`docs/plans/check.md`).
+const run_requests = 200;
+
+/// The runs of one `check`: in lanes, each a process of its own that
+/// makes its runs one after the other, on handlers' processes of its own.
+/// Why these numbers: a run takes a third of a second, and so does the
+/// start of Node, so a lane has several; and with as many lanes as a
+/// developer's machine has cores, all of it is the few seconds one waits
+/// for. They are the same on every machine, for the same requests: one
+/// with fewer cores takes longer.
+const lanes_count = 8;
+const lane_runs = 4;
+const runs_count = lanes_count * lane_runs;
+
+/// The most bytes of what a lane says of its runs: their mistakes, each
+/// with its steps, which are a test's.
+const lane_size_max = 64 * 1024 * 1024;
+
+/// The mistakes shown of one `check`, each with its test: more than a
+/// person works on at once. Those past it are named, on a line each: the
+/// next check shows them.
+const findings_shown_max = 5;
+
+/// The plays that shorten one mistake: each takes some hundredths of a
+/// second, so a few seconds for the longest run. When they are used up,
+/// the test is as short as it got.
+const shorten_plays_max = 200;
+
+/// The same, when each play needs new handlers' processes
+/// (`check_again.zig`): a few tenths of a second each.
+const shorten_plays_fresh_max = 24;
+
+/// The tests found before that are played again: as many as four checks
+/// can leave. The first of them, by name.
+const found_files_max = 20;
+
+/// The lines of what was never reached, and of the actions never sent: a
+/// screen together. The rest are in `audit.txt`.
+const unreached_shown_max = 20;
+
+/// Where the tests it makes wait for a person: beside the list that
+/// waits (`check_main.zig`), and not emptied by a check.
+const found_path = "tigerweb/check/found";
+const tests_path = "tests";
+
+/// What went wrong, so that the same mistake found twice is shown once:
+/// the action, why it gave no status, and what it said, without the
+/// digits, which differ from run to run.
+const Mistake = struct {
+    action: []const u8,
+    kind: Kind,
+    words: []const u8,
+
+    const Kind = union(enum) {
+        failed: failure_record.Cause,
+        /// It ended its process, or never answered.
+        stopped,
+        /// It answered otherwise when it was asked again.
+        differs,
+    };
+
+    fn same(a: *const Mistake, b: *const Mistake) bool {
+        if (!std.meta.eql(a.kind, b.kind)) return false;
+        if (a.kind == .differs) return true;
+        return std.mem.eql(u8, a.action, b.action) and std.mem.eql(u8, a.words, b.words);
+    }
+
+    /// As the end of a file's name.
+    fn kind_name(mistake: *const Mistake) []const u8 {
+        return switch (mistake.kind) {
+            .failed => |cause| switch (cause) {
+                .sidecar_failed => "threw",
+                .sidecar_assertion => "assert",
+                .sidecar_limit => "limit",
+                else => |other| @tagName(other),
+            },
+            .stopped => "stopped",
+            .differs => "differs",
+        };
+    }
+
+    fn sentence(mistake: *const Mistake) []const u8 {
+        return switch (mistake.kind) {
+            .failed => |cause| check_failure.cause_words(cause),
+            .stopped => "it ended its process, or gave no answer",
+            .differs => check_again.label,
+        };
+    }
+};
+
+/// What the runs of a lane came to, for the process that began it.
+const Lane = struct {
+    requests: u32,
+    /// The statuses reached, `<action> <status>`.
+    reached: []const []const u8,
+    findings: []const Finding,
+
+    /// A mistake and the run that made it, as a test's text.
+    const Finding = struct { mistake: Mistake, step: u32, steps: []const u8 };
+};
+
+/// What a run came to.
+const Played = struct {
+    /// Only those that mean something played again: a request some action
+    /// took, a `let` that found its row.
+    steps: []const Step,
+    runs: []const StepRun,
+    /// The first of each mistake of it, and the place in `steps` of the
+    /// step that made it.
+    mistakes: []const Found,
+
+    const Found = struct { mistake: Mistake, step: u32 };
+};
+
+pub const Random = struct {
+    allocator: std.mem.Allocator,
+    /// The command's.
+    arena: std.mem.Allocator,
+    /// The folder of the runs.
+    runs: []const u8,
+    handlers: []const u8,
+    inputs: *Inputs,
+    facts: *const audit_facts.Facts,
+    sim: *check_run.Simulation,
+    frames: *[failure_record.frames_size]u8,
+    again: *check_again.Again,
+    seed: u64,
+
+    /// `<action> <status>`, by the tests and by the runs.
+    reached: std.StringHashMapUnmanaged(void) = .empty,
+    /// The actions no test sends, in the order of the routes, but those
+    /// that answered a request without data.
+    untested: std.StringArrayHashMapUnmanaged(http.Method) = .empty,
+    known: std.ArrayListUnmanaged(Mistake) = .empty,
+    requests: u32 = 0,
+    shown: u32 = 0,
+    /// The process that plays while a mistake is shortened.
+    kept: ?check_run.Simulation.HandlersKept = null,
+
+    pub fn deinit(random: *Random) void {
+        if (random.kept) |*kept| _ = kept.process.end() catch {};
+        random.kept = null;
+    }
+
+    /// Send them, and say what they found. False when that is a mistake.
+    pub fn check(random: *Random) !bool {
+        try random.found_files_play();
+        try random.routes_add();
+        if (random.inputs.actions.count() == 0) return random.shown == 0;
+        try random.lanes_run();
+        try random.report_write();
+        assert(random.known.items.len >= random.shown);
+        return random.known.items.len == 0;
+    }
+
+    /// What no test sends is sent too, with no data: enough for a GET,
+    /// and for a button that says nothing but its id. The actions that
+    /// need more are the ones named in the report (`report_write`).
+    fn routes_add(random: *Random) !void {
+        for (App.routes) |*route| {
+            const name = @tagName(route.operation);
+            if (random.inputs.actions.getPtr(name)) |action| {
+                if (action.templates.items.len > 0) continue;
+            }
+            try random.inputs.route_add(name, route.method, route.pattern);
+            try random.untested.put(random.arena, name, route.method);
+        }
+    }
+
+    // =================================================================
+    // The lanes
+    // =================================================================
+
+    /// Run them all, as many at once as there are cores, and take what
+    /// each found, in their order: which was done first is not seen.
+    fn lanes_run(random: *Random) !void {
+        const cores = std.Thread.getCpuCount() catch 1;
+        var pids: [lanes_count]std.posix.pid_t = undefined;
+        var begun: u32 = 0;
+        var ended: u32 = 0;
+        // One that fails is said by its own process. The others end with
+        // it: a check that could not look is no check.
+        errdefer for (pids[ended..begun]) |pid| {
+            std.posix.kill(pid, std.posix.SIG.KILL) catch {};
+            _ = std.posix.waitpid(pid, 0);
+        };
+        while (ended < lanes_count) {
+            if (begun < lanes_count and begun - ended < cores) {
+                pids[begun] = try random.lane_begin(begun);
+                begun += 1;
+                continue;
+            }
+            const status = std.posix.waitpid(pids[ended], 0).status;
+            const number = ended;
+            ended += 1;
+            if (!std.posix.W.IFEXITED(status)) return error.RandomRunsEnded;
+            if (std.posix.W.EXITSTATUS(status) != 0) return error.RandomRunsEnded;
+            try random.lane_take(number);
+        }
+    }
+
+    /// A copy of this process, with all that the tests taught it. Its
+    /// files are in a folder of its own.
+    fn lane_begin(random: *Random, number: u32) !std.posix.pid_t {
+        const runs = try std.fmt.allocPrint(random.arena, "{s}/random_{d}", .{
+            random.runs, number,
+        });
+        try std.fs.cwd().makePath(runs);
+        const pid = try std.posix.fork();
+        if (pid != 0) return pid;
+
+        random.runs = runs;
+        // The processes there are are the first one's to ask and to end.
+        assert(random.kept == null);
+        random.again.process = null;
+        random.lane_make(number) catch |err| {
+            std.io.getStdErr().writer().print("error: random requests: {s}\n", .{
+                @errorName(err),
+            }) catch {};
+            std.posix.exit(1);
+        };
+        std.posix.exit(0);
+    }
+
+    fn lane_make(random: *Random, number: u32) !void {
+        assert(number < lanes_count);
+        const arena = random.arena;
+        var ahead: check_play.Ahead = .{ .tests_left = 1 };
+        // Both load the project at the same time.
+        try random.again.restart();
+        defer random.again.deinit();
+
+        var process: ?replay.HandlersProcess = try ahead.take(random.allocator, random.handlers);
+        defer random.deinit();
+
+        random.reached = .empty;
+        var findings: std.ArrayListUnmanaged(Lane.Finding) = .empty;
+        for (0..lane_runs) |index| {
+            const run_number = number * lane_runs + @as(u32, @intCast(index));
+            // The one of the run before ended with it: its own doing.
+            if (process == null and random.kept == null) {
+                ahead.tests_left = 1;
+                process = try ahead.take(random.allocator, random.handlers);
+            }
+            const played = try random.run_make(arena, process, run_number);
+            process = null;
+            for (played.mistakes) |*found| {
+                if (random.data_missing(&found.mistake)) continue;
+                for (findings.items) |*known| {
+                    if (known.mistake.same(&found.mistake)) break;
+                } else try findings.append(arena, .{
+                    .mistake = found.mistake,
+                    .step = found.step,
+                    .steps = try steps_text(arena, "random", played.steps),
+                });
+            }
+        }
+        var reached: std.ArrayListUnmanaged([]const u8) = .empty;
+        var keys = random.reached.keyIterator();
+        while (keys.next()) |key| try reached.append(arena, key.*);
+        const text = try json.stringifyAlloc(arena, Lane{
+            .requests = random.requests,
+            .reached = reached.items,
+            .findings = findings.items,
+        }, .{});
+        const path = try lane_path(arena, random.runs);
+        try std.fs.cwd().writeFile(.{ .sub_path = path, .data = text });
+    }
+
+    /// An action no test sends, sent without its data, threw: that its
+    /// data is needed is all this says, and the report names the action.
+    fn data_missing(random: *const Random, mistake: *const Mistake) bool {
+        const method = random.untested.get(mistake.action) orelse return false;
+        if (method == .get) return false;
+        return mistake.kind == .failed and mistake.kind.failed == .sidecar_failed;
+    }
+
+    fn lane_path(arena: std.mem.Allocator, runs: []const u8) ![]const u8 {
+        return std.fs.path.join(arena, &.{ runs, "found.json" });
+    }
+
+    fn lane_take(random: *Random, number: u32) !void {
+        var arena_instance = std.heap.ArenaAllocator.init(random.allocator);
+        defer arena_instance.deinit();
+
+        const arena = arena_instance.allocator();
+        const runs = try std.fmt.allocPrint(arena, "{s}/random_{d}", .{ random.runs, number });
+        const path = try lane_path(arena, runs);
+        const text = try std.fs.cwd().readFileAlloc(arena, path, lane_size_max);
+        const lane = try json.parseFromSliceLeaky(Lane, arena, text, .{});
+        random.requests += lane.requests;
+        for (lane.reached) |key| {
+            const action = key[0..std.mem.indexOfScalar(u8, key, ' ').?];
+            try random.reached_add(action, key[action.len + 1 ..]);
+        }
+        for (lane.findings) |*found| {
+            var refusals: check_refusal.Refusals = .{};
+            const written = (try check_steps.parse(arena, found.steps, &refusals)).?;
+            assert(found.step < written.steps.len);
+            try random.mistake_take(arena, written.steps, &.{
+                .mistake = found.mistake,
+                .step = found.step,
+            });
+        }
+        try std.fs.cwd().deleteTree(runs);
+    }
+
+    fn steps_text(
+        arena: std.mem.Allocator,
+        name: []const u8,
+        steps: []const Step,
+    ) ![]const u8 {
+        var text: std.ArrayListUnmanaged(u8) = .empty;
+        try check_steps.write(text.writer(arena), &.{
+            .name = .{ .text = name[0..@min(name.len, check_steps.test_name_size_max)] },
+            .steps = steps,
+        });
+        return text.items;
+    }
+
+    // =================================================================
+    // One run
+    // =================================================================
+
+    fn setup_of(random: *Random, db: [:0]const u8) check_run.Setup {
+        return .{
+            .allocator = random.allocator,
+            .db = db,
+            .handlers = random.handlers,
+            .sim = random.sim,
+            .frames = random.frames,
+            .expects = false,
+        };
+    }
+
+    /// A new folder for a run, in the place of the last one's.
+    fn data_new(random: *Random, arena: std.mem.Allocator, name: []const u8) ![]const u8 {
+        const data = try std.fs.path.join(arena, &.{ random.runs, name });
+        try std.fs.cwd().deleteTree(data);
+        try std.fs.cwd().makePath(data);
+        return data;
+    }
+
+    /// Make the steps of a run, each played as soon as it is made. On
+    /// `process`, or on the one the run before it left.
+    fn run_make(
+        random: *Random,
+        arena: std.mem.Allocator,
+        process: ?replay.HandlersProcess,
+        number: u32,
+    ) !Played {
+        const data = try random.data_new(arena, "random");
+        var calls: check_run.Calls = .{ .arena = arena };
+        var setup = random.setup_of(try data_folder.database_path(arena, data));
+        setup.handlers_started = process;
+        setup.handlers_kept = &random.kept;
+        setup.calls = &calls;
+
+        var run: Run = undefined;
+        var tables: check_random_tables.Tables = undefined;
+        var generator: check_random_steps.Generator = .{
+            .arena = arena,
+            .prng = PRNG.from_seed(random.seed +% number),
+            .inputs = random.inputs,
+            .tables = &tables,
+            .request_body_max = App.request_body_max,
+            .cron_intervals_ms = &App.cron_intervals_ms,
+        };
+        const stories = try generator.stories();
+        // Its first step may say when it begins.
+        const first = stories[0..@min(stories.len, 1)];
+        try run.open(arena, &setup, first);
+        {
+            defer run.close();
+
+            tables = try check_random_tables.Tables.open(arena, setup.db);
+            defer tables.close();
+
+            try generator.begin();
+            for (stories, 0..) |*step, index| {
+                if (index >= first.len) try run.steps.append(arena, step.*);
+                // The database is not the one its test had: what follows
+                // may stand on what this step did not find.
+                if (!try random.step_play(&run, &generator)) break;
+            }
+            while (run.goes_on()) {
+                const names = run.play.runner.values.names.const_slice();
+                for (try generator.next(names, try run.running(arena))) |*step| {
+                    try run.steps.append(arena, step.*);
+                    if (!try random.step_play(&run, &generator)) break;
+                }
+            }
+        }
+        random.requests += run.requests;
+        if (!run.stopped) if (try random.again.step_differing(&calls)) |step| {
+            try run.mistakes.append(arena, .{ .step = step, .mistake = .{
+                .action = check_run.Runner.step_at(&run.steps.items[step]).text,
+                .kind = .differs,
+                .words = "",
+            } });
+        };
+        return run.played(arena);
+    }
+
+    /// Play the last step of `run`. False when it did nothing, or the
+    /// run is over.
+    fn step_play(
+        random: *Random,
+        run: *Run,
+        generator: *check_random_steps.Generator,
+    ) !bool {
+        const commits_before = random.sim.storage.commits.counter;
+        const good = try run.step_play();
+        const index = run.steps.items.len - 1;
+        for (run.play.runner.steps.items[index].operations) |*operation| {
+            if (operation.answer != .status) continue;
+            try random.reached_add(operation.action, operation.answer.status);
+        }
+        if (!good or run.stopped) return false;
+        const step = &run.steps.items[index];
+        if (step.action != .request) return true;
+        if (random.sim.storage.commits.counter == commits_before) return true;
+        const sent = &run.play.runner.sent.?;
+        const operation = run.answer_of(index).?;
+        try generator.observe(step.action.request.who.text, operation.action, sent.path, sent.body);
+        return true;
+    }
+
+    fn reached_add(random: *Random, action: []const u8, status: []const u8) !void {
+        const key = try std.mem.concat(random.arena, u8, &.{ action, " ", status });
+        try random.reached.put(random.arena, key, {});
+        _ = random.untested.orderedRemove(action);
+    }
+
+    // =================================================================
+    // A mistake
+    // =================================================================
+
+    /// Shorten the run to what makes this mistake, write it as a test and
+    /// show it, unless it is one that was shown.
+    fn mistake_take(
+        random: *Random,
+        arena: std.mem.Allocator,
+        steps_all: []const Step,
+        found: *const Played.Found,
+    ) !void {
+        for (random.known.items) |*known| if (known.same(&found.mistake)) return;
+        const mistake: Mistake = .{
+            .action = try random.arena.dupe(u8, found.mistake.action),
+            .kind = found.mistake.kind,
+            .words = try random.arena.dupe(u8, found.mistake.words),
+        };
+        try random.known.append(random.arena, mistake);
+        if (random.shown == findings_shown_max) {
+            const stdout = std.io.getStdOut().writer();
+            return stdout.print("also failed    {s}: {s}\n", .{
+                mistake.action, mistake.sentence(),
+            });
+        }
+        random.shown += 1;
+        const differs = mistake.kind == .differs;
+        var shorter: Shorter = .{
+            .random = random,
+            .arena = arena,
+            .mistake = mistake,
+            .plays_left = if (differs) shorten_plays_fresh_max else shorten_plays_max,
+            // What another CALL left in memory may come from any step.
+            .steps = if (differs) steps_all else steps_all[0 .. found.step + 1],
+        };
+        if (!try shorter.shorten()) return random.once_write(&mistake);
+        const steps = try random.expected_fill(arena, shorter.steps, shorter.played.?.runs);
+        const path = try random.file_write(arena, &mistake, steps);
+        if (!try random.file_show(arena, path)) return random.once_write(&mistake);
+    }
+
+    /// The steps with the action and the status each came to. The last
+    /// one's is what a test of it would expect: `ok`, when it has that.
+    fn expected_fill(
+        random: *Random,
+        arena: std.mem.Allocator,
+        steps: []const Step,
+        runs: []const StepRun,
+    ) ![]const Step {
+        assert(runs.len <= steps.len);
+        const filled = try arena.dupe(Step, steps);
+        for (filled, 0..) |*step, index| {
+            const run: ?*const StepRun = if (index < runs.len) &runs[index] else null;
+            switch (step.action) {
+                .request => |*request| {
+                    const operation = if (run) |known| request_answer(known) else null;
+                    if (operation) |known| {
+                        request.expected.action = .{ .text = known.action };
+                    }
+                    const action = request.expected.action.text;
+                    request.expected.status = .{ .text = random.status_of(action, operation) };
+                },
+                .worker_end => |*end| {
+                    const action = switch (end.ending) {
+                        .named => |named| named.action.text,
+                        .threw, .timed_out, .no_answer => |action| action.text,
+                    };
+                    const operation = if (run) |known| for (known.operations) |*operation| {
+                        if (std.mem.eql(u8, operation.action, action)) break operation;
+                    } else null else null;
+                    end.status = .{ .text = random.status_of(action, operation) };
+                },
+                .let, .at, .after, .expect => {},
+            }
+        }
+        return filled;
+    }
+
+    fn status_of(
+        random: *const Random,
+        action: []const u8,
+        operation: ?*const check_failure.Operation,
+    ) []const u8 {
+        if (operation) |known| if (known.answer == .status) return known.answer.status;
+        var first: ?[]const u8 = null;
+        for (random.facts.statuses) |*known| {
+            if (!std.mem.eql(u8, known.action, action)) continue;
+            if (std.mem.eql(u8, known.status, "ok")) return known.status;
+            if (first == null) first = known.status;
+        }
+        // Every action has one: the build refuses it otherwise.
+        return first.?;
+    }
+
+    /// Write the test under a name that neither a test of the project nor
+    /// another of these has; its path.
+    fn file_write(
+        random: *Random,
+        arena: std.mem.Allocator,
+        mistake: *const Mistake,
+        steps: []const Step,
+    ) ![]const u8 {
+        const cwd = std.fs.cwd();
+        try cwd.makePath(found_path);
+        const name = try std.fmt.allocPrint(random.arena, "{s}: {s}", .{
+            mistake.action, mistake.sentence(),
+        });
+        const text = try steps_text(arena, name, steps);
+        for (1..check_steps.tests_max + found_files_max) |number| {
+            const file = if (number == 1)
+                try std.fmt.allocPrint(arena, "{s}_{s}.test", .{
+                    mistake.action, mistake.kind_name(),
+                })
+            else
+                try std.fmt.allocPrint(arena, "{s}_{s}_{d}.test", .{
+                    mistake.action, mistake.kind_name(), number,
+                });
+            const path = try std.fs.path.join(arena, &.{ found_path, file });
+            const test_path = try std.fs.path.join(arena, &.{ tests_path, file });
+            if (exists(path) or exists(test_path)) continue;
+            try cwd.writeFile(.{ .sub_path = path, .data = text });
+            return path;
+        } else return error.TestsTooMany;
+    }
+
+    fn exists(path: []const u8) bool {
+        std.fs.cwd().access(path, .{}) catch return false;
+        return true;
+    }
+
+    /// Play a test it made as the project's own are, on new processes,
+    /// and show it as one that failed. False when it does not fail so.
+    fn file_show(random: *Random, arena: std.mem.Allocator, path: []const u8) !bool {
+        const file = try random.file_read(arena, path) orelse return error.FoundTestRefused;
+        const data = try random.data_new(arena, std.fs.path.stem(path));
+        var calls: check_run.Calls = .{ .arena = arena };
+        var setup = random.setup_of(try data_folder.database_path(arena, data));
+        setup.expects = true;
+        setup.calls = &calls;
+        var ahead: check_play.Ahead = .{ .tests_left = 1 };
+        setup.handlers_started = try ahead.take(random.allocator, random.handlers);
+        try random.again.restart();
+        const result = try check_run.run(arena, &setup, &file.written);
+        const failure = result.failure orelse failure: {
+            const step = try random.again.step_differing(&calls) orelse return false;
+            break :failure check_again.failure_of(&file.written, step, result.names);
+        };
+        const keep = try std.fmt.allocPrint(arena, "mv {s} {s}/", .{ path, tests_path });
+        try check_play.failure_write(arena, &file, data, &result, &failure, keep);
+        return true;
+    }
+
+    /// Null when the project is no longer what the test was made for.
+    fn file_read(
+        random: *Random,
+        arena: std.mem.Allocator,
+        path: []const u8,
+    ) !?check_notes.File {
+        _ = random;
+        const content = try std.fs.cwd().readFileAlloc(arena, path, check_steps.file_size_max);
+        var storage = try App.Storage.init(":memory:");
+        defer storage.deinit();
+
+        var refusals: check_refusal.Refusals = .{};
+        const written = try check_steps.parse(arena, content, &refusals) orelse return null;
+        try check_before.BeforeType(App).check(arena, storage.db, &written, &refusals);
+        if (refusals.total > 0) return null;
+        return .{ .path = path, .content = content, .written = written };
+    }
+
+    /// One that does not come again on a new process: what the handlers
+    /// kept in memory made it, and no test can show that.
+    fn once_write(random: *Random, mistake: *const Mistake) !void {
+        _ = random;
+        try std.io.getStdOut().writer().print("failed: {s}: {s}\n" ++
+            "  = {s}\n" ++
+            "  = it came once, and not when the same requests were sent to a new process: " ++
+            "look for\n    a variable outside the functions that a request changes\n\n", .{
+            mistake.action, mistake.sentence(), mistake.words,
+        });
+    }
+
+    // =================================================================
+    // Those found before
+    // =================================================================
+
+    fn found_files_play(random: *Random) !void {
+        var dir = std.fs.cwd().openDir(found_path, .{ .iterate = true }) catch |err| switch (err) {
+            error.FileNotFound => return,
+            else => return err,
+        };
+        defer dir.close();
+
+        var names: std.ArrayListUnmanaged([]const u8) = .empty;
+        var entries = dir.iterate();
+        while (try entries.next()) |entry| {
+            if (!std.mem.endsWith(u8, entry.name, ".test")) continue;
+            try names.append(random.arena, try random.arena.dupe(u8, entry.name));
+        }
+        std.mem.sort([]const u8, names.items, {}, name_before);
+        for (names.items[0..@min(names.items.len, found_files_max)]) |name| {
+            var arena_instance = std.heap.ArenaAllocator.init(random.allocator);
+            defer arena_instance.deinit();
+
+            const arena = arena_instance.allocator();
+            try random.found_file_play(arena, try std.fs.path.join(arena, &.{
+                found_path, name,
+            }));
+        }
+    }
+
+    fn name_before(_: void, a: []const u8, b: []const u8) bool {
+        return std.mem.lessThan(u8, a, b);
+    }
+
+    fn found_file_play(random: *Random, arena: std.mem.Allocator, path: []const u8) !void {
+        const stderr = std.io.getStdErr().writer();
+        const file = try random.file_read(arena, path) orelse {
+            // Its actions or its tables are gone, and the mistake with
+            // them.
+            try std.fs.cwd().deleteFile(path);
+            try stderr.print("note: {s} no longer fits the project, and is removed\n", .{path});
+            return;
+        };
+        var shorter: Shorter = .{
+            .random = random,
+            .arena = arena,
+            .mistake = null,
+            .plays_left = 1,
+            .steps = file.written.steps,
+        };
+        const played = try shorter.play(arena, file.written.steps, true);
+        if (played.mistakes.len > 0) {
+            const mistake = &played.mistakes[0].mistake;
+            try random.known.append(random.arena, .{
+                .action = try random.arena.dupe(u8, mistake.action),
+                .kind = mistake.kind,
+                .words = try random.arena.dupe(u8, mistake.words),
+            });
+            random.shown += 1;
+            if (!try random.file_show(arena, path)) try random.once_write(mistake);
+            return;
+        }
+        // It holds now. What its last step came to is what a test of it
+        // says from here on.
+        if (played.steps.len == file.written.steps.len) {
+            const steps = try random.expected_fill(arena, played.steps, played.runs);
+            const text = try steps_text(arena, file.written.name.text, steps);
+            try std.fs.cwd().writeFile(.{ .sub_path = path, .data = text });
+        }
+        try stderr.print("note: {s} no longer fails. Keep it as a test: mv {s} {s}/\n", .{
+            path, path, tests_path,
+        });
+    }
+
+    // =================================================================
+    // The report
+    // =================================================================
+
+    fn report_write(random: *Random) !void {
+        var buffered = std.io.bufferedWriter(std.io.getStdOut().writer());
+        const writer = buffered.writer();
+        const untested = random.untested.keys();
+        for (untested[0..@min(untested.len, unreached_shown_max)]) |action| {
+            try writer.print("never sent     {s}: a test that sends it says what its data is\n", .{
+                action,
+            });
+        }
+        if (untested.len > unreached_shown_max) {
+            try writer.print("never sent     {d} more: grep \"NOT TESTED\" audit.txt\n", .{
+                untested.len - unreached_shown_max,
+            });
+        }
+        var unreached: u32 = 0;
+        for (random.facts.statuses) |*known| {
+            const key = try std.mem.concat(random.arena, u8, &.{ known.action, " ", known.status });
+            if (random.reached.contains(key)) continue;
+            // Said above, of all its statuses.
+            if (random.untested.contains(known.action)) continue;
+            unreached += 1;
+            if (unreached > unreached_shown_max) continue;
+            try writer.print("never reached  {s}\n", .{key});
+        }
+        if (unreached > unreached_shown_max) {
+            try writer.print("never reached  {d} more: grep \"NOT TESTED\" audit.txt\n", .{
+                unreached - unreached_shown_max,
+            });
+        }
+        try writer.print("{d} random requests in {d} runs: ", .{ random.requests, runs_count });
+        const count = random.known.items.len;
+        if (count == 0) {
+            try writer.writeAll("nothing went wrong\n");
+        } else {
+            try writer.print("{d} {s} found\n", .{
+                count, if (count == 1) "mistake" else "mistakes",
+            });
+        }
+        try buffered.flush();
+    }
+};
+
+/// The operation that answered a request; null when no action took it.
+fn request_answer(run: *const StepRun) ?*const check_failure.Operation {
+    return for (run.operations) |*operation| {
+        if (operation.kind != .request) continue;
+        // Turned away by its route: nothing of it is left.
+        break if (operation.refused()) null else operation;
+    } else null;
+}
+
+/// A run being played, whether its steps are made as it goes or known.
+const Run = struct {
+    arena: std.mem.Allocator,
+    play: check_run.Play,
+    written: check_steps.Test,
+    steps: std.ArrayListUnmanaged(Step),
+    good: std.ArrayListUnmanaged(bool),
+    mistakes: std.ArrayListUnmanaged(Played.Found),
+    requests: u32,
+    /// Nothing more can be asked of it.
+    stopped: bool,
+    /// What each step came to, once it is over.
+    runs: []const StepRun,
+
+    fn open(
+        run: *Run,
+        arena: std.mem.Allocator,
+        setup: *const check_run.Setup,
+        first: []const Step,
+    ) !void {
+        assert(!setup.expects);
+        run.* = .{
+            .arena = arena,
+            .play = undefined,
+            .written = .{ .name = .{ .text = "random" }, .steps = &.{} },
+            .steps = .empty,
+            .good = .empty,
+            .mistakes = .empty,
+            .requests = 0,
+            .stopped = false,
+            .runs = &.{},
+        };
+        try run.steps.appendSlice(arena, first);
+        run.written.steps = run.steps.items;
+        try run.play.open(arena, setup, &run.written);
+    }
+
+    fn close(run: *Run) void {
+        run.runs = run.play.runner.steps.items;
+        run.play.close();
+        assert(run.runs.len == run.good.items.len);
+    }
+
+    /// The most steps, and names, are a test's: it may be kept as one.
+    fn goes_on(run: *const Run) bool {
+        if (run.stopped) return false;
+        // Room for the `let`s of one more request.
+        if (run.steps.items.len + 32 > check_steps.steps_max) return false;
+        return run.requests < run_requests;
+    }
+
+    /// Play the step after the last one played. False when it did
+    /// nothing that another run of it would do.
+    fn step_play(run: *Run) !bool {
+        const index = run.play.runner.steps.items.len;
+        assert(index < run.steps.items.len);
+        run.written.steps = run.steps.items;
+        const step = &run.steps.items[index];
+        const failure = try run.play.step(@intCast(index));
+        const runner = &run.play.runner;
+        var good = failure == null;
+        if (step.action == .request) {
+            run.requests += 1;
+            if (run.answer_of(index) == null) good = false;
+        }
+        if (runner.stopped) |err| {
+            run.stopped = true;
+            // More crons than a step may run are nobody's mistake.
+            good = switch (err) {
+                error.StepTooLong => false,
+                else => true,
+            };
+            if (good) try run.mistakes.append(run.arena, .{ .step = @intCast(index), .mistake = .{
+                .action = if (runner.sim.call_operation) |operation|
+                    @tagName(operation)
+                else
+                    check_run.Runner.step_at(step).text,
+                .kind = .stopped,
+                .words = failure.?.label,
+            } });
+        }
+        for (runner.steps.items[index].operations) |*operation| {
+            const mistake = try mistake_of(run.arena, operation) orelse continue;
+            if (!run.made(&mistake)) try run.mistakes.append(run.arena, .{
+                .step = @intCast(index),
+                .mistake = mistake,
+            });
+        }
+        try run.good.append(run.arena, good);
+        return good;
+    }
+
+    fn made(run: *const Run, mistake: *const Mistake) bool {
+        for (run.mistakes.items) |*found| if (found.mistake.same(mistake)) return true;
+        return false;
+    }
+
+    fn answer_of(run: *const Run, index: usize) ?*const check_failure.Operation {
+        return request_answer(&run.play.runner.steps.items[index]);
+    }
+
+    /// The workers that run and that a step can end.
+    fn running(run: *Run, arena: std.mem.Allocator) ![]const check_random_steps.Running {
+        const sim = run.play.runner.sim;
+        var found: std.ArrayListUnmanaged(check_random_steps.Running) = .empty;
+        for (&sim.server.worker_dispatch.entries, 0..) |*entry, index| {
+            if (entry.state != .in_flight) continue;
+            const dispatch = sim.server.pending_index.find(entry.dispatch_id()).?;
+            // A step names a worker by its kind and id: of two alike it
+            // could not say which ends.
+            const alone = run.play.runner.run_of(dispatch.name_slice(), dispatch.entity_id());
+            if (alone != .one) continue;
+            const ticks = sim.worker_ticks_left(index).?;
+            try found.append(arena, .{
+                .worker = try arena.dupe(u8, dispatch.name_slice()),
+                .id = dispatch.entity_id(),
+                .seconds_left = @as(u64, ticks) * constants.tick_ms / std.time.ms_per_s + 1,
+            });
+        }
+        return found.items;
+    }
+
+    /// What it came to, without the steps that did nothing.
+    fn played(run: *Run, arena: std.mem.Allocator) !Played {
+        assert(run.good.items.len <= run.steps.items.len);
+        var steps: std.ArrayListUnmanaged(Step) = .empty;
+        var runs: std.ArrayListUnmanaged(StepRun) = .empty;
+        const places = try arena.alloc(u32, run.good.items.len);
+        for (run.good.items, places, 0..) |good, *place, index| {
+            place.* = @intCast(steps.items.len);
+            if (!good) continue;
+            try steps.append(arena, run.steps.items[index]);
+            try runs.append(arena, run.runs[index]);
+        }
+        var mistakes: std.ArrayListUnmanaged(Played.Found) = .empty;
+        for (run.mistakes.items) |*found| {
+            // Made by a step that is left out: a cron's, beside a request
+            // no action took.
+            if (!run.good.items[found.step]) continue;
+            try mistakes.append(arena, .{
+                .mistake = found.mistake,
+                .step = places[found.step],
+            });
+        }
+        return .{ .steps = steps.items, .runs = runs.items, .mistakes = mistakes.items };
+    }
+};
+
+/// What is wrong with an operation, when that is the application's.
+fn mistake_of(arena: std.mem.Allocator, operation: *const check_failure.Operation) !?Mistake {
+    if (operation.answer != .failed) return null;
+    // Most of what is made up is what no page sends: a `route` that
+    // refuses it does right. One that returns nothing is a mistake.
+    if (operation.refused()) return null;
+    const failed = &operation.answer.failed;
+    // The server had no room, or the simulation no time: production's to
+    // hold, and nothing of the code's.
+    if (failure_record.kind_of(failed.cause) == .infrastructure) return null;
+    const end = std.mem.indexOfScalar(u8, failed.text, '\n') orelse failed.text.len;
+    return .{
+        .action = operation.action,
+        .kind = .{ .failed = failed.cause },
+        .words = try words_of(arena, failed.text[0..end]),
+    };
+}
+
+/// A line without what differs from one run to the next: each number and
+/// id is `#`, and so is what is in quotes.
+fn words_of(arena: std.mem.Allocator, line: []const u8) ![]const u8 {
+    var made: std.ArrayListUnmanaged(u8) = .empty;
+    var pos: usize = 0;
+    while (pos < line.len) {
+        const byte = line[pos];
+        if (byte == '"') {
+            const close = std.mem.indexOfScalarPos(u8, line, pos + 1, '"') orelse line.len - 1;
+            try made.appendSlice(arena, "\"#\"");
+            pos = close + 1;
+            continue;
+        }
+        var end = pos;
+        var digits = false;
+        while (end < line.len and std.ascii.isHex(line[end])) : (end += 1) {
+            if (std.ascii.isDigit(line[end])) digits = true;
+        }
+        if (digits) {
+            try made.append(arena, '#');
+            pos = end;
+        } else {
+            end = @max(end, pos + 1);
+            try made.appendSlice(arena, line[pos..end]);
+            pos = end;
+        }
+    }
+    return made.items;
+}
+
+/// A mistake's run being made shorter: steps are left out, and then
+/// parts of what the requests say, as long as the mistake comes.
+const Shorter = struct {
+    random: *Random,
+    arena: std.mem.Allocator,
+    /// Null when what a run comes to is to be seen (`found_file_play`).
+    mistake: ?Mistake,
+    plays_left: u32,
+    /// The shortest that makes it, and what it came to.
+    steps: []const Step,
+    played: ?Played = null,
+
+    /// False when the run does not make it a second time.
+    fn shorten(shorter: *Shorter) !bool {
+        if (!try shorter.holds(shorter.steps)) return false;
+        if (shorter.mistake.?.kind == .differs) {
+            try shorter.action_follow();
+        } else {
+            try shorter.names_follow();
+        }
+        var size = @max(1, shorter.steps.len / 2);
+        // Bounded by the plays: each turn makes one at least, or ends.
+        while (shorter.plays_left > 0) {
+            const before = shorter.steps.len;
+            try shorter.steps_remove(size);
+            if (size > 1) {
+                size = @max(1, size / 2);
+            } else if (shorter.steps.len == before) break;
+        }
+        try shorter.bodies_shorten();
+        return true;
+    }
+
+    /// Try the steps that share a `$name` with the last one, then those
+    /// that share one with these: most often the first few of all that
+    /// is needed, found in one play.
+    fn names_follow(shorter: *Shorter) !void {
+        const steps = shorter.steps;
+        // A third round takes nearly all of a run.
+        for ([_]u32{ 1, 2 }) |rounds| {
+            const left = try check_random_less.steps_sharing(shorter.arena, steps, rounds);
+            if (left.len > 0 and try shorter.holds(left)) return;
+        }
+    }
+
+    /// Try the requests of the action that answers otherwise, alone: most
+    /// often what it remembers is what it was asked itself. There are few
+    /// plays to find that with (`shorten_plays_fresh_max`).
+    fn action_follow(shorter: *Shorter) !void {
+        const mistake = &shorter.mistake.?;
+        assert(mistake.kind == .differs);
+        const runs = shorter.played.?.runs;
+        assert(runs.len >= shorter.steps.len);
+        var asked: std.ArrayListUnmanaged(Step) = .empty;
+        for (shorter.steps, runs[0..shorter.steps.len]) |*step, *run| {
+            const operation = request_answer(run) orelse continue;
+            if (!std.mem.eql(u8, operation.action, mistake.action)) continue;
+            try asked.append(shorter.arena, step.*);
+        }
+        const left = try check_random_less.steps_standing(
+            shorter.arena,
+            shorter.steps,
+            asked.items,
+        );
+        if (left.len > 0) _ = try shorter.holds(left);
+    }
+
+    /// Leave out each part of so many steps, from the last to the first.
+    fn steps_remove(shorter: *Shorter, size: usize) !void {
+        assert(size > 0);
+        // What comes last makes the mistake.
+        const last: usize = if (shorter.mistake.?.kind == .differs) 0 else 1;
+        var end = shorter.steps.len - last;
+        while (end > 0 and shorter.plays_left > 0) {
+            const start = end -| size;
+            var fewer: std.ArrayListUnmanaged(Step) = .empty;
+            try fewer.appendSlice(shorter.arena, shorter.steps[0..start]);
+            try fewer.appendSlice(shorter.arena, shorter.steps[end..]);
+            const left = try check_random_less.steps_standing(
+                shorter.arena,
+                shorter.steps,
+                fewer.items,
+            );
+            if (left.len > 0) _ = try shorter.holds(left);
+            end = @min(start, shorter.steps.len - last);
+        }
+    }
+
+    /// Leave out fields of the requests, elements of their lists, and
+    /// the ends of their long texts.
+    fn bodies_shorten(shorter: *Shorter) !void {
+        for (0..shorter.steps.len) |index| {
+            if (index >= shorter.steps.len) return;
+            const step = &shorter.steps[index];
+            if (step.action != .request) continue;
+            const text = step.action.request.body orelse continue;
+            const body = try check_random_inputs.json_read(shorter.arena, text.text);
+            // Bounded by the plays.
+            var place: u32 = 0;
+            var current = body;
+            while (shorter.plays_left > 0) {
+                var counter = place;
+                const less = try check_random_less.json_less(
+                    shorter.arena,
+                    current,
+                    &counter,
+                ) orelse break;
+                const steps = try shorter.arena.dupe(Step, shorter.steps);
+                steps[index].action.request.body = .{
+                    .text = try check_random_steps.data_text(shorter.arena, less),
+                };
+                const count = shorter.steps.len;
+                if (try shorter.holds(steps)) current = less else place += 1;
+                if (shorter.steps.len != count) return;
+            }
+        }
+    }
+
+    /// Whether these steps make the mistake; they are then the shortest
+    /// known, to the step that makes it.
+    fn holds(shorter: *Shorter, steps: []const Step) !bool {
+        assert(steps.len > 0);
+        if (shorter.plays_left == 0) return false;
+        shorter.plays_left -= 1;
+        const mistake = &shorter.mistake.?;
+        const differs = mistake.kind == .differs;
+        const played = try shorter.play(shorter.arena, steps, differs);
+        for (played.mistakes) |*found| {
+            if (!found.mistake.same(mistake)) continue;
+            const count = if (differs) steps.len else found.step + 1;
+            // Each step before it did what it is there for.
+            if (played.steps.len < count) return false;
+            for (steps[0..count], played.steps[0..count]) |*a, *b| {
+                if (!std.meta.eql(a.action, b.action)) return false;
+            }
+            shorter.steps = steps[0..count];
+            shorter.played = played;
+            return true;
+        }
+        return false;
+    }
+
+    /// Play steps that are known, to their end. `fresh`: on processes
+    /// that were asked nothing before, and each CALL is given again.
+    fn play(
+        shorter: *Shorter,
+        arena: std.mem.Allocator,
+        steps: []const Step,
+        fresh: bool,
+    ) !Played {
+        const random = shorter.random;
+        const data = try random.data_new(arena, "shorter");
+        var calls: check_run.Calls = .{ .arena = arena };
+        var setup = random.setup_of(try data_folder.database_path(arena, data));
+        var ahead: check_play.Ahead = .{ .tests_left = 1 };
+        if (fresh) {
+            // Both load the project at the same time.
+            try random.again.restart();
+            setup.handlers_started = try ahead.take(random.allocator, random.handlers);
+            setup.calls = &calls;
+        } else {
+            setup.handlers_kept = &random.kept;
+        }
+        var run: Run = undefined;
+        try run.open(arena, &setup, steps);
+        {
+            defer run.close();
+
+            for (steps) |_| {
+                if (!try run.step_play() or run.stopped) break;
+                const wanted = shorter.mistake orelse continue;
+                if (run.made(&wanted)) break;
+            }
+        }
+        if (fresh and !run.stopped) {
+            if (try random.again.step_differing(&calls)) |step| {
+                try run.mistakes.append(arena, .{ .step = step, .mistake = .{
+                    .action = check_run.Runner.step_at(&run.steps.items[step]).text,
+                    .kind = .differs,
+                    .words = "",
+                } });
+            }
+        }
+        return run.played(arena);
+    }
+};
+
+// =====================================================================
+// Tests
+// =====================================================================
+
+const testing = std.testing;
+
+test "random: a mistake is known again by its words, whatever its ids" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const pairs = [_][3][]const u8{
+        .{
+            "no row 00ab4f1e for \"zoe\" at handlers/buy.ts:45:3",
+            "no row 7 for \"ann\" at handlers/buy.ts:51:9",
+            "no row # for \"#\" at handlers/buy.ts:#:#",
+        },
+        // A word of letters a to f is a word, and a quote may not close.
+        .{ "a bad face", "a bad face", "a bad face" },
+        .{ "cut \"at the en", "cut \"at", "cut \"#\"" },
+        .{ "", "", "" },
+    };
+    for (pairs) |pair| {
+        try testing.expectEqualStrings(pair[2], try words_of(arena, pair[0]));
+        try testing.expectEqualStrings(pair[2], try words_of(arena, pair[1]));
+    }
+    const unique = try words_of(arena, "UNIQUE constraint failed: orders.id");
+    const check = try words_of(arena, "CHECK constraint failed: total >= 0");
+    try testing.expect(!std.mem.eql(u8, unique, check));
+}
+
+test "random: what the server had no room or time for, or a route refused, is no mistake" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var mistakes: u32 = 0;
+    for (std.enums.values(failure_record.Cause)) |cause| {
+        const operation: check_failure.Operation = .{
+            .kind = .request,
+            .action = "buy",
+            .reference = 1,
+            .answer = .{ .failed = .{ .cause = cause, .text = "said\nat x.ts:1" } },
+        };
+        const mistake = try mistake_of(arena, &operation);
+        const known = failure_record.kind_of(cause) != .infrastructure and !cause.of_visitor();
+        try testing.expectEqual(known, mistake != null);
+        if (mistake) |found| {
+            mistakes += 1;
+            try testing.expectEqualStrings("said", found.words);
+            try testing.expect(found.same(&found));
+        }
+    }
+    try testing.expect(mistakes > 0);
+
+    // A route that refused it is no action's answer; one that returned
+    // nothing is.
+    for ([_]failure_record.Cause{ .route_null, .route_id_malformed, .route_nothing }) |cause| {
+        const operations = [_]check_failure.Operation{.{
+            .kind = .request,
+            .action = "buy",
+            .reference = 1,
+            .answer = .{ .failed = .{ .cause = cause, .text = "said" } },
+        }};
+        const answered = request_answer(&.{
+            .operations = &operations,
+            .log_end = 0,
+            .log_op_next = 0,
+            .commits_end = 0,
+        });
+        try testing.expectEqual(cause == .route_nothing, answered != null);
+    }
+}

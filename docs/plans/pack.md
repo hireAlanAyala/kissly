@@ -106,9 +106,13 @@ is not seen.
   the folder (`pack_folder.zig`); the cloud (`pack_cloud.zig`, `pack_call.zig`,
   `pack_sign.zig`), tried against a server of ours that misbehaves in every
   way of the table in `pack-r2.md`.
-- [ ] The cloud store against a real bucket: `PACK_ADDRESS=... PACK_KEY_ID=...
-  PACK_SECRET=... ./zig/zig build scripts -- pack-bucket`. New there: a list
-  asked with `start-after`, which the trial did not try.
+- [x] The cloud store against a real bucket, on Cloudflare R2, 2026-12-27:
+  66 calls in 16 s, every case held, among them a list from a given name
+  on. The one refusal was the upload that begins too late, refused as it
+  should be. `./zig/zig build scripts -- pack-bucket` does it again, with
+  `PACK_ADDRESS`, `PACK_KEY_ID` and `PACK_SECRET` set.
+- [x] AWS's five examples of a signature, compared with AWS's own pages the
+  same day: all are as printed there.
 - [ ] Still silent here: a worker's `pack` makes "a name of its own kind"
   (section 2), and the ruled form has two letters, `p` and `v`. Another
   letter is text today, so one can be added.

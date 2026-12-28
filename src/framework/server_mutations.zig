@@ -122,10 +122,11 @@ pub fn ServerMutationsType(comptime App: type, comptime Server: type) type {
         /// `matched` is the first operation the request's path matched,
         /// a sidecar's. A mutation whose prefetch the server can run is
         /// sent over one round trip, its rows with its first CALL. Any
-        /// other takes two, and so does a read that shares its path with
-        /// a mutation when its `route` declines (two routes can share a
-        /// path, and the handlers' `route` functions tell which one
-        /// answers): it is given a time and a place too, and leaves the
+        /// other takes two. So may a read whose address a mutation's
+        /// path matches too (`/items/new` beside `/items/:name`): the
+        /// address says that it is the read's, but the sidecar's route
+        /// result is an answer from outside, and could name the
+        /// mutation. It is given a time and a place too, and leaves the
         /// queue when its route result says that it reads
         /// (`Server.shm_route_result`).
         pub fn request_kind(

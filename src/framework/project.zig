@@ -160,7 +160,8 @@ pub fn RouteType(comptime Operation: type) type {
 
 /// Where the server takes a query parameter from in the request,
 /// before the handler's route function has run. `id` is the path's
-/// `:id`; `field` names a path parameter, a body field or a `// query`
+/// `:id`; `no_id` is NULL, for an action whose `route` gives none;
+/// `field` names a path parameter, a body field or a `// query`
 /// parameter of the route (`query_param`, read from the request's query
 /// as the sidecar reads it: `query_string.zig`). `now` is the
 /// operation's time, `ctx.now`, and `visitor` and `user` are who is
@@ -174,7 +175,7 @@ pub const ParamSource = enum {
     path_param,
     body_field,
     query_param,
-    zero_id,
+    no_id,
     literal_int,
     body_json_array,
     now,
@@ -183,10 +184,10 @@ pub const ParamSource = enum {
 };
 
 /// What a body field that is absent (or not a string), or a query
-/// parameter that is absent, is bound as: NULL, "", 32 zeros, or the
+/// parameter that is absent, is bound as: NULL, "", or the
 /// `fallback` of `route`'s `?? "text"` (absent) or `|| "text"` (absent
 /// or empty). The last two are a query parameter's only.
-pub const Absent = enum { null_value, empty, zeros, fallback, fallback_or_empty };
+pub const Absent = enum { null_value, empty, fallback, fallback_or_empty };
 
 pub const ParamSpec = struct {
     source: ParamSource,
@@ -457,9 +458,10 @@ pub fn worker_operations_check(
 /// (`protocol.cron_interval_min_ms` to `cron_interval_max_ms`) and a
 /// whole number of ticks, as the schedule counts it (`cron.zig`); there
 /// are at most `protocol.crons_max`; no route names one (a cron has no
-/// request); and the server can run its prefetch with no request: it
-/// has a one-trip spec whose every parameter is the operation's time or
-/// a number. The scanner refuses each of these; this holds the file to
+/// request); and a prefetch the server runs itself, a one-trip spec, can
+/// be run with no request: its every parameter is the operation's time
+/// or a number. One with no spec is run by the sidecar, which declares
+/// its queries (`cron_run_declare`). The scanner refuses each of these; this holds the file to
 /// them whoever wrote it, and is what the server relies on when it
 /// starts a run (`cron_run_start` in `server.zig`).
 pub fn cron_intervals_check(
@@ -502,8 +504,7 @@ pub fn cron_intervals_check(
                 ));
             }
             if (value >= specs.len) @compileError("cron " ++ name ++ " has no prefetch spec");
-            const spec = specs[value] orelse @compileError("cron " ++ name ++
-                " has no prefetch the server runs: a cron's prefetch takes one round trip");
+            const spec = specs[value] orelse continue;
             for (spec.queries) |query| {
                 for (query.params) |param| {
                     switch (param.source) {

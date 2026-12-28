@@ -227,7 +227,7 @@ adds anything):
   (owner, 2026-12-26): `/products/new` before `/products/:id`. Two that
   neither wins are an error of the build.
 - Nothing defaults in silence: not the all-zero id for a missing one
-  (**`ctx.id` is then `null`**, owner, 2026-12-26),
+  (**`ctx.id` is then `null`**, owner, 2026-12-26; built 2026-12-27),
   not the request's raw body passed on when a route gives none, not an
   id that does not parse turned into a refusal without a word.
 - Under `dev`, a refused request is visible: which route refused it,
@@ -333,15 +333,16 @@ owner").
 
 ### Owed
 
-- The server and the SDK still treat `null` as "not mine" and reroute;
-  the build allows two operations on one address.
+- **Built 2026-12-27:** a route's `null` refuses the request, and the
+  address alone decides whose it is: fixed text over a parameter, and a
+  build error where neither wins (`route_table.zig`).
 - The three silent defaults above (`route_request.ts`).
 - The example: routes refuse what a person can get wrong (an empty
   product name) where a handle's status should say it; routes check
   `:id` by a regular expression though the framework already refuses a
   malformed one; `String(parsed.name || "")` coerces, so an object sent
-  as a name is accepted as the text `[object Object]`; search writes a
-  zero id by hand. **Built 2026-12-25:** the coerced names of a product
+  as a name is accepted as the text `[object Object]`; the sign-in
+  code's routes wrote a zero id by hand (gone 2026-12-27). **Built 2026-12-25:** the coerced names of a product
   and a collection, and the check of `:id` in `get_order`. Left: a
   description, an email, a login code, an image's address and the
   template's item name are still coerced, and an empty name is still
@@ -356,7 +357,7 @@ owner").
 - **Built 2026-12-25:** the example filled in a price and a stock of 0
   when none was sent (`?? 0`); it refuses the request now. Still owed:
   the server's own parameters copy that defaulting
-  (`prefetch_params.zig`, `.empty` and `.zeros`).
+  (`prefetch_params.zig`, `.empty`).
 - The example's plain list declares `q` and refuses it in its route's
   code: ownership decided by code.
 - Corrections to what this session said during the review: a route that
@@ -728,9 +729,10 @@ survey's sources were not opened by the session.
 
 ### Owed
 
-- The build requires a limit on every `db.queryAll`; today nothing in
-  the TypeScript path does, and the Zig path looks only for the text
-  `LIMIT`.
+- **Built 2026-12-27:** the build requires a limit on every
+  `db.queryAll`, a number written out, in a prefetch and in a worker
+  (`annotation_query_limit.zig`). No exception for a `GROUP BY` or a
+  `json_each`. The Zig path still looks only for the text `LIMIT`.
 - **Built 2026-12-25:** a `db.query` that finds a second row fails, on
   one trip and on two, in a cron's prefetch and a live page's render,
   cause `query_several_rows`, naming the query's key and its SQL
@@ -760,8 +762,8 @@ survey's sources were not opened by the session.
   the template, the example and the guide; best done with piece 2's
   `body` to `data`.
 - The guide: "the same queries on every request" becomes "fixed named
-  queries"; it still says a missing id is the id of all zeros (piece
-  2 ruled otherwise); it does not say that 4 queries is the one-trip
+  queries"; it said that a missing id is the id of all zeros
+  (fixed 2026-12-27); it does not say that 4 queries is the one-trip
   threshold and 16 the limit as two different things.
 
 ## 4. Handle
@@ -1356,8 +1358,9 @@ goes forward, nor the development key.
 
 ### Owed
 
-- Rulings 3 and 5; and of ruling 4 the locale: **`en_US`, whatever
-  the machine has** (owner, 2026-12-26). **UTC built 2026-12-25** (`ambientInstall`, `ambient.ts`):
+- Rulings 3 and 5. Ruling 4 is built: **UTC 2026-12-25**
+  (`ambientInstall`, `ambient.ts`), and the locale, **`en_US`, whatever
+  the machine has** (owner, 2026-12-26), **2026-12-27** (`locale.ts`):
   the sidecar, the worker processes and replay.
 - Ruling 2 is built (2026-12-25): `docs/internal/decision-operation-time.md`,
   "How a mutation's time is taken".
@@ -1754,12 +1757,10 @@ Recorded as the verdict:
 
 ### Owed
 
-- Ruling 5: a cron's prefetch run by the sidecar when a parameter is
-  computed, with the second kind of CALL `decision-cron.md` chose not
-  to add; the build's refusal and the guide's "What a cron's prefetch
-  may read" go.
-- The guide's "What it promises" says `every` is how often a cron
-  looks, not a schedule it keeps.
+- Ruling 5 is built: **2026-12-27** (`cron_run_declare`), with the
+  CALL a submitted operation has, not a new one. The build still
+  refuses a parameter that is only a request's, as it is written.
+  The guide says that `every` is how often a cron looks.
 - Per-cron statistics for the developer (last run, failures in a row,
   next run, refusals for room, how long a run took), already open in
   `docs/plans/todo.md`.

@@ -230,15 +230,17 @@ fn file_pattern(comptime size: usize, comptime salt: u8) []const u8 {
 /// The crons: the example's (`purge_login_codes`, every minute), and a
 /// second for the tests of two crons (`sim_sidecar_cron.zig`):
 /// `list_items`, an operation the registry keeps with no handler and no
-/// route, so no request reaches it. Its prefetch is one query for one
-/// row (`cron_second_sql`), for the test of one that finds two, and it
+/// route, so no request reaches it. The server has no queries of its own
+/// for it (`prefetch_specs`), so a run takes two trips: the sidecar
+/// declares one query for one row (`cron_second_sql`, the simulated
+/// sidecar's `cron_declarations`), for the test of one that finds two. It
 /// is taken for a mutation (an operation the scan has no handler for
 /// is). Every two minutes, and before the example's in the table (its
 /// operation value is lower): the two are due together at start, and
 /// the tie goes to the table's order.
 pub const cron_second: Operation = .list_items;
 pub const cron_second_interval_ms = 120_000;
-pub const cron_second_sql = "SELECT id FROM collections";
+pub const cron_second_sql = "SELECT id FROM collections WHERE id <> ?1";
 pub const cron_intervals_ms = intervals: {
     var intervals = generated.cron_intervals_ms;
     assert(intervals[@intFromEnum(cron_second)] == null);
@@ -273,12 +275,7 @@ pub fn prefetch_specs(
     specs[@intFromEnum(native_operation)] = null;
     assert(specs[@intFromEnum(live_operation)] != null);
     specs[@intFromEnum(live_operation_two_trips)] = null;
-    specs[@intFromEnum(cron_second)] = .{ .queries = &.{.{
-        .sql = cron_second_sql,
-        .mode = .query,
-        .params = &.{},
-        .key = "newest",
-    }} };
+    specs[@intFromEnum(cron_second)] = null;
     return specs;
 }
 

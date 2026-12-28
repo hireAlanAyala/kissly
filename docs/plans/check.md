@@ -322,12 +322,56 @@ Taken from the advisers, the owner's to change:
       by the CLI.
 - [x] Written tests (`action-tests.md`).
 - [x] The list an auditor reads, from the written tests.
-- [ ] The first version: the driver, the framework's own findings, the
-      report of what was reached, shortening, kept runs.
+- [x] The first version: the driver, the framework's own findings, the
+      report of what was reached, shortening, kept runs. See "What the
+      first version does".
+- [ ] A step a random run takes that `audit.txt` does not have fails (rule
+      3 of the list an auditor reads).
 - [ ] Workers' ends.
 - [ ] `maybe`.
 - [ ] A crash and the request sent again, the quiet end.
 - [ ] Runs that keep going until stopped.
+
+## What the first version does
+
+Built 2026-12-27, for users in `../guide/testing.md` ("Requests you did
+not write"). What the rulings left open, the owner's to change:
+
+- **No new flag and no seed.** The seed is made of the project's code and
+  its tests, so a run repeats without being told one, and a change tries
+  something new. How to ask for more is still not ruled, so nothing asks
+  for more.
+- **6,400 requests in 32 runs of 200**, eight processes side by side, the
+  same on every machine.
+- **Inputs come from the written tests**, not from requests recorded under
+  `dev`: tests are committed, repeat, and hold no personal data.
+  `src/check_random_inputs.zig` is the one place that knows where they
+  come from. An action no test sends is sent without data, and named.
+- **A found run is a test already.** It waits in `tigerweb/check/found/`,
+  is played first at the next check, and `mv` keeps it. No flag.
+- **A call answered otherwise when it is asked again** is a mistake in a
+  written test too.
+- **Not mistakes**: what the framework had no room or time for.
+
+Measured on the shop with twelve faults planted in it at once, ten seeds:
+9, 10, 10, 12, 11, 11, 10, 12, 10 and 10 of the twelve (105 of 120). Eight
+were found every time; a price nobody checks nine times; two faults in one
+order (the same product twice, more products than its writes allow) seven
+times each; a page that breaks on a name without a letter twice. The first
+five are written down and the others named, to be written when those are
+mended. The shop as it is: nothing.
+
+Time added on a busy machine: 4 seconds for the shop (6.9 to 10.9), and 32
+to 45 for the booking application of the trial (71 tests, 61 to 106 and 87
+to 119).
+
+On that application, ten seeds: 1 of its 14 known faults (staff cannot
+cancel, since the letter's id is taken), and by one seed only. A second one
+has the same cause (a room that cannot be closed) and was not reached. The
+other twelve break a rule about money, time or words that no `assert`
+states, and those a request cannot show by itself. Every seed found one or
+two that the list does not have: an id used again that the database
+refuses, when a login code is asked for or a room is closed.
 
 ## What the test of the inputs found
 

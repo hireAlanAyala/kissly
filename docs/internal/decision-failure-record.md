@@ -221,7 +221,7 @@ gives up names a cause; `kind_of` maps each to its kind.
 | `write_failed` | application | any of a handler's writes that failed, written by servers before the three above and the three of the database below |
 | `route_null` | application | a route ran and returned null for a request to its address, which was answered as one no route takes; a route may mean it, so this is the one cause that may be no mistake (added 2026-12-27, protocol 28) |
 | `route_nothing` | application | a route ran and returned nothing: a path with no `return` (added 2026-12-27, protocol 28) |
-| `route_id_malformed` | application | a route returned an id that is not 32 lowercase hex digits, which its text shows (added 2026-12-27, protocol 28) |
+| `route_id_malformed` | application | a route returned an id that is none (one is 32 lowercase hex digits, not all zero), which its text shows (added 2026-12-27, protocol 28) |
 | `worker_failed` | application | a worker's run threw (class `threw`; before protocol 26, any failure it answered) |
 | `refusal_unkept` | application | a handle refused (a status not `ok`) with writes or dispatches and no `keep: true`; none applied (added 2026-12-22) |
 | `status_unknown` | application | a handle returned a status the build did not read in it (`App.operation_statuses`); none of its answer applied, its render not run; its text names the status (added 2026-12-25) |
@@ -240,8 +240,12 @@ gives up names a cause; `kind_of` maps each to its kind.
 | `sidecar_call_unreadable` | protocol | the sidecar answered with the failure flag, class `call_unreadable` (its SDK could not read the CALL, and ran no handler), for a phase or a worker's run (added 2026-12-25, protocol 26) |
 | `commit_failed` | infrastructure | a revocation or the log's marker not written, for a reason that is not one of the next three |
 | `database_locked` | infrastructure | another program held the database's lock for as long as SQLite waits, so a query or a write did not run; trying again can work, and the page says so (added 2026-12-27) |
-| `disk_full` | infrastructure | no room for a write (added 2026-12-27) |
-| `database_fault` | infrastructure | the database's file, its disk or the memory failed a query or a write (added 2026-12-27) |
+| `disk_full` | infrastructure | no room for a write, the COMMIT or the log's entry among them, or a save not tried for want of it (added 2026-12-27) |
+| `database_not_writable` | infrastructure | the server may not write the database (`SQLITE_READONLY`; `database_fault` before, added 2026-12-27) |
+| `database_damaged` | infrastructure | a page of the database is not what SQLite wrote (`SQLITE_CORRUPT`; as above) |
+| `not_a_database` | infrastructure | the database's first page is no database's (`SQLITE_NOTADB`; as above) |
+| `database_fault` | infrastructure | the database's disk or the memory failed a query or a write, in any other way (added 2026-12-27) |
+| `clock_behind` | infrastructure | a save not tried: the last one is more than an hour ahead of the clock (added 2026-12-27) |
 | `no_room` | infrastructure | no room now (pending index, large response buffers) |
 | `no_log` | infrastructure | a dispatch with no log to record it |
 | `send_failed` | infrastructure | the CALL not sent |
@@ -265,7 +269,7 @@ record: nobody's code ran.
 `route_null` and `route_id_malformed` take no place in the record on a
 server users reach, only where every CALL is kept (`--failures-calls`,
 `dev`): `Cause.of_visitor`, `record_wanted`. Null is the documented way
-to say "not mine", and an id that is none is what the visitor wrote in
+to refuse a request, and an id that is none is what the visitor wrote in
 the address or the body, so either comes as often as a visitor likes,
 and 256 of them pushed every real failure out of the ring. `route_nothing`
 is recorded everywhere: a path with no `return` is a mistake whoever
@@ -762,7 +766,7 @@ is `docs/guide/failures.md`, "Editing a request and running it").
   2^53, no user without a visitor, a seed not all zeros). An operation
   of another build, root, a native one, a kind its role is not given
   (a worker's operation never: it runs in a worker process; a cron's
-  run with no request and no browser; a submitted operation with no
+  run with no request and no browser; a submitted operation, or a cron asked for its queries, with no
   visitor, by `submitted_prefetch` or a `handle_render` with no route;
   a request with a visitor), a field that does not
   belong and a field given twice are refused. A text is at most

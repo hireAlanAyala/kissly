@@ -22,7 +22,7 @@ export function route(req: RouteRequest): RouteResult | null {
   if (parsed === null || typeof parsed !== "object") return null;
   const email = String(parsed.email || "");
   const code = String(parsed.code || "");
-  return { id: "0".repeat(32), data: { email, code } };
+  return { data: { email, code } };
 }
 
 // [prefetch] .verify_login_code

@@ -198,7 +198,8 @@ function call(name: string, id: unknown, data: unknown, given: number): void {
   const shape = argumentsRefusal(`action.${name}(id, {})`, given, data);
   if (shape !== null) refuse(shape);
   if (typeof id !== "string" || !idPattern.test(id)) {
-    refuse(`the first argument is the id, 32 hex characters; got ${JSON.stringify(id)}`);
+    refuse(`the first argument is the id, 32 hex characters, not all zero; ` +
+      `got ${JSON.stringify(id)}`);
   }
   const checked = bodyJson(data, "the data", "the action's ctx.data");
   if ("refused" in checked) return refuse(checked.refused);

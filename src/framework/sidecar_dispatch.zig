@@ -346,13 +346,15 @@ pub fn build_route_prefetch_frame(
     return pos;
 }
 
-/// The name of the first CALL of an operation a worker's end submitted
-/// (function 6 of the SDK's `callFunctions`).
+/// The name of the first CALL of an operation a worker's end submitted,
+/// and of a cron whose prefetch the sidecar runs (function 6 of the
+/// SDK's `callFunctions`).
 pub const submitted_prefetch_name = "submitted_prefetch";
 
 /// What a submitted_prefetch CALL carries: the first of the two trips
 /// of an operation a worker's end submitted, the one it named or the
-/// worker's failure operation. It enters at the operation's `prefetch`
+/// worker's failure operation; or of a cron's run, with an id of zeros
+/// and the body `{}`. It enters at the operation's `prefetch`
 /// with the id and body it was given, with no route to run: the
 /// sidecar answers with the prefetch's declarations, as a
 /// route_prefetch CALL's route result holds them, and the server runs

@@ -512,7 +512,7 @@ async function add() {
   cannot carry a signal. If the action is to answer one, write the
   messages as markup, as the shop's `answer.ts` does.
 
-Under `tiger-web dev`, a request that every route returned `null` for is
+Under `tiger-web dev`, a request whose route returned `null` is
 answered with the action's name: "create_product: its route returned
 null: the page sent the wrong shape, or a rule about typed input belongs
 in the handle."

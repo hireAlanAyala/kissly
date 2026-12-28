@@ -9,7 +9,7 @@ export function route(_req: RouteRequest): RouteResult | null {
 // [prefetch] .list_collections
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    collections: db.queryAll("SELECT id, name, active FROM collections WHERE active = 1 ORDER BY id LIMIT ?1", [50]),
+    collections: db.queryAll("SELECT id, name, active FROM collections WHERE active = 1 ORDER BY id LIMIT 50", []),
   };
 }
 

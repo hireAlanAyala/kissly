@@ -69,7 +69,10 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
             ) void {
                 assert(failure.text_len == 0);
                 assert(sql.len > 0);
-                failure.cause = FailureCause.of_query(storage.raw_fault);
+                failure.cause = Server.Failures.database_cause(
+                    storage,
+                    FailureCause.of_query(storage.raw_fault),
+                );
                 const keys = App.prefetch_keys[@intFromEnum(operation)];
                 var stream = std.io.fixedBufferStream(&failure.text_buf);
                 // A full buffer cuts the text: the rest is not written.

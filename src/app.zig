@@ -23,6 +23,7 @@ const log = marks.wrap_log(std.log.scoped(.app));
 // project it is.
 const project = @import("project");
 const project_shapes = @import("framework/project.zig");
+const route_table = @import("framework/route_table.zig");
 const framework_files = @import("framework/files.zig");
 const migrations = @import("framework/migrations.zig");
 const fw_message = @import("framework/message.zig");
@@ -576,53 +577,32 @@ pub fn HandlersType(comptime StorageParam: type) type {
             const path = if (query_sep) |q| raw_path[0..q] else raw_path;
             const query_string = if (query_sep) |q| raw_path[q + 1 ..] else "";
 
-            // Two dispatch shapes share one comptime table:
-            //   - Production (`!constants.verify`): return on the first
-            //     accepting handler. Routes are sorted by specificity at
-            //     codegen time, so the first match is always the correct
-            //     winner. This skips the trailing scan entirely — for a
-            //     mid-table route (e.g., `GET /products/:id` at index 13
-            //     of 24) we elide 11 wasted `match_route` calls per
-            //     request.
-            //   - Verify (`constants.verify`): walk the entire table and
-            //     assert exactly one handler accepts. Catches the
-            //     ambiguous-routes class (two patterns + handler-routes
-            //     both claiming the same request) at fuzz/sim time.
-            //
-            // Same comptime-unrolled `inline for` either way; only the
-            // post-match control flow differs.
+            // The address decides which route it is (`route_table.zig`):
+            // one that gives no message has refused the request, and no
+            // other is tried.
             @setEvalBranchQuota(project_shapes.branches_max);
-            var result: ?Message = null;
-            inline for (routes) |route| {
-                if (method == route.method) {
-                    if (parse.match_route(path, route.pattern)) |path_params| {
-                        var params = path_params;
-                        inline for (route.query_params) |qname| {
-                            if (parse.query_param(query_string, qname)) |qval| {
-                                params.keys[params.len] = qname;
-                                params.values[params.len] = qval;
-                                params.len += 1;
-                            }
-                        }
-
-                        // A route is data; the native handler, if the
-                        // operation has one, is found through the
-                        // dispatch table: its `route` is the function
-                        // under the operation's `[route]`. A sidecar
-                        // operation's route function runs in the
-                        // sidecar, not here.
-                        const Handler = handler_dispatch.HandlerType(route.operation);
-                        if (Handler != void) {
-                            if (Handler.route(params, body)) |msg| {
-                                if (!constants.verify) return msg;
-                                assert(result == null);
-                                result = msg;
-                            }
+            const found = route_table.find(routes, method, path) orelse return null;
+            inline for (routes, 0..) |route, index| {
+                // A route is data; the native handler, if the operation
+                // has one, is found through the dispatch table: its
+                // `route` is the function under the operation's
+                // `[route]`. A sidecar operation's route function runs
+                // in the sidecar, not here.
+                const Handler = handler_dispatch.HandlerType(route.operation);
+                if (Handler == void) continue;
+                if (found.index == index) {
+                    var params = found.params;
+                    inline for (route.query_params) |qname| {
+                        if (parse.query_param(query_string, qname)) |qval| {
+                            params.keys[params.len] = qname;
+                            params.values[params.len] = qval;
+                            params.len += 1;
                         }
                     }
+                    return Handler.route(params, body);
                 }
             }
-            return result;
+            return null;
         }
 
         pub fn handler_render(

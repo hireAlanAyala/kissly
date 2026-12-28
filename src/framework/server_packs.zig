@@ -142,7 +142,7 @@ pub const Packs = struct {
     rows_names: stdx.BoundedArrayType(u128, rows_names_max) = .{},
 
     /// Why the last save was refused, for its line and its record
-    /// (`Server.transaction_failure_text`): in `Server.failure_text_buf`.
+    /// (`server_saves.zig: failure`): in `Server.failure_text_buf`.
     refused_text: []const u8 = "",
 
     const Place = struct {
@@ -478,7 +478,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             const file = object.key_write(&key_buffer);
             if (age_ms(slot, object) <= pack_store.claim_ms) {
                 if (storage.pack_claim(file)) return null;
-                return FailureCause.of_own_write(storage.raw_fault);
+                return Server.own_write_cause(storage);
             }
             if (!storage.pack_claimed(file)) return .pack_expired;
             if (object.kind == .public) return null;

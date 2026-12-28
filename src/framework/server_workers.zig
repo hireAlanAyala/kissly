@@ -507,6 +507,9 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             if (server.sidecar_kill_waits()) return;
             // A run's end could not be recorded (`log_off`).
             if (log_off(server)) return;
+            // What it came to could not be saved (`server_saves.zig`): it
+            // is not begun, and waits as it does for a process.
+            if (server.saves.refusal() != null) return;
             const index = &server.pending_index;
             assert(index.len <= index.entries.len);
             // Bounded: each pass starts one run, and the last finds no
@@ -879,7 +882,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             const wal = server.wal orelse return;
             assert(server.state_machine.now_ms > 0);
             const op_before = wal.op;
-            wal.append_run_ended(
+            const written = wal.append_run_ended(
                 @enumFromInt(dispatch.operation),
                 @divFloor(server.state_machine.now_ms, std.time.ms_per_s),
                 dispatch.id,
@@ -891,7 +894,11 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 &server.wal_scratch,
             );
             // Pair: the entry appended is kind 5, naming this dispatch.
-            assert(wal.op == op_before + 1);
+            assert(wal.op == op_before + @intFromBool(written));
+            // No room for it: the end is kept here, and what it came to is
+            // submitted when saves are taken again. Only a server that
+            // ends before that has lost it (`no_answer`).
+            if (!written) Server.Saving.log_found_full(server);
         }
 
         /// Why a run failed, as its failure operation is told it: what
@@ -1020,6 +1027,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!server.commit_dispatch_entered);
             if (comptime !App.has_workers) return;
             if (log_off(server)) return;
+            // Its operation saves, whatever it is (`server_saves.zig`).
+            if (server.saves.refusal() != null) return;
             // Runs that named none need neither a slot nor a process:
             // resolved first, so that none waits behind an operation
             // that does. Bounded: each pass resolves one, and the last
@@ -1034,9 +1043,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // resolve reorders, and Zig may pass an argument by
                 // reference.
                 const id: pd.DispatchId = .{ .op = dispatch.id.op, .index = dispatch.id.index };
-                dispatch_end(server, id, .run_named_none);
-                // Its entry was the log's last.
-                if (log_off(server)) return;
+                if (!dispatch_end(server, id, .run_named_none)) return;
             } else unreachable;
             // Bounded: each pass puts one in a slot, which is not
             // looked at again.
@@ -1252,17 +1259,18 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// CALL: its prefetch's declarations. Null when taken: the slot
         /// goes on to `.execute_route_prefetch`, where it waits for the
         /// mutation turn as a routed mutation does. Otherwise what the
-        /// slot is cancelled with (`shm_route_result`).
+        /// slot is cancelled with (`shm_route_result`). The same for a
+        /// cron whose prefetch the sidecar runs (`cron_run_declare`).
         pub fn submitted_prefetch_result(
             server: *Server,
             slot: *PipelineSlot,
             data: []const u8,
         ) ?CancelOutcome {
-            assert(slot.kind == .submitted);
+            assert(slot.kind == .submitted or slot.kind == .cron);
             assert(slot.stage == .route_prefetch_pending);
-            assert(slot.sidecar.is_mutation);
-            assert(slot.sidecar.worker_completes_op != 0);
-            assert(Server.Mutations.queued(server, slot));
+            assert(slot.sidecar.is_mutation == slot.sidecar.operation.is_mutation());
+            assert((slot.sidecar.worker_completes_op != 0) == (slot.kind == .submitted));
+            assert(Server.Mutations.queued(server, slot) == slot.sidecar.is_mutation);
             assert(slot.msg().operation == slot.sidecar.operation);
             if (SidecarAnswer.parse_submitted_prefetch(
                 &slot.sidecar,
@@ -1288,6 +1296,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// | not its doing (infra.)  | lost: sent again; at | lost: sent again; at the |
         /// |                         | the most, held       | most, `end_fail_named`   |
         /// | `no_log`                | waits for a restart  | waits for a restart      |
+        /// | no save is taken now    | waits until one is   | waits until one is       |
         /// | answered and refused    | held                 | `end_fail_named`         |
         ///
         /// The time limit is not its doing: one request process runs
@@ -1323,7 +1332,14 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // Nothing is sent while the log is off: the restart
                 // sends it (`log_off`).
                 .no_log => assert(log_off(server)),
-                else => switch (failure_record.kind_of(cause)) {
+                // Owed still, in the index, whose places bound them: it is
+                // sent when saves are taken again (`submitted_start`), and
+                // this one is not counted against it.
+                else => if (Server.Saving.waits(server, cause)) {
+                    log.debug("worker op={d} index={d}: waits until saves are taken", .{
+                        id.op, id.index,
+                    });
+                } else switch (failure_record.kind_of(cause)) {
                     .infrastructure => submitted_lost(server, slot, dispatch, cause),
                     .application, .limit, .protocol => submitted_refused(server, slot, dispatch),
                 },
@@ -1345,7 +1361,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(cause == .send_failed or cause == .sidecar_closed or
                 cause == .time_limit or cause == .commit_failed or
                 cause == .database_locked or cause == .disk_full or
-                cause == .database_fault);
+                cause == .database_fault or cause == .database_not_writable or
+                cause == .database_damaged or cause == .not_a_database);
             assert(dispatch.lost < constants.submitted_lost_max);
             dispatch.lost += 1;
             if (dispatch.lost < constants.submitted_lost_max) {
@@ -1445,7 +1462,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// after `submitted_start`, an owed dispatch implies that a
         /// mutation waits for those in flight to end, no pipeline slot
         /// is idle, no request process is ready, the bus cannot take the
-        /// CALL, or the log is off. Needs no history.
+        /// CALL, the log is off, or no save is taken. Needs no history.
         pub fn submitted_owed_check(server: *Server) void {
             comptime assert(constants.verify);
             if (comptime !App.has_workers) return;
@@ -1454,6 +1471,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 if (dispatch.owed()) break dispatch;
             } else return;
             if (log_off(server)) return;
+            if (server.saves.refusal() != null) return;
             assert(owed.end != .none); // Resolved by `submitted_start`.
             if (submitted_held(server)) return;
             const bus = &server.shm_bus;
@@ -1467,8 +1485,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// and resolved (I1). When the log stops taking writes at this
         /// one, it is not resolved: nothing worker-related takes effect
         /// without its entry, and the next start ends it as one the log
-        /// left unfinished.
-        fn dispatch_end(server: *Server, id: pd.DispatchId, end: wal_file.DispatchEnd) void {
+        /// left unfinished. Nor when the disk has no room for the entry:
+        /// it is owed still, and ended when saves are taken again. False
+        /// for either.
+        fn dispatch_end(server: *Server, id: pd.DispatchId, end: wal_file.DispatchEnd) bool {
             assert(end == .run_named_none);
             const dispatch = server.pending_index.find(id).?;
             assert(dispatch.state == .ended);
@@ -1480,23 +1500,28 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // Not an operation's: the server's own record, at the
                 // server's time.
                 assert(server.state_machine.now_ms > 0);
-                wal.append_dispatch_end(
+                const written = wal.append_dispatch_end(
                     worker,
                     @divFloor(server.state_machine.now_ms, std.time.ms_per_s),
                     id,
                     end,
                     &server.wal_scratch,
                 );
-                if (wal.disabled) return;
+                if (!written) Server.Saving.log_found_full(server);
+                if (!written or wal.disabled) return false;
             }
             server.pending_index.resolve(id);
             assert(server.pending_index.find(id) == null);
+            return true;
         }
 
         /// Start the cron that is due, if one is and it can run now:
         /// a sidecar is ready, no cron runs (one at a time, server
-        /// wide), an idle slot is free and, for a cron that writes, no
-        /// mutation is in flight. Otherwise it stays due, and nothing
+        /// wide), an idle slot is free and, for a cron that writes
+        /// whose rows the server reads now, no mutation is in flight.
+        /// One whose prefetch the sidecar runs first
+        /// (`cron_run_declare`) reads its rows when the turn is its
+        /// own, as a submitted operation does. Otherwise it stays due, and nothing
         /// is taken. Tried where a submitted operation is, after it
         /// (`poll_sidecar`, `Mutations.resume_waiting`), and before the
         /// requests that wait to join the mutations' queue. A cron that
@@ -1510,12 +1535,21 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             server.mutation_cron_waits = false;
             const index = server.cron_schedule.next(server.tick_count) orelse return;
             const operation = App.crons[index];
-            if (operation.is_mutation() and server.mutation_queue.count > 0) {
+            const declares = App.prefetch_specs[@intFromEnum(operation)] == null;
+            const barrier = operation.is_mutation() and !declares;
+            // It stays due. One that only reads and comes after it waits
+            // with it: it has nobody to show what it read.
+            if (operation.is_mutation() and server.saves.refusal() != null) return;
+            if (barrier and server.mutation_queue.count > 0) {
                 server.mutation_cron_waits = true;
                 return;
             }
             const slot = server.acquire_idle_slot() orelse return;
             const channel = server.ready_channel() orelse return;
+            if (declares) {
+                const bus = &server.shm_bus;
+                if (!bus.is_connection_ready(0) or !bus.can_send_to(0)) return;
+            }
             assert(slot.stage == .idle);
             assert(slot.kind == .none);
             assert(slot.channel == null);
@@ -1528,8 +1562,38 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(slot.now_us == 0);
             slot.now_us = server.state_machine.now_us;
             Server.Failures.slot_reference_take(server, slot);
-            if (operation.is_mutation()) Server.Mutations.join_first(server, slot);
-            cron_run_send(server, slot, operation);
+            if (barrier) {
+                Server.Mutations.join_first(server, slot);
+            } else if (operation.is_mutation()) {
+                Server.Mutations.join(server, slot);
+            }
+            if (declares) {
+                cron_run_declare(server, slot, operation);
+            } else {
+                cron_run_send(server, slot, operation);
+            }
+        }
+
+        /// Send the first of a cron's two trips: a parameter of its
+        /// prefetch is one only the handler's code can compute
+        /// (`ctx.now - 86_400_000`), or the build could not read its
+        /// queries, so the sidecar runs the prefetch and answers with
+        /// its declarations (`submitted_prefetch_result`), as it does
+        /// for an operation a worker submitted: the same CALL, with an
+        /// id of zeros and no data. The bus has room (the caller).
+        fn cron_run_declare(server: *Server, slot: *PipelineSlot, operation: App.Operation) void {
+            assert(slot.kind == .cron);
+            assert(slot.stage == .idle);
+            assert(!slot.msg_set);
+            // The prefetch is given `{}` for its data, as a request's is
+            // whose route gives none: a CALL's body is JSON.
+            const body = "{}";
+            slot.msg_memory.set_bytes(operation, 0, body);
+            slot.msg_set = true;
+            slot.sidecar.operation = operation;
+            slot.sidecar.is_mutation = operation.is_mutation();
+            slot.sidecar.body_len = body.len;
+            server.send_submitted_prefetch_for_slot(slot);
         }
 
         /// Run a cron's prefetch, as its spec says (every parameter is
@@ -1619,6 +1683,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 }),
                 .failed => log.mark.warn("ref={x:0>32}: cron .{s}: failed, {d} in a row; it " ++
                     "runs again in {d} ms", .{ slot.reference, name, finished.failures, wait_ms }),
+                .unsaved => log.debug("ref={x:0>32}: cron .{s}: runs again when saves are " ++
+                    "taken", .{ slot.reference, name }),
                 .no_room => log.mark.warn("ref={x:0>32}: cron .{s}: its answer was refused " ++
                     "for what the server lacks now (a place for its workers or a buffer, or " ++
                     "a log to record its workers in), nothing applied; it runs again in {d} " ++

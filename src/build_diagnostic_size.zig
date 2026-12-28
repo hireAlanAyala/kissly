@@ -46,14 +46,6 @@ pub const texts = .{
             "compiled with a table of what each may name", .{protocol.in_flight_workers_max}),
         "let one worker serve several kinds of work, told apart by the body it is given",
     ),
-    .cron_queries_too_many = error_text(
-        print("a cron's [prefetch] makes more than {d} queries", .{protocol.queries_ahead_max}),
-        print("more than {d} queries", .{protocol.queries_ahead_max}),
-        "the server runs a cron's queries itself, before it calls the handler, and its room " ++
-            "for them is fixed; a request may ask for more, in a second call, which a cron " ++
-            "does not have",
-        "read what the cron needs with fewer queries, or make a cron for each kind of work",
-    ),
     .worker_name_too_long = error_text(
         print("a worker's name is longer than {d} characters", .{protocol.worker_name_max}),
         print("longer than {d} characters", .{protocol.worker_name_max}),

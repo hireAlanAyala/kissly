@@ -346,8 +346,8 @@ answer to a later one.
 |------|-------|---------|-----------------|
 | success | 0x00 | `data` is the function's result | the rendered page |
 | failure | 0x01 | the sidecar ran the CALL and refused it (a handler threw, an assertion failed, a limit refused at the call, a CALL it could not read); `data` is the failure's class and the reason (below) | the failure page, "nothing was changed, trying again will not help", and nothing of the reason |
-| route_declined | 0x02 | no handler's `route` accepted this request; `data` says how, and whose route (below) | the same response as an unknown URL |
-| rerouted | 0x03 | the named operation's `route` declined and another's accepted; `data` is a `route_prefetch` result | the rendered page, after one more CALL |
+| route_declined | 0x02 | the request is refused: its route turned it away, or no route is for it; `data` says how, and whose route (below) | the same response as an unknown URL |
+| rerouted | 0x03 | the rows sent are not the ones the named operation's `prefetch` asks for; `data` is its `route_prefetch` result | the rendered page, after one more CALL |
 
 With `failure`, `data` is (protocol 28):
 
@@ -416,9 +416,7 @@ With `route_declined`, `data` is (protocol 28):
 | `id_malformed` | 3 | the route returned an id that is not one ([handle_render CALL args](#handle_render-call-args)) | `route_id_malformed` (application) |
 | `no_match` | 4 | no route of the table takes the method and path: none ran | none: a line in the log |
 
-When several routes ran and declined, say the first that is a mistake
-(2 or 3), else the first that returned null. In answer to a
-`handle_render`, the route the server named counts as the first. A
+One route runs for a request, so there is one to name. A
 language whose types leave a route no way to return nothing, or an id
 that is none, never sends those two. The browser is told the same for
 all four; a development server says which on the page. An answer that is
@@ -646,27 +644,32 @@ The route section says whether the handler's `route` still has to run.
   `handle_render`. A route that takes its id from the body is the
   usual case.
 
-  If it returns null, another operation may share the pattern (list
-  and search on one URL, told apart by the query string). The server
-  only named the first. Try the other routes in the table as for
-  `route_prefetch`: if one accepts, answer `rerouted` with its
-  `route_prefetch` result, and the server runs that operation's
-  queries and sends a second `handle_render` with no route section.
-  If none accepts, answer `route_declined`, which says how the first of
-  them declined (above).
+  If it returns null, answer `route_declined`, naming it (above): the
+  request is refused.
+  No other route is tried, here or for `route_prefetch`. The address
+  alone decides which route a request is for: the one whose method and
+  pattern match, and whose `:id`, if it has one, is an id. Where two
+  match, fixed text wins over a parameter; the build refuses two of
+  which neither wins. So order your table by the pattern's segments,
+  one of fixed text counted twice, most first, and take the first that
+  matches. Hold it to `packages/vectors/route_table_vectors.json`. When
+  it finds another action than the CALL names, answer `failure`: your
+  table is not the server's.
 
   An id is 32 lowercase hex digits once its dashes are removed. The
   server matches a route whose path's `:id` is anything else as not
   matching, and does not ask the sidecar. A `route` that returns
   anything else as its id (a string of other characters or another
-  length, uppercase, a value that is not a string) has not matched:
-  go on as if it had returned null, and, when no other accepts, say
-  so with `id_malformed`. Never pad, cut or read such an id
+  length, uppercase, 32 zeros, a value that is not a string) has refused
+  the request, as if it had returned null: say so with `id_malformed`. Never pad, cut or read such an id
   as another: it is most often the client's, and names nothing. A
-  `route` that returns no id (left out, or null) gives the zero id. An
+  `route` that returns no id (left out, or null) gives
+  16 zero bytes: that is how no id is written in every frame, and a
+  handler is given its language's nothing for it (`null`, `None`), never
+  an id of zeros. 32 zeros written out are no id. An
   id written with a value that is nothing (`undefined`, the empty string,
-  0, false) fails the CALL: read as no id, the action would run on id
-  zero.
+  0, false) fails the CALL: read as no id, the action would run on none and say
+  nothing.
 - **Absent.** `route` already ran in a `route_prefetch` CALL (2-RT),
   or there is no route: a cron's run, or an operation a worker
   submitted (after `submitted_prefetch`). `id` and `body` are final.
@@ -830,20 +833,21 @@ answer to a CALL that carried no route.
 
 A worker's run has ended, and the server submits an ordinary
 operation for it: the operation the worker named, or the worker's
-failure operation. This is the first of two trips, as `route_prefetch`
+failure operation. A cron whose prefetch computes a parameter is asked
+the same way, with id 0 and the body `{}`. This is the first of two trips, as `route_prefetch`
 is for a request, with no route: run the operation's `prefetch` on the
 id and data given (the body, as the handlers' `ctx.data`).
 
 ```
 [context: 72 bytes]           — this operation's context (above): its own time and seed, visitor and user 0
-[operation: u16 BE]           — the named or failure operation
-[id: 16 bytes LE]             — the id the worker named, or the one that was dispatched
+[operation: u16 BE]           — the named or failure operation, or the cron
+[id: 16 bytes LE]             — the id the worker named, or the one that was dispatched; 0 for a cron
 [body_len: u16 BE]
 [body: body_len bytes]        — JSON: the data the worker named, or { worker, ended, reason, data[, named] }
 ```
 
 An adapter refuses an operation that no worker can submit (the
-generated table's targets). For a failure operation the body is
+generated table's targets) and that is not a cron. For a failure operation the body is
 
 ```
 {"worker":"<worker's name>","ended":"<threw|no_answer|operation_failed>","reason":"<why, in words>","data":<the dispatched JSON>}
@@ -1190,12 +1194,14 @@ An adapter must:
 3. **Handle three CALL types**:
    - `handle_render` (name = "handle_render") — run `handle` and
      `render`; first run `route` when the CALL carries a route section.
-   - `route_prefetch` (name = "route_prefetch") — 2-RT first half: try
-     each route in the table, answer `route_declined` if none accepts.
+   - `route_prefetch` (name = "route_prefetch") — 2-RT first half: run
+     the route the address is for, answer `route_declined` if there is
+     none or it does not accept.
      A route whose id is not one has not accepted (see
      [handle_render CALL args](#handle_render-call-args)).
    - `submitted_prefetch` (name = "submitted_prefetch") — the first
-     trip of an operation a worker submitted: run its `prefetch`.
+     trip of an operation a worker submitted, or of a cron: run its
+     `prefetch`.
 4. **Poll worker slots, in a worker process** (`TIGERWEB_ROLE=worker`): same
    protocol, different region, one run at a time. Worker CALLs name
    the worker function. A run's queries take turns in its slot

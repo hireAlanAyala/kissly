@@ -493,7 +493,8 @@ fn transact(env: *Env, kind: Tx.Kind, death: Death) !void {
             env.stats.log_off_refused += 1;
             return;
         },
-        .marker_refused => unreachable,
+        // No disk of this fuzzer is full: `sim_sidecar_saves.zig`.
+        .no_room, .marker_refused => unreachable,
     }
     try env.txs.append(.{
         .txid = txid,
@@ -547,13 +548,13 @@ fn dispatch_end(env: *Env, kind: Tx.Kind) !void {
             env.clock_s,
             .{ .op = completes, .index = 0 },
         ),
-        .run_named_none => env.wal.append_dispatch_end(
+        .run_named_none => assert(env.wal.append_dispatch_end(
             .fuzz_worker,
             env.clock_s,
             .{ .op = completes, .index = 0 },
             .run_named_none,
             &env.scratch,
-        ),
+        )),
         else => unreachable,
     }
     try env.txs.append(.{
@@ -581,13 +582,14 @@ fn run_ended(env: *Env) !void {
         .threw, .operation_failed => return,
     };
     const op = env.wal.op;
-    env.wal.append_run_ended(
+    const written = env.wal.append_run_ended(
         .fuzz_worker,
         env.clock_s,
         .{ .op = env.pending[at], .index = 0 },
         .{ .reference = 0x7e5, .end = end_of(end), .data = end_data_of(end) },
         &env.scratch,
     );
+    assert(written);
     env.pending_ends[at] = end;
     try env.txs.append(.{
         .txid = 0,

@@ -444,6 +444,8 @@ often anyone who is not signed in can start one.
   its parameters, given as one list after it, `[]` when there are
   none. A template with `${...}`, a variable, or SQL put
   together from pieces is a build error.
+- **A `db.queryAll` ends with `LIMIT` and a number**, as in a
+  [prefetch](prefetch.md).
 - **`db.query` is for one row.** A query that returns a second row
   fails the read: the promise rejects, and unless the worker catches
   it, the run ends `"threw"`. Use `db.queryAll` for several.
@@ -579,8 +581,10 @@ attempt, on purpose: only you know what counts as "the same effect".
 ## When the server cannot write its log
 
 The server records every dispatch in its log (`tiger_web.db.wal`), and what
-resolved it. If a write to that file fails (a full disk is the usual
-reason) the server keeps serving, but no worker's work goes on until
+resolved it. A disk with no room for it only delays things: the server
+[takes no saves](build-dev-deploy.md#when-it-stops-saving) until there is
+room, and a worker's result waits with it. If a write to that file fails
+for any other reason (a disk that fails) the server keeps serving, but no worker's work goes on until
 you restart it. Nothing of a worker's is saved without its record:
 
 - **a request whose handler calls `worker` is refused.** Nothing of it
@@ -685,4 +689,4 @@ GET  /orders/<id>                 ... payment: paid (ch_...)
 ```
 
 For a page that shows a loading bar until the worker is done, see the
-recipe [Show that a worker is running](../../site/docs/recipes/show-a-worker-is-running.md).
+recipe [Chaining actions](../../site/docs/recipes/chaining-actions.md).

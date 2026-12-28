@@ -1,6 +1,7 @@
 //! The disk a database is on: how much room is left, and which program
-//! holds a file on it. Asked at a start, before SQLite is opened, and
-//! never on the way of a request.
+//! holds a file on it. Asked at a start, before SQLite is opened, by a
+//! running server on its tick, once a second, and after a save that
+//! failed: never on the way of a request that succeeds.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -13,9 +14,20 @@ const stdx = @import("stdx");
 /// long read), the server's log (200 bytes a save), and later the first
 /// pages of a copy that saves the database. Why this number: many times
 /// those, and little on any disk a site runs on. What is refused under
-/// it: a start (`data_folder.zig`), and the failure record, which would
-/// take it (`failure_record.zig`). Who checks: those two.
+/// it: a start (`data_folder.zig`), the failure record, which would take
+/// it (`failure_record.zig`), and every save of a running server, whose
+/// reads go on (`saves.zig`). Who checks: those three.
 pub const free_min = 64 * stdx.MiB;
+
+/// The room at which a server that refuses saves takes them again. Why
+/// more than `free_min`: at the same number a disk that stays about there
+/// would have saves refused and taken by turns, each turn some seconds
+/// long; twice it is room that somebody made. Who checks: `saves.zig`.
+pub const free_resume = 128 * stdx.MiB;
+
+comptime {
+    assert(free_resume > free_min);
+}
 
 /// The bytes of a mebibyte, for a text: what `df -h` calls M.
 pub const mb = stdx.MiB;
@@ -78,8 +90,15 @@ pub const Holder = struct {
 const locks_size_max = 256 * 1024;
 
 /// Whose lock: SQLite's are fcntl(2)'s, and a server's is flock(2)'s
-/// (`database_lock.zig`).
-pub const LockKind = enum { sqlite, server };
+/// (`database_lock.zig`). `sqlite_writer` is the one lock of SQLite's
+/// that keeps every other program from writing: each program that has the
+/// database open has a lock on its -shm, and only one of them that one.
+pub const LockKind = enum { sqlite, sqlite_writer, server };
+
+/// The byte of the -shm that is locked by the one program that writes
+/// (https://www.sqlite.org/walformat.html#the_wal_index_header,
+/// WAL_WRITE_LOCK).
+const writer_lock_byte = 120;
 
 /// A program other than this one that has a lock on one of `files`. Null
 /// when none is found, which is not that there is none: a program in
@@ -115,7 +134,7 @@ fn holder_pid(
     self: u32,
 ) ?u32 {
     const word = switch (kind_wanted) {
-        .sqlite => "POSIX",
+        .sqlite, .sqlite_writer => "POSIX",
         .server => "FLOCK",
     };
     var lines = std.mem.splitScalar(u8, locks, '\n');
@@ -125,13 +144,20 @@ fn holder_pid(
         const kind = fields.next() orelse continue;
         if (!std.mem.eql(u8, kind, word)) continue;
         _ = fields.next() orelse continue;
-        _ = fields.next() orelse continue;
+        const mode = fields.next() orelse continue;
         const pid = std.fmt.parseInt(u32, fields.next() orelse continue, 10) catch continue;
         if (pid == 0 or pid == self) continue;
         var file = std.mem.splitScalar(u8, fields.next() orelse continue, ':');
         const major = std.fmt.parseInt(u32, file.first(), 16) catch continue;
         const minor = std.fmt.parseInt(u32, file.next() orelse continue, 16) catch continue;
         const inode = std.fmt.parseInt(u64, file.next() orelse continue, 10) catch continue;
+        if (kind_wanted == .sqlite_writer) {
+            if (!std.mem.eql(u8, mode, "WRITE")) continue;
+            const first = std.fmt.parseInt(u64, fields.next() orelse continue, 10) catch continue;
+            const last_text = fields.next() orelse continue;
+            const last = std.fmt.parseInt(u64, last_text, 10) catch std.math.maxInt(u64);
+            if (writer_lock_byte < first or writer_lock_byte > last) continue;
+        }
         for (files) |*stat| {
             if (stat.ino != inode) continue;
             if (device_major(stat.dev) == major and device_minor(stat.dev) == minor) return pid;
@@ -168,6 +194,9 @@ test "disk: who holds a lock, from /proc/locks" {
         \\3: OFDLCK ADVISORY  READ -1 08:02:1312 0 0
         \\4: FLOCK  ADVISORY  WRITE 74 08:02:1312 0 EOF
         \\5: POSIX  ADVISORY  READ 75 08:02:1312 1073741826 1073742335
+        \\6: POSIX  ADVISORY  READ 76 08:02:1313 123 123
+        \\7: POSIX  ADVISORY  WRITE 77 08:02:1313 121 121
+        \\8: POSIX  ADVISORY  WRITE 78 08:02:1313 120 120
         \\broken
         \\
     ;
@@ -176,6 +205,12 @@ test "disk: who holds a lock, from /proc/locks" {
     file.ino = 1312;
     try std.testing.expectEqual(@as(?u32, 74), holder_pid(locks, &.{file}, .server, 1));
     try std.testing.expectEqual(@as(?u32, 75), holder_pid(locks, &.{file}, .sqlite, 1));
+    // Of three that have the -shm locked, the one that writes.
+    file.ino = 1313;
+    try std.testing.expectEqual(@as(?u32, 76), holder_pid(locks, &.{file}, .sqlite, 1));
+    try std.testing.expectEqual(@as(?u32, 78), holder_pid(locks, &.{file}, .sqlite_writer, 1));
+    file.ino = 1312;
+    try std.testing.expectEqual(@as(?u32, null), holder_pid(locks, &.{file}, .sqlite_writer, 1));
     // This process's own locks name nobody else.
     try std.testing.expectEqual(@as(?u32, null), holder_pid(locks, &.{file}, .server, 74));
     file.dev = 0x10302;

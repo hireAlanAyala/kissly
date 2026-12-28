@@ -31,6 +31,7 @@ const marks = @import("marks.zig");
 const migrations = @import("migrations.zig");
 const authorizer = @import("authorizer.zig");
 const database_files = @import("database_files.zig");
+const disk = @import("disk.zig");
 const statement_cache = @import("statement_cache.zig");
 const sqlite = @import("sqlite.zig");
 const sqlite_memory = @import("sqlite_memory.zig");
@@ -83,21 +84,20 @@ fn stmt_cache_slot(comptime sql: [*:0]const u8) comptime_int {
 /// (`annotation_scanner`).
 pub const reserved_prefix = proto.table_name_reserved_prefix;
 
-/// Set while the framework prepares or runs one of its own statements
-/// (the log's row: `log_identity_read`, `log_identity_create`,
+/// Set while the framework prepares or runs one of its own statements (the
+/// log's row: `log_identity_read`, `log_identity_create`,
 /// `log_marker_prepare`, `log_marker_advance`; the revocations:
-/// `revoked_prepare`, `revoke_write`, `revoked_read`, `revoked_load`;
-/// the packed files: `packs_begin`, `pack_claim`, `pack_claimed`),
-/// and only then: every
-/// other statement on the connection is a project's, and is held to
-/// `authorize`. SQLite asks the authorizer while it prepares a
-/// statement, and again when it prepares one anew inside a step (after
-/// the schema changed), so the flag covers the step of the framework's
-/// statements too. Per thread, not per connection: the authorizer is
-/// installed once, when the connection is opened (installing one
-/// expires every prepared statement of the connection), with no
-/// pointer to a `Storage`, which is moved after `init`; and SQLite
-/// calls it on the thread that prepares.
+/// `revoked_prepare`, `revoke_write`, `revoked_read`, `revoked_load`; the
+/// packed files: `packs_create`, `packs_begin`, `pack_claim`,
+/// `pack_claimed`), and only then: every other statement on the connection
+/// is a project's, and is held to `authorize`. SQLite asks the authorizer
+/// while it prepares a statement, and again when it prepares one anew
+/// inside a step (after the schema changed), so the flag covers the step of
+/// the framework's statements too. Per thread, not per connection: the
+/// authorizer is installed once, when the connection is opened (installing
+/// one expires every prepared statement of the connection), with no pointer
+/// to a `Storage`, which is moved after `init`; and SQLite calls it on the
+/// thread that prepares.
 threadlocal var framework_statement: bool = false;
 
 fn framework_statement_begin() void {
@@ -493,6 +493,10 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             /// writes with it.
             refused_write: u8 = 0,
             refused_size: usize = 0,
+            /// A write met a fault of the database or its disk
+            /// (`Storage.write_failure` says which): no write after it is
+            /// run, and nothing of the handle is kept.
+            failed: bool = false,
 
             pub fn init(storage: *Storage) WriteView {
                 return .{ .storage = storage };
@@ -512,17 +516,28 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
             /// Execute a write statement. Asserts success — if prefetch
             /// validated the data, the write must succeed. A failure here
-            /// means the handler's precondition check was wrong.
+            /// means the handler's precondition check was wrong, unless it
+            /// is the disk's, or another program's lock (`failed`).
             /// If recording is enabled, also records SQL + params for the WAL.
             /// A write over a limit, or after one, is not run (`refused`).
             pub fn execute(self: *WriteView, comptime sql_str: [*:0]const u8, args: anytype) void {
                 const sql = comptime sql_checked(sql_str, @TypeOf(args));
-                if (self.refused != null) return;
+                if (self.refused != null or self.failed) return;
                 const size = self.write_admit(sql.len, args) orelse return;
                 assert(size > 2 + sql.len);
 
-                const ok = self.storage.execute(sql_str, args);
-                assert(ok);
+                const in_transaction_before = self.storage.in_transaction();
+                if (!self.storage.execute(sql_str, args)) {
+                    assert(sqlite.fault_of(self.storage.db) != null);
+                    self.storage.raw_failed_sqlite("execute: step failed");
+                    self.storage.write_failure_set(self.record_count + 1, sql);
+                    // A full disk can end the transaction itself.
+                    if (in_transaction_before and !self.storage.in_transaction()) {
+                        self.storage.raw_rolled_back = true;
+                    }
+                    self.failed = true;
+                    return;
+                }
 
                 if (self.record_buf) |buf| {
                     record_write(buf[self.record_pos..][0..size], sql, args);
@@ -786,6 +801,11 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         files: ?database_files.Watch = null,
         /// Test only: what `files_trouble` finds, without a file.
         test_files_trouble: ?database_files.Trouble = null,
+        /// Test only: the next COMMIT finds the disk full, as SQLite then
+        /// leaves it: rolled back.
+        test_commit_full: bool = false,
+        /// Test only: what `free_bytes` finds, without a disk.
+        test_free_bytes: ?u64 = null,
 
         /// The statement that moves the marker (`log_marker_advance`),
         /// prepared when the row is first read or created.
@@ -793,6 +813,9 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// The marker as the database holds it, to assert that it only
         /// ever moves forward.
         log_marker_op: u64 = 0,
+        /// What it was before the open transaction moved it, for one that
+        /// is rolled back; null when that one has not.
+        log_marker_op_before: ?u64 = null,
 
         /// The revocations' statements (`revoke_write`, `revoked_read`),
         /// prepared at `ready`, when the table is made.
@@ -817,6 +840,10 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         raw_error_buf: [raw_error_max]u8 = undefined,
         raw_error_len: u16 = 0,
         raw_fault: proto.SqlFault = .sql,
+        /// Which fault of the database's file or its disk it was, when it
+        /// was one: `raw_fault` has one word for four of the six, since
+        /// that is the wire's (`protocol.SqlFault`).
+        raw_disk: ?sqlite.Fault = null,
         /// A handler's write that failed, as its failure record and the
         /// server's log say it (`write_failure`): the reason above,
         /// which write it was, and its SQL. Set by `WriteView.execute_raw`,
@@ -902,10 +929,51 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             // server refuses. `ready` takes it back.
             checkpoint_on_close_set(real_db, false);
 
-            // Busy timeout: 1 second.
-            const timeout_code = c.sqlite3_busy_timeout(real_db, 1000);
+            const timeout_code = c.sqlite3_busy_timeout(real_db, busy_timeout_ms);
             assert(timeout_code == c.SQLITE_OK);
             return .{ .db = real_db, .stmt_cache = .{null} ** stmt_cache_size };
+        }
+
+        /// How long a statement waits for another program's lock. What it
+        /// bounds: how long the site stands still, since one thread
+        /// serves everybody. Why this number: the sqlite3 tool, writing
+        /// 1 to 200,000 rows beside a server without pause, held no save
+        /// back longer than 504 ms (2026-12-27, an SSD); with two ticks,
+        /// 19 of 147 honest saves were refused. What is over it is
+        /// refused, and until the lock is free the saves after it are
+        /// refused without a wait (`server_saves.zig`): so a program that
+        /// keeps the lock stops the site for this long once, and not at
+        /// each save. Who checks: SQLite.
+        pub const busy_timeout_ms = 1000;
+
+        /// Whether no other program holds the database's lock for
+        /// writing now. Waits for nothing. Once a tick, while saves are
+        /// refused for that lock.
+        pub fn write_lock_free(self: *Storage) bool {
+            assert(!self.in_transaction());
+            const none_code = c.sqlite3_busy_timeout(self.db, 0);
+            assert(none_code == c.SQLITE_OK);
+            defer {
+                const code = c.sqlite3_busy_timeout(self.db, busy_timeout_ms);
+                assert(code == c.SQLITE_OK);
+            }
+
+            const code = c.sqlite3_exec(self.db, "BEGIN IMMEDIATE;", null, null, null);
+            if (code == c.SQLITE_OK) {
+                exec(self.db, "ROLLBACK;");
+                return true;
+            }
+            assert(!self.in_transaction());
+            // Any other fault is for the next save to meet, and to say.
+            return sqlite.fault_of(self.db) != .locked;
+        }
+
+        /// The bytes left on the disk the database is on; null for one in
+        /// memory, and where the system does not say.
+        pub fn free_bytes(self: *const Storage) ?u64 {
+            if (test_hooks) if (self.test_free_bytes) |bytes| return bytes;
+            const files = if (self.files) |*files| files else return null;
+            return disk.free_bytes(files.wal_fd);
         }
 
         fn checkpoint_on_close_set(db: *c.sqlite3, on: bool) void {
@@ -1183,13 +1251,38 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             exec(self.db, "BEGIN;");
         }
 
-        /// A COMMIT that fails stops the process (`exec`). Recovery
-        /// rests on it: an entry that is in the log while its
-        /// transaction is not in the database must be the last thing
-        /// that process logged (`wal.zig`, "What recovery rests on").
+        /// `commit_or_full`, where a full disk stops the process too: a
+        /// test, a tool, a benchmark.
+        pub fn commit(self: *Storage) void {
+            if (self.commit_or_full() == .saved) return;
+            std.debug.panic("sqlite3_exec failed: {s}", .{self.raw_error()});
+        }
+
+        pub const Commit = enum {
+            saved,
+            /// The disk had no room, and nothing of the transaction is
+            /// saved: it is the caller's to roll back.
+            full,
+        };
+
+        /// End the transaction with its writes in the database.
+        ///
+        /// A full disk is told, since nothing is saved then for certain:
+        /// SQLite says it of a write to its -wal, and the last write there
+        /// is of the frame that ends the transaction. Nothing after that
+        /// one is written to a disk that says so but the -shm, whose
+        /// failure has a code of its own and stops the process.
+        ///
+        /// A COMMIT that fails in any other way stops the process
+        /// (`exec`): whether it saved is not known, and nobody is told
+        /// that it did or did not. Recovery rests on both: an entry that
+        /// is in the log while its transaction is not in the database is
+        /// the last thing that process logged, or is taken out of it
+        /// (`wal.zig`, "What recovery rests on").
+        ///
         /// The tables the transaction wrote are marked after the COMMIT
         /// returned, so only once they are in the database.
-        pub fn commit(self: *Storage) void {
+        pub fn commit_or_full(self: *Storage) Commit {
             assert(self.in_transaction());
             const written = self.tables_written_take();
             if (test_hooks and (self.test_die_at_commit or self.test_died)) {
@@ -1199,11 +1292,37 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                     if (self.test_log_fd) |fd| test_log_end(fd);
                 }
                 exec(self.db, "ROLLBACK;");
-                return;
+                self.log_marker_op_before = null;
+                return .saved;
             }
-            exec(self.db, "COMMIT;");
+            if (test_hooks and self.test_commit_full) {
+                self.test_commit_full = false;
+                exec(self.db, "ROLLBACK;");
+                self.raw_rolled_back = true;
+                self.write_failure_say("the test's disk is full", .{});
+                return .full;
+            }
+            const code = c.sqlite3_exec(self.db, "COMMIT;", null, null, null);
+            if (code != c.SQLITE_OK) {
+                if (commit_found_full(self.db)) {
+                    self.own_write_failed("commit: no room", "the end of the save");
+                    return .full;
+                }
+                std.debug.panic("sqlite3_exec failed: {s}", .{c.sqlite3_errmsg(self.db)});
+            }
             assert(!self.in_transaction());
+            self.log_marker_op_before = null;
             if (written != 0) self.commits.commit(written);
+            return .saved;
+        }
+
+        fn commit_found_full(db: *c.sqlite3) bool {
+            return switch (c.sqlite3_extended_errcode(db)) {
+                c.SQLITE_FULL => true,
+                // A quota spent is told as a failed write.
+                c.SQLITE_IOERR_WRITE => sqlite.fault_of(db) == .disk_full,
+                else => false,
+            };
         }
 
         fn test_log_end(fd: std.posix.fd_t) void {
@@ -1378,6 +1497,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             if (c.sqlite3_changes(self.db) != 1) {
                 @panic("storage: the log marker row is missing or was changed from outside");
             }
+            assert(self.log_marker_op_before == null);
+            self.log_marker_op_before = self.log_marker_op;
             self.log_marker_op = op;
             return true;
         }
@@ -1592,13 +1713,16 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
         pub const pack_key_size = 32;
 
-        /// The key of the application's packed files, `random` when it had
-        /// none, and from here `pack_claim` and `pack_claimed`. Once, at
-        /// the start of an application that packs, after `ready`.
-        pub fn packs_begin(
+        /// The two tables, and in the first a key, `random`, when it has
+        /// none: once, at the start of an application that packs, after
+        /// `ready` and before `packs_begin`. Null when both are there; else
+        /// what of the database's file or its disk kept them from being
+        /// made, with nothing done that the next start does not do again.
+        /// A start that has them writes nothing: it starts on a full disk.
+        pub fn packs_create(
             self: *Storage,
             random: *const [pack_key_size]u8,
-        ) error{PackKeyMissing}![pack_key_size]u8 {
+        ) ?migrations.Refusal {
             assert(self.is_ready);
             assert(!self.in_transaction());
             assert(self.pack_claim_stmt == null);
@@ -1606,18 +1730,36 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             framework_statement_begin();
             defer framework_statement_end();
 
-            exec(self.db, packs_create_sql);
+            const rc = c.sqlite3_exec(self.db, packs_create_sql, null, null, null);
+            if (rc != c.SQLITE_OK) return self.packs_refusal();
             const create = self.pack_statement(pack_key_create_sql);
             defer _ = c.sqlite3_finalize(create);
 
             bind_ok(c.sqlite3_bind_blob(create, 1, random, pack_key_size, null));
-            if (c.sqlite3_step(create) != c.SQLITE_DONE) {
-                @panic("storage: cannot write tiger_web_pack_key");
-            }
+            if (c.sqlite3_step(create) != c.SQLITE_DONE) return self.packs_refusal();
+            return null;
+        }
+
+        fn packs_refusal(self: *Storage) migrations.Refusal {
+            return .{ .reason = migrations.disk_reason(self.db) orelse {
+                std.debug.panic("storage: cannot make the packed files' tables: {s}", .{
+                    c.sqlite3_errmsg(self.db),
+                });
+            } };
+        }
+
+        /// The key of the application's packed files, and from here
+        /// `pack_claim` and `pack_claimed`. After `packs_create`.
+        pub fn packs_begin(self: *Storage) error{PackKeyMissing}![pack_key_size]u8 {
+            assert(self.is_ready);
+            assert(!self.in_transaction());
+            assert(self.pack_claim_stmt == null);
+            framework_statement_begin();
+            defer framework_statement_end();
 
             const read = self.pack_statement(pack_key_read_sql);
             defer _ = c.sqlite3_finalize(read);
-            // What was written is what is read, the first time too.
+
             switch (c.sqlite3_step(read)) {
                 c.SQLITE_ROW => {},
                 c.SQLITE_DONE => return error.PackKeyMissing,
@@ -1718,8 +1860,13 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         }
 
         /// Nothing of the transaction is in the database: no table it
-        /// wrote is marked.
+        /// wrote is marked, and the log's marker is where it was.
         pub fn rollback(self: *Storage) void {
+            if (self.log_marker_op_before) |op| {
+                assert(op < self.log_marker_op);
+                self.log_marker_op = op;
+                self.log_marker_op_before = null;
+            }
             if (self.raw_rolled_back) {
                 // A failed write's ROLLBACK conflict clause ended the
                 // transaction already: a ROLLBACK now would fail, as
@@ -1847,7 +1994,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             var result = BoundedListType(T, max){};
             var mapping_built = false;
             var mapping: ColumnMappingType(T) = undefined;
-            while (step_native(stmt) == .row) {
+            var step = step_native(stmt);
+            while (step == .row) : (step = step_native(stmt)) {
                 if (!mapping_built) {
                     mapping = build_column_mapping(T, stmt);
                     mapping_built = true;
@@ -1859,6 +2007,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 read_row_mapped_into(T, stmt, mapping, &result.items[result.len]);
                 result.len += 1;
             }
+            // As a write that failed (`execute`).
+            if (step != .done) _ = c.sqlite3_reset(stmt);
             return result;
         }
 
@@ -1869,7 +2019,13 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             defer self.run_end();
 
             assert(c.sqlite3_stmt_readonly(stmt) == 0);
-            return step_native(stmt) == .done;
+            if (step_native(stmt) == .done) return true;
+            // Now, and not at its next use: one that met a lock is not
+            // over, and would hold the connection to the rows of this
+            // moment. The lock would never be seen free
+            // (`write_lock_free`). What SQLite says of it stays said.
+            _ = c.sqlite3_reset(stmt);
+            return false;
         }
 
         // =================================================================
@@ -2223,6 +2379,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             stream.writer().print(reason, args) catch {};
             self.raw_error_len = @intCast(stream.pos);
             self.raw_fault = fault;
+            self.raw_disk = null;
             assert(self.raw_error_len > 0);
         }
 
@@ -2233,6 +2390,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             assert(c.sqlite3_errcode(self.db) != c.SQLITE_OK);
             const fault = sqlite.sql_fault_of(self.db);
             self.raw_failed(fault, site, "{s}", .{c.sqlite3_errmsg(self.db)});
+            // After it: whatever the framework itself says has none.
+            self.raw_disk = sqlite.fault_of(self.db);
         }
 
         /// Why the last statement that failed did (`raw_fault` says which
@@ -2251,6 +2410,16 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             assert(self.write_failure_len > 0);
             assert(self.write_failure_len <= proto.failure_text_max);
             return self.write_failure_buf[0..self.write_failure_len];
+        }
+
+        /// Set `write_failure` for a save that was not tried, or to say
+        /// more than SQLite does of one that was.
+        pub fn write_failure_say(self: *Storage, comptime words: []const u8, args: anytype) void {
+            var stream = std.io.fixedBufferStream(&self.write_failure_buf);
+            // A full buffer cuts the text: the rest is not written.
+            stream.writer().print(words, args) catch {};
+            self.write_failure_len = @intCast(stream.pos);
+            assert(self.write_failure_len > 0);
         }
 
         /// Set `write_failure` for write `write_number` (from 1), whose
@@ -3819,14 +3988,16 @@ test "packs: one key for a database's life, and a file is claimed once" {
         var s = try TestStorage.init(path);
         defer s.deinit();
 
-        try std.testing.expectEqual(first, try s.packs_begin(&first));
+        try std.testing.expectEqual(null, s.packs_create(&first));
+        try std.testing.expectEqual(first, try s.packs_begin());
     }
     {
         // Kept before any file is: names were given with it.
         var s = try TestStorage.init(path);
         defer s.deinit();
 
-        try std.testing.expectEqual(first, try s.packs_begin(&second));
+        try std.testing.expectEqual(null, s.packs_create(&second));
+        try std.testing.expectEqual(first, try s.packs_begin());
         s.begin();
         try std.testing.expect(!s.pack_claimed("a"));
         try std.testing.expect(s.pack_claim("a"));
@@ -3851,7 +4022,8 @@ test "packs: one key for a database's life, and a file is claimed once" {
         var s = try TestStorage.init(path);
         defer s.deinit();
 
-        try std.testing.expectEqual(first, try s.packs_begin(&second));
+        try std.testing.expectEqual(null, s.packs_create(&second));
+        try std.testing.expectEqual(first, try s.packs_begin());
         try std.testing.expect(s.pack_claimed("a"));
         try std.testing.expect(!s.pack_claimed("b"));
         framework_statement_begin();
@@ -3863,7 +4035,23 @@ test "packs: one key for a database's life, and a file is claimed once" {
     var s = try TestStorage.init(path);
     defer s.deinit();
 
-    try std.testing.expectError(error.PackKeyMissing, s.packs_begin(&second));
+    try std.testing.expectEqual(null, s.packs_create(&second));
+    try std.testing.expectError(error.PackKeyMissing, s.packs_begin());
+}
+
+test "packs: a start with no room for the key is refused, and one that has it needs none" {
+    var s = try SqliteStorageType(null).init(":memory:");
+    defer s.deinit();
+
+    const key: [32]u8 = @splat(1);
+    s.script_execute_framework("PRAGMA max_page_count = 1;");
+    const refusal = s.packs_create(&key).?;
+    try std.testing.expectEqual(sqlite.Fault.disk_full, refusal.reason.disk.fault);
+    s.script_execute_framework("PRAGMA max_page_count = 1000000;");
+    try std.testing.expectEqual(null, s.packs_create(&key));
+    s.script_execute_framework("PRAGMA max_page_count = 1;");
+    try std.testing.expectEqual(null, s.packs_create(&key));
+    try std.testing.expectEqual(key, try s.packs_begin());
 }
 
 test "revoked: a cutoff only grows, older ones are pruned, the newest loaded with a floor" {
@@ -4092,6 +4280,40 @@ test "log marker: moves with the transaction that moves it, and not without" {
     identity = (try s.log_identity_read()).?;
     try std.testing.expectEqual(@as(u64, 12), identity.marker_op);
     try std.testing.expectEqual(@as(u128, 0), identity.marker_checksum);
+}
+
+test "lock: a write another program held back leaves nothing open, and its commit is seen" {
+    const Storage = SqliteStorageType(null);
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = try tmp.dir.realpath(".", &buffer);
+    const path = try std.fmt.allocPrintZ(std.testing.allocator, "{s}/app.db", .{folder});
+    defer std.testing.allocator.free(path);
+
+    var s = try Storage.init(path);
+    defer s.deinit();
+
+    s.script_execute("CREATE TABLE a (n INTEGER); CREATE TABLE b (n INTEGER);");
+    var other = try Storage.init(path);
+    defer other.deinit();
+
+    assert(c.sqlite3_busy_timeout(s.db, 1) == c.SQLITE_OK);
+    other.begin();
+    try std.testing.expect(other.execute("INSERT INTO b (n) VALUES (1);", .{}));
+    s.begin();
+    var view = Storage.WriteView.init(&s);
+    view.execute("INSERT INTO a (n) VALUES (1);", .{});
+    try std.testing.expect(view.failed);
+    try std.testing.expectStringStartsWith(s.write_failure(), "database is locked, in write 1");
+    s.rollback();
+    try std.testing.expect(!s.write_lock_free());
+    other.commit();
+    try std.testing.expect(s.write_lock_free());
+    s.begin();
+    try std.testing.expect(s.execute("INSERT INTO a (n) SELECT n + 41 FROM b;", .{}));
+    s.commit();
 }
 
 test "log identity: a row this server did not write is refused, not read" {

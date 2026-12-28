@@ -700,6 +700,7 @@ pub const Kind = enum(u16) {
     route_parameter_name_empty,
     route_parameter_name_invalid,
     route_shared,
+    route_ambiguous,
     query_before_match,
     query_malformed,
     query_too_many,
@@ -728,7 +729,6 @@ pub const Kind = enum(u16) {
     worker_name_too_long,
     worker_actions_too_many,
     cron_prefetch_needs_request,
-    cron_queries_too_many,
     submitted_has_render,
     submitted_phase_missing,
     submitted_handle_without_function,
@@ -802,6 +802,7 @@ pub const Kind = enum(u16) {
     // What a phase may be, and call.
     route_async,
     route_returns_body,
+    route_id_zeros,
     route_params_returned,
     handle_async,
     render_async,
@@ -830,6 +831,8 @@ pub const Kind = enum(u16) {
     sql_not_literal,
     sql_too_long,
     write_replace,
+    query_all_without_limit,
+    query_all_limit_not_number,
     // SQL against the project's tables (`annotation_queries.zig`).
     sql_column_unknown,
     sql_table_unknown,
@@ -1313,6 +1316,15 @@ const texts_route = .{
         "make them one action whose [route] reads the difference (a query " ++
             "parameter or the body), or give one of them another path",
     ),
+    .route_ambiguous = related_text(
+        "two actions' paths match one address, and neither is the closer",
+        "{name}",
+        "the other route",
+        "where two paths match one address, the one with fixed text where the other has a " ++
+            "parameter gets the request; here each has fixed text where the other has not",
+        "give one of them another path, or fixed text where the other has it: " ++
+            "`/reports/yearly/:page` is closer than `/reports/:year/:page` everywhere",
+    ),
     .query_before_match = error_text(
         "a `// query` comes before its route's `// match`",
         "no `// match` above it",
@@ -1460,11 +1472,11 @@ const texts_phases = .{
     ),
     .cron_prefetch_needs_request = error_text(
         "a cron's [prefetch] reads something only a request has",
-        "the server cannot run this with no request",
-        "the server runs a cron's prefetch with no request, so each query's parameters " ++
-            "are the action's time or a number",
-        "pass `ctx.now` or a number, and do any arithmetic in SQL: " ++
-            "`WHERE created_at < ?1 - 86400000`, given `ctx.now`",
+        "a cron has no id, no data, no visitor and no user",
+        "the server runs a cron at its interval: nobody asked for it, so `ctx.id`, " ++
+            "`ctx.visitor` and `ctx.user` are null and `ctx.data` is empty",
+        "find the rows by what they hold, and by the time: " ++
+            "`WHERE status = 'due' AND send_at <= ?1`, given `ctx.now`",
     ),
     .submitted_has_render = error_text(
         "an action a worker submits has a [render]",
@@ -1951,6 +1963,13 @@ const texts_phase_code = .{
             "named otherwise is read by nothing",
         "return `{ id, data: { ... } }`: `req.body` is the request's own",
     ),
+    .route_id_zeros = error_text(
+        "a [route] writes an id of 32 zeros",
+        "32 zeros are no id",
+        "`ctx.id` is null when there is none, and 32 zeros name nothing",
+        "leave `id` out, `return { data: { ... } };`, or give `null` where the request " ++
+            "may have none: `id: parsed.id ?? null`",
+    ),
     .route_params_returned = error_text(
         "a [route] returns `params`",
         "`params` is read by nothing",
@@ -2140,7 +2159,26 @@ const texts_sql = .{
             "`db.execute(\"INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) " ++
             "DO UPDATE SET n = excluded.n\", [ctx.id, n]).expectRows(1);`",
     ),
+    .query_all_without_limit = error_text(
+        "a `db.queryAll` has no `LIMIT`",
+        "nothing says how long this list may be",
+        query_limit_why,
+        "end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. " ++
+            "Rows past it are not read, so where they are to be seen the page asks for the " ++
+            "next ones: `docs/guide/pagination.md`. One row, a COUNT among them, is `db.query`",
+    ),
+    .query_all_limit_not_number = error_text(
+        "a `LIMIT` is not a number written out",
+        "worked out when it runs",
+        query_limit_why,
+        "write the number in the SQL: `LIMIT 50`. When a page asks for more or fewer, write " ++
+            "the most it may ask for, and leave out in the [handle] or the [render] what it " ++
+            "did not",
+    ),
 };
+
+const query_limit_why = "a table grows, and a list with no fixed length grows with it until its " ++
+    "rows are more than an action may read: it works for a year, and then fails for everybody";
 
 const queries_why = "the server runs this SQL on the tables `schema.sql` makes, where SQLite " ++
     "refuses it: whatever runs it would fail, each time";

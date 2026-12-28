@@ -134,7 +134,7 @@ test "2-RT: the second CALL carries no route, it was already run" {
     try std.testing.expect(h.sidecar.route_seen == null);
 }
 
-test "1-RT: the named operation's route declines, another's accepts → rerouted" {
+test "1-RT: a reroute that names another operation is judged as that one's" {
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -143,8 +143,8 @@ test "1-RT: the named operation's route declines, another's accepts → rerouted
     h.connect_http();
 
     // The server guesses update_product from PUT /products/:id, a
-    // mutation, and prefetches for it. The sidecar answers that
-    // list_products' route is the one that accepted: a read.
+    // mutation, and prefetches for it. The sidecar, whose table does not
+    // agree, answers with list_products' route result: a read.
     assert(App.Operation.update_product.is_mutation());
     assert(!App.Operation.list_products.is_mutation());
     h.sidecar.route_decline = .reroute;
@@ -400,8 +400,8 @@ test "ids: an id with dashes names the id of its digits" {
     try std.testing.expectEqual(@as(u128, 0xaabbccdd11223344aabbccdd11223344), seen.id);
 }
 
-test "ids: a request with no id in its path carries the zero id" {
-    // An absent id is the zero id, here as the CALL carries it to the
+test "ids: a request with no id in its path carries none: zero" {
+    // No id is written zero, here as the CALL carries it to the
     // sidecar, whose `route` gives the handler its own id or none. An id
     // `route` writes as undefined is refused there (route_request.ts).
     var h: TestHarness = undefined;

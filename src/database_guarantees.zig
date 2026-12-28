@@ -164,6 +164,13 @@ fn claim_check(comptime claim: *const Claim, comptime number: u8) void {
 // The files
 // =====================================================================
 
+/// What a COMMIT refused for anything but a full disk does in
+/// `Storage.commit_or_full`, and the server that goes on instead.
+const commit_refused_stops =
+    "std.debug.panic(\"sqlite3_exec failed: {s}\", .{c.sqlite3_errmsg(self.db)});\n" ++
+    "            }\n            assert(!self.in_transaction());";
+const commit_refused_ignored = "}";
+
 const sim_failures = "src/sim_sidecar_failures.zig";
 const sim_answers = "src/sim_sidecar_answers.zig";
 const sim_cron = "src/sim_sidecar_cron.zig";
@@ -174,10 +181,12 @@ const sim_native = "src/sim_sidecar_native.zig";
 const sim_values = "src/sim_sidecar_sql_values.zig";
 const sim_streams = "src/sim_sidecar_streams.zig";
 const sim_workers = "src/sim_sidecar_workers.zig";
+const sim_saves = "src/sim_sidecar_saves.zig";
 const sim_guarantees = "src/sim_sidecar_guarantees.zig";
 const unit_guarantees = "src/database_guarantees_test.zig";
 const server_data = "src/integration_tests_data.zig";
 const server_saves = "src/integration_tests_saves.zig";
+const server_room = "src/integration_tests_room.zig";
 const server_starts = "src/integration_tests.zig";
 const project_migrations = "src/project_tests_migrations.zig";
 const project_check = "src/project_tests_check.zig";
@@ -193,6 +202,7 @@ const build_database_use = "src/annotation_database_use_test.zig";
 const build_workers = "src/annotation_scanner_worker_test.zig";
 const build_queries = "src/annotation_queries_test.zig";
 const build_queries_inner = "src/annotation_queries.zig";
+const build_limits = "src/annotation_query_limit.zig";
 const build_tables = "src/annotation_migrations_test.zig";
 const check_before = "src/check_before.zig";
 const package_rows = "packages/ts/test/rows_test.ts";
@@ -554,8 +564,9 @@ pub const guarantees = [_]Guarantee{
             "nothing was",
         .claims = &.{
             .{
-                .says = "When the database refuses to finish a request's save, the server " ++
-                    "stops. The visitor's connection closes with no answer: never \"saved\", " ++
+                .says = "When the database refuses to finish a request's save, and not for " ++
+                    "want of room, the server stops. The visitor's connection closes with " ++
+                    "no answer: never \"saved\", " ++
                     "and never \"nothing was changed\", which nobody knows then.",
                 .mistakes = &.{
                     .{
@@ -578,9 +589,8 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/storage.zig",
-                        .text = "exec(self.db, \"COMMIT;\");\n            " ++
-                            "assert(!self.in_transaction());",
-                        .wrong = "_ = c.sqlite3_exec(self.db, \"COMMIT;\", null, null, null);",
+                        .text = commit_refused_stops,
+                        .wrong = commit_refused_ignored,
                         .fails = .{
                             .file = sim_guarantees,
                             .name = "guarantees: a request whose COMMIT returns an error is " ++
@@ -609,9 +619,8 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/storage.zig",
-                        .text = "exec(self.db, \"COMMIT;\");\n            " ++
-                            "assert(!self.in_transaction());",
-                        .wrong = "_ = c.sqlite3_exec(self.db, \"COMMIT;\", null, null, null);",
+                        .text = commit_refused_stops,
+                        .wrong = commit_refused_ignored,
                         .fails = .{
                             .file = sim_guarantees,
                             .name = "guarantees: an action a worker's run named whose COMMIT " ++
@@ -639,13 +648,47 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/storage.zig",
-                        .text = "exec(self.db, \"COMMIT;\");\n            " ++
-                            "assert(!self.in_transaction());",
-                        .wrong = "_ = c.sqlite3_exec(self.db, \"COMMIT;\", null, null, null);",
+                        .text = commit_refused_stops,
+                        .wrong = commit_refused_ignored,
                         .fails = .{
                             .file = sim_guarantees,
                             .name = "guarantees: a cron's run whose COMMIT returns an error " ++
                                 "stops the server",
+                        },
+                    },
+                },
+            },
+            .{
+                .says = "When the disk has no room for a save, nothing of it is kept, the " ++
+                    "answer says that nothing was changed, and the server goes on.",
+                .mistakes = &.{
+                    .{
+                        .file = sim_saves,
+                        .name = "saves: no room for a log entry or a COMMIT: nothing is " ++
+                            "saved, and the site goes on",
+                    },
+                    .{
+                        .file = server_room,
+                        .name = "room: a disk that is full under the saves themselves ends " ++
+                            "no server, and loses none",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = server_room,
+                        .name = "room: under 64 MB saves are refused and pages answered; at " ++
+                            "128 MB they go on",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = "src/framework/server.zig",
+                        .text = "if (server.wal) |wal| wal.transaction_commit_failed();",
+                        .wrong = "if (server.wal) |wal| wal.transaction_committed();",
+                        .fails = .{
+                            .file = sim_saves,
+                            .name = "saves: no room for a log entry or a COMMIT: nothing " ++
+                                "is saved, and the site goes on",
                         },
                     },
                 },
@@ -745,9 +788,10 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/storage.zig",
-                        .text = "exec(self.db, \"COMMIT;\");\n            " ++
-                            "assert(!self.in_transaction());",
-                        .wrong = "exec(self.db, \"ROLLBACK;\");",
+                        .text = "const code = c.sqlite3_exec(self.db, \"COMMIT;\", " ++
+                            "null, null, null);",
+                        .wrong = "const code = c.sqlite3_exec(self.db, \"ROLLBACK;\", " ++
+                            "null, null, null);",
                         .fails = .{
                             .file = server_saves,
                             .name = "saves: a server killed right after its answers has every " ++
@@ -858,7 +902,8 @@ pub const guarantees = [_]Guarantee{
             },
             .{
                 .says = "Each save has a later time than the one before it, also when the " ++
-                    "clock is set back.",
+                    "clock is set back. Only a person can say otherwise, of a last save " ++
+                    "more than an hour ahead of the clock: `start --clock-is-right`.",
                 .mistakes = &.{
                     .{
                         .file = sim_time,
@@ -1279,17 +1324,37 @@ pub const guarantees = [_]Guarantee{
         .claims = &.{
             .{
                 .says = "The build refuses a list without a fixed LIMIT.",
-                .missing = .{
-                    .kind = .not_so,
-                    .happens = "It is not refused: `db.queryAll` with no LIMIT works while the " ++
-                        "table is small, and every request of it fails on the day its rows no " ++
-                        "longer fit.",
-                    .meanwhile = "Write `LIMIT` with a number into every `db.queryAll`.",
-                    .waits = "the check in the build, which is decided and not built",
-                    .today = &.{
-                        .{
-                            .file = build_queries,
-                            .name = "queries: SQL the server runs is not refused",
+                .mistakes = &.{
+                    .{
+                        .file = build_limits,
+                        .name = "limit: a list without one is refused in a prefetch, a cron's " ++
+                            "and a worker",
+                    },
+                    .{ .file = build_limits, .name = "limit: none of the statement's own" },
+                    .{ .file = build_limits, .name = "limit: not a number, and which part" },
+                },
+                .correct = &.{
+                    .{ .file = build_limits, .name = "limit: the statement's own, a number" },
+                },
+                .breaks = &.{
+                    .{
+                        .file = build_limits,
+                        .text = "if (ann.phase != .prefetch and ann.phase != .worker) continue;",
+                        .wrong = "if (ann.phase != .prefetch) continue;",
+                        .fails = .{
+                            .file = build_limits,
+                            .name = "limit: a list without one is refused in a prefetch, a " ++
+                                "cron's and a worker",
+                        },
+                    },
+                    .{
+                        .file = build_limits,
+                        .text = "if (token.kind == .open and !tokens.close_skip()) " ++
+                            "return .missing;",
+                        .wrong = "",
+                        .fails = .{
+                            .file = build_limits,
+                            .name = "limit: none of the statement's own",
                         },
                     },
                 },
@@ -1362,7 +1427,7 @@ pub const guarantees = [_]Guarantee{
                     .{
                         .file = sim_cron,
                         .name = "cron: a query for one row that finds two fails the run before " ++
-                            "any CALL, and backs off",
+                            "its handle, and backs off",
                     },
                     .{
                         .file = worker_dispatch,
@@ -1583,10 +1648,11 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/storage.zig",
-                        .text = "const timeout_code = c.sqlite3_busy_timeout(real_db, 1000);",
+                        .text = "const timeout_code = " ++
+                            "c.sqlite3_busy_timeout(real_db, busy_timeout_ms);",
                         .wrong = "_ = c.sqlite3_exec(real_db, \"PRAGMA " ++
                             "case_sensitive_like=ON;\", null, null, null);\n            const " ++
-                            "timeout_code = c.sqlite3_busy_timeout(real_db, 1000);",
+                            "timeout_code = c.sqlite3_busy_timeout(real_db, busy_timeout_ms);",
                         .fails = .{
                             .file = unit_guarantees,
                             .name = "guarantees: case and order of text are the same in every " ++
@@ -3028,9 +3094,8 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/framework/storage.zig",
-                        .text = "exec(self.db, \"COMMIT;\");\n            " ++
-                            "assert(!self.in_transaction());",
-                        .wrong = "_ = c.sqlite3_exec(self.db, \"COMMIT;\", null, null, null);",
+                        .text = commit_refused_stops,
+                        .wrong = commit_refused_ignored,
                         .fails = .{
                             .file = sim_guarantees,
                             .name = "guarantees: a request whose COMMIT returns an error is " ++

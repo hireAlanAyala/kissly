@@ -14,6 +14,7 @@ const StateMachine = App.StateMachineWithType(App.Storage);
 const ServerType = @import("framework/server.zig").ServerType;
 const Time = @import("framework/time.zig").Time;
 const TimeOS = @import("framework/time.zig").TimeOS;
+const saves = @import("framework/saves.zig");
 const Trace = @import("trace.zig");
 const TraceWriter = @import("framework/trace_writer.zig").TraceWriter;
 const auth = @import("framework/auth.zig");
@@ -186,6 +187,7 @@ pub fn cmd_start(cli: StartArgs, args: *std.process.ArgIterator) void {
         .failures_calls = cli.failures_calls,
         .failures_on_page = cli.failures_on_page,
         .workers = cli.workers,
+        .clock_is_right = cli.@"clock-is-right",
     }) catch |err| {
         // Said whole already, and the last line should be what to do.
         switch (err) {
@@ -235,6 +237,8 @@ pub const ServerOptions = struct {
     failures_on_page: bool = false,
     /// Worker processes the supervisor starts (`StartArgs.workers`).
     workers: u8 = constants.worker_processes_default,
+    /// `--clock-is-right`: the day it holds for, as given.
+    clock_is_right: ?[]const u8 = null,
 };
 
 /// Run the server. Returns errors instead of calling process.exit.
@@ -344,6 +348,11 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     };
     var wal = wal_opened;
     defer wal.deinit();
+    // Before the first save, and before the server takes the last one's
+    // time from the log (`Server.init`).
+    if (opts.clock_is_right) |text| {
+        clock_said_right(&wal, saves.Day.parse(text).?, std.time.milliTimestamp());
+    }
 
     // On stderr and not in the log output, which `--log-quiet` cuts: a
     // migration changes the database once, and is said once.
@@ -537,7 +546,9 @@ fn packs_wire(
     const stderr = std.io.getStdErr().writer();
     var random: [32]u8 = undefined;
     std.crypto.random.bytes(&random);
-    const key = server.state_machine.storage.packs_begin(&random) catch |err| switch (err) {
+    const storage = server.state_machine.storage;
+    if (storage.packs_create(&random)) |refusal| return database_refused(&refusal, db);
+    const key = storage.packs_begin() catch |err| switch (err) {
         error.PackKeyMissing => {
             try stderr.print("error: {s} has lost the key that its packed files are named " ++
                 "with\n" ++
@@ -559,6 +570,27 @@ fn packs_wire(
         server.bounds.uploads = &files.uploads;
     }
     server.packs = &files.packs;
+}
+
+/// `start --clock-is-right=<day>`: on that day, a last save that is too
+/// far ahead of the clock for saves to be taken (`saves.zig`) is put at
+/// the clock's time, and the next one follows it. The saved rows are left
+/// as they are. On another day it does nothing, and says so.
+fn clock_said_right(wal: *App.Wal, day: saves.Day, now_ms: i64) void {
+    assert(now_ms > 0);
+    const today = saves.Day.of(now_ms);
+    if (!std.meta.eql(day, today)) {
+        log.warn("--clock-is-right={} holds for that day only, and today is {} (UTC): it " ++
+            "does nothing. Take it out of the command", .{ day, today });
+        return;
+    }
+    // The end of its second, as the server takes it.
+    const last_ms = (wal.mutation_timestamp_s + 1) * std.time.ms_per_s;
+    if (last_ms - now_ms <= saves.clock_ahead_max_ms) return;
+    log.warn("the last save was at {}, and the clock says {}: the clock is right, as " ++
+        "--clock-is-right says, and saves go on from its time. Rows saved with the wrong " ++
+        "time keep it", .{ saves.Moment{ .ms = last_ms }, saves.Moment{ .ms = now_ms } });
+    wal.clock_is_right(@divFloor(now_ms, std.time.ms_per_s));
 }
 
 /// `start --trace`: the admin socket's `start_trace` (`tiger-web trace`)
@@ -1538,6 +1570,12 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
             return error.InvalidConfig;
         }
     }
+    if (opts.clock_is_right) |text| if (saves.Day.parse(text) == null) {
+        log.err("--clock-is-right: a day is written YYYY-MM-DD, as {}, given {s}", .{
+            saves.Day.of(std.time.milliTimestamp()), text,
+        });
+        return error.InvalidConfig;
+    };
     if (opts.failures > failure_record.slots_max) {
         log.err("--failures: at most {d} slots, given {d}", .{
             failure_record.slots_max,

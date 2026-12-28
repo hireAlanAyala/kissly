@@ -2886,6 +2886,8 @@ test "two_trips_report: a line for each routed action of two trips, by name" {
     // Submitted by a worker: nobody waits for its rows.
     var submitted = test_phase(.prefetch, "order_charged", "h/charge.ts", 9);
     submitted.two_trips = .loop;
+    var cron = test_phase(.prefetch, "purge_codes", "h/purge.ts", 9);
+    cron.two_trips = .parameter;
     const annotations = [_]Annotation{
         test_phase(.prefetch, "get_order", "h/get_order.ts", 3),
         search,
@@ -2893,6 +2895,7 @@ test "two_trips_report: a line for each routed action of two trips, by name" {
         create,
         test_phase(.translate, "create_order", "h/create_order.ts", 40),
         submitted,
+        cron,
         test_phase(.prefetch, "native", "h/native.zig", 1),
     };
     try scanner.two_trips_report(std.testing.allocator, report.writer(), &annotations);
@@ -2994,7 +2997,7 @@ test "project_zig_text: the project file is as zig fmt writes it" {
         .path_id,
         .{ .path_param = "slug" },
         .{ .body_field = .{ .field = "name", .absent = .null_value } },
-        .zero_id,
+        .no_id,
         .{ .literal_int = -5 },
         .{ .body_json_array = .{ .field = "items", .subfield = "product_id" } },
         .now,
@@ -3221,19 +3224,21 @@ test "route trace: the shapes the example app's routes take" {
     try expectEqualStrings("id", by_path.id.path_param);
     try expect(by_path.body.fields.len == 0);
 
-    // Nothing returned: the zero id, and no data: `ctx.data` is `{}`,
+    // Nothing returned: no id, and no data: `ctx.data` is `{}`,
     // never the request's body, so no field of it is the request's.
     const nothing = test_route_trace(arena, "  return {};", "/products");
-    try expect(nothing.id == .zero_id);
+    try expect(nothing.id == .no_id);
     try expect(nothing.body.fields.len == 0);
     try expect(nothing.field("name") == .unknown);
 
-    // The id is in the body, zero when absent; a guard returns null.
+    try expect(test_route_trace(arena, "  return { id: null };", "/products").id == .no_id);
+
+    // The id is in the body, null when absent; a guard returns null.
     const by_body = test_route_trace(arena,
         \\  const parsed = JSON.parse(req.body || "{}");
         \\  const name = String(parsed.name || "");
         \\  if (name.length === 0) return null;
-        \\  const id = String(parsed.id || "0".repeat(32));
+        \\  const id = parsed.id ?? null;
         \\  return {
         \\    id,
         \\    data: {
@@ -3243,7 +3248,7 @@ test "route trace: the shapes the example app's routes take" {
         \\  };
     , "/products");
     try expectEqualStrings("id", by_body.id.body_field.field);
-    try expect(by_body.id.body_field.absent == .zeros);
+    try expect(by_body.id.body_field.absent == .null_value);
     try expectEqualStrings("name", by_body.field("name").body_field.field);
     try expect(by_body.field("name").body_field.absent == .empty);
     // Number(...) is not followed, and a field `route` did not return
@@ -3251,11 +3256,11 @@ test "route trace: the shapes the example app's routes take" {
     try expect(by_body.field("price_cents") == .unknown);
     try expect(by_body.field("description") == .unknown);
 
-    // A body field that is another path parameter, and a constant id.
+    // A body field that is another path parameter, and no id.
     const by_sub = test_route_trace(arena,
-        \\  return { id: "0".repeat(32), data: { target_id: req.params.sub_id, quantity } };
+        \\  return { data: { target_id: req.params.sub_id, quantity } };
     , "/products/:id/transfer-inventory/:sub_id");
-    try expect(by_sub.id == .zero_id);
+    try expect(by_sub.id == .no_id);
     try expectEqualStrings("sub_id", by_sub.field("target_id").path_param);
     try expect(by_sub.field("quantity") == .unknown);
 
@@ -3277,7 +3282,7 @@ test "route trace: a shape that is not followed is unknown, never guessed" {
     // Two object returns: which one applies depends on the request.
     const two = test_route_trace(arena,
         \\  if (req.params.id) return { id: req.params.id };
-        \\  return { id: "0".repeat(32) };
+        \\  return { id: null };
     , "/products/:id");
     try expect(two.id == .unknown);
     try expect(two.body == .unknown);
@@ -3292,7 +3297,7 @@ test "route trace: a shape that is not followed is unknown, never guessed" {
     // parameter.
     const query = test_route_trace(arena,
         \\  const q = req.params.q || "";
-        \\  return { id: "0".repeat(32), data: { query: q } };
+        \\  return { data: { query: q } };
     , "/products");
     try expect(query.field("query") == .unknown);
 
@@ -4698,7 +4703,7 @@ const test_cron_prefetch_files = [_]FileRecord{.{
     .content = "// [cron] .purge\n// [prefetch] .purge\n",
 }};
 
-test "cron_prefetch_check: a cron's queries take ctx.now as it is, or a number" {
+test "cron_prefetch_check: a cron's queries take nothing that only a request has" {
     // The scanner's parameter type, which it does not name publicly.
     const ParamSpec = @typeInfo(@FieldType(PrefetchQuery, "params")).pointer.child;
     const now_param = [_]ParamSpec{.{ .source = .now, .field = "", .int_val = 0 }};
@@ -4729,11 +4734,13 @@ test "cron_prefetch_check: a cron's queries take ctx.now as it is, or a number" 
         try test_cron_prefetch(&.{ cron, prefetch }, true);
     }
     // Queries the build could not read (arithmetic on `ctx.now`, a
-    // computed SQL string): the sidecar would run the prefetch, and a
-    // cron's is the server's.
+    // more of them than the server runs): the sidecar runs the prefetch,
+    // as it does a request's.
     prefetch.prefetch_queries = &.{};
-    prefetch.two_trips = .sql_built;
-    try test_cron_prefetch(&.{ cron, prefetch }, true);
+    for ([_]scanner.TwoTrips{ .parameter, .queries_many, .loop }) |reason| {
+        prefetch.two_trips = reason;
+        try test_cron_prefetch(&.{ cron, prefetch }, false);
+    }
 
     // The same prefetch of an operation that is not a cron: not checked.
     try test_cron_prefetch(&.{prefetch}, false);
@@ -4974,6 +4981,50 @@ test "route_body_returned_check: a route's `body` and `params` keys are refused,
         .path = "src/t.ts",
         .line = 12,
         .column = 22,
+        .operation = "b",
+    } });
+}
+
+test "route_body_returned_check: an id written as 32 zeros" {
+    const content =
+        \\// [route] .a
+        \\// match POST /a
+        \\export function route_a(req: RouteRequest): RouteResult | null {
+        \\  return { id: "0".repeat(32), data: { zeros: "0".repeat(32) } };
+        \\}
+        \\
+        \\// [route] .b
+        \\// match POST /b
+        \\export function route_b(req: RouteRequest): RouteResult | null {
+        \\  const parsed = JSON.parse(req.body);
+        \\  const id = String(parsed.id || "0".repeat(32));
+        \\  return { id };
+        \\}
+        \\
+        \\// [route] .c
+        \\// match POST /c
+        \\export function route_c(req: RouteRequest): RouteResult | null {
+        \\  const id = JSON.parse(req.body).id ?? null;
+        \\  return { id, data: { zeros: "0".repeat(32) } };
+        \\}
+    ;
+    var result = try test_scan_path(content, "src/t.ts");
+    defer free_test_scan(&result.annotations);
+
+    try std.testing.expectEqual(@as(u32, 0), result.errors);
+    route_body_returned_check(&result.diagnostics, result.annotations.items, &result.files);
+    // In the object, and in the `const` it names; not in the data.
+    try expect_errors(&result.files, &result.diagnostics, &.{ .{
+        .kind = .route_id_zeros,
+        .path = "src/t.ts",
+        .line = 4,
+        .column = 12,
+        .operation = "a",
+    }, .{
+        .kind = .route_id_zeros,
+        .path = "src/t.ts",
+        .line = 12,
+        .column = 12,
         .operation = "b",
     } });
 }
@@ -5300,6 +5351,53 @@ test "routes: two actions on one method and path are an error, at the second's m
         .{ .kind = .route_shared, .line = 15, .column = 1 },
         "search_items",
     );
+}
+
+test "routes: two patterns that match one address, and neither the closer, are an error" {
+    try test_scan_one_error(
+        comptime test_route_operation("print_report", "GET /reports/:year/print") ++
+            test_route_operation("yearly_report", "GET /reports/yearly/:page"),
+        .{ .kind = .route_ambiguous, .line = 15, .column = 1 },
+        "yearly_report",
+    );
+    // The same addresses by another name of the parameter.
+    try test_scan_one_error(
+        comptime test_route_operation("get_item", "GET /items/:code") ++
+            test_route_operation("show_item", "GET /items/:name"),
+        .{ .kind = .route_shared, .line = 15, .column = 1 },
+        "show_item",
+    );
+}
+
+test "routes: the table is written with the winner of one address first" {
+    const vectors = &@import("framework/route_table.zig").vector_routes;
+    var annotations: [vectors.len]Annotation = undefined;
+    // Backwards, so that the order is the build's own.
+    for (vectors, 1..) |route, count| {
+        var annotation = test_phase(.translate, route.action, "src/routes.ts", 1);
+        annotation.route_match = .{
+            .method = std.meta.stringToEnum(
+                @FieldType(scanner.RouteMatch, "method"),
+                @tagName(route.method),
+            ).?,
+            .pattern = route.pattern,
+            .span = .{ .start = 0, .end = 0 },
+        };
+        annotations[vectors.len - count] = annotation;
+    }
+    var text = std.ArrayList(u8).init(std.testing.allocator);
+    defer text.deinit();
+
+    try emit_routes_section(std.testing.allocator, text.writer(), &annotations);
+    var pos: usize = 0;
+    for (vectors) |route| {
+        var line: [64]u8 = undefined;
+        const name = try std.fmt.bufPrint(&line, ".operation = .{s},", .{route.action});
+        pos = std.mem.indexOfPos(u8, text.items, pos, name) orelse {
+            std.debug.print("{s} is not after the one before it\n{s}\n", .{ name, text.items });
+            return error.TestUnexpectedResult;
+        };
+    }
 }
 
 test "routes: another method, another path, or two patterns that differ are not refused" {

@@ -12,14 +12,14 @@
 1611648 memset x1 framework.server.ServerType.init  # startup: the slots' large memory, allocated once
 1048576 memset x1 framework.server.ServerType.init  # startup: the large response buffers, allocated once
 1048576 memset x1 framework.server.ServerType.wire_sidecar  # startup: the server's copies of the answers, allocated once
-906640 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
-906640 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
+906800 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
+906800 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
 524288 memset x2 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 269328 memset x2 backup_command.workers_beside  # command: `backup` and `restore`, the index the log is read into
 269328 memset x1 main.server_run  # startup: the index the log is read into
 269328 memcpy x1 framework.server.ServerType.init  # startup: the index of dispatches read from the log, given to the server
-262144 memset x1 framework.disk.holder_find  # startup: a refusal of a locked database, the locks read to name who holds it
+262144 memset x1 framework.disk.holder_find  # startup: a refusal of a locked database, the locks read to name who holds it; failure: the first save that waited a second for a lock
 262144 memset x1 framework.server.ServerType.wire_sidecar  # startup: the server's copy of a worker's answer, allocated once
 262144 memset x1 main.failures_reference_run  # command: `failures --export` of a CALL as text
 262144 memset x1 main.replay_run  # command: `replay` of a CALL as text
@@ -35,14 +35,14 @@
 47708 memset x1 framework.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
 47231 memset x1 framework.server.ServerType.failure_respond  # failure: the record on a failure page, with --failures-on-page only
 30240 memset x2 trace_command.read  # command: `trace`, the durations of a kind of span, none counted yet
-24952 memcpy x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
-24944 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
-24944 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
-24944 memcpy x2 main.server_run  # startup: the storage, returned by `open`
-24944 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
+24984 memcpy x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
+24976 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
+24976 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
+24976 memcpy x2 main.server_run  # startup: the storage, returned by `open`
+24976 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
-15288 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
+15296 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 13707 memset x1 framework.server.ServerType.init  # startup: the live streams' places, all free
 12288 memset x1 sort.block.block  # command: `trace` sorts the kinds of span it found
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
@@ -60,7 +60,7 @@
 8192 memset x1 main.cmd_copy  # command: `restore`, the note that a stopped one left
 8192 memset x3 sort.block.block  # command: `failures` and `replay` sort the records they found, and a refused start the rescued files
 8192 memset x2 state_machine.StateMachineType.init  # startup: the revoked sessions, read from the database and kept
-8132 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
+8133 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 6400 memset x3 main.trace_summary  # command: `trace`, what is kept of the file, empty
 6400 memset x1 trace_command.Summary.deinit  # command: `trace`, what was kept of the file, let go
 6288 memcpy x1 main.server_run  # startup: the tracer, returned by `init`

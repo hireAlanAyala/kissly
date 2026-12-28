@@ -1,0 +1,1598 @@
+//! The steps `tiger-web check` makes up (`check_random.zig`): one run's,
+//! from one seed, one after the other, each made from the database as the
+//! steps before it left it. They are steps of a written test
+//! (`check_steps.zig`), so that a run that fails can be kept as one.
+//!
+//! What it knows of the application is what the written tests send
+//! (`check_random_inputs.zig`) and what the database holds between two
+//! steps (`check_random_tables.zig`). What it does with that was measured
+//! on bugs another person planted (`docs/plans/check.md`, "What the test
+//! of the inputs found"), and each of these found one that the others
+//! did not:
+//!
+//! - A place of a request that names a row is mostly given the key of
+//!   one there is: of the table it was seen to name, and now and then of
+//!   another table, of a row that is gone, or of none.
+//! - A run leaves some actions out and sends others often, by weights of
+//!   its own (swarm testing): what one action undoes, another needs many
+//!   of.
+//! - It acts again on what it has just touched, and sends the same
+//!   request twice.
+//! - Numbers are taken near those the rows and the schema's `CHECK`s
+//!   hold; lists are made longer than usual, and the rows they lack are
+//!   made first.
+//!
+//! No value is written that another run of the same steps would not
+//! have: an id made here is a `$name`, and one the server made is read
+//! back by a `let` before it is sent.
+
+const std = @import("std");
+const assert = std.debug.assert;
+const check_failure = @import("check_failure.zig");
+const check_random_inputs = @import("check_random_inputs.zig");
+const check_random_tables = @import("check_random_tables.zig");
+const check_run = @import("check_run.zig");
+const check_steps = @import("check_steps.zig");
+const sqlite = @import("framework/sqlite.zig");
+const stdx = @import("stdx");
+
+const json = std.json;
+const Action = check_random_inputs.Action;
+const Inputs = check_random_inputs.Inputs;
+const KeySet = check_random_tables.KeySet;
+const Name = check_failure.Name;
+const PRNG = stdx.PRNG;
+const writes_max = @import("framework/protocol.zig").writes_max;
+const Request = check_steps.Request;
+const Row = check_random_tables.Row;
+const Step = check_steps.Step;
+const Tables = check_random_tables.Tables;
+
+/// The most `$names` a run makes: below what a test may have
+/// (`check_steps.names_max`), by more than one step makes. Past it a run
+/// goes on with the rows it has.
+const names_max = check_steps.names_max - 56;
+
+/// The most written tests a run begins with, one after the other: a
+/// fault that needs what two of them make is reached, and the run's own
+/// requests, which follow, are still most of it.
+const stories_max = 3;
+
+/// The most steps of them together, of the 200 requests of a run.
+const story_steps_max = 60;
+
+/// How many rows are looked at of what a migration made, for each key:
+/// their values are the same in every run, and are written as they are.
+const rows_fixed_max = 64;
+
+/// The workers that run at once before one is ended for certain: a run
+/// that only asked for more would see what their ends do too seldom.
+const workers_running_max = 4;
+
+/// The most runs of crons a run's own time passes give, by their
+/// intervals. What it bounds: how long a run takes, a millisecond or two
+/// for each.
+const cron_runs_max = 500;
+
+const words = [_][]const u8{
+    "alder", "birch", "cedar", "elm", "fir", "hazel", "maple", "oak", "pine", "willow",
+};
+
+/// The ways a value is chosen. Each run weighs them anew.
+const Way = enum {
+    old_existing,
+    old_other,
+    old_invented,
+    old_deleted,
+    new_invented,
+    new_existing,
+    new_other,
+    number_seen,
+    number_same,
+    number_small,
+    number_about,
+    number_near,
+    number_limit,
+    number_extreme,
+    string_seen,
+    string_choice,
+    string_word,
+    string_other,
+    string_same,
+    string_part,
+    string_special,
+    string_empty,
+    string_long,
+    array_few,
+    array_many,
+};
+
+/// A way and how often it is taken beside the others it is given with.
+const Option = struct { Way, u32 };
+
+/// What a run multiplies a weight by, in tenths: from a third to three
+/// times, as many below one as above.
+const weights_tenths = [_]u32{ 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 33 };
+
+/// A row a request of this run changed, by one of its keys.
+const Touched = struct { key: u32, value: []const u8, who: []const u8 };
+
+/// A row's key as it was sent, which may be gone since.
+const Known = struct { key: u32, value: []const u8, text: []const u8 };
+
+const Choice = struct { action: *const Action, weight: u32 };
+
+/// Rows to make first, by `maker`, for `choice` to name.
+const Plan = struct {
+    choice: *const Choice,
+    maker: *const Choice,
+    who: []const u8,
+    key: u32,
+    /// Null when it is the action's usual.
+    length: ?u32,
+    missing: u32,
+    /// Nothing else about these requests is changed: a list of one length
+    /// is there for the length.
+    plain: bool,
+};
+
+/// What the values of one request are chosen by.
+const Context = struct {
+    action: *const Action,
+    /// The keys it has named: an order's lines are of different products.
+    used: std.StringHashMapUnmanaged(void) = .empty,
+    /// The rows it has named, the last one last: what else it says is
+    /// taken near what they hold.
+    rows: std.ArrayListUnmanaged(Row) = .empty,
+    focus: ?Touched = null,
+    /// Named first, each once.
+    prefer: []const []const u8 = &.{},
+    /// How long its lists are, when that is settled.
+    length: ?u32 = null,
+    vary: u32,
+    junk: u32,
+    /// What a worker answers: the tests' own data, with new names for
+    /// what it makes. A worker is the project's code, not a stranger's.
+    worker: bool = false,
+    /// The worker's id, as its step says it.
+    worker_id: []const u8 = "",
+};
+
+/// A worker that runs, as the server has it.
+pub const Running = struct { worker: []const u8, id: u128, seconds_left: u64 };
+
+pub const Generator = struct {
+    /// The run's.
+    arena: std.mem.Allocator,
+    prng: PRNG,
+    inputs: *const Inputs,
+    tables: *Tables,
+    request_body_max: u32,
+    /// By operation; null for one that is no cron.
+    cron_intervals_ms: []const ?u32,
+
+    choices: []Choice = &.{},
+    ways: std.enums.EnumArray(Way, u32) = .initFill(10),
+    people: std.ArrayListUnmanaged([]const u8) = .empty,
+    /// Of a hundred: requests broken in their structure, values that are
+    /// no ids changed, actions on what was just touched, requests sent
+    /// again, workers ended.
+    junk: u32 = 0,
+    vary: u32 = 0,
+    follow: u32 = 0,
+    again: u32 = 0,
+    ends: u32 = 0,
+
+    names: std.ArrayListUnmanaged(Name) = .empty,
+    names_made: u32 = 0,
+    /// The texts that are the same in every run of these steps.
+    fixed: std.StringHashMapUnmanaged(void) = .empty,
+    known: std.ArrayListUnmanaged(Known) = .empty,
+    touched: std.ArrayListUnmanaged(Touched) = .empty,
+    sent: std.ArrayListUnmanaged(Request) = .empty,
+    plan: ?Plan = null,
+    cron_runs: u64 = 0,
+    /// The steps being made: `let`s, then the one that uses them.
+    made: std.ArrayListUnmanaged(Step) = .empty,
+
+    /// `tables` are the run's, as its migrations left them.
+    pub fn begin(generator: *Generator) !void {
+        const arena = generator.arena;
+        const prng = &generator.prng;
+        assert(generator.choices.len == 0);
+        for (&generator.ways.values) |*weight| weight.* = generator.weight_random();
+        generator.junk = prng.range_inclusive(u32, 0, 25);
+        generator.vary = prng.range_inclusive(u32, 30, 90);
+        generator.follow = prng.range_inclusive(u32, 20, 80);
+        generator.again = prng.range_inclusive(u32, 1, 10);
+        generator.ends = prng.range_inclusive(u32, 5, 40);
+
+        const actions = generator.inputs.actions.values();
+        assert(actions.len > 0);
+        const choices = try arena.alloc(Choice, actions.len);
+        const share = prng.range_inclusive(u32, 40, 100);
+        var total: u32 = 0;
+        for (choices, actions) |*choice, *action| {
+            const sent = action.templates.items.len > 0 and generator.chance(share);
+            choice.* = .{
+                .action = action,
+                .weight = if (sent) generator.weight_random() else 0,
+            };
+            total += choice.weight;
+        }
+        generator.choices = choices;
+        // A story's actions at least: a test sends one.
+        if (total == 0) for (choices) |*choice| {
+            if (choice.action.templates.items.len > 0) choice.weight = 1;
+        };
+        for (generator.inputs.texts.keys()) |text| try generator.fixed.put(arena, text, {});
+        for (0..generator.tables.keys.len) |key| try generator.rows_fixed_add(@intCast(key));
+    }
+
+    fn rows_fixed_add(generator: *Generator, key: u32) !void {
+        const arena = generator.arena;
+        const count = try generator.tables.count(key);
+        for (0..@min(count, rows_fixed_max)) |place| {
+            const value = try generator.tables.at(arena, key, @intCast(place)) orelse continue;
+            const row = try generator.tables.row(arena, key, value) orelse continue;
+            for (row.fields) |*field| {
+                if (field.cell == .text) try generator.fixed.put(arena, field.cell.text, {});
+            }
+        }
+    }
+
+    // =================================================================
+    // The tests a run begins with
+    // =================================================================
+
+    /// The first steps of a few written tests, one test after the other,
+    /// as they are written but for what they expect: what is there to
+    /// act on. A `$name` that two of them use is another name in the
+    /// second.
+    pub fn stories(generator: *Generator) ![]const Step {
+        const arena = generator.arena;
+        const prng = &generator.prng;
+        const all = generator.inputs.stories.items;
+        assert(all.len > 0);
+        var steps: std.ArrayListUnmanaged(Step) = .empty;
+        var taken: std.StringHashMapUnmanaged(void) = .empty;
+        const count = prng.range_inclusive(u32, 1, stories_max);
+        for (0..count) |number| {
+            const story = all[prng.index(all)];
+            const length = prng.range_inclusive(usize, 0, story.len);
+            var renamed: std.StringHashMapUnmanaged([]const u8) = .empty;
+            for (story[0..length], 0..) |*step, index| {
+                if (steps.items.len == story_steps_max) break;
+                const first = number == 0 and index == 0;
+                if (step.action == .at and !first) continue;
+                if (step.action == .expect) continue;
+                if (step.action == .after) {
+                    if (!generator.time_passes(step.action.after.seconds())) break;
+                }
+                try generator.names_rename(&step.action, &taken, &renamed);
+                if (taken.count() + renamed.count() > names_max) break;
+                if (step.action == .request) {
+                    if (!try generator.person_add(step.action.request.who.text)) break;
+                }
+                try steps.append(arena, .{
+                    .line = .{ .text = "" },
+                    .action = try story_action(arena, &step.action, &renamed),
+                });
+            }
+            var names = renamed.valueIterator();
+            while (names.next()) |name| try taken.put(arena, name.*, {});
+        }
+        try generator.people_fill();
+        return steps.items;
+    }
+
+    /// The names a step uses first, each given the one it has in this
+    /// run.
+    fn names_rename(
+        generator: *Generator,
+        action: *const check_steps.Action,
+        taken: *const std.StringHashMapUnmanaged(void),
+        renamed: *std.StringHashMapUnmanaged([]const u8),
+    ) !void {
+        const arena = generator.arena;
+        var texts: stdx.BoundedArrayType([]const u8, 3) = .{};
+        switch (action.*) {
+            .request => |*request| {
+                texts.push(request.path.text);
+                if (request.body) |body| texts.push(body.text);
+            },
+            .let => |*let| {
+                texts.push(try std.mem.concat(arena, u8, &.{ "$", let.name.text }));
+                texts.push(let.sql.text);
+            },
+            .worker_end => |*end| if (end.ending == .named) {
+                if (end.ending.named.data) |data| texts.push(data.text);
+            },
+            .expect, .at, .after => {},
+        }
+        for (texts.const_slice()) |text| {
+            var pos: usize = 0;
+            while (check_steps.name_next(text, pos)) |found| {
+                pos = found.end;
+                const name = text[found.start + 1 .. found.end];
+                if (renamed.contains(name)) continue;
+                var own = name;
+                // Bounded: each number is one more than those taken.
+                var number: u32 = 2;
+                while (name_taken(own, taken, renamed)) : (number += 1) {
+                    const base = name[0..@min(name.len, check_steps.name_size_max - 4)];
+                    own = try std.fmt.allocPrint(arena, "{s}_{d}", .{ base, number });
+                }
+                try renamed.put(arena, name, own);
+            }
+        }
+    }
+
+    fn name_taken(
+        name: []const u8,
+        taken: *const std.StringHashMapUnmanaged(void),
+        renamed: *const std.StringHashMapUnmanaged([]const u8),
+    ) bool {
+        if (taken.contains(name)) return true;
+        var names = renamed.valueIterator();
+        while (names.next()) |other| if (std.mem.eql(u8, other.*, name)) return true;
+        return false;
+    }
+
+    /// False when the run has as many people as a test may.
+    fn person_add(generator: *Generator, name: []const u8) !bool {
+        for (generator.people.items) |known| if (std.mem.eql(u8, known, name)) return true;
+        if (generator.people.items.len == check_steps.people_max) return false;
+        try generator.people.append(generator.arena, name);
+        return true;
+    }
+
+    /// Two people of the tests at least, and one who has done nothing.
+    fn people_fill(generator: *Generator) !void {
+        for (generator.inputs.people.keys()) |known| {
+            if (generator.people.items.len >= 2) break;
+            assert(try generator.person_add(known));
+        }
+        const newcomers = [_][]const u8{ "zoe", "newcomer", "stranger" };
+        for (newcomers) |name| {
+            if (generator.inputs.people.contains(name)) continue;
+            _ = try generator.person_add(name);
+            break;
+        }
+        assert(generator.people.items.len > 0);
+    }
+
+    // =================================================================
+    // The steps of its own
+    // =================================================================
+
+    /// The next steps: `let`s it needs, then one request, one worker's
+    /// end or one passing of time. `names` are those of the run, with
+    /// their values as they are.
+    pub fn next(
+        generator: *Generator,
+        names: []const Name,
+        running: []const Running,
+    ) ![]const Step {
+        generator.made = .empty;
+        generator.names = .empty;
+        try generator.names.appendSlice(generator.arena, names);
+        if (generator.plan == null and running.len > 0) {
+            if (running.len >= workers_running_max or generator.chance(generator.ends)) {
+                if (try generator.worker_end(running)) return generator.made.items;
+            }
+        }
+        if (generator.plan == null and generator.chance(2)) {
+            if (try generator.time_pass()) return generator.made.items;
+        }
+        // Twice at most: a plan made in the first is begun in the second.
+        for (0..2) |_| {
+            if (try generator.request_next()) |request| {
+                try generator.sent.append(generator.arena, request);
+                try generator.step_add(.{ .request = request });
+                return generator.made.items;
+            }
+        }
+        unreachable;
+    }
+
+    /// What a request did, when it wrote: the rows it named are those to
+    /// act on next.
+    pub fn observe(
+        generator: *Generator,
+        who: []const u8,
+        action_name: []const u8,
+        path: []const u8,
+        body: ?[]const u8,
+    ) !void {
+        const arena = generator.arena;
+        const action = generator.inputs.actions.getPtr(action_name) orelse return;
+        const value = if (body) |text| try check_random_inputs.json_read(arena, text) else null;
+        for (try check_random_inputs.places_of_value(arena, path, value)) |*found| {
+            const place = action.names(found.place) orelse continue;
+            var keys = (try generator.tables.holders(found.value)).iterate();
+            while (keys.next()) |key| {
+                if (!place.keys.is_set(key)) continue;
+                try generator.touched.append(arena, .{
+                    .key = @intCast(key),
+                    .value = found.value,
+                    .who = who,
+                });
+            }
+        }
+    }
+
+    fn step_add(generator: *Generator, action: check_steps.Action) !void {
+        try generator.made.append(generator.arena, .{ .line = .{ .text = "" }, .action = action });
+    }
+
+    fn time_pass(generator: *Generator) !bool {
+        const afters = generator.inputs.afters.items;
+        if (afters.len == 0) return false;
+        const after = afters[generator.prng.index(afters)];
+        if (!generator.time_passes(after.seconds())) return false;
+        try generator.step_add(.{ .after = after });
+        return true;
+    }
+
+    /// Whether so much time may pass in this run yet: each cron runs at
+    /// each of its times in it.
+    fn time_passes(generator: *Generator, seconds: u64) bool {
+        var runs: u64 = 0;
+        for (generator.cron_intervals_ms) |found| {
+            const interval = found orelse continue;
+            assert(interval > 0);
+            runs += seconds * std.time.ms_per_s / interval;
+        }
+        if (generator.cron_runs + runs > cron_runs_max) return false;
+        generator.cron_runs += runs;
+        return true;
+    }
+
+    /// End a worker as a test ends one of its kind; false when none does,
+    /// or it is not known what its id is called.
+    fn worker_end(generator: *Generator, running: []const Running) !bool {
+        const arena = generator.arena;
+        const chosen = running[generator.prng.index(running)];
+        var fitting: std.ArrayListUnmanaged(*const check_random_inputs.WorkerEnd) = .empty;
+        for (generator.inputs.worker_ends.items) |*end| {
+            if (std.mem.eql(u8, end.worker, chosen.worker)) try fitting.append(arena, end);
+        }
+        if (fitting.items.len == 0) return false;
+        const template = fitting.items[generator.prng.index(fitting.items)];
+        if (template.ending == .timed_out) {
+            if (!generator.time_passes(chosen.seconds_left)) return false;
+        }
+        const digits = try std.fmt.allocPrint(arena, "{x:0>32}", .{chosen.id});
+        const id = check_failure.name_of(generator.names.items, digits) orelse return false;
+
+        var ending = template.ending;
+        if (template.data) |data| {
+            const action = generator.inputs.actions.getPtr(ending.named.action.text) orelse
+                return false;
+            var context: Context = .{
+                .action = action,
+                .vary = 0,
+                .junk = 0,
+                .worker = true,
+                .worker_id = try std.mem.concat(arena, u8, &.{ "$", id }),
+            };
+            try context.used.put(arena, digits, {});
+            // What the test calls the worker's id is this one's.
+            const own = try name_replaced(arena, data, template.id, id);
+            const value = try generator.value_make(&context, "body", own);
+            ending.named.data = .{ .text = try data_text(arena, value) };
+        }
+        try generator.step_add(.{ .worker_end = .{
+            .worker = .{ .text = template.worker },
+            .id = .{ .text = id },
+            .ending = ending,
+            .given = null,
+            .status = .{ .text = "ok" },
+        } });
+        return true;
+    }
+
+    /// Null when it chose to make rows first (`plan`): ask again.
+    fn request_next(generator: *Generator) !?Request {
+        const prng = &generator.prng;
+        const sent = generator.sent.items;
+        if (generator.plan == null and sent.len > 0 and generator.chance(generator.again)) {
+            var request = sent[sent.len - 1 - prng.index(sent[0..@min(sent.len, 4)])];
+            if (generator.chance(20)) request.who = .{ .text = generator.person() };
+            return request;
+        }
+        var who = generator.person();
+        var focus: ?Touched = null;
+        var choice: ?*const Choice = null;
+        if (generator.plan == null and generator.chance(generator.follow)) {
+            focus = generator.touched_late(5);
+            if (focus) |touched| choice = try generator.choice_naming(touched.key);
+            if (choice == null) focus = null;
+            if (focus != null and generator.chance(70)) who = focus.?.who;
+        }
+        var context: Context = .{
+            .action = undefined,
+            .vary = generator.vary,
+            .junk = generator.junk,
+            .focus = focus,
+        };
+        if (generator.plan) |*plan| {
+            who = plan.who;
+            if (plan.plain) {
+                context.vary = 0;
+                context.junk = 0;
+            }
+            if (plan.missing > 0) {
+                plan.missing -= 1;
+                choice = plan.maker;
+            } else {
+                choice = plan.choice;
+                context.length = plan.length;
+                context.prefer = try generator.touched_values(plan.key, plan.length orelse 1);
+                generator.plan = null;
+            }
+        } else if (generator.chance(15)) {
+            const longer = choice orelse generator.choice_random();
+            generator.plan = try generator.long_list(longer, who);
+            if (generator.plan != null) return null;
+        }
+        const chosen = choice orelse generator.choice_random();
+        if (generator.plan == null and generator.chance(80)) {
+            generator.plan = try generator.row_missing(chosen, who);
+            if (generator.plan != null) return null;
+        }
+        context.action = chosen.action;
+        return try generator.request_make(&context, who);
+    }
+
+    fn person(generator: *Generator) []const u8 {
+        const people = generator.people.items;
+        return people[generator.prng.index(people)];
+    }
+
+    /// One of the last `count` rows touched.
+    fn touched_late(generator: *Generator, count: usize) ?Touched {
+        const touched = generator.touched.items;
+        if (touched.len == 0) return null;
+        const late = touched[touched.len - @min(touched.len, count) ..];
+        return late[generator.prng.index(late)];
+    }
+
+    fn touched_values(generator: *Generator, key: u32, count: u32) ![]const []const u8 {
+        var values: std.ArrayListUnmanaged([]const u8) = .empty;
+        var from = generator.touched.items.len;
+        while (from > 0 and values.items.len < count) {
+            from -= 1;
+            const touched = &generator.touched.items[from];
+            if (touched.key == key) try values.append(generator.arena, touched.value);
+        }
+        return values.items;
+    }
+
+    fn choice_random(generator: *Generator) *const Choice {
+        var total: u64 = 0;
+        for (generator.choices) |*choice| total += choice.weight;
+        assert(total > 0);
+        var at = generator.prng.int_inclusive(u64, total - 1);
+        for (generator.choices) |*choice| {
+            if (at < choice.weight) return choice;
+            at -= choice.weight;
+        }
+        unreachable;
+    }
+
+    /// An action whose requests name a row by this key; null when this
+    /// run sends none.
+    fn choice_naming(generator: *Generator, key: u32) !?*const Choice {
+        var total: u64 = 0;
+        for (generator.choices) |*choice| {
+            if (place_naming(choice.action, key, false) != null) total += choice.weight;
+        }
+        if (total == 0) return null;
+        var at = generator.prng.int_inclusive(u64, total - 1);
+        for (generator.choices) |*choice| {
+            if (place_naming(choice.action, key, false) == null) continue;
+            if (at < choice.weight) return choice;
+            at -= choice.weight;
+        }
+        unreachable;
+    }
+
+    /// The row an action names made first, when its table has none; null
+    /// when none is missing, or nothing makes one.
+    fn row_missing(generator: *Generator, choice: *const Choice, who: []const u8) !?Plan {
+        for (choice.action.held.keys()) |place| {
+            const names = choice.action.names(place) orelse continue;
+            if (names.fresh) continue;
+            const key = generator.key_random(names.keys);
+            if (try generator.tables.count(key) > 0) continue;
+            const maker = generator.maker_of(key) orelse continue;
+            return .{
+                .choice = choice,
+                .maker = maker,
+                .who = who,
+                .key = key,
+                .length = null,
+                .missing = 1,
+                .plain = generator.chance(70),
+            };
+        }
+        return null;
+    }
+
+    /// An action whose requests name rows it makes, by this key.
+    fn maker_of(generator: *Generator, key: u32) ?*const Choice {
+        for (generator.choices) |*choice| {
+            if (choice.action.templates.items.len == 0) continue;
+            if (place_naming(choice.action, key, true) != null) return choice;
+        }
+        return null;
+    }
+
+    /// A list of rows' keys longer than usual, and the rows it lacks made
+    /// first, by an action that makes such rows; null when the action
+    /// takes no such list.
+    fn long_list(generator: *Generator, choice: *const Choice, who: []const u8) !?Plan {
+        const place = for (choice.action.held.keys()) |place| {
+            if (std.mem.indexOf(u8, place, "[]") == null) continue;
+            const found = choice.action.names(place) orelse continue;
+            if (!found.fresh) break place;
+        } else return null;
+        const key = generator.key_random(choice.action.names(place).?.keys);
+        const maker = generator.maker_of(key) orelse return null;
+        const length = if (generator.prng.boolean())
+            lengths_edge[generator.prng.index(&lengths_edge)]
+        else
+            generator.prng.range_inclusive(u32, 2, list_length_max);
+        return .{
+            .choice = choice,
+            .maker = maker,
+            .who = who,
+            .key = key,
+            .length = length,
+            .missing = length,
+            .plain = generator.chance(70),
+        };
+    }
+
+    fn request_make(generator: *Generator, context: *Context, who: []const u8) !Request {
+        const arena = generator.arena;
+        const action = context.action;
+        const templates = action.templates.items;
+        const template = &templates[generator.prng.index(templates)];
+        const path = try generator.path_make(context, template.path);
+        var body: ?[]const u8 = null;
+        if (template.body) |recorded| {
+            var fields = try json_copy(arena, recorded);
+            // A field this action was sent another time.
+            for (action.fields.keys(), action.fields.values()) |name, field| {
+                if (fields.object.contains(name) or !generator.chance(30)) continue;
+                try fields.object.put(name, field);
+            }
+            var made = try generator.value_make(context, "body", fields);
+            if (generator.chance(context.junk)) try generator.break_structure(&made);
+            const text = try data_text(arena, made);
+            // A longer one is answered by the server, before any handler.
+            body = if (text.len <= generator.request_body_max) text else "{}";
+        }
+        return .{
+            .who = .{ .text = who },
+            .method = template.method,
+            .path = .{ .text = path },
+            .body = if (body) |text| .{ .text = text } else null,
+            .expected = .{ .action = .{ .text = action.name }, .status = .{ .text = "ok" } },
+            .page = &.{},
+        };
+    }
+
+    fn path_make(generator: *Generator, context: *Context, recorded: []const u8) ![]const u8 {
+        const arena = generator.arena;
+        const question = std.mem.indexOfScalar(u8, recorded, '?') orelse recorded.len;
+        var path: std.ArrayListUnmanaged(u8) = .empty;
+        var parts = std.mem.splitScalar(u8, recorded[0..question], '/');
+        var number: u32 = 0;
+        while (parts.next()) |part| : (number += 1) {
+            if (number > 0) try path.append(arena, '/');
+            if (check_random_inputs.id_or_name(part)) {
+                const place = try std.fmt.allocPrint(arena, "path.{d}", .{number});
+                const text = (try generator.key_text(context, place, part)).?;
+                try path_text_write(path.writer(arena), text);
+            } else {
+                try path.appendSlice(arena, part);
+            }
+        }
+        if (question == recorded.len) return path.items;
+        const path_size = path.items.len;
+        var fields = std.mem.tokenizeScalar(u8, recorded[question + 1 ..], '&');
+        while (fields.next()) |field| {
+            try path.append(arena, if (path.items.len == path_size) '?' else '&');
+            const equals = std.mem.indexOfScalar(u8, field, '=') orelse {
+                try path.appendSlice(arena, field);
+                continue;
+            };
+            const place = try std.mem.concat(arena, u8, &.{ "query.", field[0..equals] });
+            const text = std.Uri.percentDecodeInPlace(try arena.dupe(u8, field[equals + 1 ..]));
+            try path.appendSlice(arena, field[0 .. equals + 1]);
+            const made = try generator.value_make(context, place, .{ .string = text });
+            try path_text_write(path.writer(arena), made.string);
+        }
+        // What the server reads of a request's headers.
+        return if (path.items.len <= path_size_max) path.items else path.items[0..path_size];
+    }
+
+    // =================================================================
+    // Which row a value names
+    // =================================================================
+
+    /// The text of a place that names a row, or that holds an id; null
+    /// for any other: it is a text (`string_make`).
+    fn key_text(
+        generator: *Generator,
+        context: *Context,
+        place: []const u8,
+        recorded: []const u8,
+    ) !?[]const u8 {
+        if (context.worker and std.mem.eql(u8, recorded, context.worker_id)) return recorded;
+        const found = context.action.names(place) orelse {
+            if (!check_random_inputs.id_or_name(recorded)) return null;
+            // A code or a token that its test read back: the one of the
+            // row this request names.
+            if (generator.chance(80)) {
+                if (try generator.row_text(context, column_of(place))) |text| return text;
+            }
+            if (!context.worker and generator.recorded_kept(recorded)) return recorded;
+            if (context.worker) return try generator.invented(recorded, null);
+            return try generator.any_text(context) orelse
+                try generator.invented(recorded, null);
+        };
+        const key = generator.key_random(found.keys);
+        if (context.worker) return if (found.fresh)
+            try generator.invented(recorded, key)
+        else
+            try generator.existing_text(context, key) orelse try generator.invented(recorded, key);
+        if (context.focus) |focus| if (!found.fresh and found.keys.is_set(focus.key)) {
+            if (!context.used.contains(focus.value) and generator.chance(90)) {
+                const text = try generator.named(context, focus.key, focus.value);
+                if (text) |known| return known;
+            }
+        };
+        const way = if (found.fresh) generator.way_choose(&.{
+            .{ .new_invented, 120 }, .{ .new_existing, 15 }, .{ .new_other, 12 },
+        }) else generator.way_choose(&.{
+            .{ .old_existing, 140 }, .{ .old_other, 7 }, .{ .old_invented, 7 },
+            .{ .old_deleted, 5 },
+        });
+        const text = switch (way) {
+            .new_existing, .old_existing => try generator.existing_text(context, key),
+            .new_other, .old_other => try generator.other_text(context, recorded),
+            .old_deleted => try generator.deleted_text(key),
+            .new_invented, .old_invented => null,
+            else => unreachable,
+        };
+        return text orelse try generator.invented(recorded, key);
+    }
+
+    /// Whether an id is sent as its test has it: half the time, when it
+    /// is one this run has too.
+    fn recorded_kept(generator: *Generator, recorded: []const u8) bool {
+        const there = check_random_inputs.id_is(recorded) or for (generator.names.items) |*name| {
+            if (std.mem.eql(u8, name.name, recorded[1..])) break true;
+        } else false;
+        return there and generator.chance(50);
+    }
+
+    /// The key of a row of its table, not named in this request yet.
+    fn existing_text(generator: *Generator, context: *Context, key: u32) !?[]const u8 {
+        for (context.prefer) |value| {
+            if (!context.used.contains(value)) return generator.named(context, key, value);
+        }
+        if (generator.chance(40)) {
+            if (generator.touched_late(8)) |touched| {
+                if (touched.key == key and !context.used.contains(touched.value)) {
+                    const text = try generator.named(context, key, touched.value);
+                    if (text) |known| return known;
+                }
+            }
+        }
+        const count = try generator.tables.count(key);
+        if (count == 0) return null;
+        for (0..4) |_| {
+            const place = generator.prng.int_inclusive(u32, count - 1);
+            const value = try generator.tables.at(generator.arena, key, place) orelse continue;
+            if (context.used.contains(value) and !generator.chance(5)) continue;
+            return try generator.named(context, key, value) orelse continue;
+        }
+        return null;
+    }
+
+    /// A key of any table: an id that names something, and not what is
+    /// asked for. A table's id used for another's row is a mistake
+    /// people make, and one that a database may refuse only later.
+    fn any_text(generator: *Generator, context: *Context) !?[]const u8 {
+        if (generator.tables.keys.len == 0) return null;
+        const key = generator.prng.index(generator.tables.keys);
+        return generator.existing_text(context, @intCast(key));
+    }
+
+    /// The same, and an id where an id is recorded: an e-mail address in
+    /// its place is refused before it is looked for.
+    fn other_text(generator: *Generator, context: *Context, recorded: []const u8) !?[]const u8 {
+        const id = check_random_inputs.id_or_name(recorded);
+        for (0..4) |_| {
+            const text = try generator.any_text(context) orelse continue;
+            if (!id or check_random_inputs.id_or_name(text)) return text;
+        }
+        return null;
+    }
+
+    fn deleted_text(generator: *Generator, key: u32) !?[]const u8 {
+        if (generator.known.items.len == 0) return null;
+        for (0..8) |_| {
+            const known = generator.known.items[generator.prng.index(generator.known.items)];
+            if (known.key != key) continue;
+            if (try generator.tables.row(generator.arena, key, known.value) == null) {
+                return known.text;
+            }
+        }
+        return null;
+    }
+
+    /// The row this key names is the request's from here on. Its text:
+    /// null when the row is gone, or no step can say its value.
+    fn named(
+        generator: *Generator,
+        context: *Context,
+        key: u32,
+        value_found: []const u8,
+    ) !?[]const u8 {
+        const arena = generator.arena;
+        const row = try generator.tables.row(arena, key, value_found) orelse return null;
+        const column = generator.tables.keys[key].column;
+        const text = try generator.text_of(&row, column, value_found) orelse return null;
+        try context.used.put(arena, value_found, {});
+        try context.rows.append(arena, row);
+        try generator.known.append(arena, .{ .key = key, .value = value_found, .text = text });
+        return text;
+    }
+
+    /// How a step says a value of a row: by its `$name`, as it is when
+    /// every run of these steps has it, or by a `let` that reads it.
+    fn text_of(
+        generator: *Generator,
+        row: *const Row,
+        column: []const u8,
+        value_found: []const u8,
+    ) !?[]const u8 {
+        const arena = generator.arena;
+        if (check_failure.name_of(generator.names.items, value_found)) |name| {
+            return try std.mem.concat(arena, u8, &.{ "$", name });
+        }
+        if (generator.fixed.contains(value_found)) return value_found;
+        const where = for (row.fields) |*field| {
+            if (field.cell != .text or std.mem.eql(u8, field.column, column)) continue;
+            const text = field.cell.text;
+            const known = check_failure.name_of(generator.names.items, text);
+            if (known == null and !generator.fixed.contains(text)) continue;
+            if (try generator.tables.rows_with(row.key, field.column, field.cell) != 1) continue;
+            break try std.fmt.allocPrint(arena, "{s} = {s}", .{
+                try sql_name(arena, field.column),
+                if (known) |name|
+                    try std.mem.concat(arena, u8, &.{ "$", name })
+                else
+                    try sql_text(arena, text),
+            });
+        } else return null;
+        const name = try generator.name_new(column) orelse return null;
+        const sql = try std.fmt.allocPrintZ(arena, "SELECT {s} FROM {s} WHERE {s}", .{
+            try sql_name(arena, column),
+            try sql_name(arena, generator.tables.keys[row.key].table),
+            where,
+        });
+        try generator.step_add(.{ .let = .{ .name = .{ .text = name }, .sql = .{ .text = sql } } });
+        try generator.names.append(arena, .{ .name = name, .value = .{ .text = value_found } });
+        return try std.mem.concat(arena, u8, &.{ "$", name });
+    }
+
+    /// A value no row has: an id by a new name, or a text like the one a
+    /// test sends (`birch12@example.com`).
+    fn invented(generator: *Generator, recorded: []const u8, key: ?u32) ![]const u8 {
+        const arena = generator.arena;
+        if (check_random_inputs.id_or_name(recorded)) {
+            const base = if (key) |known| generator.tables.keys[known].table else "id";
+            if (try generator.name_new(base)) |name| {
+                const number = check_run.Values.id_of(name);
+                const id = try std.fmt.allocPrint(arena, "{x:0>32}", .{number});
+                try generator.names.append(arena, .{ .name = name, .value = .{ .text = id } });
+                return std.mem.concat(arena, u8, &.{ "$", name });
+            }
+            // It has as many names as a test may: one it has.
+            const name = generator.names.items[generator.prng.index(generator.names.items)].name;
+            return std.mem.concat(arena, u8, &.{ "$", name });
+        }
+        const end = for (recorded, 0..) |byte, index| {
+            if (!std.ascii.isAlphanumeric(byte)) break index;
+        } else recorded.len;
+        return generator.fixed_text("{s}{d}{s}", .{
+            generator.word(), generator.prng.int_inclusive(u32, 999), recorded[end..],
+        });
+    }
+
+    /// A text made here, of its own: the same in every run.
+    fn fixed_text(generator: *Generator, comptime format: []const u8, args: anytype) ![]const u8 {
+        const text = try std.fmt.allocPrint(generator.arena, format, args);
+        try generator.fixed.put(generator.arena, text, {});
+        return text;
+    }
+
+    /// A name no value of the run has: `order_3` of the table `orders`.
+    fn name_new(generator: *Generator, base: []const u8) !?[]const u8 {
+        if (generator.names.items.len >= names_max) return null;
+        var size = @min(base.len, 24);
+        if (!check_steps.name_valid(base[0..size])) return generator.name_new("value");
+        if (size > 3 and base[size - 1] == 's' and base[size - 2] != 's') size -= 1;
+        // Bounded: each number is new, and the names are at most
+        // `names_max`.
+        for (0..names_max + 1) |_| {
+            generator.names_made += 1;
+            const name = try std.fmt.allocPrint(generator.arena, "{s}_{d}", .{
+                base[0..size], generator.names_made,
+            });
+            for (generator.names.items) |*other| {
+                if (std.mem.eql(u8, other.name, name)) break;
+            } else return name;
+        }
+        unreachable;
+    }
+
+    // =================================================================
+    // The other values
+    // =================================================================
+
+    /// A value made anew from a recorded one. Recursion as deep as it,
+    /// which JSON's parser read.
+    fn value_make(
+        generator: *Generator,
+        context: *Context,
+        place: []const u8,
+        recorded: json.Value,
+    ) error{ OutOfMemory, TableNotRead }!json.Value {
+        const arena = generator.arena;
+        switch (recorded) {
+            .array => |array| return generator.array_value(context, place, array.items),
+            .object => |object| {
+                var made: json.ObjectMap = .init(arena);
+                const rows_before = context.rows.items.len;
+                defer context.rows.shrinkRetainingCapacity(rows_before);
+
+                // Ids first: the rows they name say what the rest may be.
+                for (object.keys(), object.values()) |name, field| {
+                    try made.put(name, field);
+                    if (field != .string) continue;
+                    const inner = try std.mem.concat(arena, u8, &.{ place, ".", name });
+                    const text = try generator.key_text(context, inner, field.string) orelse
+                        continue;
+                    try made.put(name, .{ .string = text });
+                }
+                for (object.keys(), object.values()) |name, field| {
+                    const inner = try std.mem.concat(arena, u8, &.{ place, ".", name });
+                    if (field == .string) {
+                        const known = context.action.names(inner) != null;
+                        if (known or check_random_inputs.id_or_name(field.string)) continue;
+                    }
+                    try made.put(name, try generator.value_make(context, inner, field));
+                }
+                return .{ .object = made };
+            },
+            .string => |text| {
+                if (try generator.key_text(context, place, text)) |key| return .{ .string = key };
+                if (!generator.chance(context.vary)) return recorded;
+                return .{ .string = try generator.string_make(context, place, text) };
+            },
+            .integer, .float => {
+                if (!generator.chance(context.vary)) return recorded;
+                return generator.number_make(context, place, recorded);
+            },
+            .bool => |flag| return .{ .bool = flag != generator.chance(context.vary) },
+            .null, .number_string => return recorded,
+        }
+    }
+
+    fn array_value(
+        generator: *Generator,
+        context: *Context,
+        place: []const u8,
+        recorded: []const json.Value,
+    ) error{ OutOfMemory, TableNotRead }!json.Value {
+        const arena = generator.arena;
+        const inner = try std.mem.concat(arena, u8, &.{ place, "[]" });
+        var length: usize = recorded.len;
+        if (context.length) |settled| {
+            length = settled;
+        } else if (generator.chance(context.vary)) {
+            const way = generator.way_choose(&.{ .{ .array_few, 3 }, .{ .array_many, 1 } });
+            const most: u32 = if (way == .array_few) 4 else list_length_max;
+            length = generator.prng.range_inclusive(u32, 1, most);
+        }
+        const rows_named = for (context.action.held.keys()) |other| {
+            if (!std.mem.startsWith(u8, other, inner)) continue;
+            if (context.action.names(other) != null) break true;
+        } else false;
+        var made: json.Array = .init(arena);
+        for (0..length) |index| {
+            if (recorded.len == 0) break;
+            const from = if (index < recorded.len) index else generator.prng.index(recorded);
+            const used_before = context.used.count();
+            const item = try generator.value_make(context, inner, recorded[from]);
+            // No more rows to name: one that would repeat another is
+            // mostly left out.
+            const repeats = rows_named and context.used.count() == used_before;
+            if (index >= recorded.len and repeats and !generator.chance(10)) break;
+            try made.append(item);
+        }
+        if (made.items.len > 0 and !context.worker and generator.chance(10)) {
+            // The same one twice, its numbers its own.
+            var twin = try json_copy(arena, made.items[generator.prng.index(made.items)]);
+            if (twin == .object) for (twin.object.keys(), twin.object.values()) |name, *field| {
+                if (field.* != .integer and field.* != .float) continue;
+                const field_place = try std.mem.concat(arena, u8, &.{ inner, ".", name });
+                field.* = try generator.number_make(context, field_place, field.*);
+            };
+            try made.append(twin);
+        }
+        return .{ .array = made };
+    }
+
+    fn number_make(
+        generator: *Generator,
+        context: *Context,
+        place: []const u8,
+        recorded: json.Value,
+    ) !json.Value {
+        const prng = &generator.prng;
+        const column = column_of(place);
+        const same = row_number(context.rows.items, column);
+        var near: std.ArrayListUnmanaged(i64) = .empty;
+        if (context.rows.getLastOrNull()) |row| for (row.fields) |*field| {
+            if (field.cell == .integer) try near.append(generator.arena, field.cell.integer);
+        };
+        var limits: std.ArrayListUnmanaged(i64) = .empty;
+        for (generator.tables.limits) |*limit| {
+            if (std.mem.eql(u8, limit.column, column)) {
+                try limits.append(generator.arena, limit.number);
+            }
+        }
+        const seen: []const json.Value = if (context.action.numbers.get(place)) |list|
+            list.items
+        else
+            &.{recorded};
+        const step = @as(i64, prng.int_inclusive(u8, 3)) - 1;
+        const beside: i64 = if (step == 2) 0 else step;
+        switch (generator.way_choose(&.{
+            .{ .number_seen, 30 },
+            .{ .number_same, if (same != null) 40 else 0 },
+            .{ .number_small, 30 },
+            .{ .number_about, 10 },
+            .{ .number_near, if (near.items.len > 0) 15 else 0 },
+            .{ .number_limit, if (limits.items.len > 0) 6 else 0 },
+            .{ .number_extreme, 4 },
+        })) {
+            .number_seen => return seen[prng.index(seen)],
+            .number_same => return .{ .integer = same.? },
+            .number_small => return .{ .integer = prng.range_inclusive(u8, 1, 10) },
+            .number_about => {
+                const about = seen[prng.index(seen)];
+                if (about != .integer) return about;
+                const most = @min(@abs(about.integer), number_max / 2) * 2 + 1;
+                return .{ .integer = @intCast(prng.int_inclusive(u64, most)) };
+            },
+            .number_near => return .{ .integer = near.items[prng.index(near.items)] +| beside },
+            .number_limit => {
+                return .{ .integer = limits.items[prng.index(limits.items)] +| beside };
+            },
+            .number_extreme => return generator.number_extreme(recorded),
+            else => unreachable,
+        }
+    }
+
+    fn number_extreme(generator: *Generator, recorded: json.Value) json.Value {
+        const prng = &generator.prng;
+        switch (prng.int_inclusive(u8, 3)) {
+            0 => return .{ .integer = 0 },
+            1 => return .{ .integer = -1 },
+            // One that is not whole.
+            2 => return .{ .float = switch (recorded) {
+                .integer => |integer| @as(f64, @floatFromInt(@min(@abs(integer), 1 << 40))) + 0.5,
+                else => 0.5,
+            } },
+            // Beside a power of two, up to the last whole number a
+            // JavaScript number holds, and one past it.
+            else => {
+                const power = @as(i64, 1) << prng.range_inclusive(u6, 4, 53);
+                return .{ .integer = power - prng.int_inclusive(u8, 1) };
+            },
+        }
+    }
+
+    fn string_make(
+        generator: *Generator,
+        context: *Context,
+        place: []const u8,
+        recorded: []const u8,
+    ) ![]const u8 {
+        const arena = generator.arena;
+        const prng = &generator.prng;
+        const same = try generator.row_text(context, column_of(place));
+        const choices: ?[]const []const u8 = for (generator.tables.choices) |list| {
+            if (list_holds(list, recorded)) break list;
+        } else null;
+        const others = generator.inputs.texts.keys();
+        const base = if (recorded.len > 0) recorded else generator.word();
+        const made: []const u8 = switch (generator.way_choose(&.{
+            .{ .string_seen, 30 },
+            .{ .string_choice, if (choices != null) 80 else 0 },
+            .{ .string_word, if (choices == null) 20 else 0 },
+            .{ .string_other, if (choices == null and others.len > 0) 7 else 0 },
+            .{ .string_same, if (same != null) 40 else 0 },
+            .{ .string_part, 4 },
+            .{ .string_special, 4 },
+            .{ .string_empty, 4 },
+            .{ .string_long, 2 },
+        })) {
+            .string_seen => recorded,
+            // A `$name` it may be.
+            .string_same => return same.?,
+            .string_choice => choices.?[prng.index(choices.?)],
+            .string_word => try std.fmt.allocPrint(arena, "{s} {d}", .{
+                generator.word(), prng.int_inclusive(u8, 99),
+            }),
+            .string_other => others[prng.index(others)],
+            .string_part => part: {
+                const start = prng.index(base);
+                const end = @min(base.len, start + prng.range_inclusive(u8, 1, 4));
+                break :part base[start..end];
+            },
+            .string_special => try std.mem.concat(arena, u8, &.{
+                if (prng.boolean()) base else "", specials[prng.index(&specials)],
+            }),
+            .string_empty => "",
+            .string_long => long: {
+                const size = @as(u32, 10) << prng.int_inclusive(u5, 9);
+                const text = try arena.alloc(u8, size);
+                for (text, 0..) |*byte, index| byte.* = base[index % base.len];
+                break :long text;
+            },
+            else => unreachable,
+        };
+        // Cut in a character, or a `$name` where none is meant.
+        if (!std.unicode.utf8ValidateSlice(made)) return recorded;
+        if (std.mem.indexOfScalar(u8, made, '$') != null) return recorded;
+        return generator.fixed_text("{s}", .{made});
+    }
+
+    /// What a row the request names holds in this column.
+    fn row_text(generator: *Generator, context: *Context, column: []const u8) !?[]const u8 {
+        var from = context.rows.items.len;
+        while (from > 0) {
+            from -= 1;
+            const row = &context.rows.items[from];
+            const cell = row.get(column) orelse continue;
+            if (cell == .text) return generator.text_of(row, column, cell.text);
+        }
+        return null;
+    }
+
+    /// The structure broken, which no page of the application does: a
+    /// field dropped, a value of another type, a list with none.
+    fn break_structure(generator: *Generator, root: *json.Value) !void {
+        const prng = &generator.prng;
+        var places: std.ArrayListUnmanaged(*json.Value) = .empty;
+        try places.append(generator.arena, root);
+        // Bounded: each value of the request once.
+        var index: usize = 0;
+        while (index < places.items.len) : (index += 1) switch (places.items[index].*) {
+            .array => |array| for (array.items) |*item| try places.append(generator.arena, item),
+            .object => |object| for (object.values()) |*item| {
+                try places.append(generator.arena, item);
+            },
+            else => {},
+        };
+        const chosen = places.items[prng.index(places.items)];
+        if (chosen.* == .object and chosen.object.count() > 0) {
+            // What a step sends is an object: of the whole, only a field.
+            if (chosen == root or generator.chance(60)) {
+                const keys = chosen.object.keys();
+                chosen.object.orderedRemoveAt(prng.index(keys));
+                return;
+            }
+        }
+        if (chosen == root) return;
+        const others = [_]json.Value{
+            .null,
+            .{ .bool = true },
+            .{ .bool = false },
+            .{ .integer = 0 },
+            .{ .integer = 1 },
+            .{ .string = "" },
+            .{ .string = "text" },
+            .{ .array = .init(generator.arena) },
+            .{ .object = .init(generator.arena) },
+        };
+        chosen.* = others[prng.index(&others)];
+    }
+
+    // =================================================================
+    // Chance
+    // =================================================================
+
+    fn chance(generator: *Generator, percent: u32) bool {
+        assert(percent <= 100);
+        return generator.prng.chance(PRNG.ratio(percent, 100));
+    }
+
+    fn weight_random(generator: *Generator) u32 {
+        return weights_tenths[generator.prng.index(&weights_tenths)];
+    }
+
+    fn word(generator: *Generator) []const u8 {
+        return words[generator.prng.index(&words)];
+    }
+
+    fn key_random(generator: *Generator, keys: KeySet) u32 {
+        assert(keys.count() > 0);
+        const nth = generator.prng.int_inclusive(usize, keys.count() - 1);
+        var iterator = keys.iterate();
+        for (0..nth) |_| _ = iterator.next().?;
+        return @intCast(iterator.next().?);
+    }
+
+    fn way_choose(generator: *Generator, options: []const Option) Way {
+        var total: u64 = 0;
+        for (options) |option| total += option[1] * generator.ways.get(option[0]);
+        assert(total > 0);
+        var at = generator.prng.int_inclusive(u64, total - 1);
+        for (options) |option| {
+            const weight = option[1] * generator.ways.get(option[0]);
+            if (at < weight) return option[0];
+            at -= weight;
+        }
+        unreachable;
+    }
+};
+
+/// The longest list made: past what a handle can write a row for each of.
+const list_length_max = 30;
+
+/// Lengths a limit is likely at, and one past it: a handle makes at most
+/// `writes_max` writes, so that one or two for each element of a list end
+/// here.
+const lengths_edge = [_]u32{
+    writes_max / 2, writes_max / 2 + 1, writes_max - 1, writes_max, writes_max + 1,
+};
+
+/// The longest path sent: what `check_run.zig` sends at most, less room
+/// for its `$names`' values, which are longer than the names.
+const path_size_max = 3_000;
+
+/// The last whole number a JavaScript number holds.
+const number_max = (1 << 53) - 1;
+
+/// What is put after a text: what SQL, a search, HTML and JSON treat as
+/// more than itself, and characters of two and three bytes.
+const specials = [_][]const u8{
+    "%", "_", "'", "\"", "<b>", "&", "\n", "\u{e9}", "\u{6f22}", " ", "\\", "\u{1}",
+};
+
+/// The place of an action's requests that names rows by this key.
+fn place_naming(action: *const Action, key: u32, fresh: bool) ?[]const u8 {
+    for (action.held.keys()) |place| {
+        const names = action.names(place) orelse continue;
+        if (names.fresh == fresh and names.keys.is_set(key)) return place;
+    }
+    return null;
+}
+
+/// The field a place ends in: named as its column is, more often than
+/// not.
+fn column_of(place: []const u8) []const u8 {
+    const start = if (std.mem.lastIndexOfScalar(u8, place, '.')) |dot| dot + 1 else 0;
+    return std.mem.trimRight(u8, place[start..], "[]");
+}
+
+fn row_number(rows: []const Row, column: []const u8) ?i64 {
+    var from = rows.len;
+    while (from > 0) {
+        from -= 1;
+        const cell = rows[from].get(column) orelse continue;
+        if (cell == .integer) return cell.integer;
+    }
+    return null;
+}
+
+fn list_holds(list: []const []const u8, text: []const u8) bool {
+    for (list) |item| if (std.mem.eql(u8, item, text)) return true;
+    return false;
+}
+
+/// A name as SQL has it: bare when it can be, as a person writes it.
+fn sql_name(arena: std.mem.Allocator, name: []const u8) ![]const u8 {
+    const keyword = sqlite.c.sqlite3_keyword_check(name.ptr, @intCast(name.len)) != 0;
+    if (check_steps.name_valid(name) and !keyword) return name;
+    const buffer = try arena.alloc(u8, name.len * 2 + 2);
+    return check_random_tables.quoted(buffer, name) catch unreachable;
+}
+
+fn sql_text(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
+    const inner = try std.mem.replaceOwned(u8, arena, text, "'", "''");
+    return std.mem.concat(arena, u8, &.{ "'", inner, "'" });
+}
+
+/// A value in a path: a `$name` as it is, any other text as a path holds
+/// one.
+fn path_text_write(writer: anytype, text: []const u8) !void {
+    if (text.len > 1 and text[0] == '$' and check_random_inputs.id_or_name(text)) {
+        return writer.writeAll(text);
+    }
+    for (text) |byte| switch (byte) {
+        'a'...'z', 'A'...'Z', '0'...'9', '-', '.', '_', '~' => try writer.writeByte(byte),
+        else => try writer.print("%{X:0>2}", .{byte}),
+    };
+}
+
+/// JSON on one line, spaced as a person writes it.
+pub fn data_text(arena: std.mem.Allocator, value: json.Value) error{OutOfMemory}![]const u8 {
+    var text: std.ArrayListUnmanaged(u8) = .empty;
+    try data_write(text.writer(arena), value);
+    return text.items;
+}
+
+/// Recursion as deep as `value`, which JSON's parser read.
+fn data_write(writer: anytype, value: json.Value) error{OutOfMemory}!void {
+    switch (value) {
+        .object => |object| {
+            try writer.writeByte('{');
+            for (object.keys(), object.values(), 0..) |name, field, index| {
+                if (index > 0) try writer.writeAll(", ");
+                try json.stringify(name, .{}, writer);
+                try writer.writeAll(": ");
+                try data_write(writer, field);
+            }
+            try writer.writeByte('}');
+        },
+        .array => |array| {
+            try writer.writeByte('[');
+            for (array.items, 0..) |item, index| {
+                if (index > 0) try writer.writeAll(", ");
+                try data_write(writer, item);
+            }
+            try writer.writeByte(']');
+        },
+        .float => |real| try check_steps.value_write(writer, .{ .real = real }),
+        .null, .bool, .integer, .number_string, .string => try json.stringify(value, .{}, writer),
+    }
+}
+
+/// Recursion as deep as `value`, which JSON's parser read.
+fn json_copy(arena: std.mem.Allocator, value: json.Value) error{OutOfMemory}!json.Value {
+    switch (value) {
+        .object => |object| {
+            var copy: json.ObjectMap = .init(arena);
+            for (object.keys(), object.values()) |name, field| {
+                try copy.put(name, try json_copy(arena, field));
+            }
+            return .{ .object = copy };
+        },
+        .array => |array| {
+            var copy: json.Array = .init(arena);
+            for (array.items) |item| try copy.append(try json_copy(arena, item));
+            return .{ .array = copy };
+        },
+        else => return value,
+    }
+}
+
+/// A copy with the `$name` `from` made `to`, wherever it stands for a
+/// value.
+fn name_replaced(
+    arena: std.mem.Allocator,
+    value: json.Value,
+    from: []const u8,
+    to: []const u8,
+) error{OutOfMemory}!json.Value {
+    switch (value) {
+        .string => |text| {
+            const same = text.len > 1 and text[0] == '$' and std.mem.eql(u8, text[1..], from);
+            if (!same) return value;
+            return .{ .string = try std.mem.concat(arena, u8, &.{ "$", to }) };
+        },
+        .object => |object| {
+            var copy: json.ObjectMap = .init(arena);
+            for (object.keys(), object.values()) |name, field| {
+                try copy.put(name, try name_replaced(arena, field, from, to));
+            }
+            return .{ .object = copy };
+        },
+        .array => |array| {
+            var copy: json.Array = .init(arena);
+            for (array.items) |item| try copy.append(try name_replaced(arena, item, from, to));
+            return .{ .array = copy };
+        },
+        else => return value,
+    }
+}
+
+/// A step of a test with this run's names, and with nothing it expects
+/// of a page or of what a worker was given.
+fn story_action(
+    arena: std.mem.Allocator,
+    action: *const check_steps.Action,
+    names: *const std.StringHashMapUnmanaged([]const u8),
+) !check_steps.Action {
+    switch (action.*) {
+        .request => |*request| {
+            var copy = request.*;
+            copy.path = try word_renamed(arena, request.path, names);
+            if (request.body) |body| copy.body = try word_renamed(arena, body, names);
+            copy.page = &.{};
+            return .{ .request = copy };
+        },
+        .let => |*let| return .{ .let = .{
+            .name = .{ .text = names.get(let.name.text).? },
+            .sql = try word_renamed(arena, let.sql, names),
+        } },
+        .worker_end => |*end| {
+            var copy = end.*;
+            // An earlier step used it: `check_before.zig`.
+            copy.id = .{ .text = names.get(end.id.text).? };
+            copy.given = null;
+            if (end.ending == .named) if (end.ending.named.data) |data| {
+                copy.ending.named.data = try word_renamed(arena, data, names);
+            };
+            return .{ .worker_end = copy };
+        },
+        .at, .after => return action.*,
+        .expect => unreachable,
+    }
+}
+
+fn word_renamed(
+    arena: std.mem.Allocator,
+    from: check_steps.Word,
+    names: *const std.StringHashMapUnmanaged([]const u8),
+) !check_steps.Word {
+    var text: std.ArrayListUnmanaged(u8) = .empty;
+    var pos: usize = 0;
+    while (check_steps.name_next(from.text, pos)) |found| {
+        try text.appendSlice(arena, from.text[pos .. found.start + 1]);
+        const name = from.text[found.start + 1 .. found.end];
+        try text.appendSlice(arena, names.get(name) orelse name);
+        pos = found.end;
+    }
+    try text.appendSlice(arena, from.text[pos..]);
+    // A statement is given to SQLite with its end.
+    return .{ .text = try text.toOwnedSliceSentinel(arena, 0) };
+}
+
+// =====================================================================
+// Tests
+// =====================================================================
+
+const testing = std.testing;
+
+const test_tables =
+    \\CREATE TABLE orders (id TEXT PRIMARY KEY, code TEXT UNIQUE, state TEXT);
+    \\CREATE TABLE lamps (id TEXT PRIMARY KEY);
+    \\INSERT INTO orders VALUES
+    \\  ('00000000000000000000000000000001', 'made-1', 'open'),
+    \\  ('00000000000000000000000000000002', 'made-2', 'open');
+;
+
+fn test_generator(arena: std.mem.Allocator, inputs: *const Inputs, tables: *Tables) Generator {
+    return .{
+        .arena = arena,
+        .prng = PRNG.from_seed(92),
+        .inputs = inputs,
+        .tables = tables,
+        .request_body_max = 4096,
+        .cron_intervals_ms = &.{},
+    };
+}
+
+test "random steps: a value is said so that another run has it too" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = arena_state.allocator();
+    var database = try check_random_tables.TestDatabase.init(arena, tmp.dir, test_tables);
+    defer database.deinit();
+
+    var tables = try Tables.open(arena, database.path);
+    defer tables.close();
+
+    const inputs: Inputs = .{ .arena = arena };
+    var generator = test_generator(arena, &inputs, &tables);
+    const id = "00000000000000000000000000000001";
+    const key: u32 = for (tables.keys, 0..) |*known, index| {
+        if (std.mem.eql(u8, known.table, "orders")) {
+            if (std.mem.eql(u8, known.column, "id")) break @intCast(index);
+        }
+    } else unreachable;
+    const row = (try tables.row(arena, key, id)).?;
+
+    // Nothing says which row it is: `state` is another's too.
+    try generator.fixed.put(arena, "open", {});
+    try testing.expectEqual(@as(?[]const u8, null), try generator.text_of(&row, "code", "made-1"));
+    try testing.expectEqual(@as(usize, 0), generator.made.items.len);
+
+    // Its id is a `$name`: the code is read by it, and named from then on.
+    try generator.names.append(arena, .{ .name = "mine", .value = .{ .text = id } });
+    try testing.expectEqualStrings("$mine", (try generator.text_of(&row, "id", id)).?);
+    for (0..2) |_| {
+        const text = try generator.text_of(&row, "code", "made-1");
+        try testing.expectEqualStrings("$code_1", text.?);
+    }
+    try testing.expectEqual(@as(usize, 1), generator.made.items.len);
+    try testing.expectEqualStrings(
+        "SELECT code FROM orders WHERE id = $mine",
+        generator.made.items[0].action.let.sql.text,
+    );
+    // What every run has is written as it is.
+    try generator.fixed.put(arena, "made-2", {});
+    try testing.expectEqualStrings("made-2", (try generator.text_of(&row, "code", "made-2")).?);
+}
+
+test "random steps: the row an action needs is made first" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = arena_state.allocator();
+    var database = try check_random_tables.TestDatabase.init(arena, tmp.dir, test_tables);
+    defer database.deinit();
+
+    var inputs = try check_random_inputs.test_inputs(arena,
+        \\ann POST /lamps {"id": "$lamp"}
+        \\    -> make_lamp ok
+        \\ann POST /lamps/$lamp/light
+        \\    -> light_lamp ok
+    );
+    // As the test, played, taught it.
+    const lamp = "0a" ** 16;
+    try inputs.run_begin(arena, database.path);
+    const made = try inputs.request_before(arena, "/lamps", "{\"id\": \"" ++ lamp ++ "\"}");
+    try database.execute("INSERT INTO lamps VALUES ('" ++ lamp ++ "')");
+    try inputs.request_after("make_lamp", made);
+    const lit = try inputs.request_before(arena, "/lamps/" ++ lamp ++ "/light", null);
+    try inputs.request_after("light_lamp", lit);
+    inputs.run_end();
+    try database.execute("DELETE FROM lamps");
+
+    var tables = try Tables.open(arena, database.path);
+    defer tables.close();
+
+    var generator = test_generator(arena, &inputs, &tables);
+    try generator.begin();
+    const light: Choice = .{ .action = inputs.actions.getPtr("light_lamp").?, .weight = 1 };
+    const plan = (try generator.row_missing(&light, "ann")).?;
+    try testing.expectEqualStrings("make_lamp", plan.maker.action.name);
+    try testing.expectEqual(@as(u32, 1), plan.missing);
+
+    // There is one: nothing is to be made.
+    try database.execute("INSERT INTO lamps VALUES ('" ++ lamp ++ "')");
+    try testing.expectEqual(@as(?Plan, null), try generator.row_missing(&light, "ann"));
+}
+
+test "random steps: data is written as a person spaces it" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const text = "{\"a\": [1, 2.5, null, true], \"b\": {\"c\": \"x\\ny\"}, \"d\": [], \"e\": {}}";
+    const value = try check_random_inputs.json_read(arena, text);
+    try testing.expectEqualStrings(text, try data_text(arena, value));
+}

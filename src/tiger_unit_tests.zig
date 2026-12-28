@@ -56,6 +56,7 @@ comptime {
     _ = @import("annotation_render_checks_test.zig");
     _ = @import("annotation_handle_end.zig");
     _ = @import("annotation_get_writes.zig");
+    _ = @import("annotation_query_limit.zig");
     _ = @import("annotation_statuses.zig");
     _ = @import("annotation_audit.zig");
     _ = @import("audit_facts.zig");
@@ -143,6 +144,7 @@ comptime {
     _ = @import("framework/message_pool.zig");
     _ = @import("framework/multiversion.zig");
     _ = @import("framework/parse.zig");
+    _ = @import("framework/route_table.zig");
     _ = @import("framework/pending_dispatch.zig");
     _ = @import("framework/json_check.zig");
     _ = @import("framework/prefetch_params.zig");
@@ -189,6 +191,8 @@ comptime {
     _ = @import("framework/declines.zig");
     _ = @import("framework/live.zig");
     _ = @import("framework/server_streams.zig");
+    _ = @import("framework/saves.zig");
+    _ = @import("framework/server_saves.zig");
     _ = @import("framework/server_mutations.zig");
     _ = @import("framework/server_processes.zig");
     _ = @import("framework/failure_record.zig");
@@ -204,6 +208,11 @@ comptime {
     _ = @import("check_notes.zig");
     _ = @import("check_audit.zig");
     _ = @import("check_audit_list.zig");
+    _ = @import("check_random.zig");
+    _ = @import("check_random_less.zig");
+    _ = @import("check_random_tables.zig");
+    _ = @import("check_random_inputs.zig");
+    _ = @import("check_random_steps.zig");
     _ = @import("replay_command.zig");
 
     // NOTE: framework/stdx/* files are intentionally NOT imported
@@ -330,6 +339,7 @@ const excluded_files = [_][]const u8{
     "src/sim_sidecar_random.zig",
     "src/sim_sidecar_mutation_time.zig",
     "src/sim_sidecar_round_trips.zig",
+    "src/sim_sidecar_saves.zig",
     "src/sim_sidecar_sessions.zig",
     "src/sim_sidecar_sql_values.zig",
     // A test root of its own (`build_sidecar_sim` in build.zig), run by
@@ -363,6 +373,7 @@ const excluded_files = [_][]const u8{
     "src/integration_packs_tests.zig",
     "src/integration_tests_data.zig",
     "src/integration_tests_keep.zig",
+    "src/integration_tests_room.zig",
     "src/integration_tests_saves.zig",
     "src/project_tests.zig",
     // Imported by project_tests.zig, in its binary.
@@ -385,7 +396,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_dev_end.zig",
     "src/project_tests_reasons.zig",
     "src/project_tests_first_app.zig",
-    "src/project_tests_recipe_worker_progress.zig",
+    "src/project_tests_recipe_chaining_actions.zig",
     "src/project_tests_load_failure.zig",
     "src/project_tests_size.zig",
     "src/project_tests_assert.zig",

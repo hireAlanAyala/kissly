@@ -14,6 +14,7 @@ const constants = @import("framework/constants.zig");
 const pack_name = @import("framework/pack_name.zig");
 const pack_pass = @import("framework/pack_pass.zig");
 const pack_store = @import("framework/pack_store.zig");
+const saves = @import("framework/saves.zig");
 const Folder = @import("framework/pack_folder.zig").Folder;
 const Uploads = @import("framework/connection_upload.zig").Uploads;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
@@ -154,6 +155,51 @@ test "packs: a name in a save claims its file, and a save that fails claims none
         try std.testing.expect(row_saved(&h, "a"));
         try std.testing.expect(row_saved(&h, "b"));
     }
+}
+
+test "packs: no room to claim the file: the save is refused whole, and made when there is" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    try h.failures_record(8, false);
+    h.connect_sidecar();
+    h.connect_http();
+    // The page of the table of claims is full, and the row's has room.
+    var claimed: u8 = 1;
+    h.storage.script_execute_framework("PRAGMA max_page_count = 1;");
+    while (true) : (claimed += 1) {
+        const other = File.init(&h, .private, minute_ms, claimed);
+        h.storage.begin();
+        const claim = h.storage.pack_claim(other.store_key());
+        if (claim) h.storage.commit() else h.storage.rollback();
+        if (!claim) break;
+    }
+    try std.testing.expect(claimed > 1);
+
+    const file = File.init(&h, .private, minute_ms, claimed + 1);
+    var sql_buffer: [sql_size_max]u8 = undefined;
+    h.sidecar.write_sql = row_with(&sql_buffer, "a", file.name());
+    const op = h.wal.?.op;
+    const response = try post(&h);
+    try response.expect_failure(.nothing_applied);
+    try std.testing.expect(!row_saved(&h, "a"));
+    try std.testing.expect(!h.storage.pack_claimed(file.store_key()));
+    try std.testing.expectEqual(op, h.wal.?.op);
+    const record = h.failure_newest().?;
+    try std.testing.expectEqual(@intFromEnum(failure_record.Cause.disk_full), record.cause);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        record.text(),
+        "in the server's own write of a file's name",
+    ) != null);
+
+    h.storage.script_execute_framework("PRAGMA max_page_count = 1000000;");
+    h.prepare_next_request();
+    // A save that found the disk full ends them until there is room.
+    for (0..saves.look_ticks + 1) |_| h.tick_all();
+    try (try post(&h)).expect_ok();
+    try std.testing.expect(h.storage.pack_claimed(file.store_key()));
 }
 
 test "packs: what looks like a name and is not is stored as text" {

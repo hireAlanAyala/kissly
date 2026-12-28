@@ -46,6 +46,7 @@ comptime {
     _ = @import("sim_sidecar_calls.zig");
     _ = @import("sim_sidecar_random.zig");
     _ = @import("sim_sidecar_mutation_time.zig");
+    _ = @import("sim_sidecar_saves.zig");
     _ = @import("sim_sidecar_engine.zig");
     _ = @import("sim_sidecar_files.zig");
     _ = @import("sim_sidecar_packs.zig");

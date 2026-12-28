@@ -14,7 +14,8 @@
 //!
 //! Each step moves time on by a random number of ticks (one, a few, or
 //! up to a few intervals), then perhaps starts the cron the schedule
-//! names, or ends the one running, applied, failed or refused for room.
+//! names, or ends the one running: applied, failed, refused for room, or
+//! its save not taken (due again at once, the failures left).
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -46,6 +47,7 @@ const Model = struct {
         const interval: u64 = c.interval_ticks;
         return switch (outcome) {
             .applied, .no_room => interval,
+            .unsaved => 0,
             .failed => wait: {
                 const cap = @max(interval, constants.cron_backoff_max_ticks);
                 const doublings = @min(c.failures - 1, 40);
@@ -85,6 +87,7 @@ const Stats = struct {
     applied: u64 = 0,
     failed: u64 = 0,
     no_room: u64 = 0,
+    unsaved: u64 = 0,
     failures_most: u32 = 0,
     capped: u64 = 0,
     ties: u64 = 0,
@@ -101,15 +104,17 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         run(&prng, &stats, @min(events_max - stats.steps, 10_000));
     }
     log.info("cron fuzz: steps={d} runs={d} applied={d} failed={d} no_room={d} " ++
-        "failures_most={d} capped={d} ties={d}", .{
-        stats.steps,   stats.runs,          stats.applied, stats.failed,
-        stats.no_room, stats.failures_most, stats.capped,  stats.ties,
+        "unsaved={d} failures_most={d} capped={d} ties={d}", .{
+        stats.steps,   stats.runs,    stats.applied,       stats.failed,
+        stats.no_room, stats.unsaved, stats.failures_most, stats.capped,
+        stats.ties,
     });
     if (events_max >= 10_000) {
         // The steps reached what they are for.
         assert(stats.applied > 0);
         assert(stats.failed > 0);
         assert(stats.no_room > 0);
+        assert(stats.unsaved > 0);
         assert(stats.capped > 0);
         assert(stats.ties > 0);
     }
@@ -211,6 +216,7 @@ fn step_finish(
         .applied = 4,
         .failed = 4,
         .no_room = 1,
+        .unsaved = 1,
     });
     const c = &model.crons[index];
     switch (outcome) {
@@ -223,6 +229,7 @@ fn step_finish(
             stats.failed += 1;
         },
         .no_room => stats.no_room += 1,
+        .unsaved => stats.unsaved += 1,
     }
     stats.failures_most = @max(stats.failures_most, c.failures);
     const wait = Model.wait_after(c, outcome);

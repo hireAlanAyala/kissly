@@ -10,6 +10,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
+const project_tests_check_random = @import("project_tests_check_random.zig");
 const Shell = @import("shell.zig");
 
 /// Run `tiger-web check` in the project, and hold it to its exit code
@@ -144,12 +145,19 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     // Nothing but the scaffold and its packages: no build came before.
     try check_expect(shell, project, 2, .{ .stderr = "nothing checked: the project has no tests" });
     try dir.makeDir("tests");
+    try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
+    // Requests of its own too, and the same twice.
+    for (0..2) |_| try check_expect(shell, project, 0, .{
+        .stdout = "1 test passed, 3 steps\n" ++
+            "6400 random requests in 32 runs: nothing went wrong\n",
+    });
     try dir.writeFile(.{ .sub_path = "src/keep_item.ts", .data = keep_item });
     try dir.writeFile(.{ .sub_path = "src/drop_item.ts", .data = drop_item });
     try dir.writeFile(.{ .sub_path = "src/list_kept.ts", .data = list_kept });
     try tests_passing(shell, project, dir);
     try tests_failing(shell, project, dir, &failing);
     try tests_workers(shell, project, dir);
+    try project_tests_check_random.check(shell, project, dir);
     try tests_refused(shell, project, dir);
 
     // The handler that runs is the project's, as it is now: one that
@@ -196,7 +204,7 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
             "  |\n" ++
             "  = create_item: [route] .create_item: id is undefined: this path's parameters are " ++
             "`id`, and a field the body does not have is undefined; the action did not run. " ++
-            "Leave id out if the action has none (at src/create_item.ts:10:12)\n" ++
+            "Leave id out if the action has none (at src/create_item.ts:12:12)\n" ++
             "\n" ++
             "1 of 1 test failed\n",
     });
@@ -369,7 +377,7 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
 }
 
 /// Three actions beside the scaffold's: an item that is its maker's, by
-/// the cookie; its end, whose path matches too; and the page that lists
+/// the cookie; its end, on any other shelf; and the page that lists
 /// only a person's own.
 const keep_item =
     \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
@@ -440,7 +448,7 @@ const list_kept =
     \\
     \\// [prefetch] .list_kept
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { kept: db.queryAll("SELECT id FROM items WHERE name = ?1", [ctx.visitor]) };
+    \\  return { kept: db.queryAll("SELECT id FROM items WHERE name = ?1 LIMIT 5", [ctx.visitor]) };
     \\}
     \\
     \\// [handle] .list_kept
@@ -471,10 +479,8 @@ const items_test =
 /// What holds passes, and is the same twice; and what may prove nothing
 /// is said, and fails nothing.
 fn tests_passing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
-    try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
     // Not a test, by its name.
     try dir.writeFile(.{ .sub_path = "tests/notes.md", .data = "nothing\n" });
-    try check_expect(shell, project, 0, .{ .stdout = "1 test passed, 3 steps\n" });
 
     // A person is a browser, with a cookie of its own; a database and a
     // process of handlers are one test's; the clock stands, in UTC.
@@ -501,7 +507,7 @@ fn tests_passing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         \\cat GET /kept
         \\    -> list_kept ok
         \\    shows "You keep 0"
-        \\cat POST /kept/$other {"drop": true}
+        \\cat POST /shelf/$other {"drop": true}
         \\    -> drop_item ok
         \\bob GET /kept
         \\    -> list_kept ok
@@ -513,8 +519,10 @@ fn tests_passing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     });
     defer dir.deleteFile("tests/kept.test") catch {};
 
-    try check_expect(shell, project, 0, .{ .stdout = "2 tests passed, 14 steps\n" });
-    try check_expect(shell, project, 0, .{ .stdout = "2 tests passed, 14 steps\n" });
+    const both = [_][]const u8{ "tests/items.test", "tests/kept.test" };
+    for (0..2) |_| try check_tests_expect(shell, project, &both, 0, .{
+        .stdout = "2 tests passed, 14 steps\n",
+    });
 
     try dir.writeFile(.{ .sub_path = "tests/slips.test", .data = 
         \\test: slips that pass
@@ -534,9 +542,10 @@ fn tests_passing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     });
     defer dir.deleteFile("tests/slips.test") catch {};
 
-    try check_expect(shell, project, 0, .{ .stdout = "note: tests/slips.test:5: no page of any " ++
-        "test says \"Lmap\", so this `hides` would hold with a letter wrong: a test whose page " ++
-        "`shows` it settles that\n" ++
+    const all = both ++ [_][]const u8{"tests/slips.test"};
+    try check_tests_expect(shell, project, &all, 0, .{ .stdout = "note: " ++
+        "tests/slips.test:5: no page of any test says \"Lmap\", so this `hides` " ++
+        "would hold with a letter wrong: a test whose page `shows` it settles that\n" ++
         "note: tests/slips.test:3: `create_item` never answered `ok` to a request with " ++
         "\"nam\": misspelt, it would be refused too\n" ++
         "note: tests/slips.test:12: `$lmap` is written once, and is a letter from `$lamp`: a " ++
@@ -1109,22 +1118,23 @@ const failing = [_]Failing{
         .written =
         \\test: another action on the path
         \\
-        \\ann POST /kept/$item {"sure": true}
+        \\let shelf = SELECT 'kept'
+        \\ann POST /$shelf/$item {"sure": true}
         \\    -> drop_item ok
         \\
         ,
         .shown = 
         \\failed: another action on the path
-        \\ --> {file}:4:8
+        \\ --> {file}:5:8
         \\  |
-        \\3 | ann POST /kept/$item {"sure": true}
-        \\4 |     -> drop_item ok
+        \\4 | ann POST /$shelf/$item {"sure": true}
+        \\5 |     -> drop_item ok
         \\  |        ^^^^^^^^^ `keep_item` answered: ok
         \\  |
         \\
     ++
-        "  = note: `drop_item` and `keep_item` share this path, and their `rout" ++
-        "e` functions chose `keep_item`\n" ++
+        "  = note: with the values of its `$names`, this address is `keep_item`" ++
+        "'s\n" ++
         \\  = page: Kept at 1/1/2026, 12:00:00 AM
         \\  = this step wrote:
         \\
@@ -1148,8 +1158,10 @@ fn tests_workers(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     defer for (handlers) |file| dir.deleteFile(file[0]) catch {};
 
     try dir.writeFile(.{ .sub_path = "tests/time.test", .data = time_test });
-    try check_expect(shell, project, 0, .{ .stdout = "2 tests passed, 27 steps\n" });
-    try check_expect(shell, project, 0, .{ .stdout = "2 tests passed, 27 steps\n" });
+    const both = [_][]const u8{ "tests/items.test", "tests/time.test" };
+    for (0..2) |_| try check_tests_expect(shell, project, &both, 0, .{
+        .stdout = "2 tests passed, 27 steps\n",
+    });
     try dir.deleteFile("tests/time.test");
     try tests_failing(shell, project, dir, &failing_workers);
 }

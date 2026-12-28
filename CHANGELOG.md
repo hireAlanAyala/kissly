@@ -6,7 +6,62 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#TBD](https://github.com/hireAlanAyala/tiger_web/pull/TBD)
+- [#170](https://github.com/hireAlanAyala/tiger_web/pull/170)
+
+  `tiger-web check` tries what you did not think of.
+
+  - When all the tests pass, it sends 6,400 requests of its own to your handlers, made of what your
+    tests send and of the rows there are: in other orders, twice, as someone else, with other
+    amounts and longer lists. Nothing is declared for it, and the same code and tests give the same
+    requests. It adds 4 seconds to the example shop's check.
+  - An error thrown, an `assert` that did not hold, a write the database refused, a limit passed and
+    a handler that ended its process are each shown with the shortest steps that bring them,
+    written as a test in `tigerweb/check/found/`. `mv` it to `tests/` to keep it.
+  - It says which statuses nothing reached, and which actions no test sends.
+  - Breaking: `check` exits with 1 when one of these requests goes wrong, and when a handler
+    answers a call of your own tests otherwise when it is asked the same again: it keeps something
+    in a variable from one request to the next.
+
+- [#169](https://github.com/hireAlanAyala/tiger_web/pull/169)
+
+  Rules of the handlers' syntax that were decided and not yet held to.
+
+  - Breaking: every `db.queryAll` ends with `LIMIT` and a number written in the SQL, in a prefetch
+    and in a worker, or the build refuses it. `LIMIT ?1` with `[50]` becomes `LIMIT 50` with `[]`.
+    A list that is short for another reason says its number too.
+  - Breaking: the address alone decides which action a request is for. Where two routes match one,
+    fixed text wins over a parameter (`/items/new` over `/items/:name`), and the build refuses two
+    of which neither wins. A `route` that returns `null` has refused the request: no other route is
+    tried.
+  - Breaking: handlers and workers run in American English (`en-US`), whatever the machine's
+    language is, as they run in UTC. A page that relied on the machine's names its locale:
+    `toLocaleString("de-DE")`.
+  - Breaking: `ctx.id` is `null` when an action has no id, where it was 32 zeros. TypeScript says
+    `string | null`: a function of yours that is given `ctx.id` takes both. The build refuses a
+    `route` that writes an id of 32 zeros (leave `id` out), and an address with one matches no
+    `:id`. In Rust it was an `Option` already.
+  - A cron's `prefetch` may compute what it asks with, `[ctx.now - 86_400_000]`, and may make more
+    than 4 queries, as a request's may. The build refused both.
+
+- [#168](https://github.com/hireAlanAyala/tiger_web/pull/168)
+
+  A server that cannot save goes on answering pages, says what is wrong once, and saves again by
+  itself.
+
+  - With under 64 MB free on the disk a running server refuses saves, and takes them again at 128
+    MB. A disk that was full stopped the server at each save.
+  - While another program holds the database's lock, only the first save waits for it, one second.
+    Every save did, and the whole site with it.
+  - When the last save is more than an hour ahead of the clock, nothing is saved until the clock is
+    set, or `start --clock-is-right=<today>` says that it is right. New saves took the wrong time
+    of the last one, for as long as the clock was behind it. A clock that jumps ahead by more than
+    an hour is said in the log.
+  - What a worker's run ended with, and a cron's run, wait until saves are taken again. After two
+    tries the worker's result was given up.
+  - A database that may not be written, one that is damaged and one that is no database any more
+    are causes of their own in the failure record. All were `database_fault`.
+
+- [#167](https://github.com/hireAlanAyala/tiger_web/pull/167)
 
   An error says nothing false, and its reason is where the error is.
 
@@ -37,6 +92,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     write-ahead log is format 7; older logs are read.
   - Every line of the log about a request or a worker begins with its reference and names the
     action.
+
+- [#161](https://github.com/hireAlanAyala/tiger_web/pull/161)
+
+  The first recipe is "Chaining actions", and teaches what to do when a feature
+  is too big for one action: save where the job is, and let the next step pick it up.
 
 - [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
 

@@ -35,6 +35,7 @@ const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
 comptime {
     _ = @import("integration_tests_data.zig");
     _ = @import("integration_tests_keep.zig");
+    _ = @import("integration_tests_room.zig");
     _ = @import("integration_tests_saves.zig");
 }
 

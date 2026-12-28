@@ -32,6 +32,7 @@ const pack_admission = @import("pack_admission.zig");
 const pack_store = @import("pack_store.zig");
 const parse = @import("parse.zig");
 const protocol = @import("protocol.zig");
+const saves = @import("saves.zig");
 
 pub const Unit = enum { count, bytes, milliseconds };
 
@@ -291,8 +292,8 @@ pub const met = [_]Limit{
     }),
     of(.database, protocol, "queries_ahead_max", .count, .{
         .what = "Queries of one prefetch the server runs before it calls the handler",
-        .why = "A request's prefetch with more takes a second call to the handler, which the " ++
-            "build says; a cron has no second call, and the build refuses it.",
+        .why = "A prefetch with more takes a second call to the handler and works the same; " ++
+            "the build lists the requests that do.",
     }),
     of(.database, protocol, "writes_max", .count, .{
         .what = "Writes one handle makes",
@@ -329,7 +330,17 @@ pub const met = [_]Limit{
     of(.database, disk, "free_min", .bytes, .{
         .what = "Free room on the database's disk",
         .why = "With less a start is refused, and the failure record is kept only when this " ++
-            "much stays free after it.",
+            "much stays free after it. A running server refuses saves, and answers pages.",
+    }),
+    of(.database, disk, "free_resume", .bytes, .{
+        .what = "Free room at which a running server that had too little saves again",
+        .why = "Twice the least, so that a disk that stays about there does not make it " ++
+            "stop and go on every second.",
+    }),
+    of(.database, saves, "clock_ahead_max_ms", .milliseconds, .{
+        .what = "How far the last save may be ahead of the clock",
+        .why = "Past it one of the two is wrong, and nothing is saved until the clock is " ++
+            "set, or a person says that it is right (`start --clock-is-right`).",
     }),
 
     // Workers.

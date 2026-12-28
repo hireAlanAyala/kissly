@@ -41,6 +41,7 @@ pub const names = [_][]const u8{
     "prefetch_params",
     "migrations",
     "check_steps",
+    "check_random",
     "pack_name",
     "pack_store",
 };

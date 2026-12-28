@@ -187,30 +187,30 @@ export interface RouteTableEntry {
 
 export const routeTable: RouteTableEntry[] = [
   {"operation":"remove_collection_member","method":"delete","pattern":"/collections/:id/members/:sub_id","query_params":[]},
-  {"operation":"delete_collection","method":"delete","pattern":"/collections/:id","query_params":[]},
-  {"operation":"delete_product","method":"delete","pattern":"/products/:id","query_params":[]},
-  {"operation":"get_product_inventory","method":"get","pattern":"/products/:id/inventory","query_params":[]},
-  {"operation":"get_collection","method":"get","pattern":"/collections/:id","query_params":[]},
-  {"operation":"get_order","method":"get","pattern":"/orders/:id","query_params":[]},
-  {"operation":"get_product","method":"get","pattern":"/products/:id","query_params":[]},
-  {"operation":"list_collections","method":"get","pattern":"/collections","query_params":[]},
-  {"operation":"list_orders","method":"get","pattern":"/orders","query_params":[]},
-  {"operation":"list_products","method":"get","pattern":"/products","query_params":["q"]},
-  {"operation":"page_load_login","method":"get","pattern":"/login","query_params":[]},
-  {"operation":"page_load_dashboard","method":"get","pattern":"/","query_params":[]},
   {"operation":"transfer_inventory","method":"post","pattern":"/products/:id/transfer-inventory/:sub_id","query_params":[]},
   {"operation":"add_collection_member","method":"post","pattern":"/collections/:id/members","query_params":[]},
   {"operation":"cancel_order","method":"post","pattern":"/orders/:id/cancel","query_params":[]},
   {"operation":"complete_order","method":"post","pattern":"/orders/:id/complete","query_params":[]},
+  {"operation":"get_product_inventory","method":"get","pattern":"/products/:id/inventory","query_params":[]},
   {"operation":"retry_payment","method":"post","pattern":"/orders/:id/retry_payment","query_params":[]},
   {"operation":"logout_everywhere","method":"post","pattern":"/logout/everywhere","query_params":[]},
   {"operation":"request_login_code","method":"post","pattern":"/login/request","query_params":[]},
   {"operation":"verify_login_code","method":"post","pattern":"/login/verify","query_params":[]},
+  {"operation":"delete_collection","method":"delete","pattern":"/collections/:id","query_params":[]},
+  {"operation":"delete_product","method":"delete","pattern":"/products/:id","query_params":[]},
+  {"operation":"get_collection","method":"get","pattern":"/collections/:id","query_params":[]},
+  {"operation":"get_order","method":"get","pattern":"/orders/:id","query_params":[]},
+  {"operation":"get_product","method":"get","pattern":"/products/:id","query_params":[]},
+  {"operation":"update_product","method":"put","pattern":"/products/:id","query_params":[]},
   {"operation":"create_collection","method":"post","pattern":"/collections","query_params":[]},
   {"operation":"create_order","method":"post","pattern":"/orders","query_params":[]},
   {"operation":"create_product","method":"post","pattern":"/products","query_params":[]},
+  {"operation":"list_collections","method":"get","pattern":"/collections","query_params":[]},
+  {"operation":"list_orders","method":"get","pattern":"/orders","query_params":[]},
+  {"operation":"list_products","method":"get","pattern":"/products","query_params":["q"]},
   {"operation":"logout","method":"post","pattern":"/logout","query_params":[]},
-  {"operation":"update_product","method":"put","pattern":"/products/:id","query_params":[]},
+  {"operation":"page_load_login","method":"get","pattern":"/login","query_params":[]},
+  {"operation":"page_load_dashboard","method":"get","pattern":"/","query_params":[]},
 ];
 
 /** `body_max` in .tigerweb: the most bytes of JSON a `route` may return. */
@@ -218,7 +218,7 @@ export const bodyMax = 8192;
 
 export interface PrefetchKeyInfo { key: string; mode: "query" | "queryAll"; }
 export const prefetchKeyMap = table<PrefetchKeyInfo[]>({"add_collection_member":[{"key":"collection","mode":"query"},{"key":"product","mode":"query"}],"cancel_order":[{"key":"order","mode":"query"},{"key":"items","mode":"queryAll"}],"complete_order":[{"key":"order","mode":"query"},{"key":"items","mode":"queryAll"}],"create_collection":[{"key":"existing","mode":"query"}],"create_order":[{"key":"existing","mode":"query"},{"key":"products","mode":"queryAll"}],"create_product":[{"key":"existing","mode":"query"}],"delete_collection":[{"key":"collection","mode":"query"}],"delete_product":[{"key":"product","mode":"query"}],"get_collection":[{"key":"collection","mode":"query"}],"get_order":[{"key":"order","mode":"query"}],"get_product":[{"key":"product","mode":"query"}],"get_product_inventory":[{"key":"product","mode":"query"}],"image_failed":[{"key":"product","mode":"query"}],"image_processed":[{"key":"product","mode":"query"}],"list_collections":[{"key":"collections","mode":"queryAll"}],"list_orders":[{"key":"orders","mode":"queryAll"}],"list_products":[{"key":"products","mode":"queryAll"}],"logout":[],"logout_everywhere":[],"order_email_failed":[{"key":"order","mode":"query"}],"order_email_sent":[{"key":"order","mode":"query"}],"page_load_dashboard":[{"key":"products","mode":"queryAll"},{"key":"collections","mode":"queryAll"},{"key":"orders","mode":"queryAll"}],"page_load_login":[{"key":"account","mode":"query"}],"payment_charged":[{"key":"order","mode":"query"}],"payment_declined":[{"key":"order","mode":"query"}],"payment_failed":[{"key":"order","mode":"query"}],"purge_login_codes":[{"key":"expired","mode":"queryAll"}],"remove_collection_member":[{"key":"collection","mode":"query"}],"request_login_code":[],"retry_payment":[{"key":"order","mode":"query"}],"transfer_inventory":[{"key":"source","mode":"query"},{"key":"target","mode":"query"}],"update_product":[{"key":"product","mode":"query"}],"verify_login_code":[{"key":"login_code","mode":"query"},{"key":"user","mode":"query"}]});
-export const prefetchParams = table<Array<{ params: any[] }>>({"add_collection_member":[{"params":[{"source":"id"}]},{"params":[{"source":"body_field","field":"product_id"}]}],"cancel_order":[{"params":[{"source":"id"},{"source":"visitor"},{"source":"user"}]},{"params":[{"source":"id"}]}],"complete_order":[{"params":[{"source":"id"},{"source":"visitor"},{"source":"user"}]},{"params":[{"source":"id"}]}],"create_collection":[{"params":[{"source":"id"}]}],"create_product":[{"params":[{"source":"id"}]}],"delete_collection":[{"params":[{"source":"id"}]}],"delete_product":[{"params":[{"source":"id"}]}],"get_collection":[{"params":[{"source":"id"}]}],"get_order":[{"params":[{"source":"id"},{"source":"visitor"},{"source":"user"}]}],"get_product":[{"params":[{"source":"id"}]}],"get_product_inventory":[{"params":[{"source":"id"}]}],"list_collections":[{"params":[{"source":"literal_int","value":50}]}],"list_orders":[{"params":[{"source":"visitor"},{"source":"user"},{"source":"literal_int","value":50}]}],"list_products":[{"params":[{"source":"body_field","field":"query"}]}],"logout":[],"logout_everywhere":[],"page_load_dashboard":[{"params":[{"source":"literal_int","value":50}]},{"params":[{"source":"literal_int","value":50}]},{"params":[{"source":"visitor"},{"source":"user"},{"source":"literal_int","value":50}]}],"page_load_login":[{"params":[{"source":"user"}]}],"purge_login_codes":[{"params":[{"source":"now"}]}],"remove_collection_member":[{"params":[{"source":"id"}]}],"request_login_code":[],"retry_payment":[{"params":[{"source":"id"},{"source":"visitor"},{"source":"user"}]}],"transfer_inventory":[{"params":[{"source":"id"}]},{"params":[{"source":"body_field","field":"target_id"}]}],"update_product":[{"params":[{"source":"id"}]}],"verify_login_code":[{"params":[{"source":"body_field","field":"email"}]},{"params":[{"source":"body_field","field":"email"}]}]});
+export const prefetchParams = table<Array<{ params: any[] }>>({"add_collection_member":[{"params":[{"source":"id"}]},{"params":[{"source":"body_field","field":"product_id"}]}],"cancel_order":[{"params":[{"source":"id"},{"source":"visitor"},{"source":"user"}]},{"params":[{"source":"id"}]}],"complete_order":[{"params":[{"source":"id"},{"source":"visitor"},{"source":"user"}]},{"params":[{"source":"id"}]}],"create_collection":[{"params":[{"source":"id"}]}],"create_product":[{"params":[{"source":"id"}]}],"delete_collection":[{"params":[{"source":"id"}]}],"delete_product":[{"params":[{"source":"id"}]}],"get_collection":[{"params":[{"source":"id"}]}],"get_order":[{"params":[{"source":"id"},{"source":"visitor"},{"source":"user"}]}],"get_product":[{"params":[{"source":"id"}]}],"get_product_inventory":[{"params":[{"source":"id"}]}],"list_collections":[{"params":[]}],"list_orders":[{"params":[{"source":"visitor"},{"source":"user"}]}],"list_products":[{"params":[{"source":"body_field","field":"query"}]}],"logout":[],"logout_everywhere":[],"page_load_dashboard":[{"params":[]},{"params":[]},{"params":[{"source":"visitor"},{"source":"user"}]}],"page_load_login":[{"params":[{"source":"user"}]}],"purge_login_codes":[{"params":[{"source":"now"}]}],"remove_collection_member":[{"params":[{"source":"id"}]}],"request_login_code":[],"retry_payment":[{"params":[{"source":"id"},{"source":"visitor"},{"source":"user"}]}],"transfer_inventory":[{"params":[{"source":"id"}]},{"params":[{"source":"body_field","field":"target_id"}]}],"update_product":[{"params":[{"source":"id"}]}],"verify_login_code":[{"params":[{"source":"body_field","field":"email"}]},{"params":[{"source":"body_field","field":"email"}]}]});
 
 // Generated from operations.json — always includes new operations.
 export const OperationValues = table<number>({"root":0,"create_product":1,"get_product":2,"list_products":3,"update_product":4,"delete_product":5,"get_product_inventory":6,"create_collection":7,"get_collection":8,"list_collections":9,"delete_collection":10,"add_collection_member":11,"remove_collection_member":12,"transfer_inventory":13,"create_order":14,"get_order":15,"list_orders":16,"complete_order":17,"cancel_order":18,"search_products":19,"page_load_dashboard":20,"request_login_code":21,"verify_login_code":22,"logout":23,"page_load_login":24,"charge_payment":25,"process_image":26,"send_order_email":27,"list_items":28,"create_item":29,"purge_login_codes":30,"logout_everywhere":31,"image_failed":32,"image_processed":33,"order_email_failed":34,"order_email_sent":35,"payment_charged":36,"payment_declined":37,"payment_failed":38,"retry_payment":39});
@@ -250,4 +250,4 @@ export const statuses = table<readonly string[]>({"add_collection_member":["not_
 /** The build this table was generated in: the scanner's digest of the
  *  project file the server is compiled with and of the manifest. The
  *  sidecar states it in READY; a server of another build refuses it. */
-export const buildDigest = 0xee68b42915561e2020c0ba26914520f9n;
+export const buildDigest = 0xe1a774fcedc7f4cae20ee5c384baf270n;

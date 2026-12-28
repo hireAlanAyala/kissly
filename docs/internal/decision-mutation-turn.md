@@ -99,9 +99,10 @@ process dead. The next one is woken then. Nothing is given back but the
 place: a time that was not used is a gap, and no order depends on there
 being none.
 
-**A request whose path names a read and a write.** Two routes can share
-a method and a path, and the handlers' `route` functions decide. Such a
-request joins as a two-trip mutation if any of them writes
+**A request whose path names a read and a write.** Two routes can match
+one address. The address decides which it is for
+(`decision-annotation-routing.md`), and the server does not lean on the
+sidecar having found the same. Such a request joins as a two-trip mutation if any of them writes
 (`Mutations.request_kind`, from the route table, at no cost for a GET,
 which no write may have). If it turns out to be the read, it leaves the
 queue at its route result and reads at the time it was given. A route
