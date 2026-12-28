@@ -115,3 +115,40 @@ mending before. That grades the way of working with an agent, not the tools.
 See also: `mission.md` (what is promised), `decision-correctness-tools.md`
 (our tools become the developer's), `decision-order-and-repeats.md` (the
 same edge, for the order of a person's actions).
+
+## An assert that never fires is not a zero
+
+(Owner, 2026-12-28: "If most don't trigger I'd call it a blessing. But they
+also act as correctness and documentation of the business rules.")
+
+Counting what an `assert` *found* sees one of its three uses. It also says the
+rule where the next person changes it, and it stops a wrong save on a live
+site that no test thought of. So count as well:
+
+- how many of the application's rules that must always hold have one, and
+  which have none. The booking application had 12 for 74 rules;
+- over the years, whether a new person or agent read it before changing the
+  rule, and whether it stopped a change that broke one.
+
+## Four jobs, and only one of them is finding
+
+The same holds for every mechanism we have (2026-12-28, from the owner's
+question). Ask which jobs it does, and count each its own way:
+
+| Job | Examples | How it is seen |
+|---|---|---|
+| **Prevents**: the mistake cannot be made | one change at a time, a save is whole or not at all, a build error | what attackers tried and could not do; how often the build refused, and what would have happened |
+| **Stops**: the mistake is made and does no harm | `assert`, a constraint, `.expectRows` | what it refused, in tests and on a live site; which rules have one |
+| **Says**: the next person knows the rule | `RULES.md`, an `assert`, a test's name, `audit.txt` | whether it was read before a change, and whether the change was right |
+| **Finds**: the mistake is shown | tests, random requests, replay | planted and real faults; how long from the fault to its cause |
+
+- **The stronger the job, the less there is to count.** Four attacks on the
+  booking application found no double booking, no double charge and no lost
+  save. A count of faults found gives the mechanisms behind that nothing.
+- **A tool that finds little may belong to another job.** Before calling it
+  weak, ask what it says or stops.
+- **A quiet mechanism is not proved by its quiet.** Take it away, or break
+  what it guards, and see that something goes wrong. If nothing does, it
+  earned nothing.
+- **Move a mistake up the table when it is ours**: from found, to stopped, to
+  impossible.

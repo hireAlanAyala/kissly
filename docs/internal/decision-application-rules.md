@@ -303,3 +303,20 @@ Nothing else here is the owner's decision.
 | 7. Write primitives | The same kind of rule going wrong in more than one real application, written by hand each time |
 | 8. A developer's model | The simulator (9) existing, to drive it |
 | 9. The simulator | Its turn in the plan (phase 4), or a real application's bug that only an order of requests or a fault would have shown |
+
+## Assert every rule that must always hold (owner, 2026-12-28)
+
+An application asserts all its invariants, not only the doubtful ones: "If
+most don't trigger I'd call it a blessing. But they also act as correctness
+and documentation of the business rules." It is what TigerBeetle does with its
+own code, and it changes no mechanism: `assert` stays as it is, without a
+message, and the rule in words is the comment above it.
+
+The limits stay. What a person can cause is a status. What time alone can make
+false is not an invariant: two agents who mended the booking application met an
+`assert` over two tables that the clock broke. A failed `assert` stops a
+request of somebody, so it says only what no correct run can break.
+
+The guide says so in `where-a-rule-goes.md`. Not built, and worth trying:
+`audit.txt` prints the comment above each `assert` beside its condition, so
+that the list reads as the application's rules.
