@@ -138,6 +138,7 @@ kind, `failure_record.kind_of`):
 |---|---|---|
 | not its doing (its request process closed, the time limit, a CALL not sent, the marker not written) | sent again; the second loss holds it | sent again; the second loss ends the run `operation_failed`, with `named` kept |
 | no log to record it in | waits for the restart, not counted | the same |
+| the server takes no saves (a full disk, a lock, the clock) | waits until it does, not counted | the same |
 | answered and refused | held | the run ends `operation_failed`, with `named` kept |
 
 It is never refused for room in the pending index. It dispatches at

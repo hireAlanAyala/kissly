@@ -159,7 +159,7 @@ const Fixture = struct {
                 .run_named_none => .run_named_none,
                 else => unreachable,
             };
-            wal.append_dispatch_end(.charge_payment, 1, completes, end, &f.scratch);
+            assert(wal.append_dispatch_end(.charge_payment, 1, completes, end, &f.scratch));
         }
     }
 
@@ -401,13 +401,13 @@ test "mutation time: the latest of the mutations' entries the log holds, no othe
         plain_at(&f, &wal, 50);
         try testing.expectEqual(@as(i64, 50), wal.mutation_timestamp_s);
         // The run named none, says the server at its clock's 90.
-        wal.append_dispatch_end(
+        try testing.expect(wal.append_dispatch_end(
             .charge_payment,
             90,
             .{ .op = op, .index = 0 },
             .run_named_none,
             &f.scratch,
-        );
+        ));
         try testing.expectEqual(@as(i64, 50), wal.mutation_timestamp_s);
     }
     const size_kept = try f.size();
@@ -462,7 +462,7 @@ test "mutation time: an entry set aside does not count: nothing recorded its tim
     plain_at(&f, &wal, 60);
 }
 
-test "mutation time: a log whose times went back, as one could before, gives the latest" {
+test "mutation time: a clock said to be right puts the last time back, for good once one saves" {
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
@@ -472,14 +472,23 @@ test "mutation time: a log whose times went back, as one could before, gives the
         defer wal.deinit();
 
         plain_at(&f, &wal, 80);
-        // As a server that did not hold it wrote.
-        wal.mutation_timestamp_s = 0;
+        wal.clock_is_right(50);
+        try testing.expectEqual(@as(i64, 49), wal.mutation_timestamp_s);
+    }
+    {
+        // Nothing was saved since: the log says what it said.
+        var wal = try f.start();
+        defer wal.deinit();
+
+        try testing.expectEqual(@as(i64, 80), wal.mutation_timestamp_s);
+        wal.clock_is_right(50);
         plain_at(&f, &wal, 50);
     }
+    // The last one's, not the latest: it was said to be wrong.
     var wal = try f.start();
     defer wal.deinit();
 
-    try testing.expectEqual(@as(i64, 80), wal.mutation_timestamp_s);
+    try testing.expectEqual(@as(i64, 50), wal.mutation_timestamp_s);
 }
 
 test "marker: a dead-dispatch entry past the marker is kept, and its worker stays ended" {

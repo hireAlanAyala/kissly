@@ -6,6 +6,24 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#168](https://github.com/hireAlanAyala/tiger_web/pull/168)
+
+  A server that cannot save goes on answering pages, says what is wrong once, and saves again by
+  itself.
+
+  - With under 64 MB free on the disk a running server refuses saves, and takes them again at 128
+    MB. A disk that was full stopped the server at each save.
+  - While another program holds the database's lock, only the first save waits for it, one second.
+    Every save did, and the whole site with it.
+  - When the last save is more than an hour ahead of the clock, nothing is saved until the clock is
+    set, or `start --clock-is-right=<today>` says that it is right. New saves took the wrong time
+    of the last one, for as long as the clock was behind it. A clock that jumps ahead by more than
+    an hour is said in the log.
+  - What a worker's run ended with, and a cron's run, wait until saves are taken again. After two
+    tries the worker's result was given up.
+  - A database that may not be written, one that is damaged and one that is no database any more
+    are causes of their own in the failure record. All were `database_fault`.
+
 - [#167](https://github.com/hireAlanAyala/tiger_web/pull/167)
 
   An error says nothing false, and its reason is where the error is.

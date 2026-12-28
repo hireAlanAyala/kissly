@@ -145,6 +145,11 @@ Rows the run did not take stay due, and the next run takes them.
   next run comes after the interval. This is not counted as a failure:
   the cron did nothing wrong.
 
+- **The server takes no save now**: the disk is full, another program has
+  the database locked, or the clock is wrong. The run is not started, or
+  nothing of it is saved, and it comes as soon as saves are taken again.
+  This is not a failure either.
+
 The status a handle returns is only logged: there is no page to show
 it on.
 

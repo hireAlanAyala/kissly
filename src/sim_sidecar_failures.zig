@@ -748,15 +748,16 @@ const saves_refused = [_]SaveRefused{
         .sql = "INSERT INTO login_codes (email, code, expires_at) " ++
             "VALUES (printf('%.*c', 60000, 'x'), 'b', 1);",
         .cause = .disk_full,
+        .outcome = .nothing_applied,
         .said = "database or disk is full",
         .advice = "free some on its disk",
     },
     .{
         .before = "PRAGMA query_only = 1;",
         .after = "PRAGMA query_only = 0;",
-        .cause = .database_fault,
+        .cause = .database_not_writable,
         .said = "attempt to write a readonly database",
-        .advice = "look at the disk",
+        .advice = "its files are another user's",
     },
 };
 
@@ -827,6 +828,12 @@ fn expect_save_refused(refused: *const SaveRefused) !void {
     try expect_lamp_untouched(&h);
     try std.testing.expectEqual(wal_op_before, h.wal.?.op);
     try std.testing.expect(!h.storage.in_transaction());
+    // Refused for a full disk or a lock, saves are taken again when it is
+    // over (`sim_sidecar_saves.zig`).
+    for (0..TestHarness.max_wait_ticks) |_| {
+        if (h.server.saves.refusal() == null) break;
+        h.tick_all();
+    }
     try expect_serving(&h);
 }
 

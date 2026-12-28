@@ -76,6 +76,10 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             /// (`route_declined`), which the slot does not name; null
             /// for any other cause.
             operation: ?App.Operation = null,
+            /// One of many saves refused alike, after the first: said and
+            /// recorded as a number (`server_saves.zig`), not by itself,
+            /// so that a busy site fills neither the log nor the record.
+            counted: bool = false,
         };
 
         comptime {
@@ -359,8 +363,17 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 .database_locked => ". Another program held the database's lock: end what it " ++
                     "does there, and try again",
                 .disk_full => ". There is no room for the database: free some on its disk",
-                .database_fault => ". The database's file or its disk failed, not the SQL: " ++
-                    "look at the disk",
+                .database_fault => ". The database's disk failed, not the SQL: look at the " ++
+                    "disk (`dmesg`)",
+                .database_not_writable => ". The server may not write the database, not for " ++
+                    "the SQL: its files are another user's, or its disk is mounted to be " ++
+                    "read only",
+                .database_damaged => ". The database's file is damaged, not by the SQL: put " ++
+                    "your last backup in its place, with `tiger-web restore`",
+                .not_a_database => ". The database's file is not a database any more, not for " ++
+                    "the SQL: put your last backup in its place, with `tiger-web restore`",
+                .clock_behind => ". Set the clock right, or start the server with " ++
+                    "--clock-is-right=<today> when it is",
                 else => "",
             };
         }
@@ -399,6 +412,9 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 slot,
                 if (failure.cause.answered_by_sidecar()) failure.text else "",
             );
+            // Where every CALL is kept, each has its line and its record.
+            if (failure.counted and !calls_kept(server) and
+                server.failure_development == null) return;
             const format = "ref={x:0>32}: given up: {s} .{s} at {s}: {s} ({s}), {s}{s}";
             if (outcome != .unmapped) log.mark.warn(format, .{
                 slot.reference,
@@ -695,6 +711,25 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 .submitted => .submitted,
                 .cron => .cron,
                 .none => unreachable,
+            };
+        }
+
+        /// `cause`, and where it says only that the database failed, which
+        /// of its faults it was (`Storage.raw_disk`): for a statement that
+        /// just did not run. Beside the cause and not in it, since the
+        /// handlers' SDK is told `protocol.SqlFault`, which has one word
+        /// for them.
+        pub fn database_cause(
+            storage: anytype,
+            cause: failure_record.Cause,
+        ) failure_record.Cause {
+            if (cause != .database_fault) return cause;
+            return switch (storage.raw_disk orelse return cause) {
+                .not_writable => .database_not_writable,
+                .damaged => .database_damaged,
+                .not_a_database => .not_a_database,
+                .disk_error => .database_fault,
+                .disk_full, .locked => unreachable,
             };
         }
 
