@@ -95,6 +95,7 @@ const wal_mod = @import("framework/wal.zig");
 const revocations = @import("framework/revocations.zig");
 pub const App = @import("app.zig");
 const sim_io = @import("sim_io.zig");
+const Packs = @import("framework/server_packs.zig").Packs;
 const failure_page = @import("framework/failure_page.zig");
 const FailureOutcome = failure_page.Outcome;
 const checksum = @import("framework/checksum.zig").checksum;
@@ -1279,6 +1280,7 @@ pub const Env = struct {
     tracer: Trace.Tracer,
     wal: App.Wal,
     server: Server,
+    packs: Packs,
     /// The log, opened to read what the server appends (the server's
     /// descriptor is write-only).
     wal_read_fd: std.posix.fd_t,
@@ -1765,6 +1767,8 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
         pending_index,
     );
     env.server.wire_connections();
+    env.packs = Packs.init(&try env.storage.packs_begin(&sim_io.test_pack_key));
+    env.server.packs = &env.packs;
     try env.server.wire_sidecar_test(allocator);
     env.server.sidecar_bus.listen_fd = sidecar_listen_fd;
     // The fuzzer is the server's owner: it tells the server of each
@@ -4721,7 +4725,7 @@ pub fn failure_check(
         assert(!env.request.stream_held);
     }
     if (env.request.form == .engine) {
-        notice_check(response, failure_page.Notice.of(outcome));
+        notice_check(response, failure_page.Notice.of(outcome, .outcome));
     } else {
         assert(failure_page.notice_of(response.body) == null);
     }

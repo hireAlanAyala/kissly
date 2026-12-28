@@ -320,6 +320,7 @@ const excluded_files = [_][]const u8{
     "src/sim_sidecar_engine.zig",
     "src/sim_sidecar_failures.zig",
     "src/sim_sidecar_files.zig",
+    "src/sim_sidecar_packs.zig",
     "src/sim_sidecar_guarantees.zig",
     "src/sim_sidecar_lifecycle.zig",
     "src/sim_sidecar_native.zig",

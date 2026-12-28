@@ -323,6 +323,16 @@ pub const Cause = enum(u8) {
     /// An action's `route` returned an id that is not 32 lowercase hex
     /// digits, which its text shows. Answered as `route_null` is.
     route_id_malformed = 38,
+    /// What a handle saves, or gives a worker, names a packed file that
+    /// was added longer ago than `pack_store.claim_ms` and that no save
+    /// named: it may be deleted any moment. The transaction was rolled
+    /// back. Its text says which write, and which file by the name its
+    /// store has for it, which opens nothing.
+    pack_expired = 39,
+    /// The same of a private file that a save did name, by a handle none
+    /// of whose rows held the name: whoever sent it may be someone who
+    /// may not see the file. As for `pack_expired`.
+    pack_private = 40,
 
     /// The cause of a route that turned a request away, or null when no
     /// action's did: nothing is recorded of an address no route takes.
@@ -410,6 +420,15 @@ pub const Cause = enum(u8) {
         };
     }
 
+    /// The text of these is the server's, about the packed file that a
+    /// save may not name (`server_packs.zig`). Always there.
+    pub fn of_pack(cause: Cause) bool {
+        return switch (cause) {
+            .pack_expired, .pack_private => true,
+            else => false,
+        };
+    }
+
     /// The cause of a failure the sidecar answered, by its class
     /// (`protocol.FailureClass`): a worker's run's (`worker`) or a
     /// phase's. A throw keeps the cause it had before protocol 26.
@@ -469,6 +488,8 @@ pub fn kind_of(cause: Cause) Kind {
         .route_null,
         .route_nothing,
         .route_id_malformed,
+        .pack_expired,
+        .pack_private,
         => .application,
         .answer_over_limit,
         .handle_refused,

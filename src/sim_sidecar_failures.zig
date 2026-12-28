@@ -1508,7 +1508,7 @@ test "failures: without --failures-on-page an answer is the production one, byte
         const reference = response.reference();
         const len = if (case.call) failure_page.write_engine(
             &expected,
-            .of(outcome),
+            .of(outcome, .outcome),
             App.engine_build,
             null,
             null,

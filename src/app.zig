@@ -392,6 +392,13 @@ pub fn is_live(operation: Operation) bool {
     return live_operations[@intFromEnum(operation)];
 }
 
+/// Whether the application packs files (`docs/plans/pack.md`): its server
+/// then looks for their names in what every save writes, takes uploads,
+/// and has to have a store. The build is to declare it in the project file
+/// when a handler or a page of the project packs. Absent: it does not, and
+/// nothing of the framework's `pack` is compiled into its server.
+pub const uses_pack: bool = @hasDecl(project, "uses_pack") and project.uses_pack;
+
 /// The browser engine of the project's pages (`docs/plans/client-travel.md`,
 /// `framework/server_answers.zig`). `engine_build`: the digest of the
 /// engine's file the project was built with, the build every answer of

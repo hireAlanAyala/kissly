@@ -114,6 +114,7 @@ const wal_mod = @import("framework/wal.zig");
 const App = @import("app.zig");
 const project = @import("project");
 const sim_io = @import("sim_io.zig");
+const Packs = @import("framework/server_packs.zig").Packs;
 const SimIO = sim_io.SimIO;
 const Trace = @import("trace.zig");
 
@@ -722,6 +723,7 @@ const Env = struct {
     tracer: Trace.Tracer,
     wal: App.Wal,
     server: Server,
+    packs: Packs,
 
     commit_log: CommitLog,
     model: Model,
@@ -932,6 +934,8 @@ fn server_init(env: *Env, seed: u64) !void {
         pending_index,
     );
     env.server.wire_connections();
+    env.packs = Packs.init(&try env.storage.packs_begin(&sim_io.test_pack_key));
+    env.server.packs = &env.packs;
     try env.server.wire_sidecar_test(env.allocator);
     env.server.sidecar_bus.listen_fd = sidecar_listen_fd;
     // The fuzzer is the server's owner: it tells the server of each

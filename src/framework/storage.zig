@@ -59,14 +59,16 @@ fn stmt_cache_slot(comptime sql: [*:0]const u8) comptime_int {
 
 /// The names the framework keeps for its own tables: every table,
 /// index, trigger and view whose name begins with this, in any case
-/// (SQLite's names are not case-sensitive). Two tables are the
-/// framework's in this file, `tiger_web_log` and `tiger_web_revoked`,
-/// and two in `migrations.zig`, the record of the migrations; the whole
+/// (SQLite's names are not case-sensitive). Four tables are the
+/// framework's in this file, `tiger_web_log`, `tiger_web_revoked` and,
+/// for an application that packs files, `tiger_web_pack_key` and
+/// `tiger_web_packs`, and two in `migrations.zig`, the record of the migrations; the whole
 /// prefix is reserved so that a later one cannot meet a project's table
 /// of the same name.
 ///
-/// What it protects: the log's lineage and marker (`LogIdentity`), and
-/// the cutoffs of revoked sessions (`revoke_write`). A handler that
+/// What it protects: the log's lineage and marker (`LogIdentity`), the
+/// cutoffs of revoked sessions (`revoke_write`), and the key that
+/// decides what is a packed file's name (`packs_begin`). A handler that
 /// read the log's row could act on it, and one that wrote it would make
 /// the next start misread the log against the database (`wal.zig`,
 /// recovery); one that wrote a cutoff would revoke a user, or bring a
@@ -84,7 +86,8 @@ pub const reserved_prefix = proto.table_name_reserved_prefix;
 /// Set while the framework prepares or runs one of its own statements
 /// (the log's row: `log_identity_read`, `log_identity_create`,
 /// `log_marker_prepare`, `log_marker_advance`; the revocations:
-/// `revoked_prepare`, `revoke_write`, `revoked_read`, `revoked_load`),
+/// `revoked_prepare`, `revoke_write`, `revoked_read`, `revoked_load`;
+/// the packed files: `packs_begin`, `pack_claim`, `pack_claimed`),
 /// and only then: every
 /// other statement on the connection is a project's, and is held to
 /// `authorize`. SQLite asks the authorizer while it prepares a
@@ -796,6 +799,11 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         revoke_upsert_stmt: *c.sqlite3_stmt = undefined,
         revoke_prune_stmt: *c.sqlite3_stmt = undefined,
         revoked_read_stmt: *c.sqlite3_stmt = undefined,
+
+        /// The packed files' statements, prepared by `packs_begin`; null
+        /// for an application that packs none.
+        pack_claim_stmt: ?*c.sqlite3_stmt = null,
+        pack_claimed_stmt: ?*c.sqlite3_stmt = null,
 
         /// Why the last `query_raw` or `execute_raw` that failed did not
         /// run: what it is (`raw_fault`), and SQLite's message, read
@@ -1549,6 +1557,132 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             return .{ .count = count, .floor_ms = floor_ms };
         }
 
+        // =================================================================
+        // The packed files' key and names (`server_packs.zig`)
+        // =================================================================
+        //
+        // `tiger_web_pack_key`: one row, the key that names, passes and
+        // upload addresses are signed with. Random, made once, and the
+        // database's own: a name stands in people's rows for years, so
+        // what it is checked with lives and is copied with them, and not
+        // with a setting that is changed (`SECRET_KEY`).
+        //
+        // `tiger_web_packs`: every file that a save has named, by the
+        // name its store keeps it under. Written in the transaction of
+        // that save, so a file is here exactly when a row named it. The
+        // rest are uploads nobody saved, and end.
+        //
+        // Both are made by the first start of an application that packs.
+
+        const packs_create_sql =
+            "CREATE TABLE IF NOT EXISTS tiger_web_pack_key (" ++
+            "id INTEGER PRIMARY KEY CHECK (id = 1), " ++
+            "key BLOB NOT NULL CHECK (length(key) = 32));" ++
+            "CREATE TABLE IF NOT EXISTS tiger_web_packs (" ++
+            "file TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;";
+        // No key beside files that were named with one: whoever took it
+        // away is not helped by another, under which no name in any row
+        // is one.
+        const pack_key_create_sql =
+            "INSERT OR IGNORE INTO tiger_web_pack_key (id, key) " ++
+            "SELECT 1, ?1 WHERE NOT EXISTS (SELECT 1 FROM tiger_web_packs);";
+        const pack_key_read_sql = "SELECT key FROM tiger_web_pack_key WHERE id = 1;";
+        const pack_claim_sql = "INSERT OR IGNORE INTO tiger_web_packs (file) VALUES (?1);";
+        const pack_claimed_sql = "SELECT 1 FROM tiger_web_packs WHERE file = ?1;";
+
+        pub const pack_key_size = 32;
+
+        /// The key of the application's packed files, `random` when it had
+        /// none, and from here `pack_claim` and `pack_claimed`. Once, at
+        /// the start of an application that packs, after `ready`.
+        pub fn packs_begin(
+            self: *Storage,
+            random: *const [pack_key_size]u8,
+        ) error{PackKeyMissing}![pack_key_size]u8 {
+            assert(self.is_ready);
+            assert(!self.in_transaction());
+            assert(self.pack_claim_stmt == null);
+            assert(!stdx.zeroed(random));
+            framework_statement_begin();
+            defer framework_statement_end();
+
+            exec(self.db, packs_create_sql);
+            const create = self.pack_statement(pack_key_create_sql);
+            defer _ = c.sqlite3_finalize(create);
+
+            bind_ok(c.sqlite3_bind_blob(create, 1, random, pack_key_size, null));
+            if (c.sqlite3_step(create) != c.SQLITE_DONE) {
+                @panic("storage: cannot write tiger_web_pack_key");
+            }
+
+            const read = self.pack_statement(pack_key_read_sql);
+            defer _ = c.sqlite3_finalize(read);
+            // What was written is what is read, the first time too.
+            switch (c.sqlite3_step(read)) {
+                c.SQLITE_ROW => {},
+                c.SQLITE_DONE => return error.PackKeyMissing,
+                else => @panic("storage: cannot read tiger_web_pack_key"),
+            }
+            // Its table's CHECK.
+            assert(c.sqlite3_column_bytes(read, 0) == pack_key_size);
+            const bytes: [*]const u8 = @ptrCast(c.sqlite3_column_blob(read, 0).?);
+            // Copied before the statement ends, which owns the bytes: as an
+            // expression, the compiler may load them after it.
+            var key: [pack_key_size]u8 = undefined;
+            stdx.copy_disjoint(.exact, u8, &key, bytes[0..pack_key_size]);
+            self.pack_claim_stmt = self.pack_statement(pack_claim_sql);
+            self.pack_claimed_stmt = self.pack_statement(pack_claimed_sql);
+            return key;
+        }
+
+        fn pack_statement(self: *Storage, sql: [*:0]const u8) *c.sqlite3_stmt {
+            var stmt: ?*c.sqlite3_stmt = null;
+            if (prepare_persistent(self.db, sql, &stmt) != c.SQLITE_OK) {
+                @panic("storage: cannot prepare the packed files' statements");
+            }
+            return stmt.?;
+        }
+
+        /// In the transaction of the save that names it: the file under
+        /// `file` is kept from now on. Again changes nothing. False when
+        /// SQLite refused the write (a full disk): the caller rolls back,
+        /// as for any write that fails.
+        pub fn pack_claim(self: *Storage, file: []const u8) bool {
+            assert(self.in_transaction());
+            assert(file.len > 0);
+            framework_statement_begin();
+            defer framework_statement_end();
+
+            const stmt = self.pack_claim_stmt.?;
+            defer _ = c.sqlite3_reset(stmt);
+
+            bind_ok(c.sqlite3_bind_text(stmt, 1, file.ptr, @intCast(file.len), null));
+            if (c.sqlite3_step(stmt) != c.SQLITE_DONE) {
+                self.own_write_failed("pack: write refused", "a file's name");
+                return false;
+            }
+            return true;
+        }
+
+        /// Whether a save that committed, or the one under way, named the
+        /// file. Stops the server when it cannot be read, as
+        /// `revoked_read` does.
+        pub fn pack_claimed(self: *Storage, file: []const u8) bool {
+            assert(file.len > 0);
+            framework_statement_begin();
+            defer framework_statement_end();
+
+            const stmt = self.pack_claimed_stmt.?;
+            defer _ = c.sqlite3_reset(stmt);
+
+            bind_ok(c.sqlite3_bind_text(stmt, 1, file.ptr, @intCast(file.len), null));
+            return switch (c.sqlite3_step(stmt)) {
+                c.SQLITE_ROW => true,
+                c.SQLITE_DONE => false,
+                else => @panic("storage: cannot read tiger_web_packs"),
+            };
+        }
+
         pub fn log_table_exists(self: *Storage) bool {
             framework_statement_begin();
             defer framework_statement_end();
@@ -1625,6 +1759,9 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 _ = c.sqlite3_finalize(self.revoke_upsert_stmt);
                 _ = c.sqlite3_finalize(self.revoke_prune_stmt);
                 _ = c.sqlite3_finalize(self.revoked_read_stmt);
+                // Null is nothing to finalize.
+                _ = c.sqlite3_finalize(self.pack_claim_stmt);
+                _ = c.sqlite3_finalize(self.pack_claimed_stmt);
             }
 
             // Closing with a statement still open is refused, and the
@@ -3664,6 +3801,62 @@ test "lookaside: the framework's statements kept for the connection's life take 
     const rc = c.sqlite3_db_status(s.db, c.SQLITE_DBSTATUS_LOOKASIDE_USED, &used, &highwater, 0);
     try std.testing.expectEqual(c.SQLITE_OK, rc);
     try std.testing.expectEqual(@as(c_int, functions), used);
+}
+
+test "packs: one key for a database's life, and a file is claimed once" {
+    const TestStorage = SqliteStorageType(null);
+    const first: [32]u8 = @splat(1);
+    const second: [32]u8 = @splat(2);
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const directory = try tmp.dir.realpath(".", &path_buffer);
+    const path = try std.fmt.allocPrintZ(std.testing.allocator, "{s}/packs.db", .{directory});
+    defer std.testing.allocator.free(path);
+
+    {
+        var s = try TestStorage.init(path);
+        defer s.deinit();
+
+        try std.testing.expectEqual(first, try s.packs_begin(&first));
+        s.begin();
+        try std.testing.expect(!s.pack_claimed("a"));
+        try std.testing.expect(s.pack_claim("a"));
+        try std.testing.expect(s.pack_claimed("a"));
+        s.rollback();
+        try std.testing.expect(!s.pack_claimed("a"));
+        s.begin();
+        try std.testing.expect(s.pack_claim("a"));
+        try std.testing.expect(s.pack_claim("a"));
+        s.commit();
+        // The framework's tables are no handler's.
+        var buffer: [256]u8 = undefined;
+        try std.testing.expectEqual(null, s.query_raw(
+            "SELECT key FROM tiger_web_pack_key",
+            "",
+            0,
+            .query_all,
+            &buffer,
+        ));
+    }
+    {
+        var s = try TestStorage.init(path);
+        defer s.deinit();
+
+        try std.testing.expectEqual(first, try s.packs_begin(&second));
+        try std.testing.expect(s.pack_claimed("a"));
+        try std.testing.expect(!s.pack_claimed("b"));
+        framework_statement_begin();
+        defer framework_statement_end();
+
+        TestStorage.exec(s.db, "DELETE FROM tiger_web_pack_key;");
+    }
+    // Its files' names are no names under another key: refused.
+    var s = try TestStorage.init(path);
+    defer s.deinit();
+
+    try std.testing.expectError(error.PackKeyMissing, s.packs_begin(&second));
 }
 
 test "revoked: a cutoff only grows, older ones are pruned, the newest loaded with a floor" {

@@ -334,7 +334,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         fn text_required(cause: failure_record.Cause) bool {
             return switch (cause) {
                 .status_unknown, .get_writes => true,
-                else => cause.of_statement() or cause.declined(),
+                else => cause.of_statement() or cause.declined() or cause.of_pack(),
             };
         }
 
@@ -457,14 +457,14 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             if (server.failure_development) |development| {
                 development.handlers_ready = server.sidecar_any_ready();
             }
-            // Only a navigation's page says more than its outcome.
-            if (words != .outcome) assert(client == .navigation);
+            // The engine's answer carries what its script does.
+            if (words == .needs_script) assert(client == .navigation);
             switch (client) {
                 // The engine's: its notice, the record in it in
                 // development (`failure_page.write_engine`).
                 .engine_call, .engine_stream => return failure_page.write_engine(
                     buffer,
-                    failure_page.Notice.of(outcome),
+                    failure_page.Notice.of(outcome, words),
                     App.engine_build,
                     set_cookie,
                     retry_ms,

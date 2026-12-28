@@ -45,10 +45,12 @@ const ServerFailuresType = @import("server_failures.zig").ServerFailuresType;
 const ServerStreamRendersType = @import("server_stream_renders.zig").ServerStreamRendersType;
 const ServerAnswersType = @import("server_answers.zig").ServerAnswersType;
 const ServerFilesType = @import("server_files.zig").ServerFilesType;
+const ServerPacksType = @import("server_packs.zig").ServerPacksType;
 const ServerProcessesType = @import("server_processes.zig").ServerProcessesType;
 const SidecarChannel = @import("server_processes.zig").SidecarChannel;
 const FailureWriter = @import("failure_record.zig").Writer;
 const FailureCause = @import("failure_record.zig").Cause;
+const Packs = @import("server_packs.zig").Packs;
 const TableSet = @import("storage.zig").TableSet;
 const log = marks.wrap_log(std.log.scoped(.server));
 const Trace = @import("../trace.zig");
@@ -249,6 +251,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// The engine's answers (`server_answers.zig`).
         pub const Answers = ServerAnswersType(App, Server);
         const Files = ServerFilesType(App, Server);
+        /// The packed files that a save names (`server_packs.zig`).
+        const Packing = ServerPacksType(App, Server);
         /// Its sidecar processes: who may pair, and whose kill is asked,
         /// recorded for its owner to carry out (`server_processes.zig`).
         pub const Processes = ServerProcessesType(Server);
@@ -548,6 +552,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         stream_owed: bool = false,
 
         wal: ?*Wal,
+        /// The packed files' side of the server: set after `init` by its
+        /// owner when the application packs files (`App.uses_pack`), and
+        /// null when it does not.
+        packs: ?*Packs = null,
         /// The failure record (`failure_record.zig`), when the server
         /// keeps one: set after `init` by whoever opened it, as
         /// `wire_sidecar` is called after it (main.zig, `--failures`).
@@ -2959,7 +2967,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             };
 
             if (is_mutation) server.transaction_begin(slot);
-            var write_view = if (is_mutation and server.wal != null)
+            var write_view = if (is_mutation and server.writes_recorded())
                 Storage.WriteView.init_recording(sm.storage, &server.wal_record_scratch)
             else
                 Storage.WriteView.init(sm.storage);
@@ -3002,10 +3010,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 })) |cause| {
                     server.cancel_slot(slot, .in_dispatch, transaction_outcome(cause), .{
                         .cause = cause,
-                        .text = if (cause.of_statement())
-                            server.state_machine.storage.write_failure()
-                        else
-                            "",
+                        .text = server.transaction_failure_text(cause),
                     });
                     return false;
                 }
@@ -3133,10 +3138,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// What a handle did that its transaction keeps, a Zig handle's
         /// or a sidecar's: what `transaction_end` commits and logs.
-        const HandleDone = struct {
+        pub const HandleDone = struct {
             operation: App.Operation,
             /// Its writes as the log holds them (`WriteView.recorded`):
-            /// empty on a server with no log, which counts them only.
+            /// empty when nothing reads them (`writes_recorded`), which
+            /// counts them only.
             writes: []const u8,
             write_count: u8,
             /// The workers it dispatched, as the log holds them.
@@ -3164,6 +3170,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
         };
 
+        /// Whether a mutation's writes are kept as bytes, for the log or
+        /// for the packed files they name.
+        fn writes_recorded(server: *const Server) bool {
+            return server.wal != null or App.uses_pack;
+        }
+
         /// Begin the transaction of `slot`'s mutation. It ends in the
         /// same dispatch, by `transaction_end` or `transaction_undo`.
         fn transaction_begin(server: *Server, slot: *PipelineSlot) void {
@@ -3188,6 +3200,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         }
 
         /// The one end of a mutation whose handle was accepted: the
+        /// packed files it names are claimed and the
         /// revoke is written after the handle's own writes, the entry is
         /// logged, the transaction commits, and only then is what the
         /// server holds in memory moved on, so that it never runs ahead
@@ -3196,8 +3209,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// read.
         ///
         /// Null when it committed. Otherwise the cause, with everything
-        /// rolled back: the revoke or the marker could not be written
-        /// (`Cause.of_own_write`), or the log could not take the entry of a
+        /// rolled back: the revoke, the marker or a claim could not be
+        /// written (`Cause.of_own_write`), a file it names may not be saved
+        /// (`Cause.of_pack`), or the log could not take the entry of a
         /// worker (`.no_log`).
         fn transaction_end(
             server: *Server,
@@ -3212,6 +3226,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(server.mutation_queue.first().? == idx);
             assert(slot.now_us > sm.mutation_committed_us);
 
+            // Before the log, which would hold what is refused.
+            if (Packing.claim(server, slot, &done)) |cause| {
+                server.transaction_undo(slot);
+                return cause;
+            }
             const op = if (server.wal) |wal| wal.op else 0;
             if (server.transaction_log(slot, &done)) |cause| {
                 // A worker entry whose own write failed took its place.
@@ -3324,6 +3343,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             };
         }
 
+        /// What there is to say of a transaction that was rolled back,
+        /// beyond its cause.
+        fn transaction_failure_text(server: *const Server, cause: FailureCause) []const u8 {
+            if (cause.of_statement()) return server.state_machine.storage.write_failure();
+            if (cause.of_pack()) return server.packs.?.refused_text;
+            return "";
+        }
+
         /// What a client is told of a statement that did not run, or of
         /// a transaction that was rolled back.
         fn transaction_outcome(cause: FailureCause) CancelOutcome {
@@ -3331,7 +3358,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .no_log => .no_log,
                 // Another program's lock: trying again can work.
                 .database_locked => .nothing_applied,
-                .query_failed => .failed,
+                .query_failed, .pack_expired, .pack_private => .failed,
                 else => {
                     assert(cause.of_statement());
                     return .failed;
@@ -3705,11 +3732,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     // (`Workers.submitted_let_go`).
                     server.cancel_slot(slot, .in_dispatch, transaction_outcome(cause), .{
                         .cause = cause,
-                        // What SQLite said of the write, which, and its SQL.
-                        .text = if (cause.of_statement())
-                            server.state_machine.storage.write_failure()
-                        else
-                            "",
+                        // Which write, why, and its SQL.
+                        .text = server.transaction_failure_text(cause),
                     });
                     return false;
                 }
@@ -3749,7 +3773,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(slot.sidecar.is_mutation);
             const sm = server.state_machine;
             server.transaction_begin(slot);
-            var write_view = if (server.wal != null)
+            var write_view = if (server.writes_recorded())
                 Storage.WriteView.init_recording(sm.storage, &server.wal_record_scratch)
             else
                 Storage.WriteView.init(sm.storage);
@@ -3763,7 +3787,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // recorded whole when there is a log.
             const writes = write_view.recorded();
             assert(write_view.record_count == slot.sidecar.handle_write_count);
-            if (server.wal != null) assert(writes.len == slot.sidecar.handle_writes_len);
+            if (server.writes_recorded()) assert(writes.len == slot.sidecar.handle_writes_len);
             return server.transaction_end(slot, .{
                 .operation = slot.sidecar.operation,
                 .writes = writes,
@@ -4111,15 +4135,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                             told.reference,
                         );
                     } else {
-                        // A navigation whose write answered for the
-                        // page's script: its page says it needs it.
                         const cause = if (failure) |value| value.cause else null;
-                        const needs_script = cause == .items_undeliverable and
-                            told.conn.client() == .navigation;
                         server.failure_respond(
                             told.conn,
                             page,
-                            if (needs_script) .needs_script else .outcome,
+                            failure_page.Words.of(cause, told.conn.client()),
                             told.session,
                             told.reference,
                         );

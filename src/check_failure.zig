@@ -113,6 +113,10 @@ pub fn cause_words(cause: failure_record.Cause) []const u8 {
             "nothing of it is saved",
         .write_failed => "the database refused a write, and nothing of it is saved",
         .refusal_unkept => "it wrote, and then refused without `keep: true`",
+        .pack_expired => "it saved a file that was added over an hour before and never saved, " ++
+            "and nothing of it is saved",
+        .pack_private => "it saved the name of a private file that none of its rows holds, and " ++
+            "nothing of it is saved",
         .status_unknown => "its status is not one the build read in it",
         .get_writes => "a GET wrote",
         .route_null => "its route returned null",

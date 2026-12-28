@@ -33,6 +33,8 @@ const EntryHeader = wal_framework.EntryHeader;
 const revocations = @import("framework/revocations.zig");
 const failure_record = @import("framework/failure_record.zig");
 const failure_page = @import("framework/failure_page.zig");
+const sim_io = @import("sim_io.zig");
+const Packs = @import("framework/server_packs.zig").Packs;
 const call_text = @import("call_text.zig");
 const CallText = call_text.CallTextType(call_text.ProjectType(App));
 const checksum = @import("framework/checksum.zig").checksum;
@@ -1773,6 +1775,11 @@ pub const TestHarness = struct {
     sm: StateMachine,
     tracer: Trace.Tracer,
     server: Server,
+    /// The server's side of packed files, which this project uses
+    /// (`sim_sidecar_project.zig`): the key, read when the harness
+    /// begins, and a state for each server.
+    packs: Packs,
+    packs_key: [32]u8,
     sidecar: SimSidecar,
     sidecar_b: SimSidecar, // standby (hot standby tests)
     /// The worker processes, connected when the harness has a log
@@ -1928,6 +1935,7 @@ pub const TestHarness = struct {
         h.server_generation = 0;
         // A stale file from a crashed run would be recovered as state.
         if (options.wal) std.posix.unlink(h.wal_path) catch {};
+        h.packs_key = try h.storage.packs_begin(&sim_io.test_pack_key);
         try h.server_start(options.wal);
         assert(h.server.pending_index.len == 0);
     }
@@ -1964,6 +1972,8 @@ pub const TestHarness = struct {
             pending_index,
         );
         h.server.wire_connections();
+        h.packs = Packs.init(&h.packs_key);
+        h.server.packs = &h.packs;
         if (h.failures) |*writer| h.server.failures = writer;
         try h.server.wire_sidecar_test(h.allocator);
         h.server.sidecar_bus.listen_fd = sidecar_listen_fd;

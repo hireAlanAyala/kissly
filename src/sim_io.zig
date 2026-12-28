@@ -1155,6 +1155,8 @@ pub const SimIO = struct {
 // --- Helpers used by SimIO methods ---
 
 pub const test_secret = "tiger-web-test-key-0123456789ab!";
+/// The key of the simulated servers' packed files (`server_packs.zig`).
+pub const test_pack_key: [32]u8 = "kissly-pack-test-key-0123456789!".*;
 pub const test_key: *const auth.Key = &auth.Key.init(test_secret);
 
 /// The time the cookies of the tests are stamped with: the simulated
