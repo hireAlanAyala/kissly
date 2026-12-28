@@ -215,6 +215,26 @@ clocks change, a refund the company refuses for good.
   built. The same again after it: the difference is what the tool is
   worth.
 
+**Turn 1** (2026-12-27): 14 complaints in customers' words, 14 fixed, each
+with a test seen to fail without its fix, in 31 minutes. One fix broke
+another rule, and `check` said so. By the agent's own estimate 15% of the
+effort went to Kissly (30% in the first run); to be counted from the
+records. What it asks of Kissly:
+
+- [ ] An apostrophe in the text of a template inside a template stops the
+  build with "render has no body here": a wrong reason, and a wrong refusal.
+- [ ] Sign-in mails took every worker's place, and refunds waited behind
+  them: fair workers (`workers-places-and-lost-work.md`), two complaints.
+- [ ] `check` passed the application with all 14 faults in it, and
+  `audit.txt` pointed to none.
+- [ ] A test cannot take a value out of a page and send it back.
+- [ ] When a cron runs within a test has to be worked out by hand; it caused
+  most first failures of new tests.
+- [ ] The guide has no page about moving to a newer Kissly, and nothing says
+  that a Dockerfile still starts the server with an option that is gone.
+- [ ] Notes that say nothing is wrong bury the lines that matter in what
+  `check` prints.
+
 **The planted faults are the measure of `check`.** The 88 edits are kept,
 with the application, its tests and the 14 failing ones. After each new
 tool (`given`, the auditor's page, random requests, breaking each rule,

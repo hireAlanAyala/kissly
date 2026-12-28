@@ -36,7 +36,7 @@ Built, building, next (decided, not begun), open (not decided).
 
 | Name | What it gives | State |
 |---|---|---|
-| Attack and fix | Three turns on the booking application: what still gets through | first turn running |
+| Attack and fix | Three turns on the booking application: what still gets through | turn 1 done: 14 of 14 fixed; turn 2 running |
 
 What it finds may change the order of 4 and 5.
 
