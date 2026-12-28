@@ -23,6 +23,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The guide says what a call that fails means for the page, and how to mark several saves at once
     ("When a call fails", in after-a-write.md). Clear such a mark in `finally`.
   - The help of `sql_too_long` says that a list is given as its JSON text.
+  - "In use by another server" names that server on a busy machine too, where it sometimes did not.
 
 - [#171](https://github.com/hireAlanAyala/tiger_web/pull/171)
 
