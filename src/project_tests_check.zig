@@ -145,12 +145,49 @@ pub fn check_tests_expect(
         try std.testing.expectEqualStrings(expected.stdout, stdout);
         // Only a run of all the tests, all of which passed, writes one.
         const audit = exit == 0 and tests.len == 0;
-        try std.testing.expectEqualStrings(if (audit) audit_new else "", result.stderr);
+        try std.testing.expectEqualStrings(
+            if (audit) audit_new else "",
+            machine_first_left_out(result.stderr),
+        );
         return;
     }
     const stdout = try missed_left_out(arena, result.stdout);
     try std.testing.expectEqualStrings(expected.stdout, stdout);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, expected.stderr) != null);
+}
+
+/// What `check` said, without what comes before it the first time on a
+/// machine: whichever test is the first there is told of the compiler, and
+/// on GitHub, where each part has a machine of its own, that is any of them.
+fn machine_first_left_out(text: []const u8) []const u8 {
+    const lines_first = [_][]const u8{
+        "Downloading the Zig ",
+        "info(toolchain): compiler archive: downloaded ",
+    };
+    var rest = text;
+    for (lines_first) |line| {
+        if (!std.mem.startsWith(u8, rest, line)) continue;
+        rest = rest[std.mem.indexOfScalar(u8, rest, '\n').? + 1 ..];
+    }
+    return rest;
+}
+
+test "machine_first_left_out: what a machine's first compile says, and nothing else" {
+    const downloaded = "Downloading the Zig 0.14.1 compiler (49 MB, once per machine)...\n" ++
+        "info(toolchain): compiler archive: downloaded https://a/zig.tar.xz\n";
+    try std.testing.expectEqualStrings("", machine_first_left_out(downloaded));
+    try std.testing.expectEqualStrings(
+        audit_new,
+        machine_first_left_out(downloaded ++ audit_new),
+    );
+    // A source that failed is said, and is no part of a run that is expected.
+    const failed = "warning(toolchain): compiler archive: could not download https://a: X\n";
+    try std.testing.expectEqualStrings(failed, machine_first_left_out(failed));
+    // Only before the rest.
+    try std.testing.expectEqualStrings(
+        audit_new ++ downloaded,
+        machine_first_left_out(audit_new ++ downloaded),
+    );
 }
 
 /// The output of `check` without the commands that run a call again: a
@@ -450,7 +487,7 @@ test "example shop: its rules, as its own tests state them" {
     // once. The shop's test of functions is said not to be one of them.
     try std.testing.expect(std.mem.startsWith(
         u8,
-        passed.stderr,
+        machine_first_left_out(passed.stderr),
         "[npm]     installing what runs a page under `check` (jsdom, 23 MB, once)...\n" ++
             "note: not played: tests/money.test.ts\n",
     ));
