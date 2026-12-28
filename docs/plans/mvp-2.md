@@ -356,6 +356,10 @@ bucket; a folder is for `dev` and tests only (the owner, the same day).
 
 From `syntax-audit.md` unless said otherwise.
 
+- [ ] `ctx.dispatch` becomes `ctx.call` (owner, 2026-12-27): which call of
+  which page this action is. "Dispatch" is our word, and in React it is
+  something one does, not something one reads. Breaking: the SDK, the guide,
+  `docs/guide/action-order.md`, the examples, the name in a kept call.
 - [ ] Webhooks, `// signed`, and an HTTP code chosen now and then,
   `// http` (`webhooks.md`), after the syntax items here.
 - [ ] **A command that prints an action as a raw HTTP request** (the owner,
