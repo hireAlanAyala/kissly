@@ -13,6 +13,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Breaking: every `db.queryAll` ends with `LIMIT` and a number written in the SQL, in a prefetch
     and in a worker, or the build refuses it. `LIMIT ?1` with `[50]` becomes `LIMIT 50` with `[]`.
     A list that is short for another reason says its number too.
+  - Breaking: the address alone decides which action a request is for. Where two routes match one,
+    fixed text wins over a parameter (`/items/new` over `/items/:name`), and the build refuses two
+    of which neither wins. A `route` that returns `null` has refused the request: no other route is
+    tried.
 
 - [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
 

@@ -31,6 +31,7 @@ const ResponsePool = @import("response_pool.zig").ResponsePool;
 const Time = @import("time.zig").Time;
 const constants = @import("constants.zig");
 const project_shapes = @import("project.zig");
+const route_table = @import("route_table.zig");
 const marks = @import("marks.zig");
 const fw_worker = @import("worker.zig");
 const cron = @import("cron.zig");
@@ -1756,42 +1757,27 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             path_params: @import("parse.zig").RouteParams,
         };
 
-        /// Match HTTP method + path → operation using the compiled route
-        /// table. Pure pattern matching — no handler logic. A path whose
-        /// `:id` is not an id (`parse.route_params_id`) does not match
-        /// its pattern: the client's id names nothing, and is never
-        /// read as another id, so the request is unmapped unless a
-        /// later route matches it. A pattern with no `:id` gives the
-        /// zero id.
+        /// The operation a request is for, by its method and path alone
+        /// (`route_table.zig`): no handler runs. Null when no route
+        /// matches. A pattern with no `:id` gives the zero id.
         pub fn native_route(method: http.Method, path: []const u8) ?RouteMatch {
             assert(path.len > 0);
             assert(path[0] == '/');
-            const parse = @import("parse.zig");
             const query_sep = std.mem.indexOfScalar(u8, path, '?');
             const clean_path = if (query_sep) |q| path[0..q] else path;
 
             @setEvalBranchQuota(project_shapes.branches_max);
-            inline for (App.routes) |route| {
-                if (method == route.method) {
-                    if (parse.match_route(clean_path, route.pattern)) |path_params| {
-                        if (parse.route_params_id(&path_params)) |matched_id| {
-                            return .{
-                                .operation = route.operation,
-                                .id = matched_id,
-                                .path_params = path_params,
-                            };
-                        }
-                    }
-                }
-            }
-            return null;
+            const found = route_table.find(App.routes, method, clean_path) orelse return null;
+            return .{
+                .operation = App.routes[found.index].operation,
+                .id = found.id,
+                .path_params = found.params,
+            };
         }
 
-        // Routes may share a method and pattern (GET /products: list
-        // or search, told apart by the handlers' `route` functions).
-        // `native_route` returns the first, and `try_dispatch` picks
-        // native or sidecar dispatch from it, so all of them must run
-        // in the same place.
+        // The build refuses two routes of one method and pattern
+        // (`route_shared`). A project file with a Zig handler and a
+        // sidecar's on one is refused here too.
         comptime {
             const handlers_gen = App.handler_dispatch;
             const route_pattern_max = @import("protocol.zig").route_pattern_max;
@@ -1997,8 +1983,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 server.cancel_slot(slot, .out_of_dispatch, refused_outcome, failure);
                 return;
             }
-            // Routed to a read that shares its path with a mutation: the
-            // mutations after it do not wait for it.
+            // Routed to a read whose address a mutation's path matches
+            // too: the mutations after it do not wait for it.
             const left = !slot.sidecar.is_mutation and Mutations.leave(server, slot);
             slot.stage = .execute_route_prefetch;
             server.tracer.start(.{ .pipeline_stage = .{
@@ -2010,11 +1996,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (left) Mutations.resume_waiting(server);
         }
 
-        /// The server guessed the operation from the route pattern and
-        /// sent a 1-RT CALL; that operation's `route` declined and
-        /// another's accepted (two routes can share a pattern). The
-        /// rows the server prefetched were for the wrong operation:
-        /// drop them and carry on as after a route_prefetch CALL.
+        /// The server sent a 1-RT CALL with the rows it prefetched from
+        /// the address, and the operation's `route` gave its `prefetch`
+        /// something else to ask with. Drop those rows and carry on as
+        /// after a route_prefetch CALL.
         fn shm_on_rerouted(server: *Server, slot: *PipelineSlot, data: []const u8) void {
             const route_requested = switch (slot.stage) {
                 .handle_pending => slot.sidecar.route_requested,

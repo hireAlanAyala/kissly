@@ -2,12 +2,12 @@
 // what `prefetch`, `handle` and `render` see.
 //
 // The sidecar reaches `route` two ways: a route_prefetch CALL (2-RT),
-// where it tries every route in the table, and a handle_render CALL
-// that carries the request (1-RT), where the server already matched
-// the pattern. Both go through this file, so a request produces the
-// same handler input whichever way it arrived.
+// and a handle_render CALL that carries the request (1-RT) and names
+// its action. The address decides which action a request is for
+// (routing.ts, `routeFind`). Both go through this file, so a request
+// produces the same handler input whichever way it arrived.
 
-import { matchRoute } from "./routing.js";
+import { idParse, matchRoute } from "./routing.js";
 import { valueRefusal, writeTypedParam } from "./serde.js";
 import { params_max } from "./answer.js";
 import { cell_value_max } from "./protocol_generated.js";
@@ -198,26 +198,12 @@ function outcomeKeysCheck(operation: string, outcome: object): void {
 }
 
 const idZero = "0".repeat(32);
-const idPattern = /^[0-9a-f]{32}$/;
 
 /** Whether `route` returned an id. Left out or null, it returned none,
  *  which is the zero id. `runRoute` refused the other values that are
  *  nothing. */
 function idPresent(outcome: RouteOutcome): boolean {
   return outcome.id !== undefined && outcome.id !== null;
-}
-
-/**
- * An id as `route` returns it, as a handler sees it: 32 lowercase hex
- * digits once its dashes are removed. Lowercase only, as the server
- * reads a path's `:id` (`id_parse`, src/framework/parse.zig). Null for
- * anything else, a value that is not a string included: no padding, no
- * digits dropped.
- */
-export function idParse(id: unknown): string | null {
-  if (typeof id !== "string") return null;
-  const digits = id.replace(/-/g, "");
-  return idPattern.test(digits) ? digits : null;
 }
 
 /**

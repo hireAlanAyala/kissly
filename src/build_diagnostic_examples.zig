@@ -317,6 +317,18 @@ fn example_route_b(kind: Kind) ?Example {
                 .at = "// match GET /orders",
             },
         },
+        .route_ambiguous => .{
+            .path = "src/yearly.ts",
+            .source = "// [route] .yearly_report\n// match GET /reports/yearly/:page\n",
+            .at = "// match GET /reports/yearly/:page",
+            .in = "[route] .yearly_report",
+            .name = "`/reports/yearly/print` is matched by `.print_report` too",
+            .related = .{
+                .path = "src/print.ts",
+                .source = "// [route] .print_report\n// match GET /reports/:year/print\n",
+                .at = "// match GET /reports/:year/print",
+            },
+        },
         .query_before_match => .{
             .path = ts,
             .source = "// [route] .search_orders\n// query q\n// match GET /orders\n",

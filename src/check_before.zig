@@ -17,7 +17,7 @@ const authorizer = @import("framework/authorizer.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_steps = @import("check_steps.zig");
 const http = @import("framework/http.zig");
-const parse = @import("framework/parse.zig");
+const route_table = @import("framework/route_table.zig");
 const protocol = @import("framework/protocol.zig");
 const project_shapes = @import("framework/project.zig");
 const sqlite = @import("framework/sqlite.zig");
@@ -118,20 +118,19 @@ pub fn BeforeType(comptime Project: type) type {
             for (request.page) |*line| try before.page_line_check(line);
 
             const path = try before.path_with_ids(request.path.text);
-            const reached = try before.operations_reached(request.method, path);
-            if (reached.len == 0) return before.path_refuse(request);
+            const reached = operation_reached(request.method, path) orelse
+                return before.path_refuse(request);
             const expected = request.expected;
-            for (reached) |operation| {
-                if (!std.mem.eql(u8, expected.action.text, @tagName(operation))) continue;
-                return before.status_check(operation, expected.status);
+            if (std.mem.eql(u8, expected.action.text, @tagName(reached))) {
+                return before.status_check(reached, expected.status);
             }
             try before.refuse(
                 .action_unreached,
                 expected.action,
                 "this path reaches `{s}`",
-                .{try std.mem.join(before.arena, "` or `", try before.tags(reached))},
+                .{@tagName(reached)},
                 "write `-> {s} <status>`, one of its statuses: {s}",
-                .{ @tagName(reached[0]), try before.statuses_list(reached[0]) },
+                .{ @tagName(reached), try before.statuses_list(reached) },
             );
         }
 
@@ -167,28 +166,12 @@ pub fn BeforeType(comptime Project: type) type {
             return path.items[0..query];
         }
 
-        /// The actions a request may reach: every route of its method
-        /// whose pattern the path matches and whose `:id` is an id, as
-        /// the server matches them (`native_route` in `server.zig`). Two
-        /// actions may share a path, and their `route` functions choose.
-        fn operations_reached(
-            before: *Before,
-            method: http.Method,
-            path: []const u8,
-        ) Error![]const Operation {
-            var reached: std.ArrayListUnmanaged(Operation) = .empty;
+        /// The action a request is for, as the server finds it
+        /// (`route_table.zig`), or null.
+        fn operation_reached(method: http.Method, path: []const u8) ?Operation {
             @setEvalBranchQuota(project_shapes.branches_max);
-            inline for (Project.routes) |route| {
-                if (route.method == method) {
-                    if (parse.match_route(path, route.pattern)) |params| {
-                        if (parse.route_params_id(&params) != null) {
-                            try reached.append(before.arena, route.operation);
-                        }
-                    }
-                }
-            }
-            assert(reached.items.len <= Project.routes.len);
-            return reached.items;
+            const found = route_table.find(Project.routes, method, path) orelse return null;
+            return Project.routes[found.index].operation;
         }
 
         fn path_refuse(before: *Before, request: *const check_steps.Request) Error!void {
@@ -668,8 +651,8 @@ const SqlTokens = struct {
 const testing = std.testing;
 const SqliteStorageType = @import("framework/storage.zig").SqliteStorageType;
 
-/// A project of each kind of action: two that share a path, one with an
-/// id, and a worker with one action it names and one it fails to.
+/// A project of each kind of action: two that share a path by another
+/// method, one with an id, and a worker with one action it names and one it fails to.
 const TestProject = struct {
     const Operation = enum(u16) {
         list_lamps = 0,
@@ -689,7 +672,7 @@ const TestProject = struct {
     const routes: []const Route = &.{
         .{ .operation = .get_lamp, .method = .get, .pattern = "/lamps/:id" },
         .{ .operation = .list_lamps, .method = .get, .pattern = "/lamps" },
-        .{ .operation = .search_lamps, .method = .get, .pattern = "/lamps" },
+        .{ .operation = .search_lamps, .method = .get, .pattern = "/lamps/search" },
         .{ .operation = .make_lamp, .method = .post, .pattern = "/lamps" },
     };
     const operation_statuses = [_][]const Status{
@@ -734,7 +717,8 @@ test "check: a test of what the project has is let through" {
     const arena = arena_instance.allocator();
     for ([_][]const u8{
         "ann GET /lamps\n    -> list_lamps ok",
-        "ann GET /lamps?q=red\n    -> search_lamps ok",
+        "ann GET /lamps?q=red\n    -> list_lamps ok",
+        "ann GET /lamps/search?q=red\n    -> search_lamps ok",
         // A lamp nobody made, and one by its digits.
         "ann GET /lamps/$nope\n    -> get_lamp not_found",
         "ann GET /lamps/" ++ "0f" ** 16 ++ "\n    -> get_lamp not_found",

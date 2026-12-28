@@ -58,14 +58,33 @@ Comptime assertions verify:
 - Every Operation has a route entry (missing annotation = compile error)
 - Path params + query params fit RouteParams (overflow = compile error)
 
-Shared patterns are allowed (scanner warns, translate() asserts at
-runtime no two handlers accept the same request).
+## One address, one action
 
-## Route specificity
+Owner, 2026-12-26 (`docs/plans/syntax-audit.md`, "2. Route"). The
+address decides which action a request is for, from the annotations
+alone. A `route` that returns null has refused the request; it is not
+offered to another action.
 
-Routes sorted by specificity: literal segments before param segments,
-longer patterns before shorter. `/products/search` is tried before
-`/products/:id`. Deterministic regardless of filesystem order.
+- **Fixed text wins over a parameter.** `/products/new` over
+  `/products/:name`. One route wins over another when it has fixed text
+  wherever the two differ.
+- **An `:id` matches an id only**, 32 hex digits, dashes or not. So
+  `/products/new` and `/products/:id` never match one address.
+- **Two that neither wins are refused by the build.** `/a/:x/c` and
+  `/a/b/:y` both match `/a/b/c` (`route_ambiguous`), and two patterns
+  that match all of the same addresses are one (`route_shared`).
+
+The rule is `src/framework/route_table.zig`. The build writes the table
+with the winner first, on every machine in one order; the server and
+`tiger-web check` take the first route that matches, and so does each
+SDK, which is held to `packages/vectors/route_table_vectors.json`. An
+SDK given a one-trip CALL for an action its own table does not find by
+the address fails the CALL: the two do not agree, and no handler runs.
+
+Before, a `route` could decline with null and the next route that
+matched was tried (`rerouted`). The flag stays in the protocol for its
+other use: the same action, whose prefetch asks for other rows than the
+server read.
 
 ## Why not comptime constants on handlers
 

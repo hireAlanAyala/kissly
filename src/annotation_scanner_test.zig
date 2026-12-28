@@ -5302,6 +5302,53 @@ test "routes: two actions on one method and path are an error, at the second's m
     );
 }
 
+test "routes: two patterns that match one address, and neither the closer, are an error" {
+    try test_scan_one_error(
+        comptime test_route_operation("print_report", "GET /reports/:year/print") ++
+            test_route_operation("yearly_report", "GET /reports/yearly/:page"),
+        .{ .kind = .route_ambiguous, .line = 15, .column = 1 },
+        "yearly_report",
+    );
+    // The same addresses by another name of the parameter.
+    try test_scan_one_error(
+        comptime test_route_operation("get_item", "GET /items/:code") ++
+            test_route_operation("show_item", "GET /items/:name"),
+        .{ .kind = .route_shared, .line = 15, .column = 1 },
+        "show_item",
+    );
+}
+
+test "routes: the table is written with the winner of one address first" {
+    const vectors = &@import("framework/route_table.zig").vector_routes;
+    var annotations: [vectors.len]Annotation = undefined;
+    // Backwards, so that the order is the build's own.
+    for (vectors, 1..) |route, count| {
+        var annotation = test_phase(.translate, route.action, "src/routes.ts", 1);
+        annotation.route_match = .{
+            .method = std.meta.stringToEnum(
+                @FieldType(scanner.RouteMatch, "method"),
+                @tagName(route.method),
+            ).?,
+            .pattern = route.pattern,
+            .span = .{ .start = 0, .end = 0 },
+        };
+        annotations[vectors.len - count] = annotation;
+    }
+    var text = std.ArrayList(u8).init(std.testing.allocator);
+    defer text.deinit();
+
+    try emit_routes_section(std.testing.allocator, text.writer(), &annotations);
+    var pos: usize = 0;
+    for (vectors) |route| {
+        var line: [64]u8 = undefined;
+        const name = try std.fmt.bufPrint(&line, ".operation = .{s},", .{route.action});
+        pos = std.mem.indexOfPos(u8, text.items, pos, name) orelse {
+            std.debug.print("{s} is not after the one before it\n{s}\n", .{ name, text.items });
+            return error.TestUnexpectedResult;
+        };
+    }
+}
+
 test "routes: another method, another path, or two patterns that differ are not refused" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

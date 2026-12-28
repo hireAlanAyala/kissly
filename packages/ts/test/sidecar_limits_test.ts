@@ -1207,9 +1207,8 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
     `count ${writeCount(after)}`);
 }
 
-// --- An id `route` returns that is not one: the route does not match,
-// on either trip, and the request is answered as one no route matches.
-// Not a failure: the client wrote it.
+// --- An address whose `:id` is not one: no route matches it, and the
+// request is answered so. Not a failure: the client wrote it.
 {
   const valid = "aabbccdd-1122-3344-aabb-ccdd11223344";
   const twoValid = await call("route_prefetch", routePrefetchArgs(`/ids/${valid}`));
@@ -1222,8 +1221,11 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
     check(`two trips: id ${bad} is a route that does not match`,
       two.flag === ResultFlag.route_declined, failure(two));
     const one = await call("handle_render", handleRenderRoutedArgs("route_id", `/ids/${bad}`));
-    check(`one trip: id ${bad} is a route that does not match`,
-      one.flag === ResultFlag.route_declined, failure(one));
+    // The server matches the address before it sends the CALL, and never
+    // sends this one: a server and handlers that do not agree.
+    check(`one trip: id ${bad} is not the action's request`,
+      one.flag === ResultFlag.failure && failure(one).includes("a request that is no action's"),
+      failure(one));
   }
 }
 

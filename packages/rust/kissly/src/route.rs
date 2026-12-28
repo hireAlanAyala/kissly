@@ -89,6 +89,34 @@ pub fn route_match<'a>(
     segments.next().is_none().then_some(params)
 }
 
+/// The place in `routes`, in the order the build writes them, of the one
+/// route a request is for, or none: the first whose method and pattern
+/// match, and whose `:id` is an id. The build puts the winner of two
+/// that match one address first, and refuses two of which neither wins
+/// (`route_table.zig`, `route_table_vectors.json`). Its `route` may
+/// still refuse the request; no other route is then tried.
+pub fn route_find<'r>(
+    routes: impl IntoIterator<Item = &'r Route>,
+    method: Method,
+    target: &str,
+) -> Option<usize> {
+    routes.into_iter().position(|route| {
+        route.method == method
+            && route_match(target, route.pattern).is_some_and(|params| {
+                let id = params.iter().find(|(name, _)| *name == "id");
+                id.is_none_or(|(_, text)| id_is(text))
+            })
+    })
+}
+
+/// Whether a path's `:id` is one, as the server reads it (`id_parse`,
+/// `parse.zig`): 32 lowercase hex digits once its dashes are removed.
+fn id_is(text: &str) -> bool {
+    let digits = text.bytes().filter(|byte| *byte != b'-');
+    let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    digits.clone().count() == 32 && digits.into_iter().all(hex)
+}
+
 /// The first value of the query parameter `name` in `target`, decoded,
 /// or none when the query has no such name.
 pub fn query_value(target: &str, name: &str) -> Option<String> {

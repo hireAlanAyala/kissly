@@ -83,7 +83,8 @@ export function handle(_ctx: HandleContext): string {
 }
 ```
 
-- `// match GET /` is the address it answers.
+- `// match GET /` is the address it answers. Where two match one
+  address, fixed text wins: `/items/new` over `/items/:name`.
 - `// live` keeps open pages current. When any action writes to a table
   this one read, the server renders the page again and sends it to
   every browser that has it open. That is how the second window got its

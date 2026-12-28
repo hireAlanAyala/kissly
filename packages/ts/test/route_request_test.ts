@@ -9,8 +9,9 @@
 //
 // Run: npx tsx packages/ts/test/route_request_test.ts
 
+import { idParse } from "../src/routing.js";
 import {
-  idParse, methodNames, routedBody, routedBodyJson, routedId, runRoute,
+  methodNames, routedBody, routedBodyJson, routedId, runRoute,
   type RouteEntry, type RouteFunction, type RouteOutcome,
   expectedParams, prefetchParamsMatch, type PrefetchQuerySpec,
 } from "../src/route_request.ts";

@@ -382,12 +382,10 @@ const Runner = struct {
                 operation.action,
                 operation.answer_words(),
             });
-            failure.note = try std.fmt.allocPrint(runner.arena, "`{s}` and `{s}` share this " ++
-                "path, and their `route` functions chose `{s}`", .{
-                expected.action.text,
-                operation.action,
-                operation.action,
-            });
+            // Checked before the run with an id for each `$name`; a text
+            // may be another route's fixed text.
+            failure.note = try std.fmt.allocPrint(runner.arena, "with the values of its " ++
+                "`$names`, this address is `{s}`'s", .{operation.action});
             return failure;
         }
         switch (operation.answer) {
@@ -454,7 +452,6 @@ const Runner = struct {
                 added.* = .{ .kind = record.kind(), .action = "", .reference = reference };
                 break :known added;
             };
-            // A `route` may choose another action between two CALLs.
             const action: App.Operation = @enumFromInt(record.header.operation);
             known.action = @tagName(action);
             known.dispatch = .{

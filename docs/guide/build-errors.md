@@ -523,6 +523,28 @@ error[route_shared]: two actions match the same method and path
   = help: make them one action whose [route] reads the difference (a query parameter or the body), or give one of them another path
 ```
 
+## `route_ambiguous`
+
+two actions' paths match one address, and neither is the closer.
+
+```
+error[route_ambiguous]: two actions' paths match one address, and neither is the closer
+ --> src/yearly.ts:2:1
+  |
+1 | // [route] .yearly_report
+2 | // match GET /reports/yearly/:page
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `/reports/yearly/print` is matched by `.print_report` too
+ --> src/print.ts:2:1
+  |
+1 | // [route] .print_report
+2 | // match GET /reports/:year/print
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the other route
+  |
+  = in: [route] .yearly_report
+  = why: where two paths match one address, the one with fixed text where the other has a parameter gets the request; here each has fixed text where the other has not
+  = help: give one of them another path, or fixed text where the other has it: `/reports/yearly/:page` is closer than `/reports/:year/:page` everywhere
+```
+
 ## `query_before_match`
 
 a `// query` comes before its route's `// match`.

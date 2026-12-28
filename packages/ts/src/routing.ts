@@ -1,6 +1,10 @@
 // Route matching — shared across all sidecar language implementations.
-// Port of framework/parse.zig match_route(). Verified by cross-language
-// test vectors (route_match_vectors.json).
+// `matchRoute` is framework/parse.zig's match_route(), held to it by
+// route_match_vectors.json; `routeOrder` and `routeFind` are
+// framework/route_table.zig's `before` and `find`, held to them by
+// route_table_vectors.json. The server decides with those which action
+// a request is for, and says so in a one-trip CALL: this must be the
+// same action.
 //
 // The matching algorithm: split pattern and path by /, match literal
 // segments exactly, extract :param values. Reject if segment counts
@@ -49,4 +53,60 @@ export function matchRoute(
     }
   }
   return params;
+}
+
+/**
+ * The order of a project's routes (`before`, src/framework/
+ * route_table.zig): of two that match one address, the one with more
+ * fixed text comes first, and wins. The build has refused two of which
+ * neither wins. Then by the action's name.
+ */
+export function routeOrder(
+  a: { operation: string; pattern: string }, b: { operation: string; pattern: string },
+): number {
+  const exact = exactness(b.pattern) - exactness(a.pattern);
+  if (exact !== 0) return exact;
+  return a.operation < b.operation ? -1 : a.operation > b.operation ? 1 : 0;
+}
+
+/** The segments of a pattern, those of fixed text counted twice. */
+function exactness(pattern: string): number {
+  let score = 0;
+  for (const segment of pattern.split("/")) {
+    if (segment !== "") score += segment.startsWith(":") ? 1 : 2;
+  }
+  return score;
+}
+
+/**
+ * The one route of `routes`, in `routeOrder`, that a request is for, or
+ * null: the first whose method and pattern match, and whose `:id` is an
+ * id. Its `route` may still refuse the request; no other route is then
+ * tried.
+ */
+export function routeFind<Route extends { method: string; pattern: string }>(
+  routes: readonly Route[], method: string, path: string,
+): Route | null {
+  for (const route of routes) {
+    if (route.method !== method) continue;
+    const params = matchRoute(path, route.pattern);
+    if (params === null) continue;
+    if (params.id === undefined || idParse(params.id) !== null) return route;
+  }
+  return null;
+}
+
+const idPattern = /^[0-9a-f]{32}$/;
+
+/**
+ * An id as `route` returns it, as a handler sees it: 32 lowercase hex
+ * digits once its dashes are removed. Lowercase only, as the server
+ * reads a path's `:id` (`id_parse`, src/framework/parse.zig). Null for
+ * anything else, a value that is not a string included: no padding, no
+ * digits dropped.
+ */
+export function idParse(id: unknown): string | null {
+  if (typeof id !== "string") return null;
+  const digits = id.replace(/-/g, "");
+  return idPattern.test(digits) ? digits : null;
 }

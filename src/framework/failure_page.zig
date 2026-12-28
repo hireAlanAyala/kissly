@@ -1065,36 +1065,33 @@ pub fn write_engine_refused_development(
     return @intCast(pos + event_len);
 }
 
-/// What an answer says, in development, when every route the request's
-/// address matches turned it away: the actions, then this. The SDK
+/// What an answer says, in development, when the route of the request's
+/// address turned it away: the action, then this. The SDK
 /// declines an id that is not one as it does null, so both are said.
 pub const declined_words = "its route returned null: the page sent the wrong shape, or a rule " ++
     "about typed input belongs in the handle. (An id that is not 32 lowercase hex digits " ++
     "counts as null.)";
 
-/// The most bytes `write_engine_declined_development` takes of the
-/// actions' names: room for several of the longest.
-pub const declined_actions_max = 8 * (name_max + ", ".len);
 comptime {
-    assert(declined_actions_max + declined_words.len + 64 <= section_size_max);
+    assert(name_max + declined_words.len + 64 <= section_size_max);
 }
 
-/// The engine's notice of a request every route turned away, in
+/// The engine's notice of a request its route turned away, in
 /// development: `write_engine`'s answer for `.not_done`, and in its
-/// element which `actions` they were and what that means
+/// element which `action` it was and what that means
 /// (`declined_words`).
 pub fn write_engine_declined_development(
     buffer: []u8,
     build: u128,
     set_cookie: ?[]const u8,
     retry_ms: ?u32,
-    actions: []const u8,
+    action: []const u8,
 ) u32 {
     assert(buffer.len >= engine_response_size_max);
-    assert(actions.len > 0);
-    assert(actions.len <= declined_actions_max);
+    assert(action.len > 0);
+    assert(action.len <= name_max);
     const pos = sse.encode_headers(buffer, set_cookie, retry_ms);
-    const section: EngineSection = .{ .declined = actions };
+    const section: EngineSection = .{ .declined = action };
     const event_len = engine_event_write(buffer[pos..], .not_done, build, null, section);
     assert(pos + event_len <= engine_response_size_max);
     return @intCast(pos + event_len);
@@ -1168,10 +1165,10 @@ fn engine_event_write(
             assert(reference == null);
             refused_section_write(&element, refused.cause, refused.headers);
         },
-        .declined => |actions| {
+        .declined => |action| {
             assert(notice == .not_done);
             element.raw("<p><code>");
-            element.escaped(actions);
+            element.escaped(action);
             element.raw("</code>: " ++ declined_words ++ "</p>");
         },
     }

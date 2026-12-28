@@ -2,7 +2,8 @@
 //! `param_vectors.json` (every value's bytes; every source of a one-trip
 //! parameter, taken from the request as a handler's prefetch takes it;
 //! every list as one JSON parameter), `method_vectors.json`,
-//! `route_match_vectors.json` and `query_param_vectors.json`.
+//! `route_match_vectors.json`, `route_table_vectors.json` and
+//! `query_param_vectors.json`.
 
 mod json;
 
@@ -11,7 +12,7 @@ use kissly::Id;
 use kissly::Method;
 use kissly::call;
 use kissly::json::{Place, read};
-use kissly::route::{Route, query_value, route_match};
+use kissly::route::{Route, query_value, route_find, route_match};
 use kissly::value::{ToValue, Value, list};
 
 fn encoded(value: &Value<'_>) -> Vec<u8> {
@@ -243,6 +244,31 @@ fn route_matches() {
             "{}",
             each.get("_reason").str()
         );
+    }
+}
+
+#[test]
+fn a_request_has_one_route() {
+    let vectors = vector("route_table_vectors.json");
+    let method = |each: &Json| {
+        let name = each.get("method");
+        *Method::ALL.iter().find(|m| m.name() == name.str()).unwrap()
+    };
+    let named = vectors.get("routes").items();
+    let route = |each: &Json| Route {
+        method: method(each),
+        pattern: each.get("pattern").str(),
+        query: &[],
+    };
+    let routes: Vec<Route> = named.iter().map(route).collect();
+    let requests = vectors.get("requests").items();
+    assert!(!routes.is_empty() && !requests.is_empty());
+    for each in requests {
+        let found = route_find(&routes, method(&each), each.get("target").str());
+        let action = found.map(|index| named[index].get("action").str());
+        let expected = each.get("action");
+        let expected = (!expected.value().is_null()).then(|| expected.str());
+        assert!(action == expected, "{}", each.get("target").str());
     }
 }
 

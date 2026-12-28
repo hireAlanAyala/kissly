@@ -700,6 +700,7 @@ pub const Kind = enum(u16) {
     route_parameter_name_empty,
     route_parameter_name_invalid,
     route_shared,
+    route_ambiguous,
     query_before_match,
     query_malformed,
     query_too_many,
@@ -1314,6 +1315,15 @@ const texts_route = .{
             "would be decided by the order their routes are tried in",
         "make them one action whose [route] reads the difference (a query " ++
             "parameter or the body), or give one of them another path",
+    ),
+    .route_ambiguous = related_text(
+        "two actions' paths match one address, and neither is the closer",
+        "{name}",
+        "the other route",
+        "where two paths match one address, the one with fixed text where the other has a " ++
+            "parameter gets the request; here each has fixed text where the other has not",
+        "give one of them another path, or fixed text where the other has it: " ++
+            "`/reports/yearly/:page` is closer than `/reports/:year/:page` everywhere",
     ),
     .query_before_match = error_text(
         "a `// query` comes before its route's `// match`",

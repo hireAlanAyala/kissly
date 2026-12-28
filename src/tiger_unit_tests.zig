@@ -143,6 +143,7 @@ comptime {
     _ = @import("framework/message_pool.zig");
     _ = @import("framework/multiversion.zig");
     _ = @import("framework/parse.zig");
+    _ = @import("framework/route_table.zig");
     _ = @import("framework/pending_dispatch.zig");
     _ = @import("framework/json_check.zig");
     _ = @import("framework/prefetch_params.zig");

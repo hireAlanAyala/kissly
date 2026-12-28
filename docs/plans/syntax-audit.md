@@ -333,8 +333,9 @@ owner").
 
 ### Owed
 
-- The server and the SDK still treat `null` as "not mine" and reroute;
-  the build allows two operations on one address.
+- **Built 2026-12-27:** a route's `null` refuses the request, and the
+  address alone decides whose it is: fixed text over a parameter, and a
+  build error where neither wins (`route_table.zig`).
 - The three silent defaults above (`route_request.ts`).
 - The example: routes refuse what a person can get wrong (an empty
   product name) where a handle's status should say it; routes check

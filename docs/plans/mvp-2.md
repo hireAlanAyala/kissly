@@ -263,7 +263,7 @@ From `syntax-audit.md` unless said otherwise.
   `// http` (`webhooks.md`), after the syntax items here.
 - [x] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
   build refuses it.
-- [ ] Two routes that match one address: fixed text wins over a
+- [x] Two routes that match one address: fixed text wins over a
   parameter; where that does not decide, a build error.
 - [ ] `ctx.id` is `null` when there is none.
 - [ ] The locale handlers see is `en_US`.

@@ -57,6 +57,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const parse = @import("framework/parse.zig");
+const route_table = @import("framework/route_table.zig");
 const protocol = @import("framework/protocol.zig");
 const served_files = @import("framework/files.zig");
 
@@ -130,7 +131,7 @@ pub const Phase = enum {
 
 /// Parsed route match directive — `// match GET /products/:id`.
 /// Optional query param names — `// query q` extracts ?q= into params.
-const RouteMatch = struct {
+pub const RouteMatch = struct {
     method: Method,
     pattern: []const u8,
     /// The `// match` comment, in its annotation's file.
@@ -1893,6 +1894,44 @@ pub fn duplicate_check(diagnostics: *Diagnostics, annotations: []const Annotatio
     }
 }
 
+/// Two operations whose routes match one address (`route_table.zig`):
+/// refused when they match all of the same ones, for one method and path
+/// is one operation, whose `route` reads what tells requests apart (a
+/// query parameter, the body); and when they match one that neither
+/// wins, each with fixed text where the other has a parameter.
+fn routes_overlap_check(
+    allocator: std.mem.Allocator,
+    diagnostics: *Diagnostics,
+    annotations: []const Annotation,
+) !void {
+    for (annotations, 0..) |a, i| {
+        const a_match = a.route_match orelse continue;
+        for (annotations[i + 1 ..]) |b| {
+            const b_match = b.route_match orelse continue;
+            if (a_match.method != b_match.method) continue;
+            // One action written twice is said as that (`duplicate_check`).
+            if (std.mem.eql(u8, a.operation, b.operation)) continue;
+            const kind: Kind = switch (route_table.overlap(a_match.pattern, b_match.pattern)) {
+                .apart, .first, .second => continue,
+                .same => .route_shared,
+                .neither => .route_ambiguous,
+            };
+            var address = std.ArrayList(u8).init(allocator);
+            if (kind == .route_ambiguous) {
+                const w = address.writer();
+                try w.writeAll("`");
+                try route_table.address_shared(w, b_match.pattern, a_match.pattern);
+                try w.print("` is matched by `.{s}` too", .{a.operation});
+            }
+            diagnostics.add(diagnostic.make(kind, b.file_index, b_match.span, .{
+                .annotation = b.span,
+                .name = if (kind == .route_ambiguous) address.items else a.operation,
+                .related = .{ .file = a.file_index, .span = a_match.span },
+            }));
+        }
+    }
+}
+
 /// What the walk's annotations may not be, across files and
 /// operations, once every file is read: a phase written twice, an
 /// operation in two languages, a method and path two operations share,
@@ -1936,30 +1975,7 @@ pub fn operations_check(
         }
     }
 
-    // Two operations on one method and path: refused. One method and
-    // path is one operation, whose `route` reads what tells requests
-    // apart (a query parameter, the body). Two patterns that differ can
-    // still both match a request (`/products/new`, `/products/:id`):
-    // the server's guess, the sidecar's reroute and, in a Zig project,
-    // `handler_route`'s assertion under `constants.verify` stay for
-    // those.
-    for (annotations, 0..) |a, i| {
-        const a_match = a.route_match orelse continue;
-        for (annotations[i + 1 ..]) |b| {
-            const b_match = b.route_match orelse continue;
-            const same_method = a_match.method == b_match.method;
-            const same_pattern = mistakes.patterns_same(a_match.pattern, b_match.pattern);
-            // One action written twice is said as that (`duplicate_check`).
-            if (std.mem.eql(u8, a.operation, b.operation)) continue;
-            if (same_method and same_pattern) {
-                diagnostics.add(diagnostic.make(.route_shared, b.file_index, b_match.span, .{
-                    .annotation = b.span,
-                    .name = a.operation,
-                    .related = .{ .file = a.file_index, .span = a_match.span },
-                }));
-            }
-        }
-    }
+    try routes_overlap_check(allocator, diagnostics, annotations);
 
     // What the workers name: each one's `// failed`, and each
     // `action.<name>(` of its body. An operation a worker names that
@@ -5128,10 +5144,9 @@ pub fn emit_manifest_queries(w: anytype, queries: []const PrefetchQuery) !void {
     try w.writeAll("]");
 }
 
-/// The project's route table, from the `// match` directives. Sorted by
-/// specificity: literal segments before parameters, longer patterns
-/// before shorter. It is the single source of truth for routing in
-/// every language.
+/// The project's route table, from the `// match` directives, the winner
+/// of two that match one address first (`route_table.zig`). It is the
+/// single source of truth for routing in every language.
 pub fn emit_routes_section(
     allocator: std.mem.Allocator,
     w: anytype,
@@ -5161,33 +5176,16 @@ pub fn emit_routes_section(
         });
     }
 
-    // Sort by specificity: more specific patterns first.
-    // Within same specificity, sort by operation name for determinism.
-    const SortCtx = struct {
-        fn specificity(pattern: []const u8) u32 {
-            // Count literal segments (non-param). More literals = more specific.
-            if (std.mem.eql(u8, pattern, "/")) return 0;
-            var score: u32 = 0;
-            const has_leading_slash = pattern.len > 0 and pattern[0] == '/';
-            var rest: []const u8 = if (has_leading_slash) pattern[1..] else pattern;
-            while (rest.len > 0) {
-                const slash = std.mem.indexOfScalar(u8, rest, '/');
-                const seg = if (slash) |s| rest[0..s] else rest;
-                if (seg.len > 0 and seg[0] != ':') score += 1;
-                score += 1; // total segment count for tiebreaking
-                rest = if (slash) |s| rest[s + 1 ..] else "";
-            }
-            return score;
-        }
-
+    // Of two that match one address, the one that wins it first
+    // (`route_table.zig`); then by name, for one order everywhere.
+    const Order = struct {
         fn less_than(_: void, a: RouteEntry, b: RouteEntry) bool {
-            const sa = specificity(a.pattern);
-            const sb = specificity(b.pattern);
-            if (sa != sb) return sa > sb; // more specific first
+            const order = route_table.before(a.pattern, b.pattern);
+            if (order != .eq) return order == .lt;
             return std.mem.order(u8, a.operation, b.operation) == .lt;
         }
     };
-    std.mem.sort(RouteEntry, routes.items, {}, SortCtx.less_than);
+    std.mem.sort(RouteEntry, routes.items, {}, Order.less_than);
 
     try w.writeAll(
         \\/// The routes, from the handlers' `// match` directives, most specific

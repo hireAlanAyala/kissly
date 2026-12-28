@@ -16,6 +16,7 @@
 // server sends a route_prefetch CALL, the answer declares the queries,
 // the server runs them and sends a handle_render CALL.
 
+import { routeFind } from "./routing.js";
 import {
   methodNames, routedBodyJson, routedId, runRoute,
   type RequestContext, type RouteEntry, type RouteOutcome,
@@ -626,21 +627,13 @@ const _routePayloadDv = new DataView(_routePayloadBuf.buffer);
 // RESULT flags, generated from protocol.zig's ResultFlag.
 const FLAG_SUCCESS = ResultFlag.success;
 const FLAG_FAILURE = ResultFlag.failure;
-// No handler's `route` accepted the request: it is not one the app
-// accepts. The server answers it as it answers an unknown URL.
+// No route is for the request, or the one that is refused it: it is not
+// one the app accepts. The server answers it as it answers an unknown URL.
 const FLAG_ROUTE_DECLINED = ResultFlag.route_declined;
-// Answer to a handle_render CALL that carried the request: the named
-// operation's `route` declined and another's accepted. The data is
-// that operation's route_prefetch result.
+// Answer to a handle_render CALL that carried the request, when its
+// rows are not the ones `prefetch` asks for once `route` has run. The
+// data is the operation's route_prefetch result.
 const FLAG_REROUTED = ResultFlag.rerouted;
-
-// Routes by operation, for a handle_render CALL that carries the
-// request: the server matched the pattern and named the operation, and
-// only that operation's routes are run.
-const routesByOperation: Record<string, RouteEntry[]> = Object.create(null);
-for (const entry of routeTable) {
-  (routesByOperation[entry.operation] ||= []).push(entry);
-}
 
 function buildResult(requestId: bigint, flag: number, data: Uint8Array): Uint8Array {
   _resultBuf[0] = 0x11; // RESULT tag
@@ -671,31 +664,23 @@ function dispatchRoutePrefetch(
 
   const methodStr = methodNames[method];
   if (!methodStr) return failureResult(requestId, `route_prefetch: unknown method ${method}`);
-  return routePrefetch(requestId, context, methodStr, path, body, "", FLAG_SUCCESS);
+  return routePrefetch(requestId, context, methodStr, path, body);
 }
 
-// Try every route in the table on a request; for the first whose
-// `route` accepts, run its prefetch and answer with the route result
-// under `acceptedFlag`. `skipOperation` names an operation whose routes
-// the caller already ran (and which declined), or is "".
+// The one route a request's address is for (routing.ts, `routeFind`):
+// run it and, when it accepts, its prefetch. One that declines has
+// refused the request; no other route is tried.
 function routePrefetch(
   requestId: bigint, context: RequestContext, methodStr: string, path: string, body: string,
-  skipOperation: string, acceptedFlag: number,
 ): Uint8Array {
-  // --- Route phase ---
-  let routeResult: RouteOutcome | null = null;
-  let matchedOp = "";
-  for (const entry of routeTable) {
-    if (entry.operation === skipOperation) continue;
-    // A route names a request, which has a route (`registryCheck`).
-    const routeFn = phases[entry.operation].route;
-    assert(typeof routeFn === "function", `${entry.operation} has a route`);
-    routeResult = runRoute(entry, routeFn, methodStr, path, body, context);
-    if (routeResult) { matchedOp = entry.operation; break; }
-  }
-
-  if (!routeResult) return buildResult(requestId, FLAG_ROUTE_DECLINED, new Uint8Array(0));
-  return prefetchResult(requestId, context, matchedOp, routeResult, acceptedFlag);
+  const route = routeFind(routeTable, methodStr, path);
+  if (route === null) return buildResult(requestId, FLAG_ROUTE_DECLINED, new Uint8Array(0));
+  // A route names a request, which has a route (`registryCheck`).
+  const routeFn = phases[route.operation].route;
+  assert(typeof routeFn === "function", `${route.operation} has a route`);
+  const outcome = runRoute(route, routeFn, methodStr, path, body, context);
+  if (outcome === null) return buildResult(requestId, FLAG_ROUTE_DECLINED, new Uint8Array(0));
+  return prefetchResult(requestId, context, route.operation, outcome, FLAG_SUCCESS);
 }
 
 // Answer with a route result: the operation whose `route` accepted, the
@@ -866,24 +851,17 @@ function dispatchHandleRender(
   let body: any = {};
   if (routeLen > 0) {
     if (!routeMethod) return failureResult(requestId, `${opName}: unknown method in route`);
-    let outcome: RouteOutcome | null = null;
-    const routes = routesByOperation[opName];
-    if (routes !== undefined) {
-      // A route names a request, which has a route (`registryCheck`).
-      const routeFn = entry.route;
-      assert(typeof routeFn === "function", `${opName} has a route`);
-      for (const route of routes) {
-        outcome = runRoute(route, routeFn, routeMethod, routePath, bodyStr, context);
-        if (outcome) break;
-      }
+    // The server found the action by the address. This table must give
+    // the same one: another is a server and handlers that do not agree.
+    const route = routeFind(routeTable, routeMethod, routePath);
+    if (route === null || route.operation !== opName) {
+      return failureResult(requestId, `${opName}: the server sent it a request that is ` +
+        (route === null ? "no action's" : `${route.operation}'s`));
     }
-    // The server named this operation from the pattern alone. Another
-    // route may share the pattern (list and search on one URL): try the
-    // rest of the table, and tell the server which operation it is.
-    if (!outcome) {
-      return routePrefetch(
-        requestId, context, routeMethod, routePath, bodyStr, opName, FLAG_REROUTED);
-    }
+    const routeFn = entry.route;
+    assert(typeof routeFn === "function", `${opName} has a route`);
+    const outcome = runRoute(route, routeFn, routeMethod, routePath, bodyStr, context);
+    if (outcome === null) return buildResult(requestId, FLAG_ROUTE_DECLINED, new Uint8Array(0));
     id = routedId(outcome);
     // The same limit as on two trips (`routeAnswerEncode`), though this
     // body never reaches the server.

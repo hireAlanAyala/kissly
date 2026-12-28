@@ -1749,6 +1749,7 @@ fn build_unit_tests(
         "src/framework/checksum.zig",
         "src/framework/secrets.zig",
         "src/framework/parse.zig",
+        "src/framework/route_table.zig",
     });
 
     // libc-only modules (Linux-only: io/linux.zig, message_bus.zig,
