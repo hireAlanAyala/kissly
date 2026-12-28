@@ -172,7 +172,7 @@ it keeps the visitor, which outlives any session.
   the first time it signs in, with an id of its own
   (`ctx.random.id("user")`; until 2026-12-25 the visitor's id, so a
   second email could never sign up on one browser), and finds it by
-  email after (`examples/ecommerce-ts/handlers/verify_login_code.ts`).
+  email after (`examples/ecommerce-ts/src/verify_login_code.ts`).
   Before this, logging in re-signed the browser's own id, so a person's
   id was that of the first browser they used.
 - **No session table.** A table means a read on every request, a write

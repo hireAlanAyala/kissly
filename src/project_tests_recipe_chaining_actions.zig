@@ -62,7 +62,7 @@ test "recipe: a note, and its summary by a worker, in a browser" {
         defer shell.popd();
 
         const calls = try shell.exec_stdout(
-            "{cli} failures --calls .",
+            "{cli} failures --calls",
             .{ .cli = project_tests.cli_exe },
         );
         errdefer std.debug.print("{s}\n", .{calls});

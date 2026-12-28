@@ -277,7 +277,7 @@ const clock_item_source =
     \\export function render(ctx: RenderContext, page: Page): void {
     \\  const clock = ctx.prefetched.clock as { now: number };
     \\  const due = (ctx.prefetched.due as { name: string }[]).map((item) => item.name);
-    \\  const order = ctx.dispatch ? `${ctx.dispatch.page}/${ctx.dispatch.order}` : "none";
+    \\  const order = ctx.call ? `${ctx.call.page}/${ctx.call.order}` : "none";
     \\  const times = `prefetch=${clock.now} render=${ctx.now} us=${ctx.now_us}`;
     \\  page.html(`<p>${times} due=${due.join(",")} dispatch=${order}</p>`, {});
     \\}
@@ -295,7 +295,7 @@ const clock_back_source =
     \\// [route] .clock_back
     \\// match GET /clock-back
     \\export function route(req: RouteRequest): RouteResult | null {
-    \\  const order = req.dispatch ? req.dispatch.order : 0;
+    \\  const order = req.call ? req.call.order : 0;
     \\  return { data: { at: req.now, at_us: req.now_us, order } };
     \\}
     \\
@@ -312,7 +312,7 @@ const clock_back_source =
     \\// [render] .clock_back
     \\export function render(ctx: RenderContext, page: Page): void {
     \\  const back = ctx.prefetched.back as { before: number };
-    \\  const order = ctx.dispatch ? `${ctx.dispatch.page}/${ctx.dispatch.order}` : "none";
+    \\  const order = ctx.call ? `${ctx.call.page}/${ctx.call.order}` : "none";
     \\  const times = `route=${ctx.data.at} before=${back.before} render=${ctx.now}`;
     \\  const exact = `route_us=${ctx.data.at_us} render_us=${ctx.now_us}`;
     \\  page.html(`<p>${times} ${exact} routed=${ctx.data.order} dispatch=${order}</p>`, {});
@@ -806,8 +806,10 @@ comptime {
     // tests take them in this order (`test_shared` in build.zig), and one
     // of six minutes that is taken last is waited for alone.
     _ = @import("project_tests_migrations.zig");
+    _ = @import("project_tests_shape.zig");
     _ = @import("project_tests_size.zig");
     _ = @import("project_tests_check.zig");
+    _ = @import("project_tests_check_beside_dev.zig");
     _ = @import("project_tests_assets.zig");
     _ = @import("project_tests_fingerprint.zig");
     _ = @import("project_tests_call_text.zig");
@@ -859,7 +861,7 @@ test "scaffolded project: its own operations are executed and recorded" {
         try shell.pushd(project);
         defer shell.popd();
 
-        const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(build.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
         if (!build_said(build.stderr, "worker_timeout_too_long", "src/stamp_late.ts:5:12")) {
@@ -1135,29 +1137,28 @@ fn expect_failure_recorded(
     try shell.cwd.access("tigerweb/dev/bin/tiger-web", .{});
 
     const reference_hex = try shell.fmt("{x:0>32}", .{reference});
-    const listing = try shell.exec_stdout("{cli} failures .", .{ .cli = cli_exe });
+    const listing = try shell.exec_stdout("{cli} failures", .{ .cli = cli_exe });
     try std.testing.expect(std.mem.indexOf(u8, listing, reference_hex) != null);
     try std.testing.expect(std.mem.indexOf(u8, listing, ".request_stamp") != null);
     const shown = try shell.exec_stdout(
-        "{cli} failures . {prefix}",
+        "{cli} failures {prefix}",
         .{ .cli = cli_exe, .prefix = reference_hex[0..12] },
     );
     try std.testing.expect(std.mem.indexOf(u8, shown, reference_hex) != null);
     try std.testing.expect(std.mem.indexOf(u8, shown, "[handle] .request_stamp") != null);
     try std.testing.expect(std.mem.indexOf(u8, shown, "handle_render") != null);
-    const raw = try shell.exec_stdout(
-        "{cli} failures --raw . {prefix}",
+    // The text holds the answer's bytes, those the file does.
+    try shell.exec(
+        "{cli} failures --export-text=stamp.json {prefix}",
         .{ .cli = cli_exe, .prefix = reference_hex[0..12] },
     );
-    // The bytes are the frames the file holds (the shell drops a lone
-    // trailing newline from what it captures).
-    const frames_len = header.call_len + header.answer_len;
-    try std.testing.expect(raw.len + 1 >= frames_len);
-    try std.testing.expect(raw.len <= frames_len);
-    try std.testing.expect(std.mem.eql(u8, raw, frames[0..raw.len]));
+    const text = try shell.cwd.readFileAlloc(shell.arena.allocator(), "stamp.json", 1 << 22);
+    const answer = frames[header.call_len..][0..header.answer_len];
+    const answer_hex = try shell.fmt("{}", .{std.fmt.fmtSliceHexLower(answer)});
+    try std.testing.expect(std.mem.indexOf(u8, text, answer_hex) != null);
 }
 
-/// `dev` records every call (`--failures-calls`): a successful request
+/// `dev` records every call (`--failures=calls`): a successful request
 /// of `operation` has a call record, its CALL and answer kept, and its
 /// writes' log entry named. `tiger-web failures` lists it only with
 /// `--calls`, and shows it by its reference.
@@ -1194,11 +1195,11 @@ fn expect_call_recorded(shell: *Shell, project: []const u8, operation: u16) !voi
     defer shell.popd();
 
     const reference_hex = try shell.fmt("{x:0>32}", .{header.reference});
-    const failures_only = try shell.exec_stdout("{cli} failures .", .{ .cli = cli_exe });
+    const failures_only = try shell.exec_stdout("{cli} failures", .{ .cli = cli_exe });
     try std.testing.expect(std.mem.indexOf(u8, failures_only, reference_hex) == null);
     try std.testing.expect(std.mem.indexOf(u8, failures_only, "  answered") == null);
     const listing = try shell.exec_stdout(
-        "{cli} failures --calls .",
+        "{cli} failures --calls",
         .{ .cli = cli_exe },
     );
     const line_start = std.mem.indexOf(u8, listing, reference_hex) orelse
@@ -1211,7 +1212,7 @@ fn expect_call_recorded(shell: *Shell, project: []const u8, operation: u16) !voi
     try std.testing.expect(std.mem.indexOf(u8, line, "  request  answered  ") != null);
     try std.testing.expect(std.mem.endsWith(u8, line, " ms") or std.mem.endsWith(u8, line, ")"));
     const shown = try shell.exec_stdout(
-        "{cli} failures . {prefix}",
+        "{cli} failures {prefix}",
         .{ .cli = cli_exe, .prefix = reference_hex[0..12] },
     );
     try std.testing.expect(std.mem.indexOf(u8, shown, "outcome           answered") != null);
@@ -1373,7 +1374,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // A success: the same answer, exit 0.
     {
         const hex = try shell.fmt("{x:0>32}", .{create_reference});
-        const replay = try shell.exec_raw("{cli} replay . {prefix}", .{
+        const replay = try shell.exec_raw("{cli} replay {prefix}", .{
             .cli = cli_exe,
             .prefix = hex[0..12],
         });
@@ -1386,7 +1387,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     }
     // A dispatch: the same answer, and its worker is not run.
     {
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{stamp_reference}),
         });
@@ -1395,7 +1396,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // Two trips: both CALLs, in their order; `--call` takes one.
     {
         const hex = try shell.fmt("{x:0>32}", .{find_reference});
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
@@ -1406,7 +1407,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
             "call function     handle_render",
         }, &.{});
         try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, replay.stdout, "same: "));
-        const second = try shell.exec_raw("{cli} replay --call=2 . {reference}", .{
+        const second = try shell.exec_raw("{cli} replay --call=2 {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
@@ -1417,7 +1418,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // A throw: the failure as recorded, and its error with its stack,
     // pointing into the handler's source.
     {
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{thrown_reference}),
         });
@@ -1434,7 +1435,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // not what a fresh process gives, and the difference is decoded. The
     // handler's print is shown.
     {
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{seen_reference}),
         });
@@ -1450,7 +1451,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
 
     // Refusals, each with exit 2 and its reason.
     {
-        const unknown = try shell.exec_raw("{cli} replay . 00000000deadbeef", .{
+        const unknown = try shell.exec_raw("{cli} replay 00000000deadbeef", .{
             .cli = cli_exe,
         });
         try std.testing.expectEqual(@as(u8, 2), unknown.term.Exited);
@@ -1461,13 +1462,13 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
         ) != null);
 
         const hex = try shell.fmt("{x:0>32}", .{create_reference});
-        const call_absent = try shell.exec_raw("{cli} replay --call=3 . {reference}", .{
+        const call_absent = try shell.exec_raw("{cli} replay --call=3 {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
         try replay_expect(call_absent, 2, &.{"no record of CALL 3"}, &.{});
 
-        const worker_run = try shell.exec_raw("{cli} replay . {reference}", .{
+        const worker_run = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{worker_run_reference}),
         });
@@ -1478,7 +1479,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // same verdict. Damaged, it is refused.
     {
         const hex = try shell.fmt("{x:0>32}", .{seen_reference});
-        try shell.exec("{cli} failures --export=seen.record . {reference}", .{
+        try shell.exec("{cli} failures --export=seen.record {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
@@ -1504,16 +1505,26 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     try std.testing.expectEqual(stamp_runs, try worker_runs_count(shell, dir, "stamp"));
     try std.testing.expectEqual(files_before, try project_files_digest(shell, project));
 
-    // The project gains an operation and is built again: its registry
-    // is another, and the record, of the old one, is refused.
+    // The project gains an operation: its registry is another, and the
+    // record, of the old one, is refused. `replay` built it, with a server
+    // that knows the operation, and the server that ships is the one it
+    // was, which `start` then does not run.
     {
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
+        const shipped = try dir.statFile("tigerweb/bin/tiger-web");
         try dir.writeFile(.{ .sub_path = "src/ping.ts", .data = ping_source });
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{create_reference}),
         });
         try replay_expect(replay, 2, &.{"recorded with another registry of actions"}, &.{});
+        const shipped_after = try dir.statFile("tigerweb/bin/tiger-web");
+        try std.testing.expectEqual(shipped.inode, shipped_after.inode);
+        try std.testing.expectEqual(shipped.mtime, shipped_after.mtime);
+        const start = try shell.exec_raw("{cli} start", .{ .cli = cli_exe });
+        try std.testing.expectEqual(@as(u32, 1), start.term.Exited);
+        try std.testing.expect(std.mem.indexOf(u8, start.stderr, "was changed and checked, " ++
+            "or replayed: ") != null);
     }
     // `dev`, its server and the replays were given the server's key, and
     // the project's code was not.
@@ -1582,7 +1593,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
     // process does. Run beside the server. The handlers' output is held
     // back.
     {
-        const replay = try shell.exec_raw("{cli} replay --all .", .{ .cli = cli_exe });
+        const replay = try shell.exec_raw("{cli} replay --all", .{ .cli = cli_exe });
         try replay_expect(replay, 0, &.{
             " same, 0 different; skipped ",
             "  skipped 1: a worker's run (never replayed)\n",
@@ -1630,7 +1641,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
                 "since); skipped ",
             "  skipped 1: a worker's run (never replayed)\n",
             "Each CALL ran in a process of its own.",
-            "tiger-web replay . <reference>",
+            "tiger-web replay <reference>",
         }, &.{ "count_seen handle: seen=", try shell.fmt("{x:0>32} CALL 1", .{
             primed_reference,
         }) });
@@ -1643,7 +1654,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
 
     // An exported record is replayed the same way.
     {
-        try shell.exec("{cli} failures --export=seen.record . {reference}", .{
+        try shell.exec("{cli} failures --export=seen.record {reference}", .{
             .cli = cli_exe,
             .reference = seen_hex,
         });
@@ -1657,7 +1668,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
 
     // --all takes no reference.
     {
-        const replay = try shell.exec_raw("{cli} replay --all . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay --all {reference}", .{
             .cli = cli_exe,
             .reference = seen_hex,
         });
@@ -1665,7 +1676,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
     }
 }
 
-/// `tiger-web replay --all .`, from the project's directory,
+/// `tiger-web replay --all`, from the project's directory,
 /// as `shell.exec_raw` runs it, but failed past a time limit, where
 /// `exec_raw` would wait forever for a run that never ends. The limit
 /// is the bound of the one CALL that loops (10 s) and the rest of the
@@ -1676,7 +1687,7 @@ fn all_exec_bounded(shell: *Shell, project: []const u8) !std.process.Child.RunRe
     var child = try shell.spawn(.{
         .stdout_behavior = .Pipe,
         .stderr_behavior = .Pipe,
-    }, "{cli} replay --all .", .{ .cli = cli_exe });
+    }, "{cli} replay --all", .{ .cli = cli_exe });
     var poller = std.io.poll(shell.gpa, enum { stdout, stderr }, .{
         .stdout = child.stdout.?,
         .stderr = child.stderr.?,
@@ -2106,7 +2117,7 @@ pub fn build_refused(
     try shell.pushd(project);
     defer shell.popd();
 
-    const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+    const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
     try std.testing.expect(build.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
     if (!build_said(build.stderr, said.kind, said.place)) {
@@ -2276,7 +2287,7 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         try shell.pushd(project);
         defer shell.popd();
 
-        const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(build.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
         const said = try shell.fmt(".tigerweb: body_max = {s} is ", .{value});
@@ -2294,13 +2305,13 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         try shell.pushd(project);
         defer shell.popd();
 
-        const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(build.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
         const line = std.mem.count(u8, dot_tigerweb_new, "\n") + 1;
         const said = try shell.fmt(
             ".tigerweb:{d}: unknown key `body_mx`; did you mean `body_max`? " ++
-                "The keys are: build, start, data, body_max",
+                "The keys are: version, data, body_max, failures_max",
             .{line},
         );
         if (std.mem.indexOf(u8, build.stderr, said) == null) {
@@ -2316,7 +2327,7 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         try shell.pushd(project);
         defer shell.popd();
 
-        const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(build.term == .Exited);
         if (build.term.Exited != 0) {
             std.debug.print("stderr: {s}\n", .{build.stderr});
@@ -2591,7 +2602,7 @@ test "example shop: workers charge an order, send its email and make a product's
 }
 
 test "example shop: an order is checked before it is placed" {
-    // What examples/ecommerce-ts/handlers/create_order.ts refuses, and
+    // What examples/ecommerce-ts/src/create_order.ts refuses, and
     // what it does with a product listed twice; and what get_order.ts
     // refuses as an order's id. Through the real server and sidecar.
     if (builtin.os.tag != .linux) return error.SkipZigTest;
@@ -2775,7 +2786,7 @@ test "example shop: a visitor signs in with a code, is signed in on later reques
     try shell.pushd(project);
     defer shell.popd();
 
-    const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+    const replay = try shell.exec_raw("{cli} replay {reference}", .{
         .cli = cli_exe,
         .reference = try shell.fmt("{x:0>32}", .{code_reference}),
     });
@@ -2856,7 +2867,7 @@ test "example shop: signed in on two browsers, one signs out the other and stays
 }
 
 test "example shop: an open order page is sent again when its order is written" {
-    // The example's live page (examples/ecommerce-ts/handlers/get_order.ts)
+    // The example's live page (examples/ecommerce-ts/src/get_order.ts)
     // through the real server and the real sidecar, opened over a socket
     // as the page's script opens it: a write by the operation a worker
     // names and by a request is sent on the open stream; a write to a
@@ -3374,6 +3385,11 @@ test "scaffolded project: dev reloads an edited handler and rebuilds for a new o
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
+    // Of this machine only, and it says so.
+    try said_at(&dev, "Only this machine reaches it. For a phone, or in a container: " ++
+        "--address=0.0.0.0");
+    try std.testing.expect(!try address_reached("127.0.0.2", dev.port));
+
     const list_before = try dev.request(.GET, "/", null);
     try std.testing.expect(std.mem.indexOf(u8, list_before.body, "No items yet") != null);
 
@@ -3418,6 +3434,33 @@ test "scaffolded project: dev reloads an edited handler and rebuilds for a new o
     const log_text = try dev.log_read();
     try std.testing.expect(std.mem.indexOf(u8, log_text, "panic") == null);
     try std.testing.expect(std.mem.indexOf(u8, log_text, "[server]  exited") == null);
+
+    // For a phone: every address, as 127.0.0.2 is another of the machine.
+    dev.stop();
+    try shell.env.put("DEV_FLAGS", "--address=0.0.0.0");
+    dev = try ProjectServer.start(shell, project);
+    try dev.wait_until_serving();
+    try said_at(&dev, "Every machine of your network reaches it, at this machine's address");
+    try std.testing.expect(try address_reached("127.0.0.2", dev.port));
+}
+
+/// `dev` says where the site is, and in the next line who reaches it.
+fn said_at(dev: *ProjectServer, reached: []const u8) !void {
+    const line = try dev.shell.fmt("Tiger Web running on http://localhost:{d}\n  {s}\n", .{
+        dev.port, reached,
+    });
+    try dev.wait_until_log_count(line, 1);
+}
+
+/// Whether something listens on `ip` at `port`.
+fn address_reached(ip: []const u8, port: u16) !bool {
+    const address = try std.net.Address.parseIp(ip, port);
+    const stream = std.net.tcpConnectToAddress(address) catch |err| switch (err) {
+        error.ConnectionRefused => return false,
+        else => return err,
+    };
+    stream.close();
+    return true;
 }
 
 test "scaffolded project: a sidecar restart fails a running worker and reruns none" {
@@ -3787,7 +3830,7 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     try std.testing.expect(std.mem.indexOf(u8, unread.stderr, "tiger-web build") != null);
     try std.testing.expect(std.mem.indexOf(u8, unread.stderr, "tiger-web dev") != null);
 
-    try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+    try shell.exec("{cli} build", .{ .cli = cli_exe });
 
     // After it, the same command line is the server's: its output and
     // its exit code, and the database it deleted.
@@ -3832,13 +3875,10 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
 
     // Short, and not in the project: a socket path has 107 bytes.
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_test", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
 
     // Two servers, one after the other, on one port: held, so that no
     // other process takes it between them.
@@ -3846,7 +3886,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     defer held.release();
 
     const port = held.port;
-    var server = try ProjectServer.start_built(shell, project, socket_path, port);
+    var server = try ProjectServer.start_built(shell, project, port);
     defer server.stop();
     // What a server leaves when it is killed, as this one is: its two
     // regions of shared memory. The next server on the port replaces
@@ -3916,7 +3956,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     // shared memory instead of adding its own to it, and serves the
     // database the first one left: the item, stamped.
     try std.testing.expectEqual(@as(u32, 2), try paths.shared_memory_count(port));
-    server = try ProjectServer.start_built(shell, project, socket_path, port);
+    server = try ProjectServer.start_built(shell, project, port);
     try server.wait_until_body(
         .GET,
         "/",
@@ -3974,14 +4014,10 @@ test "scaffolded project: a server held up pairs every process that connected me
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
 
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_held", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
-
-    var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    var server = try ProjectServer.start_built(shell, project, 0);
     defer server.stop();
     defer paths.shared_memory_remove(server.port);
 
@@ -4033,14 +4069,10 @@ test "scaffolded project: the built server kills a sidecar stuck in a handler an
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
 
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_hang", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
-
-    var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    var server = try ProjectServer.start_built(shell, project, 0);
     defer server.stop();
 
     const port = server.port;
@@ -4078,15 +4110,12 @@ test "scaffolded project: the built server kills a sidecar stuck in a handler an
     try std.testing.expect(std.mem.indexOf(u8, log_text, "panic") == null);
 }
 
-test "scaffolded project: a start line with a process around the sidecar stops the server" {
+test "scaffolded project: a `node` that is a process around node's own stops the server" {
     // Contract clause P9: the server pairs only the process it started.
-    // The template's line (`exec node --import tsx ...`, which every
-    // other test here runs under `start` and `dev`) is that process. A
-    // line with npx in it, or a shell that forks for `node` (one with no
-    // exec: dash, Debian's and Ubuntu's sh, forks for a lone command,
-    // and every shell for one followed by another), starts the handlers
-    // in a process below it: the server stops at its READY, exits 1 and
-    // says what to write.
+    // Node.js's own `node`, which every other test here runs under
+    // `start` and `dev`, is that process. A `node` on the PATH that
+    // starts it in a process below its own is not: the server stops at
+    // its READY, exits 1 and says what to do.
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);
@@ -4101,31 +4130,31 @@ test "scaffolded project: a start line with a process around the sidecar stops t
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
     try project_tests_start.check(shell, project);
 
-    const lines = [_][]const u8{
-        "exec npx tigerweb-sidecar \"$SHM\" \"$SOCK\"",
-        "node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts " ++
-            "\"$SHM\" \"$SOCK\"; exit $?",
-    };
     const arena = shell.arena.allocator();
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_refused", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
+    const node = std.mem.trim(u8, try shell.exec_stdout("node -p process.execPath", .{}), "\n");
+    const around = try shell.fmt("{s}/around", .{project});
+    try std.fs.cwd().makePath(around);
+    {
+        const file = try std.fs.cwd().createFile(try shell.fmt("{s}/node", .{around}), .{
+            .mode = 0o755,
+        });
+        defer file.close();
 
-    for (lines) |line| {
+        try file.writeAll(try shell.fmt("#!/bin/sh\n\"{s}\" \"$@\"; exit $?\n", .{node}));
+    }
+    {
         const log_path = try shell.fmt("{s}/refused.log", .{project});
-        std.fs.cwd().deleteFile(log_path) catch {};
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --port=0 --development --data=built " ++
-                "--sidecar=\"$2\" -- sh -c \"$1\" >port.txt 2>refused.log",
+            "PATH=\"$1:$PATH\" exec \"$0\" start --port=0 --development --data=built " ++
+                ">port.txt 2>refused.log",
             cli_exe,
-            line,
-            socket_path,
+            around,
         }, arena);
         child.cwd = project;
         child.stdin_behavior = .Ignore;
@@ -4156,15 +4185,15 @@ test "scaffolded project: a start line with a process around the sidecar stops t
         const port_line = stdx.cut(stdout_text, "\n").?[0];
         const port = try std.fmt.parseInt(u16, port_line, 10);
         paths.shared_memory_remove(port);
-        std.fs.cwd().deleteFile(socket_path) catch {};
+        socket_remove(port);
 
         const log_text = try std.fs.cwd().readFileAlloc(arena, log_path, 1 << 20);
         errdefer std.debug.print("{s}\n", .{log_text});
         try std.testing.expectEqual(@as(u8, 1), exit_code);
         try std.testing.expect(std.mem.indexOf(u8, log_text, "a process it started holds " ++
             "the connection") != null);
-        try std.testing.expect(std.mem.indexOf(u8, log_text, "exec node --import tsx " ++
-            "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts $SHM $SOCK") != null);
+        try std.testing.expect(std.mem.indexOf(u8, log_text, "Put Node.js's own `node` " ++
+            "first in the PATH") != null);
         try std.testing.expect(std.mem.indexOf(u8, log_text, "the server stops") != null);
         try std.testing.expect(std.mem.indexOf(u8, log_text, "panic") == null);
     }
@@ -4396,7 +4425,7 @@ pub fn project_scaffold_example(shell: *Shell) ![]const u8 {
 
     try dir.deleteTree("src");
     try dir.makeDir("src");
-    var handlers = try std.fs.cwd().openDir(example ++ "/handlers", .{ .iterate = true });
+    var handlers = try std.fs.cwd().openDir(example ++ "/src", .{ .iterate = true });
     defer handlers.close();
 
     var copied: u32 = 0;
@@ -4539,6 +4568,12 @@ pub const Response = struct {
     }
 };
 
+/// The socket of the server on `port` (`sidecar_path_default`, main.zig).
+fn socket_remove(port: u16) void {
+    var buffer: [paths.path_max]u8 = undefined;
+    std.fs.deleteFileAbsolute(paths.sidecar_socket(&buffer, port)) catch {};
+}
+
 /// The project being served, by a process started in its directory:
 /// `tiger-web dev`, or the built server as a deployment starts it.
 /// What the process logs is in `dev.log`.
@@ -4549,6 +4584,12 @@ pub const ProjectServer = struct {
     port: u16,
 
     pub fn start(shell: *Shell, project: []const u8) !ProjectServer {
+        return start_in(shell, project, ".");
+    }
+
+    /// `tiger-web dev` typed in `folder`, one of the project's. More of
+    /// its flags are in the environment, as `DEV_FLAGS`.
+    pub fn start_in(shell: *Shell, project: []const u8, folder: []const u8) !ProjectServer {
         // A second start in the same project: not the first one's port,
         // read from its log before the new process has emptied it.
         std.fs.cwd().deleteFile(try shell.fmt("{s}/dev.log", .{project})) catch {};
@@ -4559,12 +4600,14 @@ pub const ProjectServer = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" exec \"$0\" dev --port=0 >dev.log 2>&1",
+            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" exec \"$0\" dev --port=0 $DEV_FLAGS " ++
+                ">\"$3\" 2>&1",
             cli_exe,
             zig_exe,
             try toolchain_cache(shell),
+            try shell.fmt("{s}/dev.log", .{project}),
         }, shell.arena.allocator());
-        child.cwd = project;
+        child.cwd = try shell.fmt("{s}/{s}", .{ project, folder });
         child.env_map = &shell.env;
         child.stdin_behavior = .Ignore;
         child.stdout_behavior = .Ignore;
@@ -4580,15 +4623,12 @@ pub const ProjectServer = struct {
     }
 
     /// The built server, started the way a deployment starts it: through
-    /// the CLI's `start`, which becomes the project's server, with the
-    /// sidecar's command after `--` for the server to run and to
-    /// restart. The server tells the sidecar which shared memory and
-    /// socket are its own through `SHM` and `SOCK`. `port` 0 lets the
+    /// the CLI's `start`, which becomes the project's server and runs and
+    /// restarts the processes of its handlers. `port` 0 lets the
     /// server pick; another is one the caller holds (`PortHeld`).
     pub fn start_built(
         shell: *Shell,
         project: []const u8,
-        socket_path: []const u8,
         port: u16,
     ) !ProjectServer {
         const arena = shell.arena.allocator();
@@ -4599,12 +4639,8 @@ pub const ProjectServer = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --port=\"$2\" --development --data=built " ++
-                "--sidecar=\"$1\" -- sh -c 'exec node --import tsx " ++
-                "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts \"$SHM\" \"$SOCK\"' " ++
-                ">port.txt 2>>dev.log",
+            "exec \"$0\" start --port=\"$1\" --development --data=built >port.txt 2>>dev.log",
             cli_exe,
-            socket_path,
             try shell.fmt("{d}", .{port}),
         }, arena);
         child.cwd = project;
@@ -4729,7 +4765,7 @@ pub const ProjectServer = struct {
 
     /// The processes of the sidecar that answers requests, now running:
     /// those whose command line names `tigerweb-sidecar`, that run in the
-    /// project's directory (`node`, which the start hook's `sh` became),
+    /// project's directory (`node`),
     /// and that the server started with `TIGERWEB_ROLE=requests` (not its
     /// worker processes, started the same way with `TIGERWEB_ROLE=worker`).
     fn sidecar_processes(dev: *const ProjectServer) ![]const std.posix.pid_t {
@@ -4749,8 +4785,7 @@ pub const ProjectServer = struct {
             const cwd_path = try dev.shell.fmt("/proc/{d}/cwd", .{pid});
             const cwd = std.fs.readLinkAbsolute(cwd_path, &cwd_buffer) catch continue;
             if (!std.mem.eql(u8, cwd, dev.project)) continue;
-            // The server starts the start hook's `sh` with TIGERWEB_ROLE
-            // in its environment, and what it starts inherits it.
+            // The server starts it with TIGERWEB_ROLE in its environment.
             if (!try process_role_is(dev.shell, pid, "requests")) continue;
             try pids.append(pid);
         }
@@ -4789,6 +4824,8 @@ pub const ProjectServer = struct {
             std.posix.kill(child.id, std.posix.SIG.TERM) catch {};
             _ = child.wait() catch {};
             dev.child = null;
+            // What a killed server leaves, beside its shared memory.
+            socket_remove(dev.port);
         }
     }
 
@@ -5135,7 +5172,7 @@ pub const ProjectServer = struct {
 /// The number the project's registry assigned to an operation.
 pub fn registry_value(shell: *Shell, project: []const u8, operation: []const u8) !u16 {
     const arena = shell.arena.allocator();
-    const path = try shell.fmt("{s}/tigerweb/operations.json", .{project});
+    const path = try shell.fmt("{s}/operations.json", .{project});
     const text = try std.fs.cwd().readFileAlloc(arena, path, 64 * 1024);
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
     const value = parsed.object.get(operation) orelse return error.OperationNotInRegistry;

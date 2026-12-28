@@ -16,25 +16,30 @@ something a request finds later.
 ```
 tiger-web new --ts myapp
 cd myapp
-npm install
-tiger-web dev src/
+tiger-web dev
 ```
+
+That is all a fresh clone of a project needs too: `dev` and `build`
+install the project's packages with npm when they are missing, or not
+the ones `package-lock.json` names, and write everything they generate.
+Every command works from any folder inside the project, and every path
+you give one counts from the project's own folder: the nearest one,
+going up, with a `.tigerweb` file in it.
 
 `new` writes:
 
 | File | What it is |
 |---|---|
-| `src/*.ts` | Your handlers: `route`, `prefetch`, `handle`, `render` per action |
+| `src/*.ts` | Your actions: `route`, `prefetch`, `handle`, `render` each. The build looks for them here and nowhere else |
 | `schema.sql` | Your tables, as they are now. It makes a new database |
 | `migrations/0001_initial.sql` | How a database gets there: the same first tables. Every later change is a new file ([Changing the tables](where-a-rule-goes.md#changing-the-tables)) |
-| `.tigerweb` | Four settings: the `build` hook, the `start` hook that launches the sidecar, `data` (the folder of the development database, the project's own if absent), and `body_max`: the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
+| `.tigerweb` | Four settings, one `key = value` a line. `version` is the version of `tiger-web` the project is built with: another one refuses to build it, and says both, so two people on one project never build it differently without knowing. To move to a newer one, write its version here. `data` is the folder of the development database, the project's own if absent: `dev` runs on it, and `failures`, `replay` and `schema reset` read it. `failures_max` is how many failures a server keeps ([When something fails](failures.md#what-is-kept-and-how-much)); it is read at each start. `body_max` is the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
 | `Dockerfile`, `.dockerignore` | A container image for the built project (see Deploy) |
 | `package.json`, `tsconfig.json`, `.gitignore` | The usual |
-| `package-lock.json` | The exact packages the project runs on (tsx 4.22.5, TypeScript 5.9.3, Node's types, and what they need, down to esbuild), the ones the framework's own tests passed with. `npm install` installs those and no newer ones; it writes your project's name into the file the first time. Commit it. To move to newer packages, change the versions in `package.json` and run `npm install` |
+| `package-lock.json` | The exact packages the project runs on (tsx 4.22.5, TypeScript 5.9.3, Node's types, and what they need, down to esbuild), the ones the framework's own tests passed with. `npm install` installs those and no newer ones; the first install writes your project's name into the file. Commit it. The framework's own package, `tigerweb-node`, is in it as the folder `tigerweb/node`: `tiger-web` writes that folder at each build, from itself, and npm only links to it. To move to newer packages, change the versions in `package.json` and run `npm install` |
 
 `npx tsc --noEmit` checks your project's types, once `tiger-web dev` or
-`build` has run in it: the first of either puts the framework's package
-in `node_modules/`. The build itself does not check types. A project
+`build` has run in it: they write the framework's package. The build itself does not check types. A project
 made before `@types/node` was in the scaffold's `package.json` needs it:
 `npm install -D @types/node@22.19.17`.
 
@@ -57,30 +62,32 @@ machine yet. Five rules:
 - **Not in a Docker container with Docker's defaults**: they block
   io_uring, which the server cannot do without. `dev` says so and stops.
   [In a container](#in-a-container) has the option that allows it.
-- **Open `http://localhost:3000`**, not the machine's address. A browser
-  does not keep the visitor's cookie over plain HTTP from any other
-  address, so nobody stays signed in.
+- **Open the `localhost` address `dev` prints.** A browser does not keep
+  the visitor's cookie over plain HTTP from any other address, so nobody
+  stays signed in there.
 - **Ubuntu or Debian, not Alpine**, which does not have the C library
   (glibc) that `tiger-web` needs.
 
 ## Develop: `tiger-web dev`
 
 ```
-tiger-web dev [--port=N]
+tiger-web dev [--address=<ip>] [--port=N]
 ```
 
-`dev`, `build` and `check` find your actions in `src/`, or in
-`handlers/`. If they are in another folder, name it last:
-`tiger-web dev actions/`.
+Without `--port` it takes a free one, another at each start. Without
+`--address` only your own machine reaches it, and it says so. To look at a
+page on your phone, or to run `dev` in a container, give
+`--address=0.0.0.0`: everybody on your network then reaches it, at your
+machine's address. Signing in works only at `localhost`, as a browser keeps
+no cookie from another address without https.
 
-Builds the server, starts it, and watches `src/`, `assets/`,
+Installs the project's packages if they are missing, builds the server, starts it, and watches `src/`, `assets/`,
 `schema.sql` and `migrations/`. The server makes the database's tables
-when it starts. The server is started as a deployed one is (below,
-with your `.tigerweb` start hook as the command after `--`): it starts
-the sidecar that runs your TypeScript and, in a project with workers,
+when it starts. The server is started as a deployed one is (below): it starts
+the process that runs your TypeScript (the sidecar) and, in a project with workers,
 2 worker processes, and starts each again when it dies.
 
-It prints its address, `Tiger Web running on http://localhost:3000`,
+It prints its address, `Tiger Web running on http://localhost:38211`,
 once a page can be served. After a saved file it says what was
 restarted, once that serves. Between the save and that line a page
 opened is the failure page. If the handlers do not start, or are not
@@ -105,13 +112,18 @@ flight are lost.
 The server `dev` runs is a Debug build with every check on, kept in
 `tigerweb/dev/`. It is never the one you ship.
 
+Run `tiger-web check` beside it when you like, for as long as you like.
+A file saved while your tests run is built and served at once. The tests
+go on with the code they began with.
+
 ## Build: `tiger-web build`
 
 ```
-tiger-web build src/
+tiger-web build
 ```
 
-Scans the handlers, writes the generated files, and compiles the server
+Installs the project's packages if they are missing, scans the actions
+in `src/`, writes the generated files, and compiles the server
 you ship to `tigerweb/bin/tiger-web` (optimized, assertions on). When a
 handler breaks one of the framework's rules, the build stops before it
 compiles anything and says where, why and what to write instead, once
@@ -122,14 +134,14 @@ A stylesheet, a font or an image goes in the project's `assets/`
 directory and is compiled into the server too: [A project's own
 files](assets.md).
 
-In `tigerweb/`:
+What it writes:
 
-| File | Commit it? |
+| | Commit it? |
 |---|---|
 | `operations.json` | **Yes.** It gives each action the number that is stored in the write-ahead log. It only grows; a number is never reused, and a renamed action is a new one |
-| Everything else | No. It is generated again by every build |
+| `tigerweb/` | No, nothing in it: every build writes all of it again. The `.gitignore` of a new project leaves it out |
 
-`tiger-web build --check src/` fails if the build would add to
+`tiger-web build --check` fails if the build would add to
 `operations.json`. Run it in CI, so that a change to the numbers always
 arrives as a diff someone reviewed.
 
@@ -164,7 +176,7 @@ it from `schema.sql`. Only the user who ran the command can read them.
 Then, each time, with the site's key in `SECRET_KEY` ([how to make one](on-the-internet.md#3-the-secret-key)):
 
 ```
-tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
+tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop
 ```
 
 `--address` is who can reach the server: 127.0.0.1 is this machine alone, for
@@ -212,57 +224,33 @@ writes the same generated files for its own server, and `start` refuses
 a server that is not of the files beside it.
 
 - Options come before the other arguments, in every command:
-  `failures --calls /var/lib/shop`, not the other way round.
+  `failures --calls 3f9a0c51`, not the other way round.
+- Without `--data`, `failures`, `replay` and `schema reset` work on the
+  project's own data: the folder that `data` names in `.tigerweb`, or the
+  project's own folder. `create`, `start`, `backup` and `restore` are
+  always told the folder.
 - One server runs on a database. A second is refused while the first
   runs, by a link, another mount or another container on the same volume
   too, so stop the old one before you start the new one.
-- What follows `--` is the command that runs your sidecar. The server
-  starts it, starts it again if it dies, and tells it where to attach
-  through two environment variables, `SHM` and `SOCK`: the same two
-  your `.tigerweb` start hook is given under `dev`, where the server
-  runs the hook with `sh -c`. `SOCK` is
-  `/tmp/tiger_web_sidecar_<port>.sock` unless you give `--sidecar=<path>`,
-  so two servers on one machine never share it. A third,
-  `TIGERWEB_ROLE`, says what the process is: `requests`, or `worker`.
-  A fourth, `TIGERWEB_PROCESS`, is the process's id, which it gives
-  the server when it connects. The sidecar refuses to start without the
-  role (a worker process without its id too), so a wrapper that clears
-  the environment has to pass all four on. A fifth,
-  `TIGERWEB_START_FAILURE`, names a file beside the socket where a
-  sidecar that cannot start leaves why, for the server to say once;
-  without it the sidecar prints it, at each start.
-- It is run in the folder you start the server in, and the one above
-  names a file there: start the server in the project's folder. In
-  another, or without the framework's package in `node_modules`, the
-  server says so and does not start.
-- The command must become the process that runs your handlers: the
-  server pairs only the process it started itself, so that when that
-  process ends it knows nothing of the handlers runs any more. Start
-  it with `exec`, and run `node` with no `npx` around it, as above. A
-  shell that runs `node` without `exec` forks where `sh` is dash
-  (Debian, Ubuntu, the template's Docker image) and not where it is
-  bash (macOS, Fedora), so such a line can work on one machine and not
-  on the server; `npx` always starts other processes. A sidecar
-  that is not the process the server started is refused, and the
-  server stops, saying the line to use.
-- Keep what the command starts in its process group: the server pairs
-  only a sidecar that runs in the group of the process it started, so
-  that when it stops one it stops everything that process started. A
-  start hook that daemonizes, or moves a process into a group or
-  session of its own (`setsid`), or runs it in another container, has
-  that process refused.
+- The server starts the process that runs your handlers itself, the
+  sidecar, and starts it again if it dies. It runs `node`, the one on its
+  `PATH`, in the project's folder, and gives it the environment the
+  server was started with.
+- To start a sidecar yourself, under a debugger or in a language of your
+  own, give the server `--sidecar=<path>`, the socket it is to listen on:
+  it then starts none
+  ([the sidecar protocol](sidecar-protocol.md)).
 - In a project with workers the server also starts worker processes,
-  6 unless `--workers=N` (1 to 16) says otherwise, each the same
-  command with `TIGERWEB_ROLE=worker`; 2 under `dev`. A worker process runs one
+  6 unless `--workers=N` (1 to 16) says otherwise; 2 under `dev`. A worker process runs one
   worker at a time and no request handler ([workers](workers.md),
   "Worker processes, and what waits when they are busy").
 - A handler that never returns (a loop that does not end) is given 5
-  seconds. Then the server kills that sidecar, with everything the
-  command started, and starts another. The request, and any other
+  seconds. Then the server kills that sidecar, with everything it
+  started, and starts another. The request, and any other
   waiting on that sidecar, gets the failure page saying nothing was
   changed. Under `dev` the same happens.
-- A sidecar that exits before it has connected (a start command that
-  does not run, handlers that do not load) is started again after a
+- A sidecar that exits before it has connected (no `node` on the
+  `PATH`, handlers that do not load) is started again after a
   wait that doubles each time, up to 5 seconds.
 - The server takes its first visitors when your handlers are ready: who
   comes before is held, and gets the page. When none is ready 30 seconds
@@ -278,7 +266,7 @@ a server that is not of the files beside it.
   needed.
 - Your handlers and workers do not get `SECRET_KEY`: in them
   `process.env.SECRET_KEY` is `undefined`, under `dev` and `replay`
-  too, and the build hook is not given it either. It is the server's
+  too. It is the server's
   alone, because any code that has it, a package you install included,
   can sign in as anyone. They get every other variable the server was
   started with. When your application needs a key of its own, to sign a
@@ -298,22 +286,20 @@ option changes them:
 | `tiger_web.db.rescued-<time>` | What a server saved, written out because its files were taken away. A start refuses until it is restored |
 | `tiger_web.db.replaced-<time>/` | What was in the folder before a restore, whole |
 | `tiger_web.db.restore-from`, `.restoring`, `.restored`, `.rescuing`, `.overwritten`, `.creating` | There while a command is at work, or because it was stopped. The next start, or `create`, says what to do |
-| `tiger_web.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures-inputs`, what the handler was given. Its whole size (130 MB at 256) is reserved on the disk at start, and only when 64 MB stay free after it: with less, the server says so and the site runs without a record. Under `dev` it takes disk only as records are written. `--failures=<N>` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures-calls`). Read it with `tiger-web failures /var/lib/shop`: [When something fails](failures.md) |
+| `tiger_web.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures=inputs`, what the handler was given. Its whole size (130 MB at 256) is reserved on the disk at start, and only when 64 MB stay free after it: with less, the server says so and the site runs without a record. Under `dev` it takes disk only as records are written. `failures_max` in `.tigerweb` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures=calls`). Read it with `tiger-web failures --data=/var/lib/shop`: [When something fails](failures.md) |
 | `/dev/shm/tiger-<port>`, `tiger-<port>-workers` | Memory shared with the sidecar, about 11 MB. One pair per port: the next server on the port replaces them |
 
 **Stopping it.** The server has no shutdown procedure. Kill it. What it
 had answered is on disk, and the next start picks up from the log.
 Stopped with SIGTERM or SIGINT (Ctrl-C), it first kills the processes
-it started, each with everything its command started. Killed with
+it started, each with everything that one started. Killed with
 SIGKILL it cannot: they notice their socket close and exit, all but
 one stuck in a handler that never returns.
 
 **A new version, and going back.** Keep a folder for each version. The
 site's data is in none of them:
 
-1. Copy the project to a new folder. There run `npm ci`, and after it
-   `tiger-web build src/`: the build puts the framework's own package
-   into `node_modules`, and `npm ci` takes it out again.
+1. Copy the project to a new folder, and run `tiger-web build` there.
 2. If the version has a new migration, make a backup ([Backups](#backups)).
 3. Stop the old server and start the new one from the new folder, with
    the same `--data`.
@@ -358,7 +344,7 @@ file, and only you can read it. A backup that was killed leaves its
 tiger-web restore --data=/var/lib/shop /mnt/backups/shop-2026-12-27.db
 ```
 
-Then start it as you always do, with the command after `--`.
+Then start it as you always do.
 
 `restore` reads the file through first. One that is damaged, not a site's, or
 from a newer version of your project is refused, and nothing is changed.
@@ -426,7 +412,7 @@ to it is to delete a file.
 | It says | What it is |
 |---|---|
 | there is no secret key, it is the one of `tiger-web dev`, or it has not 32 bytes | [The secret key](on-the-internet.md#3-the-secret-key) |
-| the folder the server was started in is not a built project's, or the framework's package is not installed in it | The command after `--` runs there. `cd` to the project first, or give it `WorkingDirectory=` |
+| the folder the server was started in is not a built project's, or the framework's package is not installed in it | The server starts your handlers from there. `cd` to the project first, or give it `WorkingDirectory=` |
 | the folder is not there, or there is no database in it | The disk is not mounted, or `--data` is wrong. For a new site: `tiger-web create` |
 | the database is gone, and files of it are still there | Something deleted or moved `tiger_web.db` alone. [Restore](#backups) your last backup |
 | what was saved is in another file | The database was taken away under a running server, which wrote every save to that file. Restore it: the message has the command |
@@ -564,9 +550,9 @@ To put a site on a server of your own, step by step:
 that rests on.
 
 What has to be on the machine that runs it: the project directory after
-`npm install` and `tiger-web build` (the server in `tigerweb/bin/`, the
-generated files in `tigerweb/`, your `src/`, `node_modules/`), and Node
-22. Not `tiger-web`, and not the compiler.
+`tiger-web build` (the server in `tigerweb/bin/`, the rest of
+`tigerweb/`, your `src/`, `node_modules/`, `.tigerweb`), and Node 22, as `node`
+on the `PATH` of the user that runs it. Not `tiger-web`, and not the compiler.
 
 The rules today:
 
@@ -576,7 +562,7 @@ The rules today:
   that builds it, and on Linux it needs glibc 2.28 (2018) or newer. So
   it can be built on a laptop or in CI and copied to the server.
   Alpine is the exception: it has no glibc.
-- **`tiger-web build --cpu=native src/`** builds for the CPU of the
+- **`tiger-web build --cpu=native`** builds for the CPU of the
   machine doing the build instead. Checking a session cookie gets
   faster (0.6 µs to 0.2 µs per request where the CPU has SHA
   instructions); nothing else changes measurably. Such a server may
@@ -633,8 +619,7 @@ Caddy 2.11 in Chromium, Firefox and WebKitGTK:
 The scaffolded `Dockerfile` packages a built project:
 
 ```
-npm install
-tiger-web build src/
+tiger-web build
 docker build -t myapp .
 docker run --rm -v myapp-data:/data myapp ./tigerweb/bin/tiger-web create /data
 docker run -p 127.0.0.1:3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
@@ -663,10 +648,11 @@ docker run -p 127.0.0.1:3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 
 ## Move to a newer Kissly
 
-Put the new `tiger-web` in the place of the old one. In the project, run
-`tiger-web build`, then `tiger-web check`. The build brings its own
-`node_modules/tigerweb-node`, and refuses what your handlers may no longer
-say.
+Put the new `tiger-web` in the place of the old one, and write its version
+in `.tigerweb`: until you do, it refuses to build the project, and says both
+versions. Then, in the project, run `tiger-web build` and `tiger-web check`.
+The build brings its own `tigerweb-node`, and refuses what your handlers may
+no longer say.
 
 It does not read the files `new` once wrote for you, and one of them may
 start the server with a flag that is gone. Make a new project beside yours
@@ -687,12 +673,12 @@ says which, and does not start: try it before you replace the site's.
 
 | | |
 |---|---|
-| `tiger-web failures /var/lib/shop [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
+| `tiger-web failures [--data=/var/lib/shop] [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
 | `tiger-web create /var/lib/shop` | Make a site's database, once ([Run the built server](#run-the-built-server)) |
-| `tiger-web schema --data=. reset` | Delete the database of a folder (`.`: the one `dev` made), every row of it, and its log. `dev` makes a new one, and so does `create`. Refused while a server runs on it, and for a file that is not a database or is not there |
+| `tiger-web schema reset` | Delete the database of the project (the one `dev` made), or with `--data=<folder>` of another folder, every row of it, and its log. `dev` makes a new one, and so does `create`. Refused while a server runs on it, and for a file that is not a database or is not there |
 | `tiger-web trace --max=50mb :3000` | Trace the running server on port 3000 until Ctrl-C, then say where the time went ([When a page is slow](#when-a-page-is-slow)) |
 | `tiger-web trace <file>.json` | Say it again of a trace made before |
-| `tiger-web start --log-debug ...` | Debug log output |
+| `tiger-web start --log=debug ...` | Log more: `warn` (warnings and errors), `info` (what it does without the flag), `debug` or `trace` (how long each request took) |
 
 ## When a page is slow
 

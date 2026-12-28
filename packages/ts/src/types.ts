@@ -67,18 +67,18 @@ export interface Random {
   bytes(name: string, n: number): Uint8Array;
 }
 
-/** The order of dispatch: which call of which page this action is,
+/** Which call of which page this action is,
  *  as the browser's engine stated it when it called. `page` is the id of
  *  the page that called, 32 lowercase hex digits, a new one each time a
  *  page loads; `order` counts that page's calls from 1, in the order it
  *  made them.
  *
- *  `ctx.dispatch` is null for every action no such call started: a
+ *  `ctx.call` is null for every action no such call started: a
  *  navigation, a form, a request of any other client, the page's own
  *  stream (order 0, not a call), a cron's run, an
  *  action a worker submitted, and a live page rendered again. It is
  *  the same in every phase of one action, and in its recorded CALL. */
-export interface DispatchOrder {
+export interface CallOrder {
   readonly page: string;
   readonly order: number;
 }
@@ -133,8 +133,8 @@ export interface RouteRequest {
   user: string | null;
   /** The action's randomness (`Random`). */
   random: Random;
-  /** The order of dispatch (`DispatchOrder`), or null. */
-  dispatch: DispatchOrder | null;
+  /** Which call of which page this is (`CallOrder`), or null. */
+  call: CallOrder | null;
 }
 
 /** Route result — what the route function returns. null = no match.
@@ -166,8 +166,8 @@ export interface PrefetchContext {
   /** The action's randomness (`Random`). A value drawn from it and
    *  passed to a query makes the action take two round trips. */
   random: Random;
-  /** The order of dispatch (`DispatchOrder`), or null. */
-  dispatch: DispatchOrder | null;
+  /** Which call of which page this is (`CallOrder`), or null. */
+  call: CallOrder | null;
 }
 
 /** A query a prefetch has declared. It holds no rows: return it under
@@ -210,8 +210,8 @@ export interface HandleContext<P = any> {
   user: string | null;
   /** The action's randomness (`Random`): a cron's run has its own. */
   random: Random;
-  /** The order of dispatch (`DispatchOrder`), or null. */
-  dispatch: DispatchOrder | null;
+  /** Which call of which page this is (`CallOrder`), or null. */
+  call: CallOrder | null;
   prefetched: P;
   data: Record<string, any>;
 }
@@ -376,8 +376,8 @@ export interface RenderContext<P = any> {
   /** The action's randomness (`Random`): the same values `handle`
    *  drew. A live page rendered again is a new action, with new ones. */
   random: Random;
-  /** The order of dispatch (`DispatchOrder`), or null. */
-  dispatch: DispatchOrder | null;
+  /** Which call of which page this is (`CallOrder`), or null. */
+  call: CallOrder | null;
   status: string;
   prefetched: P;
   data: Record<string, any>;

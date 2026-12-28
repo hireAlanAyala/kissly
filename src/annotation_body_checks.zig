@@ -2272,6 +2272,58 @@ pub fn render_list_imports_check(
     }
 }
 
+/// The context's field that says which call of which page an action is,
+/// `ctx.call`, had this name before (`context_dispatch_renamed`).
+const context_call_before = "dispatch";
+
+/// Each `ctx.dispatch` and `req.dispatch` in a file of a sidecar language:
+/// one error at it. The field is not there now, and a handler that read it
+/// would find `undefined`, which is not the `null` it compares with.
+pub fn context_dispatch_check(
+    diagnostics: *Diagnostics,
+    file_index: u16,
+    file: FileRecord,
+    annotations: []const Annotation,
+) void {
+    const adapter = find_adapter(file.path) orelse return;
+    if (adapter.runtime != .sidecar) return;
+    const content = file.content;
+    var tokens = CodeTokenIterator{ .body = content, .line_comment = adapter.comment_prefix };
+    while (tokens.next()) |token| {
+        if (!token.member) continue;
+        if (!std.mem.eql(u8, content[token.start..token.end], context_call_before)) continue;
+        const context = context_before(content, token.start) orelse continue;
+        diagnostics.add(diagnostic.make(.context_dispatch_renamed, file_index, .{
+            .start = @intCast(context),
+            .end = @intCast(token.end),
+        }, .{
+            .annotation = annotation_around(file, annotations, token.start),
+            .name = content[context..][0..3],
+        }));
+    }
+}
+
+/// Where the `ctx` or `req` stands whose member begins at `member`:
+/// `ctx.<member>` or `ctx?.<member>`, on one line, and no member itself.
+/// Null when it is another value's.
+fn context_before(content: []const u8, member: usize) ?usize {
+    if (member == 0 or content[member - 1] != '.') return null;
+    var end = member - 1;
+    if (end > 0 and content[end - 1] == '?') end -= 1;
+    if (end < 3) return null;
+    const start = end - 3;
+    const word = content[start..end];
+    if (!std.mem.eql(u8, word, "ctx") and !std.mem.eql(u8, word, "req")) return null;
+    if (start == 0) return start;
+    const before = content[start - 1];
+    if (std.ascii.isAlphanumeric(before)) return null;
+    if (before == '_' or before == '$') return null;
+    if (before != '.') return start;
+    // `...ctx.dispatch` spreads it; `x.ctx.dispatch` is of another value.
+    if (start >= 3 and std.mem.eql(u8, content[start - 3 .. start], "...")) return start;
+    return null;
+}
+
 /// The first argument of the call whose `(` is at `open`: one literal,
 /// in any quote, read as the SDK sends it (`annotation_sql.literal_read`),
 /// that is a SELECT.

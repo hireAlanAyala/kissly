@@ -38,6 +38,7 @@ const sdk_imports_check = body_checks.sdk_imports_check;
 const worker_reads_check = body_checks.worker_reads_check;
 const render_page_check = body_checks.render_page_check;
 const render_list_imports_check = body_checks.render_list_imports_check;
+const context_dispatch_check = body_checks.context_dispatch_check;
 const worker_targets = body_checks.worker_targets;
 
 // --- The `// failed .operation` directive ---
@@ -616,6 +617,55 @@ test "render page: another name, none, one parameter; the old list imported" {
         .{ .kind = .render_list_renamed, .path = "src/a.ts", .line = 1, .column = 15 },
         .{ .kind = .render_list_renamed, .path = "src/a.ts", .line = 1, .column = 21 },
         .{ .kind = .render_list_renamed, .path = "src/a.ts", .line = 2, .column = 10 },
+    });
+}
+
+// --- The context's `call` ---
+
+test "context: `dispatch`, the name `call` had, is refused where ctx or req is read" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const walked = try test_walk(arena_state.allocator(),
+        \\// [route] .a
+        \\// match POST /a
+        \\export function route(req) { return { data: { call: req?.dispatch } }; }
+        \\// [handle] .a
+        \\export function handle(ctx, db) {
+        \\  if (ctx.dispatch === null) return "ok";
+        \\  const kept = [...ctx.dispatch];
+        \\  // ctx.dispatch, in a comment
+        \\  const text = "ctx.dispatch";
+        \\  const other = [ctx.data.dispatch, my_ctx.dispatch, a.ctx.dispatch, dispatch, ctx.call];
+        \\  const joined = [myctx.dispatch, ctx.call];
+        \\  return "ok";
+        \\}
+        \\
+    , "src/a.ts");
+    var diagnostics: Diagnostics = .{};
+    context_dispatch_check(&diagnostics, 0, walked.files[0], walked.annotations);
+    try build_diagnostic.expect_errors(walked.files, &diagnostics, &.{
+        .{
+            .kind = .context_dispatch_renamed,
+            .path = "src/a.ts",
+            .line = 3,
+            .column = 53,
+            .operation = "a",
+        },
+        .{
+            .kind = .context_dispatch_renamed,
+            .path = "src/a.ts",
+            .line = 6,
+            .column = 7,
+            .operation = "a",
+        },
+        .{
+            .kind = .context_dispatch_renamed,
+            .path = "src/a.ts",
+            .line = 7,
+            .column = 20,
+            .operation = "a",
+        },
     });
 }
 

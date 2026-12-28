@@ -198,7 +198,7 @@ test compares the database with it.
 
 Phase 4 of `docs/plans/developer-primitives.md`, with the checks the
 TigerBeetle review proposed that need nothing from the developer.
-Recorded requests (the failure record's calls, `--failures-calls`)
+Recorded requests (the failure record's calls, `--failures=calls`)
 replayed in seeded orders, with faults (sidecars that die, answers
 late, crashes between commit and answer); a worker's outcome decided by
 the driver (returned, failed, no answer, twice, late);

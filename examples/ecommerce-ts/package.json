@@ -5,8 +5,11 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "../../tiger-web build handlers/",
-    "dev": "../../tiger-web dev handlers/"
+    "build": "../../tiger-web build",
+    "dev": "../../tiger-web dev"
+  },
+  "dependencies": {
+    "tigerweb-node": "file:tigerweb/node"
   },
   "devDependencies": {
     "@types/node": "22.19.17",

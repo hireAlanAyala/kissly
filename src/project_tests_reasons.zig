@@ -98,7 +98,7 @@ test "scaffolded project: why a query did not run and a route declined is told w
     try shell.pushd(project);
     defer shell.popd();
 
-    const listed = try shell.exec_stdout("{cli} failures .", .{ .cli = project_tests.cli_exe });
+    const listed = try shell.exec_stdout("{cli} failures", .{ .cli = project_tests.cli_exe });
     errdefer std.debug.print("{s}\n", .{listed});
     for (declines) |declined| {
         try std.testing.expectEqual(1, std.mem.count(u8, listed, declined.cause));

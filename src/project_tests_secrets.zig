@@ -5,13 +5,14 @@
 //! anything and `check` at their end, so every program that starts the
 //! project's code is covered where it already runs: the built server's
 //! sidecar and its worker processes, started and started again, `dev`'s,
-//! `replay`'s, and the build hook of `build` and of `dev`.
+//! `replay`'s, and what npm runs of package.json as `build` and `dev`
+//! install the project's packages.
 //!
 //! The project's code says what it was given itself: a handler file
 //! writes a line as it loads, as a package it imports could, and so does
-//! the build hook. Each line has the server's key, or none, and a key of
-//! the project's own, which has to arrive: an application that needs one
-//! uses another variable.
+//! a script of package.json's, as a package's own could. Each line has
+//! the server's key, or none, and a key of the project's own, which has
+//! to arrive: an application that needs one uses another variable.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -34,8 +35,9 @@ const handler_last =
     \\
 ;
 
-const hook_name = "build = ";
-const hook_first = "echo \"build ${SECRET_KEY-none} ${PROJECT_KEY-none}\" >> environment.txt && ";
+const package_before = "{\n";
+const package_script = "  \"scripts\": { \"postinstall\": \"echo build ${SECRET_KEY-none} " ++
+    "${PROJECT_KEY-none} >> environment.txt\" },\n";
 
 /// Who starts the project's code: the word its line begins with.
 pub const Starter = enum { requests, worker, replay, build };
@@ -57,11 +59,13 @@ pub fn prepare(shell: *Shell, project: []const u8) !void {
         .data = try shell.fmt("{s}{s}", .{ source, handler_last }),
     });
 
-    const hooks = try dir.readFileAlloc(arena, ".tigerweb", 64 * 1024);
-    assert(std.mem.count(u8, hooks, hook_name) == 1);
+    const package = try dir.readFileAlloc(arena, "package.json", 64 * 1024);
+    assert(std.mem.startsWith(u8, package, package_before));
     try dir.writeFile(.{
-        .sub_path = ".tigerweb",
-        .data = try std.mem.replaceOwned(u8, arena, hooks, hook_name, hook_name ++ hook_first),
+        .sub_path = "package.json",
+        .data = try shell.fmt("{s}{s}{s}", .{
+            package_before, package_script, package[package_before.len..],
+        }),
     });
 }
 

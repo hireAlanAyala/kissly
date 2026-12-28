@@ -43,14 +43,10 @@ In a clean copy of the project (a new `git clone`), on the building
 machine:
 
 ```
-npm ci
-tiger-web build src/
-tar -czf shop-1.tar.gz package.json package-lock.json src tigerweb node_modules
+tiger-web build
+tar -czf shop-1.tar.gz .tigerweb package.json package-lock.json src tigerweb node_modules
 scp shop-1.tar.gz example.com:
 ```
-
-`npm ci` comes first: the build puts the framework's own package into
-`node_modules`, and `npm ci` takes it out again.
 
 On the server, once, make a user that runs the site and owns nothing but
 its data:
@@ -115,7 +111,7 @@ StartLimitIntervalSec=0
 User=shop
 WorkingDirectory=/srv/shop/current
 EnvironmentFile=/etc/shop.conf
-ExecStart=/srv/shop/current/tigerweb/bin/tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$$SHM" "$$SOCK"'
+ExecStart=/srv/shop/current/tigerweb/bin/tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop
 Restart=always
 RestartSec=2
 KillMode=mixed
@@ -145,31 +141,32 @@ What is not obvious in it:
 
 | Line | Why |
 |---|---|
-| `WorkingDirectory` | The command after `--` is run here. In another folder the server refuses to start |
-| All that follows `--` | It runs your handlers. Without it the server starts, and every page fails |
-| `$$SHM`, `$$SOCK` | The server gives your handlers' process these two. systemd has a use of its own for `$`, and hands one on for `$$` |
+| `WorkingDirectory` | The project's folder: the server starts your handlers from it, and reads `.tigerweb` there. In another folder it refuses to start |
 | `Restart=always`, `StartLimitIntervalSec=0` | A server that ended is started again, however often. By default systemd gives up after a few quick tries |
 | `KillMode=mixed` | A stop is told to the server alone, which ends its own processes |
 | `TimeoutStopSec=infinity` | A stop takes no time. But when the database was deleted under the running server, it holds the only copy and is writing it out ([more](build-dev-deploy.md#when-the-database-is-taken-away-under-a-running-server)): it must not be killed then |
 | `OOMPolicy=continue` | When the machine is out of memory and ends one Node process, the server starts that one again, and the site stays up |
 
-There is no `PrivateTmp=yes`: `tiger-web trace` reaches the server
-through a file in `/tmp`.
-
 ### Which options to give
 
-`--address`, `--port` and `--data` are enough. Worth knowing in production:
+`--address`, `--data` and the key are always yours to say: a start without
+one of them is refused. The rest has a value when you leave it out, and the
+server says each as it starts:
 
-- `--workers=<n>`: how many [workers](workers.md) run at once.
-- `--log-quiet`: only warnings and errors in the log.
-- `--failures-inputs`: keeps what was sent with each failure, so that you
-  can [replay](failures.md#replay-run-your-handlers-again-on-a-recorded-request)
-  it. It puts your users' data in one more file.
+| Left out | It is | For a real site |
+|---|---|---|
+| `--port` | 3000 | Keep it. A second site on the machine needs another, and one port is one server's whatever its address |
+| `--log` | `info`: warnings, errors, and what the server does | Keep it. It says how the server was started and which migrations it applied, and has no line for each page. `warn` leaves only what is wrong |
+| `failures_max`, in `.tigerweb` | 256 failures, which take 130 MB of the disk from the first start | Keep it. Each more takes half a megabyte. Raise it when a failure is written over before you have looked at it |
+| `--failures` | `failures`: why each failed, and not what the user sent | Keep it, unless you may store that. With `inputs` you can [replay](failures.md#replay-run-your-handlers-again-on-a-recorded-request) a failure on your own machine, which finds most bugs at once. But whatever people typed is then in one more file, passwords too |
+| `--workers` | 6 processes, of about 55 MB each, in a project that has [workers](workers.md) | Keep it. Fewer on a machine with 1 GB. More, up to 16, when the log says that a worker's runs have to wait |
+| `--trace` | Nothing is traced | Keep it. When a page is slow, [trace the running server](build-dev-deploy.md#when-a-page-is-slow) |
+| The two sockets in `/tmp` | `tiger_web_sidecar_3000.sock` for your handlers' processes, `tiger_web_admin_3000.sock` for `tiger-web trace` | Nothing to do. They are named by the port, and only the user who runs the site can use them. With `PrivateTmp=yes` in the unit, `trace` does not find its own |
 
-**Never on a server that people reach:** `--failures-on-page` shows them
-what your code threw. `--development` takes an empty folder for a new
-site. `--failures-calls` keeps everything everybody sends. All three are
-for `tiger-web dev`.
+**Never on a server that people reach:** `--development` shows them what
+your code threw, and takes an empty folder for a new site.
+`--failures=calls` keeps everything everybody sends. Both are for
+`tiger-web dev`.
 
 ### Which address
 
@@ -400,8 +397,8 @@ first digits are enough:
 
 ```
 cd /srv/shop/current
-sudo -u shop ./tigerweb/bin/tiger-web failures /var/lib/shop
-sudo -u shop ./tigerweb/bin/tiger-web failures /var/lib/shop 3f9a0c51
+sudo -u shop ./tigerweb/bin/tiger-web failures --data=/var/lib/shop
+sudo -u shop ./tigerweb/bin/tiger-web failures --data=/var/lib/shop 3f9a0c51
 sudo journalctl -u shop -g ref=3f9a0c51
 ```
 

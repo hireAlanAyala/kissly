@@ -236,10 +236,6 @@ fn command_write(writer: anytype, comptime name: []const u8, comptime Args: type
             try writer.print(" `<{s}>`{s}", .{ field.name, if (optional) " (optional)" else "" });
         }
         try writer.writeAll(".\n");
-    } else if (positional) {
-        // `--` with nothing declared after it: the rest of the line is
-        // read by the command itself (a sidecar's command).
-        try writer.writeAll("\nEverything after `--` is the command that runs the sidecar.\n");
     }
 }
 
@@ -403,9 +399,7 @@ pub fn main() !void {
 }
 
 test "reference: a flag is its field's name with dashes" {
-    try std.testing.expectEqualStrings("--failures-on-page", comptime flag_name(
-        "failures_on_page",
-    ));
+    try std.testing.expectEqualStrings("--no-such-flag", comptime flag_name("no_such_flag"));
     try std.testing.expectEqualStrings("--trace-max", comptime flag_name("trace-max"));
     try std.testing.expect(name_in(flags, "--workers"));
     try std.testing.expect(name_in(flags, "--check"));
@@ -414,10 +408,10 @@ test "reference: a flag is its field's name with dashes" {
 
 test "reference: the flags a text names" {
     var iterator: FlagIterator = .{
-        .text = "start --port=3000 [--log-debug] -- node a--b.js --> `--db`, ---- --9 --X",
+        .text = "start --port=3000 [--trace-max] -- node a--b.js --> `--db`, ---- --9 --X",
     };
     try std.testing.expectEqualStrings("--port", iterator.next().?);
-    try std.testing.expectEqualStrings("--log-debug", iterator.next().?);
+    try std.testing.expectEqualStrings("--trace-max", iterator.next().?);
     try std.testing.expectEqualStrings("--db", iterator.next().?);
     try std.testing.expect(iterator.next() == null);
 }

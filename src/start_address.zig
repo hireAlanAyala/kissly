@@ -84,6 +84,15 @@ fn this_machine_only(address: std.net.Address) bool {
     };
 }
 
+/// Whether the name `localhost` leads to a server on `address`.
+fn localhost(address: std.net.Address) bool {
+    return switch (address.any.family) {
+        std.posix.AF.INET => address.in.sa.addr == @as(u32, @bitCast([4]u8{ 127, 0, 0, 1 })),
+        std.posix.AF.INET6 => this_machine_only(address),
+        else => unreachable,
+    };
+}
+
 fn every_address(address: std.net.Address) bool {
     return switch (address.any.family) {
         std.posix.AF.INET => address.in.sa.addr == 0,
@@ -118,6 +127,47 @@ pub const Listening = struct {
                 "on another machine, needs another --address");
         }
         if (every_address(listening.address)) try writer.writeAll(": every address of the machine");
+    }
+};
+
+/// Where `tiger-web dev` says the site is: by the name `localhost` when
+/// this machine reaches it so, else by its address.
+pub const DevUrl = struct {
+    address: std.net.Address,
+
+    pub fn format(
+        url: DevUrl,
+        comptime fmt: []const u8,
+        options: std.fmt.FormatOptions,
+        writer: anytype,
+    ) !void {
+        _ = fmt;
+        _ = options;
+        if (localhost(url.address) or every_address(url.address)) {
+            return writer.print("http://localhost:{d}", .{url.address.getPort()});
+        }
+        try writer.print("http://{}", .{url.address});
+    }
+};
+
+/// And who reaches it there.
+pub const DevReached = struct {
+    address: std.net.Address,
+
+    pub fn format(
+        reached: DevReached,
+        comptime fmt: []const u8,
+        options: std.fmt.FormatOptions,
+        writer: anytype,
+    ) !void {
+        _ = fmt;
+        _ = options;
+        try writer.writeAll(if (this_machine_only(reached.address))
+            "Only this machine reaches it. For a phone, or in a container: --address=0.0.0.0"
+        else if (every_address(reached.address))
+            "Every machine of your network reaches it, at this machine's address"
+        else
+            "Whoever reaches that address reaches it");
     }
 };
 
@@ -190,6 +240,24 @@ test "start address: the line says where, and who reaches it" {
         try testing.expectFmt(case[1], "{}", .{
             Listening{ .address = address, .given = case[0] != null },
         });
+    }
+}
+
+test "start address: what dev says of it" {
+    const only = "Only this machine reaches it. For a phone, or in a container: --address=0.0.0.0";
+    const every = "Every machine of your network reaches it, at this machine's address";
+    const cases = [_]struct { ?[]const u8, []const u8, []const u8 }{
+        .{ null, "http://localhost:3000", only },
+        .{ "::1", "http://localhost:3000", only },
+        .{ "127.0.0.2", "http://127.0.0.2:3000", only },
+        .{ "0.0.0.0", "http://localhost:3000", every },
+        .{ "10.0.0.5", "http://10.0.0.5:3000", "Whoever reaches that address reaches it" },
+        .{ "fd00::5", "http://[fd00::5]:3000", "Whoever reaches that address reaches it" },
+    };
+    for (cases) |case| {
+        const address = read(case[0], 3000, true).address;
+        try testing.expectFmt(case[1], "{}", .{DevUrl{ .address = address }});
+        try testing.expectFmt(case[2], "{}", .{DevReached{ .address = address }});
     }
 }
 

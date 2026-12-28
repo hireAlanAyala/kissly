@@ -17,7 +17,7 @@ pub fn prefetch(random: Draws) -> PrefetchCtx<NoData> {
         visitor: None,
         user: None,
         random,
-        dispatch: None,
+        call: None,
     }
 }
 
@@ -32,7 +32,7 @@ pub fn handle(random: Draws) -> HandleCtx<NoData, ()> {
         visitor: None,
         user: None,
         random,
-        dispatch: None,
+        call: None,
     }
 }
 
@@ -48,7 +48,7 @@ pub fn render(random: Draws) -> RenderCtx<NoData, (), ()> {
         visitor: None,
         user: None,
         random,
-        dispatch: None,
+        call: None,
     }
 }
 
@@ -59,7 +59,7 @@ pub fn live_prefetch() -> LivePrefetchCtx<NoData> {
         data: NoData,
         visitor: None,
         user: None,
-        dispatch: None,
+        call: None,
     }
 }
 
@@ -71,7 +71,7 @@ pub fn live_handle() -> LiveHandleCtx<NoData, ()> {
         prefetched: (),
         visitor: None,
         user: None,
-        dispatch: None,
+        call: None,
     }
 }
 
@@ -84,6 +84,6 @@ pub fn live_render() -> LiveRenderCtx<NoData, (), ()> {
         status: (),
         visitor: None,
         user: None,
-        dispatch: None,
+        call: None,
     }
 }

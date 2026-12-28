@@ -26,7 +26,7 @@ const cli_exe = project_tests.cli_exe;
 const zig_exe = project_tests.zig_exe;
 
 const table_path = "tigerweb/handlers.generated.ts";
-const registry_path = "tigerweb/operations.json";
+const registry_path = "operations.json";
 const generated_size_max = 1024 * 1024;
 
 test "scaffolded project: the server refuses a table of another build of the same operations" {
@@ -48,7 +48,7 @@ test "scaffolded project: the server refuses a table of another build of the sam
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
     const table_old = try dir.readFileAlloc(arena, table_path, generated_size_max);
     const registry_old = try dir.readFileAlloc(arena, registry_path, generated_size_max);
@@ -88,11 +88,8 @@ test "scaffolded project: the server refuses a table of another build of the sam
     try dir.writeFile(.{ .sub_path = table_path, .data = table_old });
 
     // Short, and not in the project: a socket path has 107 bytes.
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_build", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
 
-    var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    var server = try ProjectServer.start_built(shell, project, 0);
     defer server.stop();
 
     const port = server.port;

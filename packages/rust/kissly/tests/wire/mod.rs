@@ -29,8 +29,8 @@ pub fn context_encode(out: &mut Vec<u8>, context: &Context) {
     out.extend_from_slice(&id_le(context.visitor));
     out.extend_from_slice(&id_le(context.user));
     out.extend_from_slice(&context.seed);
-    out.extend_from_slice(&id_le(context.dispatch.map(|order| order.page)));
-    let order = context.dispatch.map_or(0, |order| order.order.get());
+    out.extend_from_slice(&id_le(context.call.map(|order| order.page)));
+    let order = context.call.map_or(0, |order| order.order.get());
     out.extend_from_slice(&order.to_be_bytes());
 }
 
@@ -165,7 +165,7 @@ pub fn context_valid(context: &Context) -> bool {
     context.now_us > 0
         && (context.visitor.is_some() || context.user.is_none())
         && context.seed != [0; 32]
-        && (context.visitor.is_some() || context.dispatch.is_none())
+        && (context.visitor.is_some() || context.call.is_none())
 }
 
 pub fn method_valid(method: Method) -> bool {

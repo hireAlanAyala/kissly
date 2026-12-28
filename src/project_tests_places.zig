@@ -77,15 +77,10 @@ test "scaffolded project: a worker whose service never answers takes no other wo
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = project_tests.cli_exe });
+        try shell.exec("{cli} build", .{ .cli = project_tests.cli_exe });
     }
 
-    // Short, and not in the project: a socket path has 107 bytes.
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_places", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
-
-    var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    var server = try ProjectServer.start_built(shell, project, 0);
     defer server.stop();
     defer paths.shared_memory_remove(server.port);
 

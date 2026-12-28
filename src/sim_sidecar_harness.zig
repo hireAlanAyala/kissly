@@ -1814,8 +1814,8 @@ pub const TestHarness = struct {
     /// per server.
     supervision: Supervision,
     /// Whether the server's sidecar processes are its supervisor's
-    /// (`start ... -- <command>`): every test's but those of a server
-    /// whose sidecars someone else runs (`--sidecar` without `--`,
+    /// (`start` of a TypeScript project): every test's but those of a
+    /// server whose sidecars someone else runs (`--sidecar`,
     /// `init_with`'s `supervised`), where each sidecar is a process of
     /// its own, started by no one the server knows, that draws its id,
     /// and `supervision` is not set.
@@ -2206,16 +2206,20 @@ pub const TestHarness = struct {
                 frames,
             )) continue;
             var diagnostic: call_text.Diagnostic = .{};
-            _ = CallText.export_text(arena, frames[0..header.call_len], &diagnostic) catch |err|
-                switch (err) {
-                    error.OutOfMemory => unreachable,
-                    error.Refused => continue,
-                };
+            const answer: ?call_text.Answer = if (header.answer_len == 0) null else .{
+                .handlers = header.handlers_fingerprint,
+                .bytes = frames[header.call_len..][0..header.answer_len],
+            };
+            const call = frames[0..header.call_len];
+            _ = CallText.export_text(arena, call, answer, &diagnostic) catch |err| switch (err) {
+                error.OutOfMemory => unreachable,
+                error.Refused => continue,
+            };
         }
     }
 
     /// Keep a failure record of `slot_count` slots in memory, with
-    /// the frames when `inputs` (`--failures-inputs`).
+    /// the frames when `inputs` (`--failures=inputs`).
     pub fn failures_record(h: *TestHarness, slot_count: u32, inputs: bool) !void {
         try h.failures_record_options(.{
             .slot_count = slot_count,
@@ -2226,7 +2230,7 @@ pub const TestHarness = struct {
     }
 
     /// Keep a failure record of `slot_count` slots in memory, with a
-    /// record of every CALL answered (`--failures-calls`).
+    /// record of every CALL answered (`--failures=calls`).
     pub fn failures_record_calls(h: *TestHarness, slot_count: u32) !void {
         try h.failures_record_options(.{
             .slot_count = slot_count,
@@ -2245,7 +2249,7 @@ pub const TestHarness = struct {
         h.server.failures = &h.failures.?;
     }
 
-    /// Failure pages show their record, as with `--failures-on-page`
+    /// Failure pages show their record, as with `--development`
     /// (`tiger-web dev`); the commands name `db_path`.
     pub fn failures_on_page(h: *TestHarness, db_path: []const u8) void {
         assert(h.server.failure_development == null);

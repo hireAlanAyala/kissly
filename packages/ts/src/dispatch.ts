@@ -528,7 +528,7 @@ const _emptyParams: Record<string, string> = {};
 // each CALL's seed before any phase runs (random.ts).
 const _random = new HandlerRandom();
 const _handleCtx: any = {
-  action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, dispatch: null,
+  action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, call: null,
   data: {},
   params: _emptyParams,
   rows: _emptyRows, prefetched: {},
@@ -539,7 +539,7 @@ const _writeDb: WriteDb = { execute: dbExecute };
 const _noItems: readonly RenderItem[] = Object.freeze([]);
 
 const _renderCtx: any = {
-  action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, dispatch: null,
+  action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, call: null,
   status: "", data: {},
   params: _emptyParams,
   rows: _emptyRows, prefetched: {},
@@ -569,7 +569,7 @@ function answerCall(funcIndex: number, requestId: bigint, args: Uint8Array): Uin
     _random.seedSet(read.seed);
     const context: RequestContext = {
       now: read.now, now_us: read.now_us, visitor: read.visitor, user: read.user, random: _random,
-      dispatch: read.dispatch,
+      call: read.call,
     };
     const rest = args.subarray(operation_context_size);
     switch (funcIndex) {
@@ -735,7 +735,7 @@ function prefetchResult(
     visitor: context.visitor,
     user: context.user,
     random: context.random,
-    dispatch: context.dispatch,
+    call: context.call,
   };
   let captured: PrefetchCapture;
   try {
@@ -924,7 +924,7 @@ function dispatchHandleRender(
 
   const ctx = _handleCtx;
   ctx.action = opName; ctx.id = id; ctx.now = context.now; ctx.now_us = context.now_us; ctx.data = body;
-  ctx.visitor = context.visitor; ctx.user = context.user; ctx.dispatch = context.dispatch;
+  ctx.visitor = context.visitor; ctx.user = context.user; ctx.call = context.call;
   ctx.prefetched = prefetched; ctx.rows = _emptyRows;
   // A cron's run and a submitted operation have no visitor: no page.
   return handleRender(requestId, opName, entry, ctx, browser, startTime, t0);
@@ -1002,7 +1002,7 @@ function dispatchSubmittedPrefetch(
   assert(typeof prefetch === "function", `${opName} has a prefetch`);
   const prefetchCtx = {
     action: opName, id, data: body,
-    now: context.now, now_us: context.now_us, visitor: null, user: null, random: context.random, dispatch: null,
+    now: context.now, now_us: context.now_us, visitor: null, user: null, random: context.random, call: null,
   };
   let captured: PrefetchCapture;
   try {
@@ -1135,7 +1135,7 @@ function handleRender(
     assert(typeof renderFn === "function", `${opName} has a render`);
     const rc = _renderCtx;
     rc.action = opName; rc.id = id; rc.now = ctx.now; rc.now_us = ctx.now_us; rc.status = status;
-    rc.visitor = ctx.visitor; rc.user = ctx.user; rc.dispatch = ctx.dispatch;
+    rc.visitor = ctx.visitor; rc.user = ctx.user; rc.call = ctx.call;
     rc.data = body; rc.prefetched = prefetched;
     // A page of its own for this CALL: what the render writes on it is
     // the answer's list, in the order written (items.ts).

@@ -16,7 +16,7 @@ import { phaseRun } from "./ambient.js";
 import { phaseError, textCut } from "./failure.js";
 import { placeSet, routeIdPlace } from "./place.js";
 import { actionRuns } from "./left.js";
-import { invariant as assert, type DispatchOrder, type Random } from "./types.js";
+import { invariant as assert, type CallOrder, type Random } from "./types.js";
 
 export interface RouteEntry {
   method: string;
@@ -41,7 +41,7 @@ export type RouteFunction = (request: {
   visitor: string | null;
   user: string | null;
   random: Random;
-  dispatch: DispatchOrder | null;
+  call: CallOrder | null;
 }) => RouteOutcome | null | undefined;
 
 /** The operation's context a CALL carries (answer.ts,
@@ -53,8 +53,8 @@ export interface RequestContext {
   visitor: string | null;
   user: string | null;
   random: Random;
-  /** The order of dispatch (types.ts, `DispatchOrder`), or null. */
-  dispatch: DispatchOrder | null;
+  /** Which call of which page this is (types.ts, `CallOrder`), or null. */
+  call: CallOrder | null;
 }
 
 /** How the `route` of `operation` turned a request away: it returned
@@ -130,7 +130,7 @@ export function runRoute(
     outcome = phaseRun("route", routeFn, {
       method, path, body, params, now: context.now, now_us: context.now_us,
       visitor: context.visitor, user: context.user,
-      random: context.random, dispatch: context.dispatch,
+      random: context.random, call: context.call,
     });
   } catch (e: any) {
     throw phaseError("route", entry.operation, e);

@@ -14,7 +14,7 @@ Most actions do not care. When yours does, ask for the order.
 Every call a page makes says which one it is:
 
 ```ts
-ctx.dispatch // { page: "3f9a…", order: 7 }
+ctx.call // { page: "3f9a…", order: 7 }
 ```
 
 `page` is new each time the page loads. `order` counts that page's
@@ -28,7 +28,7 @@ Keep the last call beside the row, and refuse one from before it:
 // [handle] .move_card
 export function handle(ctx, db) {
   const { card } = ctx.prefetched;
-  const call = ctx.dispatch;
+  const call = ctx.call;
   if (call && call.page === card.moved_page && call.order < card.moved_order) return "outdated";
   db.execute(
     "UPDATE cards SET col = ?2, moved_page = ?3, moved_order = ?4 WHERE id = ?1",

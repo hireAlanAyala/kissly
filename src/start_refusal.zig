@@ -7,7 +7,9 @@ const std = @import("std");
 const assert = std.debug.assert;
 const auth = @import("framework/auth.zig");
 const first_start_max_ms = @import("framework/first_start.zig").first_start_max_ms;
-const sidecar_script = @import("framework/server_processes.zig").sidecar_script_typescript;
+const project_root = @import("project_root.zig");
+const project_tools = @import("project_tools.zig");
+const script = @import("framework/server_processes.zig").sidecar_script_typescript;
 
 /// The key of a development server that was given none. It is in our
 /// source, for everybody to read: whoever has the key of a server signs
@@ -52,58 +54,37 @@ pub fn key_write(writer: anytype, refusal: KeyRefusal) !void {
     }
 }
 
-/// Why the command after `--` can never run the project's handlers, from
-/// the working directory, where it is run. False: nothing is known
-/// against it, and nothing was written. Without this each process of it
-/// ended with Node's own error, was started again, and said it again,
-/// while every page failed.
-pub fn handlers_write(writer: anytype, argv: []const []const u8) !bool {
-    if (!sidecar_script_named(argv)) return false;
+/// Why the project's handlers can never run from the working directory.
+/// False: nothing is known against it, and nothing was written. Without
+/// this each process of them ended with Node's own error, was started
+/// again, and said it again, while every page failed.
+pub fn handlers_write(writer: anytype) !bool {
     const cwd = std.fs.cwd();
-    if (cwd.access(sidecar_script, .{})) |_| return false else |err| switch (err) {
-        error.FileNotFound => {},
-        // It may be there: the command says what is wrong with it.
-        else => return false,
-    }
     var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
     const folder = std.posix.getcwd(&folder_buffer) catch "a folder that was deleted";
-    const why = "  = why: the command after -- is run in the folder the server is started in, " ++
-        "and there is no " ++ sidecar_script ++ " in it: no page could be answered\n";
-    if (cwd.access("tigerweb", .{})) |_| {
-        try writer.print("error: the framework's package is not installed in {s}\n" ++ why ++
-            "  = help: where the project is built: `npm ci`, and then `tiger-web build src/`, " ++
-            "which puts the package in after npm has taken it out. A copy of the built project " ++
-            "needs its node_modules too. Nothing was changed\n", .{folder});
-    } else |_| {
-        try writer.print("error: the server was started in {s}, which is not the folder of a " ++
-            "built project\n" ++ why ++
-            "  = help: `cd` to the project's folder first, the one with tigerweb and " ++
-            "node_modules in it (systemd: WorkingDirectory=). Nothing was changed\n", .{folder});
+    if (cwd.access(project_root.settings_name, .{})) |_| {} else |_| {
+        try writer.print("error: the server was started in {s}, which is not in a project\n" ++
+            "  = why: it runs the project's handlers from the project's folder: no page could " ++
+            "be answered\n" ++
+            "  = help: `cd` to the project's folder first, the one with .tigerweb in it " ++
+            "(systemd: WorkingDirectory=). Nothing was changed\n", .{folder});
+        return true;
     }
-    return true;
-}
-
-/// Whether the command is certain to run the SDK's program from the
-/// working directory: `node`, by itself or first in an `sh -c`, with the
-/// program's path as it is in the project. Of any other command, which
-/// may go to another folder first, nothing is said.
-fn sidecar_script_named(argv: []const []const u8) bool {
-    assert(argv.len > 0);
-    if (argv.len >= 3 and std.mem.eql(u8, argv[0], "sh") and std.mem.eql(u8, argv[1], "-c")) {
-        var words = std.mem.tokenizeAny(u8, argv[2], " \t\n");
-        const first = words.next() orelse return false;
-        const program = if (std.mem.eql(u8, first, "exec")) words.next() orelse "" else first;
-        if (!std.mem.eql(u8, std.fs.path.basename(program), "node")) return false;
-        while (words.next()) |word| {
-            if (std.mem.eql(u8, word, sidecar_script)) return true;
-            // The end of the command, or a part of it the shell writes.
-            if (std.mem.indexOfAny(u8, word, ";&|<>()$`'\"\\#") != null) return false;
-        }
-        return false;
+    if (cwd.access(script, .{})) |_| {} else |_| {
+        try writer.print("error: the framework's package is not in {s}\n" ++
+            "  = why: the server runs the project's handlers with " ++ script ++ ", and it is " ++
+            "not there: no page could be answered\n" ++
+            "  = help: build the project there with `tiger-web build`, which writes it. A copy " ++
+            "of a built project needs all of its tigerweb/. Nothing was changed\n", .{folder});
+        return true;
     }
-    if (!std.mem.eql(u8, std.fs.path.basename(argv[0]), "node")) return false;
-    for (argv[1..]) |argument| {
-        if (std.mem.eql(u8, argument, sidecar_script)) return true;
+    if (project_tools.package_missing(folder, "tsx")) {
+        try writer.print("error: the project's packages are not in {s}\n" ++
+            "  = why: the handlers are TypeScript, which the package tsx loads, and it is in " ++
+            "no node_modules there: no page could be answered\n" ++
+            "  = help: `npm ci`, in the project's folder. A copy of a built project needs its " ++
+            "node_modules too. Nothing was changed\n", .{folder});
+        return true;
     }
     return false;
 }
@@ -232,32 +213,4 @@ test "start refusal: a key that is missing, known or of another size, and never 
     try std.testing.expectEqual(null, std.mem.indexOf(u8, text.items, key_development));
     try std.testing.expectEqual(3, std.mem.count(u8, text.items, "`openssl rand -hex 16`"));
     try std.testing.expect(std.mem.indexOf(u8, text.items, "has 5 bytes") != null);
-}
-
-test "start refusal: only a command that is certain to run the SDK's program from here" {
-    const line = @import("framework/server_processes.zig").start_line_typescript;
-    const certain = [_][]const u8{
-        line,
-        line["exec ".len..],
-        "exec /usr/bin/node --max-old-space-size=512 " ++ sidecar_script ++ " \"$SHM\"",
-    };
-    for (certain) |script| {
-        try std.testing.expect(sidecar_script_named(&.{ "sh", "-c", script }));
-    }
-    const direct = [_][]const u8{ "node", "--import", "tsx", sidecar_script, "shm", "sock" };
-    try std.testing.expect(sidecar_script_named(&direct));
-
-    const others = [_][]const u8{
-        "",
-        "cd /srv/shop && " ++ line,
-        "exec env -C /srv/shop node --import tsx " ++ sidecar_script,
-        "node setup.js; cd /srv/shop; exec node " ++ sidecar_script,
-        "node setup.js && cd /srv/shop && node " ++ sidecar_script,
-        "exec node --import tsx /srv/shop/" ++ sidecar_script,
-        "exec ./start.sh",
-    };
-    for (others) |script| {
-        try std.testing.expect(!sidecar_script_named(&.{ "sh", "-c", script }));
-    }
-    try std.testing.expect(!sidecar_script_named(&.{"./start.sh"}));
 }

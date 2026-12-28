@@ -23,7 +23,7 @@ import {
 import type { RenderItem } from "./items.js";
 import { checkedMake, checkedPrototype } from "./rows.js";
 import { readRowSet, valueRefusal, wholeUnsafe, writeParams, writeText16 } from "./serde.js";
-import { invariant as assert, type DispatchOrder, type WriteRows } from "./types.js";
+import { invariant as assert, type CallOrder, type WriteRows } from "./types.js";
 import { random_seed_size } from "./random.js";
 import type { Dispatch } from "./worker.js";
 import type { CapturedQuery } from "./prefetch_capture.js";
@@ -593,7 +593,7 @@ function statementEncode(
 /// `seed`: the operation's randomness, 32 bytes, from which `random`
 /// draws (random.ts); a view of the args, to be copied before they are
 /// reused.
-/// `dispatch`: the order of dispatch a call from the browser's engine
+/// `call`: the order of dispatch a call from the browser's engine
 /// stated (protocol 20): the page that called, as 32 lowercase hex
 /// characters, and the call's place among its calls, from 1; null when
 /// there is none (a navigation, a form, a cron's run, a submitted
@@ -611,7 +611,7 @@ export interface OperationContext {
   visitor: string | null;
   user: string | null;
   seed: Uint8Array;
-  dispatch: DispatchOrder | null;
+  call: CallOrder | null;
 }
 
 // Time (8), visitor and user (16 each), seed, then the order of
@@ -652,10 +652,10 @@ export function operationContextRead(args: Uint8Array): OperationContext {
   if (page !== null && visitor === null) {
     throw unreadableError(new Error("a CALL states an order of dispatch with no visitor"));
   }
-  const dispatch = page === null ? null : Object.freeze({ page, order });
+  const call = page === null ? null : Object.freeze({ page, order });
   // Below 2^53 the quotient of 1,000 is never rounded up to the next
   // whole number, so `now` is the milliseconds that have passed.
-  return { now: Math.floor(now_us / 1000), now_us, visitor, user, seed, dispatch };
+  return { now: Math.floor(now_us / 1000), now_us, visitor, user, seed, call };
 }
 
 const hexDigits: string[] = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));

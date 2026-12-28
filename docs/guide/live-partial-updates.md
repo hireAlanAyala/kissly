@@ -8,7 +8,7 @@ the page read is written.
 
 ## Making a page live
 
-The example's order page (`examples/ecommerce-ts/handlers/get_order.ts`)
+The example's order page (`examples/ecommerce-ts/src/get_order.ts`)
 is live. The route has `// live` under its `// match GET`:
 
 ```ts

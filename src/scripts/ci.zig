@@ -86,11 +86,14 @@ fn run_tests(shell: *Shell) !void {
             // Freshness: the build above rewrote the example's
             // generated files; the committed ones must be what it
             // wrote. They went stale unnoticed once (found 2026-12-04).
-            const changed = try shell.exec_stdout("git status --porcelain -- tigerweb", .{});
+            const changed = try shell.exec_stdout(
+                "git status --porcelain -- tigerweb operations.json",
+                .{},
+            );
             if (changed.len > 0) {
                 // The diff too: a build digest that differs says only
                 // that something did, not what.
-                const diff = try shell.exec_stdout("git diff -- tigerweb", .{});
+                const diff = try shell.exec_stdout("git diff -- tigerweb operations.json", .{});
                 std.log.err("{s}: generated files are stale:\n{s}\n{s}", .{
                     example,
                     changed,
@@ -144,11 +147,11 @@ fn run_tests(shell: *Shell) !void {
         // Build: scanner + codegen (tests OperationValues generation,
         // route table for TS-only projects, operations.ts output),
         // then the project's server.
-        try shell.exec("{cli} build src/", .{ .cli = cli });
+        try shell.exec("{cli} build", .{ .cli = cli });
 
         // Verify expected outputs exist.
         try shell.exec("test -f tigerweb/manifest.json", .{});
-        try shell.exec("test -f tigerweb/operations.json", .{});
+        try shell.exec("test -f operations.json", .{});
         try shell.exec("test -f tigerweb/handlers.generated.ts", .{});
         try shell.exec("test -f tigerweb/operations.ts", .{});
         try shell.exec("test -f tigerweb/project.generated.zig", .{});
@@ -157,16 +160,7 @@ fn run_tests(shell: *Shell) !void {
         // Dev loop: server + sidecar + watch, exits after 3s timeout.
         // Exercises: the project's server built and started as a child,
         // SHM region creation, sidecar spawn, graceful shutdown.
-        //
-        // Override .tigerweb start hook with a stub sidecar (sleep) — CI doesn't have npx.
-        // The real sidecar is tested in the integration test (Level 2) above.
-        {
-            const hooks_file = try shell.cwd.createFile(".tigerweb", .{});
-            defer hooks_file.close();
-
-            try hooks_file.writeAll("build = true\nstart = sleep 10\n");
-        }
-        try shell.exec("{cli} dev --timeout=3 src/", .{ .cli = cli });
+        try shell.exec("{cli} dev --timeout=3", .{ .cli = cli });
 
         // Cleanup.
         shell.exec("rm -rf {project}", .{ .project = project }) catch {};

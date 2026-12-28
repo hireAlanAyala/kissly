@@ -12,7 +12,7 @@
 //!        |
 //!        = wrote: line 11, cancel_order, was the last to write what this reads:
 //!            UPDATE orders SET status = 'cancelled' WHERE id = $order
-//!        = again: tiger-web replay tigerweb/check/runs/cancel 3f9a0c51d2aa
+//!        = again: tiger-web replay --data=tigerweb/check/runs/cancel 3f9a0c51d2aa
 //!
 //! One that `check` made itself (`check_random.zig`) ends with how it is
 //! kept: `= keep: mv ...`.
@@ -442,7 +442,7 @@ fn again_write(
         unreachable;
     try build_diagnostic.gutter_note(writer, gutter, "again");
     const prefix = reference[0..reference_digits];
-    try writer.print("tiger-web replay {s} {s}\n", .{ context.data, prefix });
+    try writer.print("tiger-web replay --data={s} {s}\n", .{ context.data, prefix });
 }
 
 /// The data a worker was given, as a test writes it: a known id as its

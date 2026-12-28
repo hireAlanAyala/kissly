@@ -90,12 +90,19 @@ const product_id = "000000000000000000000000000003e9";
 const product_body = "{\"id\":\"" ++ product_id ++ "\",\"name\":\"Product 1\"," ++
     "\"description\":\"Bench product\",\"price_cents\":999,\"inventory\":100}";
 
-/// The example's start hook (`.tigerweb`), its request process on a core
-/// of its own.
-const sidecar_script = "S=\"node --import tsx " ++
-    "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts $SHM $SOCK\"; " ++
-    "if [ \"$TIGERWEB_ROLE\" = worker ]; then exec $S; " ++
-    "else exec taskset -c " ++ core_sidecar ++ " $S; fi";
+/// The `node` the server finds, first on its PATH: it puts the process
+/// that answers requests on a core of its own. `COMPARE_NODE` is the
+/// machine's.
+const node_script = "#!/bin/sh\n" ++
+    "if [ \"$TIGERWEB_ROLE\" = requests ]; then\n" ++
+    "  exec taskset -c " ++ core_sidecar ++ " \"$COMPARE_NODE\" \"$@\"\n" ++
+    "fi\n" ++
+    "exec \"$COMPARE_NODE\" \"$@\"\n";
+
+/// What starts the handlers' processes of a server from before it did so
+/// itself (2026-12-27): the command after its `--`.
+const sidecar_command_before = " -- sh -c \"exec node --import tsx " ++
+    "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts \\$SHM \\$SOCK\"";
 
 const Verdict = enum(u8) { pass = 0, slower = 1, none = 2 };
 
@@ -339,16 +346,28 @@ fn measure(shell: *Shell, name: []const u8, dir: []const u8) !u32 {
 
     // A key to sign cookies with: any will do.
     try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
-    try shell.env.put("COMPARE_SIDECAR", sidecar_script);
-    var sock_buf: [paths.path_max]u8 = undefined;
+    const node = std.mem.trimRight(u8, try shell.exec_stdout("which node", .{}), "\n");
+    try shell.env.put("COMPARE_NODE", node);
+    var bin_buf: [paths.path_max]u8 = undefined;
+    const bin = paths.temporary(&bin_buf, "compare", ".bin");
+    try shell.cwd.makePath(bin);
+    defer std.fs.cwd().deleteTree(bin) catch {};
+
+    try shell.cwd.writeFile(.{
+        .sub_path = try shell.fmt("{s}/node", .{bin}),
+        .data = node_script,
+        .flags = .{ .mode = 0o755 },
+    });
+    const command_given = std.meta.isError(shell.cwd.access("../../src/arguments_gone.zig", .{}));
     var log_buf: [paths.path_max]u8 = undefined;
     const server_log = paths.temporary(&log_buf, "compare", ".log");
     // `exec`: the process started is the server.
-    const script = try shell.fmt("exec taskset -c {s} tigerweb/bin/tiger-web start --port=0 " ++
-        "{s} --sidecar={s} -- sh -c \"$COMPARE_SIDECAR\" 2>{s}", .{
+    const script = try shell.fmt("PATH={s}:$PATH exec taskset -c {s} tigerweb/bin/tiger-web " ++
+        "start --port=0 {s}{s} 2>{s}", .{
+        bin,
         core_server,
         data_flags,
-        paths.temporary(&sock_buf, "compare", ".sock"),
+        if (command_given) sidecar_command_before else "",
         server_log,
     });
     var port_buf: [6]u8 = undefined;
@@ -434,7 +453,6 @@ fn database_remove() void {
         ".db-shm",
         ".db.wal",
         ".db.failures",
-        ".sock",
     }) |suffix| {
         var buf: [paths.path_max]u8 = undefined;
         std.fs.cwd().deleteFile(paths.temporary(&buf, "compare", suffix)) catch {};
@@ -642,9 +660,9 @@ test "compare: hey's output" {
 test "compare: which processes are servers" {
     try std.testing.expect(command_is_server("tigerweb/bin/tiger-web\x00start\x00--port=0\x00"));
     try std.testing.expect(command_is_server(
-        "node\x00--import\x00tsx\x00node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts\x00",
+        "node\x00--import\x00tsx\x00tigerweb/node/src/bin/tigerweb-sidecar.ts\x00",
     ));
-    try std.testing.expect(!command_is_server("tiger-web\x00build\x00handlers/\x00"));
+    try std.testing.expect(!command_is_server("tiger-web\x00build\x00"));
     try std.testing.expect(!command_is_server("vim\x00src/bin/tigerweb-sidecar.ts\x00"));
     try std.testing.expect(!command_is_server(""));
     try std.testing.expectEqual(7, stat_parent("12 (a (b) c) S 7 12 12 0"));

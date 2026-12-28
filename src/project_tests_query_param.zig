@@ -264,7 +264,7 @@ fn echo_expect(dev: *const ProjectServer, query: []const u8, expected: []const u
 }
 
 /// The call records of `operation` (`dev` keeps one per CALL answered,
-/// `--failures-calls`), and how many references they are under: as many
+/// `--failures=calls`), and how many references they are under: as many
 /// as the records when each request took one CALL.
 fn call_records_count(
     shell: *Shell,
