@@ -18,7 +18,7 @@ import {
 import { declined_id_max } from "../src/protocol_generated.ts";
 import { HandlerRandom } from "../src/random.ts";
 
-// Routes shaped like the example app's (examples/ecommerce-ts/handlers),
+// Routes shaped like the example app's (examples/ecommerce-ts/src),
 // one per way a route can depart from "id is the path's :id, data is
 // the request's". Written out here so this test needs no installed
 // example project.

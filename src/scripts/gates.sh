@@ -292,7 +292,7 @@ gates_slot_take() {
 # fetches from the network, and the gates fetch nothing): missing, or
 # not what its lockfile pins, the gate fails and says what to run. The
 # build is CI's: the CLI as the tree builds it (it carries the SDK it
-# writes into the example's node_modules), the repository's compiler,
+# writes into the example's tigerweb/node), the repository's compiler,
 # and a cache under .zig-cache/, as ci.zig gives them. It runs under the
 # gates' index, so what the build changed is told against the tree as the
 # gates took it; what it wrote is left in place, to be read and added.
@@ -304,7 +304,7 @@ example_gate() {
     if [ ! -f "$installed" ] || ! node -e '
         const [lock, installed] = process.argv.slice(1).map((path) => require(path));
         const wrong = Object.entries(lock.packages).filter(([name, entry]) =>
-            name !== "" && !entry.optional &&
+            name.startsWith("node_modules/") && !entry.optional &&
             installed.packages[name]?.version !== entry.version);
         for (const [name, entry] of wrong) {
             console.log(`${name}: the lockfile pins ${entry.version}, installed is ` +
@@ -335,13 +335,15 @@ example_gate() {
     # change to these files stale. A git command that fails is a failed
     # gate, not "nothing changed".
     local rewritten added
-    rewritten=$(git diff --name-only -- "$example/tigerweb") || return 1
-    added=$(git ls-files --others --exclude-standard -- "$example/tigerweb") || return 1
+    rewritten=$(git diff --name-only -- "$example/tigerweb" \
+        "$example/operations.json") || return 1
+    added=$(git ls-files --others --exclude-standard -- "$example/tigerweb" \
+        "$example/operations.json") || return 1
     changed=$rewritten${rewritten:+${added:+$'\n'}}$added
     if [ -n "$changed" ]; then
         echo "$example: generated files are stale. The build rewrote them:"
         echo "$changed"
-        git diff -- "$example/tigerweb"
+        git diff -- "$example/tigerweb" "$example/operations.json"
         echo "CI fails on this. The files the build wrote are in the tree: read them, add"
         echo "them to the commit, and run the gates again."
         return 1

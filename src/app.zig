@@ -241,6 +241,21 @@ comptime {
     }
 }
 
+/// Whether a handler of the project runs outside the server. Told by the
+/// statuses the build read in each `handle`, and not by the operations
+/// without a Zig handler (`has_sidecar_handlers`): the name of an action
+/// that is gone stays in operations.json for good, with no handler.
+pub const handlers_outside: bool = has: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    if (has_workers) break :has true;
+    for (std.enums.values(Operation)) |operation| {
+        if (operation == .root) continue;
+        if (!handler_dispatch.is_sidecar_operation(operation)) continue;
+        if (operation_statuses[@intFromEnum(operation)].len > 0) break :has true;
+    }
+    break :has false;
+};
+
 /// Whether the project has a worker: a server with none starts no
 /// worker process, and holds its bodies to no worker's sizes.
 pub const has_workers: bool = has: {

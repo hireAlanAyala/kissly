@@ -83,7 +83,7 @@ sh zig/download.sh          # one-time: download Zig 0.14.1
 npm ci                      # one-time: install TS dependencies (exact, from the committed lockfile)
 
 # --- Sidecar development (TypeScript handlers) ---
-cd examples/ecommerce-ts && npm ci  # one-time: install example dependencies
+cd examples/ecommerce-ts    # its packages are installed by the build
 npm run build               # tiger-web build: scan, generate dispatch, compile the project's server
 npm run dev                 # tiger-web dev: server + sidecar + watch + reload
 
@@ -148,7 +148,7 @@ node packages/client/test/pages_test.js zig-out/bin/tiger-fuzz 12345  # the page
 ./zig/zig build fuzz -- smoke                      # all fuzzers in both fuzz binaries, small event counts
 #
 # scan — validate handler annotations against the database schema
-./zig/zig build scan -- examples/ecommerce-ts/handlers/  # validate annotations
+./zig/zig build scan -- examples/ecommerce-ts/src/  # validate annotations
 #
 # reference — the guide's reference pages, written from the code, and the
 # check of the hand-written pages against it
@@ -478,10 +478,11 @@ SHM operations short-circuit on `!sidecar_bus_wired`, so pure
 - Shared memory is named by port: `/dev/shm/tiger-<port>` and
   `tiger-<port>-workers`. One pair per port; the next server on the
   port replaces it.
-- The sidecars' socket, when a command is given and no `--sidecar`,
-  is named by port too: `/tmp/tiger_web_sidecar_<port>.sock`.
-- `start ... -- <command>` runs and supervises the sidecar, which is
-  given `SHM`, `SOCK`, `TIGERWEB_ROLE` and `TIGERWEB_PROCESS` (the id
+- The sidecars' socket, with no `--sidecar`, is named by port too: `/tmp/tiger_web_sidecar_<port>.sock`.
+- `start` of a TypeScript project runs and supervises the sidecar
+  (`command_typescript`: `node --import tsx
+  tigerweb/node/src/bin/tigerweb-sidecar.ts`, in the project's folder; no
+  command is given to it), which is given `SHM`, `SOCK`, `TIGERWEB_ROLE` and `TIGERWEB_PROCESS` (the id
   the supervisor started it with, which it says in READY: protocol 22)
   in its environment (it refuses to start without the role, and a
   worker process without its id) and exits when its control socket
@@ -489,10 +490,7 @@ SHM operations short-circuit on `!sidecar_bus_wired`, so pure
   In a project with workers it also runs the worker processes, the same
   command with `TIGERWEB_ROLE=worker` (4 by
   default, `--workers`, 1 to 16; 2 under `dev`). `tiger-web dev` starts
-  the server so too, its `.tigerweb` start hook after `--` (`sh -c`,
-  which the hook's `exec` replaces: a TypeScript project's is `exec node
-  --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts
-  $SHM $SOCK`, no npx): only a process's parent kills it with no risk of
+  the server so too. Only a process's parent kills it with no risk of
   a reused pid: the server pairs a process only if it started it, the
   kernel puts the connection's peer in that process's group, and the
   peer is that process itself, the server's child (contract clause P9:
@@ -505,8 +503,8 @@ SHM operations short-circuit on `!sidecar_bus_wired`, so pure
   every close asks the kill; a server that supervises nothing
   quarantines such a request slot, and stops when none is left
   (`docs/internal/decision-sidecar-fault-model.md`, "Killing a sidecar:
-  only its parent signals it"). A server started with `--sidecar` and
-  no `--` kills nothing and pairs no worker process. A
+  only its parent signals it"). A server started with `--sidecar`
+  kills nothing and pairs no worker process. A
   process that exits before it paired, unasked, is started again after
   a backoff that doubles up to 5 s. The admin socket's
   `sidecars-restart` (`dev`'s reload of a handler) has the server give
@@ -534,7 +532,7 @@ TigerBeetle's shape: `docs/internal/decision-runtime-topology.md`.
 | `packages/ts/src/fingerprint.ts` | The handlers' fingerprint the sidecar and replay state in READY: SHA-256 (first 16 bytes) of the registry and the project files its relative imports reach, the lockfiles and the SDK's own source, framed and sorted; bounded (`fingerprint_files_max`, `fingerprint_bytes_max`); `test/fingerprint_test.ts` |
 | `packages/ts/src/load_failure.ts` | Why the handlers did not load, in the build's words: the developer's file and line for a syntax error, an import that finds nothing, a throw at load (`loadFailureText`); left with the server, which says it once (`startFailureSay`); `test/load_failure_test.ts` |
 | `packages/ts/src/replay.ts` | Replay's side in node: a CALL frame read, the READY, the loop that answers frames from a pipe (`[len: u32 LE][frame]`, answers on `TIGER_WEB_REPLAY_FD`), a failure's whole stack printed |
-| `packages/ts/src/bin/tigerweb-sidecar.ts` | Sidecar entry point — invoked by `.tigerweb` start hook, as `exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts $SHM $SOCK`: the process the server started, nothing around it (contract clause P9) |
+| `packages/ts/src/bin/tigerweb-sidecar.ts` | Sidecar entry point — started by the project's server, as `node --import tsx tigerweb/node/src/bin/tigerweb-sidecar.ts <shm> <socket>`: the process the server started, nothing around it (contract clause P9) |
 | `packages/ts/src/bin/tigerweb-replay.ts` | Replay's entry: installs the guard, loads the project's handlers, answers the CALLs the server's `replay` sends. Run by `node --import tsx`, so `NODE_OPTIONS` reaches it |
 | `packages/ts/src/prefetch_capture.ts` | What a `prefetch` declares, learned by running it (two round trips): queries matched to their names by identity; promises and anything that is not a query refused |
 | `packages/ts/src/synchronous.ts` | route, prefetch, handle and render are synchronous: the checks the sidecar makes at load (`async`) and at the call (a returned promise) |
@@ -546,7 +544,7 @@ TigerBeetle's shape: `docs/internal/decision-runtime-topology.md`.
 | `packages/ts/src/random.ts` | The handlers' `random` (`id`, `int`, `bytes` by name, `node:crypto` HMAC): the derivation of `handler_random.zig`, one object given each CALL's seed; passes `packages/vectors/random_vectors.json` (`test/random_test.ts`) |
 | `packages/ts/src/items.ts` | What a render writes on: `page` (`pageMake`, `pageSeal`), whose `html(markup)`, `html(markup, { append | prepend | before | after: selector })`, `remove(selector)`, `run(code, values)` and `sig(values)` each push one piece onto one ordered list, sealed when the render returns (a later call throws, an empty page fails); each piece checked at its call as the server will check it: markup with no control character but tab, line feed and carriage return; js and signals as one line of JSON, `<`, U+2028, U+2029 and DEL escaped, at most `json_depth_max` deep, no lone surrogate; at most `items_max` pieces and `page_max` bytes of markup, the call that passes one throwing; a whole document the only markup of its page, never placed; a selector a string of 1 to `selector_max` bytes with no control character. `test/items_test.ts` |
 | `packages/ts/src/answer.ts` | Encodes what the sidecar answers (route result, declarations, handle answer with its items) and reads the context (time, visitor, user, seed, order of dispatch) and rows of a CALL; asserts the limits the calls checked, refuses a page or answer that does not fit. Limits from the generated vectors |
-| `examples/ecommerce-ts/handlers/*.ts` | Developer's annotated handler functions |
+| `examples/ecommerce-ts/src/*.ts` | Developer's annotated handler functions |
 
 ### Browser engine (`packages/client/`)
 
@@ -813,6 +811,8 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/main.zig` | Entry point, GPA for init, CLI subcommands (create/start/trace/benchmark/schema/backup/restore/failures/replay), RunState event loop, the admin socket's commands (`framework/admin.zig`: the trace toggle, `sidecars-restart`), the supervisor's wiring (`framework/supervision.zig`: starts and reaps told to the server, kills by id, pairings; SIGTERM and SIGINT), runtime log level filtering |
 | `src/server_arguments.zig` | The server's commands and flags: the structs `stdx.flags` parses, and the hand-written `--help`. Apart from `main.zig` so the reference page is written from them |
 | `src/cli_arguments.zig` | The same for the CLI (`cli.zig`): `new`, `build`, `dev`, their help, and the names of the server's commands it passes on |
+| `src/arguments_gone.zig` | The commands' arguments that are gone, each with what is written instead: asked by both programs before the flags are parsed, so that an old command line is refused with the new one. No old spelling is read |
+| `src/project_root.zig` | Where a project is: the nearest folder upward with a `.tigerweb` file. Both programs go there before a command runs (`enter`), so every path counts from it |
 | `src/tiger_web.zig` | tiger-web public module root — re-export hub, vsr-style |
 | `src/app.zig` | The binding for any project: derives `Operation`, `Status`, `Message`, `Storage`, the route table, the workers' timeouts (`worker_timeout_ticks`), their failure operations and named operations (`worker_failures`, `worker_operations`, `is_submitted`, `has_workers`; the project's limit is `route_body_max`, and a project with a worker's `body_max` is sized for its failure operation's data, `worker_failure_body_max`), the crons (`crons`, `cron_intervals_ticks`, `is_cron`), the live operations (`is_live`; one with a Zig handler is refused at compile time), the browser engine's build and pages (`engine_build`, `engine_page`: the seam the build fills, from the project file; a page of the engine is a sidecar's GET) and handler dispatch from the project's generated names, and wires them to the framework's comptime interface. Knows no particular project |
 | `examples/ecommerce-zig/project.zig` | The shop: root of the reference app's project. Passes the scanner's generated names on, gives the shop's body limit and schema, and exports what the reference tests name (`message`, `sql`, `fuzz_messages`) |
@@ -999,7 +999,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | File | Role |
 |---|---|
 | `src/shell.zig` | In-process sh+coreutils combo — exec, exec_stdout, spawn_server_read_port |
-| `cli.zig` | The `tiger-web` CLI, the program that is handed out (repository root, because it embeds packages/ and templates/): `new`, `build` (scan, generate, compile the project's server to `tigerweb/bin/tiger-web`), `dev` (Debug server as a child process, started as `start ... -- sh -c <start hook>` so that it starts and kills the sidecar and the worker processes; watch; reload: `sidecars-restart` on its admin socket for a handler's body, the server rebuilt and started again otherwise, a save of `schema.sql` or a migration included; a server that refuses to start is waited out until the next save; what the server and its processes write to stdout forwarded). Holds no server of its own: `start`, `trace`, `schema`, `failures`, `replay`, `benchmark` are passed on (`exec`) to the server the project built (`replay` with the SDK's command as `--handlers`). Installed as `zig-out/dist/tiger-web`; `zig-out/bin/tiger-web` is the reference app's server |
+| `cli.zig` | The `tiger-web` CLI, the program that is handed out (repository root, because it embeds packages/ and templates/): `new`, `build` (scan, generate, compile the project's server to `tigerweb/bin/tiger-web`), `dev` (Debug server as a child process, which starts and kills the sidecar and the worker processes; watch; reload: `sidecars-restart` on its admin socket for a handler's body, the server rebuilt and started again otherwise, a save of `schema.sql` or a migration included; a server that refuses to start is waited out until the next save; what the server and its processes write to stdout forwarded). Holds no server of its own: `start`, `trace`, `schema`, `failures`, `replay`, `benchmark` are passed on (`exec`) to the server the project built (`replay` with the SDK's command as `--handlers`). Installed as `zig-out/dist/tiger-web`; `zig-out/bin/tiger-web` is the reference app's server |
 | `build_project.zig` | Builds one project's server. Imported by `build.zig` for every server build, and run as the build file on a user's machine by the CLI |
 | `src/toolchain.zig` | What the CLI needs on a user's machine: the pinned compiler (downloaded, hash-checked) and the framework source, in the user's cache directory; runs the server build |
 | `src/dev_machine.zig` | Whether `dev` can work here, asked before it builds: a project in a folder shared with Windows or macOS (the file system's name in mountinfo), WSL 1, a kernel with no io_uring, io_uring turned off or blocked. The words of each refusal |

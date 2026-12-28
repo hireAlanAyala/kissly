@@ -68,29 +68,6 @@ fn check_tests_expect(
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, expected.stderr) != null);
 }
 
-/// `command` without a folder of actions, run in `cwd`, is refused with
-/// `reason` and the whole line to type instead.
-fn command_refused(
-    shell: *Shell,
-    cwd: []const u8,
-    command: []const u8,
-    reason: []const u8,
-) !void {
-    try shell.pushd(cwd);
-    defer shell.popd();
-
-    const result = try shell.exec_raw("{cli} {command}", .{
-        .cli = project_tests.cli_exe,
-        .command = command,
-    });
-    errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
-    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
-    try std.testing.expectEqualStrings("", result.stdout);
-    const line = try shell.fmt("`tiger-web {s} src/`\n", .{command});
-    try std.testing.expect(std.mem.indexOf(u8, result.stderr, reason) != null);
-    try std.testing.expect(std.mem.endsWith(u8, result.stderr, line));
-}
-
 /// The output of `check` without the commands that run a call again: a
 /// reference in one is made of everything the simulated server drew from
 /// its random source before. `tests_failing` runs one.
@@ -131,16 +108,6 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     const arena = shell.arena.allocator();
     try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
-
-    // The folder is found when there is one it may be, and asked for when
-    // there are two.
-    try dir.makeDir("handlers");
-    try command_refused(shell, project, "check", "both src/ and handlers/ are here");
-    try command_refused(shell, project, "build", "both src/ and handlers/ are here");
-    try command_refused(shell, project, "dev", "both src/ and handlers/ are here");
-    try dir.deleteDir("handlers");
-    const elsewhere = try shell.fmt("{s}/migrations", .{project});
-    try command_refused(shell, elsewhere, "build", "no src/ or handlers/ is here");
 
     // Nothing but the scaffold and its packages: no build came before.
     try check_expect(shell, project, 2, .{ .stderr = "nothing checked: the project has no tests" });
@@ -245,8 +212,6 @@ test "example shop: its rules, as its own tests state them" {
     try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
 
-    // As the shop is laid out: its handlers are in `handlers/`.
-    try dir.rename("src", "handlers");
     try dir.makeDir("tests");
     var tests = try std.fs.cwd().openDir("examples/ecommerce-ts/tests", .{ .iterate = true });
     defer tests.close();
@@ -285,7 +250,7 @@ test "example shop: its rules, as its own tests state them" {
     try shell.exec("node --import tsx --test tests/money.test.ts", .{});
 
     // A rule broken in a handler is found, by the test that states it.
-    const path = "handlers/cancel_order.ts";
+    const path = "src/cancel_order.ts";
     const source = try dir.readFileAlloc(arena, path, 1 << 20);
     try dir.writeFile(.{ .sub_path = path, .data = try replaced(
         arena,
@@ -583,8 +548,8 @@ fn tests_failing(
     defer shell.popd();
 
     const cli = project_tests.cli_exe;
-    const first = try shell.exec_raw("{cli} check src/", .{ .cli = cli });
-    const second = try shell.exec_raw("{cli} check src/", .{ .cli = cli });
+    const first = try shell.exec_raw("{cli} check", .{ .cli = cli });
+    const second = try shell.exec_raw("{cli} check", .{ .cli = cli });
     try std.testing.expectEqualStrings(first.stdout, second.stdout);
 
     // The command a failure ends with runs that call again, in a project
@@ -1683,7 +1648,7 @@ fn tests_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     try check_tests_expect(shell, project, &.{"./tests/later/home.test"}, 0, .{
         .stdout = "1 test passed, 1 step\n",
     });
-    try check_tests_expect(shell, project, &.{ "src/", "tests/hoem.test" }, 2, .{
+    try check_tests_expect(shell, project, &.{"tests/hoem.test"}, 2, .{
         .stderr = "error: tests/hoem.test: there is no such test here\n",
     });
     for ([_][]const u8{

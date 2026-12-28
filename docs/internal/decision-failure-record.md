@@ -603,7 +603,7 @@ session, over every call `--failures-calls` kept.
   environment are those of the replay, not the live run: the check
   finds a read of them only when they changed in between.
 - **Found while building it: replay beside `dev` killed its sidecar.**
-  The CLI writes the SDK's files into `node_modules` before every
+  The CLI writes the SDK's files into the project before every
   `replay` (`ensure_package` in `cli.zig`), and wrote them in place:
   the native addon, which the running sidecar has mapped, was truncated
   and written again under the mapping, and the sidecar died; `dev`'s

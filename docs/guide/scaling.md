@@ -16,7 +16,7 @@ for i in 0 1 2 3; do
   tiger-web create /var/lib/shop-$i
 done
 for i in 0 1 2 3; do
-  tiger-web start --port=$((3000+i)) --data=/var/lib/shop-$i -- sh -c '...' &
+  tiger-web start --port=$((3000+i)) --data=/var/lib/shop-$i &
 done
 ```
 

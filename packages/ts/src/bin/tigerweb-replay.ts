@@ -3,7 +3,7 @@
 // Started by the server's `replay` command (src/replay_command.zig),
 // from the project's directory, as
 //
-//   node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-replay.ts
+//   node --import tsx tigerweb/node/src/bin/tigerweb-replay.ts
 //
 // with the recorded CALLs on standard input and the descriptor answers
 // go to in TIGER_WEB_REPLAY_FD (replay.ts). Run by `node` itself, not

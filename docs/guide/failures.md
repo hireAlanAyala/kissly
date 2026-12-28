@@ -586,7 +586,7 @@ Run it, and it fails again, with the stack:
 --- the handlers' output ---
 [route] .create_product: Expected ',' or '}' after property value in JSON at position 87 (line 1 column 88)
     at JSON.parse (<anonymous>)
-    at route (handlers/create_product.ts:8:23)
+    at route (src/create_product.ts:8:23)
     ...
 --- end of the handlers' output ---
 answer flag       failure
@@ -744,9 +744,9 @@ your handlers' process could not start. To make it part of your tests:
    enough for the whole run (`--failures`, at most 16,384):
 
    ```
-   tiger-web build src/
+   tiger-web build
    tiger-web create ../shop-test
-   tiger-web start --port=3000 --data=../shop-test --failures-calls --failures=4096 -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
+   tiger-web start --port=3000 --data=../shop-test --failures-calls --failures=4096
    ```
 
    Before the next run, `tiger-web schema --data=../shop-test reset`

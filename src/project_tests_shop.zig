@@ -1,5 +1,5 @@
 //! Project tests: the example shop's rules, end to end
-//! (`examples/ecommerce-ts/handlers/`), through the real server, the
+//! (`examples/ecommerce-ts/src/`), through the real server, the
 //! real sidecar and its worker processes.
 //!
 //! An order's end and its payment (which may follow which, and the stock

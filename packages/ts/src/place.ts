@@ -14,8 +14,9 @@ import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The SDK's own files. They are under node_modules/ in a project, and
- *  this repository's tests run them from beside it. */
+/** The SDK's own files. They are in tigerweb/node/ in a project, which
+ *  node_modules/tigerweb-node is a link to, and this repository's tests
+ *  run them from beside it. */
 const sdk_directory = dirname(fileURLToPath(import.meta.url));
 
 /** The causes said after a message, each the last one's: Node's `fetch`
@@ -32,6 +33,8 @@ export function pathOf(text: string): string {
 export function projectPath(path: string, project: string): string | null {
   const inside = relative(project, path).split(sep);
   if (inside[0] === ".." || inside.includes("node_modules")) return null;
+  // The SDK, by its links followed (`sdk_directory`).
+  if (inside[0] === "tigerweb" && inside[1] === "node") return null;
   if (inside[0] === "tigerweb" && inside[1] === "run") inside.splice(0, 2);
   return inside.join("/");
 }

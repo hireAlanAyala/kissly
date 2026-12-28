@@ -2,7 +2,8 @@
 // tigerweb-codegen — reads scanner manifest and generates handler dispatch code.
 //
 // Usage: tigerweb-codegen <manifest.json> <output.ts> [operations.json] [operations.ts]
-// Called by the .tigerweb build hook.
+// Run by `tiger-web build`, from the copy of this package in the
+// project's tigerweb/node/.
 
 import { codegenFailureSay, runCodegen } from "../codegen.js";
 
@@ -17,7 +18,7 @@ if (!manifestPath || !outputPath) {
 }
 
 // What fails is said once, without a stack: the developer's setup (a
-// path in `build =` in `.tigerweb`) plainly, with what to do, and
+// file it cannot read or write) plainly, with what to do, and
 // anything else as the framework's fault, with its cause
 // (`codegenFailureSay`).
 try {

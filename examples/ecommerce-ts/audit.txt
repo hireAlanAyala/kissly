@@ -3,106 +3,106 @@ note     `tested by`: a test got there. Not that the rule is right, or that none
 note     `held by the database`: SQLite refuses every write that breaks it. No test is asked for
 note     `step`: seen in a test, not all that can be. Migrations and other programs are not seen
 note     `step` is about columns whose CHECK lists their values. No other column's are looked at
-rule     add_collection_member not_found  handlers/add_collection_member.ts  tested by deleted_collection.test
-rule     add_collection_member product_not_found  handlers/add_collection_member.ts  tested by collection_members.test
-rule     add_collection_member ok  handlers/add_collection_member.ts    tested by collection_members.test, deleted_collection.test
-rule     cancel_order not_found  handlers/cancel_order.ts               tested by order_is_private.test
-rule     cancel_order order_not_pending  handlers/cancel_order.ts       tested by cancel_returns_stock.test
-rule     cancel_order order_paid  handlers/cancel_order.ts              tested by cancel_charged.test
-rule     cancel_order payment_charging  handlers/cancel_order.ts        tested by cancel_charged.test
-rule     cancel_order payment_unknown  handlers/cancel_order.ts         tested by cancel_charged.test
-rule     cancel_order ok  handlers/cancel_order.ts                      tested by cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
-rule     complete_order not_found  handlers/complete_order.ts           tested by order_is_private.test
-rule     complete_order order_not_pending  handlers/complete_order.ts   NOT TESTED
-rule     complete_order invalid  handlers/complete_order.ts             NOT TESTED
-rule     complete_order not_paid  handlers/complete_order.ts            tested by confirm_paid.test
-rule     complete_order order_paid  handlers/complete_order.ts          tested by fail_charged.test
-rule     complete_order payment_charging  handlers/complete_order.ts    tested by fail_charged.test
-rule     complete_order payment_unknown  handlers/complete_order.ts     tested by fail_charged.test
-rule     complete_order ok  handlers/complete_order.ts                  tested by confirm_paid.test, confirmation_email.test, fail_returns_stock.test
-rule     create_collection invalid  handlers/create_collection.ts       NOT TESTED
-rule     create_collection version_conflict  handlers/create_collection.ts  NOT TESTED
-rule     create_collection ok  handlers/create_collection.ts            tested by collection_members.test, deleted_collection.test
-rule     create_order invalid  handlers/create_order.ts                 NOT TESTED
-rule     create_order too_many_products  handlers/create_order.ts       NOT TESTED
-rule     create_order order_exists  handlers/create_order.ts            tested by order_once.test
-rule     create_order not_found  handlers/create_order.ts               tested by deleted_product.test
-rule     create_order insufficient_inventory  handlers/create_order.ts  tested by order_within_stock.test
-rule     create_order total_too_large  handlers/create_order.ts         NOT TESTED
-rule     create_order ok  handlers/create_order.ts                      tested by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-rule     create_product invalid  handlers/create_product.ts             tested by product_without_price.test
-rule     create_product version_conflict  handlers/create_product.ts    NOT TESTED
-rule     create_product ok  handlers/create_product.ts                  tested by cancel_charged.test, cancel_returns_stock.test, collection_members.test and more
-rule     delete_collection not_found  handlers/delete_collection.ts     tested by deleted_collection.test
-rule     delete_collection ok  handlers/delete_collection.ts            tested by deleted_collection.test
-rule     delete_product not_found  handlers/delete_product.ts           NOT TESTED
-rule     delete_product ok  handlers/delete_product.ts                  tested by collection_members.test, deleted_product.test
-rule     get_collection not_found  handlers/get_collection.ts           tested by deleted_collection.test
-rule     get_collection ok  handlers/get_collection.ts                  tested by deleted_collection.test
-rule     get_order not_found  handlers/get_order.ts                     tested by order_follows_user.test, order_is_private.test
-rule     get_order ok  handlers/get_order.ts                            tested by confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
-rule     get_product not_found  handlers/get_product.ts                 tested by deleted_product.test
-rule     get_product ok  handlers/get_product.ts                        tested by image_of_another.test
-rule     get_product_inventory not_found  handlers/get_product_inventory.ts  NOT TESTED
-rule     get_product_inventory ok  handlers/get_product_inventory.ts    NOT TESTED
-rule     image_failed not_found  handlers/image_failed.ts               NOT TESTED
-rule     image_failed ignored  handlers/image_failed.ts                 NOT TESTED
-rule     image_failed ok  handlers/image_failed.ts                      NOT TESTED
-rule     image_processed not_found  handlers/image_processed.ts         NOT TESTED
-rule     image_processed ignored  handlers/image_processed.ts           tested by image_of_another.test
-rule     image_processed ok  handlers/image_processed.ts                NOT TESTED
-rule     list_collections ok  handlers/list_collections.ts              NOT TESTED
-rule     list_orders ok  handlers/list_orders.ts                        NOT TESTED
-rule     list_products ok  handlers/list_products.ts                    tested by deleted_product.test
-rule     logout ok  handlers/logout.ts                                  NOT TESTED
-rule     logout_everywhere not_signed_in  handlers/logout_everywhere.ts  NOT TESTED
-rule     logout_everywhere ok  handlers/logout_everywhere.ts            tested by logout_everywhere.test
-rule     order_email_failed not_found  handlers/order_email_failed.ts   NOT TESTED
-rule     order_email_failed ignored  handlers/order_email_failed.ts     NOT TESTED
-rule     order_email_failed ok  handlers/order_email_failed.ts          tested by confirmation_email.test
-rule     order_email_sent not_found  handlers/order_email_sent.ts       NOT TESTED
-rule     order_email_sent ignored  handlers/order_email_sent.ts         NOT TESTED
-rule     order_email_sent ok  handlers/order_email_sent.ts              NOT TESTED
-rule     page_load_dashboard ok  handlers/page_load_dashboard.ts        tested by order_is_private.test
-rule     page_load_login ok  handlers/page_load_login.ts                tested by code_once.test, logout_everywhere.test
-rule     payment_charged not_found  handlers/payment_charged.ts         NOT TESTED
-rule     payment_charged ignored  handlers/payment_charged.ts           NOT TESTED
-rule     payment_charged ok  handlers/payment_charged.ts                tested by cancel_charged.test, confirm_paid.test, confirmation_email.test and more
-rule     payment_declined not_found  handlers/payment_declined.ts       NOT TESTED
-rule     payment_declined ignored  handlers/payment_declined.ts         NOT TESTED
-rule     payment_declined ok  handlers/payment_declined.ts              tested by cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
-rule     payment_failed not_found  handlers/payment_failed.ts           NOT TESTED
-rule     payment_failed ignored  handlers/payment_failed.ts             NOT TESTED
-rule     payment_failed ok  handlers/payment_failed.ts                  tested by cancel_charged.test, fail_charged.test, retry_same_charge.test
-rule     purge_login_codes ok  handlers/purge_login_codes.ts            tested by code_expires.test
-rule     remove_collection_member not_found  handlers/remove_collection_member.ts  tested by deleted_collection.test
-rule     remove_collection_member ok  handlers/remove_collection_member.ts  NOT TESTED
-rule     request_login_code invalid  handlers/request_login_code.ts     NOT TESTED
-rule     request_login_code ok  handlers/request_login_code.ts          tested by code_expires.test, code_guesses.test, code_once.test and more
-rule     retry_payment not_found  handlers/retry_payment.ts             tested by order_is_private.test
-rule     retry_payment order_not_pending  handlers/retry_payment.ts     tested by ended_not_charged.test
-rule     retry_payment not_retryable  handlers/retry_payment.ts         tested by retry_same_charge.test
-rule     retry_payment ok  handlers/retry_payment.ts                    tested by cancel_charged.test, confirm_paid.test, fail_charged.test and more
-rule     transfer_inventory not_found  handlers/transfer_inventory.ts   NOT TESTED
-rule     transfer_inventory invalid  handlers/transfer_inventory.ts     NOT TESTED
-rule     transfer_inventory insufficient_inventory  handlers/transfer_inventory.ts  tested by transfer.test
-rule     transfer_inventory ok  handlers/transfer_inventory.ts          tested by transfer.test
-rule     update_product not_found  handlers/update_product.ts           tested by deleted_product.test
-rule     update_product invalid  handlers/update_product.ts             NOT TESTED
-rule     update_product version_conflict  handlers/update_product.ts    tested by edit_of_old_page.test
-rule     update_product ok  handlers/update_product.ts                  tested by edit_of_old_page.test, image_of_another.test, order_keeps_price.test
-rule     verify_login_code invalid  handlers/verify_login_code.ts       NOT TESTED
-rule     verify_login_code invalid_code  handlers/verify_login_code.ts  tested by code_guesses.test, code_once.test
-rule     verify_login_code code_expired  handlers/verify_login_code.ts  tested by code_expires.test
-rule     verify_login_code too_many_guesses  handlers/verify_login_code.ts  tested by code_guesses.test
-rule     verify_login_code ok  handlers/verify_login_code.ts            tested by code_expires.test, code_guesses.test, code_once.test and more
-rule     charge_payment given  handlers/charge_payment.ts               tested by confirmation_email.test, order_keeps_price.test, order_within_stock.test and more
-rule     process_image given  handlers/process_image.ts                 tested by image_of_another.test
-rule     send_order_email given  handlers/send_order_email.ts           tested by confirmation_email.test
-rule     handlers/create_order.ts assert(products.length <= items.length)  tested by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-rule     handlers/create_order.ts assert(productById.size === products.length)  tested by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-rule     handlers/money.ts assert(Number.isSafeInteger(cents))          tested by confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
-rule     handlers/money.ts assert(cents >= 0)                           tested by confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
+rule     add_collection_member not_found  src/add_collection_member.ts  tested by deleted_collection.test
+rule     add_collection_member product_not_found  src/add_collection_member.ts  tested by collection_members.test
+rule     add_collection_member ok  src/add_collection_member.ts         tested by collection_members.test, deleted_collection.test
+rule     cancel_order not_found  src/cancel_order.ts                    tested by order_is_private.test
+rule     cancel_order order_not_pending  src/cancel_order.ts            tested by cancel_returns_stock.test
+rule     cancel_order order_paid  src/cancel_order.ts                   tested by cancel_charged.test
+rule     cancel_order payment_charging  src/cancel_order.ts             tested by cancel_charged.test
+rule     cancel_order payment_unknown  src/cancel_order.ts              tested by cancel_charged.test
+rule     cancel_order ok  src/cancel_order.ts                           tested by cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
+rule     complete_order not_found  src/complete_order.ts                tested by order_is_private.test
+rule     complete_order order_not_pending  src/complete_order.ts        NOT TESTED
+rule     complete_order invalid  src/complete_order.ts                  NOT TESTED
+rule     complete_order not_paid  src/complete_order.ts                 tested by confirm_paid.test
+rule     complete_order order_paid  src/complete_order.ts               tested by fail_charged.test
+rule     complete_order payment_charging  src/complete_order.ts         tested by fail_charged.test
+rule     complete_order payment_unknown  src/complete_order.ts          tested by fail_charged.test
+rule     complete_order ok  src/complete_order.ts                       tested by confirm_paid.test, confirmation_email.test, fail_returns_stock.test
+rule     create_collection invalid  src/create_collection.ts            NOT TESTED
+rule     create_collection version_conflict  src/create_collection.ts   NOT TESTED
+rule     create_collection ok  src/create_collection.ts                 tested by collection_members.test, deleted_collection.test
+rule     create_order invalid  src/create_order.ts                      NOT TESTED
+rule     create_order too_many_products  src/create_order.ts            NOT TESTED
+rule     create_order order_exists  src/create_order.ts                 tested by order_once.test
+rule     create_order not_found  src/create_order.ts                    tested by deleted_product.test
+rule     create_order insufficient_inventory  src/create_order.ts       tested by order_within_stock.test
+rule     create_order total_too_large  src/create_order.ts              NOT TESTED
+rule     create_order ok  src/create_order.ts                           tested by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
+rule     create_product invalid  src/create_product.ts                  tested by product_without_price.test
+rule     create_product version_conflict  src/create_product.ts         NOT TESTED
+rule     create_product ok  src/create_product.ts                       tested by cancel_charged.test, cancel_returns_stock.test, collection_members.test and more
+rule     delete_collection not_found  src/delete_collection.ts          tested by deleted_collection.test
+rule     delete_collection ok  src/delete_collection.ts                 tested by deleted_collection.test
+rule     delete_product not_found  src/delete_product.ts                NOT TESTED
+rule     delete_product ok  src/delete_product.ts                       tested by collection_members.test, deleted_product.test
+rule     get_collection not_found  src/get_collection.ts                tested by deleted_collection.test
+rule     get_collection ok  src/get_collection.ts                       tested by deleted_collection.test
+rule     get_order not_found  src/get_order.ts                          tested by order_follows_user.test, order_is_private.test
+rule     get_order ok  src/get_order.ts                                 tested by confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
+rule     get_product not_found  src/get_product.ts                      tested by deleted_product.test
+rule     get_product ok  src/get_product.ts                             tested by image_of_another.test
+rule     get_product_inventory not_found  src/get_product_inventory.ts  NOT TESTED
+rule     get_product_inventory ok  src/get_product_inventory.ts         NOT TESTED
+rule     image_failed not_found  src/image_failed.ts                    NOT TESTED
+rule     image_failed ignored  src/image_failed.ts                      NOT TESTED
+rule     image_failed ok  src/image_failed.ts                           NOT TESTED
+rule     image_processed not_found  src/image_processed.ts              NOT TESTED
+rule     image_processed ignored  src/image_processed.ts                tested by image_of_another.test
+rule     image_processed ok  src/image_processed.ts                     NOT TESTED
+rule     list_collections ok  src/list_collections.ts                   NOT TESTED
+rule     list_orders ok  src/list_orders.ts                             NOT TESTED
+rule     list_products ok  src/list_products.ts                         tested by deleted_product.test
+rule     logout ok  src/logout.ts                                       NOT TESTED
+rule     logout_everywhere not_signed_in  src/logout_everywhere.ts      NOT TESTED
+rule     logout_everywhere ok  src/logout_everywhere.ts                 tested by logout_everywhere.test
+rule     order_email_failed not_found  src/order_email_failed.ts        NOT TESTED
+rule     order_email_failed ignored  src/order_email_failed.ts          NOT TESTED
+rule     order_email_failed ok  src/order_email_failed.ts               tested by confirmation_email.test
+rule     order_email_sent not_found  src/order_email_sent.ts            NOT TESTED
+rule     order_email_sent ignored  src/order_email_sent.ts              NOT TESTED
+rule     order_email_sent ok  src/order_email_sent.ts                   NOT TESTED
+rule     page_load_dashboard ok  src/page_load_dashboard.ts             tested by order_is_private.test
+rule     page_load_login ok  src/page_load_login.ts                     tested by code_once.test, logout_everywhere.test
+rule     payment_charged not_found  src/payment_charged.ts              NOT TESTED
+rule     payment_charged ignored  src/payment_charged.ts                NOT TESTED
+rule     payment_charged ok  src/payment_charged.ts                     tested by cancel_charged.test, confirm_paid.test, confirmation_email.test and more
+rule     payment_declined not_found  src/payment_declined.ts            NOT TESTED
+rule     payment_declined ignored  src/payment_declined.ts              NOT TESTED
+rule     payment_declined ok  src/payment_declined.ts                   tested by cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
+rule     payment_failed not_found  src/payment_failed.ts                NOT TESTED
+rule     payment_failed ignored  src/payment_failed.ts                  NOT TESTED
+rule     payment_failed ok  src/payment_failed.ts                       tested by cancel_charged.test, fail_charged.test, retry_same_charge.test
+rule     purge_login_codes ok  src/purge_login_codes.ts                 tested by code_expires.test
+rule     remove_collection_member not_found  src/remove_collection_member.ts  tested by deleted_collection.test
+rule     remove_collection_member ok  src/remove_collection_member.ts   NOT TESTED
+rule     request_login_code invalid  src/request_login_code.ts          NOT TESTED
+rule     request_login_code ok  src/request_login_code.ts               tested by code_expires.test, code_guesses.test, code_once.test and more
+rule     retry_payment not_found  src/retry_payment.ts                  tested by order_is_private.test
+rule     retry_payment order_not_pending  src/retry_payment.ts          tested by ended_not_charged.test
+rule     retry_payment not_retryable  src/retry_payment.ts              tested by retry_same_charge.test
+rule     retry_payment ok  src/retry_payment.ts                         tested by cancel_charged.test, confirm_paid.test, fail_charged.test and more
+rule     transfer_inventory not_found  src/transfer_inventory.ts        NOT TESTED
+rule     transfer_inventory invalid  src/transfer_inventory.ts          NOT TESTED
+rule     transfer_inventory insufficient_inventory  src/transfer_inventory.ts  tested by transfer.test
+rule     transfer_inventory ok  src/transfer_inventory.ts               tested by transfer.test
+rule     update_product not_found  src/update_product.ts                tested by deleted_product.test
+rule     update_product invalid  src/update_product.ts                  NOT TESTED
+rule     update_product version_conflict  src/update_product.ts         tested by edit_of_old_page.test
+rule     update_product ok  src/update_product.ts                       tested by edit_of_old_page.test, image_of_another.test, order_keeps_price.test
+rule     verify_login_code invalid  src/verify_login_code.ts            NOT TESTED
+rule     verify_login_code invalid_code  src/verify_login_code.ts       tested by code_guesses.test, code_once.test
+rule     verify_login_code code_expired  src/verify_login_code.ts       tested by code_expires.test
+rule     verify_login_code too_many_guesses  src/verify_login_code.ts   tested by code_guesses.test
+rule     verify_login_code ok  src/verify_login_code.ts                 tested by code_expires.test, code_guesses.test, code_once.test and more
+rule     charge_payment given  src/charge_payment.ts                    tested by confirmation_email.test, order_keeps_price.test, order_within_stock.test and more
+rule     process_image given  src/process_image.ts                      tested by image_of_another.test
+rule     send_order_email given  src/send_order_email.ts                tested by confirmation_email.test
+rule     src/create_order.ts assert(products.length <= items.length)    tested by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
+rule     src/create_order.ts assert(productById.size === products.length)  tested by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
+rule     src/money.ts assert(Number.isSafeInteger(cents))               tested by confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
+rule     src/money.ts assert(cents >= 0)                                tested by confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
 rule     products id PRIMARY KEY  schema.sql                            held by the database
 rule     products product_price_not_negative CHECK (price_cents >= 0)  schema.sql  held by the database
 rule     products product_inventory_not_negative CHECK (inventory >= 0)  schema.sql  held by the database
@@ -134,83 +134,83 @@ rule     login_codes email PRIMARY KEY  schema.sql                      held by 
 rule     login_codes login_code_guesses_bounded CHECK (wrong_guesses BETWEEN 0 AND 5)  schema.sql  held by the database
 rule     users user_id PRIMARY KEY  schema.sql                          held by the database
 rule     users email UNIQUE  schema.sql                                 held by the database
-writes   products.id create_product  handlers/create_product.ts         in a new row
-writes   products.name create_product  handlers/create_product.ts       in a new row
-writes   products.name update_product  handlers/update_product.ts       in a row there is
-writes   products.description create_product  handlers/create_product.ts  in a new row
-writes   products.description update_product  handlers/update_product.ts  in a row there is
-writes   products.price_cents create_product  handlers/create_product.ts  in a new row
-writes   products.price_cents update_product  handlers/update_product.ts  in a row there is
-writes   products.inventory cancel_order  handlers/cancel_order.ts      in a row there is
-writes   products.inventory complete_order  handlers/complete_order.ts  in a row there is
-writes   products.inventory create_order  handlers/create_order.ts      in a row there is
-writes   products.inventory create_product  handlers/create_product.ts  in a new row
-writes   products.inventory transfer_inventory  handlers/transfer_inventory.ts  in a row there is
-writes   products.inventory update_product  handlers/update_product.ts  in a row there is
-writes   products.version cancel_order  handlers/cancel_order.ts        in a row there is
-writes   products.version complete_order  handlers/complete_order.ts    in a row there is
-writes   products.version create_order  handlers/create_order.ts        in a row there is
-writes   products.version create_product  handlers/create_product.ts    in a new row
-writes   products.version transfer_inventory  handlers/transfer_inventory.ts  in a row there is
-writes   products.version update_product  handlers/update_product.ts    in a row there is
-writes   products.active create_product  handlers/create_product.ts     in a new row
-writes   products.active delete_product  handlers/delete_product.ts     in a row there is
-writes   products.weight_grams create_product  handlers/create_product.ts  in a new row
-writes   products.image_status create_product  handlers/create_product.ts  in a new row
-writes   products.image_status image_failed  handlers/image_failed.ts   in a row there is
-writes   products.image_status image_processed  handlers/image_processed.ts  in a row there is
-writes   products.image_status update_product  handlers/update_product.ts  in a row there is
-writes   products.thumbnail_url create_product  handlers/create_product.ts  in a new row
-writes   products.thumbnail_url image_processed  handlers/image_processed.ts  in a row there is
-writes   products.image_url create_product  handlers/create_product.ts  in a new row
-writes   products.image_url update_product  handlers/update_product.ts  in a row there is
-writes   collections.id create_collection  handlers/create_collection.ts  in a new row
-writes   collections.name create_collection  handlers/create_collection.ts  in a new row
-writes   collections.active create_collection  handlers/create_collection.ts  in a new row
-writes   collections.active delete_collection  handlers/delete_collection.ts  in a row there is
-writes   collection_members.collection_id add_collection_member  handlers/add_collection_member.ts  in a new row
-writes   collection_members.product_id add_collection_member  handlers/add_collection_member.ts  in a new row
-writes   collection_members.removed add_collection_member  handlers/add_collection_member.ts  in a new row, and in one there is
-writes   collection_members.removed remove_collection_member  handlers/remove_collection_member.ts  in a row there is
-writes   orders.id create_order  handlers/create_order.ts               in a new row
-writes   orders.total_cents create_order  handlers/create_order.ts      in a new row
-writes   orders.items_len create_order  handlers/create_order.ts        in a new row
-writes   orders.status cancel_order  handlers/cancel_order.ts           in a row there is
-writes   orders.status complete_order  handlers/complete_order.ts       in a row there is
-writes   orders.status create_order  handlers/create_order.ts           in a new row
-writes   orders.timeout_at create_order  handlers/create_order.ts       in a new row
-writes   orders.payment_ref create_order  handlers/create_order.ts      in a new row
-writes   orders.payment_status create_order  handlers/create_order.ts   in a new row
-writes   orders.payment_status payment_charged  handlers/payment_charged.ts  in a row there is
-writes   orders.payment_status payment_declined  handlers/payment_declined.ts  in a row there is
-writes   orders.payment_status payment_failed  handlers/payment_failed.ts  in a row there is
-writes   orders.payment_status retry_payment  handlers/retry_payment.ts  in a row there is
-writes   orders.charge_key create_order  handlers/create_order.ts       in a new row
-writes   orders.charge_key retry_payment  handlers/retry_payment.ts     in a row there is
-writes   orders.charge_id create_order  handlers/create_order.ts        in a new row
-writes   orders.charge_id payment_charged  handlers/payment_charged.ts  in a row there is
-writes   orders.charge_id payment_failed  handlers/payment_failed.ts    in a row there is
-writes   orders.email_status complete_order  handlers/complete_order.ts  in a row there is
-writes   orders.email_status create_order  handlers/create_order.ts     in a new row
-writes   orders.email_status order_email_failed  handlers/order_email_failed.ts  in a row there is
-writes   orders.email_status order_email_sent  handlers/order_email_sent.ts  in a row there is
-writes   orders.visitor create_order  handlers/create_order.ts          in a new row
-writes   orders.user_id create_order  handlers/create_order.ts          in a new row
-writes   order_items.order_id create_order  handlers/create_order.ts    in a new row
-writes   order_items.product_id create_order  handlers/create_order.ts  in a new row
-writes   order_items.name create_order  handlers/create_order.ts        in a new row
-writes   order_items.quantity create_order  handlers/create_order.ts    in a new row
-writes   order_items.price_cents create_order  handlers/create_order.ts  in a new row
-writes   order_items.line_total_cents create_order  handlers/create_order.ts  in a new row
-writes   login_codes.email request_login_code  handlers/request_login_code.ts  in a new row
-writes   login_codes.code request_login_code  handlers/request_login_code.ts  in a new row, and in one there is
-writes   login_codes.expires_at request_login_code  handlers/request_login_code.ts  in a new row, and in one there is
-writes   login_codes.wrong_guesses request_login_code  handlers/request_login_code.ts  in a new row, and in one there is
-writes   login_codes.wrong_guesses verify_login_code  handlers/verify_login_code.ts  in a row there is
-writes   users.user_id verify_login_code  handlers/verify_login_code.ts  in a new row
-writes   users.email verify_login_code  handlers/verify_login_code.ts   in a new row
-deletes  login_codes purge_login_codes  handlers/purge_login_codes.ts   its rows
-deletes  login_codes verify_login_code  handlers/verify_login_code.ts   its rows
+writes   products.id create_product  src/create_product.ts              in a new row
+writes   products.name create_product  src/create_product.ts            in a new row
+writes   products.name update_product  src/update_product.ts            in a row there is
+writes   products.description create_product  src/create_product.ts     in a new row
+writes   products.description update_product  src/update_product.ts     in a row there is
+writes   products.price_cents create_product  src/create_product.ts     in a new row
+writes   products.price_cents update_product  src/update_product.ts     in a row there is
+writes   products.inventory cancel_order  src/cancel_order.ts           in a row there is
+writes   products.inventory complete_order  src/complete_order.ts       in a row there is
+writes   products.inventory create_order  src/create_order.ts           in a row there is
+writes   products.inventory create_product  src/create_product.ts       in a new row
+writes   products.inventory transfer_inventory  src/transfer_inventory.ts  in a row there is
+writes   products.inventory update_product  src/update_product.ts       in a row there is
+writes   products.version cancel_order  src/cancel_order.ts             in a row there is
+writes   products.version complete_order  src/complete_order.ts         in a row there is
+writes   products.version create_order  src/create_order.ts             in a row there is
+writes   products.version create_product  src/create_product.ts         in a new row
+writes   products.version transfer_inventory  src/transfer_inventory.ts  in a row there is
+writes   products.version update_product  src/update_product.ts         in a row there is
+writes   products.active create_product  src/create_product.ts          in a new row
+writes   products.active delete_product  src/delete_product.ts          in a row there is
+writes   products.weight_grams create_product  src/create_product.ts    in a new row
+writes   products.image_status create_product  src/create_product.ts    in a new row
+writes   products.image_status image_failed  src/image_failed.ts        in a row there is
+writes   products.image_status image_processed  src/image_processed.ts  in a row there is
+writes   products.image_status update_product  src/update_product.ts    in a row there is
+writes   products.thumbnail_url create_product  src/create_product.ts   in a new row
+writes   products.thumbnail_url image_processed  src/image_processed.ts  in a row there is
+writes   products.image_url create_product  src/create_product.ts       in a new row
+writes   products.image_url update_product  src/update_product.ts       in a row there is
+writes   collections.id create_collection  src/create_collection.ts     in a new row
+writes   collections.name create_collection  src/create_collection.ts   in a new row
+writes   collections.active create_collection  src/create_collection.ts  in a new row
+writes   collections.active delete_collection  src/delete_collection.ts  in a row there is
+writes   collection_members.collection_id add_collection_member  src/add_collection_member.ts  in a new row
+writes   collection_members.product_id add_collection_member  src/add_collection_member.ts  in a new row
+writes   collection_members.removed add_collection_member  src/add_collection_member.ts  in a new row, and in one there is
+writes   collection_members.removed remove_collection_member  src/remove_collection_member.ts  in a row there is
+writes   orders.id create_order  src/create_order.ts                    in a new row
+writes   orders.total_cents create_order  src/create_order.ts           in a new row
+writes   orders.items_len create_order  src/create_order.ts             in a new row
+writes   orders.status cancel_order  src/cancel_order.ts                in a row there is
+writes   orders.status complete_order  src/complete_order.ts            in a row there is
+writes   orders.status create_order  src/create_order.ts                in a new row
+writes   orders.timeout_at create_order  src/create_order.ts            in a new row
+writes   orders.payment_ref create_order  src/create_order.ts           in a new row
+writes   orders.payment_status create_order  src/create_order.ts        in a new row
+writes   orders.payment_status payment_charged  src/payment_charged.ts  in a row there is
+writes   orders.payment_status payment_declined  src/payment_declined.ts  in a row there is
+writes   orders.payment_status payment_failed  src/payment_failed.ts    in a row there is
+writes   orders.payment_status retry_payment  src/retry_payment.ts      in a row there is
+writes   orders.charge_key create_order  src/create_order.ts            in a new row
+writes   orders.charge_key retry_payment  src/retry_payment.ts          in a row there is
+writes   orders.charge_id create_order  src/create_order.ts             in a new row
+writes   orders.charge_id payment_charged  src/payment_charged.ts       in a row there is
+writes   orders.charge_id payment_failed  src/payment_failed.ts         in a row there is
+writes   orders.email_status complete_order  src/complete_order.ts      in a row there is
+writes   orders.email_status create_order  src/create_order.ts          in a new row
+writes   orders.email_status order_email_failed  src/order_email_failed.ts  in a row there is
+writes   orders.email_status order_email_sent  src/order_email_sent.ts  in a row there is
+writes   orders.visitor create_order  src/create_order.ts               in a new row
+writes   orders.user_id create_order  src/create_order.ts               in a new row
+writes   order_items.order_id create_order  src/create_order.ts         in a new row
+writes   order_items.product_id create_order  src/create_order.ts       in a new row
+writes   order_items.name create_order  src/create_order.ts             in a new row
+writes   order_items.quantity create_order  src/create_order.ts         in a new row
+writes   order_items.price_cents create_order  src/create_order.ts      in a new row
+writes   order_items.line_total_cents create_order  src/create_order.ts  in a new row
+writes   login_codes.email request_login_code  src/request_login_code.ts  in a new row
+writes   login_codes.code request_login_code  src/request_login_code.ts  in a new row, and in one there is
+writes   login_codes.expires_at request_login_code  src/request_login_code.ts  in a new row, and in one there is
+writes   login_codes.wrong_guesses request_login_code  src/request_login_code.ts  in a new row, and in one there is
+writes   login_codes.wrong_guesses verify_login_code  src/verify_login_code.ts  in a row there is
+writes   users.user_id verify_login_code  src/verify_login_code.ts      in a new row
+writes   users.email verify_login_code  src/verify_login_code.ts        in a new row
+deletes  login_codes purge_login_codes  src/purge_login_codes.ts        its rows
+deletes  login_codes verify_login_code  src/verify_login_code.ts        its rows
 step     products.active (new) -> 1 create_product                      seen in cancel_charged.test, cancel_returns_stock.test, collection_members.test and more
 step     products.active 1 -> 0 delete_product                          seen in collection_members.test, deleted_product.test
 step     products.active 0                                              NEVER LEFT in a test

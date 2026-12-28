@@ -19,19 +19,20 @@ command's flags as the program parses them. A flag is written
 ```text
 Usage:
   tiger-web new --ts <name>                      Scaffold a TypeScript project
-  tiger-web build [--check] [--cpu=native] [<path>]
+  tiger-web build [--check] [--cpu=native]
                                                  Scan, generate, compile the server
-  tiger-web dev [--port=N] [--timeout=N] [<path>]
+  tiger-web dev [--port=N] [--timeout=N]
                                                  Build + server + sidecar + watch + reload
-  tiger-web check [<path>] [tests/<name>.test ...]
+  tiger-web check [tests/<name>.test ...]
                                                  Play the project's tests, tests/*.test,
                                                  or the ones named, against its handlers
                                                  and a database, in the simulated server.
                                                  Exit 0: all passed; 1: one failed, or
                                                  audit.txt waits for you; 2: one was
                                                  refused, or there is none
-  <path> is the folder of the project's actions: when not given, src/ or
-  handlers/, whichever the project has.
+
+  Each works in the whole project: from the folder that has .tigerweb, found
+  from the current one upward. The project's actions are in its src/.
 
   In a project that has been built, the commands of its server
   (tigerweb/bin/tiger-web), which this program passes on to it:
@@ -60,8 +61,6 @@ Arguments, in order: `<name>`.
 | `--check` | nothing | off |
 | `--cpu` | `baseline` or `native` | `baseline` |
 
-Arguments, in order: `<path>` (optional).
-
 ### `tiger-web dev`
 
 | Flag | Takes | When not given |
@@ -69,20 +68,18 @@ Arguments, in order: `<path>` (optional).
 | `--port` | a number | 0 |
 | `--timeout` | a number | 0 |
 
-Arguments, in order: `<path>` (optional).
-
 ### `tiger-web check`
 
 No flags.
 
-Arguments, in order: `<path>` (optional) `<tests>` (optional).
+Arguments, in order: `<tests>` (optional).
 
 ## The project's server
 
 ```text
 Usage:
   tiger-web create    <folder>
-  tiger-web start     --data=<folder> [options] [-- sidecar-command...]
+  tiger-web start     --data=<folder> [options]
   tiger-web trace     --max=<size> :<port>
   tiger-web trace     <file>.json
   tiger-web schema    --data=<folder> reset
@@ -100,8 +97,8 @@ Usage:
              disk of this machine, outside the project, as /var/lib/shop.
              The folder is made when the one it is in is there. Never
              in the place of a database
-  start      Run the server. The command after -- is the sidecar's: the
-             server starts it, supervises it and starts it again
+  start      Run the server. It starts the processes that run the
+             project's handlers, and starts each again when it ends
     --port=<n>           The port to listen on (3000)
     --data=<folder>      The folder the site's data is in, made once with
                          create. Always given: a start makes no
@@ -109,11 +106,12 @@ Usage:
     --development        The data is there to be thrown away: a database
                          is made when there is none, in any folder.
                          dev passes it: never on a server users reach
-    --sidecar=<path>     The Unix socket sidecars connect to, for a
-                         sidecar started by something else
-    --workers=<n>        Worker processes started with the command
-                         after --, 1 to 16 (4); none for a project
-                         with no worker
+    --sidecar=<path>     The processes that run the handlers are
+                         started by something else, and connect to
+                         this Unix socket
+    --workers=<n>        Processes that each run one worker at a time,
+                         1 to 16 (4); none for a project with no
+                         worker
     --clock-is-right=<YYYY-MM-DD>
                          The clock is right and the last save's time,
                          ahead of it, is not: saves go on from the
@@ -224,8 +222,6 @@ Arguments, in order: `<data>`.
 | `--failures-calls` | nothing | off |
 | `--failures-on-page` | nothing | off |
 | `--workers` | a number | 4 |
-
-Everything after `--` is the command that runs the sidecar.
 
 ### `tiger-web trace`
 

@@ -45,11 +45,10 @@ export interface CodegenArgs {
   projectDir?: string;
 }
 
-/** A failure of the developer's setup, not of the framework: a path in
- *  `build =` in `.tigerweb` (the command the build runs, which names
- *  the manifest and the files written) that leads to no manifest, to a
- *  file that is not one, to an older build's, or to where nothing can
- *  be written. Its message says what, which path, and what to do. Any
+/** A failure of the developer's setup, not of the framework: no
+ *  manifest where the build writes it, a file there that is not one, an
+ *  older build's, or a place where nothing can be written. Its message
+ *  says what, which path, and what to do. Any
  *  other failure of the codegen is the framework's: the build checked
  *  every handler before it, so what is left is the build's own files
  *  disagreeing (`codegenFailureSay`). */
@@ -60,10 +59,8 @@ export class CodegenSetupError extends Error {
   }
 }
 
-/** Where `build =` is, which names the manifest and the outputs. */
-const buildLineHelp = "The paths are the ones `build =` in `.tigerweb` gives " +
-  "`tigerweb-codegen`; the scaffold's is `build = npx tigerweb-codegen tigerweb/manifest.json " +
-  "tigerweb/handlers.generated.ts tigerweb/operations.json tigerweb/operations.ts`.";
+/** What writes every file the codegen reads. */
+const buildHelp = "Run `tiger-web build`, which writes it and then runs this.";
 
 /** Why the file system refused, in words: Node's code, or its message. */
 function fileSystemReason(error: unknown, writing: boolean): string {
@@ -88,8 +85,7 @@ function manifestRead(manifestPath: string): Record<string, unknown> {
     text = readFileSync(manifestPath, "utf-8");
   } catch (error) {
     throw new CodegenSetupError(`cannot read the manifest ${manifestPath}: ` +
-      `${fileSystemReason(error, false)}. \`tiger-web build\` writes it before it runs ` +
-      `\`build =\`; check that \`build =\` names it where the build writes it. ${buildLineHelp}`);
+      `${fileSystemReason(error, false)}. ${buildHelp}`);
   }
   let value: unknown;
   try {
@@ -99,8 +95,7 @@ function manifestRead(manifestPath: string): Record<string, unknown> {
   }
   if (value === null || typeof value !== "object" || Array.isArray(value) ||
     !Array.isArray((value as { annotations?: unknown }).annotations)) {
-    throw new CodegenSetupError(`${manifestPath} is not a manifest the build wrote: check ` +
-      `that \`build =\` names the manifest first. ${buildLineHelp}`);
+    throw new CodegenSetupError(`${manifestPath} is not a manifest the build wrote. ${buildHelp}`);
   }
   return value as Record<string, unknown>;
 }
@@ -125,15 +120,13 @@ function outputWrite(path: string, text: string): void {
       // The error said is the write's.
     }
     throw new CodegenSetupError(`cannot write ${path}: ${fileSystemReason(error, true)}. ` +
-      `Check that its directory exists and can be written. ${buildLineHelp}`);
+      "Check that its directory exists and can be written.");
   }
 }
 
 /** A manifest from an older tiger-web: the developer's to build again. */
 function olderManifest(what: string): CodegenSetupError {
-  return new CodegenSetupError(`${what}: the manifest is from an older tiger-web. Build ` +
-    `again with this one, and check that \`build =\` names the manifest this build writes. ` +
-    buildLineHelp);
+  return new CodegenSetupError(`${what}: the manifest is from an older tiger-web. ${buildHelp}`);
 }
 
 /** What the codegen's command says when it fails: the developer's

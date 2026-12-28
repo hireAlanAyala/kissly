@@ -805,6 +805,7 @@ comptime {
     // tests take them in this order (`test_shared` in build.zig), and one
     // of six minutes that is taken last is waited for alone.
     _ = @import("project_tests_migrations.zig");
+    _ = @import("project_tests_shape.zig");
     _ = @import("project_tests_size.zig");
     _ = @import("project_tests_check.zig");
     _ = @import("project_tests_assets.zig");
@@ -855,7 +856,7 @@ test "scaffolded project: its own operations are executed and recorded" {
         try shell.pushd(project);
         defer shell.popd();
 
-        const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(build.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
         if (!build_said(build.stderr, "worker_timeout_too_long", "src/stamp_late.ts:5:12")) {
@@ -1503,7 +1504,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // is another, and the record, of the old one, is refused.
     {
         try dir.writeFile(.{ .sub_path = "src/ping.ts", .data = ping_source });
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
         const replay = try shell.exec_raw("{cli} replay . {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{create_reference}),
@@ -2101,7 +2102,7 @@ pub fn build_refused(
     try shell.pushd(project);
     defer shell.popd();
 
-    const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+    const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
     try std.testing.expect(build.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
     if (!build_said(build.stderr, said.kind, said.place)) {
@@ -2271,7 +2272,7 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         try shell.pushd(project);
         defer shell.popd();
 
-        const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(build.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
         const said = try shell.fmt(".tigerweb: body_max = {s} is ", .{value});
@@ -2289,13 +2290,13 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         try shell.pushd(project);
         defer shell.popd();
 
-        const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(build.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
         const line = std.mem.count(u8, dot_tigerweb_new, "\n") + 1;
         const said = try shell.fmt(
             ".tigerweb:{d}: unknown key `body_mx`; did you mean `body_max`? " ++
-                "The keys are: build, start, data, body_max",
+                "The keys are: version, data, body_max",
             .{line},
         );
         if (std.mem.indexOf(u8, build.stderr, said) == null) {
@@ -2311,7 +2312,7 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         try shell.pushd(project);
         defer shell.popd();
 
-        const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(build.term == .Exited);
         if (build.term.Exited != 0) {
             std.debug.print("stderr: {s}\n", .{build.stderr});
@@ -2586,7 +2587,7 @@ test "example shop: workers charge an order, send its email and make a product's
 }
 
 test "example shop: an order is checked before it is placed" {
-    // What examples/ecommerce-ts/handlers/create_order.ts refuses, and
+    // What examples/ecommerce-ts/src/create_order.ts refuses, and
     // what it does with a product listed twice; and what get_order.ts
     // refuses as an order's id. Through the real server and sidecar.
     if (builtin.os.tag != .linux) return error.SkipZigTest;
@@ -2851,7 +2852,7 @@ test "example shop: signed in on two browsers, one signs out the other and stays
 }
 
 test "example shop: an open order page is sent again when its order is written" {
-    // The example's live page (examples/ecommerce-ts/handlers/get_order.ts)
+    // The example's live page (examples/ecommerce-ts/src/get_order.ts)
     // through the real server and the real sidecar, opened over a socket
     // as the page's script opens it: a write by the operation a worker
     // names and by a request is sent on the open stream; a write to a
@@ -3781,7 +3782,7 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     try std.testing.expect(std.mem.indexOf(u8, unread.stderr, "tiger-web build") != null);
     try std.testing.expect(std.mem.indexOf(u8, unread.stderr, "tiger-web dev") != null);
 
-    try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+    try shell.exec("{cli} build", .{ .cli = cli_exe });
 
     // After it, the same command line is the server's: its output and
     // its exit code, and the database it deleted.
@@ -3826,13 +3827,10 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
 
     // Short, and not in the project: a socket path has 107 bytes.
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_test", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
 
     // Two servers, one after the other, on one port: held, so that no
     // other process takes it between them.
@@ -3840,7 +3838,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     defer held.release();
 
     const port = held.port;
-    var server = try ProjectServer.start_built(shell, project, socket_path, port);
+    var server = try ProjectServer.start_built(shell, project, port);
     defer server.stop();
     // What a server leaves when it is killed, as this one is: its two
     // regions of shared memory. The next server on the port replaces
@@ -3910,7 +3908,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     // shared memory instead of adding its own to it, and serves the
     // database the first one left: the item, stamped.
     try std.testing.expectEqual(@as(u32, 2), try paths.shared_memory_count(port));
-    server = try ProjectServer.start_built(shell, project, socket_path, port);
+    server = try ProjectServer.start_built(shell, project, port);
     try server.wait_until_body(
         .GET,
         "/",
@@ -3968,14 +3966,10 @@ test "scaffolded project: a server held up pairs every process that connected me
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
 
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_held", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
-
-    var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    var server = try ProjectServer.start_built(shell, project, 0);
     defer server.stop();
     defer paths.shared_memory_remove(server.port);
 
@@ -4027,14 +4021,10 @@ test "scaffolded project: the built server kills a sidecar stuck in a handler an
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
 
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_hang", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
-
-    var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    var server = try ProjectServer.start_built(shell, project, 0);
     defer server.stop();
 
     const port = server.port;
@@ -4072,15 +4062,12 @@ test "scaffolded project: the built server kills a sidecar stuck in a handler an
     try std.testing.expect(std.mem.indexOf(u8, log_text, "panic") == null);
 }
 
-test "scaffolded project: a start line with a process around the sidecar stops the server" {
+test "scaffolded project: a `node` that is a process around node's own stops the server" {
     // Contract clause P9: the server pairs only the process it started.
-    // The template's line (`exec node --import tsx ...`, which every
-    // other test here runs under `start` and `dev`) is that process. A
-    // line with npx in it, or a shell that forks for `node` (one with no
-    // exec: dash, Debian's and Ubuntu's sh, forks for a lone command,
-    // and every shell for one followed by another), starts the handlers
-    // in a process below it: the server stops at its READY, exits 1 and
-    // says what to write.
+    // Node.js's own `node`, which every other test here runs under
+    // `start` and `dev`, is that process. A `node` on the PATH that
+    // starts it in a process below its own is not: the server stops at
+    // its READY, exits 1 and says what to do.
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);
@@ -4095,30 +4082,30 @@ test "scaffolded project: a start line with a process around the sidecar stops t
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
 
-    const lines = [_][]const u8{
-        "exec npx tigerweb-sidecar \"$SHM\" \"$SOCK\"",
-        "node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts " ++
-            "\"$SHM\" \"$SOCK\"; exit $?",
-    };
     const arena = shell.arena.allocator();
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_refused", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
+    const node = std.mem.trim(u8, try shell.exec_stdout("node -p process.execPath", .{}), "\n");
+    const around = try shell.fmt("{s}/around", .{project});
+    try std.fs.cwd().makePath(around);
+    {
+        const file = try std.fs.cwd().createFile(try shell.fmt("{s}/node", .{around}), .{
+            .mode = 0o755,
+        });
+        defer file.close();
 
-    for (lines) |line| {
+        try file.writeAll(try shell.fmt("#!/bin/sh\n\"{s}\" \"$@\"; exit $?\n", .{node}));
+    }
+    {
         const log_path = try shell.fmt("{s}/refused.log", .{project});
-        std.fs.cwd().deleteFile(log_path) catch {};
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --port=0 --development --data=built " ++
-                "--sidecar=\"$2\" -- sh -c \"$1\" >port.txt 2>refused.log",
+            "PATH=\"$1:$PATH\" exec \"$0\" start --port=0 --development --data=built " ++
+                ">port.txt 2>refused.log",
             cli_exe,
-            line,
-            socket_path,
+            around,
         }, arena);
         child.cwd = project;
         child.stdin_behavior = .Ignore;
@@ -4149,15 +4136,15 @@ test "scaffolded project: a start line with a process around the sidecar stops t
         const port_line = stdx.cut(stdout_text, "\n").?[0];
         const port = try std.fmt.parseInt(u16, port_line, 10);
         paths.shared_memory_remove(port);
-        std.fs.cwd().deleteFile(socket_path) catch {};
+        socket_remove(port);
 
         const log_text = try std.fs.cwd().readFileAlloc(arena, log_path, 1 << 20);
         errdefer std.debug.print("{s}\n", .{log_text});
         try std.testing.expectEqual(@as(u8, 1), exit_code);
         try std.testing.expect(std.mem.indexOf(u8, log_text, "a process it started holds " ++
             "the connection") != null);
-        try std.testing.expect(std.mem.indexOf(u8, log_text, "exec node --import tsx " ++
-            "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts $SHM $SOCK") != null);
+        try std.testing.expect(std.mem.indexOf(u8, log_text, "Put Node.js's own `node` " ++
+            "first in the PATH") != null);
         try std.testing.expect(std.mem.indexOf(u8, log_text, "the server stops") != null);
         try std.testing.expect(std.mem.indexOf(u8, log_text, "panic") == null);
     }
@@ -4357,7 +4344,7 @@ pub fn project_scaffold_example(shell: *Shell) ![]const u8 {
 
     try dir.deleteTree("src");
     try dir.makeDir("src");
-    var handlers = try std.fs.cwd().openDir(example ++ "/handlers", .{ .iterate = true });
+    var handlers = try std.fs.cwd().openDir(example ++ "/src", .{ .iterate = true });
     defer handlers.close();
 
     var copied: u32 = 0;
@@ -4494,6 +4481,12 @@ pub const Response = struct {
     }
 };
 
+/// The socket of the server on `port` (`sidecar_path_default`, main.zig).
+fn socket_remove(port: u16) void {
+    var buffer: [paths.path_max]u8 = undefined;
+    std.fs.deleteFileAbsolute(paths.sidecar_socket(&buffer, port)) catch {};
+}
+
 /// The project being served, by a process started in its directory:
 /// `tiger-web dev`, or the built server as a deployment starts it.
 /// What the process logs is in `dev.log`.
@@ -4504,6 +4497,11 @@ pub const ProjectServer = struct {
     port: u16,
 
     pub fn start(shell: *Shell, project: []const u8) !ProjectServer {
+        return start_in(shell, project, ".");
+    }
+
+    /// `tiger-web dev` typed in `folder`, one of the project's.
+    pub fn start_in(shell: *Shell, project: []const u8, folder: []const u8) !ProjectServer {
         // A second start in the same project: not the first one's port,
         // read from its log before the new process has emptied it.
         std.fs.cwd().deleteFile(try shell.fmt("{s}/dev.log", .{project})) catch {};
@@ -4514,12 +4512,13 @@ pub const ProjectServer = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" exec \"$0\" dev --port=0 >dev.log 2>&1",
+            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" exec \"$0\" dev --port=0 >\"$3\" 2>&1",
             cli_exe,
             zig_exe,
             try toolchain_cache(shell),
+            try shell.fmt("{s}/dev.log", .{project}),
         }, shell.arena.allocator());
-        child.cwd = project;
+        child.cwd = try shell.fmt("{s}/{s}", .{ project, folder });
         child.env_map = &shell.env;
         child.stdin_behavior = .Ignore;
         child.stdout_behavior = .Ignore;
@@ -4535,15 +4534,12 @@ pub const ProjectServer = struct {
     }
 
     /// The built server, started the way a deployment starts it: through
-    /// the CLI's `start`, which becomes the project's server, with the
-    /// sidecar's command after `--` for the server to run and to
-    /// restart. The server tells the sidecar which shared memory and
-    /// socket are its own through `SHM` and `SOCK`. `port` 0 lets the
+    /// the CLI's `start`, which becomes the project's server and runs and
+    /// restarts the processes of its handlers. `port` 0 lets the
     /// server pick; another is one the caller holds (`PortHeld`).
     pub fn start_built(
         shell: *Shell,
         project: []const u8,
-        socket_path: []const u8,
         port: u16,
     ) !ProjectServer {
         const arena = shell.arena.allocator();
@@ -4554,12 +4550,8 @@ pub const ProjectServer = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --port=\"$2\" --development --data=built " ++
-                "--sidecar=\"$1\" -- sh -c 'exec node --import tsx " ++
-                "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts \"$SHM\" \"$SOCK\"' " ++
-                ">port.txt 2>>dev.log",
+            "exec \"$0\" start --port=\"$1\" --development --data=built >port.txt 2>>dev.log",
             cli_exe,
-            socket_path,
             try shell.fmt("{d}", .{port}),
         }, arena);
         child.cwd = project;
@@ -4688,7 +4680,7 @@ pub const ProjectServer = struct {
 
     /// The processes of the sidecar that answers requests, now running:
     /// those whose command line names `tigerweb-sidecar`, that run in the
-    /// project's directory (`node`, which the start hook's `sh` became),
+    /// project's directory (`node`),
     /// and that the server started with `TIGERWEB_ROLE=requests` (not its
     /// worker processes, started the same way with `TIGERWEB_ROLE=worker`).
     fn sidecar_processes(dev: *const ProjectServer) ![]const std.posix.pid_t {
@@ -4709,8 +4701,7 @@ pub const ProjectServer = struct {
             const cwd_path = try dev.shell.fmt("/proc/{d}/cwd", .{pid});
             const cwd = std.fs.readLinkAbsolute(cwd_path, &cwd_buffer) catch continue;
             if (!std.mem.eql(u8, cwd, dev.project)) continue;
-            // The server starts the start hook's `sh` with TIGERWEB_ROLE
-            // in its environment, and what it starts inherits it.
+            // The server starts it with TIGERWEB_ROLE in its environment.
             if (!try process_role_is(dev.shell, pid, "requests")) continue;
             try pids.append(pid);
         }
@@ -4749,6 +4740,8 @@ pub const ProjectServer = struct {
             std.posix.kill(child.id, std.posix.SIG.TERM) catch {};
             _ = child.wait() catch {};
             dev.child = null;
+            // What a killed server leaves, beside its shared memory.
+            socket_remove(dev.port);
         }
     }
 
@@ -5095,7 +5088,7 @@ pub const ProjectServer = struct {
 /// The number the project's registry assigned to an operation.
 pub fn registry_value(shell: *Shell, project: []const u8, operation: []const u8) !u16 {
     const arena = shell.arena.allocator();
-    const path = try shell.fmt("{s}/tigerweb/operations.json", .{project});
+    const path = try shell.fmt("{s}/operations.json", .{project});
     const text = try std.fs.cwd().readFileAlloc(arena, path, 64 * 1024);
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
     const value = parsed.object.get(operation) orelse return error.OperationNotInRegistry;

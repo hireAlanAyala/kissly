@@ -220,8 +220,8 @@ by the time it was signalled. Kept for what it decided that stands
   makes no kill syscall: the simulation has no processes, and the
   pipeline only updates state. main.zig takes the record after every
   call into the server (`sidecar_kill_take`) and kills.
-- **Who kills what.** With a supervisor (`start ... -- <command>`,
-  and `tiger-web dev`, which starts the server so since 2026-12-23):
+- **Who kills what.** With a supervisor (`tiger-web start` of a
+  TypeScript project, and `tiger-web dev`, which starts the server so):
   the process group the sidecar runs in, when the supervisor started
   that group (`kill(-pgid, SIGKILL)`); the supervisor reaps it and
   starts another after its backoff. With no supervisor (`--sidecar`
@@ -304,12 +304,11 @@ one 6.9, and macOS has neither.) So:
   replaces `sidecar_worker_unkillable` and keeps its meaning: a worker
   process is paired only if a kill of it would reach it (I7, I8).
 - **One owner in every mode.** `tiger-web dev` runs the server
-  supervised (above). A server that started none (`--sidecar` without
-  `--`) pairs a request process unchecked, kills none (whoever runs it
+  supervised (above). A server that started none (`--sidecar`) pairs a request process unchecked, kills none (whoever runs it
   ends it), and pairs no worker process.
 
 The limits, stated: a process that leaves its group after it paired
-(`setsid`, a start hook that daemonizes) is not reached by the kill. One
+(`setsid`, a daemon) is not reached by the kill. One
 that left before the server accepted its connection, or that runs in
 another pid namespace (`docker run`), is refused; one that leaves
 between the accept and its READY is read in the group it left, and is
@@ -399,7 +398,7 @@ guard's reap said nothing of the command.
   (`sh -c` without `exec`, which dash forks for; `npx`) would map the
   region from a process below the child, and run on when the child is
   reaped. It is a fixed property of the launch line, so the server
-  stops at the first such READY and says the line to use (`Server.stop`;
+  stops at the first such READY and says why (`Server.stop`;
   main.zig kills the sidecars it started and exits 1): a supervisor's
   restart loop would serve nothing for ever. Not caught: a process that
   forks after it connected and leaves the mapping to its child (a wrong

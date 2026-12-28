@@ -1804,8 +1804,8 @@ pub const TestHarness = struct {
     /// per server.
     supervision: Supervision,
     /// Whether the server's sidecar processes are its supervisor's
-    /// (`start ... -- <command>`): every test's but those of a server
-    /// whose sidecars someone else runs (`--sidecar` without `--`,
+    /// (`start` of a TypeScript project): every test's but those of a
+    /// server whose sidecars someone else runs (`--sidecar`,
     /// `init_with`'s `supervised`), where each sidecar is a process of
     /// its own, started by no one the server knows, that draws its id,
     /// and `supervision` is not set.

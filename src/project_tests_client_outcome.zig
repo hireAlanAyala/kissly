@@ -240,7 +240,7 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
 
     // The same server with the one Zig handler, over the one just built:
@@ -264,11 +264,7 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
         },
     );
 
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_outcome", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
-
-    var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    var server = try ProjectServer.start_built(shell, project, 0);
     defer server.stop();
 
     defer paths.shared_memory_remove(server.port);
@@ -286,6 +282,6 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
     // unknown to its page), and nothing of the call the server died in.
     server.stop();
     paths.shared_memory_remove(server.port);
-    server = try ProjectServer.start_built(shell, project, socket_path, 0);
+    server = try ProjectServer.start_built(shell, project, 0);
     try server.wait_until_body(.GET, "/ledger", ">4 rows<");
 }

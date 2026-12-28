@@ -6,6 +6,23 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  A project has one shape, and `tiger-web dev` alone starts it.
+
+  - `dev` and `build` install the project's packages when they are missing or out of date. After
+    `tiger-web new`, or a fresh clone, there is one command to type.
+  - Breaking: `tiger-web start` runs your handlers itself. It took the command after `--`, the same
+    line in every project; it takes none, and says so.
+  - Breaking: `.tigerweb` has no `build` and no `start` line, and names the version of `tiger-web`
+    the project is built with: `version = 0.1.0`. Another version refuses to build it.
+  - Breaking: actions are in `src/`. `dev`, `build` and `check` take no folder.
+  - Breaking: `operations.json` is at the project's root. `mv tigerweb/operations.json .` in a
+    project you have. Everything in `tigerweb/` is generated: do not commit it.
+  - Breaking: `package.json` names the framework's package as `"tigerweb-node":
+    "file:tigerweb/node"`, a folder that `tiger-web` writes. `npm ci` no longer removes it.
+  - Every command works from any folder inside the project.
+
 - [#172](https://github.com/hireAlanAyala/tiger_web/pull/172)
 
   A page's code knows whether its call was done.

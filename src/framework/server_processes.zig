@@ -48,8 +48,8 @@ pub const Supervised = struct {
 
 /// The sidecar processes the server's owner supervises, one place for
 /// each of the supervisor's (`Supervisor.processes`, by index), and
-/// whether it supervises any (`enabled`: `start ... -- <command>`, and
-/// `tiger-web dev`).
+/// whether it supervises any (`enabled`: `start` of a project with
+/// handlers in TypeScript, but with `--sidecar`).
 pub fn SupervisedTableType(comptime places_max: u8) type {
     return struct {
         const Table = @This();
@@ -151,11 +151,17 @@ pub const SidecarChannel = struct {
     reaped: bool = false,
 };
 
-/// What a TypeScript project's `.tigerweb` says to start its
-/// processes with (`templates/ts/dot-tigerweb`): `node` itself,
-/// with the TypeScript loader in it, and no process around it.
-pub const start_line_typescript = "exec node --import tsx " ++
-    "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts $SHM $SOCK";
+/// What starts a process of a TypeScript project's handlers, in the
+/// project's folder, before the name of the shared memory and the
+/// socket's path: `node` itself, with the TypeScript loader in it, and no
+/// process around it.
+pub const command_typescript = [_][]const u8{
+    "node", "--import", "tsx", sidecar_script_typescript,
+};
+
+/// The program it names: the framework's package, which every build
+/// writes there (`cli.zig`, `package_dir`).
+pub const sidecar_script_typescript = "tigerweb/node/src/bin/tigerweb-sidecar.ts";
 
 /// What the kernel says of a connection's peer, read at accept: the
 /// process that connected (`IO.peer_pid`) and its group
@@ -529,12 +535,14 @@ pub fn SidecarProcessesType(comptime options: struct {
             log.mark.err("sidecar: slot {d}: process 0x{x} connected as pid {d}, and the " ++
                 "process this server started with that id is pid {d}: a process it started " ++
                 "holds the connection. The handler process must be the process the server " ++
-                "starts, with nothing around it (an `sh -c` that does not exec, npx): " ++
-                "begin its start line with exec. For a TypeScript project: " ++
-                start_line_typescript ++ " (where sh is dash, as on Debian and Ubuntu, " ++
-                "`sh -c 'node ...'` forks, and where it is bash, as on macOS, it does not, so " ++
-                "a line without exec can work on one machine and not on another). The " ++
-                "server stops", .{ connection_index, ready.process, peer_pid, process.group });
+                "starts, with nothing around it: the `node` of the PATH is a program or a " ++
+                "script that starts another one. Put Node.js's own `node` first in the PATH " ++
+                "(`node -p process.execPath` says where it is). The server stops", .{
+                connection_index,
+                ready.process,
+                peer_pid,
+                process.group,
+            });
             return false;
         }
 

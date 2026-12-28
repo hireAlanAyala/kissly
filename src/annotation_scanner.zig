@@ -2032,7 +2032,7 @@ pub const ScanOptions = struct {
     audit_path: ?[]const u8 = null,
 };
 
-/// After a scan given `client`, once the project's build hook has
+/// After a scan given `client`, once the SDK's codegen has
 /// written what imports the copy of the handlers: the copy and the
 /// client file the scan made are put in place
 /// (`annotation_client.swap`).

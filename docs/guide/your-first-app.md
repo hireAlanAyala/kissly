@@ -12,19 +12,20 @@ Windows or a Mac, read
 ```
 tiger-web new --ts myapp
 cd myapp
-npm install
-tiger-web dev src/
+tiger-web dev
 ```
 
+It installs the project's packages, builds your server and starts it.
 The first run on a machine downloads a compiler and takes a minute or
 so. When it says
 
 ```
-  Tiger Web running on http://localhost:3000
+  Tiger Web running on http://localhost:38211
   Watching src/ for changes...
 ```
 
-open that address. There is a form and an empty list. Press **Add**
+open the address it gives (the port is another at each start;
+`tiger-web dev --port=3000` asks for one). There is a form and an empty list. Press **Add**
 with nothing typed: the page says "Give the item a name." Type a name
 and press **Add**: the item is in the list. Open the page in a second
 window and add another item: both windows show it.

@@ -57,12 +57,12 @@ pub const CreateArgs = struct {
 
 pub const StartArgs = struct {
     const usage =
-        \\  tiger-web start     --data=<folder> [options] [-- sidecar-command...]
+        \\  tiger-web start     --data=<folder> [options]
         \\
     ;
     const about =
-        \\  start      Run the server. The command after -- is the sidecar's: the
-        \\             server starts it, supervises it and starts it again
+        \\  start      Run the server. It starts the processes that run the
+        \\             project's handlers, and starts each again when it ends
         \\    --port=<n>           The port to listen on (3000)
         \\    --data=<folder>      The folder the site's data is in, made once with
         \\                         create. Always given: a start makes no
@@ -70,11 +70,12 @@ pub const StartArgs = struct {
         \\    --development        The data is there to be thrown away: a database
         \\                         is made when there is none, in any folder.
         \\                         dev passes it: never on a server users reach
-        \\    --sidecar=<path>     The Unix socket sidecars connect to, for a
-        \\                         sidecar started by something else
-        \\    --workers=<n>        Worker processes started with the command
-        \\                         after --, 1 to 16 (4); none for a project
-        \\                         with no worker
+        \\    --sidecar=<path>     The processes that run the handlers are
+        \\                         started by something else, and connect to
+        \\                         this Unix socket
+        \\    --workers=<n>        Processes that each run one worker at a time,
+        \\                         1 to 16 (4); none for a project with no
+        \\                         worker
         \\    --clock-is-right=<YYYY-MM-DD>
         \\                         The clock is right and the last save's time,
         \\                         ahead of it, is not: saves go on from the
@@ -139,16 +140,14 @@ pub const StartArgs = struct {
     /// other flag implies it. Without it the page says only what is
     /// known and the reference (`docs/internal/decision-teapot.md`).
     failures_on_page: bool = false,
-    /// Worker processes the supervisor starts with the command after
-    /// `--`, beside the `sidecar_count` processes that answer requests:
-    /// how many workers' runs go at once, since one runs one run at a
-    /// time and no request handler. 1 to `worker_processes_max`; none is
-    /// started for a project with no worker, whatever this says. Without
-    /// `--` the server starts no process, and the worker processes are
-    /// whichever connect with `TIGERWEB_ROLE=worker` (`tiger-web dev` starts two).
+    /// Worker processes the supervisor starts, beside the `sidecar_count`
+    /// processes that answer requests: how many workers' runs go at once,
+    /// since one runs one run at a time and no request handler. 1 to
+    /// `worker_processes_max`; none is started for a project with no
+    /// worker, whatever this says. With `--sidecar` the server starts no
+    /// process, and the worker processes are whichever connect with
+    /// `TIGERWEB_ROLE=worker` (`tiger-web dev` has two started).
     workers: u8 = protocol.worker_processes_default,
-    /// Extended args after `--` are the sidecar command argv.
-    @"--": void,
 };
 
 pub const TraceArgs = struct {

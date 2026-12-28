@@ -231,8 +231,10 @@ pub const Random = struct {
     // The lanes
     // =================================================================
 
-    /// Run them all, as many at once as there are cores, and take what
-    /// each found, in their order: which was done first is not seen.
+    /// Run them all, as many at once as there are cores, then take what
+    /// each found, in their order: which was done first is not seen. Taken
+    /// after the last is begun: each is a copy of this process, which
+    /// counts and starts processes of its own as it takes.
     fn lanes_run(random: *Random) !void {
         const cores = std.Thread.getCpuCount() catch 1;
         var pids: [lanes_count]std.posix.pid_t = undefined;
@@ -251,12 +253,11 @@ pub const Random = struct {
                 continue;
             }
             const status = std.posix.waitpid(pids[ended], 0).status;
-            const number = ended;
             ended += 1;
             if (!std.posix.W.IFEXITED(status)) return error.RandomRunsEnded;
             if (std.posix.W.EXITSTATUS(status) != 0) return error.RandomRunsEnded;
-            try random.lane_take(number);
         }
+        for (0..lanes_count) |number| try random.lane_take(@intCast(number));
     }
 
     /// A copy of this process, with all that the tests taught it. Its
@@ -272,6 +273,7 @@ pub const Random = struct {
         random.runs = runs;
         // The processes there are are the first one's to ask and to end.
         assert(random.kept == null);
+        assert(random.requests == 0);
         random.again.process = null;
         random.lane_make(number) catch |err| {
             std.io.getStdErr().writer().print("error: random requests: {s}\n", .{

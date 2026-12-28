@@ -35,10 +35,13 @@ const call_text = @import("call_text.zig");
 const schema_command = @import("schema_command.zig");
 const rescue = @import("rescue.zig");
 const restore_command = @import("restore_command.zig");
+const project_root = @import("project_root.zig");
+const server_processes = @import("framework/server_processes.zig");
 const start_refusal = @import("start_refusal.zig");
 /// The commands and their flags (`server_arguments.zig`, which the
 /// reference page of the command line is written from).
 const arguments = @import("server_arguments.zig");
+const arguments_gone = @import("arguments_gone.zig");
 const Command = arguments.Command;
 pub const StartArgs = arguments.StartArgs;
 const TraceArgs = arguments.TraceArgs;
@@ -90,11 +93,18 @@ var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
 
 pub fn main() !void {
     panic_bounded.faults_install();
+    if (arguments_gone.find(std.os.argv[1..])) |refusal| {
+        refusal.write(std.io.getStdErr().writer()) catch {};
+        std.process.exit(1);
+    }
     var args = std.process.args();
     const cmd = stdx.flags(&args, Command);
+    // From the project's folder, wherever in it the command was typed.
+    // Outside one, a server that needs its files says so (`start`).
+    _ = project_root.enter();
     switch (cmd) {
         .create => |cli| cmd_create(cli),
-        .start => |cli| cmd_start(cli, &args),
+        .start => |cli| cmd_start(cli),
         .trace => |cli| cmd_trace(cli),
         .schema => |cli| cmd_schema(cli),
         .backup => |cli| cmd_copy(.backup, cli.data, cli.file),
@@ -163,8 +173,7 @@ fn cmd_copy(command: enum { backup, restore }, data: []const u8, file: []const u
     };
 }
 
-pub fn cmd_start(cli: StartArgs, args: *std.process.ArgIterator) void {
-    const sidecar_argv = collect_sidecar_argv(args);
+pub fn cmd_start(cli: StartArgs) void {
     const data = cli.data orelse {
         std.io.getStdErr().writeAll(data_missing) catch {};
         std.process.exit(1);
@@ -174,7 +183,6 @@ pub fn cmd_start(cli: StartArgs, args: *std.process.ArgIterator) void {
         .data = data,
         .development = cli.development,
         .sidecar = cli.sidecar,
-        .sidecar_argv = sidecar_argv,
         .log_debug = cli.log_debug,
         .log_trace = cli.log_trace,
         .log_quiet = cli.log_quiet,
@@ -212,7 +220,6 @@ pub const ServerOptions = struct {
     /// `StartArgs.development`.
     development: bool = false,
     sidecar: ?[]const u8 = null,
-    sidecar_argv: ?[]const []const u8 = null,
     log_debug: bool = false,
     log_trace: bool = false,
     /// Only warnings and errors are logged.
@@ -240,6 +247,11 @@ pub const ServerOptions = struct {
 /// Run the server. Returns errors instead of calling process.exit.
 /// Blocks indefinitely in the event loop until the process is killed.
 pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
+    if (sidecar_supervised(opts)) {
+        // Before anything is opened: it changes nothing, and is said once.
+        const words = std.io.getStdErr().writer();
+        if (start_refusal.handlers_write(words) catch true) return error.StartRefused;
+    }
     const secret_key = auth.Key.init(try validate_config_opts(opts));
     const trace_max_bytes: ?u64 = if (opts.trace)
         trace_size_parse("--trace-max", opts.trace_max.?) orelse return error.InvalidConfig
@@ -416,12 +428,13 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     if (opts.failures_on_page) server.failure_development = &failure_development;
 
     // Sidecar machinery is compiled in unconditionally, but pairing a
-    // sidecar process is opt-in at runtime: only when the user passes
-    // `--sidecar=<path>` or supplies a `--` argv for the supervisor to
-    // spawn. Pure-native deployments leave Server.sidecar_bus_wired
-    // false; tick-side SHM operations short-circuit on that flag.
+    // sidecar process is decided at runtime: the supervisor starts them
+    // for a project whose handlers run in one, or `--sidecar=<path>`
+    // says that something else does. Pure-native deployments leave
+    // Server.sidecar_bus_wired false; tick-side SHM operations
+    // short-circuit on that flag.
     var sidecar_path_buffer: SidecarPathBuffer = undefined;
-    const sidecar_path: ?[]const u8 = if (opts.sidecar != null or opts.sidecar_argv != null)
+    const sidecar_path: ?[]const u8 = if (opts.sidecar != null or sidecar_supervised(opts))
         opts.sidecar orelse sidecar_path_default(&sidecar_path_buffer, actual_port)
     else
         null;
@@ -431,7 +444,12 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     // starts, the reaps, and the kills of the sidecars the server gave
     // up on.
     var os: supervisor.OS = .{};
-    if (opts.sidecar_argv) |argv| {
+    if (sidecar_supervised(opts)) {
+        const shm_bus = &server.shm_bus;
+        const argv = server_processes.command_typescript ++ [_][]const u8{
+            shm_bus.shm_name[0..shm_bus.shm_name_len],
+            sidecar_path.?,
+        };
         var env_requests = try sidecar_env_init(allocator, &server, sidecar_path.?, .requests);
         defer env_requests.deinit();
 
@@ -441,7 +459,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         var sup = try Supervisor.init(
             allocator,
             &os,
-            argv,
+            &argv,
             &env_requests,
             &env_workers,
             App.sidecar_count,
@@ -490,11 +508,6 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         try trace_from_start(&state, trace_max_bytes);
         stop_signals_install();
         log_startup_opts(opts, actual_port);
-        if (sidecar_path == null and App.handler_dispatch.has_sidecar_handlers) {
-            log.warn("no command was given to run the project's handlers, so every page of " ++
-                "theirs fails: give the `start` line of .tigerweb after --, as in " ++
-                "tiger-web start --port=3000 --data={s} -- sh -c '...'", .{opts.data});
-        }
         emit_readiness_signal(actual_port);
         run_loop(&state);
     }
@@ -537,8 +550,7 @@ fn trace_from_start(state: *RunState, trace_max_bytes: ?u64) !void {
 /// The environment the supervisor starts a sidecar of `role` in: the
 /// server's own without its secrets (`secrets.zig`), plus what tells the
 /// sidecar which server it belongs to (`SHM`, `SOCK`) and what it is
-/// started for (`TIGERWEB_ROLE`, `supervisor.env_role_put`). The same
-/// three names a project's `start` hook is given by `tiger-web dev`.
+/// started for (`TIGERWEB_ROLE`, `supervisor.env_role_put`).
 fn sidecar_env_init(
     allocator: std.mem.Allocator,
     server: *const Server,
@@ -557,12 +569,20 @@ fn sidecar_env_init(
     return env;
 }
 
+/// Whether the server starts the processes that run the project's
+/// handlers: always, for a project with a handler that is not compiled
+/// into it, but when `--sidecar` says that something else starts them.
+fn sidecar_supervised(opts: ServerOptions) bool {
+    if (opts.sidecar != null) return false;
+    return App.handlers_outside;
+}
+
 /// How many worker processes the supervisor starts: `--workers`, or none
 /// for a project with no worker, whatever the flag says. A worker
 /// process runs one run at a time and no request handler, so a project
 /// with workers has at least one (`validate_config_opts`).
 fn worker_processes_count(opts: ServerOptions) u8 {
-    assert(opts.sidecar_argv != null);
+    assert(sidecar_supervised(opts));
     assert(opts.workers <= constants.worker_processes_max);
     if (!App.has_workers) return 0;
     assert(opts.workers >= 1);
@@ -1270,24 +1290,6 @@ fn generate_trace_path() [trace_path_len:0]u8 {
     return buf;
 }
 
-/// Collect sidecar command argv from extended args after `--`.
-/// Static buffer — the returned slice must outlive main() because
-/// the supervisor respawns processes using this argv.
-var sidecar_argv_buf: [16][]const u8 = undefined;
-
-fn collect_sidecar_argv(args: *std.process.ArgIterator) ?[]const []const u8 {
-    var argc: usize = 0;
-    while (args.next()) |arg| {
-        if (argc >= sidecar_argv_buf.len) {
-            log.err("too many sidecar command arguments (max {d})", .{sidecar_argv_buf.len});
-            std.process.exit(1);
-        }
-        sidecar_argv_buf[argc] = arg;
-        argc += 1;
-    }
-    return if (argc > 0) sidecar_argv_buf[0..argc] else null;
-}
-
 /// Read back the actual port when port=0 (OS-assigned).
 fn resolve_port(listen_fd: IO.fd_t, requested: u16) u16 {
     if (requested != 0) return requested;
@@ -1316,7 +1318,7 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16) void {
         Server.connections_max,
     });
     if (opts.log_debug) log.info("log_level=debug log_trace={}", .{opts.log_trace});
-    if (opts.sidecar != null or opts.sidecar_argv != null) {
+    if (opts.sidecar != null or sidecar_supervised(opts)) {
         // Not "paired": that is when one connects and passes the
         // handshake, which the server logs then.
         var path_buffer: SidecarPathBuffer = undefined;
@@ -1324,7 +1326,7 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16) void {
             opts.sidecar orelse sidecar_path_default(&path_buffer, actual_port),
         });
         if (App.has_workers) {
-            if (opts.sidecar_argv != null) {
+            if (sidecar_supervised(opts)) {
                 log.info("worker processes: {d} (--workers), each runs one run at a time", .{
                     worker_processes_count(opts),
                 });
@@ -1334,21 +1336,6 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16) void {
                     .{constants.worker_processes_max},
                 );
             }
-        }
-    } else {
-        // A cron and a worker run in sidecar processes, as handlers do:
-        // without them, none runs, and nothing else would say so.
-        if (App.crons.len > 0) {
-            log.warn("{d} cron{s} and no sidecar: none runs. A cron runs in the sidecar; " ++
-                "start the server with its command after `--`", .{
-                App.crons.len,
-                if (App.crons.len == 1) "" else "s",
-            });
-        }
-        if (App.has_workers) {
-            log.warn("this project has workers and no sidecar: none runs, and their " ++
-                "dispatches wait. A worker runs in a worker process; start the server " ++
-                "with its command after `--`", .{});
         }
     }
     log.info("listening on port {d}", .{actual_port});
@@ -1454,12 +1441,12 @@ fn log_open_refused(
         "Nothing was changed\n", .{ folder, db });
 }
 
-/// Where a sidecar connects when the server is given a sidecar command
-/// and no `--sidecar=<path>`: named by the server's port, as its shared
-/// memory is (`/dev/shm/tiger-<port>`), so each server on a machine has
-/// its own. One fixed name was shared by every server started so: the
-/// second took the socket over, and the first's sidecars, started again,
-/// connected to the second, which refused to pair with them.
+/// Where the processes the server starts for the handlers connect: named
+/// by the server's port, as its shared memory is
+/// (`/dev/shm/tiger-<port>`), so each server on a machine has its own.
+/// One fixed name was shared by every server started so: the second took
+/// the socket over, and the first's sidecars, started again, connected to
+/// the second, which refused to pair with them.
 const sidecar_path_prefix = "/tmp/tiger_web_sidecar_";
 const sidecar_path_suffix = ".sock";
 /// The longest path: a port has at most 5 digits. Under the 107 bytes a
@@ -1537,7 +1524,7 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
     }
     // A worker runs only in a worker process: with none, every dispatch
     // would wait for good (`docs/internal/lifecycles.md`).
-    if (App.has_workers and opts.sidecar_argv != null and opts.workers == 0) {
+    if (App.has_workers and sidecar_supervised(opts) and opts.workers == 0) {
         log.err("this project has workers: --workers is 1 to {d}", .{
             constants.worker_processes_max,
         });
@@ -1789,12 +1776,12 @@ fn sidecars_status(state: *const RunState) admin.SidecarsStatus {
 /// `sidecars-restart`: every sidecar process this server started is
 /// replaced by one started now, from the command as it is on the disk
 /// (`tiger-web dev`, after a handler changed): `Supervision.restart`.
-/// Refused by a server that started no process (`--sidecar` without
-/// `--`): whoever started its sidecars restarts them.
+/// Refused by a server that started no process (`--sidecar`, or
+/// a project in Zig): whoever started its sidecars restarts them.
 fn sidecars_restart(state: *RunState, client: admin.Client) void {
     const supervision = if (state.supervision) |*supervision| supervision else {
-        state.admin.respond(client, "error: this server started no sidecar process " ++
-            "(start ... -- <command>): whoever started its sidecars restarts them\n");
+        state.admin.respond(client, "error: this server started no process for the " ++
+            "handlers (--sidecar): whoever started them restarts them\n");
         return;
     };
     const connections = supervision.restart(state.server, state.server.tick_count);
