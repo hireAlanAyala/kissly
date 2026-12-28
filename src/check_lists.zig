@@ -144,7 +144,7 @@ pub fn values_used(arena: Allocator, steps: []const Step) ![]const ValueUsed {
         .let => |*let| try sql_values_add(arena, &values, let.sql.text),
         .at, .after, .packs, .runs_late => {},
         // Refused by the parser.
-        .plays => unreachable,
+        .plays, .page => unreachable,
     };
     for (steps) |*step| {
         if (step.action.name_given()) |given| _ = values.orderedRemove(given.text);
@@ -364,7 +364,7 @@ const Expander = struct {
                 return .{ .packs = filled };
             },
             .at, .after, .runs_late => return action.*,
-            .plays => unreachable,
+            .plays, .page => unreachable,
         }
     }
 

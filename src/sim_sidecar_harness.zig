@@ -279,6 +279,9 @@ pub const SimSidecar = struct {
     /// whatever the operation.
     write_sql: ?[]const u8,
 
+    /// The first write's one parameter, a text.
+    write_param: ?[]const u8 = null,
+
     /// When set along with `write_sql`, the RESULT carries this as a
     /// second SQL write, after the first.
     write_sql_second: ?[]const u8,
@@ -639,6 +642,7 @@ pub const SimSidecar = struct {
             .dispatch_worker_name_second = null,
             .submitted_dispatch_name = null,
             .write_sql = null,
+            .write_param = null,
             .write_sql_second = null,
             .writes_mutations_only = false,
             .route_query_sql = null,
@@ -975,6 +979,7 @@ pub const SimSidecar = struct {
                     dispatch_names,
                     .{ args_first, self.dispatch_args_second_override orelse args_first },
                     if (writes) self.write_sql else null,
+                    if (writes) self.write_param else null,
                     if (writes) self.write_sql_second else null,
                 );
                 // A request's render ran: its page is one html item, or
@@ -1200,6 +1205,7 @@ pub const SimSidecar = struct {
             .{ worker_dispatch_args, worker_dispatch_args },
             if (scripted) self.cron_write_sql else null,
             null,
+            null,
         );
         const page = if (scripted) self.cron_page else "";
         data_pos += items_unrendered_write(data_buf[data_pos..], page);
@@ -1329,6 +1335,7 @@ pub const SimSidecar = struct {
                     dispatch_names,
                     dispatch_args,
                     writes[0],
+                    null,
                     writes[1],
                 );
                 data_pos += items_unrendered_write(data_buf[data_pos..], self.submitted_page);
@@ -1672,6 +1679,7 @@ pub const SimSidecar = struct {
         dispatch_names: [2]?[]const u8,
         dispatch_args: [2][]const u8,
         write_sql: ?[]const u8,
+        write_param: ?[]const u8,
         write_sql_second: ?[]const u8,
     ) usize {
         var pos: usize = 0;
@@ -1691,15 +1699,23 @@ pub const SimSidecar = struct {
         const rows_size = @as(usize, write_count) * protocol.rows_expectation_size;
         @memset(buf[pos..][0..rows_size], 0);
         pos += rows_size;
-        for ([_]?[]const u8{ write_sql, write_sql_second }) |write| {
+        if (write_param != null) assert(write_sql != null);
+        for ([_]?[]const u8{ write_sql, write_sql_second }, 0..) |write, index| {
             const sql = write orelse continue;
             assert(sql.len > 0);
             std.mem.writeInt(u16, buf[pos..][0..2], @intCast(sql.len), .big);
             pos += 2;
             stdx.copy_disjoint(.exact, u8, buf[pos..][0..sql.len], sql);
             pos += sql.len;
-            buf[pos] = 0; // param_count = 0
+            const param = if (index == 0) write_param else null;
+            buf[pos] = @intFromBool(param != null);
             pos += 1;
+            const text = param orelse continue;
+            buf[pos] = @intFromEnum(protocol.TypeTag.text);
+            std.mem.writeInt(u16, buf[pos + 1 ..][0..2], @intCast(text.len), .big);
+            pos += 3;
+            stdx.copy_disjoint(.exact, u8, buf[pos..][0..text.len], text);
+            pos += text.len;
         }
         const dispatch_count_pos = pos;
         buf[dispatch_count_pos] = 0;

@@ -57,6 +57,21 @@ const client_requests = 1;
 /// The first worker process; the others follow it.
 const client_worker_first = 2;
 
+/// The connections of live pages' streams, one each: after the last
+/// worker process, clients of small buffers (`SimIO.client_small_first`).
+pub const client_stream_first = client_worker_first + constants.worker_processes_max;
+/// As many as the server has places for streams, each used again once
+/// its stream has ended.
+pub const stream_clients = constants.live_streams_max;
+/// The most bytes of a stream's request: what a small client sends at
+/// once. A GET with a cookie and the engine's headers is a few hundred.
+pub const stream_request_size_max = 4 * 1024;
+
+comptime {
+    assert(client_stream_first >= SimIO.client_small_first);
+    assert(client_stream_first + stream_clients <= SimIO.max_clients);
+}
+
 /// The supervisor's places (`Supervisor.processes`): the request
 /// processes, of which there is one here, then the workers'.
 const place_requests = 0;
@@ -530,6 +545,86 @@ pub fn SimulationType(comptime Driver: type) type {
             return error.NoResponse;
         }
 
+        // ----- streams -----
+
+        /// A live page's stream, asked for on a connection of its own
+        /// that stays: `request` as a browser sends it. What the server
+        /// sends on it is taken with `stream_take`.
+        pub fn stream_open(sim: *Simulation, client: usize, request: []const u8) !void {
+            assert(client >= client_stream_first);
+            assert(client < client_stream_first + stream_clients);
+            assert(request.len <= stream_request_size_max);
+            // The one before on this client has ended, and the server
+            // has seen it end.
+            assert(!sim.io.clients[client].connected);
+            sim.io.connect_client(client, http_listen_fd);
+            for (0..ticks_max) |_| {
+                try sim.tick();
+                if (sim.io.clients[client].accepted) break;
+            } else return error.ClientNeverAccepted;
+            sim.io.inject_bytes(client, request);
+            // To the first of its answer, as `request_run` waits for a
+            // response: its action has run, or it was refused.
+            for (0..ticks_max) |_| {
+                try sim.tick();
+                const stream = &sim.io.clients[client];
+                if (stream.recv_len > 0 or SimIO.sent_end(stream)) return;
+            }
+            return error.NoResponse;
+        }
+
+        /// What the server sent on a stream since the last take, and
+        /// whether it ended the stream: the client then closes too.
+        pub fn stream_take(sim: *Simulation, client: usize) !Response {
+            assert(client >= client_stream_first);
+            const stream = &sim.io.clients[client];
+            assert(stream.connected);
+            const response = Response{
+                .bytes = try sim.arena.dupe(u8, stream.recv_buf[0..stream.recv_len]),
+                .closed = SimIO.sent_end(stream),
+            };
+            stream.recv_len = 0;
+            if (response.closed) sim.io.disconnect_client(client);
+            return response;
+        }
+
+        /// Whether no stream is on this connection.
+        pub fn stream_free(sim: *const Simulation, client: usize) bool {
+            assert(client >= client_stream_first);
+            assert(client < client_stream_first + stream_clients);
+            return !sim.io.clients[client].connected;
+        }
+
+        /// The page gave the stream up.
+        pub fn stream_close(sim: *Simulation, client: usize) void {
+            assert(client >= client_stream_first);
+            if (sim.io.clients[client].connected) sim.io.disconnect_client(client);
+        }
+
+        /// The server comes to rest, and the streams are looked at: one
+        /// that is due is rendered again in the next turn, whatever the
+        /// server's wait between two renders, which is time that does
+        /// not pass here (`ticks_stand`). `busy`: a page is on its way to
+        /// a client, which has to take it (`stream_take`) for the next.
+        pub fn streams_turn(sim: *Simulation) !enum { rest, busy, due } {
+            assert(sim.options.ticks_stand);
+            try sim.settle();
+            const streams = &sim.server.live.streams;
+            var busy = false;
+            var due = false;
+            for (&streams.entries) |*entry| {
+                if (entry.state == .free) continue;
+                if (entry.rendering or entry.sending) busy = true;
+                if (entry.state != .open or !entry.due) continue;
+                due = true;
+                entry.wait_ticks = 0;
+            }
+            if (streams.rerender != null) busy = true;
+            if (due) streams.rerender_after_ns = 0;
+            if (busy) return .busy;
+            return if (due) .due else .rest;
+        }
+
         /// Until nothing is left to do but what the driver leaves standing:
         /// no operation in a slot, no cron, and no worker but those that
         /// run on (`run_end` says they do) or cannot start.
@@ -553,8 +648,13 @@ pub fn SimulationType(comptime Driver: type) type {
             sim.clock.now_us += @as(i64, ticks) * constants.tick_ms * std.time.us_per_ms;
         }
 
-        /// How long until a cron is due or a worker is past its timeout:
-        /// `ticks_due_max` when neither is before it.
+        /// How long until a cron is due, a worker is past its timeout, or
+        /// the server has something to send a stream that is open (its
+        /// heartbeat, or its end when it has lived its time):
+        /// `ticks_due_max` when none is before it. Without the streams, a
+        /// live page that stays open while time passes would hear nothing
+        /// from a server that was never given the turn to speak, and say
+        /// that it gets no updates.
         pub fn ticks_until_due(sim: *Simulation) u32 {
             var least: u32 = ticks_due_max;
             for (sim.crons()) |*entry| {
@@ -562,6 +662,15 @@ pub fn SimulationType(comptime Driver: type) type {
             }
             for (0..sim.server.worker_dispatch.entries.len) |index| {
                 if (sim.worker_ticks_left(index)) |left| least = @min(least, left);
+            }
+            for (&sim.server.live.streams.entries) |*entry| {
+                if (entry.state != .open) continue;
+                // At least a tick: what is due now is sent as the server
+                // turns, and is then due no more.
+                least = @min(least, @max(1, entry.life_ticks));
+                if (!entry.rendered or entry.sending or entry.rendering) continue;
+                const quiet_left = constants.live_heartbeat_ticks -| entry.quiet_ticks;
+                least = @min(least, @max(1, quiet_left));
             }
             assert(least > 0);
             return least;

@@ -1,0 +1,14 @@
+failed: a press sends another status
+ --> tests/f00.test:6:20
+  |
+5 | ann clicks "Add"
+6 |     -> create_item ok
+  |                    ^^ it answered `name_missing`
+  |
+  = page:
+      Items
+      Name
+      Add
+      Give the item a name.
+      No items yet.
+  = sent: ann POST /items/6661a6e95835a8a772de33647e595636 {"name":""} -> create_item name_missing

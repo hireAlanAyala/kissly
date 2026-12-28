@@ -330,6 +330,12 @@ whole reasoning is written beside it.
   needs 200. `names_max`
 - **The `shows` and `hides` of one request:** 32. A test that needs more is
   checking a page whole. `page_lines_max`
+- **The `->` under one step on a page, the requests one press sends:** 8. A
+  button calls an action, or a few one after another; more is a loop.
+  `page_answers_max`
+- **The text a step presses or types, and the name of the field:** 1,024 bytes
+  (1 KiB). What a person types in a field is a line; a longer text is a
+  request's body. `page_text_size_max`
 - **Rows one `expect` lists:** 64. A test that needs more says it with
   `count(*)` or `sum(...)`. `rows_max`
 - **Values in one row of an `expect`:** 32. A longer line is past what a

@@ -8,19 +8,28 @@
 //! only for a file its store has whole ("done"), so an upload that is not
 //! finished cannot be named, and a save never asks the store.
 //!
-//! **What a save may name** (`claim`), by the age of the upload:
+//! **What a save may name** (`claim`), public or private:
 //!
-//!   up to an hour       any file: it is claimed in the save's transaction.
-//!   older, not claimed  none: it may be deleted any moment (`pack_expired`).
-//!   older, claimed      a public file; a private one when the rows this
-//!                       handle was given held its name (`pack_private`): a
-//!                       row says who may see a private file, so only one
-//!                       that was read under the application's own rules may
-//!                       be written again. A worker's end and a cron's run
-//!                       are nobody's request, and are not asked.
+//!   not claimed, up to  any file: it is claimed in the save's transaction.
+//!   an hour old         Its name was told to whoever added it, and no page
+//!                       has shown it.
+//!   not claimed, older  none: it may be deleted any moment (`pack_expired`).
+//!   claimed, at any     one that the rows this handle was given hold, a
+//!   age                 public one as the whole of a column
+//!                       (`pack_not_read`). A public file's name is on a
+//!                       page for anybody to copy, and a row says whose a
+//!                       file is. So only a row that was read under the
+//!                       application's own rules says that a name may be
+//!                       written again. A worker's end and a cron's run are
+//!                       nobody's request, and are not asked.
+//!   claimed, public,    any: somebody pasted a photo's address into a
+//!   inside a longer     comment. It changes nothing about the file. Longer
+//!   text                is what is not the whole of a parameter, or of a
+//!                       string in a worker's data (`Values.whole`).
 //!
 //! The rows are searched, never the request: what a visitor sent proves
-//! nothing.
+//! nothing. A handle that fails to look, and saves a row that a call sent
+//! again saved before, is refused too: nothing tells the two apart.
 //!
 //! **An upload** (`docs/plans/pack.md`, ruling 4; its text: `pack_pass.zig`)
 //! is three requests of a page, none of which reaches a handler. It asks
@@ -153,9 +162,9 @@ pub const Packs = struct {
     refused_line: Line = .{},
     doubt_line: Line = .{},
 
-    /// The private files that the rows of the handle being committed name,
-    /// by the random part of the name, sorted: read once in a commit, and
-    /// only when it saves an old private file.
+    /// The files that the rows of the handle being committed name, by the
+    /// random part of the name, sorted: read once in a commit, and only
+    /// when it names a file that a save before it named.
     rows_names: stdx.BoundedArrayType(u128, rows_names_max) = .{},
 
     /// What ends the files that nobody saved.
@@ -232,18 +241,45 @@ pub const Packs = struct {
         return if (taken == visitor_calls_max) null else free;
     }
 
-    /// The rows are given to a handle whole, so a name in them is whole.
+    /// A public name counts only where it is the whole of a column. Its
+    /// address may stand in any text a person wrote, and whoever pasted it
+    /// into their own would have a row that holds it. A private name stands
+    /// in a text only when a row was read with it: it counts there too, for
+    /// an application that keeps its names in a column of JSON.
     fn rows_names_read(packs: *Packs, rows: []const u8) void {
         packs.rows_names.clear();
-        var finder: pack_name.Finder = .{ .text = rows };
-        while (finder.next(&packs.key)) |object| {
-            if (object.kind == .private) packs.rows_names.push(object.random);
+        defer std.mem.sortUnstable(u128, packs.rows_names.slice(), {}, std.sort.asc(u128));
+        // The process that answers can write here: what cannot be read
+        // holds nothing.
+        var pos: usize = 0;
+        while (pos < rows.len) {
+            const header = protocol.read_row_set_header(rows, pos) orelse return;
+            const count = protocol.read_row_count(rows, header.pos) orelse return;
+            pos = count.pos;
+            const cells = @as(u64, count.count) * header.count;
+            // Each is a byte at least.
+            if (cells > rows.len - pos) return;
+            for (0..cells) |_| {
+                const read = protocol.read_value(rows, pos) orelse return;
+                pos = read.pos;
+                switch (read.value) {
+                    .text, .blob => |cell| packs.cell_names_read(cell),
+                    .integer, .float, .null => {},
+                }
+            }
         }
-        std.mem.sortUnstable(u128, packs.rows_names.slice(), {}, std.sort.asc(u128));
+    }
+
+    fn cell_names_read(packs: *Packs, cell: []const u8) void {
+        if (cell.len < pack_name.name_size_min) return;
+        var finder: pack_name.Finder = .{ .text = cell };
+        while (finder.next(&packs.key)) |object| {
+            if (object.kind == .public and pack_name.read(cell, &packs.key) == null) continue;
+            packs.rows_names.push(object.random);
+        }
     }
 
     fn rows_hold(packs: *const Packs, object: *const Object) bool {
-        assert(object.kind == .private);
         const order = struct {
             fn order(a: u128, b: u128) std.math.Order {
                 return std.math.order(a, b);
@@ -520,8 +556,12 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         ///
         /// What it costs a save that names none: one search of the bytes it
         /// writes for the letters of the prefix (`pack_name_benchmark.zig`).
-        /// At its worst, the 2,500 names that fit in an answer: an HMAC and
-        /// an insert for each, about 5 ms.
+        /// At its worst, the 2,500 names that fit in an answer: two HMACs, a
+        /// look and an insert for each, about 10 ms.
+        ///
+        /// Every name is judged before any is claimed: a claim answers for
+        /// the save under way too (`Storage.pack_claimed`), and one handle
+        /// may name a new file twice, in a row and in a worker's data.
         pub fn claim(
             server: *Server,
             slot: *const PipelineSlot,
@@ -530,41 +570,70 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             if (comptime !App.uses_pack) return null;
             const packs = server.packs.?;
             assert(server.state_machine.storage.in_transaction());
+            const texts = [_][]const u8{ done.writes, done.dispatches };
             var lookalikes: u32 = 0;
+            var unclaimed: u32 = 0;
             var rows_read = false;
-            for ([_][]const u8{ done.writes, done.dispatches }, 0..) |text, index| {
+            for (texts, 0..) |text, index| {
                 if (text.len < pack_name.name_size_min) continue;
                 var finder: pack_name.Finder = .{ .text = text };
+                var values: Values = .{ .text = text, .writes = index == 0 };
                 while (finder.next(&packs.key)) |object| {
-                    const cause = claim_one(server, slot, &object, &rows_read) orelse continue;
-                    if (cause.of_pack()) {
-                        const place = place_of(done, index == 0, finder.at);
-                        refused(server, slot, done.operation, cause, &object, place);
-                    }
+                    values.follow(&finder);
+                    var key_buffer: [pack_name.key_size_max]u8 = undefined;
+                    const claimed = server.state_machine.storage.pack_claimed(
+                        object.key_write(&key_buffer),
+                    );
+                    if (!claimed) unclaimed += 1;
+                    // Pasted into a text: its address is anybody's to say.
+                    if (claimed and object.kind == .public and
+                        !values.whole(&finder, &packs.key)) continue;
+                    const cause = (if (claimed)
+                        claimed_refused(server, slot, &object, &rows_read)
+                    else
+                        unclaimed_refused(slot, &object)) orelse continue;
+                    refused(server, slot, done.operation, cause, &object, values.place());
                     return cause;
                 }
                 lookalikes += finder.lookalikes;
             }
             if (lookalikes > 0) lookalikes_log(server, slot, done.operation, lookalikes);
+            if (unclaimed == 0) return null;
+            for (texts) |text| {
+                if (text.len < pack_name.name_size_min) continue;
+                if (!claim_all(server, text)) {
+                    return Server.own_write_cause(server.state_machine.storage);
+                }
+            }
             return null;
         }
 
-        fn claim_one(
+        /// False when the database refused one. A name that is claimed
+        /// already stays so.
+        fn claim_all(server: *Server, text: []const u8) bool {
+            const packs = server.packs.?;
+            var finder: pack_name.Finder = .{ .text = text };
+            while (finder.next(&packs.key)) |object| {
+                var key_buffer: [pack_name.key_size_max]u8 = undefined;
+                const file = object.key_write(&key_buffer);
+                if (!server.state_machine.storage.pack_claim(file)) return false;
+            }
+            return true;
+        }
+
+        /// A file that no save has named.
+        fn unclaimed_refused(slot: *const PipelineSlot, object: *const Object) ?FailureCause {
+            return if (age_ms(slot, object) <= pack_store.claim_ms) null else .pack_expired;
+        }
+
+        /// A file that a save before this one named.
+        fn claimed_refused(
             server: *Server,
             slot: *const PipelineSlot,
             object: *const Object,
             rows_read: *bool,
         ) ?FailureCause {
             const packs = server.packs.?;
-            const storage = server.state_machine.storage;
-            var key_buffer: [pack_name.key_size_max]u8 = undefined;
-            const file = object.key_write(&key_buffer);
-            if (age_ms(slot, object) <= pack_store.claim_ms) {
-                if (storage.pack_claim(file)) return null;
-                return Server.own_write_cause(storage);
-            }
-            if (!storage.pack_claimed(file)) return .pack_expired;
-            if (object.kind == .public) return null;
             switch (slot.kind) {
                 .submitted, .cron => return null,
                 .request => {},
@@ -574,7 +643,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 packs.rows_names_read(rows_of(server, slot));
                 rows_read.* = true;
             }
-            return if (packs.rows_hold(object)) null else .pack_private;
+            return if (packs.rows_hold(object)) null else .pack_not_read;
         }
 
         /// By the operation's own time. Below zero when the clock was set
@@ -592,26 +661,73 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             return rows_of_call(server.shm_bus.frames(index, slot.sidecar.request_id).call);
         }
 
-        /// Which write, or which worker's data, ends at or after `end`:
-        /// counted from one, as a handler's author counts them.
-        fn place_of(done: *const HandleDone, writes: bool, end: usize) Place {
-            var pos: usize = 0;
-            if (writes) {
-                for (0..done.write_count) |index| {
-                    // [sql_len:2][sql][param_count:1][params], as recorded.
-                    pos += 2 + std.mem.readInt(u16, done.writes[pos..][0..2], .big);
-                    const params = done.writes[pos];
-                    pos = protocol.skip_params(done.writes, pos + 1, params).?;
-                    if (pos >= end) return .{ .what = "write", .number = index + 1 };
-                }
-            } else {
-                for (0..done.dispatch_count) |index| {
-                    _ = parse_one_dispatch(done.dispatches, &pos).?;
-                    if (pos >= end) return .{ .what = "worker", .number = index + 1 };
+        /// The values of a handle's writes and of its workers' data, one
+        /// after another, as recorded: where a name that was found stands.
+        const Values = struct {
+            text: []const u8,
+            writes: bool,
+            pos: usize = 0,
+            /// Which write, or which worker: counted from one, as a
+            /// handler's author counts them.
+            number: usize = 0,
+            params_left: u8 = 0,
+            value: []const u8 = "",
+            sql: bool = false,
+
+            /// On to the value that the name `finder` found last ends in.
+            /// Names are asked for in their order.
+            fn follow(values: *Values, finder: *const pack_name.Finder) void {
+                assert(finder.text.ptr == values.text.ptr);
+                while (values.pos < finder.at) {
+                    if (values.writes) values.write_next() else {
+                        const dispatch = parse_one_dispatch(values.text, &values.pos).?;
+                        values.value = dispatch.args;
+                        values.number += 1;
+                    }
                 }
             }
-            unreachable; // The name was found in one of them.
-        }
+
+            /// [sql_len:2][sql][param_count:1][params].
+            fn write_next(values: *Values) void {
+                const text = values.text;
+                values.sql = values.params_left == 0;
+                if (values.sql) {
+                    const size = std.mem.readInt(u16, text[values.pos..][0..2], .big);
+                    values.value = text[values.pos + 2 ..][0..size];
+                    values.pos += 2 + @as(usize, size);
+                    values.params_left = text[values.pos];
+                    values.number += 1;
+                    values.pos += 1;
+                } else {
+                    const end = protocol.skip_params(text, values.pos, 1).?;
+                    // [tag:1], and before a text [len:2].
+                    values.value = text[@min(values.pos + 3, end)..end];
+                    values.params_left -= 1;
+                    values.pos = end;
+                }
+            }
+
+            /// Whether the name is a value of its own: a whole parameter,
+            /// or a whole string in a worker's data. In the text of the
+            /// SQL nobody can tell, and it is taken for one: what a
+            /// visitor sends is a parameter.
+            fn whole(
+                values: *const Values,
+                finder: *const pack_name.Finder,
+                key: *const auth.Key,
+            ) bool {
+                if (!values.writes) return pack_name.whole_in_json(finder);
+                return values.sql or pack_name.read(values.value, key) != null;
+            }
+
+            fn place(values: *const Values) Place {
+                assert(values.number > 0);
+                return .{
+                    .what = if (values.writes) "write" else "worker",
+                    .number = values.number,
+                };
+            }
+        };
 
         const Place = struct { what: []const u8, number: usize };
 
@@ -634,9 +750,18 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                     "kept when a save names it within {d} minutes of its upload; after that " ++
                     "it may be deleted. The person has to add it again. If this happens " ++
                     "often, save the file's name as soon as it is there", .{claim_min}),
-                .pack_private => "and it is private, but no row this handle was given holds " ++
-                    "its name, so whoever sent it may not be allowed to see it. Read the row " ++
-                    "that holds it in this action's prefetch, and save the name from there",
+                // It is sent no rows (`rows_of`): reading one would not help.
+                .pack_not_read => if (slot.channel == null)
+                    "and a save had named it before. A handle in Zig cannot write such a name: " ++
+                        "whoever sent it may have it from another person's page. Copy it from " ++
+                        "the row that holds it in the SQL itself: INSERT INTO ... SELECT"
+                else
+                    "and a save had named it before, but no row this handle was given holds " ++
+                        "its name: whoever sent it may have it from another person's page. " ++
+                        "Read the row that holds it in this action's prefetch, with the " ++
+                        "column that is the name and nothing else. If it is the same call " ++
+                        "arriving twice, read the row that the first one saved, and write " ++
+                        "nothing when it is there",
                 else => unreachable,
             };
             var key_buffer: [pack_name.key_size_max]u8 = undefined;
@@ -650,7 +775,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                     @divFloor(age_ms(slot, object), std.time.ms_per_min),
                     why,
                 },
-            ) catch unreachable; // Under 512 of 1,024 bytes.
+            ) catch unreachable; // Under 768 of 1,024 bytes.
             log.mark.warn("ref={x:0>32}: .{s}: {s}", .{
                 slot.reference,
                 @tagName(operation),

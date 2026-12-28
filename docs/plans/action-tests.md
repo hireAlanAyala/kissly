@@ -305,8 +305,9 @@ Considered, and not built:
       found by the build or by the test that states the rule. Its Zig
       end-to-end tests of the same rules (`src/project_tests_shop.zig`)
       stay for now, though these hold them.
-- [x] The guide: `docs/guide/testing.md`, whose tests are run
-      (`docs_check.zig`, `code_files`).
+- [x] The guide: `docs/guide/testing.md` and the pages beside it
+      (`testing-workers-and-time.md`, `testing-check.md`), whose tests
+      are run (`docs_check.zig`, `code_files`).
 
 Met in writing the shop's tests:
 

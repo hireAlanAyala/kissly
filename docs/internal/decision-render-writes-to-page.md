@@ -54,7 +54,7 @@ render returns nothing. The list is made fresh for each CALL and
 sealed when the render returns (`pageSeal`): a call after that throws,
 in the call's name. Each piece is one item of the handle answer, in
 the order of the calls; placements and removals are item kinds 4 to 8
-(protocol 23, `docs/guide/sidecar-protocol.md`).
+(protocol 23, `docs/internal/sidecar-protocol.md`).
 
 Removed, with no alias: the returned string, the returned list, and
 the SDK's exports `html`, `js` and `signals`. A render that returns a

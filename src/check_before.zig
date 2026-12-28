@@ -48,6 +48,8 @@ pub fn BeforeType(comptime Project: type) type {
         /// The project's lists of steps, those that were refused too.
         lists: []const check_lists.List,
         people: stdx.BoundedArrayType([]const u8, check_steps.people_max) = .{},
+        /// Those of them with a page open.
+        opened: stdx.BoundedArrayType([]const u8, check_steps.people_max) = .{},
         /// The `$names` with a value, in the order they were given one.
         names: stdx.BoundedArrayType([]const u8, check_steps.names_max) = .{},
         /// The clock, in seconds since 1970. What a worker's timeout
@@ -116,6 +118,7 @@ pub fn BeforeType(comptime Project: type) type {
                     .packs => |*packs| try before.packs_check(packs),
                     .runs_late => |*late| try before.runs_late_check(late),
                     .plays => |*plays| try before.plays_check(plays, step.line, index == 0),
+                    .page => |*page| try before.page_step_check(page),
                 }
             }
         }
@@ -185,6 +188,8 @@ pub fn BeforeType(comptime Project: type) type {
             for (written.steps, 0..) |*step, index| switch (step.action) {
                 .at => |at| before.at_check(at, line, first and index == 0),
                 .after => |after| before.now_seconds += after.seconds(),
+                // The page a list opens is its player's from then on.
+                .request => |*request| if (request.opens) before.opened_note(plays.who.text),
                 else => {},
             };
         }
@@ -266,18 +271,97 @@ pub fn BeforeType(comptime Project: type) type {
             if (!Project.uses_pack) {
                 try before.refuse(.packs_unused, packs.name, "no file is taken here", .{}, "a " ++
                     "page adds one with `pack(input.files[0], {{ public: false }})` in the data " ++
-                    "of an action's call: docs/guide/files.md", .{});
+                    "of an action's call: tigerweb/guide/files.md", .{});
             }
             try before.name_give(packs.name);
         }
 
         // --- Requests ---
 
+        // --- A person's page ---
+
+        fn opened_note(before: *Before, who: []const u8) void {
+            for (before.opened.const_slice()) |person| {
+                if (std.mem.eql(u8, person, who)) return;
+            }
+            // A person too many was refused where they were first named.
+            if (!before.opened.full()) before.opened.push(who);
+        }
+
+        /// A press, a text typed or a look: on a page the person opened
+        /// above, each request it names an action's and one of its
+        /// statuses. Which request a press sends is the page's code, and
+        /// shows as the test runs.
+        fn page_step_check(before: *Before, page: *const check_steps.PageStep) Error!void {
+            try before.person_note(page.who);
+            const opened = for (before.opened.const_slice()) |person| {
+                if (std.mem.eql(u8, person, page.who.text)) break true;
+            } else false;
+            if (!opened) try before.refuse(
+                .page_closed,
+                page.who,
+                "`{s}` has no page open",
+                .{page.who.text},
+                "a person opens one first, and it stays open: `{s} opens /orders`. `{s} GET " ++
+                    "/orders` reads a page once and keeps none",
+                .{ page.who.text, page.who.text },
+            );
+            if (page.in) |in| try before.names_known_check(in);
+            switch (page.act) {
+                .clicks => |text| try before.names_literal_check(text.source, text.text),
+                .types => |types| {
+                    try before.names_literal_check(types.control.source, types.control.text);
+                    if (check_steps.PageStep.name_typed(types.text.text)) |name| {
+                        if (!before.name_known(name)) {
+                            try before.unknown_refuse(types.text.source, name);
+                        }
+                    } else try before.names_literal_check(types.text.source, types.text.text);
+                },
+                .sees => {},
+            }
+            for (page.expected) |answer| {
+                const operation = project_shapes.operation_from_name(
+                    Operation,
+                    answer.action.text,
+                ) orelse {
+                    try before.refuse(.action_unreached, answer.action, "the project has no " ++
+                        "action `{s}`", .{answer.action.text}, "write the action the press " ++
+                        "calls and the status it answers: `-> retry_payment ok`", .{});
+                    continue;
+                };
+                try before.status_check(operation, answer.status);
+            }
+            for (page.page) |*line| try before.page_line_check(line);
+        }
+
+        /// Every `$name` of an id a step is narrowed to has a value.
+        fn names_known_check(before: *Before, word: Word) Error!void {
+            var pos: usize = 0;
+            while (check_steps.name_next(word.text, pos)) |name| {
+                const text = word.text[name.start + 1 .. name.end];
+                if (!before.name_known(text)) {
+                    try before.unknown_refuse(word.part(name.start, name.end), text);
+                }
+                pos = name.end;
+            }
+        }
+
+        /// The words on a button are taken as they are, as a page's text
+        /// is: one with a known `$name` in it would never be found.
+        fn names_literal_check(before: *Before, source: Word, text: []const u8) Error!void {
+            const name = before.name_known_in(text) orelse return;
+            try before.refuse(.value_in_page_text, source, "`${s}` is not looked up here", .{
+                name,
+            }, "write the words the page shows. A value is typed whole: `ann types " ++
+                "\"${s}\" in \"Code\"`", .{name});
+        }
+
         fn request_check(
             before: *Before,
             request: *const check_steps.Request,
         ) Error!void {
             try before.person_note(request.who);
+            if (request.opens) before.opened_note(request.who.text);
             // The path's names, then the body's: in the order written.
             var pos: usize = 0;
             while (check_steps.name_next(request.path.text, pos)) |name| {
@@ -1007,6 +1091,50 @@ test "check: a test of what the project has is let through" {
         const text = try test_check(arena, steps, &refusals);
         try refusals.write(std.io.getStdErr().writer(), .{ .path = "a.test", .content = text });
         try testing.expectEqual(@as(u32, 0), refusals.total);
+    }
+}
+
+test "check: a step on a page is held to the page a person opened, and to the project" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const opens = "ann opens /lamps\n    -> list_lamps ok\n";
+    for ([_][]const u8{
+        opens ++ "ann sees\n    shows \"Lamp\"",
+        opens ++ "ann clicks \"Make\"\n    -> make_lamp ok\n    -> list_lamps ok",
+        test_setup ++ opens ++ "ann clicks \"Make\" in #lamp-$lamp\n    -> nothing",
+        test_setup ++ opens ++ "ann types \"$lamp\" in \"Id\"",
+        // A price is no name.
+        opens ++ "ann types \"$5\" in \"Price\"",
+    }) |steps| {
+        var refusals: Refusals = .{};
+        const text = try test_check(arena, steps, &refusals);
+        try refusals.write(std.io.getStdErr().writer(), .{ .path = "a.test", .content = text });
+        try testing.expectEqual(@as(u32, 0), refusals.total);
+    }
+
+    const Kind = check_refusal.Kind;
+    const cases = [_]struct { Kind, []const u8, []const u8 }{
+        .{ .page_closed, "ann", "ann sees" },
+        .{ .page_closed, "ann", "ann GET /lamps\n  -> list_lamps ok\nann sees" },
+        // Each person has a page of their own.
+        .{ .page_closed, "bob", opens ++ "bob clicks \"A\"\n  -> nothing" },
+        .{ .action_unreached, "make", opens ++ "ann clicks \"A\"\n  -> make ok" },
+        .{ .status_never, "sold", opens ++ "ann clicks \"A\"\n  -> make_lamp sold" },
+        .{ .value_unknown, "\"$lamp\"", opens ++ "ann types \"$lamp\" in \"Id\"" },
+    };
+    for (cases) |case| {
+        var refusals: Refusals = .{};
+        const text = try test_check(arena, case[2], &refusals);
+        errdefer {
+            const stderr = std.io.getStdErr().writer();
+            refusals.write(stderr, .{ .path = "a.test", .content = text }) catch {};
+        }
+        try testing.expectEqual(@as(u32, 1), refusals.total);
+        const refusal = refusals.items.get(0);
+        try testing.expectEqual(case[0], refusal.kind);
+        try testing.expectEqualStrings(case[1], refusal.span.text(text));
     }
 }
 

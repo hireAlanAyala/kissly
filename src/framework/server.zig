@@ -3437,9 +3437,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 // Another program's lock, a disk with no room, a clock
                 // that is wrong: trying again can work.
                 .database_locked, .disk_full, .clock_behind => .nothing_applied,
-                .query_failed, .pack_expired, .pack_private => .failed,
+                .query_failed => .failed,
                 else => {
-                    assert(cause.of_statement());
+                    assert(cause.of_statement() or cause.of_pack());
                     return .failed;
                 },
             };

@@ -34,6 +34,8 @@ going up, with a `.tigerweb` file in it.
 | `schema.sql` | Your tables, as they are now. It makes a new database |
 | `migrations/0001_initial.sql` | How a database gets there: the same first tables. Every later change is a new file ([Changing the tables](where-a-rule-goes.md#changing-the-tables)) |
 | `.tigerweb` | Four settings, one `key = value` a line. `version` is the version of `tiger-web` the project is built with: another one refuses to build it, and says both, so two people on one project never build it differently without knowing. To move to a newer one, write its version here. `data` is the folder of the development database, the project's own if absent: `dev` runs on it, and `failures`, `replay` and `schema reset` read it. `failures_max` is how many failures a server keeps ([When something fails](failures.md#what-is-kept-and-how-much)); it is read at each start. `body_max` is the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
+| `AGENTS.md` | How to work on the project, for an agent that writes it with you: which tool when, and the loop from a rule to a tested feature. It is yours to change; no later `tiger-web` touches it |
+| `tigerweb/guide/` | This guide, as it is for the version you run. Every build brings it up to date, and git and the container's image leave it out. Keep no notes of your own there: the next build deletes any `.md` file in it that is not a page of the guide |
 | `Dockerfile`, `.dockerignore` | A container image for the built project (see Deploy) |
 | `package.json`, `tsconfig.json`, `.gitignore` | The usual |
 | `package-lock.json` | The exact packages the project runs on (tsx 4.22.5, TypeScript 5.9.3, Node's types, and what they need, down to esbuild), the ones the framework's own tests passed with. `npm install` installs those and no newer ones; the first install writes your project's name into the file. Commit it. The framework's own package, `tigerweb-node`, is in it as the folder `tigerweb/node`: `tiger-web` writes that folder at each build, from itself, and npm only links to it. To move to newer packages, change the versions in `package.json` and run `npm install` |
@@ -238,8 +240,8 @@ a server that is not of the files beside it.
   server was started with.
 - To start a sidecar yourself, under a debugger or in a language of your
   own, give the server `--sidecar=<path>`, the socket it is to listen on:
-  it then starts none
-  ([the sidecar protocol](sidecar-protocol.md)).
+  it then starts none. What such a program says to the server is described
+  in the framework's source, in `docs/internal/sidecar-protocol.md`.
 - In a project with workers the server also starts worker processes,
   6 unless `--workers=N` (1 to 16) says otherwise; 2 under `dev`. A worker process runs one
   worker at a time and no request handler ([workers](workers.md),
@@ -656,7 +658,8 @@ no longer say.
 
 It does not read the files `new` once wrote for you, and one of them may
 start the server with a flag that is gone. Make a new project beside yours
-and compare these, and `.gitignore`, `.dockerignore` and `tsconfig.json`:
+and compare these, and `AGENTS.md`, `.gitignore`, `.dockerignore` and
+`tsconfig.json`:
 
 ```
 tiger-web new --ts ../fresh

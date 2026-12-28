@@ -45,13 +45,8 @@
 //!     no-op rather than an error routed through the outer catch.
 //!     Semantically identical to TB's end-to-end behavior, but the
 //!     intent (optional destination) is explicit at the call site.
-//!   - `devhub_coverage` (TB lines 58–95). kcov orchestration:
-//!     build → run tests under ptrace → write HTML report →
-//!     symlink-cleanup for Pages upload. Principled divergences:
-//!     binary names (tiger-*), flat source layout (no `src/`),
-//!     fuzzer set (five tiger-web fuzzers replacing TB's
-//!     lsm_tree/lsm_forest/vopr), events-max 100k vs 500k. Full
-//!     per-line citations on the function's docblock.
+//!   - `devhub_coverage` (TB lines 58–95) is `src/scripts/coverage.zig`:
+//!     a machine that measures runs nothing beside it.
 //!
 //! **Deletions (all principled — tigerbeetle-binary-specific or
 //! scoped to a later phase):**
@@ -88,7 +83,7 @@
 //!     parses per-bench metrics via `get_measurement`, builds
 //!     `MetricBatch`.
 //!   - `CLIArgs` — `sha: []const u8` + `dry_run: bool = false`.
-//!     We don't carry `skip_kcov` (no kcov).
+//!     `skip_kcov` is `coverage.zig`'s.
 //!
 //! **Execution order note (plan 2026-04-22 revision):** at this
 //! file's ship time, `MetricBatch.metrics` carries only primitive +
@@ -122,22 +117,10 @@ pub const CLIArgs = struct {
     /// prints the `MetricBatch` JSON to stdout instead of cloning
     /// devhubdb + pushing.
     dry_run: bool = false,
-    /// Verbatim from TB `CLIArgs` (TB:45). Gates the expensive kcov
-    /// pass so local invocations can skip it; CI leaves the default
-    /// (runs coverage). Name + default + semantics all match TB.
-    skip_kcov: bool = false,
 };
 
 pub fn main(shell: *Shell, _: std.mem.Allocator, cli_args: CLIArgs) !void {
     try devhub_metrics(shell, cli_args);
-
-    // TB lines 51–55 verbatim: coverage follows the metrics pass;
-    // `--skip-kcov` short-circuits it for local runs.
-    if (!cli_args.skip_kcov) {
-        try devhub_coverage(shell);
-    } else {
-        log.info("--skip-kcov enabled, not computing coverage.", .{});
-    }
 }
 
 fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
@@ -530,172 +513,6 @@ fn upload_nyrkio(shell: *Shell, batch: *const MetricBatch) !bool {
     });
     log.info("Nyrkiö metrics uploaded", .{});
     return true;
-}
-
-/// Near-verbatim from TB lines 58–95. Surgical edits bucket-tagged
-/// inline. The kcov invocation shape, symlink-cleanup, seed `92`,
-/// and `exec_stdout("kcov --version")` probe are preserved verbatim.
-///
-/// Divergences, all principled (our repo differs from TB's in layout
-/// and binary names):
-///
-///   - `zig-out/bin/test-unit` → `zig-out/bin/tiger-unit-test` (our
-///     binary, produced by Phase G.0.a's `unit-test-build` step).
-///   - `zig-out/bin/fuzz` → `zig-out/bin/tiger-fuzz` (our binary,
-///     produced by `zig build install`).
-///   - TB's `build vopr:build` + VOPR invocation dropped — no VOPR
-///     analog in tiger-web. Its coverage contribution is replaced
-///     by our full fuzzer set (5 fuzzers) below.
-///   - TB's `build fuzz:build` step → `build install` — our
-///     `tiger-fuzz` is a regular executable, not a separate
-///     test-artifact install.
-///   - TB's LSM fuzz invocations (`lsm_tree`, `lsm_forest`) dropped
-///     — no LSM subsystem. Replaced with our 5 fuzzers (rationale
-///     in the benchmark-tracking plan's G.0.b discussion:
-///     cross-language + concurrent + durable-format boundaries).
-///   - `events-max=500000` → `events-max=100000`. Middle ground
-///     between smoke-mode (10k) and TB's LSM-sized run (500k);
-///     keeps coverage CI bounded at ~1–2 min per fuzzer. Revisit
-///     if coverage % stays flat after more events.
-///   - `--include-path=./src` → `--include-path=./`. Our source is
-///     flat from repo root (no `src/` subdirectory). kcov reports
-///     on everything in the tree including tests and vendored
-///     code; acceptable — the alternative of listing every source
-///     dir (`./framework`, `./scripts`, `./packages`, etc.) would
-///     silently drop coverage for new directories.
-///   - `./src/devhub/coverage` → `./coverage`. Output lives at the
-///     repo root; CI uploads it to Pages via
-///     `actions/upload-pages-artifact` alongside `devhub/data.json`
-///     (see `.github/workflows/ci.yml`).
-/// The events each fuzzer runs under kcov, one count per fuzzer, as
-/// TigerBeetle's devhub names each coverage command's count. Each
-/// command has `shell.exec`'s 10-minute limit; a count is sized to end
-/// well inside it, not the limit raised for all. Times measured
-/// 2026-12-10 on a 28-thread workstation with kcov 43, ReleaseSafe,
-/// seed 92; CI's runner (4 vCPU, kcov 38) is slower by a factor not
-/// measured, so each count leaves room of more than ten times.
-const coverage_events_max = .{
-    .state_machine = 100_000, // 2.6 s.
-    .replay = 100_000, // 3.0 s.
-    // A fuzzer's work grows faster than its events: its log and its
-    // transactions grow with the run, and each restart reads the
-    // whole log and checks every transaction. Without kcov: 2,000
-    // events 0.2 s, 10,000 7.5 s, 20,000 22.7 s; at 100,000 it passed
-    // 10 minutes under kcov on CI (run 48523276263). 10,000 under kcov:
-    // 8.7 s. Its own default is 2,000; its generator-coverage gate
-    // holds from 1,000.
-    .wal_recovery = 10_000,
-    .message_bus = 100_000, // 2.3 s.
-    .row_format = 100_000, // 39.7 s: the slowest left at 100,000.
-    .worker_dispatch = 100_000, // 2.4 s.
-    .codec = 100_000, // 2.3 s.
-    .render = 100_000, // 5.8 s.
-    .cron = 100_000, // A pure state machine: under a second without kcov.
-    .live = 100_000, // A pure state machine against its model.
-    .failure_record = 1_000, // Each event writes, damages and reads a file.
-    .call_text = 10_000,
-    .json_validate = 100_000, // Bytes against std.json: no server, no file.
-    .client_markup = 2_000, // A page through the client's build: about 1 ms each.
-    .client_page = 2_000, // The same build, on pages written as bytes.
-    .json_check = 10_000,
-    .prefetch_params = 100_000, // Bytes through the parameter builder: no server, no file.
-    .migrations = 5_000, // Its default: files, and a sync for each commit.
-    .check_steps = 10_000, // Its default: no file and no server.
-    .check_random = 500, // The least at which its coverage asserts hold.
-    .pack_name = 50_000, // Texts in memory: under 4 s without kcov.
-    .pack_store = 20_000, // The store in memory: under a second without kcov.
-    // Each event is a request through the whole server: fewer of them.
-    .sidecar_answer = 10_000, // 3.7 s.
-    .mutation_turn = 10_000, // 2.6 s without kcov.
-    .streams = 10_000,
-    .worker_lifecycle = 10_000, // Not measured.
-    .files = 20_000, // Its default: most events are a tick.
-    .packs = 5_000, // Its default.
-    .supervisor = 3_000, // Not measured.
-};
-
-fn devhub_coverage(shell: *Shell) !void {
-    var section = try shell.open_section("coverage");
-    defer section.close();
-
-    const kcov_version = shell.exec_stdout("kcov --version", .{}) catch {
-        return error.NoKcov;
-    };
-    log.info("kcov version {s}", .{kcov_version});
-
-    try shell.exec_zig("build unit-test-build", .{});
-    // `--release=safe` matches the release build from
-    // `devhub_metrics` above — without it, the default (debug)
-    // optimize mode rebuilds tiger-web + tiger-fuzz from scratch
-    // (~48s wasted) AND overwrites the release tiger-web that the
-    // SLA benchmark already exercised, leaving a debug binary as
-    // the final state. Passing release here cache-hits on
-    // tiger-web and just builds tiger-fuzz at release mode too.
-    try shell.exec_zig("build --release=safe install", .{}); // produces tiger-fuzz
-
-    // Clean output dir — kcov aggregates across runs if we don't.
-    try shell.project_root.deleteTree("./coverage");
-    try shell.project_root.makePath("./coverage");
-
-    const kcov: []const []const u8 = &.{ "kcov", "--include-path=./", "./coverage" };
-    // tiger-stdx-test's flags-test fixture reads ZIG_EXE (matches
-    // TB's stdx test, which TB wires via `setEnvironmentVariable`
-    // on the test run-artifact). Subprocesses inherit our env, so
-    // ZIG_EXE flows through to kcov → tiger-stdx-test as long as
-    // it's set in our env. Assert presence here with a clear
-    // error rather than letting one stdx test fail cryptically
-    // with EnvironmentVariableNotFound mid-coverage-run.
-    _ = shell.env_get("ZIG_EXE") catch {
-        log.err("ZIG_EXE not set; tiger-stdx-test will fail. " ++
-            "Run via `zig build scripts -- devhub` so ZIG_EXE " ++
-            "is propagated.", .{});
-        return error.MissingZigExe;
-    };
-
-    inline for (.{
-        "{kcov} ./zig-out/bin/tiger-unit-test",
-        "{kcov} ./zig-out/bin/tiger-stdx-test",
-    }) |command| {
-        try shell.exec(command, .{ .kcov = kcov });
-    }
-    // Fuzzer set comes from `src/fuzzers.zig` (single source of truth
-    // shared with fuzz_tests.zig + cfo.zig). A fuzzer added there does
-    // not compile here until it has a count in `coverage_events_max`.
-    const fuzzer_registry = @import("../fuzzers.zig");
-    comptime assert(std.meta.fields(@TypeOf(coverage_events_max)).len ==
-        fuzzer_registry.names.len + fuzzer_registry.names_sidecar.len);
-    inline for (fuzzer_registry.names) |name| {
-        try shell.exec(
-            std.fmt.comptimePrint(
-                "{{kcov}} ./zig-out/bin/tiger-fuzz --events-max={d} {s} 92",
-                .{ @field(coverage_events_max, name), name },
-            ),
-            .{ .kcov = kcov },
-        );
-    }
-    // The fuzzers of the sidecar's project (`tiger-fuzz-sidecar`, also
-    // installed by `build install`).
-    inline for (fuzzer_registry.names_sidecar) |name| {
-        try shell.exec(
-            std.fmt.comptimePrint(
-                "{{kcov}} ./zig-out/bin/tiger-fuzz-sidecar --events-max={d} {s} 92",
-                .{ @field(coverage_events_max, name), name },
-            ),
-            .{ .kcov = kcov },
-        );
-    }
-
-    var coverage_dir = try shell.cwd.openDir("./coverage", .{ .iterate = true });
-    defer coverage_dir.close();
-
-    // kcov adds some symlinks to the output, which prevents upload to
-    // GitHub actions from working. Verbatim from TB:88-93.
-    var it = coverage_dir.iterate();
-    while (try it.next()) |entry| {
-        if (entry.kind == .sym_link) {
-            try coverage_dir.deleteFile(entry.name);
-        }
-    }
 }
 
 /// Verbatim from TB lines 438–452.

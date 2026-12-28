@@ -17,7 +17,8 @@
 //!   - One program can be run as several processes that share its tests
 //!     (`--shared=`): each takes the next one nobody has, and writes
 //!     down what it ran, for the build to check (`test_shared` in
-//!     `build.zig`).
+//!     `build.zig`). And they can be given one part of the tests
+//!     (`--part=2/3`), the rest being for other machines.
 //!
 //! Left out of Zig's: the coverage-guided fuzzing of `std.testing.fuzz`,
 //! which no test uses (the fuzzers are programs of their own,
@@ -57,6 +58,9 @@ var step_buffer: [64]u8 = undefined;
 /// a program that runs all of its own (ours).
 var shared_dir: ?std.fs.Dir = null;
 var shared_record: std.fs.File = undefined;
+
+/// The tests this program is for: the others are another machine's (ours).
+var part: stdx.Part = .whole;
 
 /// Set by what a test may leave behind when it fails and the next test
 /// is not to find: `framework/marks.zig` (ours).
@@ -98,6 +102,9 @@ pub fn main() void {
         } else if (std.mem.startsWith(u8, arg, "--shared=")) {
             shared_open(arg["--shared=".len..]) catch
                 @panic("--shared: the record could not be made");
+        } else if (std.mem.startsWith(u8, arg, "--part=")) {
+            part = stdx.Part.parse(arg["--part=".len..]) orelse
+                @panic("--part: a number and how many, as 2/3");
         } else {
             @panic("unrecognized command line argument");
         }
@@ -222,8 +229,9 @@ fn mainServer() !void {
                 testing.allocator_instance = .{};
                 log_err_count = 0;
                 const index = try server.receiveBody_u32();
-                // Another process has it: to the build, skipped here (ours).
-                if (!try shared_take(index)) {
+                // Another machine's, or another process has it: to the
+                // build, skipped here (ours).
+                if (!part.holds(index) or !try shared_take(index)) {
                     try server.serveTestResults(.{ .index = index, .flags = .{
                         .fail = false,
                         .skip = true,
@@ -282,6 +290,7 @@ fn mainTerminal() void {
     @disableInstrumentation();
     // The build's to ask for, and to check afterwards (ours).
     if (shared_dir != null) @panic("--shared: only with --listen=-");
+    if (part.count > 1) @panic("--part: only with --listen=-");
     const test_fn_list = builtin.test_functions;
     var ok_count: usize = 0;
     var skip_count: usize = 0;

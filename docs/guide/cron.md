@@ -145,7 +145,7 @@ That works for a time a person's action sets. A time that one cron sets
 and another cron acts on has no such minute in a test: all your crons run
 together there, which they never do on a server. A step makes one of
 them late, `end_holds runs 20s late`, and the test stands in between
-([testing](testing.md#time)).
+([a cron that comes late](testing-workers-and-time.md#a-cron-that-comes-late)).
 
 ## The batch pattern
 

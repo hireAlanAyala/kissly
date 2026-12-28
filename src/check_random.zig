@@ -710,7 +710,7 @@ pub const Random = struct {
                     end.status = .{ .text = random.status_of(action, operation) };
                 },
                 .let, .at, .after, .packs, .runs_late, .expect => {},
-                .plays => unreachable,
+                .plays, .page => unreachable,
             }
         }
         return filled;
@@ -1119,6 +1119,16 @@ fn ending_line(writer: anytype, worker: []const u8, how: []const u8, why: []cons
     });
 }
 
+/// What a status no request reached is: the line is read by somebody who
+/// has not read the guide. Every status but `ok` is a refusal.
+const unreached_refusal = "a refusal nobody has seen work, or one that cannot happen";
+const unreached_ok = "nobody has seen this action work";
+
+fn unreached_why(key: []const u8) []const u8 {
+    assert(key.len > 0);
+    return if (std.mem.endsWith(u8, key, " ok")) unreached_ok else unreached_refusal;
+}
+
 /// The actions nothing sent and the statuses nothing reached: of each the
 /// first `unreached_shown_max`, and how many more.
 fn missed_write(
@@ -1138,7 +1148,7 @@ fn missed_write(
         });
     }
     for (unreached[0..@min(unreached.len, max)]) |key| {
-        try writer.print("never reached  {s}\n", .{key});
+        try writer.print("never reached  {s}: {s}\n", .{ key, unreached_why(key) });
     }
     if (unreached.len > max) {
         try writer.print("never reached  {d} more: grep \"NOT REACHED\" audit.txt\n", .{
@@ -1314,7 +1324,8 @@ fn mistake_of(arena: std.mem.Allocator, operation: *const check_failure.Operatio
     // The server had no room, or the simulation no time: production's to
     // hold, and nothing of the code's.
     if (failure_record.kind_of(failed.cause) == .infrastructure) return null;
-    // A file named again long after it was added: the server refuses it of a
+    // A file named long after it was added, or one that another request
+    // saved: what is made up does both, and the server refuses it of a
     // visitor too, whatever the code does.
     if (failed.cause.of_pack()) return null;
     const end = std.mem.indexOfScalar(u8, failed.text, '\n') orelse failed.text.len;
@@ -1550,7 +1561,8 @@ const testing = std.testing;
 
 test "random: what was missed is a screen: twenty of each kind, and how many more" {
     const sent = "never sent     pay: a test that sends it says what its data is\n";
-    const reached = "never reached  pay refused\n";
+    const reached = "never reached  pay refused: a refusal nobody has seen work, or one that " ++
+        "cannot happen\n";
     const sent_more = "never sent     {d} more: grep \"NOT REACHED\" audit.txt\n";
     const reached_more = "never reached  {d} more: grep \"NOT REACHED\" audit.txt\n";
     const max = unreached_shown_max;
@@ -1574,6 +1586,18 @@ test "random: what was missed is a screen: twenty of each kind, and how many mor
         try missed_write(written.writer(), actions[0..counts[0]], keys[0..counts[1]]);
         try testing.expectEqualStrings(expected.items, written.items);
     }
+
+    // `ok` is no refusal.
+    var written = std.ArrayList(u8).init(testing.allocator);
+    defer written.deinit();
+
+    try missed_write(written.writer(), &.{}, &.{ "pay ok", "pay look" });
+    try testing.expectEqualStrings(
+        "never reached  pay ok: nobody has seen this action work\n" ++
+            "never reached  pay look: a refusal nobody has seen work, or one that cannot " ++
+            "happen\n",
+        written.items,
+    );
 }
 
 test "random: a mistake is known again by its words, whatever its ids" {

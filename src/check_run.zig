@@ -33,6 +33,7 @@ const auth = @import("framework/auth.zig");
 const authorizer = @import("framework/authorizer.zig");
 const check_failure = @import("check_failure.zig");
 const check_page = @import("check_page.zig");
+const check_pages = @import("check_pages.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
 const check_steps = @import("check_steps.zig");
 const checksum = @import("framework/checksum.zig").checksum;
@@ -165,6 +166,9 @@ pub const Setup = struct {
     /// Whether what a step expects is held to what it came to. A run that
     /// `check` makes up expects nothing: `StepRun` says what each came to.
     expects: bool = true,
+    /// The process of the pages a test opens (`check_pages.zig`); none,
+    /// and no test here opens one.
+    pages: ?*check_pages.Process = null,
 };
 
 pub const Result = struct {
@@ -251,6 +255,7 @@ pub const Play = struct {
             .commits_start = sim.storage.commits.counter,
             .expects = setup.expects,
             .learn = setup.learn,
+            .pages = if (setup.pages) |process| .{ .process = process } else null,
         };
         errdefer play.runner.scratch.deinit();
 
@@ -300,6 +305,7 @@ pub const Play = struct {
 
     pub fn close(play: *Play) void {
         if (play.setup.learn) |learn| learn.run_end();
+        if (play.runner.pages) |*pages| pages.close();
         play.runner.scratch.deinit();
         play.runner.sim.stop();
         play.* = undefined;
@@ -340,18 +346,47 @@ pub const Runner = struct {
     /// Why nothing more can be asked of this server: a handler that ended
     /// its process or never answered, or a step too long.
     stopped: ?anyerror = null,
+    /// The pages its people have open, when the command has any.
+    pages: ?check_pages.Session = null,
 
     pub const Sent = struct { path: []const u8, body: ?[]const u8 };
 
     /// A browser: its cookies, and the calls its page made.
-    const Person = struct {
+    pub const Person = struct {
         name: []const u8,
         cookie: ?[]const u8 = null,
         calls: u32 = 0,
+        /// They opened a page (`opens`), which runs its own code.
+        page_open: bool = false,
     };
 
     fn play(runner: *Runner, step: *const Step, index: u32) !?Failure {
         runner.operations = .empty;
+        if (runner.pages) |*pages| pages.step_begin();
+        const played = runner.play_checked(step, index);
+        var failure = played catch |err| return runner.error_fail(step, index, err);
+        if (failure) |*found| try check_pages.failure_fill(runner, found);
+        return failure;
+    }
+
+    fn error_fail(runner: *Runner, step: *const Step, index: u32, err: anyerror) !?Failure {
+        const Words = struct { label: []const u8, note: []const u8 };
+        const words: Words = if (check_pages.error_words(err)) |found|
+            .{ .label = found.label, .note = found.note }
+        else if (try simulation_error(runner.arena, err, runner.sim.call_operation)) |found|
+            .{ .label = found.label, .note = found.note }
+        else
+            return err;
+        runner.stopped = err;
+        try runner.step_done(null);
+        var failure = try runner.fail(index, step_at(step), "{s}", .{words.label});
+        failure.note = words.note;
+        try check_pages.failure_fill(runner, &failure);
+        return failure;
+    }
+
+    /// The step, and what holds of every step whatever it expects.
+    fn play_checked(runner: *Runner, step: *const Step, index: u32) !?Failure {
         const played = switch (step.action) {
             .request => |*request| runner.request_play(request, index),
             .worker_end => |*end| runner.worker_end_play(end, index),
@@ -361,18 +396,14 @@ pub const Runner = struct {
             .after => |after| runner.after_play(after, index),
             .packs => |*packs| runner.packs_play(packs),
             .runs_late => |*late| runner.runs_late_play(late, index),
+            .page => |*page| check_pages.play(runner, page, index),
             // Its list's steps are in its place (`check_lists.expand`).
             .plays => unreachable,
         };
-        const failure = played catch |err| {
-            const words = try simulation_error(runner.arena, err, runner.sim.call_operation) orelse
-                return err;
-            runner.stopped = err;
-            try runner.step_done(null);
-            const label = try runner.fail(index, step_at(step), "{s}", .{words.label});
-            return label.noted(words.note);
-        };
+        const failure = try played;
         if (failure != null or !runner.expects) return failure;
+        // A page another person has open may be what this step broke.
+        if (try check_pages.step_failure(runner, index, step_at(step))) |found| return found;
         // Whatever the step expects, an operation of it that gave no
         // status is a mistake in the application.
         for (runner.steps.items[index].operations) |*operation| {
@@ -386,12 +417,15 @@ pub const Runner = struct {
         return switch (step.action) {
             .request => |*request| request.expected.action,
             .worker_end => |*end| end.status,
+            .page => |*page| page.who,
             else => step.line,
         };
     }
 
-    /// The step's end: what it did is read, and kept.
-    fn step_done(runner: *Runner, page: ?[]const u8) !void {
+    /// The step's end: what it did is read, and kept. The pages that
+    /// are open come to rest first: what they then ask for is the step's.
+    pub fn step_done(runner: *Runner, page: ?[]const u8) !void {
+        try check_pages.rest(runner);
         try runner.operations_take();
         try runner.steps.append(runner.arena, .{
             .operations = runner.operations.items,
@@ -411,7 +445,7 @@ pub const Runner = struct {
         return (try file.stat()).size;
     }
 
-    fn fail(
+    pub fn fail(
         runner: *Runner,
         index: u32,
         at: Word,
@@ -454,11 +488,20 @@ pub const Runner = struct {
             assert(std.mem.startsWith(u8, cookie, auth.cookie_name ++ "="));
             person.cookie = cookie[0 .. std.mem.indexOfScalar(u8, cookie, ';') orelse cookie.len];
         }
-        const page = try check_page.text_of(runner.arena, response.bytes);
-        try runner.step_done(page);
-        const answer: ?*const Operation = for (runner.operations.items) |*operation| {
-            if (operation.kind == .request) break operation;
+        // What the request itself ran, before its page asks for more.
+        try runner.operations_take();
+        const answer_at: ?usize = for (runner.operations.items, 0..) |*operation, at| {
+            if (operation.kind == .request) break at;
         } else null;
+        const page = if (request.opens) page: {
+            try check_pages.opened(runner, person, runner.sent.?.path, response.bytes);
+            break :page try check_pages.text_of(runner, person.name);
+        } else try check_page.text_of(runner.arena, response.bytes);
+        try runner.step_done(page);
+        const answer: ?*const Operation = if (answer_at) |at|
+            &runner.operations.items[at]
+        else
+            null;
         if (!runner.expects) {
             // It is left out of what is kept of the run, so that it must
             // leave nothing.
@@ -504,7 +547,7 @@ pub const Runner = struct {
         return shown;
     }
 
-    fn person_of(runner: *Runner, name: []const u8) *Person {
+    pub fn person_of(runner: *Runner, name: []const u8) *Person {
         for (runner.people.slice()) |*person| {
             if (std.mem.eql(u8, person.name, name)) return person;
         }
@@ -534,7 +577,7 @@ pub const Runner = struct {
             check_steps.method_text(request.method),
             path,
         });
-        if (App.engine_build != 0 and from == .script) {
+        if (App.engine_build != 0 and from == .script and !request.opens) {
             // Its page is the person's: a number that is never zero.
             person.calls += 1;
             const page = checksum(person.name) | 1;
@@ -632,7 +675,7 @@ pub const Runner = struct {
 
     /// The operations that ran since the last read, each with its last
     /// CALL's answer, are the step's.
-    fn operations_take(runner: *Runner) !void {
+    pub fn operations_take(runner: *Runner) !void {
         defer _ = runner.scratch.reset(.retain_capacity);
 
         const arena = runner.arena;
@@ -1053,12 +1096,14 @@ pub const Runner = struct {
         // Bounded: each turn passes at least a tick, and either a day or
         // to something due, of which a step has so many at most.
         while (left > 0) {
-            const passed: u32 = @intCast(@min(left, sim.ticks_until_due()));
+            const page_ticks = check_pages.timer_ticks(runner) orelse left;
+            const passed: u32 = @intCast(@min(left, sim.ticks_until_due(), page_ticks));
             runner.crons_hold(passed);
             sim.time_pass(passed);
             left -= passed;
             try sim.settle();
             try runner.operations_take();
+            try check_pages.time_told(runner);
             const ran = runner.operations.items.len;
             if (ran > check_steps.step_operations_max) return error.StepTooLong;
         }
@@ -1319,7 +1364,7 @@ pub const Runner = struct {
 /// request's headers (`http.max_header_size`, 8,192 bytes), so that the
 /// cookie and the other headers fit beside it. The server refuses a
 /// longer one itself, before any handler.
-const http_path_max = 4_096;
+pub const http_path_max = 4_096;
 
 /// What of the simulation's own errors is the project's doing, in a
 /// developer's words; null for the others.
@@ -1411,6 +1456,37 @@ pub const Values = struct {
         const id = checksum(name);
         assert(id != 0);
         return id;
+    }
+
+    /// A text with its values in the place of its names, as they are:
+    /// the id of an element (`in #order-$order`).
+    pub fn text_filled(values: *Values, text: []const u8) ![]const u8 {
+        var filled: std.ArrayListUnmanaged(u8) = .empty;
+        var pos: usize = 0;
+        while (check_steps.name_next(text, pos)) |name| {
+            try filled.appendSlice(values.arena, text[pos..name.start]);
+            pos = name.end;
+            try values.plain_write(&filled, text[name.start + 1 .. name.end]);
+        }
+        try filled.appendSlice(values.arena, text[pos..]);
+        return filled.items;
+    }
+
+    /// What a step types: the value of a `$name` when the text is one,
+    /// whole; else the text.
+    pub fn typed(values: *Values, text: []const u8) ![]const u8 {
+        const name = check_steps.PageStep.name_typed(text) orelse return text;
+        var filled: std.ArrayListUnmanaged(u8) = .empty;
+        try values.plain_write(&filled, name);
+        return filled.items;
+    }
+
+    fn plain_write(values: *Values, filled: *std.ArrayListUnmanaged(u8), name: []const u8) !void {
+        switch (try values.get_or_new(name)) {
+            .null => unreachable,
+            .text => |text| try filled.appendSlice(values.arena, text),
+            else => |number| try check_steps.value_write(filled.writer(values.arena), number),
+        }
     }
 
     /// A path with its values in the place of its names, each written as

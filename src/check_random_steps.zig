@@ -510,7 +510,7 @@ pub const Generator = struct {
                 try std.mem.concat(arena, u8, &.{ "$", packs.name.text }),
             ),
             .expect, .at, .after, .runs_late => {},
-            .plays => unreachable,
+            .plays, .page => unreachable,
         }
         for (texts.const_slice()) |text| {
             var pos: usize = 0;
@@ -2147,7 +2147,7 @@ fn story_action(
             return .{ .packs = copy };
         },
         .at, .after => return action.*,
-        .expect, .runs_late, .plays => unreachable,
+        .expect, .runs_late, .plays, .page => unreachable,
     }
 }
 

@@ -343,7 +343,7 @@ signals it").
      `shm_file_descriptor`, `buf` → `buffer`, `len` → `length` throughout
      worker files. Comment punctuation (capital, period).
    - Consolidate RESULT-frame builder across test files (3 copies).
-   - Protocol spec: `docs/guide/sidecar-protocol.md`.
+   - Protocol spec: `docs/internal/sidecar-protocol.md`.
    - SHM discovery: slot_count + frame_max in RegionHeader.
    - prefetchKeyMap codegen (no runtime fn.toString() hack).
    - Decision doc: `docs/internal/decision-worker-query-transport.md`.
@@ -1642,7 +1642,7 @@ An item ticked off was fixed after; how is said at its end.
   sidecar prefetch and worker query takes this path. `row_format_fuzz`
   checks Zig against Zig and the example schema is NOT NULL
   throughout, which is why nothing caught it.
-  `docs/guide/sidecar-protocol.md` also gives the column layout wrongly
+  `docs/internal/sidecar-protocol.md` also gives the column layout wrongly
   (the code writes the tag, a 2-byte name length, then the name).
   Fixed (protocol version 8): each value carries its own tag, as the
   guide already said and as a parameter does, and a column is its name
@@ -1949,7 +1949,7 @@ Reported by the same checks and not yet looked at again:
 
 Documents that contradict the code: `docs/guide/live-partial-updates.md`
 (a builder deleted in March; rewritten 2026-12-11), `docs/guide/pagination.md`,
-`docs/guide/scaling.md`, `docs/guide/sidecar-protocol.md` (8 slots; the
+`docs/guide/scaling.md`, `docs/internal/sidecar-protocol.md` (8 slots; the
 code has 4), and the inbox, tick and outbox loop that CLAUDE.md still
 describes, removed 2026-04-04. Seen 2026-12-09: CLAUDE.md's logging
 section names `timeout_idle` in `server.zig` and a "timed out" mark;

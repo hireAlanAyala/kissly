@@ -6,6 +6,100 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#182](https://github.com/hireAlanAyala/tiger_web/pull/182)
+
+  A visitor can no longer save another person's photo as their own.
+
+  - Once an action has saved a file's name, a request may save that name again only when a row
+    its `prefetch` read holds it, a public file's as the whole of a column. This was so for a
+    private file an hour after its upload. It now holds for public files too, and from the
+    first save on.
+  - Breaking: an action that writes a saved name without reading its row is refused whole, with
+    the cause `pack_not_read` (it was `pack_private`). Look at an action that can arrive twice,
+    a form that sends a photo's name back, and an action that moves a file to another row: each
+    reads the row that holds the name in its `prefetch`.
+  - A public photo's address pasted into a longer text, such as a comment, is saved as text. The
+    rule is for a value that is the name and nothing else.
+  - A worker's action and a cron are not asked, as before.
+
+- [#182](https://github.com/hireAlanAyala/tiger_web/pull/182)
+
+  The checks of a pull request end sooner, and run what they ran.
+
+  - The project tests run on three machines, `test` and `test-arm64` on two each, and coverage
+    apart from the benchmarks. `-Dtest-project-part=2/3` runs one part of the project tests here.
+  - The heavy checks are skipped for a change to the Markdown of `docs/plans/` and
+    `docs/internal/` alone, as for `site/`.
+  - The gates run each fuzzer as CI's coverage does, with its events and its fixed seed.
+  - The message bus's fuzzer tried one connection a run, and half its runs ended within five
+    steps. It now tries one after another, and fails when it did not reach what it is for.
+  - For whoever works on Kissly; nothing changes for an application.
+
+- [#182](https://github.com/hireAlanAyala/tiger_web/pull/182)
+
+  A test presses the page's own buttons.
+
+  - `ann opens /orders/$order` gives a person a page that stays open and runs its own script.
+    `ann clicks "Try the payment again"`, `ann types "Lamp" in "Name"` and `ann sees` are what she
+    does on it. Under a press, each `-> action status` is a request the page really sent;
+    `-> nothing` is a press that sends none. `shows` and `hides` then read the open page.
+  - A live page changes when another person writes, with no step asking: `bob sees`. It stays
+    live while the test lets time pass, a day too.
+  - A step on a page that fails shows the page, the requests the pages sent with what answered, and
+    what the browser's script reported.
+  - The page runs in node on jsdom 31.3.0, and not in a browser. `check` installs it into
+    `tigerweb/pages/` the first time it plays a test that opens a page (29 packages, 23 MB), from
+    a lockfile with checksums, and runs no install script. It is no part of a server. A project
+    with no such test gets none of it, and a test that opens no page, run by its name, needs none.
+  - What jsdom does not have (sizes, `localStorage`, a canvas, a module script, `confirm()`, a
+    file to choose) fails the step that uses it as "not tested here". A page that only has such a
+    thing is tested.
+  - A script that never ends fails its step after 30 seconds, and the tests after it are played.
+  - Not built: playing the same tests in a real browser, and pressing every button of a page
+    with nothing written. `docs/plans/page-tests.md` says what each waits for.
+  - `gaps/page-script` is closed: `bash src/scripts/gaps.sh` finds it.
+  - How to write them: `docs/guide/testing-pages.md`.
+
+- [#182](https://github.com/hireAlanAyala/tiger_web/pull/182)
+
+  The guide to `tiger-web check` is three short pages, and the tool says the rest itself.
+
+  - `docs/guide/testing.md` was one page of 6,141 words. It is now the first test and one table
+    of every step (1,262 words), `testing-workers-and-time.md` (798) and `testing-check.md`
+    (798). The tutorial ends by writing its rule as a test, and seeing it fail.
+  - `tiger-web check --help` says the order of a run, where each kind of line goes, the exit
+    codes and the line for CI, and `reference-cli.md` shows each command's own help. The old
+    help said notes are on standard error: the notes on tests are on standard output.
+  - `audit.txt` explains four more of its words in its first lines: `NOT REACHED`, `NOT RUN`,
+    `NOT SEEN` (with `NEVER ENTERED` and `NEVER LEFT`), and `writes` and `deletes`. A list
+    written before is written again with them, and nothing waits for you.
+  - `never reached  create_order total_too_large` now ends in what that is: "a refusal nobody
+    has seen work, or one that cannot happen". Of an `ok`: "nobody has seen this action work".
+  - `docs/guide/testing-errors.md` is new: every `error[...]` that `check` refuses a test for,
+    with an example. `./zig/zig build check-errors` writes it: each example is a test of a small
+    shop, read by the parser and held to that shop, so the page shows what `check` prints. A
+    test fails when an example is not refused once for its kind, and `ci -- scan` when the page
+    is stale.
+  - The pages are held to the code (`docs_check.zig`, run by `tidy`): each row of the table is a
+    step the parser takes, and each word and method of the format has a row; what a page shows
+    `check` printing is a file a test compares; a page over its word budget is refused.
+
+- [#182](https://github.com/hireAlanAyala/tiger_web/pull/182)
+
+  A new project tells an agent how to work on it, and has the guide in it.
+
+  - `tiger-web new` writes an `AGENTS.md`: which tool to use when, how to go from a rule to a tested
+    feature, and how the code is written. It is yours from then on: no build changes it, or adds it
+    to a project that has none.
+  - Every project has the guide of the version it is built with, in `tigerweb/guide/`. `new` writes
+    it and each build brings it up to date; git leaves it out, and so does a new project's
+    container image. An older project's image leaves it out with a line in `.dockerignore`:
+    `tigerweb/guide`.
+  - The page of the protocol between the server and the processes that run your handlers has left
+    the guide: it is for whoever writes a language's adapter, and is in the framework's source,
+    `docs/internal/sidecar-protocol.md`.
+  - What the build and `check` say names a page where your project has it.
+
 - [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
 
   The build reads a regular expression as one.

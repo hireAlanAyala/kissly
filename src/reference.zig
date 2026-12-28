@@ -190,21 +190,42 @@ const cli_head =
 
 fn cli_write(writer: anytype) !void {
     try writer.writeAll(cli_head);
-    try program_write(writer, "The CLI", cli_arguments.CLIArgs);
+    try program_write(writer, "The CLI", cli_arguments.CLIArgs, .own);
     try writer.writeAll("\n");
-    try program_write(writer, "The project's server", server_arguments.Command);
+    try program_write(writer, "The project's server", server_arguments.Command, .in_program);
 }
 
-fn program_write(writer: anytype, comptime title: []const u8, comptime Program: type) !void {
+/// Where a command's `--help` is: the server's help holds every
+/// command's whole; the CLI's holds a line or two of each, and a
+/// command says the rest when asked (`tiger-web check --help`: the
+/// order of a run, its exit codes, the line for CI, which no other page
+/// of the guide says).
+const CommandHelp = enum { own, in_program };
+
+fn program_write(
+    writer: anytype,
+    comptime title: []const u8,
+    comptime Program: type,
+    comptime command_help: CommandHelp,
+) !void {
     try writer.print("## {s}\n\n```text\n{s}```\n", .{ title, Program.help });
     inline for (@typeInfo(Program).@"union".fields) |command| {
-        try command_write(writer, command.name, command.type);
+        try command_write(writer, command.name, command.type, command_help);
     }
 }
 
-fn command_write(writer: anytype, comptime name: []const u8, comptime Args: type) !void {
+fn command_write(
+    writer: anytype,
+    comptime name: []const u8,
+    comptime Args: type,
+    comptime command_help: CommandHelp,
+) !void {
     const fields = @typeInfo(Args).@"struct".fields;
     try writer.print("\n### `tiger-web {s}`\n\n", .{name});
+    switch (command_help) {
+        .own => try writer.print("```text\n{s}```\n\n", .{Args.help}),
+        .in_program => {},
+    }
     comptime var named_count: usize = 0;
     comptime var positional_count: usize = 0;
     comptime var positional = false;

@@ -55,7 +55,7 @@ test "scaffolded project: a file is packed by a page and a worker, and shown, in
     // Its own tests, each file added by a `packs`, and requests of `check`'s,
     // which add theirs.
     try project_tests_check.check_expect(shell, project, 0, .{
-        .stdout = "2 tests passed, 10 steps\n" ++
+        .stdout = "3 tests passed, 14 steps\n" ++
             "6400 random requests in 32 runs: nothing went wrong\n",
     });
 

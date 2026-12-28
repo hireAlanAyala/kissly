@@ -86,7 +86,7 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
     try dir.makeDir("src");
     const none = "error: there is no action in src/\n" ++
         "  = why: a test and a recorded call each run the project's actions\n" ++
-        "  = help: write one: docs/guide/your-first-app.md\n";
+        "  = help: write one: tigerweb/guide/your-first-app.md\n";
     try refused(shell, clone, "check", none);
     try shell.pushd(clone);
     defer shell.popd();

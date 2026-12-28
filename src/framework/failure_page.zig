@@ -93,9 +93,11 @@ pub const Words = enum {
     /// kept (cause `pack_expired`). Outcome `failed`: the same request
     /// fails again, and the file added again does not.
     file_expired,
-    /// The request saves the address of a private file that whoever sent
-    /// it was not shown (cause `pack_private`). Outcome `failed`.
-    file_private,
+    /// The request saves the name of a file that a save before it named,
+    /// and that no row its handle read holds (cause `pack_not_read`): the
+    /// address of another person's file, or the same request again.
+    /// Outcome `failed`.
+    file_saved,
 
     /// What a request refused for `cause` is told.
     pub fn of(cause: ?failure_record.Cause, client: http.Client) Words {
@@ -103,7 +105,7 @@ pub const Words = enum {
             // The engine's call can be given what its script does.
             .items_undeliverable => if (client == .navigation) .needs_script else .outcome,
             .pack_expired => .file_expired,
-            .pack_private => .file_private,
+            .pack_not_read => .file_saved,
             else => .outcome,
         };
     }
@@ -133,9 +135,9 @@ fn words_wording(comptime outcome: Outcome, comptime words: Words) Wording {
                 "A file was added too long ago",
                 "Nothing was changed. Please add the file again.",
             },
-            .file_private => .{
-                "This is the address of a private file",
-                "Nothing was changed. Add the file itself.",
+            .file_saved => .{
+                "This file is already saved",
+                "Nothing was changed. To use it here too, add the file itself.",
             },
         };
         const marker = wording(.failed).marker;
@@ -224,7 +226,7 @@ fn navigation_document(comptime words: Wording, comptime with_reference: bool) [
 fn words_valid(outcome: Outcome, words: Words) bool {
     return switch (words) {
         .outcome => true,
-        .needs_script, .file_expired, .file_private => outcome == .failed,
+        .needs_script, .file_expired, .file_saved => outcome == .failed,
     };
 }
 
@@ -968,7 +970,7 @@ pub const Notice = enum {
     not_done,
     /// `failed`, with what `Words` says of it.
     file_expired,
-    file_private,
+    file_saved,
 
     pub fn of(outcome_value: Outcome, words: Words) Notice {
         assert(words_valid(outcome_value, words));
@@ -977,7 +979,7 @@ pub const Notice = enum {
             .failed => switch (words) {
                 .outcome => .failed,
                 .file_expired => .file_expired,
-                .file_private => .file_private,
+                .file_saved => .file_saved,
                 // Said to a navigation alone.
                 .needs_script => unreachable,
             },
@@ -988,7 +990,7 @@ pub const Notice = enum {
     fn outcome_of_notice(notice: Notice) ?Outcome {
         return switch (notice) {
             .nothing_applied => .nothing_applied,
-            .failed, .file_expired, .file_private => .failed,
+            .failed, .file_expired, .file_saved => .failed,
             .saved_not_shown => .saved_not_shown,
             .out_of_date, .not_done => null,
         };
@@ -1001,7 +1003,7 @@ fn notice_wording(comptime notice: Notice) Wording {
         .failed => wording(.failed),
         .saved_not_shown => wording(.saved_not_shown),
         .file_expired => words_wording(.failed, .file_expired),
-        .file_private => words_wording(.failed, .file_private),
+        .file_saved => words_wording(.failed, .file_saved),
         .out_of_date => .{
             .heading = "This page is out of date.",
             .paragraph = "Nothing was changed. Reload to continue.",

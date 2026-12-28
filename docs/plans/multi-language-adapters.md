@@ -192,7 +192,7 @@ Rust against TypeScript, read on main at `ae01978b`:
   `unpack(name, {})` and `pack(bytes, { type, public })`. In TypeScript
   they are there; Rust has none of the three. The server's side is the
   same for every language: a render's item, and two modes of a worker's
-  QUERY (`docs/guide/sidecar-protocol.md`).
+  QUERY (`docs/internal/sidecar-protocol.md`).
 - Text in markup: written as it is in TypeScript, escaped by `html!` in
   Rust. The owner deferred escaping in TypeScript again (2026-12-26),
   so the two differ until it is built (`todo.md`, "Escaping in a

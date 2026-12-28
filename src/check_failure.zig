@@ -135,8 +135,8 @@ pub fn cause_words(cause: failure_record.Cause) []const u8 {
         .refusal_unkept => "it wrote, and then refused without `keep: true`",
         .pack_expired => "it saved a file that was added over an hour before and never saved, " ++
             "and nothing of it is saved",
-        .pack_private => "it saved the name of a private file that none of its rows holds, and " ++
-            "nothing of it is saved",
+        .pack_not_read => "it saved the name of a file that was saved before and that none of " ++
+            "its rows holds, and nothing of it is saved",
         .pack_not_shown => "its render answered with a file that cannot be shown",
         .status_unknown => "its status is not one the build read in it",
         .get_writes => "a GET wrote",
@@ -158,6 +158,10 @@ pub const Failure = struct {
     note: ?[]const u8 = null,
     /// The page the step was answered with, where it says more.
     page: ?[]const u8 = null,
+    /// The requests the open pages sent in the step, a line each, and
+    /// what the browser's engine reported in them (`check_pages.zig`).
+    sent: ?[]const u8 = null,
+    reports: ?[]const u8 = null,
     /// The step whose writes matter: the last that wrote what a SELECT
     /// read; null when none did. For any other step, itself.
     wrote: ?u32 = null,
@@ -279,6 +283,8 @@ pub fn write(writer: anytype, context: *const Context, failure: *const Failure) 
     if (failure.page) |page| {
         try lines_write(writer, gutter, "page", if (page.len == 0) "empty" else page);
     }
+    if (failure.sent) |sent| try lines_write(writer, gutter, "sent", sent);
+    if (failure.reports) |reports| try lines_write(writer, gutter, "reports", reports);
     if (failure.begun_here) return writer.writeAll("\n");
     try wrote_write(writer, gutter, context, failure);
     try ran_write(writer, gutter, context.steps[failure.wrote orelse failure.step].operations);

@@ -175,7 +175,7 @@ The developer gets the detail in the log; the page never shows it.
 
 Updated on 2026-12-10: `decision-always-200.md` (its December
 exceptions, 503 and 500, are gone from the code),
-`decision-teapot.md`, `docs/guide/sidecar-protocol.md` (what the client
+`decision-teapot.md`, `docs/internal/sidecar-protocol.md` (what the client
 gets for each refusal), and `decision-worker-api.md` (native and
 sidecar give the same answers from the server; a TypeScript `worker`
 call refused by the SDK is (a)). `decision-sidecar-fault-model.md`

@@ -115,7 +115,15 @@ pub const Inputs = struct {
     pub fn test_add(inputs: *Inputs, written: *const check_steps.Test) !void {
         const arena = inputs.arena;
         assert(written.steps.len > 0);
-        try inputs.stories.append(arena, written.steps);
+        // A run of its own has no page: of a test that opens one, the
+        // story is what comes before, and what its requests send is
+        // learned all the same.
+        const story_length = for (written.steps, 0..) |*step, index| switch (step.action) {
+            .page => break index,
+            .request => |*request| if (request.opens) break index,
+            else => {},
+        } else written.steps.len;
+        try inputs.stories.append(arena, written.steps[0..story_length]);
         var packs: std.ArrayListUnmanaged(Packs) = .empty;
         for (written.steps) |*step| {
             if (step.action == .packs) try packs.append(arena, step.action.packs);
@@ -141,7 +149,8 @@ pub const Inputs = struct {
             .after => |after| try inputs.afters.append(arena, after),
             .packs => |*packs_one| try inputs.people.put(arena, packs_one.who.text, {}),
             // How late a cron runs is each run's own (`Generator.crons_late`).
-            .expect, .let, .at, .runs_late => {},
+            // What a press sends is the page's to say, as a test runs.
+            .expect, .let, .at, .runs_late, .page => {},
             // Its list's steps are in its place.
             .plays => unreachable,
         };

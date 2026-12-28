@@ -121,14 +121,38 @@ pub const CheckArgs = struct {
         \\                                                 refused, or there is none
         \\
     ;
-    pub const help = "Usage:\n" ++ usage ++
+    /// What the guide leans on (`docs/guide/testing.md` and the pages
+    /// beside it): the order of a run, where each kind of line goes, the
+    /// exit codes and the line for CI are said here and on no page.
+    pub const help =
+        \\Usage:
+        \\  tiger-web check [tests/<name>.test ...]
         \\
-        \\  A refused test (one with a mistake in it) is said, and the others are
-        \\  played. The results are on standard output; a refusal, a note and what a
-        \\  build says are on standard error.
+        \\  Plays the project's tests against its handlers and a database of
+        \\  their own, in a simulated server.
         \\
-        \\  When all of the project's tests pass, its rules and what tested each are
-        \\  written to audit.txt, to be committed (docs/guide/testing.md).
+        \\  With no test named, in this order:
+        \\    every test of tests/*.test
+        \\    audit.txt: the project's rules, and what reached each. Commit it
+        \\    the tests it found before, that you have not kept
+        \\        (tigerweb/check/found/: keep one with mv to tests/)
+        \\    6,400 requests of its own. A mistake is kept as a test
+        \\  All but the first only when every test passed.
+        \\  With tests named, only those are played, and audit.txt is left alone.
+        \\
+        \\  Results, failures and the notes on tests: standard output. A refused
+        \\  test, and what is said of audit.txt: standard error. A refused test
+        \\  does not stop the others.
+        \\  The same code and tests give the same output. What your handlers
+        \\  print is not shown: tiger-web dev shows it.
+        \\
+        \\  Exit 0  every test passed, and no request of its own went wrong
+        \\       1  a test or a request of its own failed, the build refused
+        \\          the project, or audit.txt waits for you:
+        \\          grep "NOT ACCEPTED" audit.txt
+        \\       2  a test was refused (error[...]), or there is none
+        \\
+        \\  In CI:  tiger-web check && git diff --exit-code audit.txt
         \\
     ;
 

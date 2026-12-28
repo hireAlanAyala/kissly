@@ -1,0 +1,20 @@
+test: the home page's form adds a product, and another person's open page shows it
+
+bob opens /
+    -> page_load_dashboard ok
+    shows "No products"
+ann opens /
+    -> page_load_dashboard ok
+ann types "Lamp" in "Name" in #add-product
+ann types "1999" in "Price, in cents"
+ann types "5" in "Stock"
+ann clicks "Add product"
+    -> create_product ok
+    shows "Lamp — $19.99 — inv: 5"
+expect SELECT name, price_cents, inventory FROM products
+    -> Lamp, 1999, 5
+bob sees
+    shows "Lamp — $19.99 — inv: 5"
+    hides "No products"
+ann clicks "Add product"
+    -> create_product invalid

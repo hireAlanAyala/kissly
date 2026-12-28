@@ -345,10 +345,12 @@ pub const Cause = enum(u8) {
     /// back. Its text says which write, and which file by the name its
     /// store has for it, which opens nothing.
     pack_expired = 43,
-    /// The same of a private file that a save did name, by a handle none
-    /// of whose rows held the name: whoever sent it may be someone who
-    /// may not see the file. As for `pack_expired`.
-    pack_private = 44,
+    /// The same of a file, of any age, that a save before it did name, by
+    /// a handle none of whose rows held the name (a public one: as a whole
+    /// value, not inside a longer text): whoever sent it may have
+    /// it from another person's page. As for `pack_expired`. Until
+    /// 2026-12-28 it was `pack_private`, of private files alone.
+    pack_not_read = 44,
     /// A render answered with a packed file (`page.pack`) that cannot be
     /// shown: its name is none of this server's, or the page's script
     /// asked, which can be given no file. Nothing of the answer was
@@ -449,7 +451,7 @@ pub const Cause = enum(u8) {
     /// save may not name (`server_packs.zig`). Always there.
     pub fn of_pack(cause: Cause) bool {
         return switch (cause) {
-            .pack_expired, .pack_private => true,
+            .pack_expired, .pack_not_read => true,
             else => false,
         };
     }
@@ -514,7 +516,7 @@ pub fn kind_of(cause: Cause) Kind {
         .route_nothing,
         .route_id_malformed,
         .pack_expired,
-        .pack_private,
+        .pack_not_read,
         .pack_not_shown,
         => .application,
         .answer_over_limit,

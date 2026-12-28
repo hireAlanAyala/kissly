@@ -1,8 +1,11 @@
 test: a room costs what the owner typed
 
-ann POST /rooms/$room {"name": "Room 1", "hour_cents": 1250}
+ann opens /
+    -> list_rooms ok
+ann types "Room 1" in "Name"
+ann types "12.50" in "Pounds an hour"
+ann clicks "Save"
     -> save_room ok
     shows "Saved Room 1."
-ann GET /
-    -> list_rooms ok
-    shows "Room 1: £12.50 an hour"
+expect SELECT name, hour_cents FROM rooms
+    -> Room 1, 1250

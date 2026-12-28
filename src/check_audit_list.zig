@@ -289,7 +289,11 @@ fn notes_make(maker: *Maker) !void {
         "`tiger-web check` writes this file, from the code and from what the tests did",
         "`reached by`: a test got there. Not that it would fail if the rule were broken",
         "`once`: one step of all the tests got there, so with one set of values",
+        "`NOT REACHED`: no test got that answer, or stated what that worker was told. A rule " ++
+            "nobody has seen work, or one that cannot happen",
         "`ran in`: the assert ran, and held. No test met what it refuses; none notices it gone",
+        "`NOT RUN`: no test ran the assert. One in a worker's code is never run: a test says " ++
+            "how a worker ended, and does not run it",
         "`given`: a test states what the worker was told. Not each time it was asked for",
         "`NOT TOLD APART`: each time a test states it, the worker's row held it in each of " ++
             "these columns. Taken from the wrong one, no test fails",
@@ -300,8 +304,12 @@ fn notes_make(maker: *Maker) !void {
         "`ends`: a worker's end after which nothing happens, as the code says it. The work " ++
             "it was asked for is left as it was, in silence",
         "`held by the database`: SQLite refuses every write that breaks it. No test is asked for",
+        "`writes` and `deletes`: the actions whose SQL writes a column or deletes rows, tested " ++
+            "or not",
         "`step`: seen in a test, not all that can be. Migrations and other programs are not seen",
         "`step` is about columns whose CHECK lists their values. No other column's are looked at",
+        "`NOT SEEN`, `NEVER ENTERED`, `NEVER LEFT`: no test saw the action change the column, " ++
+            "or a row take or leave the value. It may still be possible",
     }) |text| try maker.add(.note, text, "");
     for (maker.facts.unread) |*unread| {
         try maker.add(.note, try maker.print("{s} {s}", .{ unread.place, unread.why }), "");

@@ -89,6 +89,14 @@ const met = [_]Limit{
         .what = "The `shows` and `hides` of one request",
         .why = "A test that needs more is checking a page whole.",
     }),
+    framework.of(.tests, check_steps, "page_answers_max", .count, .{
+        .what = "The `->` under one step on a page, the requests one press sends",
+        .why = "A button calls an action, or a few one after another; more is a loop.",
+    }),
+    framework.of(.tests, check_steps, "page_text_size_max", .bytes, .{
+        .what = "The text a step presses or types, and the name of the field",
+        .why = "What a person types in a field is a line; a longer text is a request's body.",
+    }),
     framework.of(.tests, check_steps, "rows_max", .count, .{
         .what = "Rows one `expect` lists",
         .why = "A test that needs more says it with `count(*)` or `sum(...)`.",

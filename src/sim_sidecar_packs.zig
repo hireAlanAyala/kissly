@@ -1,6 +1,6 @@
 //! Sidecar simulation tests: packed files (`framework/server_packs.zig`,
 //! `docs/plans/pack.md`). What is a file's name, and which files a save may
-//! name: how old, claimed or not, public or private, and read from where.
+//! name: how old, claimed or not, and read from where.
 //!
 //! The simulated handler writes names as text, as any handler does.
 
@@ -103,6 +103,14 @@ fn post_two_trips(h: *TestHarness, body: []const u8) !sim_io.SimIO.HttpResponse 
     return h.wait_response() orelse error.TestUnexpectedResult;
 }
 
+fn visitor_set(h: *TestHarness, visitor: u128) void {
+    h.io.cookie = .{ .signed = .{
+        .visitor = visitor,
+        .user = 0,
+        .issued_ms = sim_io.cookie_issued_ms,
+    } };
+}
+
 fn expect_refused(
     h: *TestHarness,
     response: sim_io.SimIO.HttpResponse,
@@ -113,7 +121,7 @@ fn expect_refused(
     try response.expect_failure(.failed);
     const heading = switch (cause) {
         .pack_expired => "<h1>A file was added too long ago</h1>",
-        .pack_private => "<h1>This is the address of a private file</h1>",
+        .pack_not_read => "<h1>This file is already saved</h1>",
         else => unreachable,
     };
     try std.testing.expect(std.mem.indexOf(u8, response.body, heading) != null);
@@ -149,15 +157,10 @@ test "packs: a name in a save claims its file, and a save that fails claims none
         try std.testing.expect(!h.storage.pack_claimed(file.store_key()));
 
         h.sidecar.write_sql_second = null;
-        for (0..2) |turn| {
-            h.prepare_next_request();
-            // Saved again, by another row: claimed already.
-            if (turn == 1) h.sidecar.write_sql = row_with(&sql_buffer, "b", file.name());
-            try (try post(&h)).expect_ok();
-            try std.testing.expect(h.storage.pack_claimed(file.store_key()));
-        }
+        h.prepare_next_request();
+        try (try post(&h)).expect_ok();
+        try std.testing.expect(h.storage.pack_claimed(file.store_key()));
         try std.testing.expect(row_saved(&h, "a"));
-        try std.testing.expect(row_saved(&h, "b"));
     }
 }
 
@@ -259,18 +262,9 @@ test "packs: a file is claimed within the hour, and after it only when it was" {
     h.sidecar.write_sql_second = row_with(&sql_buffer, "a", recent.name());
     try (try post(&h)).expect_ok();
     try std.testing.expect(h.storage.pack_claimed(recent.store_key()));
-
-    // One that was claimed, at any age, by whoever saves it: a public
-    // file's name is no secret.
-    const claimed = File.init(&h, .public, 400 * std.time.ms_per_day, 4);
-    claimed.claimed(&h);
-    h.prepare_next_request();
-    h.sidecar.write_sql_second = row_with(&sql_buffer, "b", claimed.name());
-    try (try post(&h)).expect_ok();
-    try std.testing.expect(row_saved(&h, "b"));
 }
 
-test "packs: a private file's name is saved again only from a row" {
+test "packs: another visitor cannot save the name of a kept public file" {
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -278,40 +272,272 @@ test "packs: a private file's name is saved again only from a row" {
     try h.failures_record(8, false);
     h.connect_sidecar();
     h.connect_http();
-    const file = File.init(&h, .private, pack_store.claim_ms + minute_ms, 7);
-    const other = File.init(&h, .private, pack_store.claim_ms + minute_ms, 8);
-    for ([_]*const File{ &file, &other }) |claimed| claimed.claimed(&h);
-
-    var sql_buffer: [sql_size_max]u8 = undefined;
+    const file = File.init(&h, .public, 10 * minute_ms, 7);
     var body_buffer: [256]u8 = undefined;
-    var query_buffer: [256]u8 = undefined;
-    h.sidecar.write_sql = row_with(&sql_buffer, "a", file.name());
-    // What the request says proves nothing, nor a row with another file.
     const body = try std.fmt.bufPrint(&body_buffer, "{{\"image\":\"{s}\"}}", .{file.name()});
-    try expect_refused(&h, try post_two_trips(&h, body), .pack_private, &file, "write 1");
-    h.prepare_next_request();
-    h.sidecar.route_query_sql = try std.fmt.bufPrint(&query_buffer, "SELECT '{s}' AS image", .{
-        other.name(),
-    });
-    try expect_refused(&h, try post_two_trips(&h, body), .pack_private, &file, "write 1");
-    try std.testing.expect(!row_saved(&h, "a"));
+    visitor_set(&h, 1);
+    h.sidecar.write_sql = row_param("owner");
+    h.sidecar.write_param = file.name();
+    try (try post_two_trips(&h, body)).expect_ok();
+    try std.testing.expect(h.storage.pack_claimed(file.store_key()));
 
-    // The row that holds it, in the middle of a text of its own.
+    // Its address is on a page that everybody sees.
     h.prepare_next_request();
-    h.sidecar.route_query_sql = try std.fmt.bufPrint(&query_buffer, "SELECT 'x{s}y' AS image", .{
-        file.name(),
-    });
-    try (try post_two_trips(&h, "{}")).expect_ok();
-    try std.testing.expect(row_saved(&h, "a"));
+    visitor_set(&h, 2);
+    h.sidecar.write_sql = row_param("other");
+    h.sidecar.write_sql_second = "UPDATE login_codes SET code = 'taken' WHERE email = 'owner';";
+    try expect_refused(&h, try post_two_trips(&h, body), .pack_not_read, &file, "write 1");
+    try std.testing.expect(!row_saved(&h, "other"));
+    try std.testing.expectEqual(0, h.storage.query(
+        struct { count: i64 },
+        "SELECT count(*) AS count FROM login_codes WHERE code = 'taken';",
+        .{},
+    ).?.count);
 }
 
-test "packs: a cron and a worker's end are not asked where a private name is from" {
+test "packs: the address of a public photo, pasted into a longer text, is text" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    try h.failures_record(8, false);
+    h.connect_sidecar();
+    h.connect_http();
+    var text_buffer: [256]u8 = undefined;
+    const around = [_]struct { []const u8, []const u8 }{
+        .{ "look at ", ", so good" }, .{ "", " " },
+        .{ "", "?w=1" },              .{ "https://site.example", "" },
+        .{ "{\"photo\":\"", "\"}" },
+    };
+    // Whose name it is says nothing about the text; whether it is kept
+    // does, and whether anybody may see it.
+    for ([_]pack_name.Kind{ .public, .private }, 0..) |kind, kind_index| {
+        const file = File.init(&h, kind, 10 * minute_ms, 7 + kind_index);
+        file.claimed(&h);
+        for (around) |case| {
+            const text = try std.fmt.bufPrint(&text_buffer, "{s}{s}{s}", .{
+                case[0], file.name(), case[1],
+            });
+            h.sidecar.write_sql = row_param("comment");
+            h.sidecar.write_param = text;
+            const response = try post_two_trips(&h, "{}");
+            if (kind == .public) {
+                try response.expect_ok();
+                try std.testing.expectEqual(1, saved_as(&h, text));
+                h.storage.script_execute("DELETE FROM login_codes;");
+            } else {
+                try expect_refused(&h, response, .pack_not_read, &file, "write 1");
+                try std.testing.expectEqual(0, saved_as(&h, text));
+            }
+            h.prepare_next_request();
+        }
+        h.sidecar.write_param = file.name();
+        const response = try post_two_trips(&h, "{}");
+        try expect_refused(&h, response, .pack_not_read, &file, "write 1");
+        h.prepare_next_request();
+    }
+
+    // One that no save has named is kept by the text it stands in.
+    const new = File.init(&h, .public, minute_ms, 9);
+    h.sidecar.write_param = try std.fmt.bufPrint(&text_buffer, "look at {s}", .{new.name()});
+    try (try post_two_trips(&h, "{}")).expect_ok();
+    try std.testing.expect(h.storage.pack_claimed(new.store_key()));
+
+    // The same of a worker's data, where a string is the value.
+    const kept = File.init(&h, .public, 10 * minute_ms, 10);
+    kept.claimed(&h);
+    h.sidecar.write_sql = null;
+    h.sidecar.write_param = null;
+    h.sidecar.dispatch_worker_name = sidecar_harness.worker_name;
+    var args_buffer: [256]u8 = undefined;
+    @memset(args_buffer[0..16], 1);
+    for ([_][]const u8{ "", "look at " }) |before| {
+        h.prepare_next_request();
+        const data = try std.fmt.bufPrint(args_buffer[16..], "{{\"text\":\"{s}{s}\"}}", .{
+            before, kept.name(),
+        });
+        h.sidecar.dispatch_args_override = args_buffer[0 .. 16 + data.len];
+        const response = try post(&h);
+        if (before.len > 0) try response.expect_ok() else {
+            try expect_refused(&h, response, .pack_not_read, &kept, "worker 1");
+        }
+    }
+    try std.testing.expectEqual(1, h.server.pending_index.len);
+}
+
+test "packs: a pasted address is no row that holds the name" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try h.failures_record(8, false);
+    h.connect_sidecar();
+    h.connect_http();
+    const file = File.init(&h, .public, 10 * minute_ms, 7);
+    file.claimed(&h);
+    var buffer: [256]u8 = undefined;
+    visitor_set(&h, 2);
+    h.sidecar.write_sql = row_param("bio");
+    h.sidecar.write_param = try std.fmt.bufPrint(&buffer, "look at {s}", .{file.name()});
+    try (try post_two_trips(&h, "{}")).expect_ok();
+
+    // The next action reads its visitor's own row, the pasted text in it.
+    h.prepare_next_request();
+    h.sidecar.route_query_sql = "SELECT code FROM login_codes WHERE email = 'bio'";
+    h.sidecar.write_sql = row_param("photo");
+    h.sidecar.write_param = file.name();
+    const response = try post_two_trips(&h, "{}");
+    try expect_refused(&h, response, .pack_not_read, &file, "write 1");
+    try std.testing.expectEqual(0, saved_as(&h, file.name()));
+}
+
+/// A save whose value is `SimSidecar.write_param`.
+fn row_param(comptime email: []const u8) []const u8 {
+    return "INSERT INTO login_codes (email, code, expires_at) VALUES ('" ++ email ++ "', ?1, 1);";
+}
+
+fn saved_as(h: *TestHarness, text: []const u8) i64 {
+    return h.storage.query(
+        struct { count: i64 },
+        "SELECT count(*) AS count FROM login_codes WHERE code = ?1;",
+        .{text},
+    ).?.count;
+}
+
+test "packs: a kept file's name is saved again only from a row, at any age" {
+    const day_ms = std.time.ms_per_day;
+    for ([_]struct { pack_name.Kind, i64 }{
+        .{ .public, 10 * minute_ms },
+        .{ .public, 2 * day_ms },
+        .{ .public, 400 * day_ms },
+        .{ .private, 10 * minute_ms },
+        .{ .private, 2 * day_ms },
+    }) |case| {
+        var h: TestHarness = undefined;
+        try h.init();
+        defer h.deinit();
+
+        try h.failures_record(8, false);
+        h.connect_sidecar();
+        h.connect_http();
+        const file = File.init(&h, case[0], case[1], 7);
+        const other = File.init(&h, case[0], case[1], 8);
+        for ([_]*const File{ &file, &other }) |claimed| claimed.claimed(&h);
+
+        var sql_buffer: [sql_size_max]u8 = undefined;
+        var body_buffer: [256]u8 = undefined;
+        var query_buffer: [256]u8 = undefined;
+        h.sidecar.write_sql = row_with(&sql_buffer, "a", file.name());
+        // What the request says proves nothing, nor a row with another file.
+        const body = try std.fmt.bufPrint(&body_buffer, "{{\"image\":\"{s}\"}}", .{file.name()});
+        try expect_refused(&h, try post_two_trips(&h, body), .pack_not_read, &file, "write 1");
+        try expect_said(&h, "Read the row that holds it in this action's prefetch");
+        h.prepare_next_request();
+        h.sidecar.route_query_sql = try std.fmt.bufPrint(&query_buffer, "SELECT '{s}' AS image", .{
+            other.name(),
+        });
+        try expect_refused(&h, try post_two_trips(&h, body), .pack_not_read, &file, "write 1");
+        try std.testing.expect(!row_saved(&h, "a"));
+
+        // The row that holds it in the middle of a text, as JSON in a
+        // column does. A public address is in whatever text it was pasted.
+        h.prepare_next_request();
+        h.sidecar.route_query_sql = try std.fmt.bufPrint(
+            &query_buffer,
+            "SELECT 'x{s}y' AS image",
+            .{file.name()},
+        );
+        const response = try post_two_trips(&h, "{}");
+        if (case[0] == .private) {
+            try response.expect_ok();
+        } else {
+            try expect_refused(&h, response, .pack_not_read, &file, "write 1");
+            try expect_said(&h, "column that is the name and nothing else");
+            h.prepare_next_request();
+            h.sidecar.route_query_sql = try std.fmt.bufPrint(
+                &query_buffer,
+                "SELECT 1 AS one, NULL AS none, '{s}' AS image",
+                .{file.name()},
+            );
+            try (try post_two_trips(&h, "{}")).expect_ok();
+        }
+        try std.testing.expect(row_saved(&h, "a"));
+    }
+}
+
+fn expect_said(h: *TestHarness, words: []const u8) !void {
+    try std.testing.expect(std.mem.indexOf(u8, h.failure_newest().?.text(), words) != null);
+}
+
+test "packs: a photo is replaced: the old name from its row, and a new one beside it" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try h.failures_record(8, false);
+    h.connect_sidecar();
+    h.connect_http();
+    const old = File.init(&h, .public, 10 * minute_ms, 7);
+    const new = File.init(&h, .public, minute_ms, 8);
+    old.claimed(&h);
+    var new_buffer: [sql_size_max]u8 = undefined;
+    var old_buffer: [sql_size_max]u8 = undefined;
+    var query_buffer: [256]u8 = undefined;
+    h.sidecar.write_sql = row_with(&new_buffer, "photo", new.name());
+    h.sidecar.write_sql_second = row_with(&old_buffer, "photo_before", old.name());
+    // One that may not be saved, and the new one is not kept either.
+    try expect_refused(&h, try post_two_trips(&h, "{}"), .pack_not_read, &old, "write 2");
+    try std.testing.expect(!row_saved(&h, "photo"));
+    try std.testing.expect(!h.storage.pack_claimed(new.store_key()));
+
+    h.prepare_next_request();
+    h.sidecar.route_query_sql = try std.fmt.bufPrint(&query_buffer, "SELECT '{s}' AS photo", .{
+        old.name(),
+    });
+    try (try post_two_trips(&h, "{}")).expect_ok();
+    try std.testing.expect(row_saved(&h, "photo"));
+    try std.testing.expect(row_saved(&h, "photo_before"));
+    try std.testing.expect(h.storage.pack_claimed(new.store_key()));
+}
+
+test "packs: a new file's name in a row and in a worker's data, in one handle" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    try h.failures_record(8, false);
+    h.connect_sidecar();
+    h.connect_http();
+    const file = File.init(&h, .public, 0, 7);
+    var sql_buffer: [sql_size_max]u8 = undefined;
+    var args_buffer: [256]u8 = undefined;
+    h.sidecar.write_sql = row_with(&sql_buffer, "a", file.name());
+    h.sidecar.dispatch_worker_name = sidecar_harness.worker_name;
+    h.sidecar.dispatch_args_override = args_with(&args_buffer, &file);
+    try (try post(&h)).expect_ok();
+    try std.testing.expect(row_saved(&h, "a"));
+    try std.testing.expect(h.storage.pack_claimed(file.store_key()));
+    try std.testing.expectEqual(1, h.server.pending_index.len);
+
+    // Given to a worker by a request that read no row with it: a worker's
+    // end is not asked, so this is where it is.
+    h.prepare_next_request();
+    h.sidecar.write_sql = row_with(&sql_buffer, "b", "no file''s name" ** 4);
+    const op = h.wal.?.op;
+    try expect_refused(&h, try post(&h), .pack_not_read, &file, "worker 1");
+    try std.testing.expect(!row_saved(&h, "b"));
+    try std.testing.expectEqual(op, h.wal.?.op);
+}
+
+test "packs: a cron and a worker's end are not asked where a kept name is from" {
     var h: TestHarness = undefined;
     try h.init_options(.{ .wal = true });
     defer h.deinit();
 
     const file = File.init(&h, .private, pack_store.claim_ms + minute_ms, 7);
+    const recent = File.init(&h, .public, 10 * minute_ms, 8);
     file.claimed(&h);
+    recent.claimed(&h);
     var sql_buffer: [sql_size_max]u8 = undefined;
     h.sidecar.cron_operation = .purge_login_codes;
     h.sidecar.cron_write_sql = row_with(&sql_buffer, "cron", file.name());
@@ -323,7 +549,7 @@ test "packs: a cron and a worker's end are not asked where a private name is fro
     h.connect_http();
     _ = try h.dispatch_worker();
     var worker_buffer: [sql_size_max]u8 = undefined;
-    h.sidecar.write_sql = row_with(&worker_buffer, "worker", file.name());
+    h.sidecar.write_sql = row_with(&worker_buffer, "worker", recent.name());
     h.worker_answer(.{ .named = .{
         .operation = .complete_order,
         .id = 1,
@@ -395,7 +621,8 @@ test "packs: a handle written in Zig is held to the same" {
     native_script.insert_name = old.name();
     h.io.inject_post(TestHarness.http_slot, sidecar_harness.native_path, "{}");
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
-    try expect_refused(&h, response, .pack_private, &old, "write 1");
+    try expect_refused(&h, response, .pack_not_read, &old, "write 1");
+    try expect_said(&h, "INSERT INTO ... SELECT");
 }
 
 test "packs: the engine's notice says it in the same words" {
@@ -411,8 +638,8 @@ test "packs: the engine's notice says it in the same words" {
     for ([_]struct { bool, []const u8 }{
         .{ false, "<strong>A file was added too long ago</strong> Nothing was changed. " ++
             "Please add the file again." },
-        .{ true, "<strong>This is the address of a private file</strong> Nothing was " ++
-            "changed. Add the file itself." },
+        .{ true, "<strong>This file is already saved</strong> Nothing was changed. " ++
+            "To use it here too, add the file itself." },
     }) |case| {
         if (case[0]) old.claimed(&h);
         var body_buffer: [128]u8 = undefined;
@@ -430,7 +657,7 @@ test "packs: the engine's notice says it in the same words" {
     }
 }
 
-test "packs: many names of old private files, each looked for in the rows" {
+test "packs: many names of kept files, each looked for in the rows" {
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -438,21 +665,24 @@ test "packs: many names of old private files, each looked for in the rows" {
     h.connect_sidecar();
     h.connect_http();
     var text: stdx.BoundedArrayType(u8, 4096) = .{};
-    var query: stdx.BoundedArrayType(u8, 4096) = .{};
+    var query: stdx.BoundedArrayType(u8, 8192) = .{};
     text.push_slice("INSERT INTO login_codes (email, code, expires_at) VALUES ('a', '");
-    query.push_slice("SELECT '");
-    for (1..36) |random| {
-        const file = File.init(&h, .private, pack_store.claim_ms + minute_ms, random);
+    query.push_slice("SELECT 1 AS one");
+    for (1..31) |random| {
+        const kind: pack_name.Kind = if (random % 2 == 0) .public else .private;
+        const file = File.init(&h, kind, pack_store.claim_ms + minute_ms, random);
         file.claimed(&h);
         text.push_slice(file.name());
-        query.push_slice(file.name());
+        var column_buffer: [128]u8 = undefined;
+        query.push_slice(try std.fmt.bufPrint(&column_buffer, ", '{s}' AS c{d}", .{
+            file.name(), random,
+        }));
     }
     text.push_slice("', 1);");
-    query.push_slice("' AS images");
     h.sidecar.write_sql = text.const_slice();
     h.sidecar.route_query_sql = query.const_slice();
     try (try post_two_trips(&h, "{}")).expect_ok();
-    try std.testing.expectEqual(35, h.packs.rows_names.count());
+    try std.testing.expectEqual(30, h.packs.rows_names.count());
     try std.testing.expect(row_saved(&h, "a"));
 }
 

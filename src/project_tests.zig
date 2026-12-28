@@ -809,6 +809,7 @@ comptime {
     _ = @import("project_tests_shape.zig");
     _ = @import("project_tests_size.zig");
     _ = @import("project_tests_check.zig");
+    _ = @import("project_tests_check_pages.zig");
     _ = @import("project_tests_check_beside_dev.zig");
     _ = @import("project_tests_check_random.zig");
     _ = @import("project_tests_assets.zig");
@@ -838,6 +839,7 @@ comptime {
     _ = @import("project_tests_whole_numbers.zig");
     _ = @import("project_tests_reasons.zig");
     _ = @import("project_tests_places.zig");
+    _ = @import("project_tests_guide.zig");
 }
 
 test "scaffolded project: its own operations are executed and recorded" {

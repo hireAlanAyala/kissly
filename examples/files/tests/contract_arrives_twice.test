@@ -1,0 +1,11 @@
+test: the same call, arriving twice, adds one contract and says so both times
+
+ann packs $contract_file pdf 48213 private
+ann POST /contracts/$contract {"file": "$contract_file"}
+    -> add_contract ok
+    shows "Contract added."
+ann POST /contracts/$contract {"file": "$contract_file"}
+    -> add_contract ok
+    shows "Contract added."
+expect SELECT count(*) FROM contracts WHERE file = $contract_file
+    -> 1

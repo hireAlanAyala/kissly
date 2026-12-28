@@ -2198,9 +2198,9 @@ const texts_sql = .{
         query_limit_why,
         "end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. " ++
             "Rows past it are not read, so where they are to be seen the page asks for the " ++
-            "next ones: `docs/guide/pagination.md`. An action that acts on every row asks for " ++
-            "one more than it takes, and refuses when it comes. One row, a COUNT among them, is " ++
-            "`db.query`",
+            "next ones: `tigerweb/guide/pagination.md`. An action that acts on every row asks " ++
+            "for one more than it takes, and refuses when it comes. One row, a COUNT among " ++
+            "them, is `db.query`",
     ),
     .query_all_limit_not_number = error_text(
         "a `LIMIT` is not a number written out",
@@ -2228,7 +2228,7 @@ const texts_queries = .{
         .label = "{name}",
         .why = queries_why,
         .help = "name a column the table has. A new column is made in `schema.sql` and in a " ++
-            "migration: `docs/guide/where-a-rule-goes.md`, \"Changing the tables\"",
+            "migration: `tigerweb/guide/where-a-rule-goes.md`, \"Changing the tables\"",
         .related = queries_removed,
     },
     .sql_table_unknown = Text{
@@ -2236,7 +2236,7 @@ const texts_queries = .{
         .label = "{name}",
         .why = queries_why,
         .help = "name a table the project has. A new table is made in `schema.sql` and in " ++
-            "a migration: `docs/guide/where-a-rule-goes.md`, \"Changing the tables\"",
+            "a migration: `tigerweb/guide/where-a-rule-goes.md`, \"Changing the tables\"",
         .related = queries_removed,
     },
     .sql_not_prepared = error_text(

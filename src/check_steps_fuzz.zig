@@ -323,6 +323,24 @@ fn places_verify(read: *const check_steps.Test, text: []const u8) void {
                 place_verify(late.cron, text);
                 place_verify(late.time, text);
             },
+            .page => |page| {
+                place_verify(page.who, text);
+                if (page.in) |in| place_verify(in, text);
+                switch (page.act) {
+                    .clicks => |pressed| place_verify(pressed.source, text),
+                    .types => |types| {
+                        place_verify(types.text.source, text);
+                        place_verify(types.control.source, text);
+                    },
+                    .sees => {},
+                }
+                for (page.expected) |answer| {
+                    place_verify(answer.action, text);
+                    place_verify(answer.status, text);
+                }
+                if (page.nothing) |nothing| place_verify(nothing, text);
+                for (page.page) |line| place_verify(line.source, text);
+            },
             .plays => |plays| {
                 place_verify(plays.who, text);
                 place_verify(plays.list, text);
@@ -360,14 +378,11 @@ fn action_random(
 ) !check_steps.Action {
     return switch (prng.enum_uniform(std.meta.Tag(check_steps.Action))) {
         .request => request: {
-            const method = prng.enum_uniform(http.Method);
-            const page = try arena.alloc(check_steps.PageLine, prng.range_inclusive(u32, 0, 3));
-            for (page) |*line| line.* = .{
-                .kind = if (prng.boolean()) .shows else .hides,
-                .text = try page_text_random(arena, prng),
-                .source = .{ .text = "" },
-            };
+            const opens = prng.boolean();
+            const method = if (opens) .get else prng.enum_uniform(http.Method);
+            const page = try page_lines_random(arena, prng);
             break :request .{ .request = .{
+                .opens = opens,
                 .who = if (file == .list)
                     .{ .text = check_steps.they }
                 else
@@ -448,11 +463,74 @@ fn action_random(
                 .late = .{ .count = @min(count, most), .unit = unit },
             } };
         },
+        // A list has none.
+        .page => if (file == .list)
+            .{ .after = .{ .count = 2, .unit = .m } }
+        else
+            .{ .page = try page_step_random(arena, prng) },
         // A list plays none.
         .plays => if (file == .list)
             .{ .after = .{ .count = 1, .unit = .m } }
         else
             .{ .plays = try plays_any_random(arena, prng) },
+    };
+}
+
+fn page_lines_random(arena: std.mem.Allocator, prng: *PRNG) ![]const check_steps.PageLine {
+    const page = try arena.alloc(check_steps.PageLine, prng.range_inclusive(u32, 0, 3));
+    for (page) |*line| line.* = .{
+        .kind = if (prng.boolean()) .shows else .hides,
+        .text = try page_text_random(arena, prng),
+        .source = .{ .text = "" },
+    };
+    return page;
+}
+
+/// A press, a text typed or a look, with what each may have under it.
+fn page_step_random(arena: std.mem.Allocator, prng: *PRNG) !check_steps.PageStep {
+    const Text_ = check_steps.PageStep.Text;
+    const quoted = struct {
+        fn random(memory: std.mem.Allocator, random_source: *PRNG) !Text_ {
+            const text = try page_text_random(memory, random_source);
+            return .{ .text = text, .source = .{ .text = "" } };
+        }
+    }.random;
+    const act: check_steps.PageStep.Act = switch (prng.range_inclusive(u32, 0, 2)) {
+        0 => .{ .clicks = try quoted(arena, prng) },
+        1 => .{
+            .types = .{
+                // A field may be emptied, or given a value by its name.
+                .text = switch (prng.range_inclusive(u32, 0, 3)) {
+                    0 => .{ .text = "", .source = .{ .text = "" } },
+                    1 => .{ .text = "$code", .source = .{ .text = "" } },
+                    else => try quoted(arena, prng),
+                },
+                .control = try quoted(arena, prng),
+            },
+        },
+        2 => .sees,
+        else => unreachable,
+    };
+    const nothing = act != .sees and prng.boolean();
+    const answers = try arena.alloc(check_steps.PageStep.Answer, if (act == .sees or nothing)
+        0
+    else
+        prng.range_inclusive(u32, @intFromBool(act == .clicks), check_steps.page_answers_max));
+    for (answers) |*answer| answer.* = .{
+        .action = try action_name_random(arena, prng),
+        .status = try name_random(arena, prng),
+    };
+    return .{
+        .who = try person_random(arena, prng),
+        .act = act,
+        .in = if (act != .sees and prng.boolean()) .{ .text = try std.fmt.allocPrint(
+            arena,
+            "row-${s}",
+            .{(try name_random(arena, prng)).text},
+        ) } else null,
+        .expected = answers,
+        .nothing = if (nothing) .{ .text = "nothing" } else null,
+        .page = try page_lines_random(arena, prng),
     };
 }
 

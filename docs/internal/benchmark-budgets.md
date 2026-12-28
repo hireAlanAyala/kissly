@@ -167,8 +167,10 @@ An application that packs nothing does not have the search compiled in.
 A name that is found costs its claim too, an insert in the save's own
 transaction (`Storage.pack_claim`; measured once in ReleaseSafe, SQLite in
 memory, not a budget): 1.1 to 1.9 us each, 2.7 to 4.7 ms for the 2,500
-that fit in one answer. No visitor can cause that without a handler that
-writes as many real names.
+that fit in one answer. Since 2026-12-28 each name is also looked up, and
+found a second time to be claimed (`server_packs.zig`, `claim`): not
+measured again. No visitor can cause that without a handler that writes as
+many real names.
 
 ### state_machine_benchmark.zig (pipeline-tier)
 

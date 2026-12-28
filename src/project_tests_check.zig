@@ -26,7 +26,7 @@ pub fn check_expect(
 const audit_new = "note: audit.txt is new: the rules, which tests reach each, and the steps the " ++
     "rows took. Read it and commit it\n";
 
-const Expected = struct {
+pub const Expected = struct {
     stdout: []const u8 = "",
     stderr: []const u8 = "",
     /// A line that may be there: of a status that few random requests
@@ -113,7 +113,7 @@ fn missed_find(stdout: []const u8) ?usize {
 }
 
 /// The same of the tests named, or of all of them.
-fn check_tests_expect(
+pub fn check_tests_expect(
     shell: *Shell,
     project: []const u8,
     tests: []const []const u8,
@@ -145,12 +145,49 @@ fn check_tests_expect(
         try std.testing.expectEqualStrings(expected.stdout, stdout);
         // Only a run of all the tests, all of which passed, writes one.
         const audit = exit == 0 and tests.len == 0;
-        try std.testing.expectEqualStrings(if (audit) audit_new else "", result.stderr);
+        try std.testing.expectEqualStrings(
+            if (audit) audit_new else "",
+            machine_first_left_out(result.stderr),
+        );
         return;
     }
     const stdout = try missed_left_out(arena, result.stdout);
     try std.testing.expectEqualStrings(expected.stdout, stdout);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, expected.stderr) != null);
+}
+
+/// What `check` said, without what comes before it the first time on a
+/// machine: whichever test is the first there is told of the compiler, and
+/// on GitHub, where each part has a machine of its own, that is any of them.
+fn machine_first_left_out(text: []const u8) []const u8 {
+    const lines_first = [_][]const u8{
+        "Downloading the Zig ",
+        "info(toolchain): compiler archive: downloaded ",
+    };
+    var rest = text;
+    for (lines_first) |line| {
+        if (!std.mem.startsWith(u8, rest, line)) continue;
+        rest = rest[std.mem.indexOfScalar(u8, rest, '\n').? + 1 ..];
+    }
+    return rest;
+}
+
+test "machine_first_left_out: what a machine's first compile says, and nothing else" {
+    const downloaded = "Downloading the Zig 0.14.1 compiler (49 MB, once per machine)...\n" ++
+        "info(toolchain): compiler archive: downloaded https://a/zig.tar.xz\n";
+    try std.testing.expectEqualStrings("", machine_first_left_out(downloaded));
+    try std.testing.expectEqualStrings(
+        audit_new,
+        machine_first_left_out(downloaded ++ audit_new),
+    );
+    // A source that failed is said, and is no part of a run that is expected.
+    const failed = "warning(toolchain): compiler archive: could not download https://a: X\n";
+    try std.testing.expectEqualStrings(failed, machine_first_left_out(failed));
+    // Only before the rest.
+    try std.testing.expectEqualStrings(
+        audit_new ++ downloaded,
+        machine_first_left_out(audit_new ++ downloaded),
+    );
 }
 
 /// The output of `check` without the commands that run a call again: a
@@ -446,18 +483,21 @@ test "example shop: its rules, as its own tests state them" {
     const expected = try shell.fmt("{d} tests passed, ", .{steps_tests});
     errdefer std.debug.print("{s}\n{s}\n", .{ passed.stdout, passed.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, passed.term);
-    // The shop's test of functions is said not to be one of them.
+    // Two of its tests open a page: what runs one is installed, this
+    // once. The shop's test of functions is said not to be one of them.
     try std.testing.expect(std.mem.startsWith(
         u8,
-        passed.stderr,
-        "note: not played: tests/money.test.ts\n",
+        machine_first_left_out(passed.stderr),
+        "[npm]     installing what runs a page under `check` (jsdom, 23 MB, once)...\n" ++
+            "note: not played: tests/money.test.ts\n",
     ));
     try std.testing.expect(std.mem.startsWith(u8, passed.stdout, expected));
     // The list committed with the shop is that of its code and its tests:
     // when it is not, `tiger-web check` there writes it again.
     try audit_expect(arena, dir, audit);
 
-    // The functions' own, in the language's tool (docs/guide/testing.md).
+    // The functions' own, in the language's tool (docs/guide/testing.md,
+    // "What these tests cannot do").
     try shell.exec("node --import tsx --test tests/money.test.ts", .{});
 
     // A rule broken in a handler is found, by the test that states it.
@@ -957,7 +997,7 @@ fn lists_audit(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
 
 /// Every way a step fails, each on its line and with what was found; and
 /// one that fails stops no other.
-fn tests_failing(
+pub fn tests_failing(
     shell: *Shell,
     project: []const u8,
     dir: std.fs.Dir,
@@ -1004,7 +1044,7 @@ fn tests_failing(
     try std.testing.expect(std.mem.indexOf(u8, replayed.stdout, "byte for byte") != null);
 }
 
-const Failing = struct { written: []const u8, shown: []const u8 };
+pub const Failing = struct { written: []const u8, shown: []const u8 };
 
 const failing = [_]Failing{
     .{

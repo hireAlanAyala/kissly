@@ -475,7 +475,7 @@ fn stats_add(arena: std.mem.Allocator, stats: *Stats, made: *const Made) !void {
         .runs_late => stats.lates += 1,
         .at, .expect => {},
         // The random requests write none.
-        .plays => unreachable,
+        .plays, .page => unreachable,
     };
 }
 
@@ -606,7 +606,7 @@ const Stand = struct {
             },
             // The stand-in runs no cron: the step is one a test may have.
             .at, .after, .runs_late => return .read,
-            .expect, .plays => unreachable,
+            .expect, .plays, .page => unreachable,
         }
     }
 

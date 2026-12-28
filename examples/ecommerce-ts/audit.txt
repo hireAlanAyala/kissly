@@ -1,15 +1,19 @@
 note     `tiger-web check` writes this file, from the code and from what the tests did
 note     `reached by`: a test got there. Not that it would fail if the rule were broken
 note     `once`: one step of all the tests got there, so with one set of values
+note     `NOT REACHED`: no test got that answer, or stated what that worker was told. A rule nobody has seen work, or one that cannot happen
 note     `ran in`: the assert ran, and held. No test met what it refuses; none notices it gone
+note     `NOT RUN`: no test ran the assert. One in a worker's code is never run: a test says how a worker ended, and does not run it
 note     `given`: a test states what the worker was told. Not each time it was asked for
 note     `NOT TOLD APART`: each time a test states it, the worker's row held it in each of these columns. Taken from the wrong one, no test fails
 note     `NOT ACCEPTED`: a new step, or what no test reaches any more. `check` fails until a person accepts it
 note     `left running`: the clock asked for the worker and the test ended first. What it was told there, and what its end does, that test does not say
 note     `ends`: a worker's end after which nothing happens, as the code says it. The work it was asked for is left as it was, in silence
 note     `held by the database`: SQLite refuses every write that breaks it. No test is asked for
+note     `writes` and `deletes`: the actions whose SQL writes a column or deletes rows, tested or not
 note     `step`: seen in a test, not all that can be. Migrations and other programs are not seen
 note     `step` is about columns whose CHECK lists their values. No other column's are looked at
+note     `NOT SEEN`, `NEVER ENTERED`, `NEVER LEFT`: no test saw the action change the column, or a row take or leave the value. It may still be possible
 rule     add_collection_member not_found  src/add_collection_member.ts  reached by deleted_collection.test, once
 rule     add_collection_member product_not_found  src/add_collection_member.ts  reached by collection_members.test
 rule     add_collection_member ok  src/add_collection_member.ts         reached by collection_members.test, deleted_collection.test
@@ -37,7 +41,7 @@ rule     create_order not_found  src/create_order.ts                    reached 
 rule     create_order insufficient_inventory  src/create_order.ts       reached by order_within_stock.test
 rule     create_order total_too_large  src/create_order.ts              NOT REACHED
 rule     create_order ok  src/create_order.ts                           reached by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-rule     create_product invalid  src/create_product.ts                  reached by product_without_price.test, once
+rule     create_product invalid  src/create_product.ts                  reached by page_home.test, product_without_price.test
 rule     create_product version_conflict  src/create_product.ts         NOT REACHED
 rule     create_product ok  src/create_product.ts                       reached by cancel_charged.test, cancel_returns_stock.test, collection_members.test and more
 rule     delete_collection not_found  src/delete_collection.ts          reached by deleted_collection.test, once
@@ -70,7 +74,7 @@ rule     order_email_failed ok  src/order_email_failed.ts               reached 
 rule     order_email_sent not_found  src/order_email_sent.ts            NOT REACHED
 rule     order_email_sent ignored  src/order_email_sent.ts              NOT REACHED
 rule     order_email_sent ok  src/order_email_sent.ts                   NOT REACHED
-rule     page_load_dashboard ok  src/page_load_dashboard.ts             reached by order_is_private.test
+rule     page_load_dashboard ok  src/page_load_dashboard.ts             reached by order_is_private.test, page_home.test
 rule     page_load_login ok  src/page_load_login.ts                     reached by code_once.test, logout_everywhere.test
 rule     payment_charged not_found  src/payment_charged.ts              NOT REACHED
 rule     payment_charged ignored  src/payment_charged.ts                NOT REACHED
@@ -256,7 +260,7 @@ step     orders.payment_status (new) -> charging create_order           seen in 
 step     orders.payment_status charging -> paid payment_charged         seen in cancel_charged.test, confirm_paid.test, confirmation_email.test and more
 step     orders.payment_status charging -> declined payment_declined    seen in cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
 step     orders.payment_status charging -> unknown payment_failed       seen in cancel_charged.test, fail_charged.test, retry_same_charge.test
-step     orders.payment_status declined -> charging retry_payment       seen in confirm_paid.test, order_keeps_price.test, retry_same_charge.test
+step     orders.payment_status declined -> charging retry_payment       seen in confirm_paid.test, order_keeps_price.test, page_retry.test and more
 step     orders.payment_status unknown -> charging retry_payment        seen in cancel_charged.test, fail_charged.test, retry_same_charge.test
 step     orders.payment_status ""                                       NEVER ENTERED in a test
 step     orders.payment_status paid                                     NEVER LEFT in a test

@@ -5,7 +5,7 @@
 //! workers, and polls for RESULTs when workers complete.
 //!
 //! The same layout as ShmBus, under the same rule: rule H, the hand-off
-//! (`shm_layout.zig`; docs/guide/sidecar-protocol.md). A slot is the
+//! (`shm_layout.zig`; docs/internal/sidecar-protocol.md). A slot is the
 //! server's or one process's, and changes hands by one store of one word:
 //!
 //!   - the server gives it with `assignment = g` (`dispatch`), after the

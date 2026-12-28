@@ -187,7 +187,7 @@ a step is wrong: a person does. A rule nobody wrote is not in it, and
 
 **Built** (2026-12-27): `audit.txt`, beside `schema.sql`
 (`src/annotation_audit.zig`, `src/check_audit.zig`,
-`src/check_audit_list.zig`; for users, `../guide/testing.md`). What the
+`src/check_audit_list.zig`; for users, `../guide/testing-check.md`). What the
 rulings left open:
 
 - **Accepting is moving a file.** A list that waits is
@@ -402,8 +402,8 @@ Taken from the advisers, the owner's to change:
 
 ## What the first version does
 
-Built 2026-12-27, for users in `../guide/testing.md` ("Requests you did
-not write"). What the rulings left open, the owner's to change:
+Built 2026-12-27, for users in `../guide/testing-check.md` ("Requests you
+did not write"). What the rulings left open, the owner's to change:
 
 - **No new flag and no seed.** The seed is made of the project's code and
   its tests, so a run repeats without being told one, and a change tries

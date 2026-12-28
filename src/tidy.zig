@@ -61,6 +61,9 @@ test "tidy" {
             try check_ts_imports(source_file, &errors);
             check_ts_package_embedded(source_file, cli_text, &errors);
         }
+        if (source_file.has_extension(".md")) {
+            check_guide_embedded(source_file, cli_text, &errors);
+        }
     }
 
     dead_files_detector.finish(&errors);
@@ -125,6 +128,13 @@ const Errors = struct {
     pub fn add_ts_package_not_embedded(errors: *Errors, file: SourceFile) void {
         errors.emit(
             "{s}: error: not in cli.zig's package_files: new projects would lack it\n",
+            .{file.path},
+        );
+    }
+
+    pub fn add_guide_not_embedded(errors: *Errors, file: SourceFile) void {
+        errors.emit(
+            "{s}: error: not in cli.zig's guide_pages: a project's guide would lack it\n",
             .{file.path},
         );
     }
@@ -2276,6 +2286,94 @@ const GuaranteeFiles = struct {
     }
 };
 
+// Tiger-web addition: CI's workflow starts every part of what it divides
+// over machines, and the merge queue waits for every job. Lost in the
+// workflow, a part's tests run nowhere and every job is green: the build
+// checks a part that runs (`SharedCheck`, build.zig), not that all do.
+test "tidy ci workflow" {
+    const gpa = std.testing.allocator;
+    const text = try fs.cwd().readFileAlloc(gpa, ".github/workflows/ci.yml", 1 * MiB);
+    defer gpa.free(text);
+
+    try std.testing.expectEqual(null, ci_workflow_mistake(text));
+}
+
+/// What is wrong with the workflow, or null.
+fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
+    // The parts, `part: ['1/3', '2/3', '3/3']`: one such list, each of its
+    // parts there once, in order.
+    const parts_begin = "\n        part: [";
+    _, const parts_after = stdx.cut(text, parts_begin) orelse return "no list of parts";
+    if (mem.indexOf(u8, parts_after, parts_begin) != null) return "two lists of parts";
+    const parts, _ = stdx.cut(parts_after, "]\n") orelse return "the list of parts has no end";
+    const parts_count = mem.count(u8, parts, ",") + 1;
+    var parts_iterator = mem.splitSequence(u8, parts, ", ");
+    var number: u32 = 0;
+    while (parts_iterator.next()) |quoted| {
+        number += 1;
+        const part = stdx.Part.parse(mem.trim(u8, quoted, "'")) orelse return "not a part";
+        if (part.count != parts_count) return "a part of another number of parts";
+        if (part.number != number) return "a part is missing, twice, or out of order";
+    }
+    if (number != parts_count) return "the parts are not divided by a comma and a space";
+    const part_run = "zig build test-project -Dtest-project-part=${{ matrix.part }}\n";
+    if (mem.count(u8, text, part_run) != 1) return "the parts are not what test-project is given";
+
+    // The rest of `ci -- clients`.
+    if (mem.count(u8, text, "zig build ci -- examples\n") != 1) return "no `ci -- examples`";
+
+    // The halves of `ci -- test`, on both machines.
+    if (mem.count(u8, text, "\n        half: [test-unit, test-sim]\n") != 2 or
+        mem.count(u8, text, "zig build ci -- ${{ matrix.half }}\n") != 2)
+    {
+        return "a half of `ci -- test` is not run";
+    }
+
+    // Every job, but the one that publishes (after a push to main alone),
+    // is in the list the last one needs.
+    const needs_after = stdx.cut(text, "\n  core-pipeline:\n") orelse return "no core-pipeline";
+    _, const needs_begin = stdx.cut(needs_after[1], "\n    needs: [") orelse
+        return "core-pipeline needs nothing";
+    const needs, _ = stdx.cut(needs_begin, "]\n") orelse return "core-pipeline's needs: no end";
+    _, const jobs = stdx.cut(text, "\njobs:\n") orelse return "no jobs";
+    var lines = mem.splitScalar(u8, jobs, '\n');
+    while (lines.next()) |line| {
+        if (line.len < 4 or !mem.startsWith(u8, line, "  ")) continue;
+        if (line[2] == ' ' or line[2] == '#' or !mem.endsWith(u8, line, ":")) continue;
+        const job = line[2 .. line.len - 1];
+        if (mem.eql(u8, job, "core-pipeline") or mem.eql(u8, job, "pages")) continue;
+        var needed = mem.splitSequence(u8, needs, ", ");
+        while (needed.next()) |name| {
+            if (mem.eql(u8, name, job)) break;
+        } else return "core-pipeline does not need a job";
+    }
+    return null;
+}
+
+// The check above, on workflows with one thing wrong.
+test "tidy ci workflow: a lost part is seen" {
+    const gpa = std.testing.allocator;
+    const text = try fs.cwd().readFileAlloc(gpa, ".github/workflows/ci.yml", 1 * MiB);
+    defer gpa.free(text);
+
+    for ([_][2][]const u8{
+        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3']" },
+        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '2/3']" },
+        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '3/4']" },
+        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '4/3']" },
+        .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/3" },
+        .{ "half: [test-unit, test-sim]", "half: [test-unit]" },
+        .{ "clients, test-project, ", "clients, " },
+        .{ "\n  smoke:\n", "\n  another:\n" },
+    }) |change| {
+        try std.testing.expect(mem.indexOf(u8, text, change[0]) != null);
+        const changed = try mem.replaceOwned(u8, gpa, text, change[0], change[1]);
+        defer gpa.free(changed);
+
+        try std.testing.expect(ci_workflow_mistake(changed) != null);
+    }
+}
+
 test "tidy no large blobs" {
     const allocator = std.testing.allocator;
     const shell = try Shell.create(allocator);
@@ -2395,6 +2493,7 @@ test "tidy extensions" {
         // Tiger-web additions:
         .{".sh"}, // shell scripts (zig/download.sh, scripts/*.sh, loadtest.sh)
         .{".sql"}, // storage/schema.sql, templates/ts/schema.sql
+        .{".mjs"}, // packages/pages: node modules run by `check` alone, with no build step
         .{".bin"}, // packages/vectors/*.bin (cross-language test vectors)
         .{".litmus"}, // docs/internal/models/handoff/*.litmus (herd7's tests of rule H)
         .{".lock"}, // packages/rust/kissly/Cargo.lock (the Rust SDK's committed lockfile)
@@ -2484,6 +2583,25 @@ fn check_ts_package_embedded(file: SourceFile, cli_text: []const u8, errors: *Er
     if (std.mem.indexOf(u8, cli_text, needle) == null) {
         errors.add_ts_package_not_embedded(file);
     }
+}
+
+/// Tiger-web addition: every page of the guide is in the CLI, which
+/// writes them into each project (`guide_pages`). A page that is not
+/// listed is missing in every project, where the pages that link to it
+/// are read. (A listed page that is gone does not compile.)
+fn check_guide_embedded(file: SourceFile, cli_text: []const u8, errors: *Errors) void {
+    assert(file.has_extension(".md"));
+    assert(cli_text.len > 0);
+    const guide = "docs/guide/";
+    if (!std.mem.startsWith(u8, file.path, guide)) return;
+
+    var needle_buf: [512]u8 = undefined;
+    const name = file.path[guide.len..];
+    const needle = std.fmt.bufPrint(&needle_buf, "\n        \"{s}\",\n", .{name}) catch {
+        errors.add_guide_not_embedded(file);
+        return;
+    };
+    if (std.mem.indexOf(u8, cli_text, needle) == null) errors.add_guide_not_embedded(file);
 }
 
 /// Lists all files in the repository.

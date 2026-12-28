@@ -49,6 +49,7 @@ pub const Kind = enum {
     answer_missing,
     answer_form,
     page_text_form,
+    page_step_form,
     value_form,
     packs_form,
     packs_access,
@@ -82,6 +83,7 @@ pub const Kind = enum {
     row_columns,
     rows_unordered,
     time_backwards,
+    page_closed,
 };
 
 const Text = struct { title: []const u8, why: []const u8 };
@@ -166,6 +168,10 @@ fn text_of(kind: Kind) Text {
         .page_text_form => .{
             .title = "a page's text is not in quotes",
             .why = "the quotes say where the text ends, spaces included",
+        },
+        .page_step_form => .{
+            .title = "a step on a page is not one",
+            .why = "it names one button, link or field by the words a person reads on it",
         },
         .value_form => .{
             .title = "a row's value is not one",
@@ -288,6 +294,10 @@ fn text_of(kind: Kind) Text {
         .rows_unordered => .{
             .title = "several rows are expected in no order",
             .why = "SQLite may return the rows of a query with no ORDER BY in any order",
+        },
+        .page_closed => .{
+            .title = "a step is on a page nobody opened",
+            .why = "a press, a text typed and a look are a person's on the page they have open",
         },
         .time_backwards => .{
             .title = "a step sets the clock back",

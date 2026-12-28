@@ -7,6 +7,7 @@ const builtin = @import("builtin");
 /// so it holds for both.
 const build_project = @import("build_project.zig");
 const link_sqlite = build_project.sqlite_link;
+const Part = @import("src/framework/stdx/part.zig").Part;
 
 /// Platforms for cross-compiling the SHM native addon.
 /// Matches TigerBeetle's Platform enum pattern (build.zig line 1328).
@@ -166,12 +167,14 @@ const shared_processes_max = 8;
 /// tests, each taking the next one nobody has (`src/test_runner.zig`,
 /// `--shared`), and then check that together they ran every test once:
 /// `check` is what a step depends on. To the build, a test another
-/// process took is one this process skipped.
+/// process took is one this process skipped. Of a `part` that is not the
+/// whole, the same with its tests alone.
 fn test_shared(
     b: *std.Build,
     tests: *std.Build.Step.Compile,
     step_name: []const u8,
     count: u32,
+    part: Part,
 ) struct { runs: []const *std.Build.Step.Run, check: *std.Build.Step } {
     assert(count > 0);
     assert(count <= shared_processes_max);
@@ -192,6 +195,7 @@ fn test_shared(
         .step_name = step_name,
         .records = records,
         .count = count,
+        .part = part,
     };
     const runs = b.allocator.alloc(*std.Build.Step.Run, count) catch @panic("OOM");
     for (runs, 1..) |*run, process| {
@@ -199,6 +203,7 @@ fn test_shared(
         // The build heads a failure with the step's name: which process.
         run.*.setName(b.fmt("run {s}, process {d} of {d}", .{ step_name, process, count }));
         run.*.addArg(b.fmt("--shared={s}/process-{d}", .{ records, process }));
+        run.*.addArg(b.fmt("--part={}", .{part}));
         check.step.dependOn(&run.*.step);
     }
     return .{ .runs = runs, .check = &check.step };
@@ -207,7 +212,8 @@ fn test_shared(
 /// Reads what each process of `test_shared` wrote: how many tests the
 /// program has, then a line for each test it ran, as it ended: its number,
 /// its milliseconds, `ran` or `skipped` (by itself), and its name. Fails
-/// unless every process left a record and every number is there once. The
+/// unless every process left a record and every number is there once: of
+/// one part of the tests, every number of the part and no other. The
 /// build alone would not see it: a test program that ends well before it
 /// was asked for a test counts as one with none.
 const SharedCheck = struct {
@@ -215,6 +221,7 @@ const SharedCheck = struct {
     step_name: []const u8,
     records: []const u8,
     count: u32,
+    part: Part,
 
     /// How many of the longest tests are said, so that every log shows
     /// what a run waits for.
@@ -277,17 +284,26 @@ const SharedCheck = struct {
             if (t.index >= times.len) return step.fail("no test {d}: {s}", .{ t.index, t.name });
             times[t.index] += 1;
         }
+        var part_len: u32 = 0;
         for (times, 0..) |count, index| {
-            if (count != 1) return step.fail(
-                "test {d} of {d} ran {d} times over {d} processes",
-                .{ index, times.len, count, check.count },
+            const expected = @intFromBool(check.part.holds(index));
+            part_len += expected;
+            if (count != expected) return step.fail(
+                "part {}: test {d} of {d} ran {d} times over {d} processes, not {d}",
+                .{ check.part, index, times.len, count, check.count, expected },
             );
         }
-        assert(tests.items.len == times.len);
+        assert(tests.items.len == part_len);
+        if (part_len == 0) return step.fail(
+            "part {} of {s} has no test: there are {d}",
+            .{ check.part, check.step_name, times.len },
+        );
 
         std.mem.sort(Test, tests.items, {}, Test.longer);
-        std.debug.print("{s}: {d} tests, each once, over {d} processes ({d} skipped). " ++
-            "The longest:\n", .{ check.step_name, times.len, check.count, skipped });
+        std.debug.print("{s}: part {}, {d} of {d} tests, each once, over {d} processes " ++
+            "({d} skipped). The longest:\n", .{
+            check.step_name, check.part, part_len, times.len, check.count, skipped,
+        });
         for (tests.items[0..@min(longest_said, tests.items.len)]) |t| {
             std.debug.print("  {d} s  {s}\n", .{
                 @divFloor(t.elapsed_ms, std.time.ms_per_s), t.name,
@@ -541,6 +557,15 @@ pub fn build(b: *std.Build) void {
         }
     }
 
+    const project_part = if (b.option(
+        []const u8,
+        "test-project-part",
+        "Only one part of test-project's tests, as 2/3: every third, from the second",
+    )) |text| Part.parse(text) orelse std.debug.panic(
+        "-Dtest-project-part: a number and how many, as 2/3 (at most {d})",
+        .{Part.count_max},
+    ) else Part.whole;
+
     const test_filter = b.option(
         []const u8,
         "test-filter",
@@ -594,6 +619,10 @@ pub fn build(b: *std.Build) void {
         .build_errors = b.step(
             "build-errors",
             "Write docs/guide/build-errors.md and the build errors' golden file",
+        ),
+        .check_errors = b.step(
+            "check-errors",
+            "Write docs/guide/testing-errors.md and the golden file of what check refuses",
         ),
         .reference = b.step(
             "reference",
@@ -747,6 +776,12 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
     });
+    build_check_errors(b, .{ .check_errors = steps.check_errors }, .{
+        .target = target,
+        .optimize = optimize,
+        .stdx_module = stdx_module,
+        .build_options = main_options,
+    });
 
     build_reference(
         b,
@@ -819,6 +854,7 @@ pub fn build(b: *std.Build) void {
         .build_options = project_options,
         .project_processes = project_processes,
         .project_filter = project_filter,
+        .project_part = project_part,
     });
     build_adapter_tests(b, .{
         .test_adapter = steps.test_adapter,
@@ -1304,6 +1340,7 @@ fn build_project_tests(
         project_processes: ?u32,
         /// Null: every test.
         project_filter: ?[]const u8,
+        project_part: Part,
     },
 ) void {
     const project_tests_options = b.addOptions();
@@ -1329,7 +1366,13 @@ fn build_project_tests(
     // Several processes that share the tests, and a check after them that
     // every test ran.
     const processes = options.project_processes orelse project_processes_for_machine();
-    const shared = test_shared(b, project_tests, "test-project", processes);
+    const shared = test_shared(
+        b,
+        project_tests,
+        "test-project",
+        processes,
+        options.project_part,
+    );
     for (shared.runs) |run_process| {
         run_process.has_side_effects = true;
         // Twice the runner's own: one of these builds a project more than
@@ -1378,8 +1421,8 @@ const cli_install_dir: std.Build.InstallDir = .{ .custom = "dist" };
 /// (docs/internal/decision-project-compile.md). That is why it is a
 /// program of its own and not three more subcommands of `src/main.zig`.
 /// It lives at the repository root because it embeds files from
-/// packages/ and templates/, and a file can only embed what is at or
-/// below its module's root.
+/// packages/, templates/ and docs/guide/, and a file can only embed what
+/// is at or below its module's root.
 fn build_cli(
     b: *std.Build,
     steps: struct {
@@ -1567,6 +1610,35 @@ fn build_build_errors(
     cmd.setCwd(b.path("."));
     cmd.has_side_effects = true;
     steps.build_errors.dependOn(&cmd.step);
+}
+
+/// The page of what `check` refuses a test for and its golden file,
+/// written from the examples, each read by the parser and held to a
+/// small shop on SQLite (`main` of `src/check_refusal_examples.zig`).
+/// `ci -- scan` checks both are fresh.
+fn build_check_errors(
+    b: *std.Build,
+    steps: struct { check_errors: *std.Build.Step },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        optimize: std.builtin.OptimizeMode,
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+    },
+) void {
+    const exe = b.addExecutable(.{
+        .name = "check-errors",
+        .root_source_file = b.path("src/check_refusal_examples.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    exe.root_module.addImport("stdx", options.stdx_module);
+    exe.root_module.addOptions("build_options", options.build_options);
+    link_sqlite(exe);
+    const cmd = b.addRunArtifact(exe);
+    cmd.setCwd(b.path("."));
+    cmd.has_side_effects = true;
+    steps.check_errors.dependOn(&cmd.step);
 }
 
 /// tree-sitter's runtime and its JavaScript and TypeScript grammars,
@@ -2248,6 +2320,14 @@ fn build_client_tests(
     firefox.has_side_effects = true;
     firefox.step.dependOn(&chromium.step);
     steps.test_client.dependOn(&firefox.step);
+    // The page process of `tiger-web check` (packages/pages/), alone: the
+    // test is its network and its clock. jsdom is its one package, from
+    // the root's node_modules (`npm ci`).
+    const check_pages = b.addSystemCommand(&.{ "node", "packages/pages/test/pages_test.mjs" });
+    check_pages.setName("check pages");
+    check_pages.has_side_effects = true;
+    check_pages.step.dependOn(&firefox.step);
+    steps.test_client.dependOn(&check_pages.step);
     // The fuzz binaries are the reference project's (`build_fuzz`).
     if (!project_is_reference(b)) return;
 
@@ -2331,8 +2411,15 @@ fn build_ci(
     const CIMode = enum {
         smoke, // Fast-fail: fmt + compile-check + scripts --help. Mirrors TB.
         @"test", // Main test suite: scan, unit tests, sim tests, fuzz smoke.
+        // `test` in two halves of about as long, each for a machine of
+        // its own in CI. Each step of `test` is in one of the two.
+        @"test-unit", // The scan and what is generated, unit tests, bench.
+        @"test-sim", // The simulations, adapter tests, fuzz smoke.
         fuzz, // Fuzz smoke + commit-SHA seeded fuzz run.
         clients, // Example project tests (adapter + integration), the browser engine.
+        // `clients` without test-project, which CI divides over machines
+        // of its own (`-Dtest-project-part=`).
+        examples,
         // The canonical scan and its freshness check, alone: part of
         // `test`, and run by `src/scripts/gates.sh`, which runs the
         // rest of `test` gate by gate.
@@ -2343,7 +2430,8 @@ fn build_ci(
 
     const mode: CIMode = if (b.args) |args| mode: {
         if (args.len != 1) {
-            const usage = "ci: expected 1 argument (smoke|test|fuzz|clients|scan)";
+            const usage = "ci: expected 1 argument " ++
+                "(smoke|test|test-unit|test-sim|fuzz|clients|examples|scan)";
             step_ci.dependOn(&b.addFail(usage).step);
             return;
         }
@@ -2378,7 +2466,10 @@ fn build_ci(
         build_ci_script(b, step_ci, options.scripts, &.{"--help"}, options.zig_exe);
     }
 
-    if (default or mode == .@"test" or mode == .scan) {
+    const test_unit = default or mode == .@"test" or mode == .@"test-unit";
+    const test_sim = default or mode == .@"test" or mode == .@"test-sim";
+
+    if (test_unit or mode == .scan) {
         // Scan annotations — regenerate what the scanner writes for the
         // reference app: its project file and manifest. `--registry-check`:
         // a new operation must arrive as a committed registry change.
@@ -2440,6 +2531,21 @@ fn build_ci(
         build_errors_freshness.step.dependOn(&build_errors.step);
         step_ci.dependOn(&build_errors_freshness.step);
 
+        // The same for the page of what `check` refuses a test for.
+        const check_errors = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "check-errors" });
+        check_errors.setName("check-errors");
+        check_errors.has_side_effects = true;
+        const check_errors_freshness = b.addSystemCommand(&.{
+            "git",
+            "diff",
+            "--exit-code",
+            "docs/guide/testing-errors.md",
+            "src/testdata/check_refusals.txt",
+        });
+        check_errors_freshness.setName("freshness check: check's errors");
+        check_errors_freshness.step.dependOn(&check_errors.step);
+        step_ci.dependOn(&check_errors_freshness.step);
+
         // The guide's reference pages, written from the argument
         // structs, their help and the limits' table: the same rule.
         const reference = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "reference" });
@@ -2477,7 +2583,7 @@ fn build_ci(
         step_ci.dependOn(&vectors_freshness.step);
     }
 
-    if (default or mode == .@"test") {
+    if (test_unit) {
         // Unit tests.
         build_ci_step(b, step_ci, &.{"unit-test"});
         // Benchmark pipeline probe — runs every primitive + pipeline
@@ -2487,6 +2593,9 @@ fn build_ci(
         // ubuntu-22.04. Phase F recalibrates budgets against output
         // from this exact runner class.
         build_ci_step(b, step_ci, &.{"bench"});
+    }
+
+    if (test_sim) {
         // Simulation tests.
         build_ci_step(b, step_ci, &.{"test"});
         // The sidecar simulation: the server against a simulated
@@ -2495,7 +2604,7 @@ fn build_ci(
         // did not run it (docs/plans/todo.md, 2026-12-22).
         build_ci_step(b, step_ci, &.{"test-sidecar"});
         // Cross-language adapter tests (Level 1: binary protocol boundary).
-        // Must run after unit-test which generates the binary vectors.
+        // They read the vectors that are committed (`packages/vectors/`).
         build_ci_step(b, step_ci, &.{"test-adapter"});
         // Fuzz smoke — Linux-only for now (replay fuzzer has macOS file IO issues).
         // Fuzz smoke — all fuzzers use SimIO/FuzzIO, no platform-specific syscalls.
@@ -2523,17 +2632,21 @@ fn build_ci(
         step_ci.dependOn(&fuzz_seeded.step);
     }
 
-    if (default or all or mode == .clients) {
+    const clients = default or mode == .clients;
+    if (clients or mode == .examples) {
         // Example project integration test (Level 2: full handler logic).
         // ci.zig builds the CLI + symlinks it before running examples.
         build_ci_script(b, step_ci, options.scripts, &.{"ci"}, options.zig_exe);
-        // A new user's path end to end: scaffold, compile the project's
-        // own server, run it with the real sidecar.
-        build_ci_step(b, step_ci, &.{"test-project"});
         // The browser engine, in the Chrome and the Firefox GitHub's
         // Ubuntu runner has, and the pages the client's build accepts,
         // read by parse5.
         build_ci_step(b, step_ci, &.{"test-client"});
+    }
+
+    if (clients) {
+        // A new user's path end to end: scaffold, compile the project's
+        // own server, run it with the real sidecar.
+        build_ci_step(b, step_ci, &.{"test-project"});
     }
 }
 

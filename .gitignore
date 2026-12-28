@@ -18,9 +18,13 @@ examples/*/tigerweb/bin/
 examples/*/tigerweb/dev/
 # The framework's TypeScript package, which the CLI writes at each build.
 examples/*/tigerweb/node/
+# The guide, which the CLI writes at each build. Its one source is docs/guide/.
+examples/*/tigerweb/guide/
 # What `tiger-web check` builds and the files of its runs.
 examples/*/tigerweb/check/
 examples/*/tigerweb/replay/
+# What runs a page under `tiger-web check`, written and installed by it.
+examples/*/tigerweb/pages/
 examples/*/tigerweb/*.lock
 # The copy of a project's handlers and of what they import, with its
 # pages rewritten: what runs (src/annotation_client.zig).
@@ -39,7 +43,7 @@ addons/shm/build/
 # Left in old checkouts by the tooling of April 2026; nothing writes them now.
 .focus/
 .tiger-web/
-# kcov output from scripts/devhub.zig devhub_coverage (Phase G.0.b)
+# kcov output from src/scripts/coverage.zig
 coverage/
 # Older kcov output dir from pre-G.0.b runs — kept here for the
 # same reason as coverage/ (HTML output is build-artifact, never

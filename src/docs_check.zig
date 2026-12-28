@@ -16,11 +16,31 @@
 //! of code is one a test runs: its text, whole, is in one of the files
 //! that test builds. A recipe's (`recipes`) is in its own app.
 //!
+//! The guide is also in every project, as `tigerweb/guide/`
+//! (`project_guide.zig`), so a link of its pages goes to another of them
+//! or to the web, and a page is named by where a project has it.
+//!
+//! And `AGENTS.md`, which `tiger-web new` writes into a project, is read
+//! as a page is, and each thing it names between backticks is known: a
+//! page of the guide, a command, a word the tool says (`agents_words`), or
+//! one that is the text's own (`agents_own`).
+//!
+//! And on the pages about `tiger-web check` (`docs/guide/testing*.md`):
+//!
+//! - what a page shows `check` printing (a block of the language
+//!   `output`) is in a file a test compares with what it prints
+//!   (`output_files`); a line of `audit.txt` (a block of the language
+//!   `audit`) is a line of the shop's;
+//! - the table of every step in `testing.md` has each word and method
+//!   the parser of tests has (`check_steps.zig`), and each of its
+//!   examples is one the parser takes (`steps_table_check`);
+//! - a page has at most the words of its budget (`word_budgets`).
+//!
 //! What is checked is only that the thing exists, not that the sentence
 //! around it is true: `5 seconds` passes wherever it is written. What
 //! is not checked at all: a count with no unit ("up to 16"), a
 //! directive's value written without a space (`// timeout 30s`, any
-//! value in its range), and the names of commands.
+//! value in its range), and, outside `AGENTS.md`, the names of commands.
 //!
 //! A page also says things in these forms that are not the framework's:
 //! another program's flag, a measurement, the size of a field. Each is
@@ -29,18 +49,97 @@
 //! cannot outlive what they excuse.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const assert = std.debug.assert;
 
 const build_diagnostic = @import("build_diagnostic.zig");
+const check_refusal = @import("check_refusal.zig");
+const check_steps = @import("check_steps.zig");
+const http = @import("framework/http.zig");
+const cli_arguments = @import("cli_arguments.zig");
+const guide_dir = @import("project_guide.zig").guide_dir ++ "/";
 const reference = @import("reference.zig");
 const limits = reference.limits;
 
+const guide_root = "docs/guide";
 /// The directories read, every `.md` under them.
-const roots = [_][]const u8{ "docs/guide", "site/docs" };
+const roots = [_][]const u8{ guide_root, "site/docs" };
+
+/// What `tiger-web new` writes for an agent (`cli.zig`).
+const agents_path = "templates/ts/AGENTS.md";
+
+const action_example = "templates/ts/src/create_item.ts";
+
+/// What `AGENTS.md` says of the tool, and the code that makes it so: when
+/// the code changes the word, the text is changed with it. A line's end in
+/// the text is a space here.
+const agents_words = [_]struct { text: []const u8, file: []const u8, code: []const u8 }{
+    .{ .text = "`NOT REACHED`", .file = "src/check_audit_list.zig", .code = "\"NOT REACHED\"" },
+    .{ .text = "\"Reached by\"", .file = "src/check_audit_list.zig", .code = "\"reached by\"" },
+    .{
+        .text = "`NOT RUN`",
+        .file = "src/check_audit_list.zig",
+        .code = "\"NOT RUN: a worker's code does not run in a test\"",
+    },
+    .{
+        .text = "A worker's own code runs in no test",
+        .file = "src/check_audit_list.zig",
+        .code = "a worker's code does not run in a test",
+    },
+    .{ .text = "`ann opens`", .file = "src/check_steps.zig", .code = "\"opens\"" },
+    .{ .text = "`ann clicks`", .file = "src/check_steps.zig", .code = "\"clicks\"" },
+    .{ .text = "a new step", .file = "src/check_audit_list.zig", .code = "error[step_new]" },
+    .{ .text = "`audit.txt`", .file = "src/check_main.zig", .code = "\"audit.txt\"" },
+    .{ .text = "`git diff audit.txt`", .file = "src/check_main.zig", .code = "\"audit.txt\"" },
+    .{ .text = "exits with 0", .file = "src/cli_arguments.zig", .code = "Exit 0: all passed" },
+    .{ .text = "`tests/*.test`", .file = "src/cli_arguments.zig", .code = "tests/*.test" },
+    .{ .text = "`.test`", .file = "src/cli_arguments.zig", .code = ".test" },
+    .{ .text = "`src/<name>.ts`", .file = "cli.zig", .code = "actions_dir = \"src\"" },
+    .{ .text = "`tigerweb/`", .file = "templates/ts/dot-gitignore", .code = "\ntigerweb/\n" },
+    .{
+        .text = "`tigerweb/guide/`",
+        .file = "src/project_guide.zig",
+        .code = "guide_dir = \"tigerweb/guide\"",
+    },
+    .{
+        .text = "`schema.sql`",
+        .file = "src/annotation_migrations.zig",
+        .code = "schema_name = \"schema.sql\"",
+    },
+    .{
+        .text = "`migrations/`",
+        .file = "src/annotation_migrations.zig",
+        .code = "migrations_dir = \"migrations\"",
+    },
+    .{ .text = "`route`", .file = action_example, .code = "function route(" },
+    .{ .text = "`prefetch`", .file = action_example, .code = "function prefetch(" },
+    .{ .text = "`handle`", .file = action_example, .code = "function handle(" },
+    .{ .text = "`render`", .file = action_example, .code = "function render(" },
+    .{ .text = "`assert`", .file = "packages/ts/src/index.ts", .code = "export { assert }" },
+    .{ .text = "`LIMIT`", .file = "src/build_diagnostic.zig", .code = "a `LIMIT` is not a number" },
+    .{ .text = "`CHECK`", .file = guide_root ++ "/where-a-rule-goes.md", .code = "`CHECK`" },
+};
+
+/// What `AGENTS.md` names that is not the tool's: the files it has the
+/// agent write, and examples.
+const agents_own = [_][]const u8{
+    "`RULES.md`",
+    "`COMPLAINTS.md`",
+    "`total_cents`",
+    "`hold_ms`",
+    "`starts_at_ms`",
+    "`people_max`",
+    "`<file>`",
+    "`if (a && b || c)`",
+    "`if (booking.paid) assert(booking.paid_cents > 0);`",
+};
 
 /// Pages written from the code: they are what the others are read
 /// against.
-const generated = reference.pages ++ [_][]const u8{"docs/guide/build-errors.md"};
+const generated = reference.pages ++ [_][]const u8{
+    "docs/guide/build-errors.md",
+    "docs/guide/testing-errors.md",
+};
 
 /// Flags of other programs that the pages name.
 const flags_foreign = [_]struct { flag: []const u8, whose: []const u8 }{
@@ -50,7 +149,6 @@ const flags_foreign = [_]struct { flag: []const u8, whose: []const u8 }{
     .{ .flag = "--import", .whose = "node" },
     .{ .flag = "--test", .whose = "node" },
     .{ .flag = "--image", .whose = "CSS: a custom property" },
-    .{ .flag = "--exit-code", .whose = "git diff" },
     .{ .flag = "--no", .whose = "tsc: --noEmit, read up to its capital" },
 };
 
@@ -60,15 +158,6 @@ const Excused = struct {
     /// The mention as the page writes it.
     text: []const u8,
     why: []const u8,
-};
-
-/// Pages whose numbers are not read: every one would be excused.
-const numbers_unread = [_]struct { path: []const u8, why: []const u8 }{
-    .{
-        .path = "docs/guide/sidecar-protocol.md",
-        .why = "the wire format: its byte counts are the sizes of fields, which the " ++
-            "cross-language vectors check",
-    },
 };
 
 const measurement = "a measurement";
@@ -110,9 +199,15 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/where-a-rule-goes.md", .text = "1.4 seconds", .why = measurement },
     .{ .path = "docs/guide/where-a-rule-goes.md", .text = "1 ms", .why = example },
     .{ .path = "docs/guide/workers.md", .text = "4,080 bytes", .why = derived },
+    .{ .path = "docs/guide/testing-pages.md", .text = "23 MB", .why = measurement },
     .{
-        .path = "docs/guide/testing.md",
+        .path = "docs/guide/testing-check.md",
         .text = "error[step_new]",
+        .why = "what `check` says of its list (`check_audit_list.zig`), not the build",
+    },
+    .{
+        .path = "docs/guide/testing-check.md",
+        .text = "error[reach_lost]",
         .why = "what `check` says of its list (`check_audit_list.zig`), not the build",
     },
     .{
@@ -144,12 +239,10 @@ const code_files = [_][]const u8{
     "examples/files/tests/contract_is_private.test",
     "examples/files/tests/photo_shrinks.test",
     "examples/ecommerce-ts/tests/cancel_charged.test",
-    "examples/ecommerce-ts/tests/cancel_returns_stock.test",
     "examples/ecommerce-ts/tests/code_expires.test",
-    "examples/ecommerce-ts/tests/code_once.test",
-    "examples/ecommerce-ts/tests/logout_everywhere.test",
-    "examples/ecommerce-ts/tests/money.test.ts",
-    "examples/ecommerce-ts/tests/order_is_private.test",
+    "examples/ecommerce-ts/tests/ended_not_charged.test",
+    "examples/ecommerce-ts/tests/page_home.test",
+    "examples/ecommerce-ts/tests/page_retry.test",
     "examples/ecommerce-ts/tests/purge_late.test",
     "examples/ecommerce-ts/tests/retry_same_charge.test",
     "examples/ecommerce-ts/tests/sign_in.steps",
@@ -161,7 +254,69 @@ const code_pages = [_][]const u8{
     "docs/guide/your-first-app.md",
     "docs/guide/pagination.md",
     "docs/guide/testing.md",
+    "docs/guide/testing-workers-and-time.md",
+    "docs/guide/testing-pages.md",
     "docs/guide/files.md",
+};
+
+/// The pages about `tiger-web check`: every page of the guide whose name
+/// begins so, and no other.
+const testing_prefix = "docs/guide/testing";
+
+/// What `check` prints, each a file a test compares with it
+/// (`project_tests_first_app.zig`). A block of the language `output` on a
+/// page of `output_pages` is in one of them, whole, without its line that
+/// runs a call again (`= again:`): the reference in it is drawn from the
+/// SDK's source, so no test states it.
+const output_files = [_][]const u8{
+    "src/testdata/check_first_app.txt",
+    "src/testdata/check_first_app_rule_broken.txt",
+    "src/testdata/check_page_press_failed.txt",
+    "src/testdata/check_page_not_tested.txt",
+};
+const output_again = "= again: tiger-web replay ";
+
+/// The shop's list, written by `check` and committed: the `example` gate
+/// fails when it is stale. Each line of a block of the language `audit`
+/// is one of its lines, the spaces that pad it into columns apart.
+const audit_file = "examples/ecommerce-ts/audit.txt";
+
+/// The pages whose blocks of `output` and `audit` are read. On those
+/// about `check` a block of no language is commands, and nothing printed.
+const output_pages = [_][]const u8{
+    "docs/guide/your-first-app.md",
+    "docs/guide/testing.md",
+    "docs/guide/testing-workers-and-time.md",
+    "docs/guide/testing-check.md",
+    "docs/guide/testing-pages.md",
+};
+
+/// A block of `output` that no test compares, by its first line.
+const outputs_unheld = [_]struct { path: []const u8, first: []const u8, why: []const u8 }{
+    .{
+        .path = "docs/guide/testing-check.md",
+        .first = "failed: complete_order: an `assert` in it did not hold",
+        .why = "what the random requests find is drawn from the SDK's source: its people " ++
+            "and ids differ from one version to the next. Its form is held " ++
+            "(`project_tests_check_random.zig`, `mistake_expect`), not its bytes",
+    },
+};
+var outputs_unheld_met = [_]u32{0} ** outputs_unheld.len;
+
+/// What a line of a block of no language begins with, on a page about
+/// `check`: a command to type.
+const commands = [_][]const u8{ "tiger-web ", "grep ", "git ", "mv ", "node " };
+
+/// The most words of a page about `check`, as `wc -w` counts them, code
+/// and tables too. The pages were one of 6,141 words: what the tool says
+/// itself (its output, `--help`, the first lines of `audit.txt`) is not
+/// said again, and a page that grows past its budget is cut
+/// or divided, not let through. One named here has its own; any other
+/// page about `check` has `words_max`.
+const words_max = 1300;
+const word_budgets = [_]struct { path: []const u8, words: u32 }{
+    .{ .path = "docs/guide/testing-workers-and-time.md", .words = 800 },
+    .{ .path = "docs/guide/testing-check.md", .words = 800 },
 };
 /// The website's recipes, each page's code taken from the app of its own
 /// that a test runs (`project_tests_recipe_*.zig`): a file of `schema.sql`
@@ -182,10 +337,12 @@ var excused_met = [_]u32{0} ** excused.len;
 var errors_count: u32 = 0;
 
 fn fail(path: []const u8, line_number: u32, comptime format: []const u8, arguments: anytype) void {
+    errors_count += 1;
+    // A test counts what is refused, and says nothing.
+    if (builtin.is_test) return;
     const stderr = std.io.getStdErr().writer();
     stderr.print("{s}:{d}: error: ", .{ path, line_number }) catch {};
     stderr.print(format ++ "\n", arguments) catch {};
-    errors_count += 1;
 }
 
 fn excused_find(path: []const u8, text: []const u8) bool {
@@ -322,10 +479,6 @@ fn limit_exists(mention: Mention) bool {
 
 fn page_check(path: []const u8, text: []const u8) void {
     assert(!generated_page(path));
-    const numbers_read = for (numbers_unread) |entry| {
-        if (std.mem.eql(u8, entry.path, path)) break false;
-    } else true;
-
     var lines = std.mem.splitScalar(u8, text, '\n');
     var line_number: u32 = 0;
     while (lines.next()) |line| {
@@ -336,6 +489,8 @@ fn page_check(path: []const u8, text: []const u8) void {
             for (reference.flags) |known| {
                 if (std.mem.eql(u8, known, flag)) continue :flags;
             }
+            // Every command's (`stdx/flags.zig`), and no struct's field.
+            if (std.mem.eql(u8, flag, "--help")) continue :flags;
             for (flags_foreign, 0..) |foreign, index| {
                 if (std.mem.eql(u8, foreign.flag, flag)) {
                     flags_foreign_met[index] += 1;
@@ -354,15 +509,18 @@ fn page_check(path: []const u8, text: []const u8) void {
             const name = rest[name_start..name_end];
             const mention = rest[at .. name_end + 1];
             rest = rest[name_end..];
-            // The form itself, `error[kind]: title`.
+            // The form itself, `error[kind]: title`, and any of them.
             if (std.mem.eql(u8, name, "kind")) continue;
+            if (std.mem.eql(u8, name, "...")) continue;
             if (std.meta.stringToEnum(build_diagnostic.Kind, name) != null) continue;
+            // What `check` says of a test it refuses.
+            if (std.mem.startsWith(u8, path, testing_prefix) and
+                std.meta.stringToEnum(check_refusal.Kind, name) != null) continue;
             if (excused_find(path, mention)) continue;
             fail(path, line_number, "{s}: the build has no error of that name " ++
                 "(docs/guide/build-errors.md)", .{mention});
         }
 
-        if (!numbers_read) continue;
         var mentions: MentionIterator = .{ .line = line };
         while (mentions.next()) |mention| {
             if (limit_exists(mention)) continue;
@@ -371,6 +529,141 @@ fn page_check(path: []const u8, text: []const u8) void {
                 "(docs/guide/reference-limits.md). A number that is not a limit is named in " ++
                 "`excused`, src/docs_check.zig, with what it is", .{mention.text});
         }
+    }
+}
+
+/// The text without its blocks of code, and each line's end a space, so
+/// that what is written over two lines is found.
+fn prose(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
+    var result = std.ArrayList(u8).init(arena);
+    var in_code = false;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.startsWith(u8, std.mem.trimLeft(u8, line, " "), "```")) {
+            in_code = !in_code;
+        } else if (!in_code) {
+            try result.appendSlice(line);
+            try result.append(' ');
+        }
+    }
+    return result.items;
+}
+
+fn guide_page_exists(name: []const u8) bool {
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = std.fmt.bufPrint(&path_buffer, guide_root ++ "/{s}", .{name}) catch return false;
+    std.fs.cwd().access(path, .{}) catch return false;
+    return true;
+}
+
+/// A page of the guide is read in `docs/guide/` and in a project's
+/// `tigerweb/guide/`: its links work in both, and what it names is where a
+/// project has it.
+fn guide_check(arena: std.mem.Allocator, path: []const u8, text: []const u8) !void {
+    var line_number: u32 = 0;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        line_number += 1;
+        if (std.mem.indexOf(u8, line, guide_root ++ "/") != null) {
+            fail(path, line_number, "a project has the guide in " ++ guide_dir ++
+                ": name the page there", .{});
+        }
+        var rest = line;
+        while (std.mem.indexOf(u8, rest, guide_dir)) |at| {
+            rest = rest[at + guide_dir.len ..];
+            const end = std.mem.indexOf(u8, rest, ".md") orelse continue;
+            const name = rest[0 .. end + ".md".len];
+            if (std.mem.indexOfAny(u8, name, " `") != null) continue;
+            if (!guide_page_exists(name)) {
+                fail(path, line_number, "the guide has no page {s}", .{name});
+            }
+        }
+    }
+
+    var rest: []const u8 = try prose(arena, text);
+    while (std.mem.indexOf(u8, rest, "](")) |at| {
+        rest = rest[at + "](".len ..];
+        const end = std.mem.indexOfScalar(u8, rest, ')') orelse break;
+        const target = rest[0..end];
+        // `action[name](...)`, in a sentence: code, not a link.
+        if (std.mem.eql(u8, target, "...")) continue;
+        if (std.mem.startsWith(u8, target, "https://")) continue;
+        const name = target[0 .. std.mem.indexOfScalar(u8, target, '#') orelse target.len];
+        if (name.len == 0) continue;
+        if (std.mem.indexOfScalar(u8, name, '/') != null or !guide_page_exists(name)) {
+            fail(path, 1, "the link to {s} leads to no page of the guide, and the guide is " ++
+                "also read in " ++ guide_dir, .{target});
+        }
+    }
+}
+
+fn command_exists(name: []const u8) bool {
+    inline for (@typeInfo(cli_arguments.CLIArgs).@"union".fields) |field| {
+        if (std.mem.eql(u8, field.name, name)) return true;
+    }
+    for (cli_arguments.server_commands) |command| {
+        if (std.mem.eql(u8, command, name)) return true;
+    }
+    return false;
+}
+
+/// What is between two backticks of `AGENTS.md`, them included, is
+/// something there is.
+fn agents_known(span: []const u8) bool {
+    assert(span.len > 2);
+    assert(span[0] == '`');
+    assert(span[span.len - 1] == '`');
+    for (agents_words) |word| if (std.mem.eql(u8, word.text, span)) return true;
+    for (agents_own) |own| if (std.mem.eql(u8, own, span)) return true;
+    const inner = span[1 .. span.len - 1];
+    // A flag: `page_check` has read it.
+    if (std.mem.startsWith(u8, inner, "--")) return true;
+    if (std.mem.endsWith(u8, inner, ".md")) {
+        const in_guide = std.mem.startsWith(u8, inner, guide_dir);
+        return guide_page_exists(if (in_guide) inner[guide_dir.len..] else inner);
+    }
+    const command = if (std.mem.startsWith(u8, inner, "tiger-web "))
+        inner["tiger-web ".len..]
+    else
+        inner;
+    const end = std.mem.indexOfScalar(u8, command, ' ') orelse command.len;
+    // `check` alone is the command; `check this` is not one.
+    if (command.len == inner.len and end < command.len) return false;
+    return command_exists(command[0..end]);
+}
+
+fn agents_check(arena: std.mem.Allocator, text: []const u8) !void {
+    const words = try prose(arena, text);
+    var spans: u32 = 0;
+    var rest = words;
+    while (std.mem.indexOfScalar(u8, rest, '`')) |start| {
+        const end = std.mem.indexOfScalarPos(u8, rest, start + 1, '`') orelse {
+            return fail(agents_path, 1, "a backtick is not closed", .{});
+        };
+        const span = rest[start .. end + 1];
+        rest = rest[end + 1 ..];
+        spans += 1;
+        if (span.len > 2 and agents_known(span)) continue;
+        fail(agents_path, 1, "{s} is no page of the guide, no command, and in neither " ++
+            "`agents_words` nor `agents_own`, src/docs_check.zig", .{span});
+    }
+    assert(spans > 0);
+
+    for (agents_words) |word| {
+        if (std.mem.indexOf(u8, words, word.text) == null) {
+            fail("src/docs_check.zig", 1, "`agents_words` names {s}, which {s} does not say " ++
+                "any more: remove it", .{ word.text, agents_path });
+        }
+        const code = try std.fs.cwd().readFileAlloc(arena, word.file, 1024 * 1024);
+        if (std.mem.indexOf(u8, code, word.code) == null) {
+            fail(agents_path, 1, "it says {s}, and {s} has no {s} any more: change the text, " ++
+                "and `agents_words`, src/docs_check.zig", .{ word.text, word.file, word.code });
+        }
+    }
+    for (agents_own) |own| {
+        if (std.mem.indexOf(u8, words, own) != null) continue;
+        fail("src/docs_check.zig", 1, "`agents_own` names {s}, which {s} does not say any " ++
+            "more: remove it", .{ own, agents_path });
     }
 }
 
@@ -417,6 +710,307 @@ fn code_check(
         rest = rest[fence_end..];
     }
     if (blocks == 0) fail(path, line_number, "no block of code was read", .{});
+}
+
+// =====================================================================
+// The pages about `check`
+// =====================================================================
+
+/// The blocks of code of a page, in order.
+const BlockIterator = struct {
+    rest: []const u8,
+    line_number: u32 = 1,
+
+    const Block = struct {
+        language: []const u8,
+        /// Whole lines, each with its line end.
+        code: []const u8,
+        line_number: u32,
+    };
+
+    const fence = "```";
+
+    fn next(blocks: *BlockIterator) ?Block {
+        const rest = blocks.rest;
+        const at = if (std.mem.startsWith(u8, rest, fence))
+            0
+        else
+            (std.mem.indexOf(u8, rest, "\n" ++ fence) orelse return null) + 1;
+        const language_start = at + fence.len;
+        const language_end = std.mem.indexOfScalarPos(u8, rest, language_start, '\n') orelse
+            return null;
+        const code_start = language_end + 1;
+        // Not closed: `code_check` says so.
+        const close = std.mem.indexOfPos(u8, rest, language_end, "\n" ++ fence) orelse return null;
+        const code_end = @max(code_start, close + 1);
+        const block: Block = .{
+            .language = rest[language_start..language_end],
+            .code = rest[code_start..code_end],
+            .line_number = blocks.line_number +
+                @as(u32, @intCast(std.mem.count(u8, rest[0..code_start], "\n"))),
+        };
+        const after = close + 1 + fence.len;
+        blocks.line_number += @intCast(std.mem.count(u8, rest[0..after], "\n"));
+        blocks.rest = rest[after..];
+        assert(block.code.len == 0 or block.code[block.code.len - 1] == '\n');
+        return block;
+    }
+};
+
+/// `text` with each run of spaces made one space.
+fn spaces_one(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
+    var one = std.ArrayList(u8).init(arena);
+    var words = std.mem.tokenizeScalar(u8, text, ' ');
+    while (words.next()) |word| {
+        if (one.items.len > 0) try one.append(' ');
+        try one.appendSlice(word);
+    }
+    assert(one.items.len <= text.len);
+    return one.items;
+}
+
+/// `code` without the lines that hold `output_again`.
+fn again_left_out(arena: std.mem.Allocator, code: []const u8) ![]const u8 {
+    var kept = std.ArrayList(u8).init(arena);
+    var lines = std.mem.splitScalar(u8, code, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.indexOf(u8, line, output_again) != null) continue;
+        try kept.appendSlice(line);
+        if (lines.index != null) try kept.append('\n');
+    }
+    assert(kept.items.len <= code.len);
+    return kept.items;
+}
+
+/// What a page shows `check` printing is what a test holds it to print:
+/// each block of `output` in one of `outputs`, each line of a block of
+/// `audit` a line of `audit` (the shop's list). On a page about `check`
+/// a block of no language is commands.
+fn outputs_check(
+    arena: std.mem.Allocator,
+    path: []const u8,
+    text: []const u8,
+    outputs: []const []const u8,
+    audit: []const u8,
+) !void {
+    assert(outputs.len > 0);
+    assert(audit.len > 0);
+    var audit_lines = std.StringHashMap(void).init(arena);
+    var lines_all = std.mem.splitScalar(u8, audit, '\n');
+    while (lines_all.next()) |line| try audit_lines.put(try spaces_one(arena, line), {});
+
+    var blocks: BlockIterator = .{ .rest = text };
+    while (blocks.next()) |block| {
+        if (std.mem.eql(u8, block.language, "output")) {
+            const shown = try again_left_out(arena, block.code);
+            const held = for (outputs) |output| {
+                if (shown.len > 0 and std.mem.indexOf(u8, output, shown) != null) break true;
+            } else false;
+            if (held) continue;
+            const unheld = for (outputs_unheld, 0..) |entry, index| {
+                if (!std.mem.eql(u8, entry.path, path)) continue;
+                if (!std.mem.startsWith(u8, block.code, entry.first)) continue;
+                outputs_unheld_met[index] += 1;
+                break true;
+            } else false;
+            if (!unheld) fail(path, block.line_number, "no test compares this with what " ++
+                "`check` prints (`output_files`, src/docs_check.zig): take it from one of " ++
+                "those files, whole lines, or have a test hold it", .{});
+        } else if (std.mem.eql(u8, block.language, "audit")) {
+            var lines = std.mem.tokenizeScalar(u8, block.code, '\n');
+            var line_number = block.line_number;
+            while (lines.next()) |line| : (line_number += 1) {
+                if (audit_lines.contains(try spaces_one(arena, line))) continue;
+                fail(path, line_number, "this is no line of {s}: take one from it", .{audit_file});
+            }
+        } else if (block.language.len == 0 and std.mem.startsWith(u8, path, testing_prefix)) {
+            var lines = std.mem.tokenizeScalar(u8, block.code, '\n');
+            var line_number = block.line_number;
+            while (lines.next()) |line| : (line_number += 1) {
+                const command = for (commands) |command| {
+                    if (std.mem.startsWith(u8, line, command)) break true;
+                } else false;
+                if (!command) fail(path, line_number, "a block of no language is commands " ++
+                    "here (`commands`, src/docs_check.zig). What `check` prints is a block " ++
+                    "of `output`, which a test holds; a line of audit.txt one of `audit`", .{});
+            }
+        }
+    }
+}
+
+/// How many words `wc -w` counts.
+fn words_count(text: []const u8) u32 {
+    var count: u32 = 0;
+    var words = std.mem.tokenizeAny(u8, text, " \t\r\n");
+    while (words.next()) |_| count += 1;
+    return count;
+}
+
+fn words_check(path: []const u8, text: []const u8) void {
+    assert(std.mem.startsWith(u8, path, testing_prefix));
+    const budget: u32 = for (word_budgets) |entry| {
+        if (std.mem.eql(u8, entry.path, path)) break entry.words;
+    } else words_max;
+    const count = words_count(text);
+    if (count > budget) fail(path, 1, "{d} words, and a page about `check` has at most {d} " ++
+        "(`word_budgets`, src/docs_check.zig): cut what the tool says itself, or divide " ++
+        "the page", .{ count, budget });
+}
+
+/// The table of every step, in `docs/guide/testing.md`: the rows of the
+/// tables under `steps_heading`, whose first cell is what a person
+/// writes, in backticks.
+const steps_page = "docs/guide/testing.md";
+const steps_heading = "## Every step";
+
+/// What stands under a step so that it is a whole one, tried in turn: a
+/// row of the table shows the step's own line.
+const step_expectations = [_][]const u8{
+    "",
+    "    -> an_action ok\n",
+    "    -> ok\n",
+    "    -> 1\n",
+};
+
+/// The steps an expectation is tried under, and what else stands there.
+const expectation_hosts = [_][]const u8{
+    "ann GET /\n{s}",
+    "ann GET /\n    -> an_action ok\n{s}",
+    "expect SELECT 1\n{s}",
+    "pay $order ends paid\n{s}",
+    "pay $order ends paid\n{s}    -> ok\n",
+    "pay $order ends threw\n{s}",
+    "pay $order ends threw\n{s}    -> an_action ok\n",
+};
+
+/// Whether the parser of tests takes `text` with nothing to say of it.
+fn test_parses(arena: std.mem.Allocator, text: []const u8) !bool {
+    var refusals: check_refusal.Refusals = .{};
+    const read = try check_steps.parse(arena, text, &refusals);
+    assert((read == null) == (refusals.total > 0));
+    return read != null;
+}
+
+/// The first cell of a table's row when it is one piece of code, and the
+/// row.
+fn row_example(line: []const u8) ?[]const u8 {
+    if (!std.mem.startsWith(u8, line, "| `")) return null;
+    const start = "| `".len;
+    const end = std.mem.indexOfPos(u8, line, start, "` |") orelse return null;
+    if (std.mem.indexOfScalar(u8, line[start..end], '`') != null) return null;
+    return line[start..end];
+}
+
+fn word_in(text: []const u8, word: []const u8) bool {
+    var words = std.mem.tokenizeAny(u8, text, " `|:,.\n");
+    while (words.next()) |other| {
+        if (std.mem.eql(u8, other, word)) return true;
+    }
+    return false;
+}
+
+/// The table is the format: each row's example is taken by the parser, as
+/// a step or under one, and every word the parser keeps for itself and
+/// every method it takes is in a row. `they` is a list's word, and is in a
+/// block of the page, which is a list a test plays (`code_check`).
+fn steps_table_check(arena: std.mem.Allocator, text: []const u8) !void {
+    const at = std.mem.indexOf(u8, text, "\n" ++ steps_heading ++ "\n") orelse
+        return fail(steps_page, 1, "no section `{s}`: the table of every step is held to " ++
+            "the parser under that heading (src/docs_check.zig)", .{steps_heading});
+    const section_start = at + 1 + steps_heading.len;
+    const section_end = std.mem.indexOfPos(u8, text, section_start, "\n## ") orelse text.len;
+    const section = text[section_start..section_end];
+    var line_number: u32 = @intCast(std.mem.count(u8, text[0..section_start], "\n"));
+
+    var rows: u32 = 0;
+    var lines = std.mem.splitScalar(u8, section, '\n');
+    while (lines.next()) |line| : (line_number += 1) {
+        const example_text = row_example(line) orelse continue;
+        rows += 1;
+        var taken = false;
+        if (std.mem.startsWith(u8, example_text, "test:")) {
+            taken = try test_parses(arena, try std.mem.concat(arena, u8, &.{
+                example_text, "\nafter 1s\n",
+            }));
+        } else if (example_text[0] != ' ' and !std.mem.startsWith(u8, example_text, "->") and
+            !word_first(example_text, &.{ "shows", "hides", "given" }))
+        {
+            for (step_expectations) |under| {
+                taken = taken or try test_parses(arena, try std.mem.concat(arena, u8, &.{
+                    "test: a\n", example_text, "\n", under,
+                }));
+            }
+        } else {
+            const expectation = try std.mem.concat(arena, u8, &.{ "    ", example_text, "\n" });
+            inline for (expectation_hosts) |host| {
+                const steps = try std.fmt.allocPrint(arena, host, .{expectation});
+                taken = taken or try test_parses(arena, try std.mem.concat(arena, u8, &.{
+                    "test: a\n", steps,
+                }));
+            }
+        }
+        if (!taken) fail(steps_page, line_number, "`{s}`: the parser of tests does not take " ++
+            "this, as a step or under one (src/check_steps.zig)", .{example_text});
+    }
+    if (rows == 0) return fail(steps_page, line_number, "the table of every step has no row", .{});
+
+    for (check_steps.words_reserved) |word| {
+        if (std.mem.eql(u8, word, check_steps.they)) {
+            if (std.mem.indexOf(u8, text, "\n" ++ check_steps.they ++ " ") != null) continue;
+        } else {
+            var found = false;
+            var rows_all = std.mem.splitScalar(u8, section, '\n');
+            while (rows_all.next()) |line| {
+                const example_text = row_example(line) orelse continue;
+                found = found or word_in(example_text, word);
+            }
+            if (found) continue;
+            if (try word_elsewhere(arena, word)) continue;
+        }
+        fail(steps_page, line_number, "the table of every step has no row for `{s}`, a word " ++
+            "of the format (`words_reserved`, src/check_steps.zig)", .{word});
+    }
+    for (std.enums.values(http.Method)) |method| {
+        const name = check_steps.method_text(method);
+        const request = try std.fmt.allocPrint(arena, "test: a\nann {s} /\n    -> a ok\n", .{
+            name,
+        });
+        // A method the parser does not take needs no row.
+        if (!try test_parses(arena, request)) continue;
+        if (word_in(section, name)) continue;
+        fail(steps_page, line_number, "the table of every step does not name `{s}`, a method " ++
+            "a step may send", .{name});
+    }
+}
+
+/// Words of the format whose steps have a page of their own, and one
+/// row in the table that leads there. The page named has the word.
+const words_elsewhere = [_]struct { word: []const u8, path: []const u8 }{
+    .{ .word = "clicks", .path = "docs/guide/testing-pages.md" },
+    .{ .word = "types", .path = "docs/guide/testing-pages.md" },
+    .{ .word = "sees", .path = "docs/guide/testing-pages.md" },
+    .{ .word = "nothing", .path = "docs/guide/testing-pages.md" },
+};
+
+fn word_elsewhere(arena: std.mem.Allocator, word: []const u8) !bool {
+    for (words_elsewhere) |other| {
+        if (!std.mem.eql(u8, other.word, word)) continue;
+        const page = try std.fs.cwd().readFileAlloc(arena, other.path, 1024 * 1024);
+        if (word_in(page, word)) return true;
+        fail(other.path, 1, "the page does not have `{s}`, a word of the format that the " ++
+            "table of every step leaves to it (`words_elsewhere`, src/docs_check.zig)", .{word});
+        return true;
+    }
+    return false;
+}
+
+fn word_first(text: []const u8, words: []const []const u8) bool {
+    var all = std.mem.tokenizeScalar(u8, text, ' ');
+    const first = all.next() orelse return false;
+    for (words) |word| {
+        if (std.mem.eql(u8, first, word)) return true;
+    }
+    return false;
 }
 
 /// `code` with two spaces before each line that has text.
@@ -510,6 +1104,10 @@ pub fn main() !void {
             if (entry.kind != .file) continue;
             if (!std.mem.endsWith(u8, entry.path, ".md")) continue;
             const path = try std.fs.path.join(arena, &.{ root, entry.path });
+            if (std.mem.eql(u8, root, guide_root)) {
+                const text = try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024);
+                try guide_check(arena, path, text);
+            }
             if (!generated_page(path)) try paths.append(path);
         }
     }
@@ -529,6 +1127,10 @@ pub fn main() !void {
             try recipe_check(arena, path, text);
         }
     }
+    const agents = try std.fs.cwd().readFileAlloc(arena, agents_path, 1024 * 1024);
+    page_check(agents_path, agents);
+    try agents_check(arena, agents);
+
     // Every page read is in the list once, or was said not to be.
     if (errors_count == 0) assert(recipes_read == recipes.len);
 
@@ -540,6 +1142,27 @@ pub fn main() !void {
         const text = try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024);
         try code_check(arena, path, text, &files);
     }
+
+    var outputs: [output_files.len][]const u8 = undefined;
+    for (output_files, &outputs) |path, *output| {
+        output.* = try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024);
+    }
+    const audit = try std.fs.cwd().readFileAlloc(arena, audit_file, 1024 * 1024);
+    for (paths.items) |path| {
+        if (!std.mem.startsWith(u8, path, testing_prefix)) continue;
+        // Every page about `check` is one whose outputs are read.
+        const read = for (output_pages) |other| {
+            if (std.mem.eql(u8, other, path)) break true;
+        } else false;
+        if (!read) fail(path, 1, "a page about `check` that `output_pages` does not name " ++
+            "(src/docs_check.zig)", .{});
+        words_check(path, try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024));
+    }
+    for (output_pages) |path| {
+        const text = try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024);
+        try outputs_check(arena, path, text, &outputs, audit);
+    }
+    try steps_table_check(arena, try std.fs.cwd().readFileAlloc(arena, steps_page, 1024 * 1024));
 
     const stderr = std.io.getStdErr().writer();
     for (flags_foreign, flags_foreign_met) |foreign, met| {
@@ -554,11 +1177,29 @@ pub fn main() !void {
         try stderr.print("src/docs_check.zig: error: `excused` names \"{s}\" in {s}, which " ++
             "that page does not say any more: remove it\n", .{ entry.text, entry.path });
     }
-    for (numbers_unread) |entry| try std.fs.cwd().access(entry.path, .{});
+    for (outputs_unheld, outputs_unheld_met) |entry, met| {
+        if (met > 0) continue;
+        errors_count += 1;
+        try stderr.print("src/docs_check.zig: error: `outputs_unheld` names a block of {s}, " ++
+            "which that page does not show any more: remove it\n", .{entry.path});
+    }
     if (errors_count > 0) {
         try stderr.print("{d} error(s) in {d} pages read\n", .{ errors_count, paths.items.len });
         std.process.exit(1);
     }
+}
+
+test "docs_check: what AGENTS.md may name" {
+    const known = [_][]const u8{
+        "`workers.md`", "`tigerweb/guide/workers.md`",    "`tiger-web check`",
+        "`check`",      "`tiger-web replay <reference>`", "`LIMIT`",
+    };
+    for (known) |span| try std.testing.expect(agents_known(span));
+    const unknown = [_][]const u8{
+        "`worker.md`",  "`tigerweb/guide/worker.md`", "`tiger-web chek`",
+        "`tiger-web `", "`check this`",               "`NOT SEEN`",
+    };
+    for (unknown) |span| try std.testing.expect(!agents_known(span));
 }
 
 fn mentions_expect(line: []const u8, expected: []const []const u8) !void {
@@ -613,5 +1254,128 @@ test "docs_check: a mention is a limit's value or it is not" {
     for (cases) |case| {
         var mentions: MentionIterator = .{ .line = case[0] };
         try std.testing.expectEqual(case[1], limit_exists(mentions.next().?));
+    }
+}
+
+/// How many errors a check of `page` adds.
+fn outputs_errors(arena: std.mem.Allocator, path: []const u8, page: []const u8) !u32 {
+    const before = errors_count;
+    const outputs = [_][]const u8{ "1 test passed\n", "failed: a\n  = page: b\n\n1 of 1 failed\n" };
+    try outputs_check(arena, path, page, &outputs, "rule     buy ok  src/buy.ts     NOT REACHED\n");
+    return errors_count - before;
+}
+
+test "docs_check: what a page shows `check` printing is what a test holds" {
+    var arena_instance = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const page = "docs/guide/testing.md";
+    const cases = [_]struct { u32, []const u8 }{
+        .{ 0, "```output\n1 test passed\n```\n" },
+        // Whole lines of a file, the line that runs a call again apart.
+        .{ 0, "A.\n\n```output\nfailed: a\n  = page: b\n  = again: tiger-web replay 1f\n```\n" },
+        .{ 1, "```output\n2 tests passed\n```\n" },
+        .{ 1, "```output\n1 test\n```\n" },
+        .{ 1, "```output\n```\n" },
+        // A line of the list, however it is padded; and one that is none.
+        .{ 0, "```audit\nrule  buy ok  src/buy.ts  NOT REACHED\n```\n" },
+        .{ 1, "```audit\nrule  buy ok  src/buy.ts  reached by a.test\n```\n" },
+        // With no language: commands, and nothing printed.
+        .{ 0, "```\ntiger-web check\ngrep \"NOT REACHED\" audit.txt\n```\n" },
+        .{ 1, "```\n1 test passed\n```\n" },
+        .{ 0, "```test\ntest: a\n```\n\n```ts\nconst a = 1;\n```\n" },
+    };
+    for (cases) |case| {
+        try std.testing.expectEqual(case[0], try outputs_errors(arena, page, case[1]));
+    }
+    // Only the pages about `check` are held to commands.
+    const other = "docs/guide/your-first-app.md";
+    try std.testing.expectEqual(0, try outputs_errors(arena, other, "```\n1 test passed\n```\n"));
+    try std.testing.expectEqual(1, try outputs_errors(arena, other, "```output\n2 tests\n```\n"));
+}
+
+test "docs_check: a page about `check` is counted as `wc -w` counts" {
+    try std.testing.expectEqual(0, words_count(""));
+    try std.testing.expectEqual(7, words_count("# One\n\n| `a b` |\n\ttwo\n"));
+
+    const before = errors_count;
+    const word = "word ";
+    words_check("docs/guide/testing-check.md", word ** 800);
+    words_check("docs/guide/testing.md", word ** words_max);
+    words_check("docs/guide/testing-new.md", word ** words_max);
+    try std.testing.expectEqual(before, errors_count);
+    words_check("docs/guide/testing-check.md", word ** 801);
+    words_check("docs/guide/testing.md", word ** (words_max + 1));
+    words_check("docs/guide/testing-new.md", word ** (words_max + 1));
+    try std.testing.expectEqual(before + 3, errors_count);
+}
+
+const steps_table_test =
+    \\# A page
+    \\
+    \\## Every step
+    \\
+    \\| You write | It does |
+    \\|---|---|
+    \\| `test: a rule` | The first line |
+    \\| `ann GET /orders/$order` | Opens a path |
+    \\| `ann POST /orders {"id": "$order"}` | Sends. Also `PUT`, `DELETE` |
+    \\| `ann opens /orders/$order` | Opens the page |
+    \\| `expect SELECT 1` | Reads |
+    \\| `let code = SELECT 1` | Keeps |
+    \\| `ann plays sign_in {"email": "a@b.c"}` | Plays |
+    \\| `ann packs $photo jpg 48213 private` | Adds a file |
+    \\| `after 10m` | Time passes |
+    \\| `at 2026-12-24 18:00` | Until then |
+    \\| `pay $order ends paid {"id": "c"}` | A worker ends |
+    \\
+    \\| You write | Under | It expects |
+    \\|---|---|---|
+    \\| `-> create_order ok` | a request | The answer |
+    \\| `shows "Cancelled"` | a request | The page says it |
+    \\| `hides "39.98"` | a request | The page does not |
+    \\| `-> Lamp, 5` | `expect` | A row |
+    \\| `given {"amount": 3998}` | a worker's end | What it was told |
+    \\| `-> ok` | `ends <action>` | Its status |
+    \\
+    \\## After
+    \\
+    \\```test
+    \\they GET /
+    \\    -> home ok
+    \\```
+    \\
+;
+
+test "docs_check: the table of every step is the parser's" {
+    var arena_instance = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const before = errors_count;
+    try steps_table_check(arena, steps_table_test);
+    try std.testing.expectEqual(before, errors_count);
+
+    // Each is one error: a row the parser does not take, a word or a
+    // method with no row, no table at all.
+    for ([_][2][]const u8{
+        .{ "`after 10m`", "`after 10 minutes`" },
+        .{ "`at 2026-12-24 18:00`", "`at 18:00`" },
+        .{ "`ann GET /orders/$order`", "`ann GET orders/$order`" },
+        .{ "`shows \"Cancelled\"`", "`shows Cancelled`" },
+        .{ "`given {\"amount\": 3998}`", "`given 3998`" },
+        .{ "`-> Lamp, 5`", "`-> Lamp, true`" },
+        .{ "| `let code = SELECT 1` | Keeps |\n", "" },
+        .{ "| `hides \"39.98\"` | a request | The page does not |\n", "" },
+        .{ " Also `PUT`, `DELETE`", " Also `PUT`" },
+        .{ "\nthey GET /", "\nann GET /" },
+        .{ "## Every step", "## Steps" },
+    }) |change| {
+        const page = try std.mem.replaceOwned(u8, arena, steps_table_test, change[0], change[1]);
+        try std.testing.expect(!std.mem.eql(u8, page, steps_table_test));
+        const errors = errors_count;
+        try steps_table_check(arena, page);
+        try std.testing.expectEqual(errors + 1, errors_count);
     }
 }

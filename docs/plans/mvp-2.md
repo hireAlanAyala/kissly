@@ -546,7 +546,7 @@ not read them. The rest waits for what experiment 1 shows.
   | Actions | how do I read, decide and save? | prefetch, where-a-rule-goes, pagination, sessions |
   | The page | what does the person see, and when? | after-a-write, action-order, live-partial-updates, assets |
   | Outside a request | how do I call a service, or run on a schedule? | workers, cron |
-  | Is it right? | how do I test it, and find a fault? | testing, failures |
+  | Is it right? | how do I test it, and find a fault? | testing, testing-workers-and-time, testing-check, failures |
   | Running a site | how do I put it online and keep it there? | build-dev-deploy, on-the-internet, scaling |
   | Look it up | reference, never read through | build-errors, reference-cli, reference-limits |
 
@@ -554,7 +554,7 @@ not read them. The rest waits for what experiment 1 shows.
   most, one question, the answer first. A longer one is split where its
   question changes. A side subject is a link, not a paragraph.
 - [ ] **The list of pages says when to open each one**, and how long it is.
-- [ ] `sidecar-protocol.md` is for whoever writes a language adapter, not
+- [x] `sidecar-protocol.md` is for whoever writes a language adapter, not
   for an application's developer: it moves out of the guide.
 - [ ] The three pages about workers become one ("One set of worker pages
   out of three", above).

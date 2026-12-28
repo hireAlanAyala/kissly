@@ -53,6 +53,7 @@ const check_play = @import("check_play.zig");
 const check_random = @import("check_random.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
 const check_refusal = @import("check_refusal.zig");
+const check_pages = @import("check_pages.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
 const data_folder = @import("data_folder.zig");
@@ -89,13 +90,16 @@ const Arguments = struct {
     runs: []const u8,
     /// What the build read of the project (`audit_facts.zig`).
     facts: []const u8,
+    /// How the process of the pages is started, for the tests that open
+    /// one (`check_pages.zig`): the CLI gives it when a test does.
+    pages: ?[]const u8 = null,
     /// The tests to play follow; none, and all of the project's are.
     @"--": void,
 
     pub const help =
         \\Usage:
         \\  tiger-web-check --handlers=<command> --runs=<directory> --facts=<file>
-        \\      [-- <test> ...]
+        \\      [--pages=<command>] [-- <test> ...]
         \\
         \\  Started by `tiger-web check`.
         \\
@@ -265,7 +269,12 @@ fn run(
         // Megabytes: too large for the stack.
         .sim = try arena.create(check_run.Simulation),
         .frames = try arena.create([failure_record.frames_size]u8),
+        .pages = if (arguments.pages) |command| .{
+            .allocator = allocator,
+            .command = try std.mem.concat(arena, u8, &.{ handlers_environment, command }),
+        } else null,
     };
+    defer if (suite.pages) |*pages| pages.end();
     defer suite.ahead.deinit();
     defer suite.again.deinit();
 
@@ -400,6 +409,8 @@ const Suite = struct {
     lists: []const check_lists.List,
     sim: *check_run.Simulation,
     frames: *[failure_record.frames_size]u8,
+    /// The process of the pages, started by the first test that opens one.
+    pages: ?check_pages.Process,
     passed: u32 = 0,
     failed: u32 = 0,
     steps: u32 = 0,
@@ -425,6 +436,7 @@ const Suite = struct {
             .frames = suite.frames,
             .calls = &calls,
             .learn = &suite.inputs,
+            .pages = if (suite.pages) |*pages| pages else null,
         }, &file.written);
         // Of a test that failed too, or the next would be given them.
         try suite.audit.asserts_take(

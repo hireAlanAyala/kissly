@@ -245,6 +245,8 @@ pub fn read(text: []const u8, key: *const auth.Key) ?Object {
 pub const Finder = struct {
     text: []const u8,
     at: usize = 0,
+    /// Where the last name found stands, its first slash left out.
+    from: usize = 0,
     /// Times the prefix stood there and no name of ours did: text that is
     /// stored as it is. For the line `dev` prints.
     lookalikes: u32 = 0,
@@ -257,6 +259,7 @@ pub const Finder = struct {
             const start = slash_skip(finder.text, word_end) orelse continue;
             if (signed_read(finder.text[start..])) |signed| {
                 if (mac_holds(&signed, key)) {
+                    finder.from = found;
                     finder.at = start + signed.size;
                     return signed.object;
                 }
@@ -267,6 +270,56 @@ pub const Finder = struct {
         return null;
     }
 };
+
+/// Whether the name that `finder` found last, in JSON, is the whole of a
+/// string there. A string inside a string is a part of the outer one.
+pub fn whole_in_json(finder: *const Finder) bool {
+    const text = finder.text;
+    assert(finder.from < finder.at);
+    if (finder.at == text.len or text[finder.at] != '"') return false;
+    const before = text[0..finder.from];
+    const slash = for ([_][]const u8{ "\\u002f", "\\u002F", "\\/", "/" }) |slash| {
+        if (std.mem.endsWith(u8, before, slash)) break slash;
+    } else return false;
+    const quoted = before[0 .. before.len - slash.len];
+    // An escaped quote is a letter of the string it is in.
+    return std.mem.endsWith(u8, quoted, "\"") and !std.mem.endsWith(u8, quoted, "\\\"");
+}
+
+test "whole_in_json: a string that is the name, and nothing longer" {
+    const key = auth.Key.init(&@as([32]u8, @splat(7)));
+    var buffer: [name_size_max]u8 = undefined;
+    const name = write(&buffer, &.{
+        .kind = .public,
+        .time_ms = 1,
+        .random = 1,
+        .size = 1,
+        .extension = .jpg,
+    }, &key);
+    for ([_]struct { []const u8, []const u8, bool }{
+        .{ "{\"a\":\"/", "\"}", true },
+        .{ "{\"a\":\"\\/", "\"}", true },
+        .{ "[1,\"\\u002F", "\"]", true },
+        .{ "\"/", "\"", true },
+        .{ "{\"a\":\" /", "\"}", false },
+        .{ "{\"a\":\"/", " \"}", false },
+        .{ "{\"a\":\"/", "?w=1\"}", false },
+        .{ "{\"a\":\"https://site/", "\"}", false },
+        .{ "{\"a\":\"see \\\"/", "\\\"\"}", false },
+        .{ "{\"a\":\"see \\\"/", "\"}", false },
+        .{ "{\"a\":\"\\\\/", "\"}", false },
+        .{ "\"", "\"", false },
+        .{ "/", "", false },
+    }) |case| {
+        var text: stdx.BoundedArrayType(u8, 256) = .{};
+        text.push_slice(case[0]);
+        text.push_slice(name[1..]);
+        text.push_slice(case[1]);
+        var finder: Finder = .{ .text = text.const_slice() };
+        try std.testing.expect(finder.next(&key) != null);
+        try std.testing.expectEqual(case[2], whole_in_json(&finder));
+    }
+}
 
 /// The most backslashes before a slash. JSON in a string in JSON doubles
 /// them and adds one: 1, 3, 7, 15, so four deep. More is no JSON anybody

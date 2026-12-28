@@ -2753,7 +2753,8 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         std.mem.trimRight(u8, scan_dir, "/"),
     });
     if (annotations.items.len == 0) {
-        try stdout.writeAll("note: no action is written there yet: docs/guide/your-first-app.md\n");
+        try stdout.writeAll("note: no action is written there yet: " ++
+            "tigerweb/guide/your-first-app.md\n");
     }
     try two_trips_report(allocator, stdout, annotations.items);
 

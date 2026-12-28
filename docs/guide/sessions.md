@@ -59,7 +59,7 @@ The first owner has nobody to let them in, so a migration writes that row
 (`INSERT INTO staff (email, role) VALUES ('owner@example.com', 'owner');`,
 in `schema.sql` too). A test signs in with that address:
 `owner plays sign_in {"email": "owner@example.com"}`
-([steps that every test needs](testing.md#steps-that-every-test-needs)).
+([steps that many tests begin with](testing.md#steps-that-many-tests-begin-with)).
 
 ### Who has neither
 

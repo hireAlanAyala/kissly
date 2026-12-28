@@ -88,6 +88,7 @@ comptime {
     _ = @import("copyhound.zig");
     _ = @import("build_lock.zig");
     _ = @import("dev_machine.zig");
+    _ = @import("project_guide.zig");
     _ = @import("project_root.zig");
     _ = @import("project_settings.zig");
     _ = @import("arguments_gone.zig");
@@ -215,7 +216,10 @@ comptime {
     _ = @import("check_lists.zig");
     _ = @import("check_steps.zig");
     _ = @import("check_before.zig");
+    _ = @import("check_refusal_examples.zig");
     _ = @import("check_page.zig");
+    _ = @import("check_pages.zig");
+    _ = @import("check_pages_install.zig");
     _ = @import("check_failure.zig");
     _ = @import("check_notes.zig");
     _ = @import("check_audit.zig");
@@ -396,11 +400,13 @@ const excluded_files = [_][]const u8{
     "src/project_tests_fingerprint.zig",
     "src/project_tests_call_text.zig",
     "src/project_tests_check.zig",
+    "src/project_tests_check_pages.zig",
     "src/project_tests_check_beside_dev.zig",
     "src/project_tests_check_random.zig",
     "src/project_tests_failure_page.zig",
     "src/project_tests_mistakes.zig",
     "src/project_tests_shape.zig",
+    "src/project_tests_guide.zig",
     "src/project_tests_constraints.zig",
     "src/project_tests_binding.zig",
     "src/project_tests_build_digest.zig",
@@ -437,6 +443,7 @@ const excluded_files = [_][]const u8{
     "src/framework/stdx/bit_set.zig",
     "src/framework/stdx/bounded_array.zig",
     "src/framework/stdx/flags.zig",
+    "src/framework/stdx/part.zig",
     "src/framework/stdx/prng.zig",
     "src/framework/stdx/radix.zig",
     "src/framework/stdx/ring_buffer.zig",
