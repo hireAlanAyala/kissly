@@ -271,6 +271,11 @@ shows the lines that would end it. When the same worker is asked for
 again with the same id, end the first run before that step: two at once
 cannot be told apart in a test.
 
+A worker has 16 places here as on a server ([workers](workers.md)): the
+action that asks for a seventeenth is refused, and the step that failed
+says which worker was full. Of one worker, seven run at once and the rest
+wait, so end one of the first seven before the eighth.
+
 ## What a worker was told
 
 A payment charged once, and for the wrong amount, passes a test that

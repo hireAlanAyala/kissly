@@ -827,6 +827,7 @@ comptime {
     _ = @import("project_tests_shop.zig");
     _ = @import("project_tests_whole_numbers.zig");
     _ = @import("project_tests_reasons.zig");
+    _ = @import("project_tests_places.zig");
 }
 
 test "scaffolded project: its own operations are executed and recorded" {
@@ -3452,14 +3453,7 @@ test "scaffolded project: a sidecar restart fails a running worker and reruns no
     try dev.wait_until_body(.GET, "/", "-stamped\"}");
     try std.testing.expectEqual(@as(u32, 1), try worker_runs_count(shell, dir, "stamp"));
 
-    // A second is started and is still running (it waits ten seconds)
-    // when the processes are replaced.
-    const slow = "{\"id\":\"" ++ item_id ++ "\",\"mode\":\"slow\"}";
-    const slow_response = try dev.request(.POST, "/stamp", slow);
-    try slow_response.expect_ok();
-    try worker_runs_wait(shell, dir, "slow", 1);
-
-    // A third runs beside it and fails: it finished too.
+    // A second runs and fails: it finished too.
     const other_id = "00000000000000000000000000000b0b";
     const other = try dev.request(
         .POST,
@@ -3472,6 +3466,13 @@ test "scaffolded project: a sidecar restart fails a running worker and reruns no
     try failing_response.expect_ok();
     try dev.wait_until_body(.GET, "/", "failed:threw:fail");
     try std.testing.expectEqual(@as(u32, 1), try worker_runs_count(shell, dir, "fail"));
+
+    // A third is started and is still running (it waits ten seconds)
+    // when the processes are replaced.
+    const slow = "{\"id\":\"" ++ item_id ++ "\",\"mode\":\"slow\"}";
+    const slow_response = try dev.request(.POST, "/stamp", slow);
+    try slow_response.expect_ok();
+    try worker_runs_wait(shell, dir, "slow", 1);
 
     // The slow one's process ends under it: no answer, and its failure
     // operation says so.
@@ -3510,9 +3511,10 @@ test "scaffolded project: dev's server restarts a worker process it killed at a 
     // A worker that heeds no signal and never ends. At its timeout (1 s)
     // the server ends its run `no_answer` and its failure operation runs;
     // 5 s on, its process has not stopped, and the server kills its
-    // group and starts it again: a later worker still runs. Both of
-    // dev's two worker processes are taken this way, so the later one
-    // runs in a process started again.
+    // group and starts it again: a later worker still runs. Twice over:
+    // the second run waits for the first one's process to be gone, as
+    // `dev` runs one of a worker at once, and takes the other process,
+    // or the first one's place, started again.
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);
@@ -3564,7 +3566,7 @@ test "scaffolded project: dev's server restarts a worker process it killed at a 
     try dev.wait_until_log_count("of its run's deadline: it is killed", stuck_ids.len);
     try dev.wait_until_log_count("killed (SIGKILL), as the server asked", stuck_ids.len);
 
-    // A later worker runs, in a process started again.
+    // A later worker runs.
     const created = try dev.request(
         .POST,
         "/",
@@ -3849,7 +3851,7 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     try project_tests_secrets.check_cookie(&server);
 
     // The project has a worker: beside its sidecar, the server runs its
-    // worker processes, four unless told otherwise.
+    // worker processes, five unless told otherwise.
     const workers_first = try worker_pids_wait(&server, null);
 
     // The sidecar dies. The server starts another, which attaches to
@@ -3950,7 +3952,7 @@ test "scaffolded project: a server held up pairs every process that connected me
     // them all queued at its socket, and a process whose connect finds
     // no room there fails at once (EAGAIN) and exits before it pairs:
     // started again under another pid, its first start lost. Here the
-    // server is stopped while all five start, and resumed once each has
+    // server is stopped while all six start, and resumed once each has
     // connected or failed to: every one of them pairs.
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -4203,7 +4205,7 @@ test "scaffolded project: dev kills a sidecar stuck in a handler and starts anot
 
 /// How many worker processes a supervised server starts when it is
 /// given no `--workers` (`constants.worker_processes_default`).
-const built_worker_processes = 4;
+const built_worker_processes = 5;
 
 /// Until the built server runs all its worker processes, each paired
 /// with it, none of them `gone` (one killed, whose place another takes).

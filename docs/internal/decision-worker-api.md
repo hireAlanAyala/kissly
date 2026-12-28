@@ -340,8 +340,8 @@ is gone with the rule against automatic retries.
 
 They are ordinary operations: a submitted operation's dispatches are
 written to the WAL in the entry that resolves its own dispatch, like
-any handle's. `dispatches_have_room` counts the dispatch it resolves
-as leaving.
+any handle's. The one it may make stays in the place of the dispatch it
+resolves, so it is never refused for room.
 
 - **Bounded fan-out, unbounded chains.** Four dispatches per handle
   covers fan-out; anything longer is a chain (`payment_charged`
@@ -428,10 +428,13 @@ dispatch comes from the sidecar.
 - Worker functions are the only place external IO is allowed. Enforcing
   that at build time is the handler-purity work in `roadmap_v1.md`
   Phase 3, not part of this decision.
-- One worker SHM region, `in_flight_workers_max` (16) slots. No
-  separate IO, CPU or memory pools: nothing in the workload asks for
-  them, and each pool is another bound to size and another state space
-  to fuzz.
+- One worker SHM region, a slot for each process it may have
+  (`worker_processes_max`, 16). No separate IO, CPU or memory pools:
+  nothing in the workload asks for them, and each pool is another bound
+  to size and another state space to fuzz. Each worker has places and a
+  share of the processes since 2026-12-27
+  (`decision-worker-architecture.md`, "One worker does not stop the
+  others").
 - No automatic retries. Until 2026-12-17 two kinds of failure were
   tried again, both machinery's: a worker whose sidecar process ended
   before it answered was run again, up to `worker_runs_max` (3) runs,

@@ -820,31 +820,34 @@ comptime {
 // Workers — background dispatch.
 // ---------------------------------------------------------------------------
 
-/// The most worker dispatches held at once: `protocol.zig` holds it
-/// and says what it bounds (the build names it).
-pub const in_flight_workers_max: u8 = protocol.in_flight_workers_max;
+/// The places of each worker: `protocol.zig` holds it and says what it
+/// bounds (the build names it).
+pub const worker_places_max: u8 = protocol.worker_places_max;
 
-/// The most dispatches held, beyond `in_flight_workers_max`: a
+/// The most dispatches held of each worker, beyond `worker_places_max`: a
 /// dispatch whose failure operation was answered and refused, or lost
 /// twice, waits for new handler code or a restart
 /// (`PendingDispatch.held`, `docs/internal/lifecycles.md`). What it
-/// bounds: the pending index's places past the 16 (`pending_dispatches_max`),
-/// so that one worker's broken failure operation does not take the
-/// places every other worker needs. Why 16: as many as can be in flight,
-/// so that every dispatch in flight can be held and the next sixteen
-/// still dispatched. What going over gets: a held dispatch past these
-/// counts against `in_flight_workers_max`, and a request's or a cron's
-/// handle that dispatches is refused for room sooner. Released, the
-/// held count against it too, and such a handle is refused until
-/// enough resolve; the operations submitted for them never are, as
-/// each takes the place it resolves (`submitted_dispatches_max`). What
-/// it costs: a place each, about 8 KiB, 132 KiB static. Who checks:
-/// admission (`pending_has_room` in `server_workers.zig`).
+/// bounds: a worker's entries of the pending index past its 16
+/// (`worker_dispatches_max`), so that a worker whose failure operation
+/// is broken can still be asked for while the fix is written. Why 16: as
+/// many as can be in flight, so that every dispatch in flight can be
+/// held and the next sixteen still dispatched. What going over gets: a
+/// held dispatch past these counts against its worker's
+/// `worker_places_max`, and a request's or a cron's handle that asks
+/// for the worker is refused for room sooner. Released, the held count
+/// against them too, and such a handle is refused until enough resolve;
+/// the operations submitted for them never are, as each takes the place
+/// it resolves (`submitted_dispatches_max`). What it costs: an entry
+/// each, about 8 KiB, 135 KB for a worker. Who checks: admission
+/// (`dispatches_have_room` in `server_workers.zig`).
 pub const held_max: u8 = 16;
 
-/// The places of the pending index: in flight and held. Recovery reads
-/// as many unresolved dispatches from the log.
-pub const pending_dispatches_max: u8 = in_flight_workers_max + held_max;
+/// The entries of the pending index for each worker of the project: in
+/// flight and held. The index has as many for every worker
+/// (`pending_dispatch.entries_max`), and recovery reads as many
+/// unresolved dispatches from the log.
+pub const worker_dispatches_max: u8 = worker_places_max + held_max;
 
 /// How many times an operation submitted for a dispatch may be lost
 /// (its request process closed, the time limit passed, its CALL was not
@@ -889,6 +892,10 @@ pub const worker_processes_default: u8 = protocol.worker_processes_default;
 /// bounds (the build and the SDK name it).
 pub const worker_processes_max: u8 = protocol.worker_processes_max;
 
+/// How many of the worker processes one worker may run in at once:
+/// `protocol.zig` holds it and says why.
+pub const worker_runs_max = protocol.worker_runs_max;
+
 /// A worker's timeout: the least and the most a developer may set
 /// (`// timeout 2m`, required). `protocol.zig` holds them and says why
 /// each, with the worst case the most allows; the build reads them
@@ -913,17 +920,17 @@ pub const worker_stop_grace_ms: u32 = protocol.worker_stop_grace_ms;
 pub const worker_stop_grace_ticks: u32 = worker_stop_grace_ms / tick_ms;
 
 comptime {
-    assert(in_flight_workers_max >= 1);
-    assert(in_flight_workers_max <= 64); // bounded — static allocation
+    assert(worker_places_max >= 1);
     assert(held_max >= 1);
-    assert(held_max <= in_flight_workers_max);
-    assert(pending_dispatches_max == in_flight_workers_max + held_max);
+    assert(held_max <= worker_places_max);
+    assert(worker_dispatches_max == worker_places_max + held_max);
+    // A log written when the places were one count for every worker
+    // (until 2026-12-27) holds at most 32 unresolved, of any workers:
+    // they fit the index of a project with one.
+    assert(worker_dispatches_max >= 32);
     assert(submitted_lost_max >= 1);
     assert(worker_processes_default >= 1);
     assert(worker_processes_default <= worker_processes_max);
-    // A process runs one run, and a run holds a place: a process past
-    // the places could never run.
-    assert(worker_processes_max <= in_flight_workers_max);
     assert(worker_name_max >= 1);
     assert(worker_name_max <= 128);
     assert(worker_args_max >= 1);

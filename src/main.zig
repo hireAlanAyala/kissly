@@ -317,10 +317,10 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     if (storage.settings_begin()) |refusal| return database_refused(&refusal, db);
     // Here, with SQLite's own files made and before the first request.
     try data_folder.files_private(arena, db);
-    var pending_index = App.Wal.PendingIndex{};
+    const pending_index = try App.Wal.PendingIndex.create(allocator);
     const wal_opened = App.Wal.open(
         wal_path,
-        &pending_index,
+        pending_index,
         &storage,
         // Its own, which `create` gave it.
         null,
@@ -1874,7 +1874,7 @@ fn files_lost(state: *RunState) noreturn {
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     const arena = arena_state.allocator();
     const database_copy = @import("framework/database_copy.zig");
-    const workers = database_copy.Workers.of_pending(arena, &server.pending_index) catch
+    const workers = database_copy.Workers.of_pending(arena, server.pending_index) catch
         database_copy.Workers{ .kinds = &.{} };
     rescue.run(arena, std.io.getStdErr().writer().any(), &.{
         .connection = server.state_machine.storage.db,

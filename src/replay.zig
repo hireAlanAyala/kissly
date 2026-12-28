@@ -331,11 +331,15 @@ fn inspect(args: InspectArgs) void {
 
     // Worker summary — rebuild pending index from the WAL and display.
     if (args.workers) {
-        var pending = Wal.PendingIndex{};
+        const pending = Wal.PendingIndex.create(std.heap.page_allocator) catch |err| {
+            stdout.print("{s}: {s}\n", .{ args.path, @errorName(err) }) catch {};
+            return;
+        };
+        defer std.heap.page_allocator.destroy(pending);
         // Read only: this tool has no database, so it cannot know
         // which entries committed, and it changes nothing. A server
         // starting on this log may hold fewer dispatches pending.
-        _ = Wal.inspect(to_sentinel(args.path), &pending) catch |err| switch (err) {
+        _ = Wal.inspect(to_sentinel(args.path), pending) catch |err| switch (err) {
             error.NotALog => {
                 stdout.print("{s}: not a write-ahead log\n", .{args.path}) catch {};
                 return;

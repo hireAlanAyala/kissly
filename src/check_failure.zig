@@ -115,6 +115,7 @@ pub fn cause_words(cause: failure_record.Cause) []const u8 {
         .refusal_unkept => "it wrote, and then refused without `keep: true`",
         .status_unknown => "its status is not one the build read in it",
         .get_writes => "a GET wrote",
+        .no_room => "there was no room for what it asked for, and nothing of it is saved",
         .route_null => "its route returned null",
         .route_nothing => "its route returned nothing",
         .route_id_malformed => "its route returned an id that is none",

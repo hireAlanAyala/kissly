@@ -16,7 +16,8 @@
 //! The setup. The sidecar simulation's harness (`sim_sidecar_harness.zig`),
 //! as its tests use it: a whole server over `SimIO`, SQLite in memory,
 //! a log on disk, the simulated request process and two worker
-//! processes. In `tiger-fuzz-sidecar`, compiled with the sidecar
+//! processes, or, half the seeds, the five a server starts by default
+//! (where one worker may run in two at once). In `tiger-fuzz-sidecar`, compiled with the sidecar
 //! simulation's project. The harness calls this fuzzer after every
 //! tick (`TestHarness.tick_observer`), the ticks its own helpers run
 //! included, so the model sees the server between any two ticks. The
@@ -97,6 +98,14 @@
 //!   given to another run, nor the process another run. A close of its
 //!   connection, whoever made it, ends it (its kill is asked) before
 //!   its entry is freed.
+//! - Places: a dispatch counts against the worker first asked for, the
+//!   chain that began with it included, in memory and after a restart;
+//!   a request's dispatches are recorded only while each worker it asks
+//!   for has one left (`constants.worker_places_max`).
+//! - Processes: a worker is in at most its share of them
+//!   (`constants.worker_runs_max`), a run told to stop counted until its
+//!   process gives its entry back; and a dispatch does not wait while its
+//!   worker has a share left and a process is idle.
 //!
 //! At the end the processes answer at once, the request process commits,
 //! the log is working and other code pairs: every dispatch must be
@@ -295,6 +304,11 @@ const Answer = enum {
 const Dispatch = struct {
     id: pd.DispatchId,
     worker: App.Operation,
+    /// The worker whose place it holds: its own, or, dispatched by an
+    /// operation submitted for a dispatch, that one's.
+    place: App.Operation,
+    /// The server held it as the last tick ended.
+    held: bool = false,
     /// What its data names it by (`post`, `i`): its failure's row (I5).
     post: u64,
     sub: u64,
@@ -396,6 +410,10 @@ const Stats = struct {
     released_unseen: u64 = 0,
     deaths_at_commit: u64 = 0,
     log_offs: u64 = 0,
+    /// Ticks a dispatch waited beside an idle process, its worker in its
+    /// share of them; and entries that filled a worker's last place.
+    held_back: u64 = 0,
+    places_filled: u64 = 0,
 };
 
 const Env = struct {
@@ -419,13 +437,16 @@ const Env = struct {
     draining: bool,
 
     dispatches: [dispatches_max]Dispatch,
-    dispatches_count: u8,
+    dispatches_count: u16,
     /// The run each worker process of the harness may be in, by index.
-    runs: [harness.sim_worker_processes]?Run,
+    runs: [harness.sim_worker_processes_max]?Run,
     /// Each process's id when last seen: another means it ended (the
     /// server had it killed, or it died) and its supervisor started its
     /// place again (`TestHarness.actors_follow`).
-    processes: [harness.sim_worker_processes]u64,
+    processes: [harness.sim_worker_processes_max]u64,
+    /// Observations in a row (two a tick) at which a dispatch could have
+    /// been given an idle process and was not, since the last kill.
+    startable_ticks: u8,
     /// The newest worker CALL seen of this server (request ids are a
     /// server's own and only grow).
     request_id_seen: u64,
@@ -512,6 +533,7 @@ fn path_missing(env: *const Env) ?[]const u8 {
         .{ "deploys", stats.deploys },
         .{ "chains of workers", stats.chained },
         .{ "fan-outs refused", stats.fan_outs },
+        .{ "runs held back by their worker's share", stats.held_back },
     };
     for (paths_taken) |path| {
         if (path[1] == 0) return path[0];
@@ -543,7 +565,8 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     env.fan_out_post = harness.SimSidecar.submitted_fan_out_post_first;
     env.draining = false;
     env.dispatches_count = 0;
-    env.runs = [_]?Run{null} ** harness.sim_worker_processes;
+    env.runs = [_]?Run{null} ** harness.sim_worker_processes_max;
+    env.startable_ticks = 0;
     env.request_id_seen = 0;
     env.slot_references = [_]u128{0} ** constants.pipeline_slots_max;
     env.request = .{};
@@ -566,12 +589,18 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
         .wal = true,
         .wal_path = wal_path,
         .seed = env.prng.int(u64),
+        .worker_processes = if (env.prng.boolean())
+            harness.sim_worker_processes
+        else
+            harness.sim_worker_processes_max,
     });
     assert(env.h.storage.execute(row_taken, .{}));
     env.h.storage.script_execute(failures_table);
     env.h.sidecar.submitted_failure_rows = true;
     env.log_fd = try std.posix.open(wal_path, .{ .ACCMODE = .RDONLY }, 0);
-    for (&env.processes, &env.h.workers) |*process, *worker| process.* = worker.process;
+    for (env.processes[0..env.h.workers.len], env.h.workers) |*process, *worker| {
+        process.* = worker.process;
+    }
     env.h.tick_observer = &observe;
 
     env.h.connect_sidecar();
@@ -620,7 +649,7 @@ fn stats_print(env: *const Env) void {
     });
     log.info("worker lifecycle fuzz: lost={d} held={d} operation_failed={d} chained={d} " ++
         "fan_outs={d} named_given={d} deploys={d} released_unseen={d} " ++
-        "deaths_at_commit={d} log_offs={d}", .{
+        "deaths_at_commit={d} log_offs={d} held_back={d} places_filled={d}", .{
         stats.lost,
         stats.held,
         stats.operation_failed,
@@ -631,6 +660,8 @@ fn stats_print(env: *const Env) void {
         stats.released_unseen,
         stats.deaths_at_commit,
         stats.log_offs,
+        stats.held_back,
+        stats.places_filled,
     });
 }
 
@@ -679,11 +710,11 @@ fn step(env: *Env) void {
         .request => if (!env.request.active) request_send(env),
         .workers_connect => h.connect_workers(),
         .worker_dies => {
-            const index = env.prng.int_inclusive(usize, harness.sim_worker_processes - 1);
+            const index = env.prng.int_inclusive(usize, h.workers.len - 1);
             if (worker_connected(h, index)) worker_die(env, index);
         },
         .worker_socket_breaks => {
-            const index = env.prng.int_inclusive(usize, harness.sim_worker_processes - 1);
+            const index = env.prng.int_inclusive(usize, h.workers.len - 1);
             if (worker_connected(h, index)) worker_socket_break(env, index);
         },
         .request_process_dies => request_process_replace(env),
@@ -842,7 +873,7 @@ fn generation_begin(env: *Env) void {
     // A new simulated request process: it records failures as before.
     h.sidecar.submitted_failure_rows = true;
     h.sidecar.submitted_fan_out_post = env.fan_out_post;
-    const index = &h.server.pending_index;
+    const index = h.server.pending_index;
     assert(index.len == env.dispatches_count);
     for (env.dispatches[0..env.dispatches_count]) |*dispatch| {
         const pending = index.find(dispatch.id).?;
@@ -850,6 +881,9 @@ fn generation_begin(env: *Env) void {
         assert(pending.state == .ended);
         assert(!pending.held);
         assert(!pending.in_slot);
+        // A chain is in the place it was in before the restart.
+        assert(pending.place == @intFromEnum(dispatch.place));
+        dispatch.held = false;
         // I3: the end the log holds, byte for byte; with none there, it
         // ended with the server that ran it.
         if (dispatch.end_logged) |logged| {
@@ -870,8 +904,9 @@ fn generation_begin(env: *Env) void {
     assert(@as(u64, @intCast(stat.size)) == env.log_offset);
     for (env.dispatches[0..env.dispatches_count]) |*dispatch| assert(dispatch.end_logged != null);
 
-    env.runs = [_]?Run{null} ** harness.sim_worker_processes;
-    for (&env.processes, &h.workers) |*process, *worker| process.* = worker.process;
+    env.runs = [_]?Run{null} ** harness.sim_worker_processes_max;
+    for (env.processes[0..h.workers.len], h.workers) |*process, *worker| process.* = worker.process;
+    env.startable_ticks = 0;
     env.request_id_seen = 0;
     env.slot_references = [_]u128{0} ** constants.pipeline_slots_max;
     env.request = .{};
@@ -975,7 +1010,7 @@ fn worker_connected(h: *const TestHarness, index: usize) bool {
 }
 
 fn workers_connected(h: *const TestHarness) bool {
-    for (0..harness.sim_worker_processes) |index| {
+    for (0..h.workers.len) |index| {
         if (!worker_connected(h, index)) return false;
     }
     return true;
@@ -1018,7 +1053,7 @@ fn worker_socket_break(env: *Env, index: usize) void {
 /// server waits for it) and its pace allows.
 fn workers_act(env: *Env) void {
     const h = &env.h;
-    for (0..harness.sim_worker_processes) |index| {
+    for (0..h.workers.len) |index| {
         const run = if (env.runs[index]) |*live| live else continue;
         if (!worker_connected(h, index)) continue;
         assert(h.workers[index].process == run.process);
@@ -1303,9 +1338,16 @@ fn observe(h: *TestHarness) void {
 fn kills_observe(env: *Env) void {
     const h = &env.h;
     env.stats.kills += h.killed_count;
+    // No run is given out in a tick that asks a kill
+    // (`Workers.dispatch_pending_workers`): one that could start waits.
+    if (h.killed_count > 0) env.startable_ticks = 0;
     // The harness keeps a bounded record of them, for its tests.
     h.killed_count = 0;
-    for (&env.processes, &h.workers, &env.runs) |*process, *worker, *run| {
+    for (
+        env.processes[0..h.workers.len],
+        h.workers,
+        env.runs[0..h.workers.len],
+    ) |*process, *worker, *run| {
         if (process.* == worker.process) {
             // Ended, and its place not yet started again.
             if (run.* != null and h.process_gone(process.*)) run.* = null;
@@ -1382,10 +1424,12 @@ fn log_observe(env: *Env) void {
             assert(header.dispatch_count <= constants.submitted_dispatches_max);
             env.stats.chained += header.dispatch_count;
         }
+        const place: ?App.Operation = if (env.entry_last.?.resolved) |*r| r.place else null;
         for (0..header.dispatch_count) |index| {
             const id: pd.DispatchId = .{ .op = header.op, .index = @intCast(index) };
-            dispatch_recorded(env, id);
+            dispatch_recorded(env, id, place);
         }
+        if (place == null) places_check(env, header);
     }
 }
 
@@ -1448,7 +1492,31 @@ fn run_ended_seen(env: *Env, header: *const EntryHeader, body: []const u8) void 
     }
 }
 
-fn dispatch_recorded(env: *Env, id: pd.DispatchId) void {
+/// A request's dispatches were recorded: each worker it asked for had a
+/// place left for them. A held dispatch is not counted, up to the most
+/// that have room of their own; one held or released within the tick is
+/// not either: which came first is not seen.
+fn places_check(env: *Env, header: *const EntryHeader) void {
+    assert(header.entry_flags == .normal);
+    for (0..header.dispatch_count) |index| {
+        const made = model_find(env, .{ .op = header.op, .index = @intCast(index) }).?;
+        assert(made.place == made.worker);
+        var in_flight: u16 = 0;
+        var held: u16 = 0;
+        for (env.dispatches[0..env.dispatches_count]) |*dispatch| {
+            if (dispatch.place != made.place) continue;
+            const pending = env.h.server.pending_index.find(dispatch.id);
+            const held_now = if (pending) |entry| entry.held else false;
+            if (dispatch.held or held_now) held += 1 else in_flight += 1;
+        }
+        const counted = in_flight + (held -| constants.held_max);
+        assert(counted <= constants.worker_places_max);
+        if (counted == constants.worker_places_max) env.stats.places_filled += 1;
+    }
+}
+
+/// `place` null: a request's, in its own worker's.
+fn dispatch_recorded(env: *Env, id: pd.DispatchId, place: ?App.Operation) void {
     // Recorded once: an op is never reused.
     assert(model_find(env, id) == null);
     const pending = env.h.server.pending_index.find(id).?;
@@ -1457,6 +1525,7 @@ fn dispatch_recorded(env: *Env, id: pd.DispatchId) void {
     env.dispatches[env.dispatches_count] = .{
         .id = id,
         .worker = @enumFromInt(pending.operation),
+        .place = place orelse @enumFromInt(pending.operation),
         .post = data_number(pending.body_slice(), "post"),
         .sub = data_number(pending.body_slice(), "i"),
     };
@@ -1554,7 +1623,7 @@ fn run_begin(env: *Env, slot: u8) void {
     assert(h.server.pending_index.find(id).?.state == .running);
 
     // The process the CALL is given to is one of the harness's.
-    const index = for (&h.workers, 0..) |*worker, worker_index| {
+    const index = for (h.workers, 0..) |*worker, worker_index| {
         if (worker.process == entry.owner) break worker_index;
     } else unreachable;
     assert(env.runs[index] == null);
@@ -1580,6 +1649,7 @@ fn runs_check(env: *Env) void {
             if (b.state != .free) assert(a.owner != b.owner);
         }
     }
+    shares_check(env);
     for (&env.runs, 0..) |*run_or_null, index| {
         const run = if (run_or_null.*) |*live| live else continue;
         if (!worker_connected(h, index)) continue;
@@ -1595,6 +1665,49 @@ fn runs_check(env: *Env) void {
     }
 }
 
+/// Each worker is in at most its share of the processes: by the runs the
+/// model knows of, whose functions may still be running, and by the
+/// server's entries. And a dispatch whose worker has a share left does
+/// not wait beside an idle process: a tick starts the runs it can, so one
+/// seen startable after several was passed over.
+fn shares_check(env: *Env) void {
+    const h = &env.h;
+    const share = constants.worker_runs_max(@intCast(h.workers.len));
+    var startable = false;
+    var held_back = false;
+    for (worker_names) |name| {
+        const worker = std.meta.stringToEnum(App.Operation, name).?;
+        var runs: u8 = 0;
+        for (&env.runs) |*run_or_null| {
+            const run = if (run_or_null.*) |*live| live else continue;
+            if (model_find(env, run.dispatch)) |dispatch| {
+                runs += @intFromBool(dispatch.worker == worker);
+            }
+        }
+        assert(runs <= share);
+        var entries: u8 = 0;
+        for (&h.server.worker_dispatch.entries) |*entry| {
+            if (entry.state == .free) continue;
+            entries += @intFromBool(entry.worker == @intFromEnum(worker));
+        }
+        assert(entries <= share);
+        const waits = for (env.dispatches[0..env.dispatches_count]) |*dispatch| {
+            if (dispatch.worker != worker) continue;
+            if (dispatch.runs == 0 and !dispatch.recovered) break true;
+        } else false;
+        if (waits and entries < share) startable = true;
+        if (waits and entries == share) held_back = true;
+    }
+    const idle = harness.Server.Workers.worker_channel_idle(&h.server) != null;
+    if (held_back and idle) env.stats.held_back += 1;
+    if (startable and idle and !h.wal.?.disabled) {
+        env.startable_ticks += 1;
+        assert(env.startable_ticks < 4);
+    } else {
+        env.startable_ticks = 0;
+    }
+}
+
 // =====================================================================
 // The pending index.
 // =====================================================================
@@ -1603,11 +1716,13 @@ fn runs_check(env: *Env) void {
 /// resolved, each run at most once (I2), each end as its run answered
 /// (I3).
 fn model_check(env: *Env) void {
-    const index = &env.h.server.pending_index;
+    const index = env.h.server.pending_index;
     assert(index.len == env.dispatches_count);
     for (index.entries[0..index.len]) |*pending| {
         const dispatch = model_find(env, pending.id).?;
         assert(pending.recovered == dispatch.recovered);
+        assert(pending.place == @intFromEnum(dispatch.place));
+        dispatch.held = pending.held;
         assert(dispatch.runs <= 1);
         switch (pending.state) {
             .pending => assert(dispatch.runs == 0),
@@ -1625,11 +1740,12 @@ fn model_check(env: *Env) void {
 /// dispatch took the place it resolves (`submitted_dispatches_max`),
 /// one refused for room waited so: 41 of seeds 1 to 300 ended here
 /// (seed 4: all 16 waiting, each operation dispatching two; seed 9: all
-/// 19, held dispatches released past the sixteen).
+/// 19, held dispatches released past the sixteen all workers then
+/// shared).
 fn liveness_check(env: *Env) void {
-    const index = &env.h.server.pending_index;
-    var waiting: u8 = 0;
-    var others: u8 = 0;
+    const index = env.h.server.pending_index;
+    var waiting: u16 = 0;
+    var others: u16 = 0;
     for (index.entries[0..index.len]) |*pending| {
         if (pending.held) continue;
         if (pending.state == .ended and !pending.in_slot and !pending.owed()) {

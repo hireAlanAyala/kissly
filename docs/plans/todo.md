@@ -225,7 +225,8 @@ signals it").
      after it. Needs a native road for a submitted operation. Until
      then lifecycle parity is dispatch only. (Was "a completion
      handler in Zig"; completion handlers are gone since 2026-12-17.)
-   - **Sixteen dispatches waiting at once** (`in_flight_workers_max`).
+   - **Sixteen dispatches of one worker waiting at once**
+     (`worker_places_max`; of all workers together until 2026-12-27).
      The request that asks for the seventeenth gets the failure page
      (nothing was changed, try again). Since 2026-12-17 a dispatch
      with no idle worker process waits here too, so busy processes
@@ -285,17 +286,17 @@ signals it").
      failure operation is given the id and the data: it cannot tell
      which of the two runs submitted it, nor whether the other has
      ended, unless the worker puts that in its data. Not designed.
-   - [ ] **One worker can take every worker process** (found
-     2026-12-10 of places; reworded 2026-12-17). The worker processes
-     (4 by default, `--workers`) are shared, and a worker with a long
+   - [x] **One worker can take every worker process** (found
+     2026-12-10 of places; reworded 2026-12-17; built 2026-12-27: each
+     worker has its own places and a share of the processes, over it a
+     dispatch waits, `decision-worker-architecture.md`). The worker
+     processes (4 by default then, `--workers`) were shared, and a worker with a long
      timeout calling a service that has gone down can hold all of them
      for its whole timeout (up to 10 minutes, then the grace before the
      kill; a run is no longer run again). Until one ends, no other
      worker runs; dispatches wait in the 16 places, and once those are
      full every handle that dispatches one is refused. A cap per worker
-     on the processes it may hold would keep the others running. Not
-     designed: how the cap is set, and what a dispatch over it gets
-     (refused, or waits).
+     on the processes it may hold would keep the others running.
    - [x] **A dispatch made while the log is off is recorded nowhere**
      (found 2026-12-11). It ran, but was lost with no record if the
      server stopped before its completion committed, though the client
@@ -1073,7 +1074,7 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
   no benchmark load dispatches a worker, so add one, then compare
   today's marker with an insert and a delete at 0, 10, 25 and 100% of
   requests dispatching. Time-box the prototype. What the design must
-  get right: at most `in_flight_workers_max` rows, no finished rows
+  get right: at most `worker_dispatches_max` rows a worker, no finished rows
   kept, created by the server at start as `tiger_web_log` is, an id
   never reused, the framework's own prepared statements outside
   `writes_max`. Once it exists, a log that is off no longer needs to

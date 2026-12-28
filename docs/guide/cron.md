@@ -93,8 +93,10 @@ in milliseconds, the same in both.
 
 A run takes a few rows that are due, marks them, and dispatches their
 workers, all in one transaction. A handle has room for 21 writes and 4
-worker dispatches, and at most 16 workers are out at once for the whole
-server; a dispatch past either limit is refused with the whole run.
+worker dispatches, and at most 16 dispatches of one worker are out at
+once; a dispatch past either limit is refused with the whole run. So
+write one cron for each kind of owed work: one that asks for two workers
+is refused when either has no place ([workers](workers.md)).
 Take few rows and run often instead of many rows seldom:
 
 ```ts

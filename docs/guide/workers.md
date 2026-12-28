@@ -240,8 +240,8 @@ action again only when a request process with other code connects
 (you deployed a fix) or the server restarts. Until then it waits, and
 the metrics line counts it (`worker dispatches held`). A failure is
 recorded in your tables exactly once, by the failure action that
-commits. Held dispatches have places of their own (16), and do not
-take places from new requests'.
+commits. Each worker's held dispatches have places of their own (16), and
+do not take places from new requests'.
 
 ## Naming the action: `action`
 
@@ -384,7 +384,7 @@ its process, without failing a request or another worker.
 
 | | Worker processes |
 |---|---|
-| `tiger-web start` | 4, or `--workers=N`, 1 to 16 |
+| `tiger-web start` | 5, or `--workers=N`, 1 to 16 |
 | `tiger-web dev` | 2 |
 | A project with no worker | none, whatever the flag |
 
@@ -405,31 +405,58 @@ worker. A timer or module state a run leaves behind can reach into the
 next run whether it failed or not; `tiger-web replay --all` is what
 finds a handler that depends on it.
 
-When every worker process is busy:
+**One worker runs in at most two of the five at once**, so that a
+worker whose service is slow does not take the processes of the others.
+The rule is half of the processes less one: 2 of 5, 3 of 7, 7 of 16,
+and never less than 1. An application with one worker therefore runs it
+twice at once, not five times. Work that is one kind and has to go faster
+needs more processes: `--workers=9` runs one worker 4 times at once.
+Under `dev` it is 1 of 2: a run that waits for a service keeps the next
+of the same worker waiting until it ends.
 
-- **A dispatch waits.** It is kept until a process is free. Its
+When no process is free for it:
+
+- **A dispatch waits.** It is kept until a process is free for it. Its
   timeout counts from when it is handed to a process, so the wait does
   not use up its time.
-- **At most 16 dispatches wait or run at once** (the places of the
-  pending index). Past that, a request whose handler dispatches one
-  more is refused and nothing of it is saved: the user gets the
+- **Each worker has 16 places**: at most 16 dispatches of one worker
+  wait, run or are being recorded at once. A request whose handler asks
+  for one more is refused and nothing of it is saved: the user gets the
   framework's failure page, saying nothing was changed and to try
-  again. A cron whose handler dispatches is put off to its next
-  interval. An action a worker named, or a failure action, is
-  never refused so: the one worker it may dispatch takes its own
-  worker's place.
-- **The oldest dispatch runs first** when a process comes free.
+  again. A cron whose handler does is put off to its next
+  interval. The log says which worker was full:
+
+  ```
+  worker.charge_card, 1 more, and its 16 places are taken: 16 wait, run or are being recorded.
+  ```
+
+- **The oldest dispatch runs first** when a process comes free. One
+  whose worker already runs as often as it may is passed over.
 - **If no worker process is running at all**, dispatches wait without
   end, the places fill, and from then on every request that
   dispatches is refused the same way.
 
-**The places are shared by all your workers, so one slow service can
-stop the others.** With a mail service that takes a minute to fail and
-sixteen people asking for a sign-in code, an action that takes a payment
-is refused too, though the card company answers at once. Until Kissly
-keeps them apart, two things help: a short `// timeout` on a worker whose
-service should answer quickly, and a limit in your own handler on how
-often anyone who is not signed in can start one.
+**One slow service does not stop the others.** With a card company that
+never answers, `charge_card` fills its own 16 places and runs in its own
+two processes. A sign-in code is still sent, and a booking that asks for
+no worker is still taken. What each worker needs of you is a short
+`// timeout` when its service should answer quickly: it is what frees its
+places. Three things to know:
+
+- **A chain stays in its first worker's place.** An action a worker
+  named, or a failure action, may ask for one more worker, of any kind,
+  and is never refused for room: that worker takes the place its own
+  worker had. So when `charge_card` ends in an action that asks for
+  `send_receipt`, a slow mail service holds places of `charge_card`, and
+  in the end refuses payments. Slow work that follows belongs in a row
+  that a [cron](cron.md) reads, not in a chain.
+- **An action that asks for two kinds needs room for both.** It is
+  refused whole when either is full. A cron too, so write one cron for
+  each kind of work that is owed: one that sends mail and refunds money
+  does neither while the mail service is down.
+- **Three slow services at once still fill five processes**, two and two
+  and one, and the rest wait. Start the server with more
+  (`--workers=9`) when your application calls that many.
 
 ## A worker's reads
 
@@ -667,8 +694,9 @@ What it cannot do, and you should plan for:
 | Queries by one run | 64 |
 | Time a worker has | its own `// timeout`, 1 second to 10 minutes, required |
 | Past it, before its process is killed | 5 seconds |
-| Worker processes | 4 under `start` (`--workers`, 1 to 16), 2 under `dev` |
-| Dispatches waiting or running at once | 16, and 16 more held. Past that, the request whose handler asks for one more is refused and nothing of it is saved: the user gets the framework's failure page, saying nothing was changed and to try again |
+| Worker processes | 5 under `start` (`--workers`, 1 to 16), 2 under `dev` |
+| Processes one worker runs in at once | half of the processes less one: 2 of 5, and at least 1 |
+| Dispatches of one worker waiting or running at once | 16, and 16 more held. Past that, the request whose handler asks for one more is refused and nothing of it is saved: the user gets the framework's failure page, saying nothing was changed and to try again |
 
 Past the first two the call throws, in the handler that made it.
 

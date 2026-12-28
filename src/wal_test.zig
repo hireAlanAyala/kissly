@@ -9,6 +9,7 @@ const pd = @import("framework/pending_dispatch.zig");
 const wt = @import("wal_testing.zig");
 const checksum = @import("framework/checksum.zig").checksum;
 const protocol = @import("framework/protocol.zig");
+const marks = @import("framework/marks.zig");
 
 /// The log and the pending index are the framework's and take any
 /// project's operations. These are this file's own: two that dispatch,
@@ -1060,6 +1061,123 @@ test "WAL: a dispatch made by a completion is recovered" {
         try testing.expectEqualSlices(u8, "worker_a", second.name_slice());
         try testing.expectEqual(@as(i64, 8001), second.dispatched_at);
     }
+}
+
+/// An entry that dispatches `name`; or, with `completes`, that of the
+/// operation submitted for that dispatch.
+fn append_chain_link(wal: *Wal, name: []const u8, completes: ?u64) u64 {
+    const dispatch = sample_dispatch(name, "");
+    const bytes = dispatch.data[0..dispatch.len];
+    var scratch: [4096]u8 = undefined;
+    if (completes) |op| {
+        const id: pd.DispatchId = .{ .op = op, .index = 0 };
+        wt.append_completion(
+            wal,
+            &marker,
+            .create_order,
+            8000,
+            "",
+            0,
+            bytes,
+            1,
+            id,
+            .completion,
+            &scratch,
+        );
+    } else {
+        wt.append_writes(wal, &marker, .create_order, 8000, "", 0, bytes, 1, &scratch);
+    }
+    return wal.op - 1;
+}
+
+test "WAL: a chain is recovered in the place of the worker first asked for" {
+    cleanup();
+    defer cleanup();
+
+    var last: u64 = undefined;
+    var renamed: u64 = undefined;
+    {
+        var wal = try Wal.init(test_path(), null, marker.identity());
+        defer wal.deinit();
+
+        const first = append_chain_link(&wal, "charge_payment", null);
+        const second = append_chain_link(&wal, "process_image", first);
+        last = append_chain_link(&wal, "worker_a", second);
+        // One that began with a worker this project has no more (a deploy
+        // gave it another name): in the place of the one it came to.
+        const gone = append_chain_link(&wal, "no_such_worker", null);
+        renamed = append_chain_link(&wal, "process_image", gone);
+    }
+
+    const pending = try Wal.PendingIndex.create(testing.allocator);
+    defer testing.allocator.destroy(pending);
+
+    var wal = try Wal.init(test_path(), pending, marker.identity());
+    defer wal.deinit();
+
+    try testing.expectEqual(2, pending.pending_count());
+    const chained = pending.find(.{ .op = last, .index = 0 }).?;
+    try testing.expectEqual(@intFromEnum(Operation.worker_a), chained.operation);
+    try testing.expectEqual(@intFromEnum(Operation.charge_payment), chained.place);
+    const own = pending.find(.{ .op = renamed, .index = 0 }).?;
+    try testing.expectEqual(@intFromEnum(Operation.process_image), own.operation);
+    try testing.expectEqual(@intFromEnum(Operation.process_image), own.place);
+}
+
+test "WAL: a log written when all workers shared their places is recovered whole" {
+    // Before each worker had its own, a server held at most 32 of any
+    // workers, 16 of them held: all may be one worker's.
+    cleanup();
+    defer cleanup();
+
+    const old_most = 32;
+    {
+        var wal = try Wal.init(test_path(), null, marker.identity());
+        defer wal.deinit();
+
+        for (0..old_most) |_| _ = append_chain_link(&wal, "worker_b", null);
+    }
+
+    const pending = try Wal.PendingIndex.create(testing.allocator);
+    defer testing.allocator.destroy(pending);
+
+    var wal = try Wal.init(test_path(), pending, marker.identity());
+    defer wal.deinit();
+
+    try testing.expectEqual(old_most, pending.pending_count());
+    const placed = pending.placed(@intFromEnum(Operation.worker_b));
+    try testing.expectEqual(old_most, placed.counted());
+    // Fewer places than that of one worker, and never fewer in all.
+    comptime assert(pd.entries_max(Operation) >= old_most);
+}
+
+test "WAL: more than this project's workers may hold: what has no room is dropped, and said" {
+    // Only a project that lost a worker with work of its own chained on
+    // can come to it: the chain counts against the worker it came to,
+    // whose own places may be full.
+    cleanup();
+    defer cleanup();
+
+    const room = comptime pd.entries_max(Operation);
+    {
+        var wal = try Wal.init(test_path(), null, marker.identity());
+        defer wal.deinit();
+
+        for (0..room + 1) |_| {
+            const gone = append_chain_link(&wal, "no_such_worker", null);
+            _ = append_chain_link(&wal, "process_image", gone);
+        }
+    }
+
+    const pending = try Wal.PendingIndex.create(testing.allocator);
+    defer testing.allocator.destroy(pending);
+
+    const dropped = marks.check("there is no room for it");
+    var wal = try Wal.init(test_path(), pending, marker.identity());
+    defer wal.deinit();
+
+    try dropped.expect_hit();
+    try testing.expectEqual(room, pending.pending_count());
 }
 
 test "WAL: an entry whose reserved bytes are not zero ends the log" {

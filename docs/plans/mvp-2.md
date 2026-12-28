@@ -228,8 +228,10 @@ records. What it asks of Kissly:
 
 - [ ] An apostrophe in the text of a template inside a template stops the
   build with "render has no body here": a wrong reason, and a wrong refusal.
-- [ ] Sign-in mails took every worker's place, and refunds waited behind
+- [x] Sign-in mails took every worker's place, and refunds waited behind
   them: fair workers (`workers-places-and-lost-work.md`), two complaints.
+  Built 2026-12-27: each worker has its own 16 places and at most 2 of
+  the 5 processes.
 - [ ] `check` passed the application with all 14 faults in it, and
   `audit.txt` pointed to none.
 - [ ] A test cannot take a value out of a page and send it back.
@@ -248,10 +250,13 @@ effort, by the agent's estimate. What it asks of Kissly beside turn 1's:
 - [ ] **A rule kept in some of the actions that write the same thing.**
   `audit.txt` names every action that ends a hold, and nothing points at
   the one a new rule left out. Both turns had one.
-- [ ] Fair workers again, the worst find of the turn: one person whose bank
+- [x] Fair workers again, the worst find of the turn: one person whose bank
   is silent takes all 16 places, and nobody can book or sign in. The
-  application now counts for itself, which it should not have to.
-- [ ] The step of a test that ends in `no_room` does not say what that is.
+  application now counts for itself, which it should not have to. Built
+  2026-12-27. One person can still take all of the bank's own places; a
+  limit for each person is still the application's.
+- [x] The step of a test that ends in `no_room` does not say what that is.
+  It names the worker, what holds its places and what to do.
 - [ ] A test that names a new status is refused by the build on the code
   before the fix, so it cannot be seen to fail there.
 - [ ] The note "written once, a letter from" was shown 18 times and was

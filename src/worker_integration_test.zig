@@ -49,7 +49,7 @@ const Operation = enum(u16) {
         };
     }
 };
-const WorkerDispatch = wd_mod.WorkerDispatchType(constants.in_flight_workers_max);
+const WorkerDispatch = wd_mod.WorkerDispatchType(constants.worker_processes_max);
 const PendingIndex = Wal.PendingIndex;
 
 const DummyStorage = @import("fuzz_lib.zig").DummyStorage;
@@ -135,6 +135,7 @@ test "worker lifecycle: dispatch → CALL → RESULT naming an operation → WAL
         dispatch_id,
         .{ .name = "charge_payment", .args = test_args },
         1000,
+        null,
     ).?;
     assert(d.operation == @intFromEnum(Operation.charge_payment));
     assert(pending.add(d));
@@ -266,6 +267,7 @@ test "worker lifecycle: dispatch → deadline → stopped → its failure operat
         dispatch_id,
         .{ .name = "slow_worker", .args = test_args },
         2000,
+        null,
     ).?;
     assert(pending.add(d));
 

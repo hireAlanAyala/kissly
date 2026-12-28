@@ -161,44 +161,74 @@ pub const worker_queries_max = 64;
 /// `server.zig`). Work that takes long belongs in a worker.
 pub const sidecar_response_timeout_ms = 5_000;
 
-/// The most worker dispatches the server holds at once, from the
-/// commit that records one to the commit of the log entry that
-/// resolves it: waiting for a worker process, running, or waiting for
-/// the operation submitted for its end. Each holds a slot of the
-/// workers' shared memory region (its slot count, which a worker
-/// process reads from the region's header) and a place in the pending
-/// index. A request's or a cron's handle whose dispatches do not fit
-/// is refused, nothing applied (`pending_has_room` in
+/// The places of each worker: the most dispatches of one worker the
+/// server holds at once, from the commit that records one to the commit
+/// of the log entry that resolves it: waiting for a worker process,
+/// running, or waiting for the operation submitted for its end. Every
+/// worker of a project has as many of its own, so that a worker whose
+/// service does not answer fills its own places and no other's (they
+/// were 16 for all of a project's workers until 2026-12-27, and one
+/// silent service then stopped every action that asked for any). What
+/// one more gets: the request's or the cron's handle that asks for it
+/// is refused, nothing applied (`dispatches_have_room` in
 /// `server_workers.zig`). An operation submitted for a dispatch is not
-/// held to it: it takes the place of the dispatch it resolves
-/// (`submitted_dispatches_max`).
-pub const in_flight_workers_max = 16;
+/// held to it: the worker it asks for takes the place of the dispatch
+/// it resolves, whichever worker's that is (`submitted_dispatches_max`,
+/// `PendingDispatch.place`). Why 16: at one run a second in each of two
+/// processes, eight seconds of work behind a page that said "it is
+/// being done"; more waiting than that is an outage, better told than
+/// hidden. What it costs: about 8 KiB a place, and as many again for
+/// held dispatches (`constants.held_max`), for each worker, when the
+/// server starts.
+pub const worker_places_max = 16;
 
 /// The most worker processes a server pairs with. What it bounds: the
 /// worker processes the supervisor starts (`--workers`, refused over
 /// it) and the control-socket channels kept for them beside the
 /// request sidecars' (`SidecarProcesses.channels`); a READY
-/// with the worker role past it is refused. Why the number: a worker
-/// process runs one run at a time and a run holds one of the
-/// `in_flight_workers_max` places, so a process past that many could
-/// never run. What it costs: a Node runtime's memory per process
-/// started; the most is not the default (`constants.zig`,
-/// `worker_processes_default`).
-pub const worker_processes_max: u8 = in_flight_workers_max;
+/// with the worker role past it is refused. It is also the slots of the
+/// workers' shared memory (its slot count, which a worker process reads
+/// from the region's header): a process runs one run at a time, and a
+/// run holds one slot. Why 16: each is a Node runtime, about 100 MB
+/// under load, so sixteen already fill a small machine, and a slot is
+/// half a megabyte, had whether a process uses it or not. What it
+/// costs: those slots; a process only when it is started
+/// (`worker_processes_default`).
+pub const worker_processes_max: u8 = 16;
 
 /// How many worker processes the supervisor starts by default (`start
 /// --workers`; `dev` starts 2). What it bounds: the runs in progress at
 /// once, one per process (`docs/internal/decision-worker-architecture.md`:
 /// the server stops a run by killing its process, so a process runs one
-/// run). Why 4: a project's workers mostly wait on an outside service,
-/// so a few cover ordinary traffic, and each process is a Node
-/// runtime's memory. What going over gets: a dispatch with no idle
+/// run). Why 5: a worker runs in two of them at most
+/// (`worker_runs_max`), so two workers whose services do not answer
+/// leave one process for all the others; four would let one worker run
+/// in one process only. What going over gets: a dispatch with no idle
 /// process waits in the pending index, its timeout not yet counting;
-/// when the index is full, a handle that dispatches is refused with
-/// nothing applied. What it costs: a process's memory each, about the
-/// request sidecar's. Who checks: `start` refuses a count over
+/// when its worker's places are full, a handle that asks for one more is
+/// refused with nothing applied. What it costs: a process's memory each,
+/// 55 MB with nothing to do and 80 MB at work (the example's, measured
+/// 2026-12-27 as what it does not share). Who checks: `start` refuses a count over
 /// `worker_processes_max`; a project with no worker starts none.
-pub const worker_processes_default: u8 = 4;
+pub const worker_processes_default: u8 = 5;
+
+/// How many of `processes` worker processes one worker may run in at
+/// once: under half of them, and one at the least. What it bounds: what
+/// a worker whose service does not answer can take from the others for
+/// as long as its timeout. Why under half and not all but one: with one
+/// left free, a second such worker takes it. Two such workers leave a
+/// process free from 3 processes on; three can fill them all, a stated
+/// limit whose cure is another `--workers`. With 1 or 2 processes the
+/// one at the least is all there is to give. What one more run gets: it
+/// waits, its timeout not yet counting, while another worker's dispatch
+/// is given the idle process. Who checks: `Workers.run_has_room` in
+/// `server_workers.zig`.
+pub fn worker_runs_max(processes: u8) u8 {
+    assert(processes <= worker_processes_max);
+    const runs: u8 = @max(1, (processes -| 1) / 2);
+    assert(runs == 1 or 2 * runs < processes);
+    return runs;
+}
 
 /// How long a stopped run's worker process has to give its place back
 /// once the server has stopped the run (its timeout passed): from the
@@ -229,15 +259,17 @@ pub const worker_stop_grace_ms: u32 = sidecar_response_timeout_ms;
 pub const worker_timeout_min_ms = 1_000;
 
 /// The most: 10 minutes. There is a most because a running worker
-/// holds a worker process and one of the `in_flight_workers_max` (16)
-/// places for as long as it runs, and both are shared by every worker
-/// of the project. The worst case: an outside service stops answering,
-/// and 16 dispatches of workers that call it are made. Each run holds
+/// holds a worker process, which every worker of the project shares, and
+/// one of its worker's `worker_places_max` (16) places for as long as it
+/// runs. The worst case: an outside service stops answering, and 16
+/// dispatches of the worker that calls it are made. Each run holds
 /// its process for its whole timeout and the grace after it, up to 10
 /// minutes and 5 seconds at this most, while the dispatches waiting for
-/// a process hold their places: with 4 processes the last of the 16
-/// ends after four such runs, about 40 minutes. Until the first ends,
-/// every handle that dispatches a worker is refused, nothing applied.
+/// a process hold their places: with 5 processes, two of them its own
+/// (`worker_runs_max`), the last of the 16 ends after eight such runs,
+/// about 80 minutes. Until the first ends, every handle that asks for
+/// that worker is refused, nothing applied; the other workers have their
+/// places and, one silent service or two, a process.
 /// Ten minutes gives a job that is long by nature (an image, a report,
 /// an export) its room. A job longer than that is several workers,
 /// each naming an operation that dispatches the next.
@@ -254,9 +286,16 @@ comptime {
     assert(worker_timeout_min_ms % 1_000 == 0);
     assert(worker_timeout_max_ms % 60_000 == 0);
     assert(sidecar_response_timeout_ms % 1_000 == 0);
-    assert(in_flight_workers_max >= 1);
+    assert(worker_places_max >= 1);
+    // A handle that asks for as many of one worker as it may is not
+    // refused for room for good.
+    assert(worker_places_max >= dispatches_per_handle_max);
     assert(worker_processes_max >= 1);
-    assert(worker_processes_max <= in_flight_workers_max);
+    assert(worker_processes_default >= 1);
+    assert(worker_processes_default <= worker_processes_max);
+    // Two workers whose services do not answer leave a process free.
+    assert(2 * worker_runs_max(worker_processes_default) < worker_processes_default);
+    assert(worker_runs_max(worker_processes_default) == 2);
     assert(worker_stop_grace_ms > 0);
     assert(worker_stop_grace_ms == sidecar_response_timeout_ms);
     // The grace is short beside the longest timeout: a stop adds
@@ -381,9 +420,11 @@ pub const operation_statuses_max = 64;
 /// others: the one that records its failure, which several may share,
 /// and those it names. What it bounds: what the build and the compiler
 /// check of each pair of a worker and an action it names. Why 256: a
-/// quarter of the actions, and the server runs at most 16 at once
-/// (`in_flight_workers_max`). What one more gets: `workers_too_many`, at
-/// its `// [worker]`.
+/// quarter of the actions. What it costs: a worker's places, held
+/// dispatches included, are had when the server starts, about 270 KB
+/// each (`constants.worker_dispatches_max`), so 256 of them are 69 MB,
+/// and five 1.3 MB. What one more gets: `workers_too_many`, at its
+/// `// [worker]`.
 pub const workers_max = 256;
 
 /// The most different actions one worker may name, `action.<name>(...)`,
@@ -1672,6 +1713,14 @@ pub fn operation_context_read(args: []const u8) ?OperationContext {
     if (!context.dispatch.valid()) return null;
     if (context.visitor == 0 and context.dispatch.page != 0) return null;
     return context;
+}
+
+test "worker_runs_max: under half of the processes, and one at the least" {
+    const expected = [_]u8{ 1, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7 };
+    comptime assert(expected.len == worker_processes_max + 1);
+    for (expected, 0..) |runs, processes| {
+        try std.testing.expectEqual(runs, worker_runs_max(@intCast(processes)));
+    }
 }
 
 test "operation context: written and read back; what is not one is refused" {

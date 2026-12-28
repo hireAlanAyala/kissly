@@ -1305,6 +1305,21 @@ const time_test =
     \\
 ;
 
+/// The steps that ask for the worker `count` times, each for an id of
+/// its own: `$i1` and on.
+fn asks(comptime count: u8) []const u8 {
+    comptime {
+        var text: []const u8 = "";
+        for (1..count + 1) |number| {
+            text = text ++ std.fmt.comptimePrint(
+                "ann POST /asks/$i{d} {{}}\n    -> ask ok\n",
+                .{number},
+            );
+        }
+        return text;
+    }
+}
+
 const failing_workers = [_]Failing{
     .{
         .written =
@@ -1621,6 +1636,40 @@ const failing_workers = [_]Failing{
         \\  = ran: count (ok) 3 times
         \\
         ,
+    },
+    .{
+        .written = "test: one more than a worker has places\n\n" ++ asks(17),
+        .shown = 
+        \\failed: one more than a worker has places
+        \\  --> {file}:36:12
+        \\   |
+        \\35 | ann POST /asks/$i17 {}
+        \\36 |     -> ask ok
+        \\
+    ++
+        "   |            ^^ `ask` gave no status: there was no room for what it asked " ++
+        "for, and nothing of it is saved\n   |\n" ++
+        "   = ask: worker.answer, 1 more, and its 16 places are taken: 16 wait, run or " ++
+        "are being recorded. A place is free when one of them has ended. If they are " ++
+        "slow to end, what the worker calls is slow or silent: give it a shorter " ++
+        "`// timeout`, or have the handle refuse before it asks\n",
+    },
+    .{
+        .written = "test: a worker that waits\n\n" ++ asks(8) ++
+            "answer $i8 ends threw\n    -> answer_failed ok\n",
+        .shown = 
+        \\failed: a worker that waits
+        \\  --> {file}:19:1
+        \\   |
+        \\19 | answer $i8 ends threw
+        \\   | ^^^^^^ it waits to run: a worker runs 7 times at once here, and `answer` does already
+        \\   |
+        \\   = note:
+        \\       say how one asked for before it ends, first
+        \\
+    ++
+        "       running here: answer $i1, answer $i2, answer $i3, answer $i4, " ++
+        "answer $i5, answer $i6, answer $i7, answer $i8 (waits)\n",
     },
 };
 

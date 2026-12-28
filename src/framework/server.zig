@@ -211,7 +211,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
     // Worker dispatch — concurrent CALL/RESULT over a separate SHM region.
     const WorkerDispatch = @import("worker_dispatch.zig").WorkerDispatchType(
-        @import("constants.zig").in_flight_workers_max,
+        @import("constants.zig").worker_processes_max,
     );
 
     // Pipeline slot count. Slots and channels are independent pools:
@@ -561,6 +561,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// `route_declined`): written, logged, recorded and answered
         /// with before the next failure is read.
         failure_text_buf: [protocol.failure_text_max]u8 = undefined,
+        /// How many of them say what an answer had no room for, from its
+        /// refusal to the failure told next (`Failures.no_room`); else 0.
+        no_room_text_len: u16 = 0,
         /// Whether saves are taken (`saves.zig`), and the two clocks at the
         /// last look at them (`server_saves.zig`).
         saves: @import("saves.zig").Saves = .{},
@@ -585,7 +588,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// Worker pending dispatch index — tracks unresolved worker dispatches.
         /// Rebuilt from WAL on startup, updated on dispatch/completion/dead.
-        pending_index: Wal.PendingIndex = .{},
+        /// The server's from `init` on; beside its struct, as its size
+        /// follows the project's workers.
+        pending_index: *Wal.PendingIndex,
         /// The crons' schedule: which is due, which runs (`cron.zig`).
         /// Built at init from `App.cron_intervals_ticks`, every cron
         /// due; nothing of it is kept across a restart. A run is started
@@ -855,6 +860,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         }
 
         /// Initialize the server. Allocates the connection pool on the heap.
+        /// `pending_index_recovered`, what the log left unresolved, is
+        /// the server's from here, `allocator`'s memory
+        /// (`PendingIndex.create`); null for none.
         /// `wire_sidecar` is a separate two-phase step (after Server is at
         /// its final address) — it initializes the SHM bus + worker
         /// dispatch and starts the Unix listener.
@@ -868,8 +876,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             listen_fd: IO.fd_t,
             time: Time,
             wal: ?*Wal,
-            pending_index: Wal.PendingIndex,
+            pending_index_recovered: ?*Wal.PendingIndex,
         ) !Server {
+            const pending_index = pending_index_recovered orelse
+                try Wal.PendingIndex.create(allocator);
+            errdefer allocator.destroy(pending_index);
             assert(listen_fd > 0);
             comptime assert(connections_max > 0);
             comptime assert(pipeline_slots_max > 0);
@@ -1964,7 +1975,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         .op = @intFromEnum(slot.sidecar.operation),
                     } });
                     if (server.parse_combined_result_into_slot(slot, data)) |refused| {
-                        const failure = Failures.refused(slot, refused);
+                        const failure = Failures.refused(server, slot, refused);
                         server.cancel_slot(slot, .out_of_dispatch, refused, failure);
                         return;
                     }
@@ -2005,7 +2016,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             else
                 server.parse_route_prefetch_result_into_slot(slot, data);
             if (refused) |refused_outcome| {
-                const failure = Failures.refused(slot, refused_outcome);
+                const failure = Failures.refused(server, slot, refused_outcome);
                 server.cancel_slot(slot, .out_of_dispatch, refused_outcome, failure);
                 return;
             }
@@ -2338,6 +2349,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     server.io.close(conn.fd);
                 }
             }
+            allocator.destroy(server.pending_index);
             allocator.free(server.connections);
             allocator.free(server.pipeline_slots);
             allocator.free(server.pipeline_slot_memory);
@@ -3023,9 +3035,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 revokes,
             )) |outcome| {
                 if (is_mutation) server.transaction_undo(slot);
-                server.cancel_slot(slot, .in_dispatch, outcome, .{
-                    .cause = Failures.native_cause(outcome),
-                });
+                server.cancel_slot(
+                    slot,
+                    .in_dispatch,
+                    outcome,
+                    Failures.native_refused(server, outcome),
+                );
                 return false;
             }
             if (is_mutation) {
@@ -3095,7 +3110,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// appended, so the transaction is rolled back with nothing
         /// logged.
         fn native_handle_refused(
-            server: *const Server,
+            server: *Server,
             reference: u128,
             operation: App.Operation,
             write_view: *const Storage.WriteView,
@@ -3271,8 +3286,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
             // In the order recovery reads the entry: the dispatch it
             // completes is resolved, then the ones it carries are added.
+            var place: ?protocol.OperationValue = null;
             if (done.completes) |completes| {
                 assert(!slot.sidecar.worker_committed);
+                place = server.pending_index.find(completes).?.place;
                 // Entry 1 or 4 is in the log, in the transaction of the
                 // operation's writes: the dispatch is resolved (I1), and
                 // the slot's reset does not end it again.
@@ -3289,6 +3306,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     done.dispatch_count,
                     op,
                     operation_time_s(slot),
+                    place,
                 );
             }
             server.handle_lock = null;
@@ -3651,6 +3669,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     @tagName(slot.sidecar.operation),
                     ResponsePool.count,
                 });
+                const text = std.fmt.bufPrint(&server.failure_text_buf, "its page is over a " ++
+                    "connection's buffer, and all {d} large ones are in use. Nothing was saved", .{
+                    ResponsePool.count,
+                }) catch unreachable; // A short sentence.
+                server.no_room_text_len = @intCast(text.len);
                 return false;
             };
             return true;
@@ -5023,6 +5046,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 const dispatch = server.pending_index.find(worker_completes(slot)).?;
                 assert(dispatch.state == .ended);
                 assert(dispatch.in_slot);
+            }
+            // No worker keeps more processes than its share of them.
+            for (&server.worker_dispatch.entries) |*entry| {
+                if (entry.state == .free) continue;
+                const runs = server.worker_dispatch.runs_of(entry.worker);
+                assert(runs <= server.processes.worker_runs_max());
             }
         }
 

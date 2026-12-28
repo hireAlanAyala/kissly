@@ -106,8 +106,9 @@ handle commits -> pending -> running -> ended -> submitted operation -> resolved
 ```
 
 - **Pending**: the dispatch is in the handle's log entry and in the
-  pending index (16 places, and 16 more for held dispatches), waiting
-  for an idle worker process. The oldest pending runs first.
+  pending index (16 places for each worker, and 16 more for its held
+  dispatches), waiting for a worker process: one that is idle, while its
+  worker runs in fewer than its share. The oldest that may runs first.
 - **Running**: one worker process runs it, until its `// timeout`
   counted from when it was sent.
 - **Ended**, exactly one of: it named an operation; it named none; or

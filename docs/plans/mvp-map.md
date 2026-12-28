@@ -28,7 +28,7 @@ Built, building, next (decided, not begun), open (not decided).
 | Clock jumps | One wrong clock does not spoil later dates | built |
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | proposed |
 | Server guide | How to put a site on the internet | next |
-| Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | next |
+| Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | built |
 | Lost answers | Work that was sent and never heard of again | next |
 | One durable thing | The database is all there is to keep; the server's own log goes (`one-durable-thing.md`) | next, with the two above |
 

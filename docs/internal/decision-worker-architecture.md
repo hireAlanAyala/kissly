@@ -100,7 +100,7 @@ its process** (2026-12-17; the owner's ruling 4 of piece 10: workers
 get `ctx.signal`, and the framework stops a worker at its timeout).
 Workers run in processes of their own, started by the server's
 supervisor (`TIGERWEB_ROLE=worker` in their environment, beside `SHM` and
-`SOCK`; the same `start` hook), 4 by default (`--workers`, 1 to
+`SOCK`; the same `start` hook), 5 by default (`--workers`, 1 to
 `worker_processes_max`, 16), 2 under `dev`, none for a project with no
 worker. No request handler runs in a worker process, and a worker
 process runs one run at a time. At a run's deadline the server ends
@@ -150,6 +150,36 @@ interleaved runs in one process, and each process is a Node runtime's
 memory. A dispatch with no idle process waits in the pending index, as
 one with no free slot did before.
 
+**One worker does not stop the others** (2026-12-27; the owner, on
+`docs/plans/workers-places-and-lost-work.md`). Before, sixteen places and
+all processes were shared, so one bank that did not answer refused every
+action that asked for any worker. Two rules, both in `server_workers.zig`:
+
+- *Places* (`place_refusal`): each worker has `worker_places_max` (16),
+  counted when a handle asks. A dispatch counts at its `place`, the
+  worker the chain began with, not at the worker that runs: a submitted
+  operation's one dispatch cannot be refused, and counted at the second
+  worker it would have no bound. The cost is that a chain shares its
+  first worker's fate; the guide says so.
+- *Processes* (`run_has_room`): no worker runs in more than
+  (processes - 1) / 2 at once, at least one (`protocol.worker_runs_max`),
+  counted at the worker that runs, over every slot not free: a run that is
+  being stopped still has its process. `processes` is what the supervisor
+  keeps, not what is ready now, so a process that dies changes no
+  worker's share.
+
+The place is not in the log: a dispatch's place follows from the entries
+before it (`resolve_recovered` gives the place of the dispatch an entry
+resolves), so logs written before the rule are read as they are. They
+hold at most 32 unresolved dispatches in all, which fit whatever worker
+they are of. A deploy that takes a worker away leaves its chain's
+dispatches with no place to count at: they count at the worker they are
+of.
+
+Rejected: *keep one process free of each worker's reach* (the first
+design): a second slow service takes it. *Count a chain at the worker it
+came to*: no bound, above.
+
 **Separate SHM region.** Request handling (data plane) is bounded
 latency. Worker dispatch (control plane) is unbounded latency. Mixing
 them in one SHM region violates the boundedness principle. Two regions,
@@ -188,9 +218,11 @@ a road that runs once per worker run.
 function, and nothing else: its result is an ordinary operation with a
 prefetch of its own (`decision-worker-api.md`, section 6).
 
-**Backpressure is comptime.** `in_flight_workers_max` (16) is a
-comptime constant: the pending index and the worker region are sized
-by it. A handler whose dispatches would not fit is refused before
+**Backpressure is comptime.** `worker_places_max` (16) is a comptime
+constant: the pending index is sized by it and by the project's workers
+(`entries_max`: 16 in flight and 16 held for each, about 270 KB a worker).
+The worker region has a slot for each process (`worker_processes_max`,
+16), since each runs one run. A handler whose dispatches would not fit is refused before
 anything of its request is applied or logged (the failure page:
 nothing was changed, try again; a 503 before 2026-12-10), so the log never
 holds a dispatch the index has no place for.

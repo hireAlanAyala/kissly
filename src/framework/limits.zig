@@ -387,24 +387,24 @@ pub const met = [_]Limit{
     }),
     of(.workers, protocol, "worker_timeout_max_ms", .milliseconds, .{
         .what = "The most a worker's `// timeout` may be",
-        .why = "A running worker holds a worker process and one of the places for dispatches " ++
-            "for as long as it runs, and both are shared by every worker.",
+        .why = "A running worker holds one of its places for as long as it runs, and a " ++
+            "worker process, which every worker shares.",
     }),
     of(.workers, protocol, "worker_stop_grace_ms", .milliseconds, .{
         .what = "The time a worker past its timeout has to stop before its process is killed",
         .why = "The patience the server has for any answer from handler code, one number.",
     }),
-    of(.workers, protocol, "in_flight_workers_max", .count, .{
-        .what = "Dispatches held at once: waiting, running, or waiting for the action of " ++
-            "their end",
-        .why = "A request's or a cron's handle whose dispatches do not fit is refused, " ++
-            "nothing applied.",
+    of(.workers, protocol, "worker_places_max", .count, .{
+        .what = "Each worker's places: its dispatches that wait, run, or wait for the action " ++
+            "of their end, and the chains that began with one",
+        .why = "A request's or a cron's handle that asks for a worker with no place left is " ++
+            "refused, nothing applied; one worker's places are never another's.",
     }),
     of(.workers, constants, "held_max", .count, .{
-        .what = "Dispatches held past those in flight: their failure action was refused, " ++
-            "or lost twice, and they wait for new handler code or a restart",
-        .why = "One worker's broken failure action cannot take the places every other " ++
-            "worker needs; past these, held dispatches take places of those in flight.",
+        .what = "Each worker's dispatches held past its places: their failure action was " ++
+            "refused, or lost twice, and they wait for new handler code or a restart",
+        .why = "A failure action that is broken does not stop its worker at once; past " ++
+            "these, held dispatches take its places.",
     }),
     of(.workers, constants, "submitted_lost_max", .count, .{
         .what = "Times an action submitted for a dispatch may be lost (its process closed, " ++
@@ -414,13 +414,13 @@ pub const met = [_]Limit{
     }),
     of(.workers, protocol, "worker_processes_default", .count, .{
         .what = "Worker processes, when `--workers` is not given",
-        .why = "A project's workers mostly wait on an outside service, so a few cover ordinary " ++
-            "traffic.",
+        .why = "One worker runs in under half of them at once, and in one at the least: in 2 " ++
+            "of 5, so two workers whose services do not answer leave a process for the rest.",
     }),
     of(.workers, protocol, "worker_processes_max", .count, .{
         .what = "The most `--workers` may be",
-        .why = "A run holds one of the places for dispatches, so a process past that many " ++
-            "could never run.",
+        .why = "Each has its room in the workers' shared memory from the server's start, and " ++
+            "is a runtime of the handlers' language.",
     }),
 
     // Crons.
@@ -514,7 +514,7 @@ const not_met = [_][]const u8{
     "protocol_version",
     // constants.zig
     "sidecar_count",
-    "pending_dispatches_max",
+    "worker_dispatches_max",
     "pipeline_slots_max",
     "response_large_buffers_max",
     "session_issued_ahead_max_ms",

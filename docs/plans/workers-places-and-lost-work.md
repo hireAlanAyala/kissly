@@ -1,12 +1,13 @@
 # Plan: a worker's places, and work whose answer was lost
 
 One slow service must not stop the others, and an application must not
-have to guess what became of work it asked for. Not built. Both came from
+have to guess what became of work it asked for. The places are built
+(2026-12-27); lost work is not. Both came from
 the booking application (`mvp-2.md`). Designed on 2026-12-27; TigerBeetle's
 reader and the architecture chat were given the same brief, without the
 design's answer.
 
-## Places: decided
+## Places: built
 
 The owner, 2026-12-27: as recommended.
 
@@ -31,9 +32,22 @@ The owner, 2026-12-27: as recommended.
   decision may need both, and a refusal can be added later. The guide
   says one cron for each kind of owed work.
 
-What to measure: `compare` unchanged; a tick with every place full; the
-memory of a fifth process; runs a second with one busy worker, which goes
-from 4 processes to 2 and may not be accepted.
+Built on 2026-12-27 (`../internal/decision-worker-architecture.md`, "One
+worker does not stop the others"). Measured on the owner's machine while
+others used it, the versions in turn, medians of five:
+
+- **One busy worker, runs of 10 ms ended a second**: 337 with 4 processes
+  before, 168 with 5 now, since it runs in 2 of them: half. With
+  `--workers=9` it runs in 4 again, and ended 281: from 26% under the old
+  to 7% over it, pair by pair, so to be measured again on a quiet machine.
+  With one process in both it is the same. This is the point the owner may
+  not accept.
+- **A process**: 55 to 60 MB idle, 80 to 85 MB at work. The dispatches kept
+  in the server's memory: 270 KB a worker, 270 KB in all before; so 0.27 MB
+  with one worker, 1.35 with five, 69 with the 256 a project may have.
+- **A tick with two workers' places full**: 0.1 microseconds more.
+- **Reads**: no difference seen, and the machine was too busy to see one
+  under about 10%. `compare` needs a quiet machine and is not run.
 
 ## Lost work: decided, 2026-12-27
 

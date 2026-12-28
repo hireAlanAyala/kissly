@@ -59,15 +59,15 @@ the deadline is not read (`docs/guide/workers.md`, "How long a worker
 may run").
 
 Why a most: a running worker holds one of the server's worker
-processes (4 by default) for as long as it runs, and a dead outside
-service can hold all of them for the whole limit and the grace,
-during which no other worker runs; dispatches wait in the server's 16
-places, and once those are full every handle that dispatches one is
-refused. A run is started once (owner, 2026-12-13): one whose process
+processes (5 by default) for as long as it runs, and a dead outside
+service holds all that one worker may have (2 of 5) for the whole limit
+and the grace; its dispatches wait in its 16 places, and once those are
+full every handle that asks for it is refused. (Until 2026-12-27 it held
+every process and every place, the other workers' too.) A run is started once (owner, 2026-12-13): one whose process
 ends is not run again, so one dispatch holds a process for one limit
 at most, and the grace.
 
 ## Not decided here
 
-- A cap on how many worker processes one worker may hold:
-  `docs/plans/todo.md`.
+- A cap on how many worker processes one worker may hold: decided
+  2026-12-27 (`decision-worker-architecture.md`).

@@ -486,6 +486,20 @@ const Runner = struct {
         };
         const place = switch (runner.run_of(end.worker.text, id)) {
             .one => |place| place,
+            .waits => {
+                try runner.step_done(null);
+                const words = "it waits to run: a worker runs {d} times at once here, and " ++
+                    "`{s}` does already";
+                const failure = try runner.fail(index, end.worker, words, .{
+                    runner.sim.server.processes.worker_runs_max(),
+                    end.worker.text,
+                });
+                return failure.noted(try std.fmt.allocPrint(
+                    runner.arena,
+                    "say how one asked for before it ends, first\n{s}",
+                    .{try runner.running_words()},
+                ));
+            },
             .none, .several => |count| {
                 try runner.step_done(null);
                 const failure = try runner.fail(index, end.worker, "{s} for this id", .{
@@ -596,6 +610,9 @@ const Runner = struct {
     /// are when not one.
     fn run_of(runner: *const Runner, worker: []const u8, id: u128) union(enum) {
         one: usize,
+        /// Asked for, and not begun: the worker runs as often as one may
+        /// (`Workers.run_has_room`).
+        waits,
         none: u32,
         several: u32,
     } {
@@ -610,6 +627,14 @@ const Runner = struct {
             count += 1;
             place = index;
         }
+        if (count == 0) {
+            const pending = server.pending_index;
+            for (pending.entries[0..pending.len]) |*dispatch| {
+                if (dispatch.state != .pending) continue;
+                if (dispatch.entity_id() != id) continue;
+                if (std.mem.eql(u8, dispatch.name_slice(), worker)) return .waits;
+            }
+        }
         return switch (count) {
             0 => .{ .none = 0 },
             1 => .{ .one = place },
@@ -619,7 +644,7 @@ const Runner = struct {
 
     /// The workers that run, each with its id.
     fn running_words(runner: *Runner) ![]const u8 {
-        const index = &runner.sim.server.pending_index;
+        const index = runner.sim.server.pending_index;
         if (index.len == 0) return "no worker runs here: its action asks for one with " ++
             "`worker.<name>(id, data)`, and one that has ended does not end again";
         var text: std.ArrayListUnmanaged(u8) = .empty;
@@ -627,9 +652,10 @@ const Runner = struct {
         try writer.writeAll("running here: ");
         for (index.entries[0..index.len], 0..) |*dispatch, number| {
             if (number > 0) try writer.writeAll(", ");
-            try writer.print("{s} {s}", .{
+            try writer.print("{s} {s}{s}", .{
                 dispatch.name_slice(),
                 try runner.id_words(dispatch.entity_id()),
+                if (dispatch.state == .pending) " (waits)" else "",
             });
         }
         return text.items;
@@ -646,7 +672,7 @@ const Runner = struct {
     /// A worker that has not ended by the end of the test: it is work
     /// the application asked for, whose outcome the test must say.
     fn workers_left(runner: *Runner) !?Failure {
-        const index = &runner.sim.server.pending_index;
+        const index = runner.sim.server.pending_index;
         if (index.len == 0) return null;
         var first = &index.entries[0];
         for (index.entries[1..index.len]) |*dispatch| {

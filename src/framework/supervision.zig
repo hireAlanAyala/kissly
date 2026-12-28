@@ -34,7 +34,11 @@ pub fn SupervisionType(comptime Server: type, comptime Supervisor: type) type {
         /// starts: from then on it pairs only processes it is told of.
         pub fn init(server: *Server, supervisor: Supervisor) Supervision {
             assert(supervisor.processes.len <= connections_max);
-            server.processes.supervised_enable();
+            var workers: u8 = 0;
+            for (supervisor.processes) |*process| {
+                if (process.role == .worker) workers += 1;
+            }
+            server.processes.supervised_enable(workers);
             return .{
                 .supervisor = supervisor,
                 .paired = .{0} ** connections_max,
