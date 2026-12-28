@@ -7,90 +7,117 @@ This page is the whole of it, in order, under simple names. The detail,
 and every small thing found on the way, is in `mvp-2.md` and the page
 named beside each line. Update the state here when something lands.
 
-Built, building, next (decided, not begun), open (not decided).
+Four stages, each ended by an experiment (owner, 2026-12-27). **What an
+experiment finds is mended before the next stage starts.**
 
-## 1. Building now
+## How an experiment runs
 
-| Name | What it gives | State |
-|---|---|---|
-| Chaining actions | The first recipe | built, published |
-| Clear errors | An error says what, where and why (`errors.md`) | step 1 of 6 built |
-| Random requests | `check` invents requests and finds what tests miss (`check.md`) | building |
-| Syntax fixes | Five small rules already decided (`mvp-2.md`) | building |
-| Files | A page sends a photo, a worker reads it (`pack.md`) | part 1 of 5 built, and tried on a real bucket |
+1. A new agent builds the application from our documents alone.
+2. A second agent, who knows the business rules, attacks it.
+3. What got through is mended, and it is attacked again: three turns at most.
 
-## 2. Safe to run
+The same three numbers are written down each time: the share of the effort
+spent on Kissly and not on the business, the broken rules that got
+through, and the turns until none did.
 
-| Name | What it gives | State |
-|---|---|---|
-| Saves kept | Folder, lock, backup, restore (`keep-the-data.md`) | built |
-| Full disk | No save lost, no false alarm, when the disk fills | building |
-| Clock jumps | One wrong clock does not spoil later dates | building |
-| Status | What the server is doing now, and a health address (`repl-and-status.md`) | later (owner, 2026-12-27): files first |
-| Server guide | How to put a site on the internet | next |
-| Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | next |
-| Lost answers | Work that was sent and never heard of again | next |
-| One durable thing | The database is all there is to keep; the server's own log goes (`one-durable-thing.md`) | next, with the two above |
-
-## 3. The loop, beside everything from here
+## Stage 1. Land what is written
 
 | Name | What it gives | State |
 |---|---|---|
-| Attack and fix | Three turns on the booking application: what still gets through | turn 1: 14 of 14 fixed; turn 2: 8 of 9, and a ninth kept in two places of three; turn 3: 9 of 9, none left |
-| Interface trial | A table edited in place, a board dragged about, a drawing, on the default primitives: how far signals carry them (`mvp-2.md`) | done: no new primitive needed; seven things to teach or mend |
-| Failed saves | A save that was not done goes to `catch`; no answer is said (`../internal/client-heavy-pages.md`) | building |
-| Saves in order | A page's saves happen in the order they were made (`saves-in-order.md`) | parked: it cost more than it gave on the trial pages |
+| Full disk, clock jumps | No save lost when the disk fills; one wrong clock does not spoil later dates | built, held: what it costs in speed is being counted |
+| Server guide | How to put a site on the internet | written, goes in after the full disk |
+| Syntax fixes | Five small rules already decided (`mvp-2.md`) | built, waits its turn |
+| Random requests | `check` invents requests and finds what tests miss (`check.md`) | built, waits its turn |
+| Failed saves | A save that was not done goes to `catch`; no answer is said (`../internal/client-heavy-pages.md`) | built, waits its turn |
+| Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | building |
+| Safe start | A real site does not start with a missing or weak key | building |
+| Recipes | One source of truth; Ask, don't trust | being checked |
 
-What it finds may change the order of 4 and 5.
+**Experiment 1: the booking application again**, the same brief, a new
+agent. Is Kissly under 10% of the effort now?
 
-## 4. What an application still lacks
+Then **clear errors** (`errors.md`, step 1 of 6 built), the ones that cost
+that agent the most first.
 
-| Name | What it gives | State |
-|---|---|---|
-| Files, the rest | Parts 2 to 5, until an application can take a file end to end | building, the first thing now (owner, 2026-12-27) |
-| Webhooks | Another service's message is a reason to ask that service: a recipe, "Ask, don't trust", with what Kissly already has. Checking a signature (`webhooks.md`) waits for a service that cannot be asked | the recipe is being written (owner, 2026-12-27) |
-| Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
-| REPL | Run one action by hand; print it as a raw HTTP request (`repl-and-status.md`) | proposed |
-| Commands and files | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16) | next |
-
-## 5. Stronger `check`
+## Stage 2. What a real application needs
 
 | Name | What it gives | State |
 |---|---|---|
-| Written tests, auditor's list | Built (`action-tests.md`, `check.md`) | built |
-| Worker endings | `check` tries each way a worker can end | next |
-| A worker's own code | Put off: a worker carries, an action decides, so the decisions are where `check` sees them (`../internal/decision-workers-carry.md`) | off, until real applications ask for it |
-| Maybe | The developer names what must be tried | next |
+| Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | building |
+| Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | with the recipe |
+| Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | next |
+
+**Experiment 2: a new application that needs all of it**, repair jobs with
+photos, card payments and a slow outside service. Can someone build a real
+application without us?
+
+## Stage 3. Stronger `check`
+
+| Name | What it gives | State |
+|---|---|---|
 | Crashes | A crash, and the same request sent again | next |
-| Page tests | A page is tried without a browser (`page-tests.md`) | next |
-| Rule breaker | Breaks each rule and names those no test noticed | next, after the loop |
-| Keep running | `check` goes on until it is stopped | open, how to ask for it |
+| Worker endings | `check` tries each way a worker can end | next |
+| Rule breaker | Breaks each rule and names those no test noticed | next |
+| Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 
-## 6. More than one database, more than one language
+**Experiment 3: the same repair application**, with the faults that
+survived stage 2 kept in a copy. Does `check` find by itself what the
+attackers had to find by hand?
+
+With it, the **Next.js comparison**: the repair application's brief, built
+on both, for the numbers the landing page wants.
+
+## Stage 4. What was missing
+
+Only what the first three experiments showed.
+
+**Experiment 4: the owner's own application**, on a real server. Does it
+hold up in real use?
+
+## The end
+
+**Someone else** runs it on their own computer.
+
+## After the first outside person
+
+Moved here by the owner, 2026-12-27: the experiments may change the
+syntax, and each change would have to be made in every language.
 
 | Name | What it gives | State |
 |---|---|---|
-| Database promises | What any database must keep, each with its proof (`database-guarantees.md`) | begun |
-| Database adapter | SQLite's part set apart, so that another can take its place (`../internal/decision-database-adapter.md`) | next, before a language |
-| Shared core | One core under every language (`multi-language-adapters.md`) | next |
-| Rust | The second language | stopped, until the owner says |
+| Database promises, database adapter | What any database must keep, and SQLite's part set apart (`database-guarantees.md`, `../internal/decision-database-adapter.md`) | promises begun; before a language |
+| Shared core, Rust | One core under every language, then the second one (`multi-language-adapters.md`) | Rust stopped, until the owner says |
+| One durable thing | The database is all there is to keep; the server's own log goes (`one-durable-thing.md`) | designed |
+| Lost answers | Work that was sent and never heard of again. Until then an application needs a cron that asks again, as "Ask, don't trust" has | designed |
+| Status | What the server is doing now, and a health address (`repl-and-status.md`) | designed |
+| REPL | Run one action by hand; print it as a raw HTTP request (`repl-and-status.md`) | proposed |
+| Audit trail | Who changed what | to be designed |
+| Page tests | A page is tried without a browser (`page-tests.md`) | designed |
+| Maybe | The developer names what must be tried | decided |
 
-## 7. Proof
-
-| Name | What it gives | State |
-|---|---|---|
-| Second measurement | The booking application again: under 10% of the effort on Kissly? | next |
-| Next.js comparison | A dispatcher's board, built on both | next |
-| The owner's application | A real one | after those |
-| Someone else | Runs it on their own computer | the end |
+An experiment that shows one of these is needed moves it to stage 4.
 
 ## Without a place in the order
 
 - Three more recipes: where to keep state, forms, lists.
-- Audit trail: who changed what. To be designed.
 - Live on an element in place of a whole page (`live-element.md`): parked;
-  to be settled before anyone outside starts.
+  to be settled, or said to be unsettled, before anyone outside starts.
 - A promise for speed: each merge that touches the server is measured.
+- `check` that goes on until it is stopped: open, how to ask for it.
+
+## Done
+
+| Name | What it gave |
+|---|---|
+| Chaining actions | The first recipe |
+| Saves kept | Folder, lock, backup, restore (`keep-the-data.md`) |
+| Written tests, the auditor's list | `action-tests.md`, `check.md` |
+| Attack and fix | Three turns on the booking application: 14 of 14 mended, then 8 of 9, then 9 of 9 |
+| Interface trial | A table, a board, a drawing: no new primitive needed |
+
+Put aside: saves in order (`saves-in-order.md`), which cost more than it
+gave; tests of a worker's own code, until real applications ask
+(`../internal/decision-workers-carry.md`).
 
 ## MVP 3.0
 
