@@ -6,6 +6,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
+
+  `tiger-web check` writes down your application's rules, for the person who has to audit them.
+
+  - When all the tests pass, `audit.txt` is written beside `schema.sql`, one fact on a line: each
+    status, `assert` and constraint, and the tests that reached it or `NOT TESTED`; the actions that
+    write each column; and, for a column whose `CHECK` lists its values, each step a row took from
+    one to another, with its action and test. Commit it: `git diff audit.txt` is then what a change
+    did to the rules. Nothing is declared for it.
+  - Breaking: `check` exits with 1 when the tests take a step that a committed `audit.txt` does not
+    have, or no longer reach something it says they reached. `mv tigerweb/check/audit.txt audit.txt`
+    accepts the new list.
+
 - [#163](https://github.com/hireAlanAyala/tiger_web/pull/163)
 
   A site is backed up and put back with two commands, and a server whose files are taken away

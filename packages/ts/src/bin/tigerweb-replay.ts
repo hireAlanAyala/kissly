@@ -10,8 +10,10 @@
 // through `npx`, so NODE_OPTIONS (`--inspect-brk`) reaches this process
 // and no other.
 
+import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ambientInstall } from "../ambient.js";
+import { assertsWatch } from "../assert.js";
 import { generatedLoad, sidecarDispatch, type SidecarRegistry } from "../dispatch.js";
 import {
   left_fails_variable, replayHello, replayReport, replayServe, replay_fd_variable,
@@ -43,6 +45,11 @@ try {
 // phase (ambient.ts).
 ambientInstall();
 
+// `check` gives a file for the places of the asserts that run
+// (src/check_audit.zig). Before the modules load: one may assert then.
+const assertsPath = process.env.TIGERWEB_ASSERTS_SEEN ?? "";
+const assertsNew = assertsPath === "" ? null : assertsWatch();
+
 let registry: SidecarRegistry;
 try {
   registry = await generatedLoad(genPath);
@@ -58,7 +65,13 @@ try {
 }
 
 const answer = sidecarDispatch(registry, replayReport);
+/** Written before the answer is: the process is killed at any time. */
+const answerSeen: typeof answer = (...call) => {
+  const answered = answer(...call);
+  for (const place of assertsNew?.() ?? []) appendFileSync(assertsPath, `${place}\n`);
+  return answered;
+};
 await replayServe(
-  answer, replayHello(registry.OperationValues, registry.buildDigest, fingerprint), 0, fd,
+  answerSeen, replayHello(registry.OperationValues, registry.buildDigest, fingerprint), 0, fd,
   process.env[left_fails_variable] === "1");
 process.exit(0);

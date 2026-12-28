@@ -57,6 +57,8 @@ comptime {
     _ = @import("annotation_handle_end.zig");
     _ = @import("annotation_get_writes.zig");
     _ = @import("annotation_statuses.zig");
+    _ = @import("annotation_audit.zig");
+    _ = @import("audit_facts.zig");
     _ = @import("annotation_sql.zig");
     _ = @import("annotation_binding.zig");
     _ = @import("annotation_call_shape_test.zig");
@@ -185,6 +187,8 @@ comptime {
     _ = @import("check_page.zig");
     _ = @import("check_failure.zig");
     _ = @import("check_notes.zig");
+    _ = @import("check_audit.zig");
+    _ = @import("check_audit_list.zig");
     _ = @import("replay_command.zig");
 
     // NOTE: framework/stdx/* files are intentionally NOT imported

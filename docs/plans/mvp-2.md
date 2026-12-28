@@ -38,6 +38,7 @@ Each line points to where the thing is worked out. A line that says
 - [x] Recipes in the docs, and the first: #157.
 - [x] Every SQL statement checked, and the database's promises listed: #158.
 - [x] A site's data in a folder, one server on it by any name: #159.
+- [x] The list an auditor reads, `audit.txt` (`check.md`).
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Merged 2026-12-27 in #141: the
   frame checksum, reading a browser's headers, the check of a page for

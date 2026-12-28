@@ -27,8 +27,9 @@ Usage:
                                                  Play the project's tests, tests/*.test,
                                                  or the ones named, against its handlers
                                                  and a database, in the simulated server.
-                                                 Exit 0: all passed; 1: one failed; 2:
-                                                 one was refused, or there is none
+                                                 Exit 0: all passed; 1: one failed, or
+                                                 audit.txt waits for you; 2: one was
+                                                 refused, or there is none
   <path> is the folder of the project's actions: when not given, src/ or
   handlers/, whichever the project has.
 
