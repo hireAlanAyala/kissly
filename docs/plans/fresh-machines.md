@@ -46,6 +46,34 @@ The rule, from the TigerBeetle adviser: *a stop may give answers, never safety.*
 It writes nothing a crash would not, leaves no mark, and waits for no worker; a
 crash stays what is tested. Building, after the start's order.
 
+**An open gap: nothing says which keys a project needs** (owner, 2026-12-28).
+A worker reads a service's key from `process.env`. Where the key is missing, the
+site starts, takes visitors, and fails at the first payment or mail. Only a
+developer who thought of it, and wrote a check that runs when the file is loaded,
+learns it at the start, one key at a time.
+
+- [ ] A project says which keys it needs, and `start` refuses without them,
+  before it changes anything, naming every missing one at once. It names keys and
+  never prints a value.
+
+Where it would be said is open. A sketch, not decided: a line in `.tigerweb`,
+`needs = CARD_KEY, MAIL_KEY`. The design of what a command checks first weighs it
+(being written), and the syntax is the owner's to choose.
+
+It needs no new primitive for settings. `.tigerweb` is the one for the whole
+project, and there are four places in all:
+
+| What is set | Where |
+|---|---|
+| True of the whole project | `.tigerweb`: `version`, `data`, `body_max`, `failures_max` |
+| True of one action | beside the action: `// timeout 30s`, `// every 1m` |
+| Other on each server | the start command: address, port, folder of the data |
+| Secret | the environment |
+
+A rule of the business is not a setting: how many tries a card has is a constant
+in the code, or a row, where tests and asserts reach it. The upload limits of
+files kept for good, which a site's owner may change, still need a place.
+
 **Weighed, and waiting:**
 
 - `tiger-web try --data=<folder>`: a new version's migrations tried on a copy of the
