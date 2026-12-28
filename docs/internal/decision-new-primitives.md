@@ -31,3 +31,5 @@ It is then shown to the owner before it is built, as all syntax is.
 | `ends returned`, for a worker that names no action | Waits. It saves lines, and no mistake is known that it would show |
 | What a press sent, choosing a file, checkboxes, Enter, a stale page, in page tests | Wait, with their cases in `docs/plans/page-tests.md` |
 | Steps a developer defines in code | No. A step whose meaning is code can be wrong itself, and `check` cannot send, shorten or read what it does not know |
+
+Words of the test format are held to one rule more: `decision-test-format.md`.

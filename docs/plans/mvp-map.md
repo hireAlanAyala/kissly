@@ -100,6 +100,8 @@ then what stops others from landing, then what the experiment asks for.
 | 8 | Changing a rule, old promises kept | A recipe: the row remembers its terms, one function decides, both are tested | being written |
 | 9 | Clear errors | The ones that cost the experiment's agents the most first (`errors.md`, step 1 of 6 built) | after 7 |
 | 10 | The guide in sections | One page to begin with, then pages that are each read alone (`mvp-2.md`); the experiment shows which are opened | after 7 |
+| 11 | Tests say what they do not check | `given` required, a `hides` that some test shows, and `check` runs the calculations' tests too, with one result (`../internal/decision-test-format.md`) | accepted by the owner, 2026-12-28; building |
+| 12 | Tests from old rows | A test begins from rows kept before a rule changed (`tests-from-kept-rows.md`) | accepted, after 11 |
 
 1 to 6 change Kissly and go on beside 7, whose Kissly no longer changes.
 
