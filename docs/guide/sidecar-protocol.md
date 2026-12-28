@@ -2,7 +2,9 @@
 
 The sidecar communicates with the server over shared memory (SHM).
 This document is the complete adapter contract — everything a new
-language implementation needs.
+language implementation needs. The files it names (`packages/vectors`,
+`src/framework`) are in
+[the framework's source](https://github.com/hireAlanAyala/tiger_web).
 
 What this protocol calls an **operation** is what a user of the
 framework calls an **action**: the same thing, one name in the

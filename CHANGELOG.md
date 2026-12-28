@@ -6,6 +6,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+
+  The guide answers what people met while building and mending a whole application.
+
+  - Two new pages: forms, with every kind of field and a form for each row, and signing in with a
+    code sent by email, with limits that a stranger cannot turn against the owner of an address.
+  - Workers: a refusal by the action a worker names ends the dispatch, and no failure action runs;
+    how to look a charge up without charging again; how to try for days, with growing pauses.
+  - Crons: what comes free by the clock and is owed to somebody. Rules: an `assert` that lets
+    `tiger-web check` notice a double booking, and a request sent twice that makes one row.
+  - Live pages: a server's value in a signal goes stale.
+
 - [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
 
   A project has one shape, and `tiger-web dev` alone starts it.
