@@ -20,7 +20,8 @@
 //! any written test is, on a new process, and shown as one that failed.
 //! It is kept by moving it to `tests/`. Those found before and not yet
 //! kept are played first at the next check: still failing, they are
-//! shown again; and once they do not, that is said.
+//! shown again; and once they do not, that is said, and what one still
+//! needs before it passes as a test (`held_write`).
 //!
 //! The seed is made of the project's code and its tests: the same ones
 //! give the same requests and the same words, on any machine, and a
@@ -31,11 +32,13 @@ const assert = std.debug.assert;
 
 const App = @import("app.zig");
 const audit_facts = @import("audit_facts.zig");
+const build_diagnostic = @import("build_diagnostic.zig");
 const check_again = @import("check_again.zig");
 const check_lists = @import("check_lists.zig");
 const check_failure = @import("check_failure.zig");
 const check_notes = @import("check_notes.zig");
 const check_play = @import("check_play.zig");
+const check_random_endings = @import("check_random_endings.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
 const check_random_less = @import("check_random_less.zig");
 const check_random_steps = @import("check_random_steps.zig");
@@ -60,6 +63,11 @@ const StepRun = check_failure.StepRun;
 /// its own choice of actions, reached every bug the generator was
 /// measured on; one long run did not (`docs/plans/check.md`).
 const run_requests = 200;
+
+/// The most steps of a run's quiet end: an end for each worker that may
+/// run at once, the crons' time, and as many again for what those ask
+/// for. What is left after them is left.
+const quiet_steps_max = 16;
 
 /// The runs of one `check`: in lanes, each a process of its own that
 /// makes its runs one after the other, on handlers' processes of its own.
@@ -93,6 +101,10 @@ const shorten_plays_fresh_max = 24;
 /// The tests found before that are played again: as many as four checks
 /// can leave. The first of them, by name.
 const found_files_max = 20;
+
+/// The most bytes shown of a line that says what a test needs before it
+/// passes: two lines of a screen. The test shows it whole once it is kept.
+const held_line_max = 160;
 
 /// The lines of what was never reached, and of the actions never sent: a
 /// screen together. The rest are in `audit.txt`.
@@ -153,6 +165,10 @@ const Lane = struct {
     requests: u32,
     /// The statuses reached, `<action> <status>`.
     reached: []const []const u8,
+    /// The workers its requests asked for, and how each was ended:
+    /// `<worker> <ending>`, as a step says it.
+    asked: []const []const u8,
+    ended: []const []const u8,
     findings: []const Finding,
 
     /// A mistake and the run that made it, as a test's text.
@@ -188,8 +204,14 @@ pub const Random = struct {
     again: *check_again.Again,
     seed: u64,
 
+    /// Each worker's endings, and the run each is dealt to.
+    endings: check_random_endings.Endings = .{ .workers = &.{} },
     /// `<action> <status>`, by the tests and by the runs.
     reached: std.StringHashMapUnmanaged(void) = .empty,
+    /// The workers the runs asked for, and `<worker> <ending>` of each
+    /// end they gave one.
+    asked: std.StringHashMapUnmanaged(void) = .empty,
+    ended: std.StringHashMapUnmanaged(void) = .empty,
     /// The actions no test sends, in the order of the routes, but those
     /// that answered a request without data.
     untested: std.StringArrayHashMapUnmanaged(http.Method) = .empty,
@@ -209,6 +231,7 @@ pub const Random = struct {
         try random.found_files_play();
         try random.routes_add();
         if (random.inputs.actions.count() == 0) return random.shown == 0;
+        try random.endings_make();
         try random.lanes_run();
         try random.report_write();
         assert(random.known.items.len >= random.shown);
@@ -227,6 +250,29 @@ pub const Random = struct {
             try random.inputs.route_add(name, route.method, route.pattern);
             try random.untested.put(random.arena, name, route.method);
         }
+    }
+
+    /// Every worker of the build, with the ends the tests show of it.
+    fn endings_make(random: *Random) !void {
+        const arena = random.arena;
+        assert(random.endings.workers.len == 0);
+        var built: std.ArrayListUnmanaged(check_random_endings.Built) = .empty;
+        for (App.worker_failures, App.worker_operations, 0..) |failure_maybe, named, index| {
+            const failure = failure_maybe orelse continue;
+            const worker: App.Operation = @enumFromInt(index);
+            const names = try arena.alloc([]const u8, named.len);
+            for (names, named) |*name, action| name.* = @tagName(action);
+            try built.append(arena, .{
+                .name = @tagName(worker),
+                .failure = @tagName(failure),
+                .named = names,
+            });
+        }
+        random.endings = try check_random_endings.Endings.make(
+            arena,
+            built.items,
+            random.inputs.worker_ends.items,
+        );
     }
 
     // =================================================================
@@ -254,8 +300,13 @@ pub const Random = struct {
             }
             const status = std.posix.waitpid(pids[ended], 0).status;
             ended += 1;
-            if (!std.posix.W.IFEXITED(status)) return error.RandomRunsEnded;
-            if (std.posix.W.EXITSTATUS(status) != 0) return error.RandomRunsEnded;
+            if (!std.posix.W.IFEXITED(status) or std.posix.W.EXITSTATUS(status) != 0) {
+                var buffer: [64]u8 = undefined;
+                std.io.getStdErr().writer().print("note: a process of the random runs {s}\n", .{
+                    lane_ended_text(&buffer, status),
+                }) catch {};
+                return error.RandomRunsEnded;
+            }
         }
         // Only now: a lane begun after another was taken, on a machine
         // with fewer cores than lanes, would be a copy with its counts.
@@ -273,6 +324,7 @@ pub const Random = struct {
         if (pid != 0) return pid;
 
         assert(random.requests == 0);
+        lane_process = true;
         random.runs = runs;
         // The processes there are are the first one's to ask and to end.
         assert(random.kept == null);
@@ -298,6 +350,8 @@ pub const Random = struct {
         defer random.deinit();
 
         random.reached = .empty;
+        assert(random.asked.count() == 0);
+        assert(random.ended.count() == 0);
         var findings: std.ArrayListUnmanaged(Lane.Finding) = .empty;
         for (0..lane_runs) |index| {
             const run_number = number * lane_runs + @as(u32, @intCast(index));
@@ -319,16 +373,25 @@ pub const Random = struct {
                 });
             }
         }
-        var reached: std.ArrayListUnmanaged([]const u8) = .empty;
-        var keys = random.reached.keyIterator();
-        while (keys.next()) |key| try reached.append(arena, key.*);
         const text = try json.stringifyAlloc(arena, Lane{
             .requests = random.requests,
-            .reached = reached.items,
+            .reached = try keys_of(arena, &random.reached),
+            .asked = try keys_of(arena, &random.asked),
+            .ended = try keys_of(arena, &random.ended),
             .findings = findings.items,
         }, .{});
         const path = try lane_path(arena, random.runs);
         try std.fs.cwd().writeFile(.{ .sub_path = path, .data = text });
+    }
+
+    fn keys_of(
+        arena: std.mem.Allocator,
+        set: *const std.StringHashMapUnmanaged(void),
+    ) ![]const []const u8 {
+        var found: std.ArrayListUnmanaged([]const u8) = .empty;
+        var keys = set.keyIterator();
+        while (keys.next()) |key| try found.append(arena, key.*);
+        return found.items;
     }
 
     /// An action no test sends, sent without its data, threw: that its
@@ -356,6 +419,12 @@ pub const Random = struct {
         for (lane.reached) |key| {
             const action = key[0..std.mem.indexOfScalar(u8, key, ' ').?];
             try random.reached_add(action, key[action.len + 1 ..]);
+        }
+        for (lane.asked) |key| {
+            try random.asked.put(random.arena, try random.arena.dupe(u8, key), {});
+        }
+        for (lane.ended) |key| {
+            try random.ended.put(random.arena, try random.arena.dupe(u8, key), {});
         }
         for (lane.findings) |*found| {
             var refusals: check_refusal.Refusals = .{};
@@ -429,6 +498,8 @@ pub const Random = struct {
             .tables = &tables,
             .request_body_max = App.request_body_max,
             .cron_intervals_ms = &App.cron_intervals_ms,
+            .endings = &random.endings,
+            .run = number,
         };
         const stories = try generator.stories();
         // Its first step may say when it begins.
@@ -441,15 +512,46 @@ pub const Random = struct {
             defer tables.close();
 
             try generator.begin();
-            for (stories, 0..) |*step, index| {
-                if (index >= first.len) try run.steps.append(arena, step.*);
-                // The database is not the one its test had: what follows
-                // may stand on what this step did not find.
-                if (!try random.step_play(&run, &generator)) break;
+            stories: for (stories, 0..) |*step, index| {
+                // A worker's end says what this run's rows are, and no
+                // charge another test's end said: `story_end`.
+                const own: []const Step = if (step.action == .worker_end) own: {
+                    assert(index >= first.len);
+                    const names = run.play.runner.values.names.const_slice();
+                    break :own try generator.story_end(names, &step.action.worker_end);
+                } else step[0..1];
+                for (own) |*made| {
+                    if (index >= first.len) try run.steps.append(arena, made.*);
+                    // The database is not the one its test had: what
+                    // follows may stand on what this step did not find.
+                    if (!try random.step_play(&run, &generator)) break :stories;
+                }
             }
             while (run.goes_on()) {
                 const names = run.play.runner.values.names.const_slice();
-                for (try generator.next(names, try run.running(arena))) |*step| {
+                const running = try run.running(arena);
+                for (running) |*asked| {
+                    const place = random.endings.index_of(asked.worker).?;
+                    try random.asked.put(random.arena, random.endings.workers[place].name, {});
+                }
+                for (try generator.next(names, running)) |*step| {
+                    try run.steps.append(arena, step.*);
+                    if (!try random.step_play(&run, &generator)) break;
+                }
+            }
+            // The quiet end: no more requests. What still runs is ended,
+            // and the crons run once more. A step for each worker that
+            // may run at once, and as many again for what their ends and
+            // the crons ask for.
+            for (0..quiet_steps_max) |_| {
+                if (run.stopped) break;
+                // One of them is an end, with the `let`s and the files that its
+                // data needs: past the limit it could not be kept as a test.
+                if (run.steps.items.len + 64 > check_steps.steps_max) break;
+                const names = run.play.runner.values.names.const_slice();
+                const steps = try generator.quiet(names, try run.running(arena));
+                if (steps.len == 0) break;
+                for (steps) |*step| {
                     try run.steps.append(arena, step.*);
                     if (!try random.step_play(&run, &generator)) break;
                 }
@@ -482,12 +584,24 @@ pub const Random = struct {
         }
         if (!good or run.stopped) return false;
         const step = &run.steps.items[index];
+        if (step.action == .worker_end) try random.ended_add(&step.action.worker_end);
         if (step.action != .request) return true;
         if (random.sim.storage.commits.counter == commits_before) return true;
         const sent = &run.play.runner.sent.?;
         const operation = run.answer_of(index).?;
         try generator.observe(step.action.request.who.text, operation.action, sent.path, sent.body);
         return true;
+    }
+
+    fn ended_add(random: *Random, end: *const check_steps.WorkerEnd) !void {
+        const how: check_random_endings.How = switch (end.ending) {
+            .threw => .threw,
+            .no_answer => .no_answer,
+            .timed_out => .timed_out,
+            .named => |named| .{ .named = named.action.text },
+        };
+        const key = try std.mem.concat(random.arena, u8, &.{ end.worker.text, " ", how.words() });
+        try random.ended.put(random.arena, key, {});
     }
 
     fn reached_add(random: *Random, action: []const u8, status: []const u8) !void {
@@ -633,13 +747,7 @@ pub const Random = struct {
         const file = try random.file_read(arena, path) orelse return error.FoundTestRefused;
         const data = try random.data_new(arena, std.fs.path.stem(path));
         var calls: check_run.Calls = .{ .arena = arena };
-        var setup = random.setup_of(try data_folder.database_path(arena, data));
-        setup.expects = true;
-        setup.calls = &calls;
-        var ahead: check_play.Ahead = .{ .tests_left = 1 };
-        setup.handlers_started = try ahead.take(random.allocator, random.handlers);
-        try random.again.restart();
-        const result = try check_run.run(arena, &setup, &file.written);
+        const result = try random.file_run(arena, &file, data, &calls);
         const failure = result.failure orelse failure: {
             const step = try random.again.step_differing(&calls) orelse return false;
             break :failure check_again.failure_of(&file.written, step, result.names);
@@ -647,6 +755,24 @@ pub const Random = struct {
         const keep = try std.fmt.allocPrint(arena, "mv {s} {s}/", .{ path, tests_path });
         try check_play.failure_write(arena, &file, data, &result, &failure, keep);
         return true;
+    }
+
+    /// Play a test it made, in `data`, on new processes, and hold it to
+    /// what it says, as one in `tests/` is.
+    fn file_run(
+        random: *Random,
+        arena: std.mem.Allocator,
+        file: *const check_notes.File,
+        data: []const u8,
+        calls: *check_run.Calls,
+    ) !check_run.Result {
+        var setup = random.setup_of(try data_folder.database_path(arena, data));
+        setup.expects = true;
+        setup.calls = calls;
+        var ahead: check_play.Ahead = .{ .tests_left = 1 };
+        setup.handlers_started = try ahead.take(random.allocator, random.handlers);
+        try random.again.restart();
+        return check_run.run(arena, &setup, &file.written);
     }
 
     /// Null when the project is no longer what the test was made for.
@@ -753,14 +879,86 @@ pub const Random = struct {
             const text = try steps_text(arena, file.written.name.text, steps);
             try std.fs.cwd().writeFile(.{ .sub_path = path, .data = text });
         }
-        try stderr.print("note: {s} no longer fails. Keep it as a test: mv {s} {s}/\n", .{
-            path, path, tests_path,
-        });
+        try random.held_write(arena, path);
+    }
+
+    /// Say that a test no longer fails, and to keep it. Played first as it
+    /// is when it is kept: that its mistake is gone is not that it passes.
+    /// A worker it asked for may still run at its end, or a route refuse
+    /// now what it sends. What it needs is said in the words of a test
+    /// that fails so, and is the person's to write.
+    fn held_write(random: *Random, arena: std.mem.Allocator, path: []const u8) !void {
+        const file = try random.file_read(arena, path) orelse return error.FoundTestRefused;
+        const data = try random.data_new(arena, std.fs.path.stem(path));
+        var calls: check_run.Calls = .{ .arena = arena };
+        const result = try random.file_run(arena, &file, data, &calls);
+
+        var buffered = std.io.bufferedWriter(std.io.getStdErr().writer());
+        const writer = buffered.writer();
+        if (result.failure) |failure| {
+            const place = build_diagnostic.location(file.content, failure.at.at);
+            try writer.print("note: {s} no longer fails as it did, and does not pass as a test " ++
+                "yet:\n  line {d}: ", .{ path, place.line });
+            try held_line_write(writer, failure.label);
+            var lines = std.mem.splitScalar(u8, failure.note orelse "", '\n');
+            while (lines.next()) |line| {
+                if (line.len == 0) continue;
+                try writer.writeAll("  ");
+                try held_line_write(writer, line);
+            }
+            try writer.print("  Keep it, and mend that in it: mv {s} {s}/\n", .{
+                path, tests_path,
+            });
+        } else {
+            try writer.print("note: {s} no longer fails. Keep it as a test: mv {s} {s}/\n", .{
+                path, path, tests_path,
+            });
+        }
+        try buffered.flush();
+    }
+
+    fn held_line_write(writer: anytype, line: []const u8) !void {
+        try build_diagnostic.printable_write(writer, line, held_line_max);
+        try writer.writeAll("\n");
     }
 
     // =================================================================
     // The report
     // =================================================================
+
+    /// The endings no run gave a worker: an action it names that no test
+    /// ends it with, which has no data to be played with; and those the
+    /// runs did not come to, because none asked for the worker, or too
+    /// few of them for every ending's turn to come.
+    fn report_endings(random: *Random, writer: anytype) !void {
+        var lines: u32 = 0;
+        for (random.endings.workers) |*worker| {
+            for (worker.unshown) |action| {
+                lines += 1;
+                if (lines > unreached_shown_max) continue;
+                try ending_line(writer, worker.name, action, "a test that ends it so says " ++
+                    "what its data is");
+            }
+            if (!random.asked.contains(worker.name)) {
+                lines += 1;
+                if (lines > unreached_shown_max) continue;
+                try ending_line(writer, worker.name, "", "no run asked for it");
+                continue;
+            }
+            for (worker.endings) |how| {
+                const key = try std.mem.concat(random.arena, u8, &.{
+                    worker.name, " ", how.words(),
+                });
+                if (random.ended.contains(key)) continue;
+                lines += 1;
+                if (lines > unreached_shown_max) continue;
+                try ending_line(writer, worker.name, how.words(), "too few runs asked for it");
+            }
+        }
+        if (lines > unreached_shown_max) {
+            try writer.print("never ended    {d} more\n", .{lines - unreached_shown_max});
+        }
+    }
 
     fn report_write(random: *Random) !void {
         var buffered = std.io.bufferedWriter(std.io.getStdOut().writer());
@@ -774,6 +972,7 @@ pub const Random = struct {
             try unreached.append(random.arena, key);
         }
         try missed_write(writer, random.untested.keys(), unreached.items);
+        try random.report_endings(writer);
         try writer.print("{d} random requests in {d} runs: ", .{ random.requests, runs_count });
         const count = random.known.items.len;
         if (count == 0) {
@@ -786,6 +985,42 @@ pub const Random = struct {
         try buffered.flush();
     }
 };
+
+/// Whether this process is a copy that makes random runs. What goes wrong
+/// in one comes back as a finding, and the first process shows it once,
+/// with the server's own line when it plays the found test: a copy that
+/// printed the server's errors would print one for each of the hundred
+/// times its runs came to the same mistake (`check_main.zig`'s log).
+pub var lane_process: bool = false;
+
+/// How a process ended that did not end well, from what `waitpid` said
+/// of it: the error that follows can only guess.
+fn lane_ended_text(buffer: *[64]u8, status: u32) []const u8 {
+    if (std.posix.W.IFSIGNALED(status)) {
+        return std.fmt.bufPrint(buffer, "was ended by signal {d}", .{
+            std.posix.W.TERMSIG(status),
+        }) catch unreachable;
+    }
+    assert(std.posix.W.IFEXITED(status));
+    return std.fmt.bufPrint(buffer, "ended with exit code {d}", .{
+        std.posix.W.EXITSTATUS(status),
+    }) catch unreachable;
+}
+
+test "random: how a process of the runs ended is said" {
+    var buffer: [64]u8 = undefined;
+    // What `waitpid` gives for a kill, an abort and an exit of 1.
+    try std.testing.expectEqualStrings("was ended by signal 9", lane_ended_text(&buffer, 9));
+    try std.testing.expectEqualStrings("was ended by signal 6", lane_ended_text(&buffer, 6 | 0x80));
+    try std.testing.expectEqualStrings("ended with exit code 1", lane_ended_text(&buffer, 0x100));
+}
+
+/// The line of an ending no run gave, and why.
+fn ending_line(writer: anytype, worker: []const u8, how: []const u8, why: []const u8) !void {
+    try writer.print("never ended    {s}{s}{s}: {s}\n", .{
+        worker, if (how.len > 0) " " else "", how, why,
+    });
+}
 
 /// The actions nothing sent and the statuses nothing reached: of each the
 /// first `unreached_shown_max`, and how many more.

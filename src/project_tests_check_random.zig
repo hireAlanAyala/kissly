@@ -3,12 +3,19 @@
 //! kind it can know: found, shortened, written as a test, shown again
 //! until it is mended, and then said to be.
 //!
-//! In a file of its own, called by `project_tests_check.zig`, whose
-//! project it is given.
+//! Two tests, each with a project of its own: they run in different
+//! processes, and each has the time one test may take
+//! (`test_runner.zig`). The second begins with a `check` that finds the
+//! mistakes, as the first does: some eight seconds more.
+//!
+//! In a file of its own, imported by `project_tests.zig`: it uses its
+//! helpers, and so is in its binary.
 
 const std = @import("std");
 const assert = std.debug.assert;
+const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
+const project_tests_check = @import("project_tests_check.zig");
 const Shell = @import("shell.zig");
 
 const found_path = "tigerweb/check/found";
@@ -130,7 +137,85 @@ const ring_bell =
     \\}
     \\
 ;
-const ring_bell_path = "src/ring_bell.ts";
+
+/// A worker, the action that asks for it, and the three its end runs.
+/// Its failure action was written for a failure that says nothing, and
+/// there is none: no test of the project ends the worker in a failure,
+/// so only the ends `check` gives it come to that.
+const send_note =
+    \\import { assert, worker, action } from "tigerweb-node";
+    \\import type { RouteRequest, HandleContext, WriteDb } from "tigerweb-node";
+    \\import type { RenderContext, Page, WorkerContext } from "tigerweb-node";
+    \\
+    \\// [route] .send_note
+    \\// match POST /notes/:id
+    \\export function route(req: RouteRequest) {
+    \\  return { id: req.params.id, data: JSON.parse(req.body) };
+    \\}
+    \\
+    \\// [prefetch] .send_note
+    \\export function prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .send_note
+    \\export function handle(ctx: HandleContext, db: WriteDb): string {
+    \\  db.execute(
+    \\    "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, 'noting', ?2)",
+    \\    [ctx.id, ctx.now],
+    \\  ).expectRows("any");
+    \\  worker.note(ctx.id, { text: String(ctx.data.text) });
+    \\  return "ok";
+    \\}
+    \\
+    \\// [render] .send_note
+    \\export function render(_ctx: RenderContext, page: Page): void {
+    \\  page.sig({ message: "Sending." });
+    \\}
+    \\
+    \\// [worker] .note
+    \\// timeout 30s
+    \\// failed .note_failed
+    \\export async function note(ctx: WorkerContext<{ text: string }>) {
+    \\  if (ctx.data.text === "") return action.note_lost(ctx.id, {});
+    \\  action.noted(ctx.id, { text: ctx.data.text });
+    \\}
+    \\
+    \\// [prefetch] .noted
+    \\export function noted_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .noted
+    \\export function noted(ctx: HandleContext, db: WriteDb): string {
+    \\  db.execute("UPDATE items SET name = 'noted' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  return "ok";
+    \\}
+    \\
+    \\// [prefetch] .note_lost
+    \\export function note_lost_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .note_lost
+    \\export function note_lost(ctx: HandleContext, db: WriteDb): string {
+    \\  db.execute("UPDATE items SET name = 'lost' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  return "ok";
+    \\}
+    \\
+    \\// [prefetch] .note_failed
+    \\export function note_failed_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .note_failed
+    \\export function note_failed(ctx: HandleContext, db: WriteDb): string {
+    \\  assert(ctx.data.reason === "");
+    \\  db.execute("UPDATE items SET name = 'unsent' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  return "ok";
+    \\}
+    \\
+;
 
 const day_test =
     \\test: a day in the shop
@@ -145,8 +230,18 @@ const day_test =
     \\    -> close_shop ok
     \\ann POST /bell {"loud": false}
     \\    -> ring_bell ok
+    \\ann POST /notes/$note {"text": "hello"}
+    \\    -> send_note ok
+    \\note $note ends noted {"text": "hello"}
+    \\    -> ok
     \\
 ;
+
+/// What the report says of the worker's ends, once nothing fails: every
+/// one a run was dealt was given, and the action no test ends it with is
+/// named.
+const never_ended = "never ended    note note_lost: a test that ends it so says what its " ++
+    "data is\n";
 
 const Mistake = struct {
     path: []const u8,
@@ -199,42 +294,123 @@ const mistakes = [_]Mistake{
         .to = "  if (ctx.prefetched.item.name === \"taken\") return \"not_found\";\n",
         .mended = "    -> take_item not_found\n",
     },
+    .{
+        .path = "src/send_note.ts",
+        .source = send_note,
+        .file = "note_failed_assert.test",
+        .name = "note_failed: an `assert` in it did not hold",
+        // Asked for, and ended in one of the three failures: which of
+        // them is the first run's that asked.
+        .steps = 2,
+        .last = "\n    -> note_failed ok\n",
+        .from = "  assert(ctx.data.reason === \"\");\n",
+        .to = "",
+        .mended = "    -> note_failed ok\n",
+    },
 };
 
-/// `dir` is the project's, with the scaffold's actions. The mistakes are
-/// gone from it at the end.
-pub fn check(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
-    try shell.pushd(project);
-    defer shell.popd();
-
-    const arena = shell.arena.allocator();
+/// The actions with a mistake each, one with none, and a test of them.
+fn mistakes_write(dir: std.fs.Dir) !void {
+    try project_tests_check.items_write(dir);
     for (&mistakes) |*mistake| try dir.writeFile(.{
         .sub_path = mistake.path,
         .data = mistake.source,
     });
-    defer for (&mistakes) |*mistake| dir.deleteFile(mistake.path) catch {};
+    try dir.writeFile(.{ .sub_path = "src/ring_bell.ts", .data = ring_bell });
+    try dir.writeFile(.{ .sub_path = "tests/day.test", .data = day_test });
+}
 
-    try dir.writeFile(.{ .sub_path = ring_bell_path, .data = ring_bell });
-    defer dir.deleteFile(ring_bell_path) catch {};
+test "scaffolded project: check finds each mistake, and shows it again until it is mended" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
 
-    const day_path = "tests/day.test";
-    try dir.writeFile(.{ .sub_path = day_path, .data = day_test });
-    defer dir.deleteFile(day_path) catch {};
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
 
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try mistakes_write(dir);
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const arena = shell.arena.allocator();
     const first = try check_run(shell, 1);
     errdefer std.debug.print("{s}\n{s}\n", .{ first.stdout, first.stderr });
-    try std.testing.expect(std.mem.endsWith(u8, first.stdout, ": 3 mistakes found\n"));
+    try std.testing.expect(std.mem.endsWith(u8, first.stdout, ": 4 mistakes found\n"));
     for (&mistakes) |*mistake| try mistake_expect(arena, dir, mistake, first.stdout);
     try std.testing.expectEqual(@as(u32, mistakes.len), try files_count(dir));
 
     // Played again: the same ones, from their files, and no new file.
     const second = try check_run(shell, 1);
-    try std.testing.expect(std.mem.endsWith(u8, second.stdout, ": 3 mistakes found\n"));
+    try std.testing.expect(std.mem.endsWith(u8, second.stdout, ": 4 mistakes found\n"));
     for (&mistakes) |*mistake| try mistake_expect(arena, dir, mistake, second.stdout);
     try std.testing.expectEqual(@as(u32, mistakes.len), try files_count(dir));
+}
 
+test "scaffolded project: check says what a test it made needs, once its mistake is mended" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try mistakes_write(dir);
+    try shell.pushd(project);
+    defer shell.popd();
+
+    // The tests to mend are those that `check` makes, so it makes them.
+    _ = try check_run(shell, 1);
+    try std.testing.expectEqual(@as(u32, mistakes.len), try files_count(dir));
     try mended_expect(shell, dir);
 }
+
+/// Two tests such as `check` writes, whose mistake is gone, and that do
+/// not pass as they are: what the first asks a worker for is never ended,
+/// and the route refuses what the second sends. Written here, since which
+/// requests a mistake is found with follows from the seed, and the seed
+/// from all of the project's code and the SDK's.
+const held_running = found_path ++ "/send_note_assert.test";
+const held_running_text =
+    \\test: send_note: an `assert` in it did not hold
+    \\
+    \\ann POST /notes/$note {"text": "hello"}
+    \\    -> send_note ok
+    \\
+;
+const held_refused = found_path ++ "/ring_bell_assert.test";
+const held_refused_text =
+    \\test: ring_bell: an `assert` in it did not hold
+    \\
+    \\ann POST /bell {"loud": true}
+    \\    -> ring_bell ok
+    \\
+;
+
+/// How `check` says what is missing, in a test whose worker still runs.
+const held_running_note = "note: " ++ held_running ++
+    " no longer fails as it did, and does not pass as a test yet:\n" ++
+    "  line 3: `note $note` still runs at the end of the test\n" ++
+    "  say how it ends, one of:\n" ++
+    "  note $note ends note_lost {...}\n" ++
+    "  note $note ends noted {...}\n" ++
+    "  note $note ends threw   (or: timed out, no answer), which runs note_failed\n" ++
+    "  Keep it, and mend that in it: mv " ++ held_running ++ " tests/\n";
+const held_refused_note = "note: " ++ held_refused ++
+    " no longer fails as it did, and does not pass as a test yet:\n" ++
+    "  line 4: no action took it\n" ++
+    "  Keep it, and mend that in it: mv " ++ held_refused ++ " tests/\n";
 
 /// Mended, each is said to be, and is a test to keep.
 fn mended_expect(shell: *Shell, dir: std.fs.Dir) !void {
@@ -250,29 +426,71 @@ fn mended_expect(shell: *Shell, dir: std.fs.Dir) !void {
         );
         try dir.writeFile(.{ .sub_path = mistake.path, .data = mended });
     }
+    try dir.writeFile(.{ .sub_path = held_running, .data = held_running_text });
+    try dir.writeFile(.{ .sub_path = held_refused, .data = held_refused_text });
     const third = try check_run(shell, 0);
+    errdefer std.debug.print("{s}\n{s}\n", .{ third.stdout, third.stderr });
     try std.testing.expect(std.mem.endsWith(u8, third.stdout, ": nothing went wrong\n"));
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, third.stdout, never_ended));
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, third.stdout, "never ended"));
+    for ([_][]const u8{ held_running_note, held_refused_note }) |note| {
+        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, third.stderr, note));
+    }
+    try kept_expect(shell, dir, held_running, third.stderr);
     for (&mistakes) |*mistake| {
         const path = try shell.fmt("{s}/{s}", .{ found_path, mistake.file });
-        const note = try shell.fmt(
-            "note: {s} no longer fails. Keep it as a test: mv {s} tests/\n",
-            .{ path, path },
-        );
-        try std.testing.expect(std.mem.indexOf(u8, third.stderr, note) != null);
         const text = try dir.readFileAlloc(arena, path, 1 << 20);
         try std.testing.expect(std.mem.endsWith(u8, text, mistake.mended));
-
-        const kept = try shell.fmt("tests/{s}", .{mistake.file});
-        try dir.rename(path, kept);
-        defer dir.deleteFile(kept) catch {};
-
-        const result = try shell.exec_raw("{cli} check {test}", .{
-            .cli = project_tests.cli_exe,
-            .@"test" = kept,
-        });
-        errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
-        try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, result.term);
+        try kept_expect(shell, dir, path, third.stderr);
     }
+}
+
+/// Kept, a test does as `check` said of it: it passes, or it needs what
+/// was named, and passes with it. Which of the two follows from the
+/// requests drawn: the row that is taken twice is one a person made, or
+/// one that `send_note` did, whose worker the test does not end.
+fn kept_expect(shell: *Shell, dir: std.fs.Dir, path: []const u8, said: []const u8) !void {
+    const arena = shell.arena.allocator();
+    const keep = try shell.fmt(
+        "note: {s} no longer fails. Keep it as a test: mv {s} tests/\n",
+        .{ path, path },
+    );
+    const passes = std.mem.indexOf(u8, said, keep) != null;
+    const text = try dir.readFileAlloc(arena, path, 1 << 20);
+    const kept = try shell.fmt("tests/{s}", .{std.fs.path.basename(path)});
+    try dir.rename(path, kept);
+    defer dir.deleteFile(kept) catch {};
+
+    if (!passes) {
+        const row = note_running(text) orelse return error.KeptTestNeedsNothing;
+        const missing = try shell.fmt("`note {s}` still runs at the end of the test\n", .{row});
+        try std.testing.expect(std.mem.indexOf(u8, said, missing) != null);
+        try kept_run(shell, kept, 1);
+        try dir.writeFile(.{ .sub_path = kept, .data = try shell.fmt(
+            "{s}note {s} ends threw\n    -> note_failed ok\n",
+            .{ text, row },
+        ) });
+    }
+    try kept_run(shell, kept, 0);
+}
+
+fn kept_run(shell: *Shell, path: []const u8, exit: u8) !void {
+    const result = try shell.exec_raw("{cli} check {path}", .{
+        .cli = project_tests.cli_exe,
+        .path = path,
+    });
+    errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
+}
+
+/// The row a test asks the worker `note` for and does not end it on.
+fn note_running(text: []const u8) ?[]const u8 {
+    if (std.mem.indexOf(u8, text, "\nnote $") != null) return null;
+    const asked = "POST /notes/";
+    const start = (std.mem.indexOf(u8, text, asked) orelse return null) + asked.len;
+    const end = std.mem.indexOfScalarPos(u8, text, start, ' ') orelse return null;
+    assert(text[start] == '$');
+    return text[start..end];
 }
 
 /// It is shown as a test that failed, and its file is the least that
@@ -312,5 +530,9 @@ fn check_run(shell: *Shell, exit: u8) !std.process.Child.RunResult {
     const result = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
     errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
+    // The server's own line for a failure action that did not commit is
+    // shown as the found test is played and shortened, and not once more
+    // for each run that came to it (some hundreds, past what is read).
+    try std.testing.expect(std.mem.count(u8, result.stderr, "dispatch held") < 100);
     return result;
 }

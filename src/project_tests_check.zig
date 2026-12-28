@@ -10,7 +10,6 @@ const std = @import("std");
 const assert = std.debug.assert;
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
-const project_tests_check_random = @import("project_tests_check_random.zig");
 const Shell = @import("shell.zig");
 
 /// Run `tiger-web check` in the project, and hold it to its exit code
@@ -63,18 +62,21 @@ fn cores_few_expect(shell: *Shell, project: []const u8, expected: Expected) !voi
     try check_expect(shell, project, 0, expected);
 }
 
-/// What `check` prints, without the actions it says nothing sent and the
-/// statuses it says nothing reached. Which these are is the luck of the
+/// What `check` prints, without the actions it says nothing sent, the
+/// statuses it says nothing reached and the ends it says no worker had.
+/// Which these are is the luck of the
 /// random requests, and any change of the SDK's source draws others: no
 /// test may state them. What is certain is held here: they stand right
 /// before the line that counts the requests, and are cut at twenty of
 /// each kind, which says how many more.
 pub fn missed_left_out(arena: std.mem.Allocator, stdout: []const u8) ![]const u8 {
     const shown_max = 20;
-    const more = " more: grep \"NOT TESTED\" audit.txt\n";
+    const more_audit = " more: grep \"NOT TESTED\" audit.txt\n";
     const at = missed_find(stdout) orelse return stdout;
     var rest = stdout[at..];
     for (missed_kinds) |kind| {
+        // The ends no run gave a worker are in no list to look in.
+        const more = if (kind.ptr == missed_kinds[2].ptr) " more\n" else more_audit;
         var count: u32 = 0;
         while (std.mem.startsWith(u8, rest, kind)) : (count += 1) {
             const end = std.mem.indexOfScalar(u8, rest, '\n').? + 1;
@@ -95,7 +97,7 @@ pub fn missed_left_out(arena: std.mem.Allocator, stdout: []const u8) ![]const u8
     return std.mem.concat(arena, u8, &.{ stdout[0..at], rest });
 }
 
-const missed_kinds = [_][]const u8{ "never sent     ", "never reached  " };
+const missed_kinds = [_][]const u8{ "never sent     ", "never reached  ", "never ended    " };
 
 /// Where the first line of what was missed begins. A line begins with its
 /// kind: a note may say "never answered" in its middle.
@@ -188,7 +190,6 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    const arena = shell.arena.allocator();
     try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
 
@@ -200,15 +201,63 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     // fewer cores than the lanes they are made in.
     try check_expect(shell, project, 0, items_passed);
     try cores_few_expect(shell, project, items_passed);
+    try handlers_write(dir);
+    try tests_passing(shell, project, dir);
+    try tests_failing(shell, project, dir, &failing);
+}
+
+test "scaffolded project: check plays a worker's ends, the clock and crons" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try items_write(dir);
+    try tests_workers(shell, project, dir);
+}
+
+test "scaffolded project: check refuses a wrong test, and runs the handlers as they are now" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try items_write(dir);
+    try tests_refused(shell, project, dir);
+    try handlers_changed(shell, project, dir);
+}
+
+/// A test of the scaffold's actions, and three actions more.
+pub fn items_write(dir: std.fs.Dir) !void {
+    try dir.makeDir("tests");
+    try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
+    try handlers_write(dir);
+}
+
+fn handlers_write(dir: std.fs.Dir) !void {
     try dir.writeFile(.{ .sub_path = "src/keep_item.ts", .data = keep_item });
     try dir.writeFile(.{ .sub_path = "src/drop_item.ts", .data = drop_item });
     try dir.writeFile(.{ .sub_path = "src/list_kept.ts", .data = list_kept });
-    try tests_passing(shell, project, dir);
-    try tests_failing(shell, project, dir, &failing);
-    try tests_workers(shell, project, dir);
-    try project_tests_check_random.check(shell, project, dir);
-    try tests_refused(shell, project, dir);
+}
 
+fn handlers_changed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const arena = shell.arena.allocator();
     // The handler that runs is the project's, as it is now: one that
     // throws fails, and one the build refuses is not run.
     const path = "src/list_items.ts";

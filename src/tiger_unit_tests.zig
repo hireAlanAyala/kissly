@@ -222,6 +222,7 @@ comptime {
     _ = @import("check_random_less.zig");
     _ = @import("check_random_tables.zig");
     _ = @import("check_random_inputs.zig");
+    _ = @import("check_random_endings.zig");
     _ = @import("check_random_steps.zig");
     _ = @import("replay_command.zig");
 
@@ -394,6 +395,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_call_text.zig",
     "src/project_tests_check.zig",
     "src/project_tests_check_beside_dev.zig",
+    "src/project_tests_check_random.zig",
     "src/project_tests_failure_page.zig",
     "src/project_tests_mistakes.zig",
     "src/project_tests_shape.zig",

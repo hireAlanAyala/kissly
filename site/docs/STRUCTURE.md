@@ -62,7 +62,7 @@ An essay is made in this order, and the first two steps come before any prose:
 5. Answer the reply every reader will have ("a better model fixes this", "let it write tests").
 6. End on the reader, not on Kissly. Claim nothing for Kissly that it does not do yet.
 Short: read in two minutes. Plain words.
-Pages: Does it work?, Determinism (philosophy, not SDK detail), Hidden control flow, Two copies of the truth, Agents should decide less, Check it again.
+Pages: Does it work?, Determinism (philosophy, not SDK detail), Hidden control flow, Two copies of the truth, Agents should decide less, Responsibility, Check it again.
 
 ## Reference
 Looked up, not read: every command and flag, every limit. Nobody writes these pages. `./zig/zig build reference` writes them into `docs/guide/` from the code (the argument structs and their help, the limits' table beside the constants), CI fails when they are stale, and the site's build includes them.

@@ -146,10 +146,22 @@ gates_alone=(
     "build test-client"
 )
 
+# This run's own folder for temporary files, empty at its start and
+# removed when it ends, however it ends but by a kill -9. tsx, which every
+# process of handlers is started with, keeps a file there for each source
+# it has read, for a week, and lists all of them at each start of Node.
+# Every test project has a path of its own, so each run left thousands:
+# on 2026-12-28 a folder that all runs had shared held 285,166 of them, a
+# start took 1.9 s instead of 0.15, and a `tiger-web check` 46 s instead
+# of 8. A short name: a browser's socket is in it, whose whole path may
+# have 107 bytes.
+gates_tmp=$(mktemp -d "${TMPDIR:-/tmp}/gates.XXXXXX")
+trap 'find "$gates_tmp" -delete' EXIT
+export TMPDIR=$gates_tmp
+
 tree_before=$(tree_of_worktree)
 rm -f "$state/passed"
 gates_index=$(mktemp)
-trap 'rm -f "$gates_index"' EXIT
 index_of_worktree "$gates_index"
 
 # No file over tidy's blob limit (src/tidy.zig, "tidy no large blobs":
