@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#169](https://github.com/hireAlanAyala/tiger_web/pull/169)
+- [#170](https://github.com/hireAlanAyala/tiger_web/pull/170)
 
   Rules of the handlers' syntax that were decided and not yet held to.
 
