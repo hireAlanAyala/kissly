@@ -55,7 +55,7 @@ pub fn create(
         // A project without tables: it has no schema.sql.
         out.print("{s}: a new database, with no tables of the project's\n", .{db}) catch {};
     }
-    start_command.after_write(out, folder, .new) catch {};
+    start_command.after_write(out, folder, .new, App.uses_pack) catch {};
 }
 
 /// The database of `tiger-web dev`, which is there to be thrown away: when

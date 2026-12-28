@@ -227,6 +227,58 @@ comptime {
     assert(3 * value_max_encoded > highest.rows_max);
 }
 
+/// The row sets in a handle_render CALL's frame: what the handle was given
+/// from the database, and nothing the request sent. Empty when it is no
+/// such frame: the area it stands in is shared with the process that
+/// answered it, so its lengths are not taken on trust.
+pub fn rows_of_call(call: []const u8) []const u8 {
+    if (call.len < handle_render_header_size) return "";
+    if (!std.mem.eql(u8, call[1 + 8 + 2 ..][0..handle_render_name.len], handle_render_name)) {
+        return "";
+    }
+    const args = call[handle_render_header_size..];
+    var pos: usize = protocol.operation_context_size + 2 + 16;
+    // The route, its parameters, the body.
+    for (0..3) |_| {
+        if (pos + 2 > args.len) return "";
+        pos += 2 + std.mem.readInt(u16, args[pos..][0..2], .big);
+    }
+    // The count of the row sets.
+    if (pos + 1 > args.len) return "";
+    return args[pos + 1 ..];
+}
+
+test "rows_of_call: the rows alone, at any cut of the frame" {
+    const Default = HandleRenderType(http.body_max);
+    const buffer = try std.testing.allocator.alloc(u8, protocol.frame_max);
+    defer std.testing.allocator.free(buffer);
+
+    for ([_]?Route{ null, .{ .method = .post, .path = "/a", .params = "\x00" } }) |route| {
+        const size = Default.build_frame(buffer, 7, &.{
+            .context = .{
+                .now_us = 1,
+                .visitor = 1,
+                .user = 0,
+                .seed = @splat(1),
+                .dispatch = http.Dispatch.none,
+            },
+            .operation = 1,
+            .id = 1,
+            .route = route,
+            .body = "the body",
+            .rows_data = "the rows",
+            .row_set_count = 1,
+        });
+        const call = buffer[0..size];
+        try std.testing.expectEqualStrings("the rows", rows_of_call(call));
+        for (0..size) |cut| {
+            try std.testing.expect(std.mem.startsWith(u8, "the rows", rows_of_call(call[0..cut])));
+        }
+        call[11] ^= 1;
+        try std.testing.expectEqualStrings("", rows_of_call(call));
+    }
+}
+
 /// The name of the first CALL of a request of two round trips.
 pub const route_prefetch_name = "route_prefetch";
 

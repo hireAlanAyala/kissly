@@ -1003,6 +1003,15 @@ fn example_code_b(kind: Kind) ?Example {
             .name = "not a list",
             .help_code = "db.query(\"SELECT * FROM orders WHERE id = ?1\", [ctx.id])",
         },
+        .worker_pack_access_missing => .{
+            .path = ts,
+            .source = "// [worker] .shrink_photo\n" ++
+                "export async function shrink_photo(ctx, db) {\n" ++
+                "  const small = await pack(photo, { type: \"image/jpeg\" });\n",
+            .at = "pack",
+            .in = "[worker] .shrink_photo",
+            .help_code = "pack(photo, { type: \"image/jpeg\", public: false })",
+        },
         .prefetch_parameters => .{
             .path = ts,
             .source = "// [prefetch] .get_order\nexport function prefetch(msg, db) {\n" ++

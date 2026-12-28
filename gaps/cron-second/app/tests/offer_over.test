@@ -1,0 +1,9 @@
+test: an offer that is over cannot be accepted
+
+ann POST /waits/$wait
+    -> ask ok
+after 30s
+after 2m
+ann POST /waits/$wait/accept
+    -> accept not_offered
+    shows "The time is not on offer to you."

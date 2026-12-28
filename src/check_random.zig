@@ -20,7 +20,8 @@
 //! any written test is, on a new process, and shown as one that failed.
 //! It is kept by moving it to `tests/`. Those found before and not yet
 //! kept are played first at the next check: still failing, they are
-//! shown again; and once they do not, that is said.
+//! shown again; and once they do not, that is said, and what one still
+//! needs before it passes as a test (`held_write`).
 //!
 //! The seed is made of the project's code and its tests: the same ones
 //! give the same requests and the same words, on any machine, and a
@@ -31,6 +32,7 @@ const assert = std.debug.assert;
 
 const App = @import("app.zig");
 const audit_facts = @import("audit_facts.zig");
+const build_diagnostic = @import("build_diagnostic.zig");
 const check_again = @import("check_again.zig");
 const check_lists = @import("check_lists.zig");
 const check_failure = @import("check_failure.zig");
@@ -99,6 +101,10 @@ const shorten_plays_fresh_max = 24;
 /// The tests found before that are played again: as many as four checks
 /// can leave. The first of them, by name.
 const found_files_max = 20;
+
+/// The most bytes shown of a line that says what a test needs before it
+/// passes: two lines of a screen. The test shows it whole once it is kept.
+const held_line_max = 160;
 
 /// The lines of what was never reached, and of the actions never sent: a
 /// screen together. The rest are in `audit.txt`.
@@ -539,7 +545,9 @@ pub const Random = struct {
             // the crons ask for.
             for (0..quiet_steps_max) |_| {
                 if (run.stopped) break;
-                if (run.steps.items.len == check_steps.steps_max) break;
+                // One of them is an end, with the `let`s and the files that its
+                // data needs: past the limit it could not be kept as a test.
+                if (run.steps.items.len + 64 > check_steps.steps_max) break;
                 const names = run.play.runner.values.names.const_slice();
                 const steps = try generator.quiet(names, try run.running(arena));
                 if (steps.len == 0) break;
@@ -674,7 +682,7 @@ pub const Random = struct {
                     } else null else null;
                     end.status = .{ .text = random.status_of(action, operation) };
                 },
-                .let, .at, .after, .expect => {},
+                .let, .at, .after, .packs, .expect => {},
                 .plays => unreachable,
             }
         }
@@ -739,13 +747,7 @@ pub const Random = struct {
         const file = try random.file_read(arena, path) orelse return error.FoundTestRefused;
         const data = try random.data_new(arena, std.fs.path.stem(path));
         var calls: check_run.Calls = .{ .arena = arena };
-        var setup = random.setup_of(try data_folder.database_path(arena, data));
-        setup.expects = true;
-        setup.calls = &calls;
-        var ahead: check_play.Ahead = .{ .tests_left = 1 };
-        setup.handlers_started = try ahead.take(random.allocator, random.handlers);
-        try random.again.restart();
-        const result = try check_run.run(arena, &setup, &file.written);
+        const result = try random.file_run(arena, &file, data, &calls);
         const failure = result.failure orelse failure: {
             const step = try random.again.step_differing(&calls) orelse return false;
             break :failure check_again.failure_of(&file.written, step, result.names);
@@ -753,6 +755,24 @@ pub const Random = struct {
         const keep = try std.fmt.allocPrint(arena, "mv {s} {s}/", .{ path, tests_path });
         try check_play.failure_write(arena, &file, data, &result, &failure, keep);
         return true;
+    }
+
+    /// Play a test it made, in `data`, on new processes, and hold it to
+    /// what it says, as one in `tests/` is.
+    fn file_run(
+        random: *Random,
+        arena: std.mem.Allocator,
+        file: *const check_notes.File,
+        data: []const u8,
+        calls: *check_run.Calls,
+    ) !check_run.Result {
+        var setup = random.setup_of(try data_folder.database_path(arena, data));
+        setup.expects = true;
+        setup.calls = calls;
+        var ahead: check_play.Ahead = .{ .tests_left = 1 };
+        setup.handlers_started = try ahead.take(random.allocator, random.handlers);
+        try random.again.restart();
+        return check_run.run(arena, &setup, &file.written);
     }
 
     /// Null when the project is no longer what the test was made for.
@@ -859,9 +879,47 @@ pub const Random = struct {
             const text = try steps_text(arena, file.written.name.text, steps);
             try std.fs.cwd().writeFile(.{ .sub_path = path, .data = text });
         }
-        try stderr.print("note: {s} no longer fails. Keep it as a test: mv {s} {s}/\n", .{
-            path, path, tests_path,
-        });
+        try random.held_write(arena, path);
+    }
+
+    /// Say that a test no longer fails, and to keep it. Played first as it
+    /// is when it is kept: that its mistake is gone is not that it passes.
+    /// A worker it asked for may still run at its end, or a route refuse
+    /// now what it sends. What it needs is said in the words of a test
+    /// that fails so, and is the person's to write.
+    fn held_write(random: *Random, arena: std.mem.Allocator, path: []const u8) !void {
+        const file = try random.file_read(arena, path) orelse return error.FoundTestRefused;
+        const data = try random.data_new(arena, std.fs.path.stem(path));
+        var calls: check_run.Calls = .{ .arena = arena };
+        const result = try random.file_run(arena, &file, data, &calls);
+
+        var buffered = std.io.bufferedWriter(std.io.getStdErr().writer());
+        const writer = buffered.writer();
+        if (result.failure) |failure| {
+            const place = build_diagnostic.location(file.content, failure.at.at);
+            try writer.print("note: {s} no longer fails as it did, and does not pass as a test " ++
+                "yet:\n  line {d}: ", .{ path, place.line });
+            try held_line_write(writer, failure.label);
+            var lines = std.mem.splitScalar(u8, failure.note orelse "", '\n');
+            while (lines.next()) |line| {
+                if (line.len == 0) continue;
+                try writer.writeAll("  ");
+                try held_line_write(writer, line);
+            }
+            try writer.print("  Keep it, and mend that in it: mv {s} {s}/\n", .{
+                path, tests_path,
+            });
+        } else {
+            try writer.print("note: {s} no longer fails. Keep it as a test: mv {s} {s}/\n", .{
+                path, path, tests_path,
+            });
+        }
+        try buffered.flush();
+    }
+
+    fn held_line_write(writer: anytype, line: []const u8) !void {
+        try build_diagnostic.printable_write(writer, line, held_line_max);
+        try writer.writeAll("\n");
     }
 
     // =================================================================
@@ -1047,8 +1105,8 @@ const Run = struct {
     /// The most steps, and names, are a test's: it may be kept as one.
     fn goes_on(run: *const Run) bool {
         if (run.stopped) return false;
-        // Room for the `let`s of one more request.
-        if (run.steps.items.len + 32 > check_steps.steps_max) return false;
+        // Room for the `let`s and the files of one more request.
+        if (run.steps.items.len + 64 > check_steps.steps_max) return false;
         return run.requests < run_requests;
     }
 
@@ -1159,6 +1217,9 @@ fn mistake_of(arena: std.mem.Allocator, operation: *const check_failure.Operatio
     // The server had no room, or the simulation no time: production's to
     // hold, and nothing of the code's.
     if (failure_record.kind_of(failed.cause) == .infrastructure) return null;
+    // A file named again long after it was added: the server refuses it of a
+    // visitor too, whatever the code does.
+    if (failed.cause.of_pack()) return null;
     const end = std.mem.indexOfScalar(u8, failed.text, '\n') orelse failed.text.len;
     return .{
         .action = operation.action,
@@ -1443,7 +1504,7 @@ test "random: a mistake is known again by its words, whatever its ids" {
     try testing.expect(!std.mem.eql(u8, unique, check));
 }
 
-test "random: what the server had no room or time for, or a route refused, is no mistake" {
+test "random: what the server had no room or time for, or refused as a route does, is no mistake" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
@@ -1457,7 +1518,8 @@ test "random: what the server had no room or time for, or a route refused, is no
             .answer = .{ .failed = .{ .cause = cause, .text = "said\nat x.ts:1" } },
         };
         const mistake = try mistake_of(arena, &operation);
-        const known = failure_record.kind_of(cause) != .infrastructure and !cause.of_visitor();
+        const known = failure_record.kind_of(cause) != .infrastructure and
+            !cause.of_visitor() and !cause.of_pack();
         try testing.expectEqual(known, mistake != null);
         if (mistake) |found| {
             mistakes += 1;

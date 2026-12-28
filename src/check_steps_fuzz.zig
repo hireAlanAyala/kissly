@@ -25,6 +25,8 @@ const check_lists = @import("check_lists.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_steps = @import("check_steps.zig");
 const http = @import("framework/http.zig");
+const pack_name = @import("framework/pack_name.zig");
+const pack_store = @import("framework/pack_store.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
@@ -160,15 +162,15 @@ fn list_event(arena: std.mem.Allocator, prng: *PRNG, stats: *Stats) !void {
     try same_expect(arena, &expanded, try print(arena, &expanded));
 }
 
-/// A list as a project's is read, whose `let`s each have a name of their
-/// own: another is refused before it is played.
+/// A list as a project's is read, whose steps each give a name of their
+/// own a value: another is refused before it is played.
 fn list_random(arena: std.mem.Allocator, prng: *PRNG) !check_lists.List {
     const steps = try arena.alloc(check_steps.Step, prng.range_inclusive(u32, 1, 8));
     var own: std.StringHashMapUnmanaged(void) = .empty;
     for (steps) |*step| {
         step.* = .{ .line = .{ .text = "" }, .action = try action_random(arena, prng, .list) };
-        if (step.action != .let) continue;
-        const entry = try own.getOrPut(arena, step.action.let.name.text);
+        const name = step.action.name_given() orelse continue;
+        const entry = try own.getOrPut(arena, name.text);
         if (entry.found_existing) step.action = .{ .after = .{ .count = 1, .unit = .s } };
     }
     const list: check_steps.Test = .{ .name = .{ .text = "a list" }, .steps = steps };
@@ -312,6 +314,10 @@ fn places_verify(read: *const check_steps.Test, text: []const u8) void {
                 place_verify(let.name, text);
                 place_verify(let.sql, text);
             },
+            .packs => |packs| {
+                place_verify(packs.who, text);
+                place_verify(packs.name, text);
+            },
             .at, .after => {},
             .plays => |plays| {
                 place_verify(plays.who, text);
@@ -414,6 +420,20 @@ fn action_random(
             const count = prng.range_inclusive(u32, 1, if (prng.boolean()) 100 else most);
             break :after .{ .after = .{ .count = count, .unit = unit } };
         },
+        .packs => .{ .packs = .{
+            .who = if (file == .list)
+                .{ .text = check_steps.they }
+            else
+                try person_random(arena, prng),
+            .name = try name_random(arena, prng),
+            .extension = prng.enum_uniform(pack_name.Extension),
+            .size = prng.range_inclusive(
+                u32,
+                0,
+                if (prng.boolean()) 100 else pack_store.size_max,
+            ),
+            .access = prng.enum_uniform(pack_name.Kind),
+        } },
         // A list plays none.
         .plays => if (file == .list)
             .{ .after = .{ .count = 1, .unit = .m } }

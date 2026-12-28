@@ -87,6 +87,8 @@ const App = @import("app.zig");
 const project = @import("project");
 const sim_io = @import("sim_io.zig");
 const auth = @import("framework/auth.zig");
+const Packs = @import("framework/server_packs.zig").Packs;
+const PacksMemory = @import("framework/pack_memory.zig").Memory;
 const SimIO = sim_io.SimIO;
 const Trace = @import("trace.zig");
 
@@ -548,6 +550,8 @@ const Env = struct {
     io: SimIO,
     time_sim: time_mod.TimeSim,
     storage: Storage,
+    packs: Packs,
+    packs_store: PacksMemory,
     /// Another connection to the database, as the `sqlite3` tool.
     outside: Storage,
     sm: StateMachine,
@@ -839,6 +843,11 @@ fn server_init(env: *Env, seed: u64) !void {
         pending_index,
     );
     env.server.wire_connections();
+    env.packs_store = try PacksMemory.init(env.allocator, 1, .{ .seed = 0 });
+    assert(env.storage.packs_create(&sim_io.test_pack_key) == null);
+    const packs_key = try env.storage.packs_begin();
+    env.packs = try Packs.init(env.allocator, &packs_key, .{ .memory = &env.packs_store });
+    env.server.packs = &env.packs;
     try env.server.wire_sidecar_test(env.allocator);
     env.server.sidecar_bus.listen_fd = sidecar_listen_fd;
     // The fuzzer is the server's owner: it tells the server of each
@@ -857,6 +866,8 @@ fn env_deinit(env: *Env) void {
         tick(env);
     } else @panic("streams fuzz: the sidecar's connection did not close");
     env.server.deinit(env.allocator);
+    env.packs.deinit(env.allocator);
+    env.packs_store.deinit(env.allocator);
     env.tracer.deinit(env.allocator);
     std.posix.close(env.wal_fd);
     env.wal.deinit();
@@ -1150,7 +1161,7 @@ fn stream_ended(env: *const Env, index: u8) bool {
     return switch (connection.state) {
         .streaming => false,
         .ending, .closing => true,
-        .free, .receiving, .ready, .sending, .sending_file, .refusing => unreachable,
+        .free, .receiving, .ready, .sending, .sending_file, .refusing, .uploading => unreachable,
     };
 }
 

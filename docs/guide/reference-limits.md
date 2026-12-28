@@ -263,6 +263,31 @@ whole reasoning is written beside it.
   connection idle for long; this is half the shortest common idle limit.
   `live_heartbeat_ms`
 
+## Files that people add
+
+- **One file:** 16,777,216 bytes (16 MiB). A phone's photograph is 2 to 8 MB
+  and a scanned contract under 10; what is larger is video, which is not
+  offered. `pack_store.size_max`
+- **The name a file is saved under, `page.pack(name, { download })`:** 100
+  bytes. A file's name is seldom over 60 bytes, and an address carries it.
+  `pack_download_max`
+- **How long after it was allowed the upload of a file may begin:** 10
+  minutes. A phone that lost its network for some minutes may go on; an upload
+  that began in time is let finish. `pack_store.pass_ms`
+- **How long after its upload began a file may be saved for the first time:**
+  1 hour. A file that no action saves by then is nobody's, and may be deleted.
+  `pack_store.claim_ms`
+- **Files one visitor adds in an hour:** 128. Many more than anyone adds by
+  hand; the next is refused, and the page is told how long to wait.
+  `visitor_passes_max`
+- **The files one visitor adds in an hour, together:** 268,435,456 bytes (256
+  MiB). Sixteen of the largest. `visitor_bytes_max`
+- **Files all visitors add in an hour:** 4,096. It bounds what strangers can
+  have stored and never save. `passes_max`
+- **The files all visitors add in an hour, together:** 1,073,741,824 bytes
+  (1024 MiB). It bounds what strangers can have you pay to store before it is
+  deleted. `pack_admission.bytes_max`
+
 ## Sessions
 
 - **How long a sign-in lasts:** 30 days. A month is the longest a stolen copy

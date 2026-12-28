@@ -1,0 +1,11 @@
+test: a contract is shown to the browser that added it, and to no other
+
+ann packs $contract_file pdf 48213 private
+ann POST /contracts/$contract {"file": "$contract_file"}
+    -> add_contract ok
+    shows "Contract added."
+ann GET /contracts/$contract
+    -> get_contract ok
+bob GET /contracts/$contract
+    -> get_contract not_found
+    shows "There is no such contract."

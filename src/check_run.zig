@@ -38,6 +38,7 @@ const check_steps = @import("check_steps.zig");
 const checksum = @import("framework/checksum.zig").checksum;
 const constants = @import("framework/constants.zig");
 const failure_record = @import("framework/failure_record.zig");
+const pack_name = @import("framework/pack_name.zig");
 const replay = @import("replay_command.zig");
 const sim_io = @import("sim_io.zig");
 const sim_project = @import("sim_project.zig");
@@ -342,6 +343,7 @@ pub const Runner = struct {
             .let => |*let| runner.let_play(let, index),
             .at => |at| runner.at_play(at, index),
             .after => |after| runner.after_play(after, index),
+            .packs => |*packs| runner.packs_play(packs),
             // Its list's steps are in its place (`check_lists.expand`).
             .plays => unreachable,
         };
@@ -415,7 +417,7 @@ pub const Runner = struct {
 
     fn request_play(runner: *Runner, request: *const check_steps.Request, index: u32) !?Failure {
         runner.sent = null;
-        const bytes = switch (try runner.request_bytes(request)) {
+        const bytes = switch (try runner.request_bytes(request, .script)) {
             .bytes => |bytes| bytes,
             .too_long => |at| {
                 try runner.step_done(null);
@@ -427,8 +429,7 @@ pub const Runner = struct {
             try learn.request_before(runner.arena, runner.sent.?.path, runner.sent.?.body)
         else
             null;
-        const response = try runner.sim.request_run(bytes);
-        try runner.sim.settle();
+        const response = try runner.request_send(request, bytes);
         const person = runner.person_of(request.who.text);
         const cookie_before = person.cookie;
         const set = sim_project.header_value(response.bytes, "Set-Cookie");
@@ -460,6 +461,32 @@ pub const Runner = struct {
         return runner.page_check(request, page, index);
     }
 
+    /// Sent as a page's script asks. An action that shows a file
+    /// (`page.pack`) cannot be asked so: its address stands in the markup,
+    /// and the browser asks for it itself, as it does here a second time.
+    fn request_send(
+        runner: *Runner,
+        request: *const check_steps.Request,
+        bytes: []const u8,
+    ) !sim_project.Response {
+        const response = try runner.sim.request_run(bytes);
+        try runner.sim.settle();
+        if (comptime !App.uses_pack) return response;
+        try runner.operations_take();
+        const index = for (runner.operations.items, 0..) |*operation, index| {
+            if (operation.kind != .request) continue;
+            if (operation.answer != .failed) return response;
+            if (operation.answer.failed.cause != .pack_not_shown) return response;
+            break index;
+        } else return response;
+        // It read, and was refused before anything of its answer was used.
+        _ = runner.operations.orderedRemove(index);
+        const again = try runner.request_bytes(request, .browser);
+        const shown = try runner.sim.request_run(again.bytes);
+        try runner.sim.settle();
+        return shown;
+    }
+
     fn person_of(runner: *Runner, name: []const u8) *Person {
         for (runner.people.slice()) |*person| {
             if (std.mem.eql(u8, person.name, name)) return person;
@@ -472,6 +499,7 @@ pub const Runner = struct {
     fn request_bytes(
         runner: *Runner,
         request: *const check_steps.Request,
+        from: enum { script, browser },
     ) !union(enum) { bytes: []const u8, too_long: Word } {
         const person = runner.person_of(request.who.text);
         const path = try runner.values.path_filled(request.path.text);
@@ -489,7 +517,7 @@ pub const Runner = struct {
             check_steps.method_text(request.method),
             path,
         });
-        if (App.engine_build != 0) {
+        if (App.engine_build != 0 and from == .script) {
             // Its page is the person's: a number that is never zero.
             person.calls += 1;
             const page = checksum(person.name) | 1;
@@ -993,6 +1021,21 @@ pub const Runner = struct {
         failure.wrote = runner.wrote_last(rows.tables);
         failure.wrote_sought = rows.tables != 0;
         return failure;
+    }
+
+    /// A page's `pack` has ended: the file is there, and nothing has saved
+    /// it. The server said its name then; here it is `$photo`.
+    fn packs_play(runner: *Runner, packs: *const check_steps.Packs) !?Failure {
+        // `check_before.zig` refuses it in a project that packs none.
+        if (comptime !App.uses_pack) unreachable;
+        comptime assert(sim_project.packs_max >= check_steps.names_max);
+        _ = runner.person_of(packs.who.text);
+        const buffer = try runner.arena.create([pack_name.name_size_max]u8);
+        const name = runner.sim.pack_finish(buffer, packs.access, packs.size, packs.extension);
+        const shown = packs.shown orelse packs.name.text;
+        runner.values.give(packs.name.text, shown, .{ .text = name });
+        try runner.step_done(null);
+        return null;
     }
 
     const Cell = union(enum) { value: Value, blob: []const u8 };

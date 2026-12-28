@@ -2670,6 +2670,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     // The handler files and, once the client's checks have read them, what
     // they import: the files with code.
     var files_code = files.items.len;
+    var uses_pack = false;
     if (opts.client) |given| {
         assets = try annotation_files.assets_read(allocator);
         var client_options = given;
@@ -2690,12 +2691,14 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         try annotation_files.assets_report(allocator, &diagnostics, &files, assets);
         // The handler files and what they import, and no asset: a
         // script of the project's own may have a `page` of its own.
-        try annotation_call_shape.check(
+        const handlers_pack = try annotation_call_shape.check(
             allocator,
             &diagnostics,
             annotations.items,
             files.items[0..files_code],
         );
+        uses_pack = handlers_pack or client.?.output.packs or
+            annotation_files.assets_pack(assets);
     }
 
     var schema: annotation_migrations.Input = .none;
@@ -2817,6 +2820,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         const embedded_text = try std.mem.concat(allocator, u8, &.{
             served_text,
             try annotation_migrations.project_text(allocator, schema),
+            if (uses_pack) uses_pack_text else "",
         });
         try generated_write(
             allocator,
@@ -5790,6 +5794,15 @@ pub fn emit_cron_intervals_section(
     assert(registry_next == registry.len);
     try w.writeAll("};\n");
 }
+
+/// Written only where it is so: a project with no file of its own has a
+/// server with no store, and nothing to say about it (`src/app.zig`).
+const uses_pack_text =
+    \\
+    \\/// The project packs files, or shows them: its server has a store.
+    \\pub const uses_pack = true;
+    \\
+;
 
 /// Whether each operation is live: its `[route]` has `// live`. One
 /// entry per operation value, as the crons' intervals; false for an

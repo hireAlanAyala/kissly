@@ -24,6 +24,10 @@ const Shell = @import("shell.zig");
 const stdx = @import("stdx");
 const failure_page = @import("framework/failure_page.zig");
 
+comptime {
+    _ = @import("integration_packs_tests.zig");
+}
+
 const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
 
 /// The TypeScript example's server: it starts processes for its handlers.
@@ -238,6 +242,7 @@ const ServerCommanded = struct {
             project,
             if (node_program == null) "" else "and the rest",
         }, arena);
+        child.env_map = &shell.env;
         child.stdin_behavior = .Ignore;
         try child.spawn();
         errdefer {
@@ -312,6 +317,7 @@ fn server_commanded_files_remove(shell: *Shell, base: []const u8) void {
         ".sh",
         ".pids",
         ".pids.part",
+        ".env",
     }) |end| {
         const path = shell.fmt("{s}{s}", .{ base, end }) catch continue;
         std.fs.cwd().deleteFile(path) catch {};
@@ -410,6 +416,43 @@ fn children_count(arena: std.mem.Allocator, parent: std.posix.pid_t) !struct {
         if (stat[state_at] == 'Z') zombies += 1 else running += 1;
     }
     return .{ .running = running, .zombies = zombies };
+}
+
+test "start: the project's processes are given no key of the server's or of its bucket" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var base_buffer: [paths.path_max]u8 = undefined;
+    const base = paths.temporary(&base_buffer, "int_environment", "");
+    defer server_commanded_files_remove(shell, base);
+
+    const secret = "0123456789abcdef0123456789abcdef";
+    try shell.env.put("SECRET_KEY", secret);
+    try shell.env.put("PACK_KEY_ID", "KEYID");
+    try shell.env.put("PACK_SECRET", "s3cr3t/value");
+    // What the project's own code needs is given to it.
+    try shell.env.put("BANK_KEY", "of the bank");
+    try std.fs.cwd().writeFile(.{
+        .sub_path = try shell.fmt("{s}.sh", .{base}),
+        .data = try shell.fmt("env >> {s}.env\nexec sleep 600\n", .{base}),
+    });
+    var server = try ServerCommanded.start(shell, base, try shell.fmt("sh {s}.sh", .{base}));
+    defer server.kill();
+
+    // The process of the requests, and the one of the workers.
+    const arena = shell.arena.allocator();
+    const path = try shell.fmt("{s}.env", .{base});
+    const environments = for (0..1_000) |_| {
+        const text = std.fs.cwd().readFileAlloc(arena, path, 1 << 20) catch "";
+        if (std.mem.count(u8, text, "BANK_KEY=of the bank\n") == 2 and
+            std.mem.count(u8, text, "TIGERWEB_ROLE=") == 2) break text;
+        std.time.sleep(10 * std.time.ns_per_ms);
+    } else return error.TheCommandNeverStarted;
+    for ([_][]const u8{ "PACK_KEY_ID", "PACK_SECRET", "s3cr3t", "SECRET_KEY", secret }) |text| {
+        try std.testing.expect(std.mem.indexOf(u8, environments, text) == null);
+    }
 }
 
 test "start: what a started process starts dies with the server, however the server dies" {

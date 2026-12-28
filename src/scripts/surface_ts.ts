@@ -59,7 +59,7 @@ export type Overlay = ReadonlyMap<string, string>;
 
 class Reader {
   readonly checker: ts.TypeChecker;
-  readonly surface: Surface = { calls: [], options: { place: null }, refused: [] };
+  readonly surface: Surface = { calls: [], options: { packed: null, place: null, shown: null }, refused: [] };
   /** Each method's declaration, and the call it is. */
   readonly declared = new Map<ts.Node, Call>();
   private readonly seen = new Set<ts.Type>();

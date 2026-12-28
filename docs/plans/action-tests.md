@@ -45,6 +45,9 @@ expect SELECT inventory FROM products WHERE id = $lamp
   the `->`, and never required (owner, 2026-12-27; not built).
 - **`expect SELECT ...`** for what no page shows.
 - **`let code = SELECT ...`** a value to use later.
+- **`ann packs $photo jpg 48213 private`** a file that a page's `pack` has
+  sent; `private` or `public`, always said (owner, 2026-12-28;
+  `pack.md`).
 - **`at 2026-12-26 10:00`, `after 10m`** the clock, which stands still
   otherwise.
 - **`ann plays sign_in {"email": "..."}`** the steps of
@@ -144,7 +147,8 @@ each can be widened later without breaking a test.
   `steps: ...`, and its person is `they`, whom only a list has. Nobody
   else acts in it, and it plays no list. It is given texts, numbers and
   `$names`; `true`, `null`, lists and objects are refused.
-- Every `$name` of a list is one of its own `let`s or a value it is given.
+- Every `$name` of a list is one that its own `let`s and `packs` make, or a
+  value it is given.
   A new id is given as well, `"order": "$order"`: made in the list, a
   value forgotten would silently become an id.
 - A list's steps are put in the test's place of the line that plays them

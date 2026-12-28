@@ -848,7 +848,9 @@ pub const CallTag = enum(u8) {
 /// `route_declined` says which action's route turned the request away,
 /// and how (`RouteDeclined`), where it said nothing. A worker's failure
 /// data has its `reason` (`worker_failure_envelope`).
-pub const protocol_version: u16 = 28;
+/// Version 29 is a render that answers with a packed file: the item
+/// `pack` (`ItemKind`).
+pub const protocol_version: u16 = 29;
 
 /// tag(1) + version(2) + registry_checksum(4) + process(8) +
 /// handlers_fingerprint(16) + build_digest(16) + role(1).
@@ -1372,6 +1374,24 @@ comptime {
 pub const QueryMode = enum(u8) {
     query = 0x00, // row_count is 0 (null) or 1
     query_all = 0x01, // row_count is 0..N
+};
+
+/// What a worker's QUERY asks for: rows, as `QueryMode` says, or, of the
+/// packed files (`server_packs_workers.zig`, protocol 29), where to fetch
+/// one or to send one. Such a question has no SQL, its parameters are what
+/// it is about, and its answer is one row, or why there is none, as a
+/// query's is: so it is one of the run's `worker_queries_max` too.
+/// No byte of a file passes here: the process fetches it from the store.
+pub const WorkerQueryMode = enum(u8) {
+    query = @intFromEnum(QueryMode.query),
+    query_all = @intFromEnum(QueryMode.query_all),
+    /// `[size: integer][type: text][public: integer, 0 or 1]`: a row of
+    /// `address`, `type` and `name`. The name is no file's until the store
+    /// has answered that it holds the bytes, which only the process learns:
+    /// an SDK gives it to the worker then, and not before.
+    pack = 0x02,
+    /// `[name: text]`: a row of `address`, `type` and `size`.
+    unpack = 0x03,
 };
 
 // =====================================================================
@@ -2228,7 +2248,7 @@ pub fn build_worker_result(buf: []u8, result: WorkerResult) usize {
 pub const QueryPayload = struct {
     query_id: u16,
     sql: []const u8,
-    mode: QueryMode,
+    mode: WorkerQueryMode,
     params_buf: []const u8,
     param_count: u8,
 };
@@ -2247,7 +2267,7 @@ pub fn parse_query_payload(payload: []const u8) ?QueryPayload {
     const sql = payload[pos..][0..sql_len];
     pos += sql_len;
     if (pos >= payload.len) return null;
-    const mode = std.meta.intToEnum(QueryMode, payload[pos]) catch return null;
+    const mode = std.meta.intToEnum(WorkerQueryMode, payload[pos]) catch return null;
     pos += 1;
     if (pos >= payload.len) return null;
     const param_count = payload[pos];
@@ -2573,6 +2593,18 @@ test "cross-language primitives vector: type tags, constants, CRC spec, as commi
     }
     w.writeAll("},\n") catch unreachable;
 
+    // What a worker's QUERY asks for: a query's modes, and its files'.
+    w.writeAll("  \"worker_query_modes\": {") catch unreachable;
+    {
+        var first = true;
+        inline for (@typeInfo(WorkerQueryMode).@"enum".fields) |f| {
+            if (!first) w.writeAll(",") catch unreachable;
+            first = false;
+            w.print("\"{s}\":{d}", .{ f.name, f.value }) catch unreachable;
+        }
+    }
+    w.writeAll("},\n") catch unreachable;
+
     // How a worker's run failed: the `ended` its failure operation is
     // given, by name.
     w.writeAll("  \"worker_ended\": {") catch unreachable;
@@ -2644,6 +2676,9 @@ test "cross-language primitives vector: type tags, constants, CRC spec, as commi
         "\"items_max\":{d},\"json_depth_max\":{d}," ++
         // The most bytes of a placement's or a removal's selector.
         "\"selector_max\":{d}," ++
+        // The most bytes of the name a packed file is saved under
+        // (`page.pack`).
+        "\"pack_download_max\":{d}," ++
         // The largest buffer the server writes an answer from: what
         // bounds one event the browser's engine holds
         // (`packages/client/src/wire.js`, `eventSizeMax`).
@@ -2676,6 +2711,7 @@ test "cross-language primitives vector: type tags, constants, CRC spec, as commi
         items_max,
         @import("json_validate.zig").depth_max,
         selector_max,
+        @import("pack_store.zig").download_size_max,
         @import("http.zig").response_large_max,
     }) catch unreachable;
     w.writeAll("}\n") catch unreachable;
@@ -2885,7 +2921,7 @@ test "sidecar frame parse — QUERY" {
     const query = parse_query_payload(frame.payload) orelse unreachable;
     try std.testing.expectEqual(@as(u16, 3), query.query_id);
     try std.testing.expectEqualStrings("SELECT * ..", query.sql);
-    try std.testing.expectEqual(QueryMode.query, query.mode);
+    try std.testing.expectEqual(WorkerQueryMode.query, query.mode);
     try std.testing.expectEqual(@as(u8, 0), query.param_count);
 }
 
@@ -3339,9 +3375,17 @@ pub const session_user_size = 16;
 ///   markup is held to an html item's rules.
 /// - `remove`: the element `selector` names, taken away; its bytes are
 ///   the selector alone.
-/// Only a call's answer and a stream's event carry one: a navigation's
-/// document is the page whole, and a page that does not run the engine
-/// cannot apply one (`items_undeliverable`, `items_unplaceable`).
+///
+/// A packed file (protocol 29; `page.pack(name, { download })`):
+/// - `pack`: the browser is sent to the file. The one item of its list:
+///   the file's name (`pack_name.zig`), one line feed, then the name to
+///   save it under, or nothing for one that is shown. Only a request
+///   that is not the engine's carries it (`server_packs.zig`).
+///
+/// Only a call's answer and a stream's event carry a placement or a
+/// removal: a navigation's document is the page whole, and a page that
+/// does not run the engine cannot apply one (`items_undeliverable`,
+/// `items_unplaceable`).
 pub const ItemKind = enum(u8) {
     html = 1,
     js = 2,
@@ -3351,13 +3395,14 @@ pub const ItemKind = enum(u8) {
     before = 6,
     after = 7,
     remove = 8,
+    pack = 9,
 
     /// Whether an item of the kind is a placement: a selector, a line
     /// feed, then markup.
     pub fn places(kind: ItemKind) bool {
         return switch (kind) {
             .append, .prepend, .before, .after => true,
-            .html, .js, .signals, .remove => false,
+            .html, .js, .signals, .remove, .pack => false,
         };
     }
 

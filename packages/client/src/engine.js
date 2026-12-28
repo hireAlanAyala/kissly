@@ -42,6 +42,7 @@ import * as dom from './dom.js'
 import { morph } from './vendor/morph.js'
 import { EventReader, WireError, answerRead, answerScriptRead } from './wire.js'
 import * as arrival from './arrival.js'
+import { pack, packsTake, packsSend, PackFailed } from './pack.js'
 import { development, routes, handlers, texts, attrs, scripts, codes } from './project.generated.js'
 
 // No reply (section 6): a call whose response has not begun within this
@@ -94,6 +95,8 @@ const liveNoticeText = 'This page is not receiving live updates.'
 const noAnswerHeading = 'No answer came.'
 const noAnswerWriteText = 'It is not known whether this was saved.'
 const noAnswerReadText = 'Please try again.'
+// Of a call that was not sent, for a file of it could not be (pack.js).
+const notPackedHeading = 'The file was not added.'
 // The order of dispatch is a u32 in the CALL; 0 is no page. A page that has
 // made this many calls makes no more.
 const orderMax = 2 ** 32 - 1
@@ -209,27 +212,26 @@ function promiseLeft(event) {
     return
   }
   remember(record.errors, error.message)
-  const read = unanswered.get(error)
-  if (read === undefined) return
+  const notice = unsaid.get(error)
+  if (notice === undefined) return
   // A page may answer for all its calls in one listener of its own, and
   // says so as for any event, by `preventDefault()`. The engine's listener
   // is the first, so it looks once every listener has run. No wait.
-  setTimeout(() => { if (!event.defaultPrevented) noAnswerShow(read) }, 0)
+  setTimeout(() => { if (!event.defaultPrevented) noticeShow(notice) }, 0)
 }
 
-// The notice of a call that got no answer, in the element, the look and the
+// The notice of a call that the server said nothing of, in the element, the look and the
 // place of the server's (`engine_element_of` in
 // src/framework/failure_page.zig; browser_test.js holds the two alike). It
 // stays as those do, until another replaces it: a later call that succeeds
 // says nothing of whether this one was saved.
-function noAnswerShow(read) {
-  const paragraph = read ? noAnswerReadText : noAnswerWriteText
+function noticeShow({ marker, heading, paragraph }) {
   const { tops: [notice] } = markupParse(
     `<div id="${failureId}" class="tiger-web-failure" role="alert" ` +
-    `${failureMarker}="no-answer" style="position:fixed;top:0;left:0;right:0;` +
+    `${failureMarker}="${marker}" style="position:fixed;top:0;left:0;right:0;` +
     'z-index:2147483647;padding:0.75rem 1rem;background:#fff4f4;color:#222;' +
     'border-bottom:1px solid #d99;font-family:system-ui,sans-serif">' +
-    `<strong>${noAnswerHeading}</strong> ${paragraph}</div>`)
+    `<strong>${heading}</strong> ${paragraph}</div>`)
   if (liveNoticeElement !== null) dom.remove(liveNoticeElement)
   failureBoxKeep()
   morph(dom.getElementById(document, failureId), notice, 'outer')
@@ -1204,12 +1206,13 @@ class NotConfirmed extends Error {
   }
 }
 
-// The errors of calls that got no answer -> whether the action is a read.
-// The engine's, never the page's: `noAnswerShow`.
-const unanswered = new WeakMap()
+// The errors of calls that the server said nothing of -> the notice of it.
+// The engine's, never the page's: `noticeShow`.
+const unsaid = new WeakMap()
 function noAnswer(call, why) {
   const error = new NotConfirmed(call.op, why, false)
-  unanswered.set(error, call.read)
+  unsaid.set(error, { marker: 'no-answer', heading: noAnswerHeading,
+    paragraph: call.read ? noAnswerReadText : noAnswerWriteText })
   return error
 }
 
@@ -1291,8 +1294,9 @@ function requestOf(name, id, data) {
   const init = { method: route.method, headers: {}, credentials: 'same-origin', cache: 'no-store' }
   if (route.method !== 'GET') {
     init.headers['content-type'] = 'application/json'
-    init.body = JSON.stringify(data)
-    return { url: path, init }
+    const taken = packsTake(name, data)
+    init.body = taken.body
+    return { url: path, init, taken }
   }
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(data)) {
@@ -1715,6 +1719,27 @@ function streamRetry(stream, ended) {
 export const action = Object.freeze(Object.fromEntries(
   Object.keys(routes).map((name) => [name, (id, data) => {
   const request = requestOf(name, id, data)
+  return request.taken !== undefined && request.taken.packs.length > 0 ?
+    callPacked(name, request) : callSend(name, request)
+}])))
+
+// A call with files: they go first, and then the call, which takes its place
+// in the page's order as it is sent. One whose file could not be sent is
+// not made, so nothing was changed.
+async function callPacked(name, request) {
+  try {
+    request.init.body = await packsSend(request.taken)
+  } catch (error) {
+    if (!(error instanceof PackFailed)) throw error
+    const made = new NotConfirmed(name, error.message, true)
+    unsaid.set(made, { marker: 'nothing-applied', heading: notPackedHeading,
+      paragraph: error.words })
+    throw made
+  }
+  return callSend(name, request)
+}
+
+function callSend(name, request) {
   if (order >= orderMax) throw new RangeError('this page has made its last call')
   order += 1
   const { entry, promise } = callMake({ op: name, order, read: routes[name].read })
@@ -1723,7 +1748,7 @@ export const action = Object.freeze(Object.fromEntries(
   if (routes[name].live && !state.outOfDate) streamOpen(name, request, { entry })
   else callPlain(entry, request)
   return promise
-}])))
+}
 
 // The document's own action, by its address: the key of its stream.
 function documentAction() {
@@ -1933,11 +1958,14 @@ if (!second) {
   globalThis[mark] = true
   // A name of the page's, as `kissly` is: a handler, a signals script's
   // function and an answer's js all read it bare, and a page's own
-  // `genId`, declared in any of them, is the one its code then means.
+  // `genId` or `pack`, declared in any of them, is the one its code then
+  // means.
   globalThis.genId = genId
+  globalThis.pack = pack
   globalThis.kissly = {
     action,
     genId,
+    pack,
     get ready() { return ready },
     debug: !development ? null : {
       record, options, pageId,

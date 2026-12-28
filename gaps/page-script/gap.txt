@@ -1,0 +1,8 @@
+open
+A page's script runs in no test.
+Seen in: the second building of the booking application, fault 91 (and 89, 90).
+Right: the page sends the price in pence, as the action takes it.
+Wrong: the page sends what was typed, pounds, so 12.50 an hour is saved as 13 pence.
+Found when: a test that fills in the page and presses its button fails on the wrong one.
+Today no step of a test runs a page's script: the test here sends what the page should send.
+The wrong one is known to be wrong: by reading. 12.50 typed is sent as 13, which the action takes for pence. A browser shows it.

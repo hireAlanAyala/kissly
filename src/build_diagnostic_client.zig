@@ -696,6 +696,24 @@ pub const texts_code = .{
             "before, and a page has no global of that name now",
         "write `action.{name}(...)` instead of `operation.{name}(...)`",
     ),
+    .client_pack_access_missing = error_text(
+        "a page packs a file and does not say who may see it",
+        "neither `public: true` nor `public: false`",
+        "a public file is shown to anybody who has its address, with nothing asked. A private " ++
+            "one is shown only by an action of yours (`page.pack`), which decides who sees it. " ++
+            "A file sent as one never becomes the other, so there is no default",
+        "write `{ public: false }`. Write `{ public: true }` only where anybody with the " ++
+            "address may see the file, as for a product's photo:",
+    ),
+    .client_pack_access_unread = error_text(
+        "the build cannot read who may see a packed file",
+        "not the word `true` or `false`",
+        "a public file is shown to anybody who has its address, so the build reads at each " ++
+            "`pack` which it is, and what is made elsewhere can be either",
+        "write the word in the call, `{ public: true }` or `{ public: false }`. For a page " ++
+            "with both, ask first and write two calls. Unless anybody with the " ++
+            "address may see the file, it is private:",
+    ),
     .client_document_write = error_text(
         "`document.write` in client code",
         "replaces the page",

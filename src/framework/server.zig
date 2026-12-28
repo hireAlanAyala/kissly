@@ -46,10 +46,15 @@ const ServerFailuresType = @import("server_failures.zig").ServerFailuresType;
 const ServerStreamRendersType = @import("server_stream_renders.zig").ServerStreamRendersType;
 const ServerAnswersType = @import("server_answers.zig").ServerAnswersType;
 const ServerFilesType = @import("server_files.zig").ServerFilesType;
+const ServerPacksType = @import("server_packs.zig").ServerPacksType;
+const ServerPacksFilesType = @import("server_packs_files.zig").ServerPacksFilesType;
+const ServerPacksExpiryType = @import("server_packs_expiry.zig").ServerPacksExpiryType;
+const ServerPacksWorkersType = @import("server_packs_workers.zig").ServerPacksWorkersType;
 const ServerProcessesType = @import("server_processes.zig").ServerProcessesType;
 const SidecarChannel = @import("server_processes.zig").SidecarChannel;
 const FailureWriter = @import("failure_record.zig").Writer;
 const FailureCause = @import("failure_record.zig").Cause;
+const Packs = @import("server_packs.zig").Packs;
 const TableSet = @import("storage.zig").TableSet;
 const log = marks.wrap_log(std.log.scoped(.server));
 const Trace = @import("../trace.zig");
@@ -252,6 +257,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// The engine's answers (`server_answers.zig`).
         pub const Answers = ServerAnswersType(App, Server);
         const Files = ServerFilesType(App, Server);
+        /// The packed files that a save names (`server_packs.zig`).
+        const Packing = ServerPacksType(App, Server);
+        const PackFiles = ServerPacksFilesType(App, Server);
+        const PackWorkers = ServerPacksWorkersType(App, Server);
+        pub const PackExpiry = ServerPacksExpiryType(App, Server);
         /// Its sidecar processes: who may pair, and whose kill is asked,
         /// recorded for its owner to carry out (`server_processes.zig`).
         pub const Processes = ServerProcessesType(Server);
@@ -551,6 +561,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         stream_owed: bool = false,
 
         wal: ?*Wal,
+        /// The packed files' side of the server: set after `init` by its
+        /// owner when the application packs files (`App.uses_pack`), and
+        /// null when it does not.
+        packs: ?*Packs = null,
         /// The failure record (`failure_record.zig`), when the server
         /// keeps one: set after `init` by whoever opened it, as
         /// `wire_sidecar` is called after it (main.zig, `failures_max`).
@@ -1012,7 +1026,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             for (0..requests_max) |_| {
                 assert(conn.state == .ready);
                 assert(conn.identity == null);
-                const result = Files.respond(server, conn) orelse {
+                const result = PackFiles.respond(server, conn) orelse
+                    Files.respond(server, conn) orelse {
                     return switch (server.request_admit(conn)) {
                         .admitted => .admitted,
                         .answered => .answered,
@@ -1080,7 +1095,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             switch (conn.state) {
                 .streaming => server.live.sent(server.connections, conn, server.tick_count),
                 .free, .receiving, .ready, .sending, .sending_file => unreachable,
-                .refusing, .ending, .closing => unreachable,
+                .refusing, .uploading, .ending, .closing => unreachable,
             }
         }
 
@@ -1090,7 +1105,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// deadline, the engine's build, and a stream's place. Every
         /// request that waits, in a queue or in a slot, was admitted:
         /// its identity and its deadline are the server's own state.
-        /// `.answered`: refused here, and its connection is closing.
+        /// `.answered`: refused here, and its connection is closing; or it
+        /// asks about an upload, and is answered or waits for that alone.
         fn request_admit(server: *Server, conn: *Connection) enum { admitted, answered } {
             assert(conn.state == .ready);
             assert(conn.waiting == .none);
@@ -1120,6 +1136,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     return .answered;
                 }
             }
+            // The framework's own address: no route of the project's sees it.
+            if (Packing.request_take(server, conn)) return .answered;
             // A stream's place, before any handler runs.
             if (native_route(request.method, request.path)) |route_result| {
                 const op = route_result.operation;
@@ -2308,6 +2326,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .{port},
             ) catch unreachable;
             try server.worker_dispatch.create(worker_shm_name);
+            PackWorkers.wire(server);
             log.info("worker shm transport: {s}", .{worker_shm_name});
             server.sidecar_bus_wired = true;
             // What the log left unresolved, now that nothing else can
@@ -2322,6 +2341,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.shm_bus.create_test(shm_on_frame, shm_on_broken, @ptrCast(server));
             server.shm_bus.set_ready();
             server.worker_dispatch = WorkerDispatch.init_test();
+            PackWorkers.wire(server);
             try server.sidecar_bus.init_pool(
                 allocator,
                 server.io,
@@ -2394,6 +2414,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
             server.maybe_accept();
             server.update_time();
+            Packing.tick(server);
+            PackExpiry.tick(server);
             server.state_machine.storage.changes_check();
             Saving.tick(server);
             // Resume suspended connections when slots are free. Busy faults
@@ -2989,7 +3011,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             };
 
             if (is_mutation) server.transaction_begin(slot);
-            var write_view = if (is_mutation and server.wal != null)
+            var write_view = if (is_mutation and server.writes_recorded())
                 Storage.WriteView.init_recording(sm.storage, &server.wal_record_scratch)
             else
                 Storage.WriteView.init(sm.storage);
@@ -3182,10 +3204,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// What a handle did that its transaction keeps, a Zig handle's
         /// or a sidecar's: what `transaction_end` commits and logs.
-        const HandleDone = struct {
+        pub const HandleDone = struct {
             operation: App.Operation,
             /// Its writes as the log holds them (`WriteView.recorded`):
-            /// empty on a server with no log, which counts them only.
+            /// empty when nothing reads them (`writes_recorded`), which
+            /// counts them only.
             writes: []const u8,
             write_count: u8,
             /// The workers it dispatched, as the log holds them.
@@ -3213,6 +3236,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
         };
 
+        /// Whether a mutation's writes are kept as bytes, for the log or
+        /// for the packed files they name.
+        fn writes_recorded(server: *const Server) bool {
+            return server.wal != null or App.uses_pack;
+        }
+
         /// Begin the transaction of `slot`'s mutation. It ends in the
         /// same dispatch, by `transaction_end` or `transaction_undo`.
         fn transaction_begin(server: *Server, slot: *PipelineSlot) void {
@@ -3237,6 +3266,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         }
 
         /// The one end of a mutation whose handle was accepted: the
+        /// packed files it names are claimed and the
         /// revoke is written after the handle's own writes, the entry is
         /// logged, the transaction commits, and only then is what the
         /// server holds in memory moved on, so that it never runs ahead
@@ -3245,8 +3275,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// read.
         ///
         /// Null when it committed. Otherwise the cause, with everything
-        /// rolled back: the revoke or the marker could not be written
-        /// (`Cause.of_own_write`), the log could not take the entry of a
+        /// rolled back: the revoke, the marker or a claim could not be
+        /// written (`Cause.of_own_write`), a file it names may not be
+        /// saved (`Cause.of_pack`), the log could not take the entry of a
         /// worker (`.no_log`), or the disk had no room for the entry or
         /// for the COMMIT (`.disk_full`).
         fn transaction_end(
@@ -3262,6 +3293,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(server.mutation_queue.first().? == idx);
             assert(slot.now_us > sm.mutation_committed_us);
 
+            // Before the log, which would hold what is refused.
+            if (Packing.claim(server, slot, &done)) |cause| {
+                server.transaction_undo(slot);
+                return cause;
+            }
             const op = if (server.wal) |wal| wal.op else 0;
             if (server.transaction_log(slot, &done)) |cause| {
                 // A worker entry whose own write failed took its place.
@@ -3387,7 +3423,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             };
         }
 
-        fn own_write_cause(storage: *const Storage) FailureCause {
+        /// Why a write of the server's own did not run, in the
+        /// transaction of a save: just now, and nothing ran since.
+        pub fn own_write_cause(storage: *const Storage) FailureCause {
             return Failures.database_cause(storage, FailureCause.of_own_write(storage.raw_fault));
         }
 
@@ -3399,7 +3437,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 // Another program's lock, a disk with no room, a clock
                 // that is wrong: trying again can work.
                 .database_locked, .disk_full, .clock_behind => .nothing_applied,
-                .query_failed => .failed,
+                .query_failed, .pack_expired, .pack_private => .failed,
                 else => {
                     assert(cause.of_statement());
                     return .failed;
@@ -3566,7 +3604,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// room the server lacks now (the pending index, the large
         /// response buffers) applied nothing, and asking again can work.
         /// The answer is read by `SidecarAnswer.parse_handle_answer`.
-        fn parse_combined_result_into_slot(
+        /// Inline: called at one place, for every request.
+        inline fn parse_combined_result_into_slot(
             server: *Server,
             slot: *PipelineSlot,
             data: []const u8,
@@ -3584,7 +3623,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     .failed => .failed,
                 };
             }
-            if (page_refused(slot)) |refused| return refused;
+            if (page_refused(server, slot)) |refused| return refused;
             if (!Workers.dispatches_have_log(
                 server,
                 slot.reference,
@@ -3612,7 +3651,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// operation and a cron's run have no browser and no render (the
         /// SDK renders only for a CALL with a visitor): any page from
         /// them is a violation, as a session change from them is.
-        fn page_refused(slot: *const PipelineSlot) ?CancelOutcome {
+        fn page_refused(server: *Server, slot: *PipelineSlot) ?CancelOutcome {
             assert(slot.stage == .handle_pending);
             const html_len = slot.sidecar.html_len;
             assert(slot.sidecar.html_offset + html_len <= slot.sidecar.handle_len);
@@ -3628,6 +3667,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 });
                 return .violation;
             };
+            if (App.uses_pack and slot.sidecar.handle_pack) {
+                return Packing.page_refused(server, slot, conn);
+            }
             if (slot.stream != null) return StreamRenders.stream_page_refused(slot);
             if (slot.sidecar.items_kept) return Answers.refused(slot, conn);
             // Pair: refused where it was read otherwise (`items_read`).
@@ -3643,13 +3685,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// whole, nothing of it applied, with a warning. Reserved here,
         /// before `.execute_writes`, because a page that cannot be sent
         /// must not leave its writes behind.
-        fn page_buffer_reserve(server: *Server, slot: *PipelineSlot) bool {
+        /// Inline: called at one place, for every request.
+        inline fn page_buffer_reserve(server: *Server, slot: *PipelineSlot) bool {
             assert(slot.stage == .handle_pending);
             assert(slot.response_large == null);
             const conn = slot.connection orelse return true;
             // A stream's page is sent from the connection's own buffer
             // (`stream_page_refused`).
             if (slot.stream != null) return true;
+            if (App.uses_pack and slot.sidecar.handle_pack) return true;
             if (slot.sidecar.items_kept) {
                 if (Answers.fits_connection(slot, conn)) return true;
             } else {
@@ -3833,7 +3877,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
             const sm = server.state_machine;
             server.transaction_begin(slot);
-            var write_view = if (server.wal != null)
+            var write_view = if (server.writes_recorded())
                 Storage.WriteView.init_recording(sm.storage, &server.wal_record_scratch)
             else
                 Storage.WriteView.init(sm.storage);
@@ -3850,7 +3894,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // recorded whole when there is a log.
             const writes = write_view.recorded();
             assert(write_view.record_count == slot.sidecar.handle_write_count);
-            if (server.wal != null) assert(writes.len == slot.sidecar.handle_writes_len);
+            if (server.writes_recorded()) assert(writes.len == slot.sidecar.handle_writes_len);
             return server.transaction_end(slot, .{
                 .operation = slot.sidecar.operation,
                 .writes = writes,
@@ -4202,15 +4246,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                             told.reference,
                         );
                     } else {
-                        // A navigation whose write answered for the
-                        // page's script: its page says it needs it.
                         const cause = if (failure) |value| value.cause else null;
-                        const needs_script = cause == .items_undeliverable and
-                            told.conn.client() == .navigation;
                         server.failure_respond(
                             told.conn,
                             page,
-                            if (needs_script) .needs_script else .outcome,
+                            failure_page.Words.of(cause, told.conn.client()),
                             told.session,
                             told.reference,
                         );
@@ -4286,7 +4326,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // answer over the connection's own, and refused one over that.
             const buffer = slot.response_large;
             const send_buf: []u8 = if (buffer) |large| large else &conn.send_buf;
-            const response = if (slot.sidecar.items_kept) response: {
+            const response = if (App.uses_pack and slot.sidecar.handle_pack)
+                Packing.page_write(server, slot, conn)
+            else if (slot.sidecar.items_kept) response: {
                 const cookie_header = http_response.format_cookie_header(
                     &slot.identity.?,
                     slot.sidecar.handle_session,
@@ -4673,7 +4715,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
         }
 
-        fn deadline_passed(server: *const Server, conn: *const Connection) bool {
+        pub fn deadline_passed(server: *const Server, conn: *const Connection) bool {
             assert(conn.identity != null);
             return server.tick_count -% conn.dispatched_tick >= constants.request_deadline_ticks;
         }
@@ -4729,7 +4771,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     .receiving => connections_receiving += 1,
                     .ready => connections_ready += 1,
                     .sending, .sending_file => connections_sending += 1,
-                    .refusing, .streaming, .ending, .closing, .free => {},
+                    .refusing, .uploading, .streaming, .ending, .closing, .free => {},
                 }
             }
             // Pair: the sum of by-state counters equals the total active count.
@@ -4878,11 +4920,18 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         fn invariants_waiting(server: *const Server) void {
             var waiting_slot: u32 = 0;
             var waiting_turn: u32 = 0;
+            var waiting_pack: u32 = 0;
             for (server.connections) |*conn| switch (conn.waiting) {
                 .none => {},
                 .slot => waiting_slot += 1,
                 .mutation_turn => waiting_turn += 1,
+                .pack => waiting_pack += 1,
             };
+            if (App.uses_pack) {
+                assert(waiting_pack == server.packs.?.connections_waiting());
+            } else {
+                assert(waiting_pack == 0);
+            }
             const queues = [_]struct { ?*Connection, ?*Connection, Connection.Waiting, u32 }{
                 .{ server.suspended_head, server.suspended_tail, .slot, waiting_slot },
                 .{

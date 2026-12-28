@@ -17,18 +17,21 @@
 
 import { failureRead, failureSaid } from "./failure_data.ts";
 import { AsyncResource } from "node:async_hooks";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { spawnSync } from "node:child_process";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { lookWait, WorkerHost } from "../src/worker_host.ts";
 import { workerSlotsOpen, type WorkerSlots } from "../src/worker_slot.ts";
 import { action } from "../src/action.ts";
+import { pack, unpack } from "../src/pack.ts";
 import { assert } from "../src/assert.ts";
 import { crcFrame } from "../src/shm_layout.ts";
 import { shmAddon } from "../src/shm_client.ts";
 import {
   buildCallFrame, FailureClass, failure_text_max, HandoffRegion, ResultFlag, SqlFault, worker_queries_max,
-  worker_result_max,
+  worker_result_max, WorkerQueryMode,
 } from "../src/protocol_generated.ts";
 
 let failed = 0;
@@ -155,6 +158,17 @@ const workerFunctions: Record<string, any> = Object.assign(Object.create(null), 
     },
     timeout_ms: 30_000, failed: "note_failed", operations: [],
   },
+  files: {
+    fn: async () => {
+      const make = seen.files as () => Promise<unknown>;
+      try {
+        seen.made = await make();
+      } catch (e: any) {
+        seen.made = e;
+      }
+    },
+    timeout_ms: 30_000, failed: "note_failed", operations: [],
+  },
   waits: {
     fn: async (ctx: any, db: any) => {
       await held();
@@ -174,6 +188,26 @@ const OperationValues = Object.freeze(Object.assign(Object.create(null), {
 }));
 
 const reported: string[] = [];
+
+/** The store the tests' files are in: it answers each request by the next
+ *  of `storeAnswers`, a status and a body, or by hanging up. */
+type Stored = { status: number; body?: string } | "hang up";
+let storeAnswers: Stored[] = [];
+let storeRefuses = false;
+const storeAsked: { method: string; headers: IncomingMessage["headers"]; body: string }[] = [];
+const store = createServer(async (request: IncomingMessage, response: ServerResponse) => {
+  const parts: Buffer[] = [];
+  for await (const part of request) parts.push(part as Buffer);
+  storeAsked.push({
+    method: request.method!, headers: request.headers, body: Buffer.concat(parts).toString(),
+  });
+  const answer = storeAnswers.shift();
+  if (answer === undefined || answer === "hang up") return void request.socket.destroy();
+  response.writeHead(answer.status);
+  response.end(answer.body ?? "");
+});
+await new Promise<void>((resolve) => { store.listen(0, "127.0.0.1", resolve); });
+const storePort = (store.address() as AddressInfo).port;
 
 /** The server's view of a region: its bytes, and its own record of each
  *  slot's standing assignment and of the queries it answered. */
@@ -290,6 +324,34 @@ function rowSet(values: (number | bigint)[]): Buffer {
   return set;
 }
 
+/** What the server says of a file: a row of an address, a type, and a
+ *  name or a size. The address is the test's store's. */
+function fileRow(third: string | number): Buffer {
+  const text = (value: string) => {
+    const bytes = Buffer.from(value);
+    const out = Buffer.alloc(3 + bytes.length);
+    out[0] = 0x03;
+    out.writeUInt16BE(bytes.length, 1);
+    bytes.copy(out, 3);
+    return out;
+  };
+  const names = ["address", "type", typeof third === "string" ? "name" : "size"];
+  const head = Buffer.alloc(2);
+  head.writeUInt16BE(names.length, 0);
+  const count = Buffer.alloc(4);
+  count.writeUInt32BE(1, 0);
+  const size = Buffer.alloc(9);
+  size[0] = 0x01;
+  if (typeof third === "number") size.writeBigInt64LE(BigInt(third), 1);
+  return Buffer.concat([
+    head,
+    ...names.map((name) => Buffer.concat([Buffer.from([0, name.length]), Buffer.from(name)])),
+    count,
+    text(`http://127.0.0.1:${storePort}/file?signature=secret`), text("image/jpeg"),
+    typeof third === "string" ? text(third) : size,
+  ]);
+}
+
 /** Play the server for a slot, on its turn (`turn = g + k`, the next k):
  *  answer the QUERY with a row set of the query's one integer parameter
  *  (or none), with why there is none for SQL with a `WHERE x`, or with 2^53 + 1
@@ -312,13 +374,17 @@ function serverAnswer(region: Region, slot: number, queries: string[]): void {
   const paramCount = frame[13 + sqlLength + 1];
   const param = paramCount === 1 ? Number(frame.readBigInt64LE(13 + sqlLength + 3)) : 1;
   queries.push(sql);
-  const fails = sql.includes("WHERE x");
+  const mode = frame[13 + sqlLength];
+  if (mode >= WorkerQueryMode.pack) queries.push(frame.subarray(13 + sqlLength).toString("hex"));
+  const fails = sql.includes("WHERE x") || storeRefuses;
   const resultHeader = Buffer.alloc(1 + 8 + 2 + 1);
   resultHeader[0] = 0x13;
   resultHeader.writeBigUInt64BE(requestId, 1);
   resultHeader.writeUInt16BE(queryId, 9);
   resultHeader[11] = fails ? SqlFault.sql : 0;
   const rows = fails ? Buffer.from("\0\x11no such column: x")
+    : mode === WorkerQueryMode.pack ? fileRow("/kissly-pack/the-name")
+    : mode === WorkerQueryMode.unpack ? fileRow(5)
     : sql.includes("huge") ? rowSet([2n ** 53n + 1n]) : rowSet([param, param + 1]);
   requestWrite(region, slot, Buffer.concat([resultHeader, rows]));
   region.answered[slot] += 1;
@@ -853,6 +919,112 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
       noId.stderr.includes(`error: TIGERWEB_PROCESS is ${JSON.stringify(text)}`),
       `${noId.status} ${noId.stderr}`);
   }
+}
+
+// --- A run's files (pack.ts): the server gives the address, and the bytes
+// go between this process and the store. A store that could not answer is
+// asked again; one that refuses is not; no message holds the address.
+{
+  console.log("a run's files:");
+  const filesRun = async (
+    make: () => Promise<unknown>, answers: Stored[], stops = false,
+  ): Promise<{ made: any; queries: string[]; asked: typeof storeAsked }> => {
+    const { region, host } = regionWithHost();
+    storeAnswers = answers;
+    storeAsked.length = 0;
+    seen.files = make;
+    seen.made = undefined;
+    const queries: string[] = [];
+    dispatch(region, 0, mine, 80n, "files", "{}");
+    const until = Date.now() + 20_000;
+    while (answerOf(region, 0) === null && Date.now() < until) {
+      serverAnswer(region, 0, queries);
+      host.poll();
+      if (stops && storeAsked.length > 0) stop(region, 0);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    return { made: seen.made, queries, asked: [...storeAsked] };
+  };
+  const messageOf = (made: any): string => made instanceof Error ? made.message : String(made);
+  const name = "/kissly-pack/p";
+  const bytes = encoder.encode("bytes");
+  const jpeg = { type: "image/jpeg", public: true };
+
+  let run = await filesRun(() => unpack(name, {}), [{ status: 200, body: "hello" }]);
+  check("unpack: the bytes", run.made instanceof Uint8Array && decoder.decode(run.made) === "hello",
+    messageOf(run.made));
+  check("unpack: asks the server its one parameter, the name, with no SQL",
+    run.queries.at(-1) === Buffer.concat([
+      Buffer.from([WorkerQueryMode.unpack, 1, 0x03, 0, name.length]), Buffer.from(name),
+    ]).toString("hex"), run.queries.at(-1));
+  run = await filesRun(() => pack(bytes, jpeg), [{ status: 200 }]);
+  check("pack: the name", run.made === "/kissly-pack/the-name", messageOf(run.made));
+  check("pack: the bytes, once, with what the address was signed for", run.asked.length === 1 &&
+    run.asked[0].method === "PUT" && run.asked[0].body === "bytes" &&
+    run.asked[0].headers["content-type"] === "image/jpeg" &&
+    run.asked[0].headers["content-encoding"] === "identity" &&
+    run.asked[0].headers["if-none-match"] === "*" &&
+    run.asked[0].headers["content-length"] === "5", JSON.stringify(run.asked));
+  check("pack: public is asked for as 1", run.queries.at(-1)!.endsWith("010100000000000000"),
+    run.queries.at(-1));
+  run = await filesRun(() => pack(bytes, { type: "image/jpeg", public: false }),
+    [{ status: 200 }]);
+  check("pack: private is asked for as 0", run.queries.at(-1)!.endsWith("010000000000000000"),
+    run.queries.at(-1));
+
+  // A buffer the worker writes over while the store is asked again.
+  const reused = encoder.encode("first");
+  run = await filesRun(() => {
+    const packed = pack(reused, jpeg);
+    reused.fill(0x78);
+    return packed;
+  }, ["hang up", { status: 503 }, { status: 412 }]);
+  check("pack: asked again after no answer and a 503; there already is there",
+    run.made === "/kissly-pack/the-name" && run.asked.length === 3, messageOf(run.made));
+  check("pack: the same bytes each time", run.asked.every((one) => one.body === "first"));
+  run = await filesRun(() => unpack(name, {}),
+    [{ status: 200, body: "hell" }, { status: 200, body: "hello" }]);
+  check("unpack: a part is not the file", run.made instanceof Uint8Array &&
+    decoder.decode(run.made) === "hello" && run.asked.length === 2, messageOf(run.made));
+
+  const refusals: Array<[string, () => Promise<unknown>, Stored[], number, RegExp]> = [
+    ["unpack: no such file", () => unpack(name, {}), [{ status: 404 }], 1, /has no such file/],
+    ["unpack: a redirect is not followed", () => unpack(name, {}),
+      [{ status: 302 }, { status: 302 }, { status: 302 }], 3, /did not answer|answered 302/],
+    ["pack: refused is refused", () => pack(bytes, jpeg), [{ status: 403 }], 1, /answered 403/],
+    ["pack: down is down", () => pack(bytes, jpeg), [], 3, /did not answer.*asked 3 times/],
+    ["pack: text is no bytes", () => pack("text" as any, jpeg), [], 0, /bytes is a string/],
+    ["pack: options left out", () => (pack as any)(bytes), [], 0, /last argument is left out/],
+    ["pack: a type is given", () => pack(bytes, {} as any), [], 0, /type is undefined/],
+    ["pack: who may see it is said", () => pack(bytes, { type: "a" } as any), [], 0,
+      /not said who may see the file\. Write public: false, .* or public: true, /],
+    ["pack: public is a boolean", () => pack(bytes, { type: "a", public: "no" } as any), [], 0,
+      /not said who may see the file: public is a string/],
+    ["pack: no other option", () => pack(bytes, { type: "a", private: true } as any), [], 0,
+      /options has "private"/],
+    ["unpack: options left out", () => (unpack as any)(name), [], 0, /last argument is left out/],
+    ["unpack: no options", () => unpack(name, { type: "a" } as any), [], 0, /options has "type"/],
+    ["unpack: a name", () => unpack(null as any, {}), [], 0, /name is null/],
+  ];
+  for (const [what, make, answers, asked, words] of refusals) {
+    run = await filesRun(make, answers);
+    check(what, run.made instanceof Error && words.test(run.made.message) &&
+      run.asked.length === asked && !/secret|signature/.test(run.made.message),
+      `${run.asked.length} ${messageOf(run.made)}`);
+  }
+  storeRefuses = true;
+  run = await filesRun(() => pack(bytes, jpeg), []);
+  storeRefuses = false;
+  check("pack: the server's refusal, and the store is not asked",
+    messageOf(run.made) === "pack: no such column: x" && run.asked.length === 0,
+    messageOf(run.made));
+
+  run = await filesRun(() => pack(bytes, jpeg), ["hang up", "hang up", "hang up"], true);
+  check("a run the server stops asks no more, and says why", run.asked.length === 1 &&
+    /the run of \.files has ended/.test(messageOf(run.made)), messageOf(run.made));
+  const outside = await pack(bytes, jpeg).catch((e) => e);
+  check("outside a worker: refused", /only a \[worker\] can call it/.test(messageOf(outside)),
+    messageOf(outside));
 }
 
 for (const name of made) unlinkSync(`/dev/shm/${name}`);

@@ -1,0 +1,9 @@
+open
+A worker's own code runs in no test.
+Seen in: both buildings of the booking application (the second: faults 92 and 94).
+Put off by the owner: a worker is kept small and decides nothing (docs/internal/decision-workers-carry.md).
+Right: the worker says `paid` for a yes, `refused` for a no, and fails for any other answer, so the payment stays unknown.
+Wrong: any answer that is not a yes counts as a no: a payment still pending is called refused, and a second card can be charged.
+Found when: a test that runs the worker's code against an answer of `pending` fails on the wrong one.
+Today a test says how a worker ended and never runs it.
+The wrong one is known to be wrong: by reading. The stand-in answers `pending` for a card named neither good nor bad, and the worker then says `refused`.

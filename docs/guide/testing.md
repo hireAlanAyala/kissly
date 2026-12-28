@@ -221,6 +221,16 @@ cookie she was given.
 `let` is also how to have a value that is wrong on purpose:
 `let wrong = SELECT printf('%06d', (code + 1) % 1000000) FROM login_codes`.
 
+## A file that somebody adds
+
+```test
+ann packs $cat_photo jpg 482130 public
+```
+
+`$cat_photo` is then the name of that file, for an action's data. The line
+always says who may see it, `private` or `public`. See
+[files](files.md#test-it).
+
 ## Steps that every test needs
 
 Most tests begin with somebody who signs in. Write those steps once, in a
@@ -249,7 +259,8 @@ phone plays sign_in {"email": "ann@example.com"}
   or a `$name` of the test. A list sees nothing else of the test, so an id
   that its steps need is given too: `"order": "$order"`.
 - **What is left afterwards** is the person's cookie and the rows, as
-  after any steps. The list's `let` values are gone, so a test can play it
+  after any steps. The values that its
+  `let`s and files had are gone, so a test can play it
   as often as it likes.
 
 The rest is as in a test. Each step says what it answers, and a list
@@ -370,7 +381,7 @@ failed: a payment whose outcome is not known is tried again as the same charge
 The order of fields does not matter; the order in an array does. `5`,
 `"5"` and `5.0` are three values, as in a row, and `null` is not a field
 left out. TypeScript sends a whole number as `5`. A `$name` is a whole
-value, and has one already: an id the test has used, or a `let`.
+value, and has one already: an id the test has used, a `let` or a file.
 
 **What it proves** is what your action asked for: this charge, of this
 amount, with this key. **What it does not** is what the worker's own
@@ -485,7 +496,9 @@ It came in a run of 200 requests. `check` took out every step it fails
 without, and wrote the three that are left as a test.
 
 Mend it, and run `check` again. Those it found are played first: one that
-still fails is shown again, and one that does not is said to hold.
+still fails is shown again, and one that does not is said to hold. When
+such a test needs a line more before it passes, as how a worker it asked
+for ends, that is said too: only you know which end is right.
 Then run the `mv`, and it is a test like your own. Read its last `->`
 line first: it is what your action answers now, and you know whether that
 is right. Change its first line to the rule it now holds.

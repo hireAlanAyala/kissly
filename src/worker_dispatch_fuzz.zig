@@ -722,7 +722,7 @@ fn refused_query(fuzz: *Fuzz, slot: u8) void {
     std.mem.writeInt(u16, payload[0..2], fuzz.prng.int(u16), .big); // query_id.
     std.mem.writeInt(u16, payload[2..4], sql_len, .big);
     @memset(payload[4..][0..sql_len], ' ');
-    payload[4 + @as(usize, sql_len)] = fuzz.prng.range_inclusive(u8, 0, 1); // mode.
+    payload[4 + @as(usize, sql_len)] = fuzz.prng.range_inclusive(u8, 0, 3); // mode.
     payload[5 + @as(usize, sql_len)] = 0; // param_count.
     const run = &fuzz.models[slot];
     const pair = &wd.region.?.slots[slot];

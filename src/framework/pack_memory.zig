@@ -74,6 +74,8 @@ pub const Memory = struct {
     const Entry = struct {
         /// Null: a free place.
         object: ?Object = null,
+        /// False for a file that is only there (`put_unread`).
+        bytes: bool = true,
     };
 
     /// What happened, for a fuzzer to ask whether it saw everything.
@@ -201,9 +203,10 @@ pub const Memory = struct {
     pub fn link(
         store: *const Memory,
         object: *const Object,
+        download: []const u8,
         buffer: *[pack_store.link_size_max]u8,
     ) []const u8 {
-        return pack_link.write(buffer, object, store.now_ms, &store.link_key);
+        return pack_link.write(buffer, object, download, store.now_ms, &store.link_key);
     }
 
     // For the simulator and the tests.
@@ -231,11 +234,24 @@ pub const Memory = struct {
         return store.entry_find(object) != null;
     }
 
+    /// A file that is there from now on, whole, and whose bytes nobody will
+    /// ask for: of any size, so that a test can add one of the largest.
+    /// Asking for them is a mistake of the caller's.
+    pub fn put_unread(store: *Memory, object: *const Object) void {
+        assert(object.size <= pack_store.size_max);
+        assert(store.entry_find(object) == null);
+        const entry = for (store.entries) |*entry| {
+            if (entry.object == null) break entry;
+        } else @panic("the memory store is full: give it more objects_max");
+        entry.* = .{ .object = object.*, .bytes = false };
+    }
+
     /// The bytes a browser that follows `address` now is sent.
     pub fn link_follow(store: *const Memory, address: []const u8) ?[]const u8 {
-        const object = pack_link.open(address, store.now_ms, &store.link_key) orelse return null;
-        const index = store.entry_find(&object) orelse return null;
-        return store.entry_bytes(index)[0..object.size];
+        const opened = pack_link.open(address, store.now_ms, &store.link_key) orelse return null;
+        const index = store.entry_find(&opened.object) orelse return null;
+        assert(store.entries[index].bytes);
+        return store.entry_bytes(index)[0..opened.object.size];
     }
 
     // Inside.
@@ -330,6 +346,7 @@ pub const Memory = struct {
             else
                 .not_there,
             .get => |*get| if (store.entry_find(&get.object)) |entry| {
+                assert(store.entries[entry].bytes);
                 const size = get.object.size;
                 const bytes = store.entry_bytes(entry)[0..size];
                 stdx.copy_disjoint(.exact, u8, get.into[0..size], bytes);
@@ -399,7 +416,7 @@ pub const Memory = struct {
         const index = for (store.entries, 0..) |*entry, index| {
             if (entry.object == null) break index;
         } else @panic("the memory store is full: give it more objects_max");
-        store.entries[index].object = object.*;
+        store.entries[index] = .{ .object = object.* };
         const target = store.entry_bytes(index);
         stdx.copy_disjoint(.exact, u8, target[0..object.size], bytes[0..object.size]);
     }
@@ -460,6 +477,48 @@ const TestHarness = struct {
 
     pub const runs_max = pack_contract.runs_max_faulty;
 };
+
+test "pack memory: a file that is only there is told, listed and deleted as any" {
+    var store = try Memory.init(testing.allocator, 1_798_300_800_123, .{
+        .seed = 1,
+        .objects_max = 2,
+        .object_size_max = 1,
+    });
+    defer store.deinit(testing.allocator);
+
+    store.faults_stop();
+    const object: Object = .{
+        .kind = .private,
+        .time_ms = store.now_ms,
+        .random = 7,
+        .size = pack_store.size_max,
+        .extension = .pdf,
+    };
+    store.put_unread(&object);
+    try testing.expect(store.has(&object));
+
+    var listed: [2]Object = undefined;
+    const requests = [_]Request{
+        .{ .stat = object },
+        .{ .list = .{ .kind = .private, .hour = object.hour(), .after = null, .into = &listed } },
+        .{ .delete = object },
+        .{ .stat = object },
+    };
+    const answers = [_]Answer{
+        .{ .there = object.size },
+        .{ .listed = .{ .count = 1, .more = false } },
+        .deleted,
+        .not_there,
+    };
+    for (requests, answers) |request, answer| {
+        var call: Call = .{ .request = request };
+        store.submit(&call);
+        store.tick(store.now_ms + usual_ms_max);
+        try testing.expectEqual(answer, call.answer.?);
+    }
+    try testing.expect(listed[0].equal(&object));
+    try testing.expect(!store.has(&object));
+}
 
 test "pack memory: the contract, unsure and slow, and without a fault" {
     var bytes_large: [4096]u8 = undefined;

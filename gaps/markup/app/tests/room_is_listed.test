@@ -1,0 +1,7 @@
+test: a room that was saved is on the list
+
+ann POST /rooms/$room {"name": "Room 1"}
+    -> save_room ok
+ann GET /
+    -> list_rooms ok
+    shows "Room 1"

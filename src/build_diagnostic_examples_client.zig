@@ -528,6 +528,20 @@ pub fn example_code(kind: Kind) ?Example {
             .at = "operation",
             .name = "save_note",
         },
+        .client_pack_access_missing => .{
+            .path = ts,
+            .source = page("<input type=\"file\" onchange=\"action.save_note(null, " ++
+                "{ file: pack(this.files[0], {}) })\">"),
+            .at = "pack",
+            .help_code = "pack(this.files[0], { public: false })",
+        },
+        .client_pack_access_unread => .{
+            .path = ts,
+            .source = page("<input type=\"file\" onchange=\"action.save_note(null, " ++
+                "{ file: pack(this.files[0], { public: shared }) })\">"),
+            .at = "shared",
+            .help_code = "pack(this.files[0], { public: false })",
+        },
         .client_document_write => .{
             .path = ts,
             .source = page("<button onclick=\"document.write('x')\">x</button>"),

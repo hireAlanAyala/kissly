@@ -10,7 +10,6 @@ const std = @import("std");
 const assert = std.debug.assert;
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
-const project_tests_check_random = @import("project_tests_check_random.zig");
 const Shell = @import("shell.zig");
 
 /// Run `tiger-web check` in the project, and hold it to its exit code
@@ -191,7 +190,6 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    const arena = shell.arena.allocator();
     try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
 
@@ -203,15 +201,63 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     // fewer cores than the lanes they are made in.
     try check_expect(shell, project, 0, items_passed);
     try cores_few_expect(shell, project, items_passed);
+    try handlers_write(dir);
+    try tests_passing(shell, project, dir);
+    try tests_failing(shell, project, dir, &failing);
+}
+
+test "scaffolded project: check plays a worker's ends, the clock and crons" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try items_write(dir);
+    try tests_workers(shell, project, dir);
+}
+
+test "scaffolded project: check refuses a wrong test, and runs the handlers as they are now" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try items_write(dir);
+    try tests_refused(shell, project, dir);
+    try handlers_changed(shell, project, dir);
+}
+
+/// A test of the scaffold's actions, and three actions more.
+pub fn items_write(dir: std.fs.Dir) !void {
+    try dir.makeDir("tests");
+    try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
+    try handlers_write(dir);
+}
+
+fn handlers_write(dir: std.fs.Dir) !void {
     try dir.writeFile(.{ .sub_path = "src/keep_item.ts", .data = keep_item });
     try dir.writeFile(.{ .sub_path = "src/drop_item.ts", .data = drop_item });
     try dir.writeFile(.{ .sub_path = "src/list_kept.ts", .data = list_kept });
-    try tests_passing(shell, project, dir);
-    try tests_failing(shell, project, dir, &failing);
-    try tests_workers(shell, project, dir);
-    try project_tests_check_random.check(shell, project, dir);
-    try tests_refused(shell, project, dir);
+}
 
+fn handlers_changed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const arena = shell.arena.allocator();
     // The handler that runs is the project's, as it is now: one that
     // throws fails, and one the build refuses is not run.
     const path = "src/list_items.ts";

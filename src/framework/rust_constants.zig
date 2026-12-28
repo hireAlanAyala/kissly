@@ -161,6 +161,11 @@ const constants = [_]Constant{
     ),
     constant("selector_max", "The most bytes of a selector.", protocol.selector_max),
     constant(
+        "pack_download_max",
+        "The most bytes of the name a packed file is saved under.",
+        @import("pack_store.zig").download_size_max,
+    ),
+    constant(
         "response_large_max",
         "The largest buffer the server writes an answer from.",
         @import("http.zig").response_large_max,

@@ -33,9 +33,10 @@ export const plain = {
   // An attribute node, an event, a response, a URLSearchParams, a number.
   attribute: ['name'], event: ['target'], response: ['body'], query: ['toString'], b: ['toString'],
   // The engine's records: a binding and its part, a step of a decision, a
-  // route of the build's table, a request's init, the NotConfirmed being made.
+  // route of the build's table, a request's init, its data and files as
+  // pack.js took them, the NotConfirmed being made.
   part: ['id'], binding: ['part', 'name'], step: ['target', 'action'], s: ['action'],
-  route: ['method'], init: ['body'], this: ['name'],
+  route: ['method'], init: ['body'], taken: ['body'], packs: ['length'], this: ['name'],
 }
 
 // A module with no DOM in it at all names none of these: the arrival rules,

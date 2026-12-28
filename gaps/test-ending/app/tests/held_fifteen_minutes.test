@@ -1,0 +1,12 @@
+test: a booking is held for fifteen minutes
+
+ann POST /bookings/$booking
+    -> book ok
+after 14m
+ann GET /bookings/$booking
+    -> show_booking ok
+    shows "Held for you."
+after 1m
+ann GET /bookings/$booking
+    -> show_booking ok
+    shows "No longer held."

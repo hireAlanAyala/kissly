@@ -26,6 +26,7 @@ const assert = std.debug.assert;
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_steps = @import("check_steps.zig");
 const failure_record = @import("framework/failure_record.zig");
+const pack_name = @import("framework/pack_name.zig");
 const parse = @import("framework/parse.zig");
 const protocol = @import("framework/protocol.zig");
 const sim_records = @import("sim_records.zig");
@@ -132,6 +133,11 @@ pub fn cause_words(cause: failure_record.Cause) []const u8 {
             "nothing of it is saved",
         .write_failed => "the database refused a write, and nothing of it is saved",
         .refusal_unkept => "it wrote, and then refused without `keep: true`",
+        .pack_expired => "it saved a file that was added over an hour before and never saved, " ++
+            "and nothing of it is saved",
+        .pack_private => "it saved the name of a private file that none of its rows holds, and " ++
+            "nothing of it is saved",
+        .pack_not_shown => "its render answered with a file that cannot be shown",
         .status_unknown => "its status is not one the build read in it",
         .get_writes => "a GET wrote",
         .no_room => "there was no room for what it asked for, and nothing of it is saved",
@@ -471,9 +477,12 @@ pub fn data_write(writer: anytype, data: []const u8, names: []const Name) !void 
                 const bounds = parse.json_string_bounds(data, pos).?;
                 assert(bounds.first == pos + 1);
                 const text = data[bounds.first..bounds.end];
-                // An id says nothing to a person. Any other value is
-                // shown as it is, beside the name the test wrote.
-                const name = if (stdx.parse_uuid(text) == null) null else name_of(names, text);
+                // An id says nothing to a person, nor does what a file is
+                // called. Any other value is shown as it is, beside the
+                // name the test wrote.
+                const id = stdx.parse_uuid(text) != null or
+                    std.mem.startsWith(u8, text, pack_name.prefix);
+                const name = if (id) name_of(names, text) else null;
                 if (name) |known| {
                     try writer.print("\"${s}\"", .{known});
                 } else {
@@ -603,12 +612,17 @@ test "failure: what a worker was given is shown as a test writes it" {
     const names = [_]Name{
         .{ .name = "order", .shown = "order", .value = .{ .text = id } },
         .{ .name = "code_2", .shown = "code", .value = .{ .text = "4000" } },
+        .{ .name = "photo", .shown = "photo", .value = .{ .text = "/kissly-pack/p0.jpg" } },
     };
     const cases = [_][2][]const u8{
         .{ "{}", "{}" },
         .{
             "{\"key\":\"" ++ id ++ "\",\"a\":[1,5.0,\"4000\",{\"b\":null}]}",
             "{\"key\": \"$order\", \"a\": [1, 5.0, \"4000\", {\"b\": null}]}",
+        },
+        .{
+            "{\"photo\":\"/kissly-pack/p0.jpg\",\"other\":\"/kissly-pack/p1.jpg\"}",
+            "{\"photo\": \"$photo\", \"other\": \"/kissly-pack/p1.jpg\"}",
         },
         .{ "{ \"a\" : \"x, y: \\\" z\" }", "{\"a\": \"x, y: \\\" z\"}" },
     };

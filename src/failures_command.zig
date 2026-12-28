@@ -687,7 +687,7 @@ fn items_decode(
             ) });
             continue;
         };
-        // A placement's selector ends at its line feed; a list the
+        // A placement's selector and a file's name end at a line feed; a list the
         // server refused may lack one, and is shown as it is.
         const selector_end = std.mem.indexOfScalar(u8, bytes, '\n') orelse bytes.len;
         try fields.append(.{ .label = label, .value = switch (kind) {
@@ -696,6 +696,15 @@ fn items_decode(
                 @tagName(kind),
                 try bytes_text(arena, bytes),
             }),
+            .pack => if (selector_end + 1 < bytes.len)
+                try std.fmt.allocPrint(arena, "the file {s}, saved as {s}", .{
+                    try bytes_text(arena, bytes[0..selector_end]),
+                    try bytes_text(arena, bytes[selector_end + 1 ..]),
+                })
+            else
+                try std.fmt.allocPrint(arena, "the file {s}", .{
+                    try bytes_text(arena, bytes[0..selector_end]),
+                }),
             .append, .prepend, .before, .after => try std.fmt.allocPrint(
                 arena,
                 "{s} {s}, {d} bytes of html",
@@ -1539,6 +1548,37 @@ test "failures command: an answer is decoded, and two are compared by what they 
     // Cut short: said, not trusted.
     const cut = try answer_decode(arena, "handle_render", recorded_bytes[0..20], version);
     try testing.expectEqualStrings("cut short", cut.fields[cut.fields.len - 1].label);
+}
+
+test "failures command: an answer that is a file says which, and the name it is saved under" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const cases = [_][2][]const u8{
+        .{
+            "/kissly-pack/v01.pdf\npayslip.pdf",
+            "/kissly-pack/v01.pdf, saved as payslip.pdf",
+        },
+        .{ "/kissly-pack/v01.pdf\n", "/kissly-pack/v01.pdf" },
+        // Of a sidecar whose answer was refused.
+        .{ "/kissly-pack/v01.pdf", "/kissly-pack/v01.pdf" },
+    };
+    for (cases) |case| {
+        const item, const said = case;
+        var buffer: [256]u8 = undefined;
+        const bytes = test_handle_answer(&buffer, "ok", item);
+        buffer[bytes.len - item.len - 5] = @intFromEnum(protocol.ItemKind.pack);
+        const answer = try answer_decode(
+            arena_instance.allocator(),
+            "handle_render",
+            bytes,
+            protocol.protocol_version,
+        );
+        const field = answer.fields[answer.fields.len - 1];
+        try testing.expectEqualStrings("item 1", field.label);
+        try testing.expect(std.mem.startsWith(u8, field.value, "the file "));
+        try testing.expectEqualStrings(said, field.value["the file ".len..]);
+    }
 }
 
 test "failures command: a failure is read by its record's own protocol, an old one's text whole" {

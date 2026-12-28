@@ -258,7 +258,8 @@ pub fn ContractType(comptime Harness: type) type {
                 const object = contract.object_new(kind, 6, .webp);
                 try contract.save(&object, "linked");
                 var buffer: [pack_store.link_size_max]u8 = undefined;
-                const address = harness.store.link(&object, &buffer);
+                const download = if (kind == .private) "a b.webp" else "";
+                const address = harness.store.link(&object, download, &buffer);
                 var into: [64]u8 = undefined;
                 switch (harness.follow(address, &into)) {
                     .bytes => |bytes| try held(

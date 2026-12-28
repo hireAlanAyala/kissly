@@ -50,6 +50,8 @@ pub const Kind = enum {
     answer_form,
     page_text_form,
     value_form,
+    packs_form,
+    packs_access,
 
     // A list of steps, and the line that plays one.
     list_name_missing,
@@ -63,6 +65,7 @@ pub const Kind = enum {
     list_value_unused,
 
     // What it asks of the project.
+    packs_unused,
     path_unknown,
     action_unreached,
     status_never,
@@ -166,6 +169,20 @@ fn text_of(kind: Kind) Text {
             .title = "a row's value is not one",
             .why = "a number and a text are different values to SQLite, so a row says which",
         },
+        .packs_form => .{
+            .title = "a step does not say what file is added",
+            .why = "a file has a name in the test, a kind and a size, as one that a page sends",
+        },
+        .packs_access => .{
+            .title = "a step adds a file and does not say who may see it",
+            .why = "a page says it of each file, `{ public: false }` or `{ public: true }`, and " ++
+                "nothing is taken for you: a file shown to too many people cannot be taken back",
+        },
+        .packs_unused => .{
+            .title = "a step adds a file, and the project takes none",
+            .why = "no page, worker or render of it calls `pack`, so its server keeps no files " ++
+                "and nobody can add one",
+        },
         .list_name_missing => .{
             .title = "a list of steps does not say what it does",
             .why = "a test that plays it shows its name alone, and this line is where a reader " ++
@@ -232,7 +249,7 @@ fn text_of(kind: Kind) Text {
                 "and no worker can have it",
         },
         .value_known => .{
-            .title = "a `let` names what has a value",
+            .title = "a step gives a value to a `$name` that has one",
             .why = "a name means one value from its first use to the end of the test",
         },
         .value_inside_text => .{
