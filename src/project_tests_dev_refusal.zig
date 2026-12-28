@@ -132,7 +132,7 @@ const sheet_page_source =
     \\// [route] .show_sheet
     \\// match GET /sheet
     \\export function route(_req: RouteRequest): RouteResult | null {
-    \\  return { id: "0".repeat(32), data: {} };
+    \\  return { data: {} };
     \\}
     \\
     \\// [prefetch] .show_sheet

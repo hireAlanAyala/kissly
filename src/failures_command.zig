@@ -726,9 +726,11 @@ fn route_answer_decode(
         .label = "operation",
         .value = try std.fmt.allocPrint(arena, "{d}", .{operation}),
     });
-    try fields.append(.{ .label = "id", .value = try std.fmt.allocPrint(arena, "{x:0>32}", .{
-        try reader.int(u128, .little),
-    }) });
+    const id = try reader.int(u128, .little);
+    try fields.append(.{
+        .label = "id",
+        .value = if (id == 0) "none" else try std.fmt.allocPrint(arena, "{x:0>32}", .{id}),
+    });
     const body = try reader.take(try reader.int(u16, .big));
     try fields.append(.{ .label = "data", .value = try bytes_text(arena, body) });
     try declarations_decode(arena, fields, reader);

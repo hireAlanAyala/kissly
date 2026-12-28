@@ -121,7 +121,7 @@ const find_item_source =
     \\export function route(req: RouteRequest): RouteResult | null {
     \\  const q = req.params.q || "";
     \\  if (q.length === 0) return null;
-    \\  return { id: "0".repeat(32), data: { query: q } };
+    \\  return { data: { query: q } };
     \\}
     \\
     \\// [prefetch] .find_item
@@ -204,7 +204,7 @@ const count_named_source =
     \\export function route(req: RouteRequest): RouteResult | null {
     \\  const by = req.params.by || "";
     \\  if (by.length === 0) return null;
-    \\  return { id: "0".repeat(32), data: { by } };
+    \\  return { data: { by } };
     \\}
     \\
     \\// [prefetch] .count_named
@@ -295,7 +295,7 @@ const clock_back_source =
     \\// match GET /clock-back
     \\export function route(req: RouteRequest): RouteResult | null {
     \\  const order = req.dispatch ? req.dispatch.order : 0;
-    \\  return { id: "0".repeat(32), data: { at: req.now, at_us: req.now_us, order } };
+    \\  return { data: { at: req.now, at_us: req.now_us, order } };
     \\}
     \\
     \\// [prefetch] .clock_back
@@ -1213,7 +1213,7 @@ pub const count_seen_source =
     \\// [route] .count_seen
     \\// match GET /seen
     \\export function route(_req: RouteRequest): RouteResult | null {
-    \\  return { id: "0".repeat(32), data: {} };
+    \\  return { data: {} };
     \\}
     \\
     \\// [prefetch] .count_seen
@@ -1249,7 +1249,7 @@ const wait_primed_source =
     \\// match GET /primed
     \\// query q
     \\export function route(req: RouteRequest): RouteResult | null {
-    \\  return { id: "0".repeat(32), data: { query: req.params.q || "" } };
+    \\  return { data: { query: req.params.q || "" } };
     \\}
     \\
     \\// [prefetch] .wait_primed
@@ -2212,8 +2212,7 @@ test "scaffolded project: a value of 60,000 bytes is written and read back whole
     const path_refused = try dev.request(.GET, "/long/ff", null);
     try std.testing.expectEqualStrings("invalid request\n", path_refused.body);
 
-    // The template's create_item refuses an item without an id: it
-    // is not given the zero id.
+    // The template's create_item refuses an item without an id.
     const nameless = try dev.request(.POST, "/", "{\"name\":\"no id\"}");
     const said = "invalid request\ncreate_item: ";
     try std.testing.expect(std.mem.startsWith(u8, nameless.body, said));

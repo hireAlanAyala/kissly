@@ -398,8 +398,8 @@ test "ids: an id with dashes names the id of its digits" {
     try std.testing.expectEqual(@as(u128, 0xaabbccdd11223344aabbccdd11223344), seen.id);
 }
 
-test "ids: a request with no id in its path carries the zero id" {
-    // An absent id is the zero id, here as the CALL carries it to the
+test "ids: a request with no id in its path carries none: zero" {
+    // No id is written zero, here as the CALL carries it to the
     // sidecar, whose `route` gives the handler its own id or none. An id
     // `route` writes as undefined is refused there (route_request.ts).
     var h: TestHarness = undefined;

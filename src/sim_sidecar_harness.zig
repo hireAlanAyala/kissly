@@ -1512,7 +1512,7 @@ pub const SimSidecar = struct {
     }
 
     /// What the TypeScript example's list answers for `q` (taken as
-    /// given, no percent-decoding): its `route` returns the zero id and
+    /// given, no percent-decoding): its `route` returns no id and
     /// the body {"query":q}, and its `prefetch` declares one query of
     /// all rows, with `q`, returned as "products".
     fn build_search_result(buf: []u8, q: []const u8) usize {

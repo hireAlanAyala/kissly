@@ -2997,7 +2997,7 @@ test "project_zig_text: the project file is as zig fmt writes it" {
         .path_id,
         .{ .path_param = "slug" },
         .{ .body_field = .{ .field = "name", .absent = .null_value } },
-        .zero_id,
+        .no_id,
         .{ .literal_int = -5 },
         .{ .body_json_array = .{ .field = "items", .subfield = "product_id" } },
         .now,
@@ -3224,19 +3224,21 @@ test "route trace: the shapes the example app's routes take" {
     try expectEqualStrings("id", by_path.id.path_param);
     try expect(by_path.body.fields.len == 0);
 
-    // Nothing returned: the zero id, and no data: `ctx.data` is `{}`,
+    // Nothing returned: no id, and no data: `ctx.data` is `{}`,
     // never the request's body, so no field of it is the request's.
     const nothing = test_route_trace(arena, "  return {};", "/products");
-    try expect(nothing.id == .zero_id);
+    try expect(nothing.id == .no_id);
     try expect(nothing.body.fields.len == 0);
     try expect(nothing.field("name") == .unknown);
 
-    // The id is in the body, zero when absent; a guard returns null.
+    try expect(test_route_trace(arena, "  return { id: null };", "/products").id == .no_id);
+
+    // The id is in the body, null when absent; a guard returns null.
     const by_body = test_route_trace(arena,
         \\  const parsed = JSON.parse(req.body || "{}");
         \\  const name = String(parsed.name || "");
         \\  if (name.length === 0) return null;
-        \\  const id = String(parsed.id || "0".repeat(32));
+        \\  const id = parsed.id ?? null;
         \\  return {
         \\    id,
         \\    data: {
@@ -3246,7 +3248,7 @@ test "route trace: the shapes the example app's routes take" {
         \\  };
     , "/products");
     try expectEqualStrings("id", by_body.id.body_field.field);
-    try expect(by_body.id.body_field.absent == .zeros);
+    try expect(by_body.id.body_field.absent == .null_value);
     try expectEqualStrings("name", by_body.field("name").body_field.field);
     try expect(by_body.field("name").body_field.absent == .empty);
     // Number(...) is not followed, and a field `route` did not return
@@ -3254,11 +3256,11 @@ test "route trace: the shapes the example app's routes take" {
     try expect(by_body.field("price_cents") == .unknown);
     try expect(by_body.field("description") == .unknown);
 
-    // A body field that is another path parameter, and a constant id.
+    // A body field that is another path parameter, and no id.
     const by_sub = test_route_trace(arena,
-        \\  return { id: "0".repeat(32), data: { target_id: req.params.sub_id, quantity } };
+        \\  return { data: { target_id: req.params.sub_id, quantity } };
     , "/products/:id/transfer-inventory/:sub_id");
-    try expect(by_sub.id == .zero_id);
+    try expect(by_sub.id == .no_id);
     try expectEqualStrings("sub_id", by_sub.field("target_id").path_param);
     try expect(by_sub.field("quantity") == .unknown);
 
@@ -3280,7 +3282,7 @@ test "route trace: a shape that is not followed is unknown, never guessed" {
     // Two object returns: which one applies depends on the request.
     const two = test_route_trace(arena,
         \\  if (req.params.id) return { id: req.params.id };
-        \\  return { id: "0".repeat(32) };
+        \\  return { id: null };
     , "/products/:id");
     try expect(two.id == .unknown);
     try expect(two.body == .unknown);
@@ -3295,7 +3297,7 @@ test "route trace: a shape that is not followed is unknown, never guessed" {
     // parameter.
     const query = test_route_trace(arena,
         \\  const q = req.params.q || "";
-        \\  return { id: "0".repeat(32), data: { query: q } };
+        \\  return { data: { query: q } };
     , "/products");
     try expect(query.field("query") == .unknown);
 
@@ -4979,6 +4981,50 @@ test "route_body_returned_check: a route's `body` and `params` keys are refused,
         .path = "src/t.ts",
         .line = 12,
         .column = 22,
+        .operation = "b",
+    } });
+}
+
+test "route_body_returned_check: an id written as 32 zeros" {
+    const content =
+        \\// [route] .a
+        \\// match POST /a
+        \\export function route_a(req: RouteRequest): RouteResult | null {
+        \\  return { id: "0".repeat(32), data: { zeros: "0".repeat(32) } };
+        \\}
+        \\
+        \\// [route] .b
+        \\// match POST /b
+        \\export function route_b(req: RouteRequest): RouteResult | null {
+        \\  const parsed = JSON.parse(req.body);
+        \\  const id = String(parsed.id || "0".repeat(32));
+        \\  return { id };
+        \\}
+        \\
+        \\// [route] .c
+        \\// match POST /c
+        \\export function route_c(req: RouteRequest): RouteResult | null {
+        \\  const id = JSON.parse(req.body).id ?? null;
+        \\  return { id, data: { zeros: "0".repeat(32) } };
+        \\}
+    ;
+    var result = try test_scan_path(content, "src/t.ts");
+    defer free_test_scan(&result.annotations);
+
+    try std.testing.expectEqual(@as(u32, 0), result.errors);
+    route_body_returned_check(&result.diagnostics, result.annotations.items, &result.files);
+    // In the object, and in the `const` it names; not in the data.
+    try expect_errors(&result.files, &result.diagnostics, &.{ .{
+        .kind = .route_id_zeros,
+        .path = "src/t.ts",
+        .line = 4,
+        .column = 12,
+        .operation = "a",
+    }, .{
+        .kind = .route_id_zeros,
+        .path = "src/t.ts",
+        .line = 12,
+        .column = 12,
         .operation = "b",
     } });
 }

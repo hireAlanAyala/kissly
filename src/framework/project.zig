@@ -160,7 +160,8 @@ pub fn RouteType(comptime Operation: type) type {
 
 /// Where the server takes a query parameter from in the request,
 /// before the handler's route function has run. `id` is the path's
-/// `:id`; `field` names a path parameter, a body field or a `// query`
+/// `:id`; `no_id` is NULL, for an action whose `route` gives none;
+/// `field` names a path parameter, a body field or a `// query`
 /// parameter of the route (`query_param`, read from the request's query
 /// as the sidecar reads it: `query_string.zig`). `now` is the
 /// operation's time, `ctx.now`, and `visitor` and `user` are who is
@@ -174,7 +175,7 @@ pub const ParamSource = enum {
     path_param,
     body_field,
     query_param,
-    zero_id,
+    no_id,
     literal_int,
     body_json_array,
     now,
@@ -183,10 +184,10 @@ pub const ParamSource = enum {
 };
 
 /// What a body field that is absent (or not a string), or a query
-/// parameter that is absent, is bound as: NULL, "", 32 zeros, or the
+/// parameter that is absent, is bound as: NULL, "", or the
 /// `fallback` of `route`'s `?? "text"` (absent) or `|| "text"` (absent
 /// or empty). The last two are a query parameter's only.
-pub const Absent = enum { null_value, empty, zeros, fallback, fallback_or_empty };
+pub const Absent = enum { null_value, empty, fallback, fallback_or_empty };
 
 pub const ParamSpec = struct {
     source: ParamSource,

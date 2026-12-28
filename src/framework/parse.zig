@@ -233,12 +233,13 @@ pub fn id_parse(text: []const u8) ?u128 {
     }
     assert(digits <= id_digits);
     if (digits < id_digits) return null;
-    return id;
+    // Zero is how no id is written on the wire: 32 zeros name nothing.
+    return if (id == 0) null else id;
 }
 
 /// The id a matched route's path names: its `:id`, read by `id_parse`.
-/// Zero when the pattern has none, as for a list page: an absent id is
-/// the zero id. Null when its `:id` is not an id: the route does not
+/// Zero when the pattern has none, as for a list page: that is how no id
+/// is written, and never an id (`id_parse`). Null when its `:id` is not an id: the route does not
 /// match that path.
 pub fn route_params_id(params: *const RouteParams) ?u128 {
     assert(params.len <= max_route_params);
@@ -492,7 +493,7 @@ test "id_parse: 32 lowercase hex digits, dashes ignored" {
     try std.testing.expectEqual(id, id_parse("aabbccdd11223344aabbccdd11223344").?);
     try std.testing.expectEqual(id, id_parse("aabbccdd-1122-3344-aabb-ccdd11223344").?);
     try std.testing.expectEqual(id, id_parse("-aabbccdd11223344aabbccdd11223344--").?);
-    try std.testing.expectEqual(@as(u128, 0), id_parse("0" ** 32).?);
+    try std.testing.expectEqual(@as(u128, 1), id_parse("0" ** 31 ++ "1").?);
     try std.testing.expectEqual(std.math.maxInt(u128), id_parse("f" ** 32).?);
 }
 
@@ -509,11 +510,14 @@ test "id_parse: anything else is no id, never another one" {
         "aabbccdd11223344aabbccdd1122334 ",
         "aabbccdd11223344aabbccdd11223344/",
         "x')%3Balert(1)%3B('",
+        // How no id is written.
+        "0" ** 32,
+        "00000000-0000-0000-0000-000000000000",
     };
     for (refused) |text| try std.testing.expectEqual(@as(?u128, null), id_parse(text));
 }
 
-test "route_params_id: no :id is the zero id; a :id that is no id matches nothing" {
+test "route_params_id: no :id is zero, which is none; a :id that is no id matches nothing" {
     const list = match_route("/products", "/products").?;
     try std.testing.expectEqual(@as(?u128, 0), route_params_id(&list));
     const one = match_route("/products/" ++ "0" ** 31 ++ "7", "/products/:id").?;

@@ -492,8 +492,9 @@ change to what a render returns waits.
   operation, rows typed from the schema). Why: the owner, above; each
   language's adapter is expected to expose types its own way, so it is
   not the framework's to solve first. Phase 5 above is parked with it.
-- **A request with no id gives the handler the zero id.** Left as it
-  is. Why: an operation with no id (a list page) is legitimate, and
+- **A request with no id gives the handler the zero id.** Built
+  2026-12-27: `ctx.id` is `null` (owner, 2026-12-26). It was left as it
+  was here. Why: an operation with no id (a list page) is legitimate, and
   changing what `ctx.id` holds then changes what every handler sees.
   The example refuses the zero id in its own routes. Starts with a
   decision on what a handler should see when there is none.

@@ -88,8 +88,8 @@ block(kind: u8, name, counter: u32) =
   big-endian u128, as `html.uuid` and `stdx.write_uuid_to_buf` write an
   id: the 32 hex digits are those 16 bytes in order. (On the wire an id
   is little-endian; the hex the SDK gives a handler for a wire id is the
-  same big-endian reading.) If the 16 bytes are all zero (the zero id
-  is "no id"), `block(1, name, 1)`, and so on to counter 3, then an
+  same big-endian reading.) If the 16 bytes are all zero (that is "no
+  id" on the wire), `block(1, name, 1)`, and so on to counter 3, then an
   assertion: four zero ids have probability 2^-512, and the loop has a
   bound.
 - `bytes(name, n)`: the first n bytes of `block(2, name, 0) ++

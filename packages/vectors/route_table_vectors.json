@@ -25,6 +25,7 @@
     {"method": "get", "target": "/orders/draft/notes", "action": "order_part"},
     {"method": "get", "target": "/orders/12/lines", "action": "order_part"},
     {"method": "get", "target": "/orders/0123456789ABCDEF0123456789ABCDEF/lines", "action": "order_part"},
+    {"method": "get", "target": "/orders/00000000000000000000000000000000/lines", "action": "order_part"},
     {"method": "get", "target": "/pages", "action": null},
     {"method": "get", "target": "/pages/", "action": null},
     {"method": "get", "target": "/pages/about/", "action": null},

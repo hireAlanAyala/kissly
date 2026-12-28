@@ -1048,7 +1048,7 @@ pub fn CallTextType(comptime Project: type) type {
                     "operation: \"{s}\": no action of this build has that name",
                     .{name},
                 );
-                call.id = try id_of(arena, d, top.get("id").?, "id");
+                call.id = try id_or_null_of(arena, d, top.get("id").?, "id");
             }
             switch (kind) {
                 .route_prefetch, .handle_render => {
@@ -1498,7 +1498,7 @@ pub fn CallTextType(comptime Project: type) type {
             if (value == .null) return 0;
             const id = try id_of(arena, d, value, field);
             if (id == 0) {
-                return refuse(arena, d, "{s}: nobody is written null, not zeros", .{field});
+                return refuse(arena, d, "{s}: none is written null, not zeros", .{field});
             }
             return id;
         }
@@ -1515,7 +1515,11 @@ pub fn CallTextType(comptime Project: type) type {
             try w.print("  \"request_id\": {d},\n", .{call.request_id});
             if (call.operation) |operation| {
                 try w.print("  \"operation\": \"{s}\",\n", .{@tagName(operation)});
-                try w.print("  \"id\": \"{x:0>32}\",\n", .{call.id});
+                if (call.id == 0) {
+                    try w.writeAll("  \"id\": null,\n");
+                } else {
+                    try w.print("  \"id\": \"{x:0>32}\",\n", .{call.id});
+                }
             }
             try context_write(w, &call.context);
             switch (call.kind) {
@@ -2018,7 +2022,7 @@ test "call text: an edited text is encoded as edited" {
         \\  "tiger_web_call": 3,
         \\  "kind": "handle_render",
         \\  "operation": "list_things",
-        \\  "id": "00000000000000000000000000000000",
+        \\  "id": null,
         \\  "context": {"time": "2026-12-12T07:29:47.123Z",
         \\    "visitor": "00000000000000000000000000000001", "user": null,
         \\    "seed": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
@@ -2083,7 +2087,12 @@ test "call text: what is not a CALL is refused, naming the field" {
         .{
             "\"user\": null",
             "\"user\": \"00000000000000000000000000000000\"",
-            "context.user: nobody",
+            "context.user: none is written null",
+        },
+        .{
+            "\"id\": null",
+            "\"id\": \"00000000000000000000000000000000\"",
+            "id: none is written null",
         },
         .{ "\"user\": null", "\"user\": null, \"who\": 1", "context.who: not a field" },
         .{

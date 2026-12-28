@@ -197,6 +197,7 @@ pub const vector_routes = [_]TestRoute{
 const vector_id = "0123456789abcdef0123456789abcdef";
 const vector_dashed = "01234567-89ab-cdef-0123-456789abcdef";
 const vector_upper = "0123456789ABCDEF0123456789ABCDEF";
+const vector_zeros = "0" ** 32;
 
 const vector_requests = [_]struct { method: http.Method, target: []const u8, action: ?[]const u8 }{
     .{ .method = .get, .target = "/", .action = "home" },
@@ -218,6 +219,7 @@ const vector_requests = [_]struct { method: http.Method, target: []const u8, act
     // An `:id` that is no id: not its route, though the text fits.
     .{ .method = .get, .target = "/orders/12/lines", .action = "order_part" },
     .{ .method = .get, .target = "/orders/" ++ vector_upper ++ "/lines", .action = "order_part" },
+    .{ .method = .get, .target = "/orders/" ++ vector_zeros ++ "/lines", .action = "order_part" },
     // None.
     .{ .method = .get, .target = "/pages", .action = null },
     .{ .method = .get, .target = "/pages/", .action = null },

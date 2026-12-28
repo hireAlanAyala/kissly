@@ -97,16 +97,18 @@ export function routeFind<Route extends { method: string; pattern: string }>(
 }
 
 const idPattern = /^[0-9a-f]{32}$/;
+const idZero = "0".repeat(32);
 
 /**
  * An id as `route` returns it, as a handler sees it: 32 lowercase hex
  * digits once its dashes are removed. Lowercase only, as the server
  * reads a path's `:id` (`id_parse`, src/framework/parse.zig). Null for
  * anything else, a value that is not a string included: no padding, no
- * digits dropped.
+ * digits dropped. 32 zeros are no id either: no id is written so on the
+ * wire, and is null to a handler.
  */
 export function idParse(id: unknown): string | null {
   if (typeof id !== "string") return null;
   const digits = id.replace(/-/g, "");
-  return idPattern.test(digits) ? digits : null;
+  return idPattern.test(digits) && digits !== idZero ? digits : null;
 }

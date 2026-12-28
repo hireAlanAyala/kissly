@@ -227,7 +227,7 @@ adds anything):
   (owner, 2026-12-26): `/products/new` before `/products/:id`. Two that
   neither wins are an error of the build.
 - Nothing defaults in silence: not the all-zero id for a missing one
-  (**`ctx.id` is then `null`**, owner, 2026-12-26),
+  (**`ctx.id` is then `null`**, owner, 2026-12-26; built 2026-12-27),
   not the request's raw body passed on when a route gives none, not an
   id that does not parse turned into a refusal without a word.
 - Under `dev`, a refused request is visible: which route refused it,
@@ -341,8 +341,8 @@ owner").
   product name) where a handle's status should say it; routes check
   `:id` by a regular expression though the framework already refuses a
   malformed one; `String(parsed.name || "")` coerces, so an object sent
-  as a name is accepted as the text `[object Object]`; search writes a
-  zero id by hand. **Built 2026-12-25:** the coerced names of a product
+  as a name is accepted as the text `[object Object]`; the sign-in
+  code's routes wrote a zero id by hand (gone 2026-12-27). **Built 2026-12-25:** the coerced names of a product
   and a collection, and the check of `:id` in `get_order`. Left: a
   description, an email, a login code, an image's address and the
   template's item name are still coerced, and an empty name is still
@@ -357,7 +357,7 @@ owner").
 - **Built 2026-12-25:** the example filled in a price and a stock of 0
   when none was sent (`?? 0`); it refuses the request now. Still owed:
   the server's own parameters copy that defaulting
-  (`prefetch_params.zig`, `.empty` and `.zeros`).
+  (`prefetch_params.zig`, `.empty`).
 - The example's plain list declares `q` and refuses it in its route's
   code: ownership decided by code.
 - Corrections to what this session said during the review: a route that
@@ -762,8 +762,8 @@ survey's sources were not opened by the session.
   the template, the example and the guide; best done with piece 2's
   `body` to `data`.
 - The guide: "the same queries on every request" becomes "fixed named
-  queries"; it still says a missing id is the id of all zeros (piece
-  2 ruled otherwise); it does not say that 4 queries is the one-trip
+  queries"; it said that a missing id is the id of all zeros
+  (fixed 2026-12-27); it does not say that 4 queries is the one-trip
   threshold and 16 the limit as two different things.
 
 ## 4. Handle

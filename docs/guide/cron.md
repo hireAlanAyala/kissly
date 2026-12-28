@@ -66,8 +66,8 @@ What only a request has is not there: nobody asked, so there is no
 address, no data, no visitor and no user. The build refuses a query that
 is given one of them (`cron_prefetch_needs_request`).
 
-The prefetch's `ctx` has the action, an id of zeros, empty `data`
-and `now`. The handle's `ctx` is the same, with `prefetched`. `now` is the run's time
+The prefetch's `ctx` has the action, no `id` (it is null), empty
+`data` and `now`. The handle's `ctx` is the same, with `prefetched`. `now` is the run's time
 in milliseconds, the same in both.
 
 ## What it promises, and what it does not

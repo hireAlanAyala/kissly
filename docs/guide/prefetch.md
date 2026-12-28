@@ -84,8 +84,11 @@ them out of handlers. A worker is exempt: it is where the outside is
 reached.
 
 The id `route` returns is 32 lowercase hex digits (dashes are allowed
-and removed), or none at all (nothing, null or the empty string),
-which is the id of all zeros. Anything
+and removed), or none at all (`id` left out, or null): then
+`ctx.id` is `null` in every phase, and a query given it finds no row, as
+with any `NULL`. In TypeScript it is `string | null`: a function
+of yours that is given `ctx.id` takes both. `worker.<name>`,
+`action.<name>` and `value` do, and throw when it is null. 32 zeros are no id. Anything
 else, such as a client's id that is too short or in capitals, is not
 read as some other id: the route does not match, and the request is
 answered as one no route matches. A path's `:id` is held to the same

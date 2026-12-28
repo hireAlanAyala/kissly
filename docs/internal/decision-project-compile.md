@@ -247,7 +247,7 @@ function. It was fixed without giving up the round trip:
   returned and answers `rerouted` when they differ, which costs a second
   trip and never a wrong row.
 - The scanner reads what `route` returns (a path parameter, a body
-  field with its fallback, the zero id), so the server predicts right
+  field with its fallback, no id), so the server predicts right
   for the common shapes. A shape it does not follow takes two trips and
   the build says so.
 

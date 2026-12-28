@@ -108,13 +108,15 @@ check("a call outside any handle throws",
   let bad_id = false;
   let big_body = false;
   runHandle(scope, () => {
-    bad_id = throws(() => worker.a("not-an-id", {}), "32 hex characters");
+    bad_id = throws(() => worker.a("not-an-id", {}), "32 hex characters") &&
+      throws(() => worker.a(null, {}), "got null") &&
+      throws(() => worker.a("0".repeat(32), {}), "not all zero");
     big_body = throws(
       () => worker.a(id_a, { text: "x".repeat(worker_args_max) }), "bytes of JSON");
     for (let i = 0; i < dispatches_per_handle_max; i++) worker.a(id_a, {});
     fifth = throws(() => worker.a(id_a, {}), `at most ${dispatches_per_handle_max}`);
   }, null, null);
-  check("an id that is not 32 hex characters throws", bad_id);
+  check("an id that is not 32 hex characters, null or all zero throws", bad_id);
   check("a body over the limit throws", big_body);
   check("one dispatch too many throws", fifth);
   check("what was refused was not recorded",

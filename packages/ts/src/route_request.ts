@@ -127,8 +127,7 @@ export function runRoute(
   outcomeKeysCheck(entry.operation, outcome);
   // Written, and undefined, "", 0, false or NaN: a parameter's name
   // misspelt, or a field the body did not hold. Read as no id, the action
-  // would run on id zero, the same row for every such request, and say
-  // nothing. None is an id left out, or null.
+  // would run on none and say nothing. None is an id left out, or null.
   if (Object.hasOwn(outcome, "id") && outcome.id !== null && !outcome.id) {
     throw new Error(idEmptyWords(entry, params, outcome.id));
   }
@@ -197,23 +196,21 @@ function outcomeKeysCheck(operation: string, outcome: object): void {
   }
 }
 
-const idZero = "0".repeat(32);
-
 /** Whether `route` returned an id. Left out or null, it returned none,
- *  which is the zero id. `runRoute` refused the other values that are
+ *  and the handlers' `ctx.id` is null. `runRoute` refused the other values that are
  *  nothing. */
 function idPresent(outcome: RouteOutcome): boolean {
   return outcome.id !== undefined && outcome.id !== null;
 }
 
 /**
- * The id a handler sees: 32 lowercase hex digits, no dashes, zero when
+ * The id a handler sees: 32 lowercase hex digits, no dashes, or null when
  * `route` returned none. The same string the id's 16 wire bytes decode
  * to. Only for an outcome `runRoute` accepted, which refused any other
  * id.
  */
-export function routedId(outcome: RouteOutcome): string {
-  if (!idPresent(outcome)) return idZero;
+export function routedId(outcome: RouteOutcome): string | null {
+  if (!idPresent(outcome)) return null;
   const id = idParse(outcome.id);
   assert(id !== null, "an id runRoute accepted");
   return id;
@@ -305,7 +302,7 @@ export function paramSize(value: unknown): number {
 /** The message a handler's own `prefetch` would be given: what `route`
  *  returned, and the operation's time and who is asking. */
 export interface RoutedMessage {
-  id: string;
+  id: string | null;
   data: unknown;
   now: number;
   visitor: string | null;
@@ -317,6 +314,7 @@ function paramValue(spec: PrefetchParamSpec, msg: RoutedMessage): unknown {
   const id = msg.id;
   const data: any = msg.data;
   switch (spec.source) {
+    // Null for none, which the server writes as NULL.
     case "id": return id;
     // The number itself, as `ctx.now`: the server wrote the same time
     // as an integer, so the bytes agree.

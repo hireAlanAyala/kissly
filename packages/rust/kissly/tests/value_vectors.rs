@@ -83,9 +83,7 @@ fn source_value(request: Json, source: Json) -> Value<'static> {
     let text = |value: Option<&str>| value.map(str::to_owned).to_value().into_owned();
     match source.get("source").str() {
         "id" => id(request.get("id").str()).to_value().into_owned(),
-        // `ctx.id` is `Option<Id>`: zero is none, which is NULL. The 32
-        // zeros a TypeScript handler gives are written out here.
-        "zero_id" => Value::Text("0".repeat(32).into()),
+        "no_id" => None::<Id>.to_value().into_owned(),
         "path_param" => {
             let params = request.get("path_params");
             text(params.has(field).then(|| params.get(field).str()))
@@ -95,12 +93,6 @@ fn source_value(request: Json, source: Json) -> Value<'static> {
             match absent {
                 "null_value" => text(found),
                 "empty" => text(Some(found.unwrap_or(""))),
-                "zeros" => {
-                    let zeros = "0".repeat(32);
-                    text(Some(
-                        found.filter(|found| !found.is_empty()).unwrap_or(&zeros),
-                    ))
-                }
                 other => panic!("{other}"),
             }
         }
@@ -142,7 +134,7 @@ fn sources() {
     let vectors = vector("param_vectors.json");
     let request = vectors.get("request");
     let sources = vectors.get("sources").items();
-    assert!(sources.len() == 16);
+    assert!(sources.len() == 15);
     for source in sources {
         let value = source_value(request, source);
         assert!(

@@ -480,7 +480,7 @@ const routeIdPattern = /^[0-9a-f]{32}$/;
 /// server holds of them while the request waits, and refuses past.
 /// Known only once encoded: a parameter's size is its encoding's.
 export function routeAnswerEncode(
-  buf: Uint8Array, dv: DataView, operation: string, operationValue: number, idHex: string,
+  buf: Uint8Array, dv: DataView, operation: string, operationValue: number, id: string | null,
   bodyJson: Uint8Array, bodyMax: number, queries: CapturedQuery[], keys: string[],
 ): number {
   assert(buf.length <= frame_max, "an answer is built in a buffer the slot can hold");
@@ -490,7 +490,9 @@ export function routeAnswerEncode(
   assert(queries.length === keys.length, "every query is returned under a name");
   assert(queries.length <= queries_max, "the queries of a prefetch are counted where declared");
   // The id `route` returned, read when it ran (`routedId`): a client's
-  // id that is not one never reaches an encoder.
+  // id that is not one never reaches an encoder. No id is 16 zeros.
+  const idHex = id ?? "0".repeat(32);
+  assert(id !== "0".repeat(32), "no id is null here");
   assert(routeIdPattern.test(idHex), "the id is 32 lowercase hex digits");
   routeBodyCheck(operation, bodyJson.length, bodyMax);
   // The route result's own part always fits: the longest body is far
@@ -660,7 +662,7 @@ const hexDigits: string[] = Array.from({ length: 256 }, (_, i) => i.toString(16)
 
 /// The id of 16 bytes little-endian at `pos`, as 32 hex characters, or
 /// null when it is zero.
-function idRead(args: Uint8Array, pos: number): string | null {
+export function idRead(args: Uint8Array, pos: number): string | null {
   let id = "";
   let zero = true;
   for (let i = 15; i >= 0; i--) {

@@ -110,11 +110,14 @@ pub fn route_find<'r>(
 }
 
 /// Whether a path's `:id` is one, as the server reads it (`id_parse`,
-/// `parse.zig`): 32 lowercase hex digits once its dashes are removed.
+/// `parse.zig`): 32 lowercase hex digits once its dashes are removed, not
+/// all zero.
 fn id_is(text: &str) -> bool {
     let digits = text.bytes().filter(|byte| *byte != b'-');
     let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
-    digits.clone().count() == 32 && digits.into_iter().all(hex)
+    digits.clone().count() == 32
+        && digits.clone().all(hex)
+        && digits.into_iter().any(|byte| byte != b'0')
 }
 
 /// The first value of the query parameter `name` in `target`, decoded,

@@ -265,7 +265,7 @@ From `syntax-audit.md` unless said otherwise.
   build refuses it.
 - [x] Two routes that match one address: fixed text wins over a
   parameter; where that does not decide, a build error.
-- [ ] `ctx.id` is `null` when there is none.
+- [x] `ctx.id` is `null` when there is none.
 - [x] The locale handlers see is `en_US`.
 - [ ] The shop follows "the handler decides, the database is thin"
   (`../internal/decision-application-rules.md`): the few constraints that

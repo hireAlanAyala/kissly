@@ -27,7 +27,7 @@ const create_product = {
     const parsed = JSON.parse(req.body || "{}");
     const name = String(parsed.name || "");
     if (name.length === 0) return null;
-    const id = String(parsed.id || "0".repeat(32));
+    const id = parsed.id ?? null;
     return {
       id,
       data: {
@@ -57,7 +57,7 @@ const search_products = {
   route: ((req) => {
     const q = req.params.q || "";
     if (q.length === 0) return null;
-    return { id: "0".repeat(32), data: { query: q } };
+    return { data: { query: q } };
   }) as RouteFunction,
 };
 
@@ -76,18 +76,18 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
 }
 
 /** The 2-RT crossing: id as 16 LE bytes, data as JSON text, and back. */
-function crossing(outcome: RouteOutcome, requestBody: string): { id: string; data: unknown } {
-  const idHex = routedId(outcome);
+function crossing(outcome: RouteOutcome, requestBody: string): { id: string | null; data: unknown } {
+  const idHex = routedId(outcome) ?? "0".repeat(32);
   const bytes = new Uint8Array(16);
   for (let i = 0; i < 16; i++) bytes[i] = parseInt(idHex.substr((15 - i) * 2, 2), 16);
   let id = "";
   for (let i = 15; i >= 0; i--) id += bytes[i].toString(16).padStart(2, "0");
   const text = new TextDecoder().decode(new TextEncoder().encode((routedBodyJson as any)(outcome, requestBody)));
-  return { id, data: JSON.parse(text) };
+  return { id: /^0+$/.test(id) ? null : id, data: JSON.parse(text) };
 }
 
 /** What 1-RT hands to `handle`. */
-function direct(outcome: RouteOutcome, requestBody: string): { id: string; data: unknown } {
+function direct(outcome: RouteOutcome, requestBody: string): { id: string | null; data: unknown } {
   return { id: routedId(outcome), data: (routedBody as any)(outcome, requestBody) };
 }
 
@@ -159,16 +159,16 @@ assertEq(methodNames, ["get", "put", "post", "delete"], "method wire values");
   for (const path of ["/things/ff", `/things/${uuid_a.toUpperCase()}`, `/things/${uuid_a}0`]) {
     assert(runRoute(entry, pathId, "get", path, "", context) === null, `${path} does not match`);
   }
-  // An id left out, or null, is none: the zero id.
+  // An id left out, or null, is none: null.
   const absent: RouteFunction = () => ({ data: {} });
   const none = runRoute(entry, absent, "get", "/things/x", "", context);
   assert(none !== null, "no id: the route matches");
-  assertEq(routedId(none!), "0".repeat(32), "no id → zero");
+  assertEq(routedId(none!), null, "no id → null");
   const nothing = runRoute(entry, () => ({ id: null as any }), "get", "/things/x", "", context);
   assert(nothing !== null, "a null id: the route matches");
-  assertEq(routedId(nothing!), "0".repeat(32), "null id → zero");
+  assertEq(routedId(nothing!), null, "null id → null");
   // Written, and undefined: refused, with the names there are. It ran
-  // the action on the zero id, and said nothing.
+  // the action on no id, and said nothing.
   const said = (at: RouteEntry, path: string, returned: RouteFunction): string => {
     try { runRoute(at, returned, "get", path, "", context); } catch (e: any) { return e.message; }
     return "";
@@ -193,7 +193,12 @@ assertEq(methodNames, ["get", "put", "post", "delete"], "method wire values");
       `an id that is ${shown}`);
   }
   assertEq(routedId({ id: uuid_a }), uuid_a, "32 hex kept");
-  assertEq(idParse("0".repeat(32)), "0".repeat(32), "the zero id written out is an id");
+  // 32 zeros, as no id is on the wire: no id, however it is written.
+  assertEq(idParse("0".repeat(32)), null, "32 zeros are no id");
+  assertEq(idParse("00000000-0000-0000-0000-000000000000"), null, "nor with dashes");
+  assertEq(idParse("0".repeat(31) + "1"), "0".repeat(31) + "1", "one is an id");
+  const zeros = runRoute(entry, () => ({ id: "0".repeat(32) }), "get", "/things/x", "", context);
+  assert(zeros === null, "an id of 32 zeros does not match, as any text that is no id");
   const dashed = runRoute(entry, pathId, "get", "/things/aabbccdd-1122-3344-aabb-ccdd11223344", "", context);
   assert(dashed !== null, "an id with dashes matches");
   assertEq(routedId(dashed!), uuid_a, "dashes removed");
@@ -263,7 +268,7 @@ assertEq(routedBody({ data: { b: 2 } }), { b: 2 }, "route data");
 // --- Routes like the example app's: 1-RT input equals 2-RT input ---------
 function sameOnBothPaths(
   name: string, entry: RouteEntry, routeFn: RouteFunction,
-  method: string, path: string, body: string, expected: { id: string; data: unknown } | null,
+  method: string, path: string, body: string, expected: { id?: string | null; data: unknown } | null,
 ): void {
   const outcome = runRoute(entry, routeFn, method, path, body, context);
   if (expected === null) {
@@ -271,7 +276,7 @@ function sameOnBothPaths(
     return;
   }
   assert(outcome !== null, `${name}: accepted`);
-  assertEq(direct(outcome!, body), expected, `${name}: handler input`);
+  assertEq(direct(outcome!, body), { id: expected.id ?? null, data: expected.data }, `${name}: handler input`);
   assertEq(direct(outcome!, body), crossing(outcome!, body), `${name}: 1-RT equals 2-RT`);
 }
 
@@ -330,7 +335,7 @@ const search_entry: RouteEntry = {
 };
 sameOnBothPaths(
   "list_products", list_entry, list_products.route as RouteFunction,
-  "get", "/products", "", { id: "0".repeat(32), data: {} },
+  "get", "/products", "", { data: {} },
 );
 sameOnBothPaths(
   "list_products with ?q=", list_entry, list_products.route as RouteFunction,
@@ -338,7 +343,7 @@ sameOnBothPaths(
 );
 sameOnBothPaths(
   "search_products", search_entry, search_products.route as RouteFunction,
-  "get", "/products?q=widget", "", { id: "0".repeat(32), data: { query: "widget" } },
+  "get", "/products?q=widget", "", { data: { query: "widget" } },
 );
 sameOnBothPaths(
   "search_products without ?q=", search_entry, search_products.route as RouteFunction,
@@ -365,7 +370,7 @@ const serverParams = (...queries: number[][][]): Uint8Array =>
 const scratch = new Uint8Array(1024);
 const product_id = "aabbccdd11223344aabbccdd11223344";
 /** The message a handler's own prefetch is given, at the operation's time. */
-const routed = (id: string, data: unknown) => ({ id, data, ...context });
+const routed = (id: string | null, data: unknown) => ({ id, data, ...context });
 const by_id: PrefetchQuerySpec[] = [{ params: [{ source: "id" }] }];
 
 // The id is the path's: what the server used is what `route` returned.
@@ -373,10 +378,15 @@ assert(
   prefetchParamsMatch(by_id, routed(product_id, {}), serverParams([text(product_id)]), scratch),
   "prefetch params: id from the path matches",
 );
-// `route` took the id from the body; the server used the path's (zero).
+// `route` took the id from the body; the server had none, which is NULL.
 assert(
-  !prefetchParamsMatch(by_id, routed(product_id, {}), serverParams([text("0".repeat(32))]), scratch),
+  !prefetchParamsMatch(by_id, routed(product_id, {}), serverParams([[0x05]]), scratch),
   "prefetch params: a different id is refused",
+);
+// No id, to both.
+assert(
+  prefetchParamsMatch(by_id, routed(null, {}), serverParams([[0x05]]), scratch),
+  "prefetch params: no id is NULL",
 );
 // A literal and a body field, over two queries.
 const two_queries: PrefetchQuerySpec[] = [
@@ -427,7 +437,7 @@ const by_items: PrefetchQuerySpec[] = [
 ];
 assert(
   prefetchParamsMatch(
-    by_items, routed("0".repeat(32), { items: [{ product_id: "a" }, { product_id: "b" }] }),
+    by_items, routed(null, { items: [{ product_id: "a" }, { product_id: "b" }] }),
     serverParams([text('["a","b"]')]), scratch,
   ),
   "prefetch params: JSON array of a subfield matches",

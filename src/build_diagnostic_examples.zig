@@ -892,6 +892,13 @@ fn example_code_a(kind: Kind) ?Example {
             .at = "body",
             .in = "[route] .get_order",
         },
+        .route_id_zeros => .{
+            .path = ts,
+            .source = "// [route] .search_orders\nexport function route(req) {\n" ++
+                "  return { id: \"0\".repeat(32), data: { q: req.params.q } };\n",
+            .at = "id",
+            .in = "[route] .search_orders",
+        },
         .route_params_returned => .{
             .path = ts,
             .source = "// [route] .get_order\nexport function route(req) {\n" ++

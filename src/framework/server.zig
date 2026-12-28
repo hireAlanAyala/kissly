@@ -1761,7 +1761,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// The operation a request is for, by its method and path alone
         /// (`route_table.zig`): no handler runs. Null when no route
-        /// matches. A pattern with no `:id` gives the zero id.
+        /// matches. A pattern with no `:id` gives zero, no id.
         pub fn native_route(method: http.Method, path: []const u8) ?RouteMatch {
             assert(path.len > 0);
             assert(path[0] == '/');

@@ -616,10 +616,13 @@ The route section says whether the handler's `route` still has to run.
   length, uppercase, a value that is not a string) has not matched:
   go on as if it had returned null. Never pad, cut or read such an id
   as another: it is most often the client's, and names nothing. A
-  `route` that returns no id (left out, or null) gives the zero id. An
+  `route` that returns no id (left out, or null) gives
+  16 zero bytes: that is how no id is written in every frame, and a
+  handler is given its language's nothing for it (`null`, `None`), never
+  an id of zeros. 32 zeros written out are no id. An
   id written with a value that is nothing (`undefined`, the empty string,
-  0, false) fails the CALL: read as no id, the action would run on id
-  zero.
+  0, false) fails the CALL: read as no id, the action would run on none and say
+  nothing.
 - **Absent.** `route` already ran in a `route_prefetch` CALL (2-RT),
   or there is no route: a cron's run, or an operation a worker
   submitted (after `submitted_prefetch`). `id` and `body` are final.

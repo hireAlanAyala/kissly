@@ -114,8 +114,8 @@ starts (`start`) and how it ended (`finish`).
   one the schedule says is running. The branches that read "no
   connection" as "a completion" now name the kind.
 - **The run reuses the handle_render CALL with no route**, the frame
-  the second half of two trips already sends: operation, an id of
-  zeros, an empty body, the rows the server read, and the run's time.
+  the second half of two trips already sends: operation, no id (zero on the wire,
+  null to the handler), an empty body, the rows the server read, and the run's time.
   The sidecar knows from its generated table (`crons` in
   `handlers.generated.ts`) that the operation is a cron: it refuses a
   CALL with a route for one, and renders nothing. A route result naming

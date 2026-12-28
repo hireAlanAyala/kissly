@@ -11,7 +11,7 @@ function problems_of(login: any) {
 export function route(req: RouteRequest): RouteResult | null {
   const parsed = JSON.parse(req.body || "{}");
   if (parsed === null || typeof parsed !== "object") return null;
-  return { id: "0".repeat(32), data: { email: String(parsed.email || "") } };
+  return { data: { email: String(parsed.email || "") } };
 }
 
 // [prefetch] .request_login_code

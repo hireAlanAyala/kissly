@@ -802,6 +802,7 @@ pub const Kind = enum(u16) {
     // What a phase may be, and call.
     route_async,
     route_returns_body,
+    route_id_zeros,
     route_params_returned,
     handle_async,
     render_async,
@@ -1961,6 +1962,13 @@ const texts_phase_code = .{
         "the later phases are given what a route returns as `data`, and a key " ++
             "named otherwise is read by nothing",
         "return `{ id, data: { ... } }`: `req.body` is the request's own",
+    ),
+    .route_id_zeros = error_text(
+        "a [route] writes an id of 32 zeros",
+        "32 zeros are no id",
+        "`ctx.id` is null when there is none, and 32 zeros name nothing",
+        "leave `id` out, `return { data: { ... } };`, or give `null` where the request " ++
+            "may have none: `id: parsed.id ?? null`",
     ),
     .route_params_returned = error_text(
         "a [route] returns `params`",

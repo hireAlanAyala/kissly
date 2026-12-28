@@ -506,7 +506,7 @@ tiger-web failures --export=lamp.json . b629f562
   "kind": "handle_render",
   "request_id": 2,
   "operation": "create_product",
-  "id": "00000000000000000000000000000000",
+  "id": null,
   "context": {
     "time_us": 1797120180077123,
     "time": "2026-12-13T00:03:00.077Z",

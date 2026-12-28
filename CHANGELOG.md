@@ -20,6 +20,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Breaking: handlers and workers run in American English (`en-US`), whatever the machine's
     language is, as they run in UTC. A page that relied on the machine's names its locale:
     `toLocaleString("de-DE")`.
+  - Breaking: `ctx.id` is `null` when an action has no id, where it was 32 zeros. TypeScript says
+    `string | null`: a function of yours that is given `ctx.id` takes both. The build refuses a
+    `route` that writes an id of 32 zeros (leave `id` out), and an address with one matches no
+    `:id`. In Rust it was an `Option` already.
   - A cron's `prefetch` may compute what it asks with, `[ctx.now - 86_400_000]`, and may make more
     than 4 queries, as a request's may. The build refused both.
 

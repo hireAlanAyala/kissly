@@ -27,7 +27,7 @@ import {
   isAsyncFunction, notAsync, settleIgnored, synchronousPhases, thenable,
 } from "./synchronous.js";
 import {
-  declarationsEncode, handleAnswerEncode, keepRead, operationContextRead, prefetchedRead,
+  declarationsEncode, handleAnswerEncode, idRead, keepRead, operationContextRead, prefetchedRead,
   routeAnswerEncode, routeBodyCheck, route_body_max, sessionRead, statusRead, status_unknown_max,
   thrownAt, writeRecord,
   type SessionAnswer, Write,
@@ -511,8 +511,6 @@ const _encoder = new TextEncoder();
 const FRAME_MAX = frame_max;
 
 // Pre-computed hex lookup — avoids toString(16) + padStart per byte.
-const _hexTable: string[] = new Array(256);
-for (let i = 0; i < 256; i++) _hexTable[i] = i.toString(16).padStart(2, "0");
 
 // Pre-allocated objects for handle_render hot path — reduces GC pressure.
 // The writes of the handle that is running. A write checks the limits
@@ -698,11 +696,11 @@ function prefetchResult(
   actionRuns(matchedOp);
   const prefetch = phases[matchedOp].prefetch;
   assert(typeof prefetch === "function", `${matchedOp} has a prefetch`);
-  const idHex = routedId(routeResult);
+  const id = routedId(routeResult);
   const bodyJsonText = routedBodyJson(routeResult);
   const prefetchCtx = {
     action: matchedOp,
-    id: idHex,
+    id,
     data: JSON.parse(bodyJsonText),
     // The operation's, whatever `route` returned: the server runs the
     // queries declared here with them, and gives `handle` the same.
@@ -725,7 +723,7 @@ function prefetchResult(
   // declaration for rationale (the largest single per-request cost
   // in the TS sidecar before this change).
   const length = routeAnswerEncode(
-    _routePayloadBuf, _routePayloadDv, matchedOp, (OperationValues as any)[matchedOp], idHex,
+    _routePayloadBuf, _routePayloadDv, matchedOp, (OperationValues as any)[matchedOp], id,
     _encoder.encode(bodyJsonText), bodyMax, captured.queries, captured.keys,
   );
   return buildResult(requestId, acceptedFlag, _routePayloadBuf.subarray(0, length));
@@ -818,9 +816,8 @@ function dispatchHandleRender(
       `${opName} is a worker: a worker process runs it, and nothing is handled for it`);
   }
 
-  // Decode id (16 bytes LE → hex string, no dashes).
-  let id = "";
-  for (let i = 15; i >= 0; i--) id += _hexTable[args[pos + i]];
+  // 16 bytes LE → hex string, no dashes; null for zeros, which is none.
+  let id = idRead(args, pos);
   pos += 16;
 
   // Route section. Present when the server matched the pattern itself
@@ -932,7 +929,7 @@ function browserRefusal(opName: string, browser: boolean, routeLen: number): str
 // sends a handle_render with no route section and no visitor, and
 // `handle` runs. Nothing renders: nobody asked for a page. A cron whose
 // prefetch the server cannot run itself (a parameter it computes) is
-// sent the same, with an id of zeros and `{}` for its data.
+// sent the same, with no id and `{}` for its data.
 
 function dispatchSubmittedPrefetch(
   requestId: bigint, context: RequestContext, args: Uint8Array,
@@ -955,8 +952,7 @@ function dispatchSubmittedPrefetch(
   if (!submitted.has(opName) && kinds[opName] !== "cron") {
     return failureResult(requestId, `submitted_prefetch: no worker names ${opName}`);
   }
-  let id = "";
-  for (let i = 15; i >= 0; i--) id += _hexTable[args[2 + i]];
+  const id = idRead(args, 2);
   const bodyLen = dv.getUint16(2 + 16, false);
   if (fixed + bodyLen !== args.length) {
     return failureResult(requestId,
@@ -1040,7 +1036,7 @@ function handleRender(
   requestId: bigint, opName: string, entry: OperationEntry, ctx: any, render: boolean,
   startTime: number, t0: number,
 ): Uint8Array {
-  const id: string = ctx.id;
+  const id: string | null = ctx.id;
   // A request's, for its render.
   const body = render ? ctx.data : undefined;
   const prefetched = ctx.prefetched;

@@ -153,7 +153,7 @@ pub fn BeforeType(comptime Project: type) type {
         /// query. A value of `let` may be other than an id; whether the
         /// path is then one of the action's shows as the test runs.
         fn path_with_ids(before: *Before, text: []const u8) Error![]const u8 {
-            const id = "0" ** 32;
+            const id = "f" ** 32;
             var path: std.ArrayListUnmanaged(u8) = .empty;
             var pos: usize = 0;
             while (check_steps.name_next(text, pos)) |name| {

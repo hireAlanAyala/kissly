@@ -2082,6 +2082,23 @@ error[route_returns_body]: a [route] returns `body`
   = help: return `{ id, data: { ... } }`: `req.body` is the request's own
 ```
 
+## `route_id_zeros`
+
+a [route] writes an id of 32 zeros.
+
+```
+error[route_id_zeros]: a [route] writes an id of 32 zeros
+ --> src/orders.ts:3:12
+  |
+2 | export function route(req) {
+3 |   return { id: "0".repeat(32), data: { q: req.params.q } };
+  |            ^^ 32 zeros are no id
+  |
+  = in: [route] .search_orders
+  = why: `ctx.id` is null when there is none, and 32 zeros name nothing
+  = help: leave `id` out, `return { data: { ... } };`, or give `null` where the request may have none: `id: parsed.id ?? null`
+```
+
 ## `route_params_returned`
 
 a [route] returns `params`.

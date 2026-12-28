@@ -1514,7 +1514,7 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
 }
 
 // --- A cron: a handle_render with no route. Its handle is given the
-// time, an id of zeros, empty data and the rows the server read; no
+// time, no id, empty data and the rows the server read; no
 // page is rendered.
 {
   cronSaw = null;
@@ -1525,7 +1525,7 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
     `${answer.data.length} bytes`);
   check("its handle is given the operation", cronSaw?.action === "cron_sweep",
     JSON.stringify(cronSaw));
-  check("an id of zeros", cronSaw?.id === "0".repeat(32), cronSaw?.id);
+  check("no id: null", cronSaw?.id === null, `${cronSaw?.id}`);
   check("empty data", JSON.stringify(cronSaw?.data) === "{}", JSON.stringify(cronSaw?.data));
   check("the CALL's time as ctx.now", cronSaw?.now === callNowMs, `${cronSaw?.now}`);
   check("no visitor and no user", cronSaw?.visitor === null && cronSaw?.user === null,
