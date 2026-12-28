@@ -75,7 +75,8 @@ own gaps"):
 | Page tests | A page's own code runs in `check`, without a browser; it presses the buttons a page offers (`page-tests.md`) | building |
 | Honest `audit.txt` | A rule tested in one way only does not read as tested; a test ends without a wait tuned by hand | building |
 | Guide's gaps | Sign-in by mail, forms, never charging twice, limits that lock somebody out | built |
-| Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending | drafted, with the owner |
+| Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending, and TigerBeetle's practices for application code. A copy of the guide in `tigerweb/guide/` | accepted by the owner, 2026-12-28; building |
+| A cron that runs late | `end_overdue runs 20s late`: a test can stand between two crons; random requests make crons late by themselves | accepted by the owner, 2026-12-28; building |
 
 Then **clear errors** (`errors.md`, step 1 of 6 built), the ones that cost
 that agent the most first.

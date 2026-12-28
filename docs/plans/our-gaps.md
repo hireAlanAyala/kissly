@@ -17,7 +17,7 @@ readers each).
 | A test must end at a second counted by hand | every mending | nothing; it cost the most repeated edits | open, being mended |
 | Random requests go little further than the tests showed them | second building, tests taken away | none of 16 planted faults found; an `assert` a fault made false was reached in none of 4 cases | open, no design. Worker endings, new, found 1 of 5 where the older tool found none |
 | A test cannot lose a worker without its end | both buildings | work that is never asked for again | open: stage 3, crashes |
-| A test cannot stand at a second between two runs of a cron | both buildings | an offer taken at the moment it ends | open, no design |
+| A test cannot stand at a second between two runs of a cron | both buildings | an offer taken at the moment it ends | open, being mended: `end_overdue runs 20s late` (owner, 2026-12-28) |
 | A worker's own code runs in no test | both buildings | a lost answer taken for a no | open; put off by the owner: a worker is kept small and decides nothing (`../internal/decision-workers-carry.md`) |
 
 **To do:** keep the faults behind the lines as copies that can be run, the

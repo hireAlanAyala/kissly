@@ -758,3 +758,9 @@ faults were business rules. What could have pointed at them:
       more?" A page of a long list is full on purpose, so first count on the
       example applications how often it would speak for nothing. Until then
       the guide and `AGENTS.md` ask for an `assert`.
+- [ ] **Speed, measured again** (owner, 2026-12-28), after files have landed.
+      Kissly, Express and Fastify, the same pages, data and save settings, on
+      one named rented machine, with one core and with two. The numbers
+      against Fastify are of April; none exists for Express, and the last one
+      for a single core was 2,700 a second. Everything needed to repeat it is
+      published with it. The docs' numbers are replaced then.
