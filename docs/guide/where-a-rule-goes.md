@@ -2,8 +2,8 @@
 
 Your application has rules: stock is never below zero, an order is paid
 by one charge, a cancelled order stays cancelled, only whoever placed an
-order can see it. This page says where they go, with examples from the
-example shop (`examples/ecommerce-ts`).
+order can see it. This page says where they go, with examples from a shop
+([its source](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/ecommerce-ts)).
 
 **The handler decides. The database only says what a row can be.** Put a
 rule in the handler unless it is one of three things the schema holds for
@@ -16,10 +16,8 @@ could change the same row between your check and your write. Here they
 cannot: one change runs at a time, from reading its rows to saving its
 writes, so what your handler checked is still true when it saves.
 
-A rule over several rows is therefore the handler's as well. Two spans of
-time that may not overlap: read in `prefetch` one that does, for the new
-one from `?1` to `?2` (`WHERE starts_at < ?2 AND ends_at > ?1 LIMIT 1`), and
-answer with a status when there is one.
+A rule over several rows is therefore the handler's as well
+([two bookings may not overlap](#two-spans-of-time-that-may-not-overlap)).
 
 | The rule is about | It goes | When it is broken |
 |---|---|---|
@@ -295,6 +293,34 @@ it holds is a comment above it. To know which part failed, write two:
 What it can see: the rows as `prefetch` read them, before this
 handler's writes. They are current, as one change runs at a time.
 
+**Assert every rule that must always hold**, not only those you doubt. Most
+will never fail, and that is the good outcome. Each one still does three
+things:
+
+- It says the rule, in the code, where the next person will change it.
+- It stops a wrong save on the live site, whether or not a test thought of it.
+- It gives `tiger-web check` something to notice. It cannot know that a
+  refund above the price is wrong until you say so.
+
+```ts
+// A refund is never more than what was paid.
+assert(refund_cents >= 0);
+assert(refund_cents <= booking.paid_cents);
+```
+
+Write it in every action that relies on the rule, and once more where the row
+is read next: before the write, assert the value you are about to save; in the
+action that reads it later, assert it again. The second one finds a row that
+another action spoiled.
+
+Two things are not such a rule. What a person can cause
+[gets a status](#what-a-user-can-cause-gets-a-status). And what is true now but
+stops being true as time passes, "an offered room is free", fails for somebody
+who did nothing wrong: assert it only where the action has just made sure.
+
+An `assert` is not a test. It speaks only when a request gets there, so the
+rule has a test as well.
+
 What it cannot see: what its own writes do (`db.execute` runs after the
 handler returns, and tells it nothing; the writes run in order, and the SQL
 of each sees those before it), rows its `prefetch` did not
@@ -335,9 +361,48 @@ JavaScript does, escapes and line breaks included, and checks it: a
 `prefetch` reads (`SELECT`, or `WITH ... SELECT`), a `handle` writes,
 and neither names a table of the framework's.
 
-Use a status, not an assertion, for anything a user can cause: an
-assertion gives them the failure page, which says trying again will not
-help.
+### Two spans of time that may not overlap
+
+Read one booking that is in the way, and answer with a status. Beside it,
+read the bookings there are, and `assert` that no two of them overlap:
+
+```ts
+// [prefetch] .book_room
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return {
+    clash: db.query("SELECT id FROM bookings WHERE room_id = ?1 AND starts_at < ?3 AND ends_at > ?2 LIMIT 1",
+      [ctx.data.room_id, ctx.data.starts_at, ctx.data.ends_at]),
+    booked: db.queryAll("SELECT starts_at, ends_at FROM bookings WHERE room_id = ?1 AND ends_at > ?2 ORDER BY starts_at LIMIT 100",
+      [ctx.data.room_id, ctx.now]),
+    same: db.query("SELECT id FROM bookings WHERE id = ?1", [ctx.id]),
+  };
+}
+
+// [handle] .book_room
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  const { clash, booked, same } = ctx.prefetched;
+  // No two bookings of a room overlap.
+  for (let i = 1; i < booked.length; i++) assert(booked[i - 1].ends_at <= booked[i].starts_at);
+  if (ctx.data.starts_at >= ctx.data.ends_at) return "invalid";
+  if (same) return "done_before";
+  if (clash) return "taken";
+  db.execute("INSERT INTO bookings (id, room_id, starts_at, ends_at) VALUES (?1, ?2, ?3, ?4)",
+    [ctx.id, ctx.data.room_id, ctx.data.starts_at, ctx.data.ends_at]);
+  return "ok";
+}
+```
+
+The status keeps the rule. The `assert` says what a double booking *is*,
+which nothing else in the code does. Without it, `tiger-web check` sends its
+[random requests](testing.md#requests-you-did-not-write), books a room twice
+through an action where you forgot the rule, and finds nothing wrong. With
+it, the next request for that room fails, and `check` shows you the two
+bookings. Write it in every action that makes or moves a booking.
+
+### What a user can cause gets a status
+
+Not an assertion: that gives them the failure page, which says trying again
+will not help.
 
 Decide before you write. A status other than `"ok"` is a refusal, and a
 refusal saves nothing: the build refuses a handle that can return one
@@ -565,6 +630,39 @@ before for something else.
   first row that later actions cannot finish: each tries to write the
   second one, the database refuses it as a duplicate, and nothing is
   saved.
+
+### Sent twice, and two rows
+
+A button is pressed twice, or a person sends again because no answer came.
+An action that makes its row under `ctx.random.id(...)` then makes two, both
+answered `ok`: two closures of one room, and opening one leaves the other.
+So does a page that calls `genId()` in the call itself, at each press.
+
+**Make the id once for each form, in the page, and look for it in the
+action.**
+
+```html
+<script type="kissly">
+sig name = "";
+let id = genId();
+async function add() {
+  await action.add_guest(id, { name });
+  id = genId();
+}
+</script>
+```
+
+```ts
+if (ctx.prefetched.existing) return "ok";   // SELECT id FROM guests WHERE id = ?1
+```
+
+Every press until the answer sends the same id. When no answer comes the
+line after `await` is not reached, so the next press sends it again, and
+that is safe: the guest is added once, whether or not the first one arrived.
+
+Where two alike make no sense whoever sends them, say that too: a `UNIQUE`,
+or a query for one that is there already (a closure of this room over these
+days) and a status.
 
 ## Two calls from one page that may cross
 

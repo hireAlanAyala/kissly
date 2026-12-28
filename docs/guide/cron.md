@@ -89,6 +89,57 @@ in milliseconds, the same in both.
 - **What is due stays as it was until a run.** An action that asks whether
   a hold is over compares its time with `ctx.now`, and does not trust the
   status that the cron will write.
+- **People act before the cron does.** What comes free may be owed to
+  somebody (below).
+
+## What comes free, and is owed to somebody
+
+A bicycle is held for an hour. Bob waits for it. When the hour is over a
+cron gives it to him, within a minute. A stranger who presses "Take it" in
+that minute gets there first, unless the action asks who waits:
+
+```ts
+// [prefetch] .take_bike
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return {
+    held: db.query("SELECT bike_id FROM holds WHERE bike_id = ?1 AND ends_at > ?2", [ctx.id, ctx.now]),
+    first: db.query("SELECT visitor FROM waits WHERE bike_id = ?1 ORDER BY asked_at, visitor LIMIT 1", [ctx.id]),
+  };
+}
+
+// [handle] .take_bike
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  const { held, first } = ctx.prefetched;
+  if (held) return "taken";
+  if (first && first.visitor !== ctx.visitor) return "others_first";
+  db.execute(`INSERT INTO holds (bike_id, visitor, ends_at) VALUES (?1, ?2, ?3)
+    ON CONFLICT (bike_id) DO UPDATE SET visitor = excluded.visitor, ends_at = excluded.ends_at`,
+    [ctx.id, ctx.visitor, ctx.now + 3_600_000]).expectRows(1);
+  db.execute("DELETE FROM waits WHERE bike_id = ?1 AND visitor = ?2", [ctx.id, ctx.visitor]).expectRows("any");
+  return "ok";
+}
+```
+
+So the order of the line is held by the action, and the cron only tells who
+is next. A page that says "free" asks the same question.
+
+The test stands in that minute. It begins five seconds past, a time the
+cron does not share:
+
+```test
+test: who waited for a bicycle has it before a stranger
+
+after 5s
+ann POST /bikes/$bike/take
+    -> take_bike ok
+bob POST /bikes/$bike/wait
+    -> wait_for_bike ok
+after 1h
+zoe POST /bikes/$bike/take
+    -> take_bike others_first
+bob POST /bikes/$bike/take
+    -> take_bike ok
+```
 
 ## The batch pattern
 

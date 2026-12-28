@@ -1,0 +1,9 @@
+open
+A test cannot stand at a second between two runs of a cron.
+Seen in: both buildings of the booking application (the second: faults 15, 109 and 110). No design yet.
+A cron makes an offer and the same cron ends it, two minutes later to the second. In a test the cron runs at that second before anybody acts; on a server it may run a moment late, and somebody acts in that moment.
+Right: an offer cannot be accepted from the second it ends.
+Wrong: it can be accepted at the second it ends (`>` for `>=`).
+Found when: a test that accepts at that second, before the cron has ended the offer, fails on the wrong one.
+Today no test can stand there: the cron has always run first.
+The wrong one is known to be wrong: by reading. A test that accepts at the 150th second is answered `not_offered` by both: the cron ran first.

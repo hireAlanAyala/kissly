@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+- [#179](https://github.com/hireAlanAyala/tiger_web/pull/179)
 
   Files too large for a request: a photo, a contract (docs/guide/files.md).
 
@@ -29,7 +29,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - An option after a command's other words, as in `tiger-web failures 3f9a0c51 --data=.`, is
     refused with what to write.
 
-- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+- [#179](https://github.com/hireAlanAyala/tiger_web/pull/179)
 
   `tiger-web check` says "Keep it as a test" only of a test that passes.
 
@@ -37,6 +37,25 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     and the test could fail in `tests/`: a worker it asked for still ran at its end, or a route
     refuses now what it sends. It is played as your own tests are first, and what it still needs
     is said, with the ways to write a worker's end. Which end is right is yours to say.
+
+- [#178](https://github.com/hireAlanAyala/tiger_web/pull/178)
+
+  Kissly's own gaps are cases that run. Each fault of ours that an experiment showed is a small
+  application in `gaps/`, right and wrong, and `bash src/scripts/gaps.sh` says which of them
+  `check` finds today. How a round finds, sorts and closes them: `docs/internal/gap-loop.md`.
+  For whoever works on Kissly; nothing changes for an application.
+
+- [#177](https://github.com/hireAlanAyala/tiger_web/pull/177)
+
+  The guide answers what people met while building and mending a whole application.
+
+  - Two new pages: forms, with every kind of field and a form for each row, and signing in with a
+    code sent by email, with limits that a stranger cannot turn against the owner of an address.
+  - Workers: a refusal by the action a worker names ends the dispatch, and no failure action runs;
+    how to look a charge up without charging again; how to try for days, with growing pauses.
+  - Crons: what comes free by the clock and is owed to somebody. Rules: an `assert` that lets
+    `tiger-web check` notice a double booking, and a request sent twice that makes one row.
+  - Live pages: a server's value in a signal goes stale.
 
 - [#176](https://github.com/hireAlanAyala/tiger_web/pull/176)
 

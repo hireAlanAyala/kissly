@@ -124,7 +124,7 @@ of these ways, and the server then runs what the table says:
 
 | The run | What the server runs |
 |---|---|
-| Returned after `action.x(...)` | `x`, with the id and data the worker gave |
+| Returned after `action.x(...)` | `x`, with the id and data the worker gave. Whatever status `x` answers, the dispatch is done ([a refusal too](#when-the-named-action-refuses)) |
 | Returned having named no action | Nothing. The dispatch is done |
 | Threw, or broke a rule or a limit below | The failure action, with `ended: "threw"` |
 | Its time was up, or its process ended under it | The failure action, with `ended: "no_answer"` |
@@ -134,6 +134,51 @@ A worker that has nothing to record may return without naming an
 action: a run may be ephemeral. A decline is the worker's own
 answer (`payment_declined`), not a failure: failure means the worker
 did not get to answer, or its answer could not be recorded.
+
+### When the named action refuses
+
+A status other than `ok` is an answer, so the dispatch is done. Nothing the
+action wrote is saved, and **the failure action does not run**. If
+`payment_charged` turns away a payment it finds odd, the order stays
+`charging` for good, and nobody is told.
+
+So let it turn away only what needs nothing more. Anything else it writes
+down, and says `keep: true` on that return, which saves what a refusal
+writes:
+
+```ts
+// [handle] .payment_charged
+export function handle(ctx: HandleContext, db: WriteDb): string | { status: string; keep: true } {
+  const order = ctx.prefetched.order;
+  if (!order || order.payment_status === "paid") return "ignored";   // nothing is left to do
+  if (ctx.data.amount !== order.total_cents) {
+    db.execute("UPDATE orders SET payment_status = 'odd', charge_id = ?2 WHERE id = ?1",
+      [ctx.id, ctx.data.charge_id]).expectRows(1);
+    return { status: "other_amount", keep: true };                   // a person looks at it
+  }
+  db.execute("UPDATE orders SET payment_status = 'paid', charge_id = ?2 WHERE id = ?1",
+    [ctx.id, ctx.data.charge_id]).expectRows(1);
+  return "ok";
+}
+```
+
+And let a [cron](cron.md) look for what hangs all the same: a machine that
+loses its power can lose the end of a run. Save when the worker was asked
+for (`asked_at`), and take a time far past its `// timeout` and any wait for
+a process:
+
+```ts
+// [handle] .find_stuck
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  db.execute("UPDATE orders SET payment_status = 'unknown' WHERE payment_status = 'charging' AND asked_at < ?1",
+    [ctx.now - 3_600_000]).expectRows("any");
+  return "ok";
+}
+```
+
+`unknown` is where a charge with no answer goes too, so what
+[puts that right](#when-no-answer-came-and-nobody-presses-try-again) puts
+this right.
 
 ### The failure action
 
@@ -540,13 +585,14 @@ is written to the log as it ends, so a restart keeps it:
   action runs. A slow worker you are trying out under `dev` will
   often end this way.
 
-A retry is a person's. The failure action writes the failure into
-your own tables, the person's page shows it (a live page without a
-reload) with a way to try again, and trying again is a new request
-and a new dispatch. In the example shop, a pending order whose payment is
+Where somebody waits for the work, a retry is theirs. The failure action
+writes the failure into your own tables, the person's page shows it (a
+live page without a reload) with a way to try again, and trying again is
+a new request and a new dispatch. In the example shop, a pending order whose payment is
 `unknown` or `declined` shows a button that posts to
 `/orders/:id/retry_payment`, whose handle sets it `charging` again and
-dispatches `charge_payment`.
+dispatches `charge_payment`. Where nobody waits, a cron tries again
+([below](#when-no-answer-came-and-nobody-presses-try-again)).
 
 ## Naming what the worker does, for the service it calls
 
@@ -604,8 +650,14 @@ it (a refund's row id), and pass it in the data.
 The framework does not hand the worker an identity of its own for the
 attempt, on purpose: only you know what counts as "the same effect".
 
-**When nobody is there to press "try again"**, a cron does, with the key
-in the row. If the first charge went through, the answer is that charge:
+## When no answer came, and nobody presses "try again"
+
+A cron does it. Which way depends on whether the work is still wanted.
+
+### Still wanted: ask again, with the same key
+
+If the first charge went through, the answer is that charge. If it did not,
+this one does:
 
 ```ts
 // [cron] .ask_again
@@ -614,26 +666,140 @@ in the row. If the first charge went through, the answer is that charge:
 // [prefetch] .ask_again
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    unknown: db.queryAll(
-      "SELECT id, price_cents, charge_key FROM repairs WHERE charge = 'unknown' ORDER BY id LIMIT 4",
-      [],
-    ),
+    unknown: db.queryAll(`SELECT id, total_cents, charge_key FROM orders
+      WHERE status = 'pending' AND payment_status = 'unknown' ORDER BY asked_at, id LIMIT 4`, []),
   };
 }
 
 // [handle] .ask_again
 export function handle(ctx: HandleContext, db: WriteDb): string {
-  for (const repair of ctx.prefetched.unknown) {
-    db.execute("UPDATE repairs SET charge = 'asking' WHERE id = ?1", [repair.id]).expectRows(1);
-    worker.charge_card(repair.id, { amount: repair.price_cents, key: repair.charge_key });
+  for (const order of ctx.prefetched.unknown) {
+    db.execute("UPDATE orders SET payment_status = 'charging', asked_at = ?2 WHERE id = ?1",
+      [order.id, ctx.now]).expectRows(1);
+    worker.charge_payment(order.id, { amount: order.total_cents, key: order.charge_key });
   }
   return "ok";
 }
 ```
 
-If the first charge did not go through, this one does. Where the person
-must not be charged any more, let a second worker only look the key up, if
-the service can.
+### Not wanted any more: look it up, and do not charge
+
+The customer cancelled while the charge was `unknown`. `ask_again` would now
+take money for nothing, so its query leaves cancelled orders out, and
+another cron asks only what became of the charge:
+
+```ts
+// [cron] .look_up_charges
+// every 1m
+
+// [prefetch] .look_up_charges
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return {
+    open: db.queryAll(`SELECT id, charge_key FROM orders
+      WHERE status = 'cancelled' AND payment_status = 'unknown' ORDER BY looked_at, id LIMIT 4`, []),
+  };
+}
+
+// [handle] .look_up_charges
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  for (const order of ctx.prefetched.open) {
+    db.execute("UPDATE orders SET payment_status = 'looking', looked_at = ?2 WHERE id = ?1",
+      [order.id, ctx.now]).expectRows(1);
+    worker.find_charge(order.id, { key: order.charge_key });
+  }
+  return "ok";
+}
+```
+
+```ts
+// Asks, and never charges.
+// [worker] .find_charge
+// timeout 10s
+// failed .find_charge_failed
+export async function find_charge(ctx: WorkerContext<{ key: string }>, db: ReadDb) {
+  const charge = await provider.find(ctx.data.key, { signal: ctx.signal });
+  if (charge === null) action.charge_not_found(ctx.id, {});
+  else action.charge_found(ctx.id, { charge_id: charge.id });
+}
+```
+
+`charge_found` writes `refund_due` and the charge's id: that money is owed.
+`find_charge_failed` writes `unknown`, so the next run looks again.
+
+**"Not found" may mean "not arrived yet".** A charge that was sent a moment
+ago can still be on its way. Believe it only when the question was asked long
+after the charge was:
+
+```ts
+// [handle] .charge_not_found
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  const order = ctx.prefetched.order;
+  if (order?.payment_status !== "looking") return "ignored";
+  // Soon after it was sent, a charge may be on its way still.
+  const believed = order.looked_at >= order.asked_at + 3_600_000;
+  db.execute("UPDATE orders SET payment_status = ?2 WHERE id = ?1",
+    [ctx.id, believed ? "none" : "unknown"]).expectRows(1);
+  return "ok";
+}
+```
+
+An hour is this example's. How long it must be is for the service to say.
+
+### For days, with longer and longer pauses
+
+A mail says that a class is cancelled, and the mail service is down. Nobody
+will press a button, and five tries in three minutes are not enough. Keep in
+the row when to try next, and let each failure move it further away:
+
+```ts
+const minute = 60_000, hour = 60 * minute, day = 24 * hour;
+
+// [prefetch] .mail_failed
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return { mail: db.query("SELECT state, tries, written_at FROM mails WHERE id = ?1", [ctx.id]) };
+}
+
+// [handle] .mail_failed
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  const mail = ctx.prefetched.mail;
+  if (mail?.state !== "sending") return "ignored";
+  // After one minute, then two, four, eight, and from then on every hour.
+  const pause = Math.min(minute * 2 ** (mail.tries - 1), hour);
+  const state = ctx.now + pause < mail.written_at + 3 * day ? "due" : "given_up";
+  db.execute("UPDATE mails SET state = ?2, send_at = ?3 WHERE id = ?1", [ctx.id, state, ctx.now + pause]).expectRows(1);
+  return "ok";
+}
+```
+
+```ts
+// [cron] .send_mails
+// every 30s
+
+// [prefetch] .send_mails
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return {
+    due: db.queryAll("SELECT id FROM mails WHERE state = 'due' AND send_at <= ?1 ORDER BY send_at, id LIMIT 4",
+      [ctx.now]),
+  };
+}
+
+// [handle] .send_mails
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  for (const mail of ctx.prefetched.due) {
+    db.execute("UPDATE mails SET state = 'sending', tries = tries + 1 WHERE id = ?1", [mail.id]).expectRows(1);
+    worker.send_mail(mail.id, {});
+  }
+  return "ok";
+}
+```
+
+- **It ends.** Say after how long the work is no use, and show what was
+  `given_up` on a page that somebody reads.
+- **Work that is not wanted any more is taken back.** The action that makes
+  a mail untrue sets it to `dropped`, also one that is `sending`: the first
+  line of `mail_failed` then lets it rest.
+- **A mail may arrive twice**, when it went out and the answer was lost. Give
+  the service the mail's id as the key, if it takes one.
 
 ## Other rules
 
@@ -753,4 +919,4 @@ What it cannot do, and you should plan for:
 Past the first two the call throws, in the handler that made it.
 
 For a page that shows a loading bar until the worker is done, see the
-recipe [Chaining actions](../../site/docs/recipes/chaining-actions.md).
+recipe [Chaining actions](https://kissly.dev/docs/recipes/chaining-actions).

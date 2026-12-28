@@ -1,0 +1,7 @@
+closed
+A test could not see what a worker is given.
+Seen in: the first building of the booking application, fault 3.
+Right: the card is charged the hours times the price of an hour.
+Wrong: the card is charged the price of one hour, whatever the hours.
+Found when: the test that says what the worker was given fails on the wrong one.
+The wrong one is known to be wrong: the test fails on it.

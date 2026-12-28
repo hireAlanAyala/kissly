@@ -1,0 +1,19 @@
+test: a yes is paid, a no is refused, and anything else is not known
+
+ann POST /payments/$first {"card": "good card"}
+    -> pay ok
+charge_card $first ends charge_answered {"state": "paid"}
+    given {"card": "good card"}
+    -> ok
+ann POST /payments/$second {"card": "bad card"}
+    -> pay ok
+charge_card $second ends charge_answered {"state": "refused"}
+    -> ok
+ann POST /payments/$third {"card": "slow card"}
+    -> pay ok
+charge_card $third ends threw
+    -> charge_unknown ok
+expect SELECT state FROM payments ORDER BY state
+    -> paid
+    -> refused
+    -> unknown

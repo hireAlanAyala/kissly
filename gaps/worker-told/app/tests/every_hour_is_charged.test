@@ -1,0 +1,9 @@
+test: the card is charged for every hour booked
+
+ann POST /bookings/$booking {"hours": 4}
+    -> book ok
+charge_card $booking ends charge_paid {}
+    given {"amount": 4800}
+    -> ok
+expect SELECT payment FROM bookings WHERE id = $booking
+    -> paid

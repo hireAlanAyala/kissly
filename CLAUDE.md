@@ -1069,6 +1069,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/scripts/compare.zig` | `zig build scripts -- compare`: the example's server at the last commit measured and in the working tree, run in turn through the real sidecar on pinned cores, medians of five; the verdict and the line in `docs/internal/throughput-log.md` |
 | `src/scripts/pack_bucket.zig` | The contract test of uploaded files against a real bucket; needs an account, so no gate runs it |
 | `src/scripts/perf.zig` | `perf record` driver for hot-path profiling |
+| `src/scripts/gaps.sh` | Kissly's own gaps tried again (`docs/internal/gap-loop.md`): each case in `gaps/` is a small application, right and wrong, given to `tiger-web check`; a closed gap that is missed, or an open one that is found, fails it. By hand, not in the gates |
 | `src/scripts/test_rust.sh` | `zig build test-rust` and CI's rust job (x86-64 and arm64): the pinned rustc or a failure, then `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test`, offline and locked, with RUSTFLAGS and compiler wrappers shut out, output under `.zig-cache/kissly-target` |
 
 ### Source-level discipline files (`src/`) — TB-style mechanical lints
