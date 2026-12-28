@@ -38,7 +38,8 @@ Each line points to where the thing is worked out. A line that says
 - [x] `tiger-web trace` says in the terminal where the time went: #149,
   merged 2026-12-27.
 - [x] The errors that leave a developer stuck: #155.
-- [x] Recipes in the docs, and the first: #157.
+- [x] Recipes in the docs, and the first: #157, made "Chaining actions"
+  in #161.
 - [x] Every SQL statement checked, and the database's promises listed: #158.
 - [x] A site's data in a folder, one server on it by any name: #159.
 - [x] The list an auditor reads, `audit.txt` (`check.md`): #162.
@@ -341,8 +342,8 @@ The owner, 2026-12-27. What an error owes its reader:
 - [ ] **The database's guarantees, each with its proof**: 8 of 35 are
   proved today and none of the floor's nine whole. Decided:
   `database-guarantees.md`.
-- [ ] The page's side in the same form: what an answer on the page
-  promises, each with its test. After the database's. Why, and what a
+- [ ] MVP 3.0 (the owner, 2026-12-27): the page's side in the same form,
+  what an answer on the page promises, each with its test. Why, and what a
   runner that is not a browser would need:
   `../internal/decision-page-runner.md`.
 - [ ] Three things nobody holds with SQLite, found by listing what a

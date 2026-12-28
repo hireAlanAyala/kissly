@@ -13,7 +13,7 @@ Built, building, next (decided, not begun), open (not decided).
 
 | Name | What it gives | State |
 |---|---|---|
-| Chaining actions | The first recipe | its checks are running |
+| Chaining actions | The first recipe | built, published |
 | Clear errors | An error says what, where and why (`errors.md`) | step 1 of 6 at its end |
 | Random requests | `check` invents requests and finds what tests miss (`check.md`) | building |
 | Syntax fixes | Five small rules already decided (`mvp-2.md`) | building |
@@ -68,7 +68,6 @@ What it finds may change the order of 4 and 5.
 |---|---|---|
 | Database promises | What any database must keep, each with its proof (`database-guarantees.md`) | begun |
 | Database adapter | SQLite's part set apart, so that another can take its place (`../internal/decision-database-adapter.md`) | next, before a language |
-| Page promises | The same list for the page (`../internal/decision-page-runner.md`) | next |
 | Shared core | One core under every language (`multi-language-adapters.md`) | next |
 | Rust | The second language | stopped, until the owner says |
 
@@ -88,6 +87,16 @@ What it finds may change the order of 4 and 5.
 - Live on an element in place of a whole page (`live-element.md`): parked;
   to be settled before anyone outside starts.
 - A promise for speed: each merge that touches the server is measured.
+
+## MVP 3.0
+
+| Name | What it gives | State |
+|---|---|---|
+| Client adapters | The page's side set apart from the server, as the database's and the languages' are, so that a client other than our browser engine can be driven by what the server sends; which one is not decided (`../internal/decision-page-runner.md`) | moved here by the owner, 2026-12-27 |
+| Page promises | What any client must keep, each with its test: the list such an adapter is held to | with it |
+
+Until then the rule that keeps it possible stands: the server sends what
+the page is to do, and the client decides nothing about the application.
 
 ## After the MVP, or put off by the owner
 
