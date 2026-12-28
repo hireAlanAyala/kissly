@@ -544,6 +544,29 @@ When: after experiment 1. It shows which pages an agent opens, and in what
 order; the first page is written from that and not from a guess. Done when
 a new agent builds a first feature from the first page and what it links.
 
+## The build's structure
+
+Asked by the owner, 2026-12-28: can the build grow safely and correctly? A
+design session and the TigerBeetle adviser: its checks are sound and rules
+can be added. A second language or database cannot be yet: the order the
+checks run in decides results, nothing holds the build's whole output, and
+one source is read by several readers.
+
+- [ ] **A small set of projects with planted mistakes** through the real
+  build, correct code beside each, the whole output kept in golden files.
+  Proof: take each check's call away in turn; a golden file must change.
+- [ ] **Two holes**: a file that does not parse is passed over by one check
+  (`annotation_database_use.zig`), and two readers can disagree on where a
+  function ends. Both become errors.
+- [ ] **Pure moves**: what writes the generated files, and the types of the
+  facts, leave `annotation_scanner.zig` (249,760 of 262,144 bytes). Then
+  tidy refuses a check that imports the scanner.
+- [ ] Only then is `scan` cut into its stages, in today's order.
+
+Left as it is: no `Check` type, no table of checks, no layer for databases
+before there is a second. When: after the branches that change these files
+(names, shared steps, files).
+
 ## Found, not acted on
 
 In the server and the build:
