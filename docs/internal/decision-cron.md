@@ -84,7 +84,10 @@ starts (`start`) and how it ended (`finish`).
   1-second cron whose handler overruns the 5-second limit would
   otherwise get its sidecar killed every few seconds, taking other
   requests' work with it); refused for room, the interval, the count
-  unchanged.
+  unchanged; its save not taken now (`unsaved`, 2026-12-27: a full disk,
+  another program's lock, a wrong clock), none: it is due at once, the
+  count unchanged, and the server starts no cron that writes until it
+  takes saves (`decision-database.md`, "A server that takes no saves").
 
 ### The server's side (`src/framework/server.zig`)
 

@@ -319,13 +319,13 @@ fn phase_1_write_entries(
                 // Of a log a server of version 4 wrote.
                 wt.append_dead_dispatch(&wal, .fuzz_worker, timestamp, completes);
             } else {
-                wal.append_dispatch_end(
+                assert(wal.append_dispatch_end(
                     .fuzz_worker,
                     timestamp,
                     completes,
                     .run_named_none,
                     &scratch,
-                );
+                ));
             }
         } else if (roll < 10) {
             const revoke = revokes.next(prng);

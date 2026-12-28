@@ -6,15 +6,27 @@ Most UI bugs are two copies of the same fact that disagree. Keep one copy.
 
 ## Let the server drive
 
-Call the action. Its answer draws the page.
+Call the action. Its answer draws the page. There is nothing to sync and nothing to refresh.
 
-```html
-<button onclick="action.clear_done(null, {})">Clear done</button>
+**One at a time? The first call disables it.**
+
+```js
+async function clear() {
+  clearing = true;
+  try { await action.clear_done(null, {}); }
+  finally { clearing = false; }
+}
 ```
 
-There is nothing to sync and nothing to refresh.
+```html
+<button disabled="{{clearing}}" onclick="clear()">
+  {{clearing ? "Clearing…" : "Clear done"}}
+</button>
+```
 
-Slow action? Say "Clearing…". Never say "Cleared". The browser doesn't know that. The server does.
+Say "Clearing…". Never say "Cleared". The browser doesn't know that. The server does.
+
+A disabled button stops a second press. It doesn't stop a second tab. For a payment, make the data refuse it too.
 
 **This is your default.** Forms, buttons, payments, approvals: all of them.
 
@@ -59,7 +71,7 @@ Decide per action, never per app.
 
 The open tab. The held card. The half-typed word.
 
-The server never had these, so they aren't copies. Put them in a `sig`.
+The server never had these, so they aren't copies. Put them in a `sig`, like `clearing` above.
 
 ## The code
 

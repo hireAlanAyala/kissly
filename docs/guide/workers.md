@@ -9,6 +9,11 @@ answered, and the worker runs afterwards.
 Charging a card, sending an email and resizing an image are the usual
 cases.
 
+**A worker carries, an action decides.** Settle the amount and the key in
+the action that asks for the work. Hand the answer on as it came, and read
+it in the action that comes after. `tiger-web check` tests every decision
+in an action, and none in a worker.
+
 ## The parts
 
 ```ts
@@ -579,8 +584,10 @@ attempt, on purpose: only you know what counts as "the same effect".
 ## When the server cannot write its log
 
 The server records every dispatch in its log (`tiger_web.db.wal`), and what
-resolved it. If a write to that file fails (a full disk is the usual
-reason) the server keeps serving, but no worker's work goes on until
+resolved it. A disk with no room for it only delays things: the server
+[takes no saves](build-dev-deploy.md#when-it-stops-saving) until there is
+room, and a worker's result waits with it. If a write to that file fails
+for any other reason (a disk that fails) the server keeps serving, but no worker's work goes on until
 you restart it. Nothing of a worker's is saved without its record:
 
 - **a request whose handler calls `worker` is refused.** Nothing of it

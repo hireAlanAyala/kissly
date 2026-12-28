@@ -156,6 +156,7 @@ const recipes_root = "site/docs/recipes/";
 const recipes = [_]struct { page: []const u8, app: []const u8 }{
     .{ .page = "chaining-actions.md", .app = "examples/recipes/chaining-actions" },
     .{ .page = "one-source-of-truth.md", .app = "examples/recipes/one-source-of-truth" },
+    .{ .page = "ask-dont-trust.md", .app = "examples/recipes/ask-dont-trust" },
 };
 
 const code_languages = [_][]const u8{ "ts", "js", "html", "sql", "test" };

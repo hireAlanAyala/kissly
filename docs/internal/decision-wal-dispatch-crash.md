@@ -106,7 +106,12 @@ old enough is the developer's decision.
 
 ## When the log cannot be written
 
-A write to the log can fail (the disk is full, the device returns an
+**A full disk is not that** (2026-12-27). What was written of the entry is
+cut away, the save is refused with nothing changed, and the log goes on
+when there is room (`Wal.entry_room_refused`). The rest of this section is
+of any other error, or of a file that cannot be cut.
+
+A write to the log can fail (the device returns an
 error). TigerBeetle stops there: a replica that cannot write its
 journal is not a replica, and the cluster carries on without it. This
 server is the only one, so it keeps running (owner, 2026-12-05) and
@@ -319,8 +324,16 @@ entry is written to the log → COMMIT (`Wal.commit_prepared`).
 
 The marker is written before the entry so that a marker SQLite refuses
 (a full disk) fails the request like any other write, with nothing in
-the log. After the entry is written only the COMMIT is left, and a
-COMMIT that fails stops the process.
+the log. After the entry is written only the COMMIT is left.
+
+A COMMIT that finds the disk full saved nothing: SQLite writes the frame
+that ends the transaction last, and says so of a frame. Then the entry is
+cut from the log, the log is synced, and its number is given to the next
+one (`Wal.transaction_commit_failed`, 2026-12-27). The sync comes before
+anything else is written: a machine that stopped with the old entry in the
+file and the next one's in the database would leave two histories. A
+COMMIT that fails in any other way stops the process, since nobody knows
+what it saved, and so does a log that cannot be cut.
 
 ### What a start does, before the server accepts work
 
@@ -378,7 +391,7 @@ instead of quietly breaking recovery:
 |---|---|
 | One transaction at a time | `Server.mutation_turn`, `handle_lock`; `Wal.op_uncommitted`: no entry is prepared while the one before it awaits its COMMIT |
 | An entry is logged only after its SQL and its marker succeeded | `Wal.commit_prepared` is the only way to write a transaction's entry, and asserts a transaction is open; `transaction_rolled_back` asserts nothing was written |
-| A COMMIT that fails stops the process | `Storage.commit` panics |
+| A COMMIT that fails stops the process, or saved nothing and its entry is cut from the log before the next | `Storage.commit_or_full` panics for all but a full disk; `Wal.transaction_commit_failed` cuts, or panics |
 | SQLite and the log each keep a prefix of what they were given | Not ours to assert. `Wal.disabled` keeps our side of it: a log that failed a write takes no later one |
 
 The marker only moves forward (`log_marker_advance` asserts it, and

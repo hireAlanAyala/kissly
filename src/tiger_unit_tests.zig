@@ -186,6 +186,8 @@ comptime {
     _ = @import("framework/declines.zig");
     _ = @import("framework/live.zig");
     _ = @import("framework/server_streams.zig");
+    _ = @import("framework/saves.zig");
+    _ = @import("framework/server_saves.zig");
     _ = @import("framework/server_mutations.zig");
     _ = @import("framework/server_processes.zig");
     _ = @import("framework/failure_record.zig");
@@ -326,6 +328,7 @@ const excluded_files = [_][]const u8{
     "src/sim_sidecar_random.zig",
     "src/sim_sidecar_mutation_time.zig",
     "src/sim_sidecar_round_trips.zig",
+    "src/sim_sidecar_saves.zig",
     "src/sim_sidecar_sessions.zig",
     "src/sim_sidecar_sql_values.zig",
     // A test root of its own (`build_sidecar_sim` in build.zig), run by
@@ -358,6 +361,7 @@ const excluded_files = [_][]const u8{
     // Imported by integration_tests.zig, in its binary.
     "src/integration_tests_data.zig",
     "src/integration_tests_keep.zig",
+    "src/integration_tests_room.zig",
     "src/integration_tests_saves.zig",
     "src/project_tests.zig",
     // Imported by project_tests.zig, in its binary.
@@ -382,6 +386,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_first_app.zig",
     "src/project_tests_recipe_chaining_actions.zig",
     "src/project_tests_recipe_one_source_of_truth.zig",
+    "src/project_tests_recipe_ask_dont_trust.zig",
     "src/project_tests_load_failure.zig",
     "src/project_tests_size.zig",
     "src/project_tests_assert.zig",

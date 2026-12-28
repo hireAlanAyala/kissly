@@ -90,8 +90,16 @@ try {
   check('and stays there', await js(board), ['Milk Bread Jam Salt', '', 'Tea'])
   await saved('and is saved', ['Milk Bread Jam Salt', '', 'Tea'])
 
-  await js(`document.querySelector('form + button').click()`)
+  const button = `(() => {
+    const one = document.querySelector('form + button')
+    return [one.innerText, one.disabled]
+  })()`
+  check('the first press disables the button, and it says why', await js(`(() => {
+    document.querySelector('form + button').click()
+    return new Promise((resolve) => queueMicrotask(() => resolve(${button})))
+  })()`), ['Clearing…', true])
   await shows('Clear done: the server draws the board', board, ['Milk Bread Jam Salt', '', ''])
+  await shows('and the button can be pressed again', button, ['Clear done', false])
   await saved('and it is saved', ['Milk Bread Jam Salt', '', ''])
 
   let doing = ''

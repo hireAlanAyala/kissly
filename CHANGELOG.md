@@ -8,12 +8,32 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 - [#171](https://github.com/hireAlanAyala/tiger_web/pull/171)
 
-  The second recipe is "One source of truth": the server owns the data and draws the page, and the
-  browser draws first only when a hand is on it.
+  Two more recipes. "One source of truth": the server owns the data and draws the page, and the
+  browser draws first only when a hand is on it. "Ask, don't trust": another service's message is a
+  reason to ask it, never the answer, so a false one, a repeated one and a lost one do no harm.
 
   - An action with `// match DELETE` can be called from a page. The page sends its data as a body,
     as with every write, and the server closed the connection of a DELETE that had one, with no
     answer.
+  - A page of its own says why a worker is kept small.
+
+- [#168](https://github.com/hireAlanAyala/tiger_web/pull/168)
+
+  A server that cannot save goes on answering pages, says what is wrong once, and saves again by
+  itself.
+
+  - With under 64 MB free on the disk a running server refuses saves, and takes them again at 128
+    MB. A disk that was full stopped the server at each save.
+  - While another program holds the database's lock, only the first save waits for it, one second.
+    Every save did, and the whole site with it.
+  - When the last save is more than an hour ahead of the clock, nothing is saved until the clock is
+    set, or `start --clock-is-right=<today>` says that it is right. New saves took the wrong time
+    of the last one, for as long as the clock was behind it. A clock that jumps ahead by more than
+    an hour is said in the log.
+  - What a worker's run ended with, and a cron's run, wait until saves are taken again. After two
+    tries the worker's result was given up.
+  - A database that may not be written, one that is damaged and one that is no database any more
+    are causes of their own in the failure record. All were `database_fault`.
 
 - [#167](https://github.com/hireAlanAyala/tiger_web/pull/167)
 

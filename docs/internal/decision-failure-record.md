@@ -238,8 +238,12 @@ gives up names a cause; `kind_of` maps each to its kind.
 | `sidecar_call_unreadable` | protocol | the sidecar answered with the failure flag, class `call_unreadable` (its SDK could not read the CALL, and ran no handler), for a phase or a worker's run (added 2026-12-25, protocol 26) |
 | `commit_failed` | infrastructure | a revocation or the log's marker not written, for a reason that is not one of the next three |
 | `database_locked` | infrastructure | another program held the database's lock for as long as SQLite waits, so a query or a write did not run; trying again can work, and the page says so (added 2026-12-27) |
-| `disk_full` | infrastructure | no room for a write (added 2026-12-27) |
-| `database_fault` | infrastructure | the database's file, its disk or the memory failed a query or a write (added 2026-12-27) |
+| `disk_full` | infrastructure | no room for a write, the COMMIT or the log's entry among them, or a save not tried for want of it (added 2026-12-27) |
+| `database_not_writable` | infrastructure | the server may not write the database (`SQLITE_READONLY`; `database_fault` before, added 2026-12-27) |
+| `database_damaged` | infrastructure | a page of the database is not what SQLite wrote (`SQLITE_CORRUPT`; as above) |
+| `not_a_database` | infrastructure | the database's first page is no database's (`SQLITE_NOTADB`; as above) |
+| `database_fault` | infrastructure | the database's disk or the memory failed a query or a write, in any other way (added 2026-12-27) |
+| `clock_behind` | infrastructure | a save not tried: the last one is more than an hour ahead of the clock (added 2026-12-27) |
 | `no_room` | infrastructure | no room now (pending index, large response buffers) |
 | `no_log` | infrastructure | a dispatch with no log to record it |
 | `send_failed` | infrastructure | the CALL not sent |

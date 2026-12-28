@@ -50,8 +50,14 @@ li { margin-bottom: .5rem; padding: .5rem; background: #fff }
 sig held = "";
 sig name = "";
 sig message = "";
+sig clearing = false;
 async function add() {
   await action.add_task(genId(), { name });
+}
+async function clear() {
+  clearing = true;
+  try { await action.clear_done(null, {}); }
+  finally { clearing = false; }
 }
 async function drop(list) {
   const card = document.getElementById(held);
@@ -70,7 +76,9 @@ async function drop(list) {
   <input required maxlength="60" aria-label="Task" value="{{name}}" oninput="name = this.value">
   <button>Add</button>
 </form>
-<button onclick="action.clear_done(null, {})">Clear done</button>
+<button disabled="{{clearing}}" onclick="clear()">
+  {{clearing ? "Clearing…" : "Clear done"}}
+</button>
 <p id="message" role="status">{{message}}</p>
 ${board(ctx.prefetched.tasks)}
 </body>

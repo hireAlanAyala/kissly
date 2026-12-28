@@ -244,6 +244,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         pub const Prefetch = ServerPrefetchType(App, Server);
         /// Its failures' references, lines and records (`server_failures.zig`).
         pub const Failures = ServerFailuresType(App, Server);
+        /// Whether it takes saves, told and asked (`server_saves.zig`).
+        pub const Saving = @import("server_saves.zig").ServerSavingType(Server);
         /// Its live pages' renders (`server_stream_renders.zig`).
         pub const StreamRenders = ServerStreamRendersType(App, Server);
         /// The engine's answers (`server_answers.zig`).
@@ -559,6 +561,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// `route_declined`): written, logged, recorded and answered
         /// with before the next failure is read.
         failure_text_buf: [protocol.failure_text_max]u8 = undefined,
+        /// Whether saves are taken (`saves.zig`), and the two clocks at the
+        /// last look at them (`server_saves.zig`).
+        saves: @import("saves.zig").Saves = .{},
+        clocks: ?@import("server_saves.zig").Clocks = null,
         /// Cross-site writes refused: their warnings (`cross_site.zig`).
         cross_site_refusals: cross_site.Refusals = .{},
         /// Requests a route turned away: their lines (`declines.zig`).
@@ -2380,6 +2386,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.maybe_accept();
             server.update_time();
             server.state_machine.storage.changes_check();
+            Saving.tick(server);
             // Resume suspended connections when slots are free. Busy faults
             // suspend connections after pipeline_reset, so they need a tick-
             // driven retry. Cost is O(pipeline_slots_max) per tick, not O(N
@@ -2951,6 +2958,19 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Pair: `commit_prefetch` took the turn before reading.
             if (is_mutation) assert(server.mutation_turn.? == idx);
 
+            // Before the handle: a Zig handle writes as it runs.
+            if (is_mutation) {
+                if (Saving.refused(server)) |cause| {
+                    server.cancel_slot(
+                        slot,
+                        .in_dispatch,
+                        transaction_outcome(cause),
+                        Saving.failure(server, cause),
+                    );
+                    return false;
+                }
+            }
+
             const identity = slot.identity.?;
             const fw = Handlers.FwCtx{
                 .identity = identity,
@@ -2973,6 +2993,23 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 &dispatches,
             );
 
+            // The disk's fault, or another program's lock: nothing of it
+            // is kept (`WriteView.failed`).
+            if (write_view.failed) {
+                assert(is_mutation);
+                server.transaction_undo(slot);
+                const cause = Failures.database_cause(
+                    sm.storage,
+                    FailureCause.of_write(sm.storage.raw_fault),
+                );
+                server.cancel_slot(
+                    slot,
+                    .in_dispatch,
+                    transaction_outcome(cause),
+                    Saving.failure(server, cause),
+                );
+                return false;
+            }
             // What the handle dispatched is committed with its writes
             // or the request fails with none of them kept.
             // A native handler is trusted: a revoke from a read is a bug.
@@ -3000,13 +3037,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     .dispatch_count = dispatches.count,
                     .session = handle_result.session,
                 })) |cause| {
-                    server.cancel_slot(slot, .in_dispatch, transaction_outcome(cause), .{
-                        .cause = cause,
-                        .text = if (cause.of_statement())
-                            server.state_machine.storage.write_failure()
-                        else
-                            "",
-                    });
+                    server.cancel_slot(
+                        slot,
+                        .in_dispatch,
+                        transaction_outcome(cause),
+                        Saving.failure(server, cause),
+                    );
                     return false;
                 }
                 assert(!slot.native_applied);
@@ -3197,8 +3233,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         ///
         /// Null when it committed. Otherwise the cause, with everything
         /// rolled back: the revoke or the marker could not be written
-        /// (`Cause.of_own_write`), or the log could not take the entry of a
-        /// worker (`.no_log`).
+        /// (`Cause.of_own_write`), the log could not take the entry of a
+        /// worker (`.no_log`), or the disk had no room for the entry or
+        /// for the COMMIT (`.disk_full`).
         fn transaction_end(
             server: *Server,
             slot: *PipelineSlot,
@@ -3220,7 +3257,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 server.transaction_undo(slot);
                 return cause;
             }
-            sm.commit_batch();
+            switch (sm.storage.commit_or_full()) {
+                .saved => {},
+                .full => {
+                    // The entry was written, and is not true.
+                    if (server.wal) |wal| wal.transaction_commit_failed();
+                    server.transaction_undo(slot);
+                    return .disk_full;
+                },
+            }
             if (server.wal) |wal| wal.transaction_committed();
             sm.mutation_committed(slot.now_us);
 
@@ -3264,9 +3309,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const now_s = operation_time_s(slot);
             const revoke = sm.revoke_cutoff(done.session, sm.now_ms);
             if (revoke) |cutoff| {
-                if (!sm.revoke_write(cutoff, now_s)) {
-                    return FailureCause.of_own_write(sm.storage.raw_fault);
-                }
+                if (!sm.revoke_write(cutoff, now_s)) return own_write_cause(sm.storage);
             }
             const wal = server.wal orelse return null;
             if (!done.logged()) return null;
@@ -3314,14 +3357,22 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const committed = wal.commit_prepared(sm.storage, &server.wal_scratch);
             // An entry without workers does not move the marker, so
             // there is nothing of it that can be refused.
-            if (!done.worker()) assert(committed == .written);
+            if (!done.worker()) assert(committed == .written or committed == .no_room);
             return switch (committed) {
                 .written => null,
-                .marker_refused => FailureCause.of_own_write(sm.storage.raw_fault),
+                .marker_refused => own_write_cause(sm.storage),
                 // Its dispatches would be recorded nowhere: refused
                 // whole, as with the log off before the handle.
                 .log_off => .no_log,
+                .no_room => {
+                    sm.storage.write_failure_say("no room for the save in the server's log", .{});
+                    return .disk_full;
+                },
             };
+        }
+
+        fn own_write_cause(storage: *const Storage) FailureCause {
+            return Failures.database_cause(storage, FailureCause.of_own_write(storage.raw_fault));
         }
 
         /// What a client is told of a statement that did not run, or of
@@ -3329,8 +3380,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         fn transaction_outcome(cause: FailureCause) CancelOutcome {
             return switch (cause) {
                 .no_log => .no_log,
-                // Another program's lock: trying again can work.
-                .database_locked => .nothing_applied,
+                // Another program's lock, a disk with no room, a clock
+                // that is wrong: trying again can work.
+                .database_locked, .disk_full, .clock_behind => .nothing_applied,
                 .query_failed => .failed,
                 else => {
                     assert(cause.of_statement());
@@ -3703,14 +3755,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     // as any other: what becomes of its dispatch is
                     // decided where the slot is let go
                     // (`Workers.submitted_let_go`).
-                    server.cancel_slot(slot, .in_dispatch, transaction_outcome(cause), .{
-                        .cause = cause,
-                        // What SQLite said of the write, which, and its SQL.
-                        .text = if (cause.of_statement())
-                            server.state_machine.storage.write_failure()
-                        else
-                            "",
-                    });
+                    server.cancel_slot(
+                        slot,
+                        .in_dispatch,
+                        transaction_outcome(cause),
+                        Saving.failure(server, cause),
+                    );
                     return false;
                 }
             } else {
@@ -3741,12 +3791,25 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             return true;
         }
 
+        /// Whether a sidecar's mutation has anything to save: one that
+        /// wrote nothing is answered while no save is taken.
+        fn sidecar_saves(slot: *const PipelineSlot) bool {
+            assert(slot.sidecar.is_mutation);
+            return slot.sidecar.handle_write_count > 0 or
+                slot.sidecar.handle_dispatch_count > 0 or
+                slot.sidecar.handle_session.revokes() != null or
+                slot.sidecar.worker_completes_op != 0;
+        }
+
         /// Run the writes of a sidecar's mutation in its transaction and
-        /// end it. The cause when a write failed (`Cause.of_write`) or
-        /// the end did, with everything rolled back; null when it
-        /// committed.
+        /// end it. The cause when no save is taken now, a write failed
+        /// (`Cause.of_write`) or the end did, with everything rolled back;
+        /// null when it committed.
         fn sidecar_transaction(server: *Server, slot: *PipelineSlot) ?FailureCause {
             assert(slot.sidecar.is_mutation);
+            if (sidecar_saves(slot)) {
+                if (Saving.refused(server)) |cause| return cause;
+            }
             const sm = server.state_machine;
             server.transaction_begin(slot);
             var write_view = if (server.wal != null)
@@ -3757,7 +3820,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 !SidecarAnswer.writes_execute(&write_view, &slot.sidecar, slot.reference))
             {
                 server.transaction_undo(slot);
-                return FailureCause.of_write(sm.storage.raw_fault);
+                return Failures.database_cause(
+                    sm.storage,
+                    FailureCause.of_write(sm.storage.raw_fault),
+                );
             }
             // Pair: every write the parser let through was run, and
             // recorded whole when there is a log.
@@ -3984,11 +4050,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 Workers.submitted_let_go(server, slot, failure.?.cause);
             }
             if (slot.kind == .cron) Workers.cron_run_end(server, slot, switch (outcome) {
+                .nothing_applied => if (Saving.waits(server, failure.?.cause))
+                    .unsaved
+                else
+                    .failed,
                 // Not the cron's doing: the server lacks a place for
                 // its workers, a buffer, or a log to record its workers
                 // in. A failure would back it off and count against it.
                 .no_room, .no_log => .no_room,
-                .nothing_applied, .failed, .violation => .failed,
+                .failed, .violation => .failed,
                 // A cron has no route to decline and no page to show.
                 .unmapped, .saved_not_shown => unreachable,
             });

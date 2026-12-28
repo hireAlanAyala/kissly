@@ -1,4 +1,10 @@
-# Plan: finding mistakes in a worker's own code
+# Put off: finding mistakes in a worker's own code
+
+**Not next (owner, 2026-12-27).** Workers are to be small enough that
+there is little in them to test: a worker carries, an action decides
+(`../internal/decision-workers-carry.md`). To be built if real applications
+show that such workers still go wrong. What follows is the design as it
+was.
 
 A worker is the one place an application talks to the outside: it charges
 the card. Our tests never run that code; a step only says how it ended. So

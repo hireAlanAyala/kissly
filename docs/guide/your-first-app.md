@@ -438,8 +438,10 @@ and the handler makes it polite. Put `[ctx.id, ctx.visitor]` back.
 - [Workers](workers.md): sending an email, charging a card, anything
   that waits.
 - [Your own files](assets.md): a stylesheet, an image.
-- [Build, develop and deploy](build-dev-deploy.md): putting it on a
-  server.
+- [Putting a site on the internet](on-the-internet.md): a server of your
+  own, https, backups, updates.
+- [Build, develop and deploy](build-dev-deploy.md): what `dev`, `build`
+  and `start` do.
 - [What the build says when it refuses](build-errors.md): every error,
   with an example.
 

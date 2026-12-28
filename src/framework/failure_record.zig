@@ -303,14 +303,17 @@ pub const Cause = enum(u8) {
     /// (`.expectRows`).
     write_rows_unexpected = 32,
     /// Another program held the database's lock for as long as SQLite
-    /// waits (`busy_timeout`), so a query or a write did not run. Tried
-    /// again, it can.
+    /// waits (`Storage.busy_timeout_ms`), so a query or a write did not
+    /// run; or it was still held, and the save was not tried
+    /// (`server_saves.zig`). Tried again, it can.
     database_locked = 33,
     /// The disk the database is on, or the database's own limit, is
-    /// full: a write did not run.
+    /// full: a write did not run; or less than `disk.free_min` is free,
+    /// and the save was not tried (`server_saves.zig`).
     disk_full = 34,
-    /// The database's file, its disk or the memory failed a query or a
-    /// write: nothing in the SQL.
+    /// The disk of the database or the memory failed a query or a write:
+    /// nothing in the SQL. Before the three causes 39 to 41 it was each of
+    /// those too.
     database_fault = 35,
     /// An action's `route` returned null for a request to its address
     /// (`protocol.RouteDecline`, protocol 28; before it, no record): the
@@ -323,6 +326,19 @@ pub const Cause = enum(u8) {
     /// An action's `route` returned an id that is not 32 lowercase hex
     /// digits, which its text shows. Answered as `route_null` is.
     route_id_malformed = 38,
+    /// The server's user may not write the database, or its disk is
+    /// mounted to be read only: a write did not run.
+    database_not_writable = 39,
+    /// The database's file does not hold what SQLite wrote there: a query
+    /// or a write did not run.
+    database_damaged = 40,
+    /// The file at the database's name does not begin as an SQLite
+    /// database does.
+    not_a_database = 41,
+    /// The last save is more than an hour ahead of the clock
+    /// (`saves.clock_ahead_max_ms`): one of the two times is wrong, and
+    /// the save was not tried.
+    clock_behind = 42,
 
     /// The cause of a route that turned a request away, or null when no
     /// action's did: nothing is recorded of an address no route takes.
@@ -405,6 +421,10 @@ pub const Cause = enum(u8) {
             .database_locked,
             .disk_full,
             .database_fault,
+            .database_not_writable,
+            .database_damaged,
+            .not_a_database,
+            .clock_behind,
             => true,
             else => false,
         };
@@ -493,6 +513,10 @@ pub fn kind_of(cause: Cause) Kind {
         .database_locked,
         .disk_full,
         .database_fault,
+        .database_not_writable,
+        .database_damaged,
+        .not_a_database,
+        .clock_behind,
         => .infrastructure,
     };
 }

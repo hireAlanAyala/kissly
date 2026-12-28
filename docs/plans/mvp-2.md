@@ -356,8 +356,25 @@ bucket; a folder is for `dev` and tests only (the owner, the same day).
 
 From `syntax-audit.md` unless said otherwise.
 
-- [ ] Webhooks, `// signed`, and an HTTP code chosen now and then,
-  `// http` (`webhooks.md`), after the syntax items here.
+- [ ] The shop's `charge_payment` decides: it compares the amount and picks
+  between charged and declined. It is to carry the answer to one action,
+  `payment_answered`, and `docs/guide/workers.md` with it
+  (`../internal/decision-workers-carry.md`).
+- [ ] One set of worker pages out of three: the site's Workers (Rust, what a
+  worker is) and Small workers (TypeScript, how to write one), and the
+  guide's `workers.md` (693 lines, everything). One short page to start
+  with, one to look things up in.
+- [ ] `ctx.dispatch` becomes `ctx.call` (owner, 2026-12-27): which call of
+  which page this action is. "Dispatch" is our word, and in React it is
+  something one does, not something one reads. Breaking: the SDK, the guide,
+  `docs/guide/action-order.md`, the examples, the name in a kept call.
+- [ ] Webhooks: the recipe "Ask, don't trust" (owner, 2026-12-27). The
+  message only names the charge; a worker asks the bank, an action decides,
+  and a cron asks about what no message came for. So a false message, a
+  repeated one and a lost one all do no harm, with what Kissly has now.
+- [ ] Later, when an application needs it: `// signed`, for a service that
+  cannot be asked, and `// http`, an HTTP code chosen now and then. The
+  design stays approved (`webhooks.md`); neither is needed for MVP 2.0.
 - [ ] **A command that prints an action as a raw HTTP request** (the owner,
   2026-12-27), for a caller that is not a browser, such as another service.
   The build knows the method, the address and its parameters; a call kept
@@ -583,7 +600,9 @@ Counted 2026-12-26 for the owner; not ruled unless said.
   design of `pack`.
 - A call from another service (a payment's webhook) cannot be checked, and
   one the server failed to carry out is answered 200, so it is not sent
-  again. Designed and approved (`webhooks.md`).
+  again. For a service that can be asked, the recipe "Ask, don't trust"
+  makes both harmless; for one that cannot, the design is approved and
+  waits (`webhooks.md`).
 - Text search is `LIKE`: SQLite's search index is not built in.
 
 ## Decided against, or as it is

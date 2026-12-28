@@ -336,10 +336,11 @@ file, and only you can read it. A backup that was killed leaves its
 
 ```
 tiger-web restore --data=/var/lib/shop /mnt/backups/shop-2026-12-27.db
-tiger-web start --data=/var/lib/shop
 ```
 
-It reads the file through first. One that is damaged, not a site's, or
+Then start it as you always do, with the command after `--`.
+
+`restore` reads the file through first. One that is damaged, not a site's, or
 from a newer version of your project is refused, and nothing is changed.
 Then what is in the folder now is moved aside together, into
 `tiger_web.db.replaced-<time>` in it, and the backup is put in its place.
@@ -422,6 +423,43 @@ to it is to delete a file.
 | the database has another name too | The file has a second hard link. A program that opens the other name does not see every saved row |
 | the disk failed | The system could not read or write the file, which says nothing of the rows in it |
 
+### When it stops saving
+
+A running server that cannot save goes on answering pages. A request
+that would save gets the failure page, which says that nothing was
+changed and that trying again can work. The server says once what is
+wrong, and saves again by itself: do not restart it.
+
+| It says | What to do |
+|---|---|
+| the disk is almost full | Fewer than 64 MB are free. Make room (`df -h` shows what is free). It saves again at 128 MB |
+| a save found no room on the disk | The system says there is room, and the save got none: a quota, usually. One save is tried again after a second, then after longer waits, up to a minute |
+| the database is locked by another program | End what that program does there; it is named when the system says which. The site stood still for one second, once |
+| the last save is ahead of the clock | See below |
+
+A worker's result, and a cron's run, that could not be saved are kept,
+and saved when it can. If the server is stopped before that, the
+worker's failure action runs with `"no_answer"`.
+
+### When the clock is wrong
+
+The time of a save never goes back. So when the last save is more than
+an hour ahead of the clock, one of the two is wrong, and the server
+saves nothing until it is known which. It shows both times.
+
+- **The clock is wrong**: set it (`timedatectl` shows it). The server
+  saves again by itself.
+- **The clock is right**, and it was wrong when that save was made: start
+  the server again with `--clock-is-right=` and today's date in UTC, as
+  the message shows it. New saves then have the right time. Rows that
+  were saved with the wrong one keep it.
+
+The option holds on that day only, so one that is left in your start
+command does nothing on the next.
+
+A clock that goes forward by more than an hour is not stopped: a machine
+that was paused does that, and is right. The log says it.
+
 It starts only on a database that has the tables it was built for
 ([Changing the
 tables](where-a-rule-goes.md#when-the-server-refuses-a-database)), and
@@ -492,16 +530,23 @@ the same lines.
 The server starts the sidecar again for as long as it does not start. It
 says why once, not at each start: again whole when the reason changes,
 and otherwise in one line a minute, with the file and line and how many
-starts failed. So the end of a log tells why no page is served.
+starts failed. So the end of a log tells why no page is served. When Node
+does not get as far as the sidecar (the server was not started in the
+project's folder, or `node_modules` is not there), it is Node's own error,
+`Cannot find package 'tsx'`, at each start.
 
 ## Deploy
+
+To put a site on a server of your own, step by step:
+[Putting a site on the internet](on-the-internet.md). This section is what
+that rests on.
 
 What has to be on the machine that runs it: the project directory after
 `npm install` and `tiger-web build` (the server in `tigerweb/bin/`, the
 generated files in `tigerweb/`, your `src/`, `node_modules/`), and Node
 22. Not `tiger-web`, and not the compiler.
 
-Two rules today:
+The rules today:
 
 - **The server runs on any 64-bit machine of its architecture from
   the last ten years.** It is built for a baseline CPU (x86-64 with
