@@ -440,12 +440,12 @@ fn refusals_expect(
         .{ "\"body\": {\"score\":80}", body_long, "body: 65536 bytes; the most is" },
         .{ "\"seed\": \"", "\"seed\": \"0", "context.seed: 64 hex digits" },
         .{ "\"method\": \"POST\"", "\"method\": \"post\"", "route.method: \"post\"" },
-        .{ "\"tiger_web_call\": 4,", "\"tiger_web_call\": 4", "not JSON, at line 3" },
-        .{ "\"tiger_web_call\": 4,", "\"tiger_web_call\": 5,", "tiger_web_call: this build reads" },
+        .{ "\"tiger_web_call\": 5,", "\"tiger_web_call\": 5", "not JSON, at line 3" },
+        .{ "\"tiger_web_call\": 5,", "\"tiger_web_call\": 6,", "tiger_web_call: this build reads" },
         .{
-            "\"dispatch\": null",
-            "\"dispatch\": {\"page\": \"" ++ "0" ** 32 ++ "\", \"order\": 1}",
-            "context.dispatch.page: zeros",
+            "\"call\": null",
+            "\"call\": {\"page\": \"" ++ "0" ** 32 ++ "\", \"order\": 1}",
+            "context.call.page: zeros",
         },
     };
     for (cases, 0..) |case, index| {

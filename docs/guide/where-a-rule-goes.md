@@ -508,7 +508,7 @@ async function add() {
 - **A text over the project's `body_max` reaches no handler.** The page
   shows the framework's notice, which names the limit
   ([a request that is too large](failures.md#a-request-that-is-too-large)).
-- **A request that no page's script made** (`ctx.dispatch` is `null`)
+- **A request that no page's script made** (`ctx.call` is `null`)
   cannot carry a signal. If the action is to answer one, write the
   messages as markup, as the shop's `answer.ts` does.
 
@@ -609,7 +609,7 @@ only the first two designs hold across them.
 
 Where the order of one page's calls is itself the rule (a draft saved
 as it is typed: an older save must not replace a newer one), each call
-states its place: `ctx.dispatch` is `{ page, order }`, the page that
+states its place: `ctx.call` is `{ page, order }`, the page that
 made the call and the call's number among that page's, or `null` for a
 request no page's call started. Keep the last `order` you applied
 beside the row and refuse a lower one for the same `page`. It is what

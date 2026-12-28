@@ -598,7 +598,7 @@ tiger-web failures --export-text=lamp.json b629f562
 
 ```json
 {
-  "tiger_web_call": 4,
+  "tiger_web_call": 5,
   "kind": "handle_render",
   "request_id": 2,
   "operation": "create_product",
@@ -609,7 +609,7 @@ tiger-web failures --export-text=lamp.json b629f562
     "visitor": "4276b598cce9120cbf29db6a37366e35",
     "user": null,
     "seed": "572ea4226c88c5a05d27e57f8f791ddda69469beb30e849a77246a2960346ec7",
-    "dispatch": null
+    "call": null
   },
   "route": {
     "method": "POST",
@@ -699,7 +699,7 @@ NODE_OPTIONS=--inspect-brk tiger-web replay lamp.json
 
 | Field | What it is |
 |---|---|
-| `tiger_web_call` | The text's version: `4` |
+| `tiger_web_call` | The text's version: `5` |
 | `kind` | `route_prefetch` (the first trip of a request of two: `route` and `prefetch`), `handle_render` (`handle` and `render`, and `route` first when it carries the request), or `submitted_prefetch` (the first trip of an action a worker submitted: its `prefetch`) |
 | `request_id` | The trip's number on the wire. Optional: 1 when left out |
 | `operation` | The action's name. Not in a `route_prefetch`: its `route` decides |
@@ -707,7 +707,7 @@ NODE_OPTIONS=--inspect-brk tiger-web replay lamp.json
 | `context.time_us`, `context.time` | The action's time: `now_us`, in microseconds, and as `2026-12-13T00:03:00.077Z` (UTC, to the millisecond). Give either, or both alike |
 | `context.visitor`, `context.user` | Who is asking, 32 hex digits, or `null`. A request has a visitor; a cron's run and an action a worker submitted have neither. One action can be both a request and a submitted one: the visitor tells which |
 | `context.seed` | The seed of the handlers' `random`, 64 hex digits |
-| `context.dispatch` | The order of dispatch a call from the page stated (`ctx.dispatch`): `{"page": <32 hex digits>, "order": <from 1>}`, or `null` for a navigation, a form, a cron's run, an action a worker submitted and a live page rendered again |
+| `context.call` | Which call of which page it was (`ctx.call`): `{"page": <32 hex digits>, "order": <from 1>}`, or `null` for a navigation, a form, a cron's run, an action a worker submitted and a live page rendered again |
 | `route` | The request `route` is run on: `method`, `path` (with its query string) and, in a `handle_render`, `params`, the values the server gave each query. `null` when `route` already ran (the second trip), for a cron, or for an action a worker submitted. Not in a `submitted_prefetch` |
 | `body`, `body_text`, `body_hex` | When the CALL carries the request (`route` is not `null`): the request's own body, what `route` reads as `req.body`. Exactly one of them: JSON (sent as `JSON.stringify` writes it, with no spaces), text, or bytes as hex |
 | `data`, `data_text`, `data_hex` | When it does not (the second trip, a cron's run, an action a worker submitted): the action's data, what `prefetch` and `handle` read as `ctx.data`. Exactly one of them, as for `body`. The other name is not a field of such a CALL, and is refused |

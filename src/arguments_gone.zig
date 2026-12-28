@@ -5,7 +5,6 @@
 //! does anything.
 
 const std = @import("std");
-const assert = std.debug.assert;
 
 const Gone = struct {
     command: []const u8,
@@ -108,10 +107,22 @@ fn help_of(command: []const u8, argument: []const u8) ?[]const u8 {
 }
 
 test "arguments gone: each is refused with what is typed now, and no other is" {
-    for (gone) |entry| {
-        assert(entry.help.len > 0);
-        const refusal = find(&.{ try z(entry.command), try z(entry.argument) }).?;
-        try std.testing.expectEqualStrings(entry.help, refusal.help);
+    // Written out, and not read from the table: a line lost from it is
+    // an argument that says nothing of what to type.
+    const typed = [_]struct { [*:0]const u8, [*:0]const u8, []const u8 }{
+        .{ "start", "--", "end the command before" },
+        .{ "start", "--log-quiet", "`--log=warn`" },
+        .{ "start", "--log-debug", "`--log=debug`" },
+        .{ "start", "--log-trace", "`--log=trace`" },
+        .{ "start", "--failures-inputs", "`--failures=inputs`" },
+        .{ "start", "--failures-calls", "`--failures=calls`" },
+        .{ "start", "--failures-on-page", "`--development`" },
+        .{ "failures", "--raw", "`--export-text=<file>`" },
+    };
+    try std.testing.expectEqual(gone.len, typed.len);
+    for (typed) |argument| {
+        const refusal = find(&.{ argument[0], argument[1] }).?;
+        try std.testing.expect(std.mem.indexOf(u8, refusal.help, argument[2]) != null);
     }
     for ([_][*:0]const u8{ "build", "dev", "check" }) |command| {
         try std.testing.expectEqualStrings(folder_help, find(&.{ command, "src/" }).?.help);
@@ -131,14 +142,4 @@ test "arguments gone: each is refused with what is typed now, and no other is" {
     try std.testing.expectEqual(null, find(&.{ "new", "--ts", "app" }));
     try std.testing.expectEqual(null, find(&.{ "start", "--port=3000", "--data=/srv/shop" }));
     try std.testing.expectEqual(null, find(&.{}));
-}
-
-/// `text`, ended by a zero, for the test above: in memory that is never
-/// freed, as an argument is.
-fn z(text: []const u8) ![*:0]const u8 {
-    const static = struct {
-        var buffer: [4096]u8 = undefined;
-        var fixed = std.heap.FixedBufferAllocator.init(&buffer);
-    };
-    return (try static.fixed.allocator().dupeZ(u8, text)).ptr;
 }

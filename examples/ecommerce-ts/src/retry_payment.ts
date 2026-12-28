@@ -56,7 +56,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 // (get_order.ts), so a call from it cannot put markup there: its answer
 // is the page's `retryMessage`, empty when the retry was taken (the
 // stream then shows the payment charging) and the reason when it was
-// refused. A request no page's script made (`ctx.dispatch` null: a
+// refused. A request no page's script made (`ctx.call` null: a
 // form, curl) cannot carry a signal, and is answered with the message
 // as markup.
 

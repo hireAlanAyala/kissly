@@ -1593,7 +1593,7 @@ pub fn build_call(buf: []u8, request_id: u64, function_name: []const u8, args: [
 /// and a cron's run, which have no browser, and for a live page
 /// rendered again, which no call asked for (`Server.operation_context`).
 /// Both zero or neither; with no visitor, both zero. Otherwise the CALL
-/// is refused, as a time of zero is. The SDK gives it as `ctx.dispatch`,
+/// is refused, as a time of zero is. The SDK gives it as `ctx.call`,
 /// null when zero. It is in the CALL, so a recorded CALL replays with
 /// it; it is not in the log.
 ///

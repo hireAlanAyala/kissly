@@ -591,7 +591,7 @@ The order `0` (that one digit) is accepted and is no call: the engine's
 own stream of a page and its reopenings send it, and the CALLs carry 0
 for both. Both are 0 for a request without the header, a submitted operation, a
 cron's run and a live page rendered again. The adapter gives every
-function of the operation `dispatch` (`req.dispatch`, `ctx.dispatch`):
+function of the operation `call` (`req.call`, `ctx.call`):
 `{ page, order }`, the page as 32 lowercase hex digits, or null for 0.
 An adapter refuses as a failure a page without an order or an order
 without a page, and either with visitor 0.

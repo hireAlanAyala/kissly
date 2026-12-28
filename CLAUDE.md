@@ -326,7 +326,7 @@ back the dispatcher:
   A request's slot also holds its order of dispatch (`dispatch`: the
   page and order its `Kissly-Request` header states, copied from its
   connection), carried by every CALL after the seed and given to the
-  handlers as `ctx.dispatch`; none for a submitted operation, a cron's
+  handlers as `ctx.call`; none for a submitted operation, a cron's
   run and a stream's re-render (protocol 20).
 - `sidecar_channels: [sidecar_count]SidecarChannel` — per-Unix-socket
   transport state, one channel per sidecar process the supervisor
@@ -642,9 +642,9 @@ Owed by the PRs after R4b, each where it lands:
 - The TypeScript SDK owes piece 8.3's two rules of a phase's draws (a
   name once, `DRAWS_MAX`), which `Draws` holds: its `random` keeps no
   state.
-- Open naming question: `ctx.dispatch` (which call of which page
-  started the action) beside `db.dispatch(worker::name, ..)` (a worker
-  to run). Left as they are until the owner names one. (The workspace of
+- `ctx.call` says which call of which page started the action (the
+  owner, 2026-12-27; it was `ctx.dispatch`), beside
+  `db.dispatch(worker::name, ..)`, a worker to run. (The workspace of
 three crates that `docs/plans/multi-language-adapters.md`'s phase 5
 names is not the shape taken: the adapter is this one crate.)
 

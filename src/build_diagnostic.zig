@@ -790,6 +790,7 @@ pub const Kind = enum(u16) {
     action_call_in_template,
     operation_renamed,
     render_list_renamed,
+    context_dispatch_renamed,
     // What a call of the SDK's is given (`annotation_call_shape.zig`).
     call_argument_left_out,
     call_argument_extra,
@@ -1889,6 +1890,13 @@ const texts_sdk = .{
         "remove the import, and write `page.html(markup, {})` for `html(markup)`, " ++
             "`page.sig({ ... })` for `signals({ ... })`, `page.run(code, { ... })` for " ++
             "`js(code, { ... })`, in the order the list had them",
+    ),
+    .context_dispatch_renamed = error_text(
+        "`ctx.dispatch` is now called `ctx.call`",
+        "the old name of `{name}.call`",
+        "which call of which page an action is, is `call`: `dispatch` is the word for " ++
+            "starting a worker",
+        "write `{name}.call`; what is in it is the same, `page` and `order`, or null",
     ),
     .call_argument_left_out = error_text(
         "a call leaves its last argument out",

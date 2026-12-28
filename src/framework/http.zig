@@ -33,7 +33,7 @@ pub const body_max_ceiling = std.math.maxInt(u16);
 /// rendered again (`Server.operation_context`).
 ///
 /// The server only carries it: every CALL of the operation gives it to
-/// the handlers as `ctx.dispatch` (`protocol.OperationContext`), and it
+/// the handlers as `ctx.call` (`protocol.OperationContext`), and it
 /// is not logged. What the engine does with it is
 /// `docs/plans/client-travel.md`'s.
 pub const Dispatch = struct {

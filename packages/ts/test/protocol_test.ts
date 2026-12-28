@@ -283,7 +283,7 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
       assertEq(read.visitor, idOrNull(`${context}.visitor`), `${frame.name}: visitor`);
       assertEq(read.user, idOrNull(`${context}.user`), `${frame.name}: user`);
       assertEq(hexOf(read.seed), named.get(`${context}.seed`)!.value, `${frame.name}: seed`);
-      assertEq(read.dispatch?.page ?? null, idOrNull(`${context}.dispatch_page`), `${frame.name}: page`);
+      assertEq(read.call?.page ?? null, idOrNull(`${context}.dispatch_page`), `${frame.name}: page`);
       calls += 1;
     }
     // Each row set, as this SDK reads it: its cells, by column name. An
@@ -367,15 +367,15 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
     }
     assert(false, `${msg}: it did not throw`);
   }
-  assertEq(operationContextRead(context(1, 0, 0)).dispatch, null, "dispatch: none is null");
-  const stated = operationContextRead(context(1, 0xab, 0xffffffff)).dispatch;
-  assertEq(stated?.page, "000000000000000000000000000000ab", "dispatch: its page");
-  assertEq(stated?.order, 0xffffffff, "dispatch: its order");
-  assert(Object.isFrozen(stated), "dispatch: frozen");
-  assertEq(operationContextRead(context(0, 0, 0)).dispatch, null, "dispatch: no browser, none");
-  throwsWith(context(1, 0xab, 0), "both or neither", "dispatch: a page with no order");
-  throwsWith(context(1, 0, 1), "both or neither", "dispatch: an order with no page");
-  throwsWith(context(0, 0xab, 1), "with no visitor", "dispatch: with no visitor");
+  assertEq(operationContextRead(context(1, 0, 0)).call, null, "call: none is null");
+  const stated = operationContextRead(context(1, 0xab, 0xffffffff)).call;
+  assertEq(stated?.page, "000000000000000000000000000000ab", "call: its page");
+  assertEq(stated?.order, 0xffffffff, "call: its order");
+  assert(Object.isFrozen(stated), "call: frozen");
+  assertEq(operationContextRead(context(0, 0, 0)).call, null, "call: no browser, none");
+  throwsWith(context(1, 0xab, 0), "both or neither", "call: a page with no order");
+  throwsWith(context(1, 0, 1), "both or neither", "call: an order with no page");
+  throwsWith(context(0, 0xab, 1), "with no visitor", "call: with no visitor");
   passed++;
   console.log("  the order of dispatch in the context: OK");
 }

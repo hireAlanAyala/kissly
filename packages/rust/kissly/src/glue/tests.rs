@@ -162,7 +162,7 @@ fn given(action: &'static str) -> Given {
             visitor: Id::new(1),
             user: None,
             seed: [7; 32],
-            dispatch: None,
+            call: None,
         },
     }
 }

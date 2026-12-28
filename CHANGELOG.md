@@ -54,6 +54,15 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Breaking: `failures --raw` is gone.
   - Breaking: a text of an older `tiger-web` (`"tiger_web_call": 3`) is refused.
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  `ctx.call` says which call of which page an action is.
+
+  - Breaking: it was `ctx.dispatch`, `{ page, order }` or null, in `route` (`req.call`) and in every
+    phase. "Dispatch" is the word for starting a worker. The build refuses the old name and says the
+    new one. The type is `CallOrder`, which was `DispatchOrder`, in the Rust crate too.
+  - Breaking: a call kept as text has it as `call`, and its version is 5.
+
 - [#172](https://github.com/hireAlanAyala/tiger_web/pull/172)
 
   A page's code knows whether its call was done.

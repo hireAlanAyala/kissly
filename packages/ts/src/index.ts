@@ -9,7 +9,7 @@ export type {
   Now,
   NowMicros,
   Random,
-  DispatchOrder,
+  CallOrder,
   RouteRequest,
   RouteResult,
   PrefetchContext,

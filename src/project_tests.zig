@@ -276,7 +276,7 @@ const clock_item_source =
     \\export function render(ctx: RenderContext, page: Page): void {
     \\  const clock = ctx.prefetched.clock as { now: number };
     \\  const due = (ctx.prefetched.due as { name: string }[]).map((item) => item.name);
-    \\  const order = ctx.dispatch ? `${ctx.dispatch.page}/${ctx.dispatch.order}` : "none";
+    \\  const order = ctx.call ? `${ctx.call.page}/${ctx.call.order}` : "none";
     \\  const times = `prefetch=${clock.now} render=${ctx.now} us=${ctx.now_us}`;
     \\  page.html(`<p>${times} due=${due.join(",")} dispatch=${order}</p>`, {});
     \\}
@@ -294,7 +294,7 @@ const clock_back_source =
     \\// [route] .clock_back
     \\// match GET /clock-back
     \\export function route(req: RouteRequest): RouteResult | null {
-    \\  const order = req.dispatch ? req.dispatch.order : 0;
+    \\  const order = req.call ? req.call.order : 0;
     \\  return { data: { at: req.now, at_us: req.now_us, order } };
     \\}
     \\
@@ -311,7 +311,7 @@ const clock_back_source =
     \\// [render] .clock_back
     \\export function render(ctx: RenderContext, page: Page): void {
     \\  const back = ctx.prefetched.back as { before: number };
-    \\  const order = ctx.dispatch ? `${ctx.dispatch.page}/${ctx.dispatch.order}` : "none";
+    \\  const order = ctx.call ? `${ctx.call.page}/${ctx.call.order}` : "none";
     \\  const times = `route=${ctx.data.at} before=${back.before} render=${ctx.now}`;
     \\  const exact = `route_us=${ctx.data.at_us} render_us=${ctx.now_us}`;
     \\  page.html(`<p>${times} ${exact} routed=${ctx.data.order} dispatch=${order}</p>`, {});

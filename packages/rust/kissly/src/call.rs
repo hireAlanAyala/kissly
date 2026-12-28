@@ -154,10 +154,10 @@ pub struct Unreadable {
     pub refusal: Refusal,
 }
 
-/// The order of dispatch a call from the browser's engine states: the
-/// page that called, and the call's place among its calls, from 1.
+/// Which call of which page an action is, as the browser's engine
+/// states it: the page that called, and the call's place among its calls, from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DispatchOrder {
+pub struct CallOrder {
     pub page: Id,
     pub order: NonZeroU32,
 }
@@ -178,7 +178,7 @@ pub struct Context {
     pub user: Option<Id>,
     /// The operation's randomness: never all zeros.
     pub seed: [u8; RANDOM_SEED_SIZE],
-    pub dispatch: Option<DispatchOrder>,
+    pub call: Option<CallOrder>,
 }
 
 /// The bytes of the context (`operation_context_size`).
@@ -213,12 +213,12 @@ impl Context {
         if seed == [0; RANDOM_SEED_SIZE] {
             return refused("a seed of zeros: no operation's");
         }
-        let dispatch = match (page, order) {
+        let call = match (page, order) {
             (None, None) => None,
-            (Some(page), Some(order)) => Some(DispatchOrder { page, order }),
+            (Some(page), Some(order)) => Some(CallOrder { page, order }),
             _ => return refused("a page of dispatch and its order: both or neither"),
         };
-        if visitor.is_none() && dispatch.is_some() {
+        if visitor.is_none() && call.is_some() {
             return refused("an order of dispatch with no visitor");
         }
         Ok(Context {
@@ -226,7 +226,7 @@ impl Context {
             visitor,
             user,
             seed,
-            dispatch,
+            call,
         })
     }
 }

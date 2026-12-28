@@ -1926,6 +1926,23 @@ error[render_list_renamed]: `html`, `js` and `signals` are now methods of `page`
   = help: remove the import, and write `page.html(markup, {})` for `html(markup)`, `page.sig({ ... })` for `signals({ ... })`, `page.run(code, { ... })` for `js(code, { ... })`, in the order the list had them
 ```
 
+## `context_dispatch_renamed`
+
+`ctx.dispatch` is now called `ctx.call`.
+
+```
+error[context_dispatch_renamed]: `ctx.dispatch` is now called `ctx.call`
+ --> src/orders.ts:3:7
+  |
+2 | export function render(ctx, page) {
+3 |   if (ctx.dispatch === null) {
+  |       ^^^^^^^^^^^^ the old name of `ctx.call`
+  |
+  = in: [render] .place_order
+  = why: which call of which page an action is, is `call`: `dispatch` is the word for starting a worker
+  = help: write `ctx.call`; what is in it is the same, `page` and `order`, or null
+```
+
 ## `call_argument_left_out`
 
 a call leaves its last argument out.

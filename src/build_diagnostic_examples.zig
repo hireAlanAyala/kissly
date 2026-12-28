@@ -838,6 +838,14 @@ fn example_sdk_b(kind: Kind) ?Example {
             .at = "signals",
             .name = "signals",
         },
+        .context_dispatch_renamed => .{
+            .path = ts,
+            .source = "// [render] .place_order\nexport function render(ctx, page) {\n" ++
+                "  if (ctx.dispatch === null) {\n",
+            .at = "ctx.dispatch",
+            .in = "[render] .place_order",
+            .name = "ctx",
+        },
         .worker_db_not_named => .{
             .path = ts,
             .source = worker ++ "export async function charge(ctx, reads) {\n",

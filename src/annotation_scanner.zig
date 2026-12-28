@@ -83,6 +83,7 @@ const operation_uses_check = body_checks.operation_uses_check;
 const worker_reads_check = body_checks.worker_reads_check;
 const render_page_check = body_checks.render_page_check;
 const render_list_imports_check = body_checks.render_list_imports_check;
+const context_dispatch_check = body_checks.context_dispatch_check;
 const worker_targets = body_checks.worker_targets;
 const worker_uses_check = body_checks.worker_uses_check;
 const sdk_imports_check = body_checks.sdk_imports_check;
@@ -2385,6 +2386,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         worker_uses_check(&diagnostics, file_index, file, annotations.items);
         operation_uses_check(&diagnostics, file_index, file, annotations.items);
         render_list_imports_check(&diagnostics, file_index, file, annotations.items);
+        context_dispatch_check(&diagnostics, file_index, file, annotations.items);
     }
     for (annotations.items) |ann| {
         if (ann.phase != .execute) continue;

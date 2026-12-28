@@ -790,7 +790,7 @@ const items_undeliverable_help = "<p>Its render wrote <code>page.sig</code>, " +
     "so nothing was saved, and the reader was told so. If the action is only ever " ++
     "called by the page&#39;s script, nothing needs to change. If it should work " ++
     "without it too, write its markup alone (<code>page.html(markup, {})</code>) " ++
-    "when <code>ctx.dispatch</code> is null: it is for every request no call of the " ++
+    "when <code>ctx.call</code> is null: it is for every request no call of the " ++
     "page&#39;s script made.</p>";
 
 /// What a developer can do about `items_unplaceable`, in the same
@@ -801,7 +801,7 @@ const items_unplaceable_help = "<p>Its render placed or removed an element " ++
     "navigation&#39;s answer is the whole page, put in place at once, so there is no " ++
     "page yet to place into; only a call&#39;s answer or a live page&#39;s event places " ++
     "or removes. The answer was checked before the commit, so nothing was saved. Write " ++
-    "the whole page with <code>page.html(markup, {})</code> when <code>ctx.dispatch</code> " ++
+    "the whole page with <code>page.html(markup, {})</code> when <code>ctx.call</code> " ++
     "is null: it is for every request no call of the page&#39;s script made.</p>";
 
 /// `failure_record.Duration.write`, for `Out.print`.
