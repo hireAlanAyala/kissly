@@ -279,6 +279,7 @@ fn run(
     // Of some of the tests it would say of the others' rules that nothing
     // tests them.
     if (!named.all) return .passed;
+    try suite.audit.finish();
     const accepted = try audit_keep(arena, &facts, &suite.audit.seen);
     const right = try suite.random_check(arena, &facts, files);
     return if (accepted and right) .passed else .failed;
@@ -327,7 +328,9 @@ fn count_write(suite: *Suite, read: *const Read, refused: u32) !void {
 }
 
 /// Write the list, or compare it with the one a person accepted. False
-/// when it waits for a person: the accepted one is then left as it is.
+/// when it waits for a person: the list then says what the tests reach
+/// now, with each line that waits marked, and the next run finds the same
+/// waiting.
 fn audit_keep(
     arena: std.mem.Allocator,
     facts: *const audit_facts.Facts,
@@ -349,6 +352,13 @@ fn audit_keep(
     const difference = try check_audit_list.compare(arena, facts, accepted, lines);
     if (!difference.none()) {
         try cwd.writeFile(.{ .sub_path = audit_waiting_path, .data = text });
+        // What the tests reach now, with what waits marked: left as it was
+        // accepted, it says that nothing tests a rule whose test has just
+        // passed.
+        const waiting = try check_audit_list.text_waiting(arena, lines, &difference);
+        if (!std.mem.eql(u8, accepted, waiting)) {
+            try cwd.writeFile(.{ .sub_path = audit_path, .data = waiting });
+        }
         var buffered = std.io.bufferedWriter(stderr);
         try check_audit_list.difference_write(
             buffered.writer(),

@@ -150,6 +150,7 @@ const code_files = [_][]const u8{
     "examples/ecommerce-ts/tests/logout_everywhere.test",
     "examples/ecommerce-ts/tests/money.test.ts",
     "examples/ecommerce-ts/tests/order_is_private.test",
+    "examples/ecommerce-ts/tests/purge_late.test",
     "examples/ecommerce-ts/tests/retry_same_charge.test",
     "examples/ecommerce-ts/tests/sign_in.steps",
 };

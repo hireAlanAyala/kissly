@@ -63,6 +63,7 @@ const Project = struct {
         charge = 6,
         charged = 7,
         charge_failed = 8,
+        tidy = 9,
 
         pub fn is_worker(operation: Operation) bool {
             return operation == .charge;
@@ -79,13 +80,17 @@ const Project = struct {
         .{ .operation = .search_lamps, .method = .get, .pattern = "/lamps" },
     };
     pub const operation_statuses = [_][]const Status{
-        &.{.ok}, &.{.ok}, &.{.ok}, &.{.ok}, &.{.ok}, &.{.ok}, &.{}, &.{.ok}, &.{.ok},
+        &.{.ok}, &.{.ok}, &.{.ok}, &.{.ok}, &.{.ok}, &.{.ok}, &.{}, &.{.ok}, &.{.ok}, &.{.ok},
     };
     pub const worker_failures = [_]?Operation{
-        null, null, null, null, null, null, .charge_failed, null, null,
+        null, null, null, null, null, null, .charge_failed, null, null, null,
     };
     pub const worker_operations = [_][]const Operation{
-        &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{.charged}, &.{}, &.{},
+        &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{.charged}, &.{}, &.{}, &.{},
+    };
+    /// One cron, which a run may make late: the stand-in runs none.
+    pub const cron_intervals_ms = [_]?u32{
+        null, null, null, null, null, null, null, null, null, 60 * std.time.ms_per_s,
     };
     pub const request_body_max = 4096;
     pub const uses_pack = true;
@@ -150,6 +155,8 @@ const Stats = struct {
     quiet_ends: u64 = 0,
     lets: u64 = 0,
     afters: u64 = 0,
+    /// The crons a run made late.
+    lates: u64 = 0,
     /// Rows the steps made, all told.
     orders: u64 = 0,
     lists_long: u64 = 0,
@@ -191,10 +198,12 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         try event_run(arena_state.allocator(), &prng, dir, &inputs, &endings, &stats);
     }
     log.info("check_random fuzz: runs={d} steps={d} requests={d} ends={d} lets={d} afters={d} " ++
-        "orders={d} lists_long={d} names_most={d} ids_shared={d} packs={d} photos={d}", .{
-        stats.runs,       stats.steps,      stats.requests, stats.ends,
-        stats.lets,       stats.afters,     stats.orders,   stats.lists_long,
-        stats.names_most, stats.ids_shared, stats.packs,    stats.photos,
+        "lates={d} orders={d} lists_long={d} names_most={d} ids_shared={d} packs={d} " ++
+        "photos={d}", .{
+        stats.runs,       stats.steps,      stats.requests,   stats.ends,
+        stats.lets,       stats.afters,     stats.lates,      stats.orders,
+        stats.lists_long, stats.names_most, stats.ids_shared, stats.packs,
+        stats.photos,
     });
     if (events_max >= 500) coverage_check(&stats);
 }
@@ -208,6 +217,7 @@ fn coverage_check(stats: *const Stats) void {
     assert(stats.quiet_ends > 0);
     assert(stats.lets > 0);
     assert(stats.afters > 0);
+    assert(stats.lates > 0);
     assert(stats.orders > 0);
     assert(stats.lists_long > 0);
     assert(stats.ids_shared > 0);
@@ -325,9 +335,13 @@ fn steps_make(
         .inputs = inputs,
         .tables = &tables,
         .request_body_max = Project.request_body_max,
-        .cron_intervals_ms = &.{ null, 60 * std.time.ms_per_s },
+        .crons = &.{.{
+            .name = @tagName(Project.Operation.tidy),
+            .interval_ms = Project.cron_intervals_ms[@intFromEnum(Project.Operation.tidy)].?,
+        }},
         .endings = endings,
         .run = @intCast(seed % runs_count),
+        .runs_count = runs_count,
     };
     // The place of an ending among its worker's is that of its count.
     const planned = endings.planned(0, generator.run);
@@ -337,6 +351,16 @@ fn steps_make(
     var outcomes: std.ArrayListUnmanaged(Outcome) = .empty;
     const first = try generator.stories();
     try generator.begin();
+    // How late the cron is: said in the second half of a check's runs,
+    // and in no other.
+    const late = try generator.crons_late();
+    if (!check_random_steps.late_dealt(generator.run, runs_count)) assert(late.len == 0);
+    for (late) |*step| {
+        assert(step.action == .runs_late);
+        assert(try stand.play(step) == .read);
+        try steps.append(arena, step.*);
+        try outcomes.append(arena, .read);
+    }
     stories: for (first) |*step| {
         const own: []const Step = if (step.action == .worker_end)
             try generator.story_end(stand.values.names.const_slice(), &step.action.worker_end)
@@ -448,6 +472,7 @@ fn stats_add(arena: std.mem.Allocator, stats: *Stats, made: *const Made) !void {
         .let => stats.lets += 1,
         .after => stats.afters += 1,
         .packs => stats.packs += 1,
+        .runs_late => stats.lates += 1,
         .at, .expect => {},
         // The random requests write none.
         .plays => unreachable,
@@ -579,7 +604,8 @@ const Stand = struct {
                 stand.values.give(packs.name.text, packs.name.text, .{ .text = text });
                 return .read;
             },
-            .at, .after => return .read,
+            // The stand-in runs no cron: the step is one a test may have.
+            .at, .after, .runs_late => return .read,
             .expect, .plays => unreachable,
         }
     }
@@ -674,7 +700,7 @@ const Stand = struct {
                 try stand.write("DELETE FROM receipts WHERE id = ?1 AND code = ?2", &.{ id, code });
             },
             .get_lamp, .search_lamps => {},
-            .charge, .charged, .charge_failed => unreachable,
+            .charge, .charged, .charge_failed, .tidy => unreachable,
         }
     }
 

@@ -33,7 +33,8 @@
 //!   takes of what runs.
 //! - Both: `annotation_database_use.zig` (the uses of `db` in the tree,
 //!   against the calls read in the code) and `annotation_audit.zig` (the
-//!   asserts from the tree, the writes from the code).
+//!   asserts from the tree; the writes, and the statuses kept with
+//!   `keep: true`, from the code).
 //!
 //! The two are two types, so that one is never given for the other: a
 //! check that takes `CodeRecord`s cannot be handed the files, nor the

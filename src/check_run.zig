@@ -43,11 +43,13 @@ const replay = @import("replay_command.zig");
 const sim_io = @import("sim_io.zig");
 const sim_project = @import("sim_project.zig");
 const sim_records = @import("sim_records.zig");
+const wal_format = @import("framework/wal.zig");
 const sqlite = @import("framework/sqlite.zig");
 const storage_tables = @import("framework/storage.zig");
 const c = sqlite.c;
 
 const DispatchId = @import("framework/pending_dispatch.zig").DispatchId;
+const PendingDispatch = @import("framework/pending_dispatch.zig").PendingDispatch;
 const Failure = check_failure.Failure;
 const Operation = check_failure.Operation;
 const Step = check_steps.Step;
@@ -124,7 +126,8 @@ pub const Driver = struct {
         assert(sim.clock.now_us >= start_min_us);
     }
 
-    /// The crons run as the server's own schedule has them.
+    /// The crons run as the server's own schedule has them; one that a
+    /// step made late is held back where time passes (`Runner.crons_hold`).
     pub fn crons_give(_: *Driver, sim: *Simulation) void {
         assert(sim.options.ticks_stand);
     }
@@ -172,6 +175,9 @@ pub const Result = struct {
     /// The run's `$names` and their values.
     names: []const check_failure.Name,
     failure: ?Failure,
+    /// The workers that still ran when a test that passed ended, each
+    /// once: the clock had asked for them (`Runner.workers_left`).
+    left: []const []const u8 = &.{},
 };
 
 /// Play `written`. What is returned is `arena`'s memory. An error is one
@@ -186,7 +192,7 @@ pub fn run(arena: std.mem.Allocator, setup: *const Setup, written: *const Test) 
 
     const failure: ?Failure = for (0..written.steps.len) |index| {
         if (try play.step(@intCast(index))) |found| break found;
-    } else try play.runner.workers_left();
+    } else try play.runner.workers_left(play.log_start);
     return play.result(failure);
 }
 
@@ -288,6 +294,7 @@ pub const Play = struct {
                 runner.values.names.const_slice(),
             ),
             .failure = failure,
+            .left = if (failure == null) runner.left else &.{},
         };
     }
 
@@ -314,10 +321,22 @@ pub const Runner = struct {
     steps: std.ArrayListUnmanaged(StepRun) = .empty,
     /// Those the step being played ran.
     operations: std.ArrayListUnmanaged(Operation) = .empty,
+    /// By the schedule's index of each cron: the ticks its next run comes
+    /// after it is due (`runs late`). Zero when no step said so, and from
+    /// when that run was held back.
+    late_ticks: [constants.crons_max]u32 = @splat(0),
     expects: bool,
     learn: ?*check_random_inputs.Inputs,
     /// The last request that was sent, its `$names` filled in.
     sent: ?Sent = null,
+    /// The runs a step of the test ended: the action each end ran is that
+    /// step's own, and not the clock's (`asked_by_clock`).
+    ended: std.ArrayListUnmanaged(DispatchId) = .empty,
+    /// The workers the clock asked for that still run at the test's end.
+    left: []const []const u8 = &.{},
+    /// What the worker of the step being played was given, when the step
+    /// states it and it held: the list an auditor reads looks at it.
+    given: ?check_failure.Given = null,
     /// Why nothing more can be asked of this server: a handler that ended
     /// its process or never answered, or a step too long.
     stopped: ?anyerror = null,
@@ -341,6 +360,7 @@ pub const Runner = struct {
             .at => |at| runner.at_play(at, index),
             .after => |after| runner.after_play(after, index),
             .packs => |*packs| runner.packs_play(packs),
+            .runs_late => |*late| runner.runs_late_play(late, index),
             // Its list's steps are in its place (`check_lists.expand`).
             .plays => unreachable,
         };
@@ -379,7 +399,9 @@ pub const Runner = struct {
             .log_end = try runner.log_size(),
             .log_op_next = runner.sim.wal.op,
             .commits_end = runner.sim.storage.commits.counter,
+            .given = runner.given,
         });
+        runner.given = null;
     }
 
     fn log_size(runner: *Runner) !u64 {
@@ -684,12 +706,18 @@ pub const Runner = struct {
         };
         const run_id = runner.sim.server.worker_dispatch.entries[place].dispatch_id();
         const id_copy: DispatchId = .{ .op = run_id.op, .index = run_id.index };
+        try runner.ended.append(runner.arena, id_copy);
         // Before it ends: what it was given came first.
         if (end.given) |given| {
             const dispatch = runner.sim.server.pending_index.find(id_copy).?;
             if (try runner.given_check(given, dispatch.body_slice(), index)) |failure| {
                 return failure;
             }
+            // A copy: the dispatch is gone when the worker has ended.
+            runner.given = .{
+                .id = id,
+                .data = try runner.arena.dupe(u8, dispatch.body_slice()),
+            };
         }
         const before = if (runner.learn) |learn| before: {
             if (end.ending != .named or end.ending.named.data == null) break :before null;
@@ -851,15 +879,45 @@ pub const Runner = struct {
         return std.fmt.allocPrint(runner.arena, "${s}", .{name});
     }
 
-    /// A worker that has not ended by the end of the test: it is work
-    /// the application asked for, whose outcome the test must say.
-    fn workers_left(runner: *Runner) !?Failure {
+    /// A worker that has not ended by the end of the test, which a step of
+    /// the test asked for: it is work the test's own request brought
+    /// about, whose outcome the test must say. A request that asks for a
+    /// worker it should not is found here, by every test that sends it.
+    ///
+    /// One the clock asked for fails nothing, and is kept for the list an
+    /// auditor reads (`left`): a cron's mail is no part of the rule under
+    /// test, and held to this, each test ended in a wait counted by hand to
+    /// the second in which every worker had timed out and no cron had yet
+    /// asked for the next. Such a wait ended the workers by their timeout,
+    /// with nothing said of them: it tested no more than this does.
+    ///
+    /// The one place that decides which running worker fails a test: a
+    /// test `check` made of a random run is played through `run` as well
+    /// (`check_random.zig`, `held_write`), and told the same.
+    fn workers_left(runner: *Runner, log_start: u64) !?Failure {
         const index = runner.sim.server.pending_index;
         if (index.len == 0) return null;
-        var first = &index.entries[0];
-        for (index.entries[1..index.len]) |*dispatch| {
-            if (dispatch.id.older(first.id)) first = dispatch;
+        const path = try runner.sim.path(".wal");
+        const log = try std.fs.cwd().readFileAlloc(runner.arena, path, std.math.maxInt(usize));
+        assert(log.len >= log_start);
+        var first_found: ?*const PendingDispatch = null;
+        var left: std.ArrayListUnmanaged([]const u8) = .empty;
+        for (index.entries[0..index.len]) |*dispatch| {
+            if (runner.asked_by_clock(log[log_start..], dispatch.id)) {
+                const name = @tagName(@as(App.Operation, @enumFromInt(dispatch.operation)));
+                const said = for (left.items) |other| {
+                    if (other.ptr == name.ptr) break true;
+                } else false;
+                if (!said) try left.append(runner.arena, name);
+                continue;
+            }
+            if (first_found) |first| {
+                if (!dispatch.id.older(first.id)) continue;
+            }
+            first_found = dispatch;
         }
+        runner.left = left.items;
+        const first = first_found orelse return null;
         const step: u32 = for (runner.steps.items, 0..) |*done, number| {
             if (done.log_op_next > first.id.op) break @intCast(number);
         } else unreachable;
@@ -868,10 +926,15 @@ pub const Runner = struct {
         const id = try runner.id_words(first.entity_id());
         const line = runner.written.steps[step].line;
         // Every one that ended is recorded: an action it names that gave
-        // no status fails its step.
-        assert(first.state == .running);
-        const words = "`{s} {s}` still runs at the end of the test";
-        var failure = try runner.fail(step, line, words, .{ @tagName(worker), id });
+        // no status fails its step. One that waits has no process yet:
+        // those the clock asked for may hold them all.
+        assert(first.state == .running or first.state == .pending);
+        const words = "`{s} {s}` still {s} at the end of the test";
+        var failure = try runner.fail(step, line, words, .{
+            @tagName(worker),
+            id,
+            if (first.state == .running) "runs" else "waits to run",
+        });
         var note: std.ArrayListUnmanaged(u8) = .empty;
         const writer = note.writer(runner.arena);
         // Not what it was given: written here as what is expected, it
@@ -888,6 +951,32 @@ pub const Runner = struct {
         if (index.len > 1) try writer.print("\n{s}", .{try runner.running_words()});
         failure.begun_here = true;
         return failure.noted(note.items);
+    }
+
+    /// Whether the clock asked for the worker of the dispatch `id`, and no
+    /// step of the test: a cron's run did, or the action of a worker that
+    /// timed out while time passed. A step asks for one by its request, or
+    /// by the action that the end it gives a worker runs. `log` is the
+    /// test's, from its first step: the entry that recorded the dispatch
+    /// says whose commit it was.
+    fn asked_by_clock(runner: *const Runner, log: []const u8, id: DispatchId) bool {
+        var entries: sim_records.Entries = .{ .bytes = log };
+        const header = while (entries.next()) |entry| {
+            if (entry.header.op == id.op) break entry.header;
+        } else unreachable; // Every dispatch of a test is in its log.
+        assert(header.dispatch_count > id.index);
+        // Read from disk, so the flag is compared as a number.
+        const normal = @intFromEnum(wal_format.EntryFlags.normal);
+        if (@intFromEnum(header.entry_flags) == normal) {
+            // A commit that ends no worker is a cron's or a request's, and
+            // only a step sends a request.
+            return App.is_cron(@enumFromInt(header.operation));
+        }
+        const ended = header.completes();
+        for (runner.ended.items) |by_step| {
+            if (by_step.eql(ended)) return false;
+        }
+        return true;
     }
 
     // --- The clock ---
@@ -914,6 +1003,47 @@ pub const Runner = struct {
         return null;
     }
 
+    /// The cron's next run comes so much after it is due: it is held back
+    /// as it falls due (`crons_hold`). A second line for the same cron
+    /// before that run says it anew.
+    fn runs_late_play(runner: *Runner, late: *const check_steps.RunsLate, index: u32) !?Failure {
+        assert(index < runner.written.steps.len);
+        const place = for (App.crons, 0..) |operation, place| {
+            if (std.mem.eql(u8, @tagName(operation), late.cron.text)) break place;
+        } else unreachable; // A cron of the project: `check_before.zig`.
+        const ticks = late.late.seconds() * std.time.ms_per_s / constants.tick_ms;
+        assert(ticks > 0);
+        assert(ticks <= @max(App.cron_intervals_ticks[place], constants.cron_backoff_max_ticks));
+        runner.late_ticks[place] = ticks;
+        try runner.step_done(null);
+        return null;
+    }
+
+    /// Before `ticks` pass: a cron that falls due at their end, and that a
+    /// step made late, waits that much longer, once. Its runs after that
+    /// one count from its end, as the schedule counts every run, so it
+    /// stays behind the others.
+    ///
+    /// What it waits when the ticks have passed is a wait the schedule has
+    /// of its own (`cron.Schedule.invariants`): at most the cron's
+    /// interval, or the wait after a run that failed. A step may say no
+    /// more (`check_before.zig`, `late_range`). The schedule counts the
+    /// ticks off in the server's next turn, before anything reads the wait.
+    fn crons_hold(runner: *Runner, ticks: u32) void {
+        assert(ticks > 0);
+        const crons = runner.sim.crons();
+        for (crons, runner.late_ticks[0..crons.len]) |*entry, *late| {
+            // At rest: none is due, and none runs.
+            assert(entry.state == .waiting);
+            assert(entry.wait_ticks >= ticks);
+            if (late.* == 0) continue;
+            if (entry.wait_ticks > ticks) continue;
+            assert(late.* <= @max(entry.interval_ticks, constants.cron_backoff_max_ticks));
+            entry.wait_ticks += late.*;
+            late.* = 0;
+        }
+    }
+
     /// Let time pass, and run what falls due in it, each at its time and
     /// before anything later: crons, and workers past their timeout. The
     /// server's own schedule says which.
@@ -924,6 +1054,7 @@ pub const Runner = struct {
         // to something due, of which a step has so many at most.
         while (left > 0) {
             const passed: u32 = @intCast(@min(left, sim.ticks_until_due()));
+            runner.crons_hold(passed);
             sim.time_pass(passed);
             left -= passed;
             try sim.settle();

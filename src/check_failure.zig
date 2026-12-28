@@ -189,6 +189,15 @@ pub const StepRun = struct {
     log_op_next: u64,
     /// How many transactions had committed after it.
     commits_end: u64,
+    /// For a worker's end whose `given` held: what the worker was given.
+    given: ?Given = null,
+};
+
+/// The data a worker was asked for with, which a test stated, and the id.
+pub const Given = struct {
+    id: u128,
+    /// One JSON object.
+    data: []const u8,
 };
 
 /// The step in which one of the tables was last written; null when none

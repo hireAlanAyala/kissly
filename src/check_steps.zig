@@ -195,6 +195,7 @@ pub const Action = union(enum) {
     at: At,
     after: After,
     packs: Packs,
+    runs_late: RunsLate,
     /// Only as a test's text has it: `check_lists.expand` puts the list's
     /// steps in its place before anything is run.
     plays: Plays,
@@ -205,7 +206,7 @@ pub const Action = union(enum) {
         return switch (action.*) {
             .let => |*let| let.name,
             .packs => |*packs| packs.name,
-            .request, .worker_end, .expect, .at, .after, .plays => null,
+            .request, .worker_end, .expect, .at, .after, .runs_late, .plays => null,
         };
     }
 };
@@ -372,6 +373,21 @@ pub const After = struct {
         return after.count * after.unit.seconds();
     }
 };
+
+/// `end_overdue runs 20s late`: the cron's next run comes so long after it
+/// is due. Its runs after that one count from its end, as a server counts
+/// them, so the cron stays behind the others.
+pub const RunsLate = struct {
+    cron: Word,
+    /// The time as written, `20s`: where a refusal of it points.
+    time: Word,
+    late: After,
+};
+
+/// The most a cron runs late, as a line can be read: the longest interval
+/// a cron has. How late one cron may run is said where the project is
+/// known (`check_before.zig`).
+pub const late_seconds_max = protocol.cron_interval_max_ms / std.time.ms_per_s;
 
 /// When a test begins, unless its first step is `at`: the same minute for
 /// every run, tomorrow's too.
@@ -574,7 +590,8 @@ const help_list_name =
 const help_steps =
     "a step begins its line, and is one of: `ann GET /orders`, `ann POST /orders {...}`, " ++
     "`<worker> $id ends <action> {...}`, `expect SELECT ...`, `let name = SELECT ...`, " ++
-    "`at 2026-12-26 10:00`, `after 10m`, `" ++ packs_example ++ "`, `ann plays <list> {...}`";
+    "`at 2026-12-26 10:00`, `after 10m`, `<cron> runs 20s late`, `" ++ packs_example ++
+    "`, `ann plays <list> {...}`";
 const packs_example = "ann packs $photo jpg 48213 private";
 /// Both words and what each means, and which one to take.
 const help_packs_access = "end the line with `private`, for a file that only an action of yours " ++
@@ -646,6 +663,7 @@ const Parser = struct {
         at: At,
         after: After,
         packs: Packs,
+        runs_late: RunsLate,
         plays: Plays,
     };
 
@@ -778,6 +796,9 @@ const Parser = struct {
         if (std.mem.eql(u8, second.text, "packs")) {
             return .{ .packs = try parser.packs_read(line, first, second, &words) };
         }
+        if (std.mem.eql(u8, second.text, "runs")) {
+            return parser.runs_late_read(first, second, &words);
+        }
         return parser.request_read(first, second, &words);
     }
 
@@ -845,6 +866,38 @@ const Parser = struct {
                 "366 days, 8784h");
         }
         return .{ .after = after };
+    }
+
+    /// `end_overdue runs 20s late`.
+    fn runs_late_read(parser: *Parser, cron: Word, runs: Word, words: *Words) Error!Begun {
+        const help = "write how long after it is due the cron's next run comes: " ++
+            "`end_overdue runs 20s late`, a number and `s`, `m` or `h`";
+        if (!name_valid(cron.text)) {
+            return parser.refuse(.name_form, cron, "not a cron's name", help_name_form);
+        }
+        const time = words.next() orelse {
+            return parser.refuse(.time_form, runs, "how late?", help);
+        };
+        if (std.mem.eql(u8, time.text, "late")) {
+            return parser.refuse(.time_form, time, "no time before it", help);
+        }
+        const late = after_parse(time.text) orelse {
+            return parser.refuse(.time_form, time, "not a length of time", help);
+        };
+        const word = words.next();
+        if (word == null or !std.mem.eql(u8, word.?.text, "late")) {
+            return parser.refuse(.time_form, word orelse time, "no `late`", help);
+        }
+        if (words.rest()) |more| {
+            return parser.refuse(.time_form, more, "after the `late`", help);
+        }
+        const seconds = std.math.mul(u32, late.count, late.unit.seconds()) catch
+            std.math.maxInt(u32);
+        if (seconds > late_seconds_max) {
+            return parser.refuse(.limit, time, "more than a day", "a cron runs at most 24h " ++
+                "late, the longest `// every` there is");
+        }
+        return .{ .runs_late = .{ .cron = cron, .time = time, .late = late } };
     }
 
     fn worker_end_read(parser: *Parser, worker: Word, id: Word, words: *Words) Error!Begun {
@@ -1138,11 +1191,11 @@ const Parser = struct {
         if (is_answer) {
             switch (step.begun) {
                 .request, .worker_end, .expect => {},
-                .let, .at, .after, .packs => return parser.refuse(
+                .let, .at, .after, .packs, .runs_late => return parser.refuse(
                     .expectation_place,
                     first,
                     "of a step that answers nothing",
-                    "`let`, `at`, `after` and `packs` have no `->`",
+                    "`let`, `at`, `after`, `packs` and `runs late` have no `->`",
                 ),
                 .plays => return parser.refuse(.expectation_place, first, "of a list", "each " ++
                     "step in the list says what it answers; what comes after them is a step of " ++
@@ -1210,7 +1263,7 @@ const Parser = struct {
         switch (step.begun) {
             .request, .worker_end, .expect => {},
             // Refused before what follows the `->` was read.
-            .let, .at, .after, .packs, .plays => unreachable,
+            .let, .at, .after, .packs, .runs_late, .plays => unreachable,
         }
         if (!rows and step.expected.items.len == 1) {
             return parser.refuse(.answer_form, expected, "a second answer", "a step is " ++
@@ -1288,6 +1341,7 @@ const Parser = struct {
             .at => |at| return .{ .at = at },
             .after => |after| return .{ .after = after },
             .packs => |packs| return .{ .packs = packs },
+            .runs_late => |late| return .{ .runs_late = late },
             .plays => |plays| return .{ .plays = plays },
             .request, .worker_end, .expect => if (expected.len == 0) {
                 return parser.refuse(.answer_missing, step.line, "no `->` under it", answer_help(
@@ -1296,7 +1350,7 @@ const Parser = struct {
             },
         }
         switch (step.begun) {
-            .let, .at, .after, .packs, .plays => unreachable,
+            .let, .at, .after, .packs, .runs_late, .plays => unreachable,
             .request => |request| {
                 const answer = try parser.action_status_read(expected[0], step.begun);
                 return .{ .request = .{
@@ -1413,7 +1467,7 @@ const Parser = struct {
             },
             .expect => "write the row it returns, its values with commas between: `-> paid, " ++
                 "ch_1`; for no row, count them: `SELECT count(*) ...` and `-> 0`",
-            .let, .at, .after, .packs, .plays => unreachable,
+            .let, .at, .after, .packs, .runs_late, .plays => unreachable,
         };
     }
 };
@@ -1696,6 +1750,11 @@ pub fn step_write(writer: anytype, action: *const Action) !void {
             packs.size,
             @tagName(packs.access),
         }),
+        .runs_late => |late| try writer.print("{s} runs {d}{c} late\n", .{
+            late.cron.text,
+            late.late.count,
+            @intFromEnum(late.late.unit),
+        }),
         .plays => |*plays| {
             try writer.print("{s} plays {s}", .{ plays.who.text, plays.list.text });
             if (plays.data) |data| try writer.print(" {s}", .{data.text});
@@ -1798,6 +1857,9 @@ fn action_equal(a: *const Action, b: *const Action) bool {
         .packs => |*packs| packs.who.eql(b.packs.who) and packs.name.eql(b.packs.name) and
             packs.extension == b.packs.extension and packs.size == b.packs.size and
             packs.access == b.packs.access,
+        .runs_late => |late| late.cron.eql(b.runs_late.cron) and
+            late.late.count == b.runs_late.late.count and
+            late.late.unit == b.runs_late.late.unit,
         .plays => |*plays| plays.who.eql(b.plays.who) and plays.list.eql(b.plays.list) and
             Word.eql_maybe(plays.data, b.plays.data),
     };
@@ -1987,6 +2049,7 @@ const test_text =
     \\expect SELECT status, charge_id, note, total FROM orders ORDER BY status
     \\    -> paid, ch_1, "a, b", 5
     \\    -> pending, null, "", 5.0
+    \\end_overdue runs 20s late
     \\
 ;
 
@@ -2004,7 +2067,7 @@ test "parse: each word of the format, and its printing" {
     const arena = arena_instance.allocator();
     const read = try test_parse(arena, test_text);
     try testing.expectEqualStrings("the stock is back after a cancel", read.name.text);
-    try testing.expectEqual(@as(usize, 13), read.steps.len);
+    try testing.expectEqual(@as(usize, 14), read.steps.len);
 
     const order = read.steps[2].action.request;
     try testing.expectEqualStrings("ann", order.who.text);
@@ -2037,6 +2100,10 @@ test "parse: each word of the format, and its printing" {
     try testing.expectEqual(@as(u32, 48213), photo.size);
     try testing.expectEqual(.private, photo.access);
     try testing.expectEqual(.public, read.steps[11].action.packs.access);
+    const late = read.steps[13].action.runs_late;
+    try testing.expectEqualStrings("end_overdue", late.cron.text);
+    try testing.expectEqualStrings("20s", late.time.text);
+    try testing.expectEqual(@as(u32, 20), late.late.seconds());
     const values = read.steps[12].action.expect.rows[0].values;
     try testing.expectEqualStrings("a, b", values[2].text);
     try testing.expectEqual(@as(i64, 5), values[3].integer);
@@ -2090,7 +2157,7 @@ test "parse: a line that is no step is told what is missing" {
         .{ "send_mail ends mail_sent", "which run of the worker?" },
         .{ "wait 5m", "`after 5m`" },
         .{ "retry", help_steps },
-        .{ "tidy runs", help_steps },
+        .{ "tidy up", help_steps },
     }) |case| {
         const help = step_help(.{ .text = case[0] });
         try testing.expect(std.mem.startsWith(u8, help, case[1]) or
@@ -2140,6 +2207,17 @@ test "parse: what is not the format is refused, at its place" {
         .{ .time_form, "1d", "test: a\nafter 1d" },
         .{ .limit, "8785h", "test: a\nafter 8785h" },
         .{ .limit, "9999999999s", "test: a\nafter 9999999999s" },
+        .{ .time_form, "runs", "test: a\ntidy runs" },
+        .{ .time_form, "late", "test: a\ntidy runs late" },
+        .{ .time_form, "20", "test: a\ntidy runs 20 late" },
+        .{ .time_form, "0s", "test: a\ntidy runs 0s late" },
+        .{ .time_form, "20s", "test: a\ntidy runs 20s" },
+        .{ .time_form, "later", "test: a\ntidy runs 20s later" },
+        .{ .time_form, "again", "test: a\ntidy runs 20s late again" },
+        .{ .name_form, "Tidy", "test: a\nTidy runs 20s late" },
+        .{ .limit, "25h", "test: a\ntidy runs 25h late" },
+        .{ .limit, "9999999999s", "test: a\ntidy runs 9999999999s late" },
+        .{ .expectation_place, "->", "test: a\ntidy runs 20s late\n    -> ok" },
         // Of what a worker was given.
         .{ .expectation_place, "given", "test: a\ngiven {}" },
         .{ .expectation_place, "given", "test: a\n    given {}" },
