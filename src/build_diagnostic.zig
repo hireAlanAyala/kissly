@@ -2166,7 +2166,9 @@ const texts_sql = .{
         query_limit_why,
         "end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. " ++
             "Rows past it are not read, so where they are to be seen the page asks for the " ++
-            "next ones: `docs/guide/pagination.md`. One row, a COUNT among them, is `db.query`",
+            "next ones: `docs/guide/pagination.md`. An action that acts on every row asks for " ++
+            "one more than it takes, and refuses when it comes. One row, a COUNT among them, is " ++
+            "`db.query`",
     ),
     .query_all_limit_not_number = error_text(
         "a `LIMIT` is not a number written out",

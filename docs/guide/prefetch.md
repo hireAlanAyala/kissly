@@ -290,7 +290,10 @@ in a worker, or the build refuses it (`query_all_without_limit`,
 says so too: the lines of an order that holds at most ten end with
 `LIMIT 10`, and so does a `json_each` of at most ten ids. A row past the
 number is not read, and nothing says so: where there may be more, ask for
-one more than is shown ([pagination](pagination.md)). A count is one row,
+one more than is shown ([pagination](pagination.md)). An action that acts
+on every row asks for one more than it takes, and returns a status or
+fails an `assert` when that one comes; or it writes one `UPDATE ... WHERE`
+with `.expectRows("any")`, which needs no list. A count is one row,
 `db.query`.
 
 The parameters are the second argument, one list written in the call,

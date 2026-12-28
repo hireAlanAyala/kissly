@@ -99,6 +99,8 @@ rule     verify_login_code ok  handlers/verify_login_code.ts            tested b
 rule     charge_payment given  handlers/charge_payment.ts               tested by confirmation_email.test, order_keeps_price.test, order_within_stock.test and more
 rule     process_image given  handlers/process_image.ts                 tested by image_of_another.test
 rule     send_order_email given  handlers/send_order_email.ts           tested by confirmation_email.test
+rule     handlers/cancel_order.ts assert(ctx.prefetched.items.length <= order_products_max)  tested by cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
+rule     handlers/complete_order.ts assert(ctx.prefetched.items.length <= order_products_max)  tested by fail_returns_stock.test
 rule     handlers/create_order.ts assert(products.length <= items.length)  tested by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
 rule     handlers/create_order.ts assert(productById.size === products.length)  tested by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
 rule     handlers/money.ts assert(Number.isSafeInteger(cents))          tested by confirm_paid.test, confirmation_email.test, ended_not_charged.test and more

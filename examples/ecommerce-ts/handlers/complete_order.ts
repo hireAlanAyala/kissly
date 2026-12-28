@@ -1,7 +1,7 @@
 import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
-import { worker } from "tigerweb-node";
+import { assert, worker } from "tigerweb-node";
 import { answer, problem_list, refuse } from "./answer.js";
-import { any_problem, email_problem } from "./limits.js";
+import { any_problem, email_problem, order_products_max } from "./limits.js";
 import { price } from "./money.js";
 
 // An order may be completed with no email: none is sent then.
@@ -25,14 +25,14 @@ export function route(req: RouteRequest): RouteResult | null {
 
 // Only whoever placed the order may act on it: the same browser, or
 // the same user signed in on another (get_order.ts). Anyone else is
-// told it does not exist, as for an id no order has. An order holds at
-// most ten products (create_order.ts), so all of its lines are read.
+// told it does not exist, as for an id no order has. One line more than
+// an order may hold is asked for, as in cancel_order.ts.
 
 // [prefetch] .complete_order
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
     order: db.query("SELECT id, total_cents, status, payment_status FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)", [ctx.id, ctx.visitor, ctx.user]),
-    items: db.queryAll("SELECT product_id, quantity FROM order_items WHERE order_id = ?1 LIMIT 10", [ctx.id]),
+    items: db.queryAll("SELECT product_id, quantity FROM order_items WHERE order_id = ?1 LIMIT 11", [ctx.id]),
   };
 }
 
@@ -56,6 +56,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
     [ctx.id, ctx.data.result],
   ).expectRows(1);
   if (ctx.data.result === "failed") {
+    assert(ctx.prefetched.items.length <= order_products_max);
     // Its stock goes back, as a cancelled order's does (cancel_order.ts).
     for (const item of ctx.prefetched.items) {
       db.execute(
