@@ -32,6 +32,7 @@ const assert = std.debug.assert;
 const scanner = @import("src/annotation_scanner.zig");
 const annotation_migrations = @import("src/annotation_migrations.zig");
 const client_closure = @import("src/client_closure.zig");
+const first_start = @import("src/framework/first_start.zig");
 const http = @import("src/framework/http.zig");
 const failure_record = @import("src/framework/failure_record.zig");
 const protocol = @import("src/framework/protocol.zig");
@@ -894,9 +895,9 @@ comptime {
 const admin_answer_timeout_s = 5;
 
 /// How long the handlers may take to be ready before `dev` says that
-/// they are not. They take a fifth of a second to a second; ten times
-/// that is a cold disk at worst, or a module that waits for something.
-const handlers_slow_s = 10;
+/// they are not: as long as the server holds who asks for a page
+/// (`first_start.zig`, which says why the number).
+const handlers_slow_s: u64 = first_start.first_start_development_max_ms / std.time.ms_per_s;
 
 /// How often `dev` asks whether they are, while they are starting: a
 /// person does not notice it, and the server reads its admin socket
@@ -939,8 +940,10 @@ const DevProcesses = struct {
     workers_run: bool,
     server: ?ServerChild,
     /// The handlers are starting: their process has not told the server
-    /// that it is ready, so every page is the failure page. Null once it
-    /// has (`ready_check`).
+    /// that it is ready. A server that was just started holds who asks for
+    /// a page until it is, or has failed (`first_start.zig`); after a
+    /// reload of the handlers alone, every page is the failure page. Null
+    /// once it is ready (`ready_check`).
     starting: ?Starting,
     /// The address was printed as one that serves pages.
     running_said: bool,
@@ -1270,7 +1273,7 @@ const ServerChild = struct {
     }
 
     /// The first line the server writes to stdout is its port, written
-    /// when it is ready (`emit_readiness_signal` in main.zig). End of
+    /// once its port is its own (`emit_port` in main.zig). End of
     /// file first means it exited; why is on stderr, which it shares
     /// with this process. No timeout: one of the two always happens.
     fn read_ready_port(stdout: std.fs.File) !u16 {

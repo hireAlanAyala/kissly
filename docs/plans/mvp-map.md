@@ -29,9 +29,9 @@ through, and the turns until none did.
 | Syntax fixes | Five small rules already decided (`mvp-2.md`) | built, waits its turn |
 | Random requests | `check` invents requests and finds what tests miss (`check.md`) | built, waits its turn |
 | Failed saves | A save that was not done goes to `catch`; no answer is said (`../internal/client-heavy-pages.md`) | built, waits its turn |
-| Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | building |
-| Shared steps | A test signs a person in with one line, `ann plays sign_in {...}`, through the real actions (`mvp-2.md`) | building |
-| Safe start | A real site does not start with a missing or weak key | building |
+| Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | built |
+| Shared steps | A test signs a person in with one line, `ann plays sign_in {...}`, through the real actions (`mvp-2.md`) | built |
+| Safe start | A real site does not start with a missing or weak key | built |
 | Recipes | One source of truth; Ask, don't trust | built |
 
 **Experiment 1: the booking application again**, the same brief, a new

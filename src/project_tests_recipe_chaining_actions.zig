@@ -5,7 +5,9 @@
 //! (`docs_check.zig` holds the two together), in a scaffolded project
 //! under `dev`, used in a real browser
 //! (`packages/client/test/recipe_chaining_actions.js`): as it is, then
-//! with a worker that throws.
+//! with a worker that throws. Its AI service answers when the test says
+//! (`service_held`), not after the recipe's three seconds: a slow machine
+//! took longer to load a page (2026-12-28).
 //!
 //! A recipe has a test of its own, written out: copy this file and that
 //! one for the next.
@@ -41,14 +43,16 @@ test "recipe: a note, and its summary by a worker, in a browser" {
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
     try project_tests_check.check_expect(shell, project, 0, .{
         .stdout = "1 test passed, 4 steps\n" ++
-            "never reached  summary_failed ok\n" ++
             "6400 random requests in 32 runs: nothing went wrong\n",
     });
+
+    // From here on, for the browser.
+    try service_held(shell, dir, project);
 
     var dev = try project_tests.ProjectServer.start(shell, project);
     defer dev.stop();
 
-    try browse(shell, dev.port, "ready");
+    try browse(shell, project, dev.port, "ready");
     try project_tests_types.check(shell, project);
 
     // Two notes, three calls of `save_note`: one came for a note already
@@ -78,13 +82,48 @@ test "recipe: a note, and its summary by a worker, in a browser" {
         call ++ "  throw new Error(\"the AI is down\");\n",
     );
     try dev.wait_until_log_count("sidecar and worker processes restarted", 1);
-    try browse(shell, dev.port, "failed");
+    try browse(shell, project, dev.port, "failed");
     try dev.wait_until_log_count("it threw: the AI is down", 2);
 }
 
-fn browse(shell: *Shell, port: u16, page: []const u8) !void {
-    try shell.exec("node packages/client/test/recipe_chaining_actions.js {page} {base}", .{
+/// The recipe's service answers for a note once the browser's run wrote
+/// the note's file into `answers`, and its worker has all the time there
+/// is until then.
+fn service_held(shell: *Shell, dir: std.fs.Dir, project: []const u8) !void {
+    try dir.makeDir("answers");
+    try project_tests.handler_edit(
+        shell,
+        dir,
+        "src/ai.ts",
+        "    await new Promise((done) => setTimeout(done, 3000));\n",
+        try shell.fmt(
+            \\    while (!existsSync(`{s}/answers/${{encodeURIComponent(text)}}`)) {{
+            \\      await new Promise((done) => setTimeout(done, 20));
+            \\    }}
+            \\
+        , .{project}),
+    );
+    try project_tests.handler_edit(
+        shell,
+        dir,
+        "src/ai.ts",
+        "export const ai",
+        "import { existsSync } from \"node:fs\";\nexport const ai",
+    );
+    try project_tests.handler_edit(
+        shell,
+        dir,
+        "src/summarize.ts",
+        "// timeout 30s",
+        "// timeout 10m",
+    );
+}
+
+fn browse(shell: *Shell, project: []const u8, port: u16, page: []const u8) !void {
+    try shell.exec("node {run} {page} {base} {answers}", .{
+        .run = "packages/client/test/recipe_chaining_actions.js",
         .page = page,
         .base = try shell.fmt("http://localhost:{d}", .{port}),
+        .answers = try shell.fmt("{s}/answers", .{project}),
     });
 }

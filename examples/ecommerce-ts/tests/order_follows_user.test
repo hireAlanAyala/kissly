@@ -1,10 +1,6 @@
 test: a person signed in on two browsers sees an order on both
 
-ann POST /login/request {"email": "ann@example.com"}
-    -> request_login_code ok
-let code = SELECT code FROM login_codes
-ann POST /login/verify {"email": "ann@example.com", "code": "$code"}
-    -> verify_login_code ok
+ann plays sign_in {"email": "ann@example.com"}
 ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
     -> create_product ok
 ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}]}
@@ -14,11 +10,7 @@ charge_payment $order ends payment_declined {"reason": "card refused"}
 
 phone GET /orders/$order
     -> get_order not_found
-phone POST /login/request {"email": "ann@example.com"}
-    -> request_login_code ok
-let code_two = SELECT code FROM login_codes
-phone POST /login/verify {"email": "ann@example.com", "code": "$code_two"}
-    -> verify_login_code ok
+phone plays sign_in {"email": "ann@example.com"}
 phone GET /orders/$order
     -> get_order ok
     shows "39.98"

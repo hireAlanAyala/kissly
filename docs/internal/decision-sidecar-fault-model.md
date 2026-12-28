@@ -47,6 +47,10 @@ counter, no backoff, no queuing. The hypervisor restarts the
 sidecar; the bus re-accepts via `tick_accept`; the READY handshake
 completes; `sidecar_connected = true`. Requests flow again.
 
+Except at a server's first start (2026-12-28): until its first process is
+ready it accepts no connection, so the kernel holds the callers, and the
+server still queues nothing ([the first start](decision-first-start.md)).
+
 Why no retries: retry logic is a state space explosion (count,
 backoff, mutation safety, queue management) that buys nothing if
 the hypervisor restarts the sidecar in milliseconds.

@@ -28,7 +28,9 @@ names.
   a version manager is in your own home folder, and the service has
   neither your `PATH` nor a look into it.
 - **Memory.** The small project `tiger-web new` makes took about a fifth
-  of a gigabyte. Each worker process is one more Node process.
+  of a gigabyte. A project with [workers](workers.md) runs six more Node
+  processes, unless `--workers` says otherwise, and they take more than
+  that again.
 - **Caddy**, from your system's packages.
 - **A name** (`example.com`) that points to the server's address.
 
@@ -90,9 +92,8 @@ sudo install -m 600 /dev/null /etc/shop.conf
 echo "SECRET_KEY=$(openssl rand -hex 16)" | sudo tee /etc/shop.conf > /dev/null
 ```
 
-- **Look that it is there.** Without a key the server starts all the same,
-  with one that everybody can read in our source, and only a warning in
-  its log says so.
+- Without a key the server does not start, nor with the one of
+  `tiger-web dev`, which everybody can read in our source.
 - Keep a copy where you keep your passwords, not in the project. A server
   with another key signs everyone out.
 - What your workers need, such as the key of a payment service, goes in
@@ -114,7 +115,7 @@ StartLimitIntervalSec=0
 User=shop
 WorkingDirectory=/srv/shop/current
 EnvironmentFile=/etc/shop.conf
-ExecStart=/srv/shop/current/tigerweb/bin/tiger-web start --port=3000 --data=/var/lib/shop -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$$SHM" "$$SOCK"'
+ExecStart=/srv/shop/current/tigerweb/bin/tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$$SHM" "$$SOCK"'
 Restart=always
 RestartSec=2
 KillMode=mixed
@@ -136,14 +137,15 @@ curl -s http://127.0.0.1:3000/
 ```
 
 `enable` is what starts it after a reboot. The last command shows your
-page. If it shows "Something went wrong" for longer than a few seconds,
-the log says why ([below](#when-something-is-wrong)).
+page. It may wait a second for it: whoever asks while your handlers load is
+held until they are ready. If it says that nothing answers, the log says
+why ([below](#when-something-is-wrong)).
 
 What is not obvious in it:
 
 | Line | Why |
 |---|---|
-| `WorkingDirectory` | The command after `--` is run here. In another folder Node finds nothing, and every page fails |
+| `WorkingDirectory` | The command after `--` is run here. In another folder the server refuses to start |
 | All that follows `--` | It runs your handlers. Without it the server starts, and every page fails |
 | `$$SHM`, `$$SOCK` | The server gives your handlers' process these two. systemd has a use of its own for `$`, and hands one on for `$$` |
 | `Restart=always`, `StartLimitIntervalSec=0` | A server that ended is started again, however often. By default systemd gives up after a few quick tries |
@@ -156,7 +158,7 @@ through a file in `/tmp`.
 
 ### Which options to give
 
-`--port` and `--data` are enough. Worth knowing in production:
+`--address`, `--port` and `--data` are enough. Worth knowing in production:
 
 - `--workers=<n>`: how many [workers](workers.md) run at once.
 - `--log-quiet`: only warnings and errors in the log.
@@ -168,6 +170,17 @@ through a file in `/tmp`.
 what your code threw. `--development` takes an empty folder for a new
 site. `--failures-calls` keeps everything everybody sends. All three are
 for `tiger-web dev`.
+
+### Which address
+
+`--address` says who can reach the server without the proxy, and so without
+https. A start without it is refused.
+
+| Your setup | Give | Why |
+|---|---|---|
+| The proxy on the same machine, as on this page. **What we recommend** | `--address=127.0.0.1` | Only programs of this machine reach the server. No firewall rule is needed for it |
+| The server in a container | `--address=0.0.0.0` | Inside a container, 127.0.0.1 is the container alone. The published port says who reaches it: [In a container](build-dev-deploy.md#in-a-container) |
+| The proxy on another machine | The server's private address, such as `--address=10.0.0.5` | The proxy reaches it over your private network, and the internet does not. `0.0.0.0` would open it to both |
 
 ## 5. https, with Caddy in front
 
@@ -190,8 +203,10 @@ Caddy gets the certificate and renews it by itself. `lb_try_duration`
 makes a visitor who comes while the site restarts wait a moment; without
 it, they get an empty error page.
 
-**Close port 3000 to the outside.** The server listens on every address of
-the machine, and has no option for another. With `ufw`:
+**Nobody reaches port 3000 from outside**, since the server listens on
+127.0.0.1. Look from another machine: `curl http://example.com:3000/` must
+get no answer. A firewall is still a good idea, for whatever else runs on
+the machine. With `ufw`:
 
 ```
 sudo ufw allow 22/tcp
@@ -199,9 +214,6 @@ sudo ufw allow 80/tcp
 sudo ufw allow 443
 sudo ufw enable
 ```
-
-Look from another machine: `curl http://example.com:3000/` must get no
-answer.
 
 **https is not a choice.** Over plain http a browser does not keep the
 cookie, so nobody can sign in.
@@ -339,9 +351,8 @@ folder of its own.
 
 **What people notice:**
 
-- **A second or so of waiting**, longer if there is a migration. For about
-  half a second after it, while your handlers load, a request gets the
-  failure page, which says that nothing was changed.
+- **A second or two of waiting**, longer if there is a migration. A request
+  that comes while your handlers load is held, and gets its page.
 - **What was saved stays saved, and who was signed in stays signed in.** A
   request that was being answered in that moment is cut off, and may or
   may not have been saved.
@@ -400,13 +411,16 @@ one: what your code threw, and the line. More:
 
 **When the site does not start**, it says why and what to do, at every
 try: [When it refuses to start](build-dev-deploy.md#when-it-refuses-to-start).
+Your handlers have 30 seconds to be ready, migrations not counted. When
+they are not, because a file throws as it loads, the server ends, and their
+error is the last thing in the log. systemd then starts it again.
 
 **When you watch it from outside**, look for a word of your own page, not
 for the code 200. A failure page is answered with 200 too.
 
 **`tiger-web trace`** ([When a page is slow](build-dev-deploy.md#when-a-page-is-slow))
-writes its file into the version's folder, which `shop` may not do here.
-For the time of the trace: `sudo chown shop /srv/shop/releases/1`.
+writes its file into the version's folder, which `shop` may not do here,
+and says so. For the time of the trace: `sudo chown shop /srv/shop/releases/1`.
 
 ## When the disk fills up
 

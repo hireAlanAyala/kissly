@@ -417,6 +417,9 @@ test "scaffolded project: the Dockerfile's command serves the database `create` 
     }
     var child = std.process.Child.init(argv, arena);
     child.cwd = built.project;
+    // `docker run -e SECRET_KEY=`, as the Dockerfile says.
+    try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
+    child.env_map = &shell.env;
     child.stdin_behavior = .Ignore;
     try child.spawn();
     var server: ProjectServer = .{

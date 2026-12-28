@@ -22,6 +22,7 @@ const audit_facts = @import("audit_facts.zig");
 const check_audit_list = @import("check_audit_list.zig");
 const check_notes = @import("check_notes.zig");
 const check_run = @import("check_run.zig");
+const check_steps = @import("check_steps.zig");
 const project_shapes = @import("framework/project.zig");
 const protocol = @import("framework/protocol.zig");
 const sim_records = @import("sim_records.zig");
@@ -67,8 +68,8 @@ pub const Audit = struct {
     ) !void {
         assert(result.failure == null);
         assert(result.steps.len == file.written.steps.len);
-        const name = std.fs.path.basename(file.path);
         for (file.written.steps, result.steps) |*step, *played| {
+            const name = name_of(file, step);
             for (played.operations) |*operation| {
                 if (operation.answer != .status) continue;
                 try audit.reached(&audit.seen.statuses, name, &.{
@@ -79,7 +80,16 @@ pub const Audit = struct {
             const end = &step.action.worker_end;
             if (end.given != null) try audit.reached(&audit.seen.given, name, &.{end.worker.text});
         }
-        try audit.steps_replay(scratch, name, db, result);
+        try audit.steps_replay(scratch, file, db, result);
+    }
+
+    /// Who is named for what a step reached: its test, or the list it is
+    /// a step of. A rule that every test passes on its way in is then
+    /// said to be tested by the list, once, beside the tests that wrote
+    /// its steps out; and one that only a list reaches is seen to be.
+    fn name_of(file: *const check_notes.File, step: *const check_steps.Step) []const u8 {
+        const played = step.played orelse return std.fs.path.basename(file.path);
+        return std.fs.path.basename(played.path);
     }
 
     fn reached(
@@ -152,7 +162,7 @@ pub const Audit = struct {
     fn steps_replay(
         audit: *Audit,
         scratch: std.mem.Allocator,
-        name: []const u8,
+        file: *const check_notes.File,
         db: [:0]const u8,
         result: *const check_run.Result,
     ) !void {
@@ -180,12 +190,18 @@ pub const Audit = struct {
         defer for (tables) |*table| table.deinit();
 
         for (tables) |*table| _ = try table.read();
+        // The step whose entry is replayed, which only goes on.
+        var step: usize = 0;
         var entries: sim_records.Entries = .{ .bytes = log[result.log_start..] };
         while (entries.next()) |entry| {
             if (entry.header.write_count == 0) continue;
             const commits = storage.commits.counter;
             try entry_replay(&storage, &entry);
             const shown = result.log_start + entries.at <= played;
+            if (shown) while (result.steps[step].log_end < result.log_start + entries.at) {
+                step += 1;
+            };
+            const name = name_of(file, &file.written.steps[step]);
             const action = action_name(entry.header.operation) orelse return error.LogNotReplayed;
             for (tables) |*table| {
                 // Only what the commit wrote is read again.

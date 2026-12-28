@@ -37,7 +37,8 @@ const Shop = struct {
     /// fail with an error and do not kill it.
     fn start(data: []const u8) !Shop {
         // No failure record: it would write past the limit too.
-        const script = "trap '' XFSZ; exec \"$0\" start --port=0 --failures=0 --data=\"$1\"";
+        const script = "trap '' XFSZ; export SECRET_KEY=0123456789abcdef0123456789abcdef; " ++
+            "exec \"$0\" start --address=127.0.0.1 --port=0 --failures=0 --data=\"$1\"";
         var server = std.process.Child.init(
             &.{ "sh", "-c", script, tiger_web, data },
             std.testing.allocator,

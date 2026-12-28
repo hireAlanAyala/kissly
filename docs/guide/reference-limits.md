@@ -60,6 +60,16 @@ whole reasoning is written beside it.
   seconds. Past it the request is told nothing was applied, and may be sent
   again; a request that waited longer would be answered after its visitor gave
   up. `request_deadline_ms`
+- **Callers held while the server starts, or while every connection is
+  taken:** 128. As many as there are connections: one more is not refused, and
+  its own machine tries again after a second. `listen_backlog`
+- **The time from a start until your handlers are ready, migrations not
+  counted:** 30 seconds. Past it the server stops, with what the handlers
+  said: they take up to a second, and ten times that on a cold disk.
+  `first_start_max_ms`
+- **The same under `--development`, which then answers, with failure pages:**
+  10 seconds. It answers as soon as the handlers failed, too, so that a page
+  says why. `first_start_development_max_ms`
 - **One call to a handler (the request and the rows its prefetch read), and
   one answer (status, writes, dispatches and page):** 262,144 bytes (256 KiB).
   The query whose rows do not fit fails, and the request with it; an answer
@@ -195,29 +205,33 @@ whole reasoning is written beside it.
 - **The least a worker's `// timeout` may be:** 1 second. The smallest the
   directive can say. `worker_timeout_min_ms`
 - **The most a worker's `// timeout` may be:** 10 minutes. A running worker
-  holds a worker process and one of the places for dispatches for as long as
-  it runs, and both are shared by every worker. `worker_timeout_max_ms`
+  holds one of its places for as long as it runs, and a worker process, which
+  every worker shares. `worker_timeout_max_ms`
 - **The time a worker past its timeout has to stop before its process is
   killed:** 5 seconds. The patience the server has for any answer from handler
   code, one number. `worker_stop_grace_ms`
-- **Dispatches held at once: waiting, running, or waiting for the action of
-  their end:** 16. A request's or a cron's handle whose dispatches do not fit
-  is refused, nothing applied. `in_flight_workers_max`
-- **Dispatches held past those in flight: their failure action was refused, or
-  lost twice, and they wait for new handler code or a restart:** 16. One
-  worker's broken failure action cannot take the places every other worker
-  needs; past these, held dispatches take places of those in flight.
-  `held_max`
+- **Each worker's places: its dispatches that wait, run, or wait for the
+  action of their end, and the chains that began with one:** 16. A request's
+  or a cron's handle that asks for a worker with no place left is refused,
+  nothing applied; one worker's places are never another's.
+  `worker_places_max`
+- **Each worker's dispatches held past its places: their failure action was
+  refused, or lost twice, and they wait for new handler code or a restart:**
+  16. A failure action that is broken does not stop its worker at once; past
+  these, held dispatches take its places. `held_max`
 - **Times an action submitted for a dispatch may be lost (its process closed,
   its time ran out) before the loss is taken for its own doing:** 2. One loss
   can be an accident of a process many actions share; a second for the same
   dispatch is not. `submitted_lost_max`
-- **Worker processes, when `--workers` is not given:** 4. A project's workers
-  mostly wait on an outside service, so a few cover ordinary traffic.
+- **Worker processes, when `--workers` is not given:** 6. One busy worker runs
+  in 4 of them, and 2 are kept for the others' runs.
   `worker_processes_default`
-- **The most `--workers` may be:** 16. A run holds one of the places for
-  dispatches, so a process past that many could never run.
-  `worker_processes_max`
+- **Worker processes the third run of one worker, and each after it, leaves
+  free; the second leaves one:** 2. So one worker whose service does not
+  answer, or two, leave a process for the rest. `worker_processes_kept`
+- **The most `--workers` may be:** 16. Each has its room in the workers'
+  shared memory from the server's start, and is a runtime of the handlers'
+  language. `worker_processes_max`
 
 ## Crons
 
@@ -255,7 +269,8 @@ whole reasoning is written beside it.
   of the cookie is good for even when no one revokes it. `session_lifetime_ms`
 - **The key in `SECRET_KEY`, which signs cookies and seeds handlers'
   randomness:** 32 bytes. The server refuses to start with a key of any other
-  length. Handlers and workers are not given it. `auth_key_length`
+  length, and, unless it is given `--development`, without one. Handlers and
+  workers are not given it. `auth_key_length`
 
 ## The failure record
 
@@ -280,6 +295,10 @@ whole reasoning is written beside it.
   pass to see a session end. `step_operations_max`
 - **The time one `after` lets pass:** 366 days. Longer than anything the
   framework keeps. `after_seconds_max`
+- **Lists of steps of a project, the files `tests/*.steps`:** 100. Past that,
+  tests are read by looking lists up. `lists_max`
+- **The values one `plays` gives a list of steps:** 4,096 bytes (4 KiB). Each
+  is written wherever the list uses it. `play_values_size_max`
 - **People in one test:** 16. Each is a browser of its own; a story with more
   is not one a person follows. `people_max`
 - **`$names` in one test:** 256. A run of 200 requests that each make a row

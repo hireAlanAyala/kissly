@@ -106,8 +106,9 @@ running together.
 
 ## What is not promised
 
-- **The development key.** With `SECRET_KEY` unset the server uses its
-  development default, and the values follow from the reference, as a
+- **The development key.** With `--development` and `SECRET_KEY` unset
+  the server uses its development default (any other start is refused
+  without a key: `start_refusal.zig`), and the values follow from the reference, as a
   cookie can be forged. The warning at start says so.
 - **A recorded CALL holds the seed.** With `--failures-inputs` the
   failure record keeps the exact CALL; it reproduces every value the

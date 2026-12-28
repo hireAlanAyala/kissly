@@ -1538,9 +1538,9 @@ const texts_worker = .{
             protocol.worker_timeout_max_ms / minutes,
         }),
         "too long",
-        std.fmt.comptimePrint("a running worker holds one of the server's {d} places " ++
-            "for workers while it runs, and while every place is held no other worker runs", .{
-            protocol.in_flight_workers_max,
+        std.fmt.comptimePrint("a running worker holds one of its {d} places, and a process " ++
+            "every worker of the project shares, for as long as it runs", .{
+            protocol.worker_places_max,
         }),
         "split the job into workers that each name an action that dispatches the " ++
             "next, each " ++ timeout_range,

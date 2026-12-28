@@ -142,7 +142,7 @@ fn expect_failure_operation_committed(
 fn worker_process_of(h: *TestHarness, index: u8) u64 {
     const owner = h.server.worker_dispatch.entries[index].owner;
     assert(owner != 0);
-    for (&h.workers) |*worker| {
+    for (h.workers) |*worker| {
         if (worker.process == owner) return owner;
     }
     unreachable;
@@ -151,7 +151,7 @@ fn worker_process_of(h: *TestHarness, index: u8) u64 {
 /// What the server asks to kill for the worker process `process`: its
 /// id, the one its supervisor started it with, and never a pid.
 fn worker_kill_id(h: *TestHarness, process: u64) u64 {
-    for (&h.workers) |*worker| {
+    for (h.workers) |*worker| {
         if (worker.process == process) return process;
     }
     unreachable;
@@ -864,7 +864,11 @@ test "worker: a stopped run's late answer is not read; its process is free only 
     // finish within the grace is killed, asked for once (I9); one that
     // does is replaced all the same, before it runs again.
     var h: TestHarness = undefined;
-    try h.init_options(.{ .wal = true });
+    // Processes enough for one worker to run beside its stopped run.
+    try h.init_options(.{
+        .wal = true,
+        .worker_processes = sidecar_harness.sim_worker_processes_max,
+    });
     defer h.deinit();
 
     h.connect_sidecar();
@@ -1718,13 +1722,14 @@ test "worker: an operation a run named that dispatches two is refused; its failu
     );
 }
 
-test "worker: sixteen dispatches whose operations each dispatch: none waits for room" {
-    // Liveness. With the sixteen places of those in flight taken, an
-    // operation submitted for one of them that dispatches one takes the
+test "worker: every place taken, and each operation dispatches: none waits for room" {
+    // Liveness. With every place of two workers taken, an operation
+    // submitted for one of the dispatches that dispatches one takes the
     // place it frees, and commits; one that dispatches two is refused,
     // and never waits for a place only another dispatch's end could
-    // free: with every operation submitted for the sixteen dispatching
-    // two, all sixteen waited so forever.
+    // free: with every operation submitted for sixteen dispatches, all
+    // the places there then were, dispatching two, all sixteen waited so
+    // forever.
     var h: TestHarness = undefined;
     try h.init_options(.{ .wal = true });
     defer h.deinit();
@@ -1733,16 +1738,16 @@ test "worker: sixteen dispatches whose operations each dispatch: none waits for 
     h.connect_http();
     try fill_pending_index(&h);
     const pending_max = h.server.pending_index.len;
-    try std.testing.expectEqual(constants.in_flight_workers_max, pending_max);
+    try std.testing.expectEqual(sidecar_harness.filled_max, pending_max);
     const op_full = h.wal.?.op;
 
-    // A chain: each of the sixteen operations commits with the one it
+    // A chain: each of the operations commits with the one it
     // dispatches, in the place its dispatch gave up.
     h.sidecar.submitted_fan_out = 1;
     try runs_answer_until(&h, .named, dispatched_after, op_full);
     try std.testing.expectEqual(pending_max, h.server.pending_index.len);
 
-    // A fan-out: each operation the sixteen name dispatches two, and is
+    // A fan-out: each operation the runs name dispatches two, and is
     // refused; each failure operation dispatches two, and is held. None
     // waits.
     h.sidecar.submitted_fan_out = 2;
@@ -1759,7 +1764,7 @@ test "worker: sixteen dispatches whose operations each dispatch: none waits for 
 }
 
 test "mutation slot: workers' operations that keep coming do not starve a write of one trip" {
-    // Sixteen dispatches, each resolved by an operation that dispatches
+    // Thirty-two dispatches, each resolved by an operation that dispatches
     // the next: two are ready whenever one commits, their first trips
     // overlap, and the mutations' queue never empties by itself. A
     // write of one trip waits for that where no request on two trips is
@@ -1775,7 +1780,7 @@ test "mutation slot: workers' operations that keep coming do not starve a write 
     const clients = [_]usize{ 1, 2, 3 };
     for (clients) |client| h.io.connect_client(client, TestHarness.http_listen_fd);
     h.tick_all();
-    const chains = constants.in_flight_workers_max;
+    const chains = sidecar_harness.filled_max;
     const others_max = 3 * (clients.len - 1 + chains);
 
     var handle_ticks: [sidecar_harness.Server.pipeline_slots_max]u32 = @splat(0);
@@ -1822,9 +1827,9 @@ fn chains_tick(
 }
 
 test "worker: held dispatches released past the places in flight: each failure still commits" {
-    // Sixteen held have places of their own; sixteen more in flight
-    // fill the rest. Released, all thirty-two count against the
-    // sixteen. A handle that resolves none is refused for room until
+    // Of each of two workers: sixteen held have places of their own;
+    // sixteen more in flight fill the rest. Released, all thirty-two
+    // count against its sixteen. A handle that resolves none is refused for room until
     // enough resolve; an operation submitted for one of them, which
     // takes the place it resolves, is never refused for room: each
     // failure operation, dispatching one, commits.
@@ -1834,34 +1839,34 @@ test "worker: held dispatches released past the places in flight: each failure s
 
     h.connect_sidecar();
     h.connect_http();
-    // Sixteen runs that threw, whose failure operations throw: held.
+    // Sixteen runs of each that threw, whose failure operations throw: held.
     h.sidecar.submitted_fails = true;
     try fill_pending_index(&h);
     const held = marks.check("dispatch held: worker");
     try runs_answer_until(&h, .threw, all_held, 0);
     try held.expect_hit();
     h.sidecar.submitted_fails = false;
-    try std.testing.expectEqual(constants.held_max, h.server.pending_index.held_count());
+    try std.testing.expectEqual(2 * constants.held_max, h.server.pending_index.held_count());
 
-    // Sixteen more, in the places of those in flight.
+    // Sixteen more of each, in the places of those in flight.
     try fill_pending_index_more(&h);
     try std.testing.expectEqual(
-        constants.pending_dispatches_max,
+        2 * constants.worker_dispatches_max,
         h.server.pending_index.len,
     );
 
-    // New code: the sixteen held are released, and the index holds
-    // thirty-two that are not held. Each failure operation dispatches
-    // one, in its own dispatch's place, and commits, while none of the
-    // sixteen in flight has ended to free a place.
-    var held_ids: [constants.held_max]pd.DispatchId = undefined;
+    // New code: those held are released, and none of the index's is
+    // held. Each failure operation dispatches one, in its own dispatch's
+    // place, and commits, while none of those in flight has ended to
+    // free a place.
+    var held_ids: [2 * constants.held_max]pd.DispatchId = undefined;
     var held_count: u8 = 0;
     for (h.server.pending_index.entries[0..h.server.pending_index.len]) |*pending| {
         if (!pending.held) continue;
         held_ids[held_count] = pending.id;
         held_count += 1;
     }
-    try std.testing.expectEqual(constants.held_max, held_count);
+    try std.testing.expectEqual(2 * constants.held_max, held_count);
     h.sidecar.submitted_fan_out = 1;
     h.sidecar.handlers_fingerprint +%= 1;
     const released = marks.check("dispatch released");
@@ -1870,14 +1875,14 @@ test "worker: held dispatches released past the places in flight: each failure s
     try std.testing.expectEqual(@as(u8, 0), h.server.pending_index.held_count());
     for (0..TestHarness.max_wait_ticks) |_| {
         h.tick_all();
-        try std.testing.expect(h.server.pending_index.len <= constants.pending_dispatches_max);
+        try std.testing.expect(h.server.pending_index.len <= 2 * constants.worker_dispatches_max);
         const resolved = for (held_ids) |id| {
             if (h.server.pending_index.find(id) != null) break false;
         } else true;
         if (resolved) break;
     } else return error.TestUnexpectedResult;
     try std.testing.expectEqual(
-        constants.pending_dispatches_max,
+        2 * constants.worker_dispatches_max,
         h.server.pending_index.len,
     );
     try std.testing.expectEqual(@as(u8, 0), h.server.pending_index.held_count());
@@ -1898,13 +1903,14 @@ test "worker: held dispatches released past the places in flight: each failure s
     try runs_answer_until(&h, .named, lifecycle_settled, 0);
 }
 
-/// Sixteen dispatches more, on top of those the index holds: the
-/// sixteen places of those in flight when sixteen are held.
+/// Sixteen dispatches more of each of two workers, on top of those the
+/// index holds: the places of those in flight when sixteen of each are
+/// held.
 fn fill_pending_index_more(h: *TestHarness) !void {
     const before = h.server.pending_index.len;
     h.sidecar.dispatch_worker_name = worker_name;
     h.sidecar.dispatch_worker_name_second = worker_name_second;
-    for (0..constants.in_flight_workers_max / 2) |_| {
+    for (0..constants.worker_places_max) |_| {
         h.inject_post();
         const resp = h.wait_response() orelse return error.TestUnexpectedResult;
         try resp.expect_ok();
@@ -1913,7 +1919,7 @@ fn fill_pending_index_more(h: *TestHarness) !void {
     h.sidecar.dispatch_worker_name = null;
     h.sidecar.dispatch_worker_name_second = null;
     try std.testing.expectEqual(
-        before + constants.in_flight_workers_max,
+        before + sidecar_harness.filled_max,
         h.server.pending_index.len,
     );
 }
@@ -1951,7 +1957,7 @@ fn runs_answer_until(
     const ticks_max = 64 * TestHarness.max_wait_ticks;
     for (0..ticks_max) |_| {
         if (done(h, context)) return;
-        try std.testing.expect(h.server.pending_index.len <= constants.pending_dispatches_max);
+        try std.testing.expect(h.server.pending_index.len <= 2 * constants.worker_dispatches_max);
         if (!h.server.sidecar_any_ready()) request_process_replace(h);
         h.connect_workers();
         // More runs than the harness keeps a record of.
@@ -1991,7 +1997,7 @@ fn request_process_gone(h: *TestHarness) bool {
 /// Every dispatch recorded by the entry `op_last` or before is
 /// resolved. (A chain goes on: a pipeline slot may be busy.)
 fn dispatched_after(h: *TestHarness, op_last: u64) bool {
-    const index = &h.server.pending_index;
+    const index = h.server.pending_index;
     for (index.entries[0..index.len]) |*pending| {
         if (pending.id.op <= op_last) return false;
     }
@@ -2000,13 +2006,19 @@ fn dispatched_after(h: *TestHarness, op_last: u64) bool {
 
 /// Every unresolved dispatch is held, and no pipeline slot is busy.
 fn all_held(h: *TestHarness, _: u64) bool {
-    const index = &h.server.pending_index;
+    const index = h.server.pending_index;
     return index.len > 0 and index.held_count() == index.len and h.pipeline_idle();
 }
 
 test "worker: with no worker process idle a dispatch waits; its deadline counts from its send" {
-    // One run per process (I7). The two processes run two; a third
-    // dispatch stays pending, and its timeout starts when it is sent.
+    // One run per process (I7). The two processes run two, of a worker
+    // each; a dispatch of a third worker stays pending, and its timeout
+    // starts when it is sent.
+    const third: App.Operation = comptime for (std.enums.values(App.Operation)) |operation| {
+        if (!operation.is_worker()) continue;
+        if (operation == worker_operation) continue;
+        if (operation != sidecar_harness.worker_operation_second) break operation;
+    } else unreachable;
     var h: TestHarness = undefined;
     try h.init_options(.{ .wal = true });
     defer h.deinit();
@@ -2014,10 +2026,11 @@ test "worker: with no worker process idle a dispatch waits; its deadline counts 
     h.connect_sidecar();
     h.connect_http();
     h.sidecar.dispatch_worker_name = worker_name;
-    h.sidecar.dispatch_worker_name_second = worker_name;
+    h.sidecar.dispatch_worker_name_second = worker_name_second;
     h.inject_post();
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp.expect_ok();
+    h.sidecar.dispatch_worker_name = @tagName(third);
     h.sidecar.dispatch_worker_name_second = null;
     h.prepare_next_request();
     // Not `dispatch_worker`: it expects its dispatch to be the only
@@ -2050,7 +2063,7 @@ test "worker: with no worker process idle a dispatch waits; its deadline counts 
     } else return error.TestUnexpectedResult;
     const entry = &h.server.worker_dispatch.entries[index];
     try std.testing.expect(entry.dispatched_tick > sent_after);
-    try std.testing.expectEqual(App.worker_timeout_ticks(worker_operation), entry.timeout_ticks);
+    try std.testing.expectEqual(App.worker_timeout_ticks(third), entry.timeout_ticks);
     try std.testing.expectEqual(@as(u8, 1), h.worker_calls_of(waiting));
 
     // The other run answers; the waiting one ends at its own deadline.
@@ -2533,7 +2546,7 @@ test "worker: every sidecar process restarted: each given up on and killed; noth
         if (connection.state == .connected) connected += 1;
     }
     // The sidecar and every worker process.
-    try std.testing.expectEqual(@as(u8, 1 + h.workers.len), connected);
+    try std.testing.expectEqual(@as(usize, 1 + h.workers.len), connected);
     const handled_before = h.sidecar.submitted_handle_calls;
 
     const asked = marks.check("restart asked");
@@ -2797,7 +2810,7 @@ test "worker: a process reaped before its close was read is given no run" {
     // The supervisor reaps a worker process before the server reads its
     // socket's close: its channel is still ready, and idle once its run
     // is taken. It runs nothing more, so no run is given it in between
-    // (`worker_channel_idle` skips a reaped channel): a run given it
+    // (`worker_channels_idle` skips a reaped channel): a run given it
     // would only wait for the close to end it, as one whose process
     // went with no answer, and its failure operation would run for a
     // worker that was never started. The run waits, pending, for a
@@ -2809,7 +2822,7 @@ test "worker: a process reaped before its close was read is given no run" {
     h.connect_sidecar();
     h.connect_http();
     h.sidecar.dispatch_worker_name = worker_name;
-    h.sidecar.dispatch_worker_name_second = worker_name;
+    h.sidecar.dispatch_worker_name_second = worker_name_second;
     h.inject_post();
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp.expect_ok();
@@ -2829,7 +2842,7 @@ test "worker: a process reaped before its close was read is given no run" {
     const answered = h.worker_unanswered_index().?;
     const process = h.server.worker_dispatch.entries[answered].owner;
     h.worker_answer(.none);
-    const worker = for (&h.workers, 0..) |*worker, index| {
+    const worker = for (h.workers, 0..) |*worker, index| {
         if (worker.process == process) break index;
     } else unreachable;
     h.os.exit(h.worker_os_process(worker).?.pid);
@@ -2842,6 +2855,10 @@ test "worker: a process reaped before its close was read is given no run" {
     h.server.tick();
     h.worker_calls_take();
     try std.testing.expect(h.server.worker_dispatch.idle(process));
+    // Nor is it one of those another worker's run leaves free.
+    const idle = sidecar_harness.Server.Workers.worker_channels_idle(&h.server);
+    try std.testing.expectEqual(@as(u8, 0), idle.count);
+    try std.testing.expect(idle.first == null);
     for (&h.server.worker_dispatch.entries) |*entry| {
         if (entry.state == .free) continue;
         try std.testing.expect(!entry.dispatch_id().eql(waiting));

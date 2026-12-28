@@ -4,9 +4,14 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const App = @import("app.zig");
+const check_before = @import("check_before.zig");
 const check_failure = @import("check_failure.zig");
+const check_lists = @import("check_lists.zig");
 const check_notes = @import("check_notes.zig");
+const check_refusal = @import("check_refusal.zig");
 const check_run = @import("check_run.zig");
+const check_steps = @import("check_steps.zig");
 const data_folder = @import("data_folder.zig");
 const replay = @import("replay_command.zig");
 
@@ -62,6 +67,43 @@ pub const Ahead = struct {
         }
     }
 };
+
+pub const TestRead = struct {
+    /// The lists it plays, one for each line that does.
+    plays: []const *const check_lists.List,
+    /// Null when it was refused, or plays a list that was: it has no
+    /// refusal of its own then, as the list's are said.
+    written: ?check_steps.Test,
+};
+
+/// The test `content` holds, checked against the project, whose tables
+/// `storage` has, and with the steps of the lists it plays in their
+/// place.
+pub fn test_read(
+    arena: std.mem.Allocator,
+    storage: *App.Storage,
+    lists: []const check_lists.List,
+    content: []const u8,
+    refusals: *check_refusal.Refusals,
+) !TestRead {
+    const written = try check_steps.parse(arena, content, refusals) orelse {
+        return .{ .plays = &.{}, .written = null };
+    };
+    try check_before.BeforeType(App).check(arena, storage.db, lists, &written, refusals);
+    var plays: std.ArrayListUnmanaged(*const check_lists.List) = .empty;
+    for (written.steps) |*step| {
+        if (step.action != .plays) continue;
+        const list = check_lists.find(lists, step.action.plays.list.text) orelse continue;
+        try plays.append(arena, list);
+    }
+    const sound = refusals.total == 0 and for (plays.items) |list| {
+        if (list.refusals.total > 0) break false;
+    } else true;
+    return .{
+        .plays = plays.items,
+        .written = if (sound) try check_lists.expand(arena, lists, &written, refusals) else null,
+    };
+}
 
 /// Write why a test failed, from what its run left in `data`.
 pub fn failure_write(

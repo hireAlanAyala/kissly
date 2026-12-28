@@ -21,6 +21,8 @@
 //! - every dispatch is resolved by one terminal entry at most, of one
 //!   of the four kinds (I1: recovery finds no resolve of a dispatch
 //!   already resolved);
+//! - each is read back in the place it held: its own worker's, or,
+//!   dispatched by the operation that resolved another, that one's;
 //! - the dispatches held pending are exactly those of the entries the
 //!   log holds that no terminal entry the log holds resolves: no worker
 //!   runs for a transaction that is not in the database, and none
@@ -45,7 +47,6 @@ const std = @import("std");
 const paths = @import("framework/testing/paths.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
-const constants = @import("framework/constants.zig");
 const wal_mod = @import("framework/wal.zig");
 const wt = @import("wal_testing.zig");
 const pd = @import("framework/pending_dispatch.zig");
@@ -59,6 +60,7 @@ const Operation = enum(u16) {
     root = 0,
     fuzz_write = 1,
     fuzz_worker = 2,
+    fuzz_worker_second = 3,
 
     pub fn from_string(name: []const u8) ?Operation {
         return std.meta.stringToEnum(Operation, name);
@@ -69,7 +71,7 @@ const Operation = enum(u16) {
     }
 
     pub fn is_worker(operation: Operation) bool {
-        return operation == .fuzz_worker;
+        return operation == .fuzz_worker or operation == .fuzz_worker_second;
     }
 };
 
@@ -77,7 +79,7 @@ const Wal = wal_mod.WalType(Operation);
 
 const lineage: u128 = 0x6c696e65616765;
 const lineage_foreign: u128 = 0x666f726569676e;
-const pending_max = constants.pending_dispatches_max;
+const pending_max = pd.entries_max(Operation);
 const snapshots_max = 3;
 
 /// One thing the schedule did that could be in the log.
@@ -93,6 +95,8 @@ const Tx = struct {
     /// kinds that commit an operation for a dispatch, sometimes (the
     /// operation a run named may dispatch the next worker).
     dispatches: bool,
+    /// With `dispatches`: the worker.
+    worker_dispatched: Operation = .root,
     /// Where its entry ends in the log file; 0 when the log does not
     /// hold it (never written, cut, or lost).
     log_end: u64,
@@ -194,6 +198,8 @@ const Stats = struct {
     /// Entries 5 written, and dispatches started with the end one gave.
     runs_ended: u64 = 0,
     ends_recovered: u64 = 0,
+    /// Dispatches read back in the place of another worker than theirs.
+    chains_recovered: u64 = 0,
     /// Starts at which the clock was behind the log's last mutation, and
     /// those at which another entry was later than every mutation's.
     starts_clock_behind: u64 = 0,
@@ -214,7 +220,7 @@ const Env = struct {
     /// end each has (from an entry 5), beside it.
     pending: [pending_max]u64 = undefined,
     pending_ends: [pending_max]EndKind = undefined,
-    pending_len: u8 = 0,
+    pending_len: u16 = 0,
     txs: std.ArrayList(Tx),
     txid_next: u64 = 1,
     /// Copies of the database, oldest first, all of this history.
@@ -300,7 +306,8 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
 
     log.info("wal recovery fuzz done: transactions={d} starts={d} set_aside={d} " ++
         "missing_reported={d} refused={d} recoveries_interrupted={d} log_off_refused={d} " ++
-        "runs_ended={d} ends_recovered={d} starts_clock_behind={d} starts_other_later={d}", .{
+        "runs_ended={d} ends_recovered={d} starts_clock_behind={d} starts_other_later={d} " ++
+        "chains_recovered={d}", .{
         env.stats.transactions,
         env.stats.starts,
         env.stats.asides,
@@ -312,6 +319,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         env.stats.ends_recovered,
         env.stats.starts_clock_behind,
         env.stats.starts_other_later,
+        env.stats.chains_recovered,
     });
     // Generator-coverage gate: a run of this length that never set an
     // entry aside, reported a hole or refused a log tested nothing.
@@ -322,6 +330,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         // Entries 5 were written and read back.
         assert(env.stats.runs_ended > 0);
         assert(env.stats.ends_recovered > 0);
+        assert(env.stats.chains_recovered > 0);
         assert(env.stats.recoveries_interrupted > 0);
         // The clock was behind the log at a start.
         assert(env.stats.starts_clock_behind > 0);
@@ -444,7 +453,9 @@ fn transact(env: *Env, kind: Tx.Kind, death: Death) !void {
         return start(env);
     }
 
-    const dispatch = dispatch_section();
+    const worker: Operation = if (env.prng.boolean()) .fuzz_worker else .fuzz_worker_second;
+    var dispatch_buf: [128]u8 = undefined;
+    const dispatch = dispatch_section(&dispatch_buf, worker);
     const op = env.wal.op;
     const timestamp_s = env.mutation_time();
     switch (kind) {
@@ -463,7 +474,7 @@ fn transact(env: *Env, kind: Tx.Kind, death: Death) !void {
             timestamp_s,
             "",
             0,
-            &dispatch,
+            dispatch,
             1,
             null,
             &env.scratch,
@@ -473,7 +484,7 @@ fn transact(env: *Env, kind: Tx.Kind, death: Death) !void {
             timestamp_s,
             "",
             0,
-            if (dispatches) &dispatch else "",
+            if (dispatches) dispatch else "",
             @intFromBool(dispatches),
             .{ .op = completes, .index = 0 },
             if (kind == .completion) .completion else .completion_failure,
@@ -502,6 +513,7 @@ fn transact(env: *Env, kind: Tx.Kind, death: Death) !void {
         .kind = kind,
         .completes = completes,
         .dispatches = dispatches,
+        .worker_dispatched = if (dispatches) worker else .root,
         .log_end = if (env.wal.disabled) 0 else env.log_size(),
         .timestamp_s = timestamp_s,
     });
@@ -604,10 +616,11 @@ fn run_ended(env: *Env) !void {
     env.stats.runs_ended += 1;
 }
 
-fn dispatch_section() [1 + 11 + 2 + pd.dispatch_args_id_size]u8 {
-    const name = "fuzz_worker";
-    var section: [1 + name.len + 2 + pd.dispatch_args_id_size]u8 = undefined;
-    section[0] = name.len;
+fn dispatch_section(buf: *[128]u8, worker: Operation) []const u8 {
+    assert(worker.is_worker());
+    const name = @tagName(worker);
+    const section = buf[0 .. 1 + name.len + 2 + pd.dispatch_args_id_size];
+    section[0] = @intCast(name.len);
     stdx.copy_disjoint(.exact, u8, section[1..][0..name.len], name);
     std.mem.writeInt(u16, section[1 + name.len ..][0..2], pd.dispatch_args_id_size, .big);
     @memset(section[1 + name.len + 2 ..], 7);
@@ -833,7 +846,11 @@ fn verify(env: *Env) void {
 
     var expected: [pending_max]u64 = undefined;
     var expected_ends: [pending_max]EndKind = undefined;
-    var expected_len: u8 = 0;
+    // The worker each is a run of, and the one whose place it holds: its
+    // own, or the one of the dispatch its entry resolved.
+    var expected_workers: [pending_max]Operation = undefined;
+    var expected_places: [pending_max]Operation = undefined;
+    var expected_len: u16 = 0;
     var missing = false;
     var mutation_latest_s: i64 = 0;
     var other_latest_s: i64 = 0;
@@ -861,17 +878,23 @@ fn verify(env: *Env) void {
             expected_ends[at] = tx.end;
             continue;
         }
+        var place = tx.worker_dispatched;
         if (Tx.terminal(tx.kind)) {
             // I1: what it resolves is unresolved, its dispatch's entry
             // in the log before it.
             const at = std.mem.indexOfScalar(u64, expected[0..expected_len], tx.completes).?;
             expected_len -= 1;
+            place = expected_places[at];
+            expected_workers[at] = expected_workers[expected_len];
+            expected_places[at] = expected_places[expected_len];
             expected[at] = expected[expected_len];
             expected_ends[at] = expected_ends[expected_len];
         }
         if (tx.dispatches) {
             assert(expected_len < pending_max);
             expected[expected_len] = tx.op;
+            expected_workers[expected_len] = tx.worker_dispatched;
+            expected_places[expected_len] = place;
             expected_ends[expected_len] = .none;
             expected_len += 1;
         }
@@ -884,11 +907,19 @@ fn verify(env: *Env) void {
     // Pending is exactly what those entries say: the dispatches with
     // no terminal entry.
     assert(env.pending_len == expected_len);
-    for (expected[0..expected_len], expected_ends[0..expected_len]) |op, end| {
+    for (
+        expected[0..expected_len],
+        expected_ends[0..expected_len],
+        expected_workers[0..expected_len],
+        expected_places[0..expected_len],
+    ) |op, end, worker, place| {
         const at = std.mem.indexOfScalar(u64, env.pending[0..env.pending_len], op).?;
         // Each pending dispatch with the end its last entry 5 kept.
         assert(env.pending_ends[at] == end);
         const held = env.recovered.find(.{ .op = op, .index = 0 }).?;
+        assert(held.operation == @intFromEnum(worker));
+        assert(held.place == @intFromEnum(place));
+        if (worker != place) env.stats.chains_recovered += 1;
         if (end == .none) {
             assert(held.state == .pending);
         } else {

@@ -161,17 +161,23 @@ tiger-web create /var/lib/shop
 
 That makes the folder, when the one it is in is there, and a database in
 it from `schema.sql`. Only the user who ran the command can read them.
-Then, each time:
+Then, each time, with the site's key in `SECRET_KEY` ([how to make one](on-the-internet.md#3-the-secret-key)):
 
 ```
-tiger-web start --port=3000 --data=/var/lib/shop -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
+tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
 ```
+
+`--address` is who can reach the server: 127.0.0.1 is this machine alone, for
+a proxy on it, and what we recommend ([Which address](on-the-internet.md#which-address)).
+A start has no default for it, nor for `--data` and the key: without one of
+them it says which are missing, and does not start.
 
 A start never makes a database. A disk that is not mounted, a name typed
 wrong and a deleted file are each a refusal, and not a new, empty site.
 It gives an older database the migrations it lacks, each said as it is
 applied ([Changing the tables](where-a-rule-goes.md#changing-the-tables)).
-Both, and `schema.sql`, are compiled into the server.
+Both, and `schema.sql`, are compiled into the server. `create` says the
+start command for your folder when it is done.
 
 `create` and `start` refuse a folder where the data would be lost, and
 say why:
@@ -225,6 +231,10 @@ a server that is not of the files beside it.
   `TIGERWEB_START_FAILURE`, names a file beside the socket where a
   sidecar that cannot start leaves why, for the server to say once;
   without it the sidecar prints it, at each start.
+- It is run in the folder you start the server in, and the one above
+  names a file there: start the server in the project's folder. In
+  another, or without the framework's package in `node_modules`, the
+  server says so and does not start.
 - The command must become the process that runs your handlers: the
   server pairs only the process it started itself, so that when that
   process ends it knows nothing of the handlers runs any more. Start
@@ -242,7 +252,7 @@ a server that is not of the files beside it.
   session of its own (`setsid`), or runs it in another container, has
   that process refused.
 - In a project with workers the server also starts worker processes,
-  4 unless `--workers=N` (1 to 16) says otherwise, each the same
+  6 unless `--workers=N` (1 to 16) says otherwise, each the same
   command with `TIGERWEB_ROLE=worker`; 2 under `dev`. A worker process runs one
   worker at a time and no request handler ([workers](workers.md),
   "Worker processes, and what waits when they are busy").
@@ -254,8 +264,18 @@ a server that is not of the files beside it.
 - A sidecar that exits before it has connected (a start command that
   does not run, handlers that do not load) is started again after a
   wait that doubles each time, up to 5 seconds.
-- Set `SECRET_KEY` to 32 bytes. Without it the server signs session
-  cookies with a development key and says so.
+- The server takes its first visitors when your handlers are ready: who
+  comes before is held, and gets the page. When none is ready 30 seconds
+  after the start (migrations not counted; a fixed limit), the server ends,
+  with what the handlers said as its last words. With `--development` it
+  answers as soon as they failed, or after 10 seconds, and its pages say
+  why.
+- One server has a port, whatever its address: a second on the same port of
+  another address is refused.
+- `SECRET_KEY` is 32 bytes of your own. The server does not start
+  without it, nor with the key of `tiger-web dev`, which is in our
+  source. With `--development`, for data to be thrown away, none is
+  needed.
 - Your handlers and workers do not get `SECRET_KEY`: in them
   `process.env.SECRET_KEY` is `undefined`, under `dev` and `replay`
   too, and the build hook is not given it either. It is the server's
@@ -405,6 +425,8 @@ to it is to delete a file.
 
 | It says | What it is |
 |---|---|
+| there is no secret key, it is the one of `tiger-web dev`, or it has not 32 bytes | [The secret key](on-the-internet.md#3-the-secret-key) |
+| the folder the server was started in is not a built project's, or the framework's package is not installed in it | The command after `--` runs there. `cd` to the project first, or give it `WorkingDirectory=` |
 | the folder is not there, or there is no database in it | The disk is not mounted, or `--data` is wrong. For a new site: `tiger-web create` |
 | the database is gone, and files of it are still there | Something deleted or moved `tiger_web.db` alone. [Restore](#backups) your last backup |
 | what was saved is in another file | The database was taken away under a running server, which wrote every save to that file. Restore it: the message has the command |
@@ -615,9 +637,18 @@ npm install
 tiger-web build src/
 docker build -t myapp .
 docker run --rm -v myapp-data:/data myapp ./tigerweb/bin/tiger-web create /data
-docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
+docker run -p 127.0.0.1:3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
     --security-opt seccomp=unconfined myapp
 ```
+
+- The image starts the server with `--address=0.0.0.0`, every address of the
+  container, or the published port would reach nobody. Who reaches it from
+  outside is `-p`'s to say: `127.0.0.1:3000:3000` is this machine alone, for a
+  proxy on it. **`-p 3000:3000` opens it to everybody, past `ufw`**: Docker
+  sends a published port's traffic around it
+  ([Docker's page](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw)).
+  Before Docker 28, other machines on the same local network could reach a
+  port published to 127.0.0.1 too.
 
 - `--security-opt seccomp=unconfined` is needed because Docker's and
   Podman's default profile does not let a container use io_uring.
@@ -629,6 +660,28 @@ docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
   that volume is refused, and does not begin an empty site.
 - The server applies the migrations an older database lacks when the
   container starts.
+
+## Move to a newer Kissly
+
+Put the new `tiger-web` in the place of the old one. In the project, run
+`tiger-web build`, then `tiger-web check`. The build brings its own
+`node_modules/tigerweb-node`, and refuses what your handlers may no longer
+say.
+
+It does not read the files `new` once wrote for you, and one of them may
+start the server with a flag that is gone. Make a new project beside yours
+and compare these, and `.gitignore`, `.dockerignore` and `tsconfig.json`:
+
+```
+tiger-web new --ts ../fresh
+diff ../fresh/Dockerfile Dockerfile
+diff ../fresh/.tigerweb .tigerweb
+```
+
+A start command you wrote yourself, such as a
+[systemd unit's](on-the-internet.md#4-run-it-with-systemd), is compared
+with the one in the guide. A server that needs an option it was not given
+says which, and does not start: try it before you replace the site's.
 
 ## Other commands of the server
 

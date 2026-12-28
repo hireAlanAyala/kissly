@@ -225,5 +225,3 @@ every open order page, and each unchanged one is not sent.
   What was measured: "A proxy in front" in `build-dev-deploy.md`.
 - The server sends `X-Accel-Buffering: no`, which nginx reads as "do
   not hold this response".
-
-Why it is built this way: `docs/internal/decision-live-updates.md`.

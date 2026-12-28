@@ -51,6 +51,17 @@ pub const Kind = enum {
     page_text_form,
     value_form,
 
+    // A list of steps, and the line that plays one.
+    list_name_missing,
+    list_steps_missing,
+    list_person,
+    list_plays,
+    they_unknown,
+    plays_form,
+    list_unknown,
+    list_value_missing,
+    list_value_unused,
+
     // What it asks of the project.
     path_unknown,
     action_unreached,
@@ -155,6 +166,44 @@ fn text_of(kind: Kind) Text {
             .title = "a row's value is not one",
             .why = "a number and a text are different values to SQLite, so a row says which",
         },
+        .list_name_missing => .{
+            .title = "a list of steps does not say what it does",
+            .why = "a test that plays it shows its name alone, and this line is where a reader " ++
+                "looks what it means",
+        },
+        .list_steps_missing => .{
+            .title = "a list of steps has none",
+            .why = "a test that plays it would do less than it reads",
+        },
+        .list_person => .{
+            .title = "a step in a list is another person's",
+            .why = "a list is played by one person, whom the test names: whoever else acts " ++
+                "would do so unseen by the test's reader",
+        },
+        .list_plays => .{
+            .title = "a list of steps plays another",
+            .why = "what a test does is found in one place beside it, and not in a chain of them",
+        },
+        .they_unknown => .{
+            .title = "a step in a test is done by `they`",
+            .why = "`they` is whoever plays a list, and a test is played by nobody",
+        },
+        .plays_form => .{
+            .title = "a step does not say which list is played, and with what",
+            .why = "a list is found by its file's name, and each value it uses is given by name",
+        },
+        .list_unknown => .{
+            .title = "a test plays a list of steps there is not",
+            .why = "a list is a file of its own in tests/, played by its file's name",
+        },
+        .list_value_missing => .{
+            .title = "a list of steps is not given a value it uses",
+            .why = "nothing of the test is seen in a list but what the line gives it",
+        },
+        .list_value_unused => .{
+            .title = "a list of steps is given a value it does not take",
+            .why = "a value passed over would be a test that says more than it does",
+        },
         .path_unknown => .{
             .title = "a request asks for a path no action has",
             .why = "the server answers it before any handler, so it tests nothing of the " ++
@@ -249,7 +298,7 @@ pub const Refusals = struct {
         if (refusals.items.full()) return;
         refusals.items.push(.{
             .kind = kind,
-            .span = .{ .start = word.at, .end = word.at + @as(u32, @intCast(word.text.len)) },
+            .span = .{ .start = word.at, .end = word.end() },
             .label = label,
             .help = help,
         });

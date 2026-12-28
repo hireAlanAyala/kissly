@@ -78,7 +78,7 @@ const Harness = struct {
             1,
             h.time.time(),
             null,
-            .{},
+            null,
         );
         h.server.wire_connections();
         return h;

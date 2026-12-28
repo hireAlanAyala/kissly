@@ -22,6 +22,7 @@ const data_folder = @import("data_folder.zig");
 const database_copy = @import("framework/database_copy.zig");
 const database_lock = @import("framework/database_lock.zig");
 const migrations = @import("framework/migrations.zig");
+const start_command = @import("start_command.zig");
 
 /// The unfinished database's name is the database's with this added.
 const name_suffix = ".creating";
@@ -54,7 +55,7 @@ pub fn create(
         // A project without tables: it has no schema.sql.
         out.print("{s}: a new database, with no tables of the project's\n", .{db}) catch {};
     }
-    out.print("To run the site on it: tiger-web start --data={s}\n", .{folder}) catch {};
+    start_command.after_write(out, folder, .new) catch {};
 }
 
 /// The database of `tiger-web dev`, which is there to be thrown away: when
