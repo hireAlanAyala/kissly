@@ -171,6 +171,12 @@ const TestWalk = struct {
     files: []const File,
     errors: u32,
 
+    /// The file as the text checks have it: none here holds a regular
+    /// expression.
+    fn code(walk: TestWalk) scanner.CodeRecord {
+        return .{ .path = walk.files[0].path, .code = walk.files[0].content };
+    }
+
     fn expect_errors(walk: TestWalk, expected: []const Expected) !void {
         try build_diagnostic.expect_errors(walk.files, walk.diagnostics, expected);
         try std.testing.expectEqual(@as(u32, @intCast(expected.len)), walk.errors);
@@ -297,7 +303,7 @@ fn test_operation_uses(
     const walked = try test_walk(arena, content, path);
     try walked.expect_errors(&.{});
     var diagnostics: Diagnostics = .{};
-    operation_uses_check(&diagnostics, 0, walked.files[0], walked.annotations);
+    operation_uses_check(&diagnostics, 0, walked.code(), walked.annotations);
     try build_diagnostic.expect_errors(walked.files, &diagnostics, expected);
 }
 
@@ -524,7 +530,7 @@ fn test_render_page(
         if (ann.phase != .render) continue;
         render_page_check(&diagnostics, ann, walked.files[0].content);
     }
-    render_list_imports_check(&diagnostics, 0, walked.files[0], walked.annotations);
+    render_list_imports_check(&diagnostics, 0, walked.code(), walked.annotations);
     try build_diagnostic.expect_errors(walked.files, &diagnostics, expected);
 }
 
@@ -643,7 +649,7 @@ test "context: `dispatch`, the name `call` had, is refused where ctx or req is r
         \\
     , "src/a.ts");
     var diagnostics: Diagnostics = .{};
-    context_dispatch_check(&diagnostics, 0, walked.files[0], walked.annotations);
+    context_dispatch_check(&diagnostics, 0, walked.code(), walked.annotations);
     try build_diagnostic.expect_errors(walked.files, &diagnostics, &.{
         .{
             .kind = .context_dispatch_renamed,
@@ -676,7 +682,10 @@ test "context: `dispatch`, the name `call` had, is refused where ctx or req is r
 fn test_sdk_imports(content: []const u8, expected: []const Expected) !void {
     const files = [_]File{.{ .path = "src/a.ts", .content = content }};
     var diagnostics: Diagnostics = .{};
-    sdk_imports_check(&diagnostics, 0, files[0]);
+    sdk_imports_check(&diagnostics, 0, .{
+        .path = files[0].path,
+        .code = files[0].content,
+    });
     try build_diagnostic.expect_errors(&files, &diagnostics, expected);
 }
 
@@ -702,7 +711,10 @@ test "sdk imports: a static named import is the one door" {
     // A native file imports no SDK: it is given the project's `worker`.
     const files = [_]File{.{ .path = "src/a.zig", .content = "const s = \"tigerweb-node\";" }};
     var diagnostics: Diagnostics = .{};
-    sdk_imports_check(&diagnostics, 0, files[0]);
+    sdk_imports_check(&diagnostics, 0, .{
+        .path = files[0].path,
+        .code = files[0].content,
+    });
     try build_diagnostic.expect_errors(&files, &diagnostics, &.{});
 }
 
@@ -1055,7 +1067,7 @@ test "worker_targets: each worker's failure, then its body's names, once each, i
     ;
     const walked = try test_walk(arena, content, "src/w.ts");
     try walked.expect_errors(&.{});
-    const targets = try worker_targets(arena, walked.annotations, walked.files);
+    const targets = try worker_targets(arena, walked.annotations, &.{walked.code()});
 
     // Each site: a `// failed` directive's name with its dot, a call's
     // name after `operation.`.

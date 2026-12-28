@@ -139,11 +139,11 @@ orders.payment_status             steps seen; 5 handlers write it
 **It is a text file, committed, one fact on a line** (2026-12-27,
 `../internal/decision-plain-text.md`), not the headings sketched above:
 each line has its action or column in it, so that `grep cancel_order` and
-`grep "NOT TESTED"` give whole answers and git shows what changed.
+`grep "NOT REACHED"` give whole answers and git shows what changed.
 
 ```
-rule   cancel_order order_paid              tested by cancel_charged.test
-rule   cancel_order not_found               NOT TESTED
+rule   cancel_order order_paid              reached by cancel_charged.test
+rule   cancel_order not_found               NOT REACHED
 writes orders.payment_status cancel_order   src/cancel_order.ts
 step   orders.payment_status charging -> paid   payment_charged   order_paid.test
 ```
@@ -187,7 +187,7 @@ a step is wrong: a person does. A rule nobody wrote is not in it, and
 
 **Built** (2026-12-27): `audit.txt`, beside `schema.sql`
 (`src/annotation_audit.zig`, `src/check_audit.zig`,
-`src/check_audit_list.zig`; for users, `../guide/testing.md`). What the
+`src/check_audit_list.zig`; for users, `../guide/testing-check.md`). What the
 rulings left open:
 
 - **Accepting is moving a file.** A list that waits is
@@ -204,6 +204,59 @@ rulings left open:
   that no test reaches any more fails.
 - **Workers**: "tested" of what a test says one was `given`. The asserts
   in their own code say that it does not run in a test.
+
+**What a line may say** (2026-12-28, after two applications were built
+with it). The list is read for the rules no test would notice, and four
+things in it misled. One principle mends them: a line says what was seen,
+in words that cannot be read as more, and where `check` knows that a test
+would not notice, the line says so.
+
+- **`tested by` claimed more than was looked at** (owner, 2026-12-28). The
+  list says `reached by`, and `NOT REACHED` for `NOT TESTED`. Measured on
+  the second booking application: of 22 planted faults that no test
+  found, the action of 21 had every status "tested by" a test. That a
+  test got there is all `check` knows, and the word now says that. A list
+  committed in the old words is read as it was meant (`marks`), so the
+  next run changes the words and nothing waits.
+- **`reached by` read as "well reached".** A line now ends `, once` when one
+  step of all the tests got there: a word, not a count, that changes only
+  when a second step does. An `assert` is `ran in`: it held there. However
+  many tests are named, none met the case it refuses, and no test can
+  expect one to fail; one fault was an `assert` that many tests ran and
+  none had ever met.
+- **`refund_card given` was tested, and a half refund sent as the whole
+  charge got through.** Every test that stated the refund's data gave the
+  whole charge back, so the amount owed and the amount paid were the same
+  number. `check` now reads the worker's row (the row whose key is the id
+  the worker was asked for with) each time a test states a `given`, in the
+  replayed database as it was then. A field whose value that row held in
+  two columns every time is named: `NOT TOLD APART: refunds.amount_cents,
+  refunds.paid_cents`. Only the worker's own row is read, and only columns
+  of one row are paired: values that agree across tables are copies by
+  design (a key and what refers to it), and would be lines nobody can
+  clear. In the booking application this gives one line, the fault.
+- **`NOT TESTED` from the accepted list, after the tests had passed.**
+  While a step or a lost line waits, `audit.txt` is now written all the
+  same: what the tests reach now, with each line that waits marked `NOT
+  ACCEPTED`. The next run reads the marks and waits for the same.
+  Accepting is still the `mv`.
+- **The message cut the list, and the files had to be compared by hand.**
+  Twenty are shown as before; `grep "NOT ACCEPTED" audit.txt` has every
+  one, so nothing is compared. Lines that differ only in the tests they
+  name still change when a test is added: three names by order of name is
+  kept, and any other choice changes as often.
+- **A worker's end that nothing follows** (the owner, 2026-12-28): a named
+  action that answers a status other than `ok`, without `keep: true`,
+  saves nothing, and the failure action does not run. One line for each
+  such status, from the code: `rule charge_card ends charge_paid ignored
+  ... nothing saved, and `charge_unknown` did not run`. No `sent
+  again` lines: dropped.
+
+What it still cannot say is whether a test would fail if a rule were
+broken. `, once` and `NOT TOLD APART` are the two cases it can see without
+breaking anything. The measurement of conditions that decide nothing
+(`kissly-break-count`, 139 of 364 in the booking application) is the
+other half, and is the run that breaks rules.
 
 Its known weakness: if accepting becomes a habit, the list is decoration.
 And numbers (stock, balances, refunds) matter more than states, and it
@@ -335,20 +388,22 @@ Taken from the advisers, the owner's to change:
       played: what a crash is to an application is a worker's ending and a
       request sent again (`check-crashes-design`). See "Twice and late",
       "The request again" and "The quiet end".
-- [ ] A line in `audit.txt` for a worker ended by an action that answered
+- [x] A line in `audit.txt` for a worker ended by an action that answers
       another status than `ok` (nothing saved, the failure action not
-      run): a fact, no judgement. Moved from this work (the design's step
-      5) to the branch `check-honest`, which owns `audit.txt`; the two
-      sentences for `../guide/workers.md` ("How a run ends") to the branch
-      `guide-gaps-2`. The design's `sent again` lines are not built
-      (ruled 2026-12-28): from random runs they would change with the
-      seed, and from written tests they are too few to be worth a line.
+      run): from the declared statuses, 2026-12-28, on the branch
+      `check-honest`; the two sentences for `../guide/workers.md` ("How a
+      run ends") are the branch `guide-gaps-2`'s. The design's `sent
+      again` lines are not built (ruled 2026-12-28): from random runs they
+      would change with the seed, and from written tests they are too few
+      to be worth a line.
+- [x] What a line of `audit.txt` may say, 2026-12-28: "What a line may
+      say", above.
 - [ ] Runs that keep going until stopped.
 
 ## What the first version does
 
-Built 2026-12-27, for users in `../guide/testing.md` ("Requests you did
-not write"). What the rulings left open, the owner's to change:
+Built 2026-12-27, for users in `../guide/testing-check.md` ("Requests you
+did not write"). What the rulings left open, the owner's to change:
 
 - **No new flag and no seed.** The seed is made of the project's code and
   its tests, so a run repeats without being told one, and a change tries
@@ -543,6 +598,61 @@ with one seed it finds the weakest one time in five. Each needs a row the
 generator seldom makes as well as an ending, and no dealing of endings
 moved them; what would is the generator reaching deeper rows, which is
 not part of this work.
+
+### Crons made late
+
+Built 2026-12-28 (owner: yes to `end_overdue runs 20s late`, and to
+random runs that make crons late). A written test has every cron of one
+interval in one instant, which no server has: there each runs when the
+one before has ended, counts its interval from its own end, and waits up
+to five minutes after a failure. So an action that trusts what another
+cron has written by now is never wrong in a test.
+
+The second half of a check's runs (16 of 32, `late_dealt`) begin with a
+`runs late` step for each cron: whole seconds up to its interval, and
+with 12 chances in 100 up to five minutes when that is longer. The first
+half says nothing and is as it was. The seconds are drawn from a stream
+of their own, begun from the run's without moving it, so a late run
+sends what it sent before until a late cron changes what a request
+meets. A run's quiet end waits for the latest cron. A test's own `runs
+late` is not taken into a run's stories: the run says its own.
+
+Counted, the measuring build (every mistake on a line, none shortened):
+
+- **The twelve planted faults, 40 seeds: 447 lines before, 445 after.**
+  36 seeds say the same, line for line. In the other four a late run
+  met other rows: one line more in one seed, one less in three. Of the
+  eighteen kinds of line sixteen are found as often; `cancel_order`'s
+  `assert` 37 times for 38, `list_products`' 7 for 8. With the lateness
+  drawn from the run's own stream, as first built, every late run's
+  requests changed: 112 lines of 10 seeds for 114, the single faults up
+  and down by one to four. That is why it has a stream of its own.
+- **A fault only a late cron shows, in a project of two crons** (one
+  holds what is asked for a minute, one ends the holds; `take` asserts
+  that a hold still held is not over): found by 9 seeds of 10 with one
+  written test and by 20 of 20 with two, by 0 of 10 before. It is kept
+  with `end_holds runs 3s late`, fails again when run, and with the
+  line taken out answers `over`. A test of
+  `project_tests_check_random.zig` holds it.
+- **The design's own case is not met: 0 seeds of 10**, where it said 8.
+  The second booking application, with `assert(wait.state !== "offered"
+  || ctx.now < wait.offer_until)` planted in `leave_wait`. An offer
+  there lasts an hour, and an hour of its seven crons is 541 runs, more
+  than the 500 one random run may have (`cron_runs_max`), so no run gets
+  past an offer's end. With 1,500 allowed: 0 of 10 again, and 37% more
+  processor time for one check (113 s to 155 s). So the 500 stays. A run
+  reaches a time a row holds only by the `after`s its tests wrote; what
+  would reach an offer's end is a step that stands at a time a row
+  holds, which the design left out. Before: 0 of 10 as well.
+- **The applications as they are: nothing**, 10 seeds each: the shop,
+  and the second booking application. The first booking application has
+  faults of its own that random requests found before (a constraint
+  refuses `request_code` and `close_room`): 29 lines before, 30 after,
+  the same kinds, none of them a cron's lateness.
+- **Time: no difference that a busy machine shows** (the shop with the
+  twelve faults, medians of 20 seeds: 10 s before, 11 s after). The same
+  requests, and the same number of cron runs but for the quiet end,
+  which waits at most one lateness longer.
 
 ### Two faults nothing was tuned on
 

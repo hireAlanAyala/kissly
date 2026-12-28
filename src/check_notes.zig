@@ -92,6 +92,7 @@ pub const Notes = struct {
     ) !void {
         assert(steps.len == file.written.steps.len);
         for (file.written.steps, steps) |*step, *run| {
+            if (step.action == .page) try notes.page_said(scratch, run.page.?);
             if (step.action != .request) continue;
             const request = &step.action.request;
             try notes.page_said(scratch, run.page.?);

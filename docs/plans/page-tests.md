@@ -11,10 +11,41 @@ With two conditions that came out of the trial:
    jsdom does not have, the test says "not tested here" and does not
    pass.
 2. **`--browser` from the first version**: the same test, run in real
-   Chromium.
+   Chromium. **Not in the first version after all** (2026-12-28): it
+   was built, reviewed and taken out. "What waits", at the end of this
+   file, says why and what brings it back.
 
 Built after the written tests of actions (`action-tests.md`), which it
 extends. Where the design below says otherwise, the lines above hold.
+
+**Built, 2026-12-28** (`src/check_pages.zig`, `packages/pages/`; for a
+developer, `docs/guide/testing-pages.md`). What
+was decided in the building, each where the design left it open:
+
+- A text typed sends nothing unless `->` lines say so; a press must say
+  `->` or `-> nothing`; `sees` takes neither.
+- `types "$name" in "..."` types the value of the name, when the text is
+  one name whole.
+- A step on a page is written in a test, not in a list of steps
+  (`.steps`); a list may `opens`.
+- A stream's request is not a `->` line: only what a press, a typed
+  text, a link or the page's script sends for that person.
+- A script of any open page that throws fails the step it throws in.
+- The page is held to its response's Content-Security-Policy, which
+  jsdom does not know: a handler the build did not compile, or `eval`,
+  does nothing here as in a browser.
+- `check` builds the client in development for a project with a page
+  test, so that the engine's reports are there, and leaves the
+  project's files as the command before made them.
+- A page that only has what jsdom lacks is tested; the step that uses
+  it is "not tested here" (a link with `target`, a file field, a
+  download link are said when pressed).
+- Hidden is HTML's own and the element's own `style`; a style sheet's
+  rule is not known.
+- A live page is sent the server's heartbeat while a test lets time
+  pass: the time stops for it as for a cron.
+- A script that never ends, and a program of the pages that ends, fail
+  the step and not the run.
 
 **Recommendation.** Yes, use the page, by running the real thing: the engine's own file and the
 page's compiled code, in node, on a DOM library (jsdom, pinned, used by `check` alone), with the
@@ -336,3 +367,60 @@ The step times leave out the harness's waiting for the server.
 because it takes markup starting with "insert" for SQL. Renaming the id avoids it.
 
 Everything is in `/mnt/ssd/replaceable/kissly-page-trial`: `harness/` (steps in `steps.mjs`), `results/`.
+
+## What waits, 2026-12-28
+
+Two things were built with the page tests, reviewed, and taken out again before the merge. Each
+is kept as a patch with the review's open findings beside it
+(`/mnt/ssd/replaceable/page-tests-scratch/later/` on the owner's machine: `browser.patch`,
+`offers.patch`, `NOTES.md`). Nothing of either is in the code, the help or the guide.
+
+**The same test in a real browser (`check --browser`).**
+
+- Why it waits: under it a test could pass that should not. A request the page makes without
+  `fetch` (`XMLHttpRequest`, `EventSource`, `sendBeacon`) got an invented empty answer and the
+  server was never asked; `fetch(new Request(...))` lost its method and body; a `confirm()` box
+  stood for 30 seconds and was then called a loop; `window.open` reached the real machine's
+  network; sizes were those of a page with no style sheet. A second way to run a test that is less
+  honest than the first is worse than none.
+- What brings it back: every request of the page, whatever makes it, goes to the simulated
+  server or fails the step; dialogs are answered or said; no request leaves the simulation; the
+  page is given its style sheets, or sizes are "not tested here" there too; and the node tests of
+  `packages/pages` pass in both, as they did.
+
+**Every button pressed with nothing written** (after the tests pass, each page a test got back
+is opened and each button it offers is pressed).
+
+- Why it waits: it could say "nothing broke" of a button whose press never ended, and a press
+  started from the page the press before it left, so it reported refusals the page as given
+  would not make. On the booking application it found none of the planted faults, at 8 seconds a
+  run.
+- What brings it back: each press in a page freshly opened; every way a press can stop counted
+  as broken; and one fault of a real application that it finds and a written page test would not
+  have been written for.
+
+## Words that are wanted, none of them built
+
+No word was added to the approved ones (owner, 2026-12-28: none now; each goes to the owner as a
+proposal after an experiment shows the need). What asked for each:
+
+| A word for | What wants it |
+|---|---|
+| what a press sent, the data under `-> action status` | Fault 89 of the first attack: the cancel button sends `refund_cents: 0`. The action answers `ok` either way, so a page test passes on the wrong page; only the failure's `sent` line shows the data. |
+| a page that is no longer updated (its stream cut or refused) | `browser/press_again.ts` of the second repair, 130 lines of browser driver: a booking page opened before the payment came, not updated, pressed again. A page of a test is always updated. Fault 5 of the second attack. |
+| choosing a file | A page that sends one with `pack(input.files[0], ...)`. Today a press that sends a file is "not tested here", and `ann packs` with the request written out tests the action. |
+| answering a `confirm()` box | A delete button that asks first. Today the press is "not tested here". |
+| Enter in a field, a key, a checkbox, a radio button | Forms of the booking application sent by Enter; none of its faults needed it. `types` sets the field and sends `input` and `change`, no key. |
+| closing a page | A person with a live page open keeps it through the whole test. |
+| a page step in a list (`plays`) | Signing in through the page in every test. Lists hold requests only. |
+
+## Written down, not built
+
+- **The requests `check` makes up do not learn from what a page sends.** An action that only a page
+  test reaches is reported `never sent`, and no random request is made for it. Seen on
+  `gaps/page-script`, whose one test became a page test. A plain test that sends the request keeps
+  the action in the random runs.
+- **A page's script is not shut in.** It runs in node with the developer's files and environment
+  (jsdom is no sandbox). The guide says so. A script nobody read, from a package, is the risk.
+- **Time with a page open is bounded by step.** One `after` stops the time at most 10,000 times
+  for open pages, about three days of one live page; `after 24h` thirty times passes a month.

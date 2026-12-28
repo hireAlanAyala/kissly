@@ -158,6 +158,10 @@ pub const Failure = struct {
     note: ?[]const u8 = null,
     /// The page the step was answered with, where it says more.
     page: ?[]const u8 = null,
+    /// The requests the open pages sent in the step, a line each, and
+    /// what the browser's engine reported in them (`check_pages.zig`).
+    sent: ?[]const u8 = null,
+    reports: ?[]const u8 = null,
     /// The step whose writes matter: the last that wrote what a SELECT
     /// read; null when none did. For any other step, itself.
     wrote: ?u32 = null,
@@ -189,6 +193,15 @@ pub const StepRun = struct {
     log_op_next: u64,
     /// How many transactions had committed after it.
     commits_end: u64,
+    /// For a worker's end whose `given` held: what the worker was given.
+    given: ?Given = null,
+};
+
+/// The data a worker was asked for with, which a test stated, and the id.
+pub const Given = struct {
+    id: u128,
+    /// One JSON object.
+    data: []const u8,
 };
 
 /// The step in which one of the tables was last written; null when none
@@ -270,6 +283,8 @@ pub fn write(writer: anytype, context: *const Context, failure: *const Failure) 
     if (failure.page) |page| {
         try lines_write(writer, gutter, "page", if (page.len == 0) "empty" else page);
     }
+    if (failure.sent) |sent| try lines_write(writer, gutter, "sent", sent);
+    if (failure.reports) |reports| try lines_write(writer, gutter, "reports", reports);
     if (failure.begun_here) return writer.writeAll("\n");
     try wrote_write(writer, gutter, context, failure);
     try ran_write(writer, gutter, context.steps[failure.wrote orelse failure.step].operations);

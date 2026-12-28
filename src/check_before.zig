@@ -35,7 +35,7 @@ const paths_shown_max = 12;
 
 /// `Project` gives `Operation` (with `is_worker`), `routes`,
 /// `operation_statuses`, `worker_failures`, `worker_operations`,
-/// `request_body_max` and `uses_pack`, as `app.zig` does.
+/// `cron_intervals_ms`, `request_body_max` and `uses_pack`, as `app.zig` does.
 pub fn BeforeType(comptime Project: type) type {
     return struct {
         const Before = @This();
@@ -48,6 +48,8 @@ pub fn BeforeType(comptime Project: type) type {
         /// The project's lists of steps, those that were refused too.
         lists: []const check_lists.List,
         people: stdx.BoundedArrayType([]const u8, check_steps.people_max) = .{},
+        /// Those of them with a page open.
+        opened: stdx.BoundedArrayType([]const u8, check_steps.people_max) = .{},
         /// The `$names` with a value, in the order they were given one.
         names: stdx.BoundedArrayType([]const u8, check_steps.names_max) = .{},
         /// The clock, in seconds since 1970. What a worker's timeout
@@ -114,7 +116,9 @@ pub fn BeforeType(comptime Project: type) type {
                     .at => |at| before.at_check(at, step.line, index == 0),
                     .after => |after| before.now_seconds += after.seconds(),
                     .packs => |*packs| try before.packs_check(packs),
+                    .runs_late => |*late| try before.runs_late_check(late),
                     .plays => |*plays| try before.plays_check(plays, step.line, index == 0),
+                    .page => |*page| try before.page_step_check(page),
                 }
             }
         }
@@ -184,6 +188,8 @@ pub fn BeforeType(comptime Project: type) type {
             for (written.steps, 0..) |*step, index| switch (step.action) {
                 .at => |at| before.at_check(at, line, first and index == 0),
                 .after => |after| before.now_seconds += after.seconds(),
+                // The page a list opens is its player's from then on.
+                .request => |*request| if (request.opens) before.opened_note(plays.who.text),
                 else => {},
             };
         }
@@ -265,18 +271,97 @@ pub fn BeforeType(comptime Project: type) type {
             if (!Project.uses_pack) {
                 try before.refuse(.packs_unused, packs.name, "no file is taken here", .{}, "a " ++
                     "page adds one with `pack(input.files[0], {{ public: false }})` in the data " ++
-                    "of an action's call: docs/guide/files.md", .{});
+                    "of an action's call: tigerweb/guide/files.md", .{});
             }
             try before.name_give(packs.name);
         }
 
         // --- Requests ---
 
+        // --- A person's page ---
+
+        fn opened_note(before: *Before, who: []const u8) void {
+            for (before.opened.const_slice()) |person| {
+                if (std.mem.eql(u8, person, who)) return;
+            }
+            // A person too many was refused where they were first named.
+            if (!before.opened.full()) before.opened.push(who);
+        }
+
+        /// A press, a text typed or a look: on a page the person opened
+        /// above, each request it names an action's and one of its
+        /// statuses. Which request a press sends is the page's code, and
+        /// shows as the test runs.
+        fn page_step_check(before: *Before, page: *const check_steps.PageStep) Error!void {
+            try before.person_note(page.who);
+            const opened = for (before.opened.const_slice()) |person| {
+                if (std.mem.eql(u8, person, page.who.text)) break true;
+            } else false;
+            if (!opened) try before.refuse(
+                .page_closed,
+                page.who,
+                "`{s}` has no page open",
+                .{page.who.text},
+                "a person opens one first, and it stays open: `{s} opens /orders`. `{s} GET " ++
+                    "/orders` reads a page once and keeps none",
+                .{ page.who.text, page.who.text },
+            );
+            if (page.in) |in| try before.names_known_check(in);
+            switch (page.act) {
+                .clicks => |text| try before.names_literal_check(text.source, text.text),
+                .types => |types| {
+                    try before.names_literal_check(types.control.source, types.control.text);
+                    if (check_steps.PageStep.name_typed(types.text.text)) |name| {
+                        if (!before.name_known(name)) {
+                            try before.unknown_refuse(types.text.source, name);
+                        }
+                    } else try before.names_literal_check(types.text.source, types.text.text);
+                },
+                .sees => {},
+            }
+            for (page.expected) |answer| {
+                const operation = project_shapes.operation_from_name(
+                    Operation,
+                    answer.action.text,
+                ) orelse {
+                    try before.refuse(.action_unreached, answer.action, "the project has no " ++
+                        "action `{s}`", .{answer.action.text}, "write the action the press " ++
+                        "calls and the status it answers: `-> retry_payment ok`", .{});
+                    continue;
+                };
+                try before.status_check(operation, answer.status);
+            }
+            for (page.page) |*line| try before.page_line_check(line);
+        }
+
+        /// Every `$name` of an id a step is narrowed to has a value.
+        fn names_known_check(before: *Before, word: Word) Error!void {
+            var pos: usize = 0;
+            while (check_steps.name_next(word.text, pos)) |name| {
+                const text = word.text[name.start + 1 .. name.end];
+                if (!before.name_known(text)) {
+                    try before.unknown_refuse(word.part(name.start, name.end), text);
+                }
+                pos = name.end;
+            }
+        }
+
+        /// The words on a button are taken as they are, as a page's text
+        /// is: one with a known `$name` in it would never be found.
+        fn names_literal_check(before: *Before, source: Word, text: []const u8) Error!void {
+            const name = before.name_known_in(text) orelse return;
+            try before.refuse(.value_in_page_text, source, "`${s}` is not looked up here", .{
+                name,
+            }, "write the words the page shows. A value is typed whole: `ann types " ++
+                "\"${s}\" in \"Code\"`", .{name});
+        }
+
         fn request_check(
             before: *Before,
             request: *const check_steps.Request,
         ) Error!void {
             try before.person_note(request.who);
+            if (request.opens) before.opened_note(request.who.text);
             // The path's names, then the body's: in the order written.
             var pos: usize = 0;
             while (check_steps.name_next(request.path.text, pos)) |name| {
@@ -530,6 +615,73 @@ pub fn BeforeType(comptime Project: type) type {
                 );
             }
             before.now_seconds = seconds;
+        }
+
+        /// A cron of the project, and no later than a server's own schedule
+        /// ever holds one back (`cron.Schedule.invariants`): its interval,
+        /// or the longest wait after a run that failed.
+        fn runs_late_check(before: *Before, late: *const check_steps.RunsLate) Error!void {
+            const operation = project_shapes.operation_from_name(Operation, late.cron.text);
+            const interval_ms = if (operation) |found|
+                Project.cron_intervals_ms[@intFromEnum(found)]
+            else
+                null;
+            if (interval_ms == null) {
+                const crons = try before.crons_list();
+                if (crons.len == 0) return before.refuse(
+                    .cron_unknown,
+                    late.cron,
+                    "not a cron",
+                    .{},
+                    "the project has no cron: one is `// [cron] .{s}` and `// every 30s` " ++
+                        "above its `[prefetch]` and `[handle]`",
+                    .{late.cron.text},
+                );
+                return before.refuse(
+                    .cron_unknown,
+                    late.cron,
+                    "not a cron",
+                    .{},
+                    "the project's crons: {s}",
+                    .{crons},
+                );
+            }
+            const most_seconds = @max(interval_ms.?, protocol.cron_backoff_max_ms) /
+                std.time.ms_per_s;
+            assert(most_seconds <= check_steps.late_seconds_max);
+            assert(late.late.seconds() > 0);
+            if (late.late.seconds() <= most_seconds) return;
+            try before.refuse(.late_range, late.time, "more than {s}", .{
+                try before.seconds_text(most_seconds),
+            }, "`{s}` is `// every {s}`: write at most `{s} runs {s} late`", .{
+                late.cron.text,
+                try before.seconds_text(interval_ms.? / std.time.ms_per_s),
+                late.cron.text,
+                try before.seconds_text(most_seconds),
+            });
+        }
+
+        fn crons_list(before: *Before) Error![]const u8 {
+            var crons: std.ArrayListUnmanaged(Operation) = .empty;
+            @setEvalBranchQuota(project_shapes.branches_max);
+            for (comptime std.enums.values(Operation)) |operation| {
+                if (Project.cron_intervals_ms[@intFromEnum(operation)] == null) continue;
+                try crons.append(before.arena, operation);
+            }
+            return before.tags_list(crons.items);
+        }
+
+        /// A length of time as a step writes it: in the largest unit that
+        /// holds it whole.
+        fn seconds_text(before: *Before, seconds: u64) Error![]const u8 {
+            assert(seconds > 0);
+            if (seconds % std.time.s_per_hour == 0) {
+                return std.fmt.allocPrint(before.arena, "{d}h", .{seconds / std.time.s_per_hour});
+            }
+            if (seconds % std.time.s_per_min == 0) {
+                return std.fmt.allocPrint(before.arena, "{d}m", .{seconds / std.time.s_per_min});
+            }
+            return std.fmt.allocPrint(before.arena, "{d}s", .{seconds});
         }
 
         // --- The values of `$names` ---
@@ -835,7 +987,8 @@ const testing = std.testing;
 const SqliteStorageType = @import("framework/storage.zig").SqliteStorageType;
 
 /// A project of each kind of action: two that share a path by another
-/// method, one with an id, and a worker with one action it names and one it fails to.
+/// method, one with an id, a worker with one action it names and one it fails to,
+/// and two crons: one of every 30 seconds and one of every hour.
 const TestProject = struct {
     const Operation = enum(u16) {
         list_lamps = 0,
@@ -845,6 +998,8 @@ const TestProject = struct {
         ship_lamp = 4,
         lamp_shipped = 5,
         ship_failed = 6,
+        tidy_lamps = 7,
+        count_lamps = 8,
 
         fn is_worker(operation: Operation) bool {
             return operation == .ship_lamp;
@@ -860,11 +1015,17 @@ const TestProject = struct {
     };
     const operation_statuses = [_][]const Status{
         &.{.ok}, &.{.ok},               &.{ .ok, .not_found }, &.{ .ok, .sold_out },
-        &.{},    &.{ .ok, .not_found }, &.{.ok},
+        &.{},    &.{ .ok, .not_found }, &.{.ok},               &.{.ok},
+        &.{.ok},
     };
-    const worker_failures = [_]?Operation{ null, null, null, null, .ship_failed, null, null };
+    const worker_failures = [_]?Operation{
+        null, null, null, null, .ship_failed, null, null, null, null,
+    };
     const worker_operations = [_][]const Operation{
-        &.{}, &.{}, &.{}, &.{}, &.{.lamp_shipped}, &.{}, &.{},
+        &.{}, &.{}, &.{}, &.{}, &.{.lamp_shipped}, &.{}, &.{}, &.{}, &.{},
+    };
+    const cron_intervals_ms = [_]?u32{
+        null, null, null, null, null, null, null, 30_000, 3_600_000,
     };
     const request_body_max = 64;
     const uses_pack = true;
@@ -921,11 +1082,59 @@ test "check: a test of what the project has is let through" {
         "at 2000-01-01 00:00\nafter 1h\nat 2000-01-01 01:00",
         "ann packs $photo jpg 48213 public\nann POST /lamps {\"name\": \"$photo\"}\n" ++
             "    -> make_lamp ok\nexpect SELECT id FROM lamps WHERE name = $photo\n    -> a",
+        // A cron is late by its interval at most, or by the five minutes
+        // a server holds one back after a run that failed.
+        "tidy_lamps runs 1s late\ntidy_lamps runs 5m late\ncount_lamps runs 1h late",
+        "at 2000-01-01 00:00\ncount_lamps runs 3600s late\nafter 1h",
     }) |steps| {
         var refusals: Refusals = .{};
         const text = try test_check(arena, steps, &refusals);
         try refusals.write(std.io.getStdErr().writer(), .{ .path = "a.test", .content = text });
         try testing.expectEqual(@as(u32, 0), refusals.total);
+    }
+}
+
+test "check: a step on a page is held to the page a person opened, and to the project" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const opens = "ann opens /lamps\n    -> list_lamps ok\n";
+    for ([_][]const u8{
+        opens ++ "ann sees\n    shows \"Lamp\"",
+        opens ++ "ann clicks \"Make\"\n    -> make_lamp ok\n    -> list_lamps ok",
+        test_setup ++ opens ++ "ann clicks \"Make\" in #lamp-$lamp\n    -> nothing",
+        test_setup ++ opens ++ "ann types \"$lamp\" in \"Id\"",
+        // A price is no name.
+        opens ++ "ann types \"$5\" in \"Price\"",
+    }) |steps| {
+        var refusals: Refusals = .{};
+        const text = try test_check(arena, steps, &refusals);
+        try refusals.write(std.io.getStdErr().writer(), .{ .path = "a.test", .content = text });
+        try testing.expectEqual(@as(u32, 0), refusals.total);
+    }
+
+    const Kind = check_refusal.Kind;
+    const cases = [_]struct { Kind, []const u8, []const u8 }{
+        .{ .page_closed, "ann", "ann sees" },
+        .{ .page_closed, "ann", "ann GET /lamps\n  -> list_lamps ok\nann sees" },
+        // Each person has a page of their own.
+        .{ .page_closed, "bob", opens ++ "bob clicks \"A\"\n  -> nothing" },
+        .{ .action_unreached, "make", opens ++ "ann clicks \"A\"\n  -> make ok" },
+        .{ .status_never, "sold", opens ++ "ann clicks \"A\"\n  -> make_lamp sold" },
+        .{ .value_unknown, "\"$lamp\"", opens ++ "ann types \"$lamp\" in \"Id\"" },
+    };
+    for (cases) |case| {
+        var refusals: Refusals = .{};
+        const text = try test_check(arena, case[2], &refusals);
+        errdefer {
+            const stderr = std.io.getStdErr().writer();
+            refusals.write(stderr, .{ .path = "a.test", .content = text }) catch {};
+        }
+        try testing.expectEqual(@as(u32, 1), refusals.total);
+        const refusal = refusals.items.get(0);
+        try testing.expectEqual(case[0], refusal.kind);
+        try testing.expectEqualStrings(case[1], refusal.span.text(text));
     }
 }
 
@@ -1020,6 +1229,23 @@ test "check: what the project does not have is refused, at its place" {
             "is the whole text",
             "ship_lamp $lamp ends threw\n  given {\"a\": \"id-$lamp\"}\n  -> ship_failed ok",
         },
+        // No cron: an action, a worker, and a name the project has not.
+        .{ .cron_unknown, "make_lamp", "crons: tidy_lamps, count_lamps", "make_lamp runs 1s late" },
+        .{ .cron_unknown, "ship_lamp", "crons: tidy_lamps, count_lamps", "ship_lamp runs 1s late" },
+        .{ .cron_unknown, "tidy", "crons: tidy_lamps, count_lamps", "tidy runs 20s late" },
+        // Later than its interval, and than a failed run's five minutes.
+        .{
+            .late_range,
+            "301s",
+            "`tidy_lamps` is `// every 30s`: write at most `tidy_lamps runs 5m late`",
+            "tidy_lamps runs 301s late",
+        },
+        .{
+            .late_range,
+            "61m",
+            "`count_lamps` is `// every 1h`: write at most `count_lamps runs 1h late`",
+            "count_lamps runs 61m late",
+        },
         .{ .value_known, "lamp", "another name", "let lamp = SELECT 1" },
         .{ .value_known, "lamp", "another name", "ann packs $lamp jpg 1 public" },
         .{
@@ -1107,6 +1333,7 @@ test "check: a file is added only where the project takes them" {
         const operation_statuses = TestProject.operation_statuses;
         const worker_failures = TestProject.worker_failures;
         const worker_operations = TestProject.worker_operations;
+        const cron_intervals_ms = TestProject.cron_intervals_ms;
         const request_body_max = TestProject.request_body_max;
         const uses_pack = false;
     };

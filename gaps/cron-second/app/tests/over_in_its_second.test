@@ -1,0 +1,10 @@
+test: an offer is over in the second it ends, before the cron has ended it
+
+ann POST /waits/$wait
+    -> ask ok
+after 30s
+turn runs 5s late
+after 2m
+ann POST /waits/$wait/accept
+    -> accept offer_over
+    shows "The offer is over."

@@ -231,6 +231,14 @@ the server's `start`, `trace`, `schema`, `benchmark`.
   missing or older than `package-lock.json` or `package.json`
   (`project_tools.install_needed`). `tiger-web dev` alone is enough in a
   fresh clone (`project_tests_shape.zig`).
+- **A project has the guide of its version** (owner, 2026-12-28), in
+  `tigerweb/guide/`: the CLI carries `docs/guide/`, `new` writes it and
+  every build brings it up to date (`project_guide.zig`), so an agent
+  reads what the version it runs does. Any `.md` file directly in that
+  folder is the CLI's to delete; nothing is written when nothing changed.
+- **`AGENTS.md` is written by `new` and is then the project's** (owner,
+  2026-12-28): no build writes it, or adds it to an older project.
+  `docs_check.zig` holds what it names to the code.
 - What a project had before is refused with what to write instead
   (`arguments_gone.zig`, and `dot_tigerweb_key_gone`,
   `registry_misplaced`, `actions_dir_there` in `cli.zig`). Nothing old is

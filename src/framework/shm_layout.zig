@@ -5,7 +5,7 @@
 //! **One slot layout, both regions.** The request region (shm_bus) and
 //! the worker region (worker_dispatch) follow rule H, the hand-off:
 //! `HandoffSlotHeader`, a 64 KiB block of words before each slot's two
-//! areas (docs/guide/sidecar-protocol.md). In the worker region two of
+//! areas (docs/internal/sidecar-protocol.md). In the worker region two of
 //! the words, `turn` and `reply`, carry a run's queries.
 //!
 //! **One source of truth, referenced by name.** The offsets, the RegionHeader,

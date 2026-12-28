@@ -85,13 +85,15 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
         try app.readFileAlloc(arena, pair[1], 64 * 1024),
     );
 
-    // Its rule, as `docs/guide/testing.md` tests it.
+    // Its rule as a test, as the guide's last section and
+    // `docs/guide/testing.md` show it: what they say `check` prints is
+    // this file (`docs_check.zig`, `output_files`).
     try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
     try project_tests_check.check_expect(shell, project, 0, .{
-        .stdout = "1 test passed, 5 steps\n" ++
-            "6400 random requests in 32 runs: nothing went wrong\n",
+        .stdout = @embedFile("testdata/check_first_app.txt"),
     });
+    try rule_forgotten(shell, project, dir);
     try rule_broken(shell, project, dir);
 
     var dev = try ProjectServer.start(shell, project);
@@ -102,6 +104,28 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
     try dev.wait_until_log_count("tiger_web.db: migration 3 applied in ", 1);
     try browse(shell, dev.port, "first-app");
     try project_tests_types.check(shell, project);
+}
+
+/// The mistake the guide makes once its rule is a test ("Write the rule as
+/// a test"): the query forgets whose vote it asks for. The build accepts
+/// it, and the test's second person is refused. What the guide shows of
+/// the failure is this file, but for the line that runs the call again
+/// (`project_tests_check.zig`, `again_left_out`).
+fn rule_forgotten(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const path = "src/add_vote.ts";
+    const source = try dir.readFileAlloc(shell.arena.allocator(), path, 64 * 1024);
+
+    try project_tests.handler_edit(
+        shell,
+        dir,
+        path,
+        "WHERE item_id = ?1 AND visitor = ?2\", [ctx.id, ctx.visitor]),",
+        "WHERE item_id = ?1\", [ctx.id]),",
+    );
+    try project_tests_check.check_expect(shell, project, 1, .{
+        .stdout = @embedFile("testdata/check_first_app_rule_broken.txt"),
+    });
+    try dir.writeFile(.{ .sub_path = path, .data = source });
 }
 
 /// The two ways the guide breaks its rule ("Watch the rule hold"): the

@@ -61,6 +61,9 @@ test "tidy" {
             try check_ts_imports(source_file, &errors);
             check_ts_package_embedded(source_file, cli_text, &errors);
         }
+        if (source_file.has_extension(".md")) {
+            check_guide_embedded(source_file, cli_text, &errors);
+        }
     }
 
     dead_files_detector.finish(&errors);
@@ -125,6 +128,13 @@ const Errors = struct {
     pub fn add_ts_package_not_embedded(errors: *Errors, file: SourceFile) void {
         errors.emit(
             "{s}: error: not in cli.zig's package_files: new projects would lack it\n",
+            .{file.path},
+        );
+    }
+
+    pub fn add_guide_not_embedded(errors: *Errors, file: SourceFile) void {
+        errors.emit(
+            "{s}: error: not in cli.zig's guide_pages: a project's guide would lack it\n",
             .{file.path},
         );
     }
@@ -2395,6 +2405,7 @@ test "tidy extensions" {
         // Tiger-web additions:
         .{".sh"}, // shell scripts (zig/download.sh, scripts/*.sh, loadtest.sh)
         .{".sql"}, // storage/schema.sql, templates/ts/schema.sql
+        .{".mjs"}, // packages/pages: node modules run by `check` alone, with no build step
         .{".bin"}, // packages/vectors/*.bin (cross-language test vectors)
         .{".litmus"}, // docs/internal/models/handoff/*.litmus (herd7's tests of rule H)
         .{".lock"}, // packages/rust/kissly/Cargo.lock (the Rust SDK's committed lockfile)
@@ -2484,6 +2495,25 @@ fn check_ts_package_embedded(file: SourceFile, cli_text: []const u8, errors: *Er
     if (std.mem.indexOf(u8, cli_text, needle) == null) {
         errors.add_ts_package_not_embedded(file);
     }
+}
+
+/// Tiger-web addition: every page of the guide is in the CLI, which
+/// writes them into each project (`guide_pages`). A page that is not
+/// listed is missing in every project, where the pages that link to it
+/// are read. (A listed page that is gone does not compile.)
+fn check_guide_embedded(file: SourceFile, cli_text: []const u8, errors: *Errors) void {
+    assert(file.has_extension(".md"));
+    assert(cli_text.len > 0);
+    const guide = "docs/guide/";
+    if (!std.mem.startsWith(u8, file.path, guide)) return;
+
+    var needle_buf: [512]u8 = undefined;
+    const name = file.path[guide.len..];
+    const needle = std.fmt.bufPrint(&needle_buf, "\n        \"{s}\",\n", .{name}) catch {
+        errors.add_guide_not_embedded(file);
+        return;
+    };
+    if (std.mem.indexOf(u8, cli_text, needle) == null) errors.add_guide_not_embedded(file);
 }
 
 /// Lists all files in the repository.

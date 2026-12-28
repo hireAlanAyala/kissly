@@ -1,0 +1,10 @@
+failed: a person votes for an item once
+  --> tests/one_vote.test:13:17
+   |
+12 | bob POST /items/$milk/votes
+13 |     -> add_vote ok
+   |                 ^^ it answered `already_voted`
+   |
+   = page: { message : You have already voted for Milk. }
+
+1 of 1 test failed

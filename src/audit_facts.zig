@@ -16,7 +16,14 @@ const assert = std.debug.assert;
 const file_size_max = 64 * 1024 * 1024;
 
 /// A status an action can answer.
-pub const Status = struct { action: []const u8, status: []const u8, file: []const u8 };
+pub const Status = struct {
+    action: []const u8,
+    status: []const u8,
+    file: []const u8,
+    /// Every return of it says `keep: true`: what the action wrote before
+    /// it stays. Without it a status that is not `ok` saves nothing.
+    keeps: bool = false,
+};
 
 pub const Worker = struct { name: []const u8, file: []const u8 };
 

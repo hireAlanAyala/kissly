@@ -116,6 +116,8 @@ const Env = struct {
     /// The latest time an action that writes was given: such times never go
     /// back, though the clock does.
     write_ms: i64,
+    /// The same, of the saves that committed: what a restart knows.
+    write_saved_ms: i64 = 0,
     /// The latest time there was.
     time_ms: i64,
     rows_saved: u32,
@@ -166,6 +168,7 @@ fn round(env: *Env, allocator: std.mem.Allocator, wal_path: [:0]const u8) !void 
     env.visitor_passes = @splat(0);
     env.clock_s = 0;
     env.write_ms = 0;
+    env.write_saved_ms = 0;
     env.time_ms = 0;
     env.rows_saved = 0;
     try h.init_with(allocator, .{ .wal = true, .wal_path = wal_path, .seed = env.prng.int(u64) });
@@ -457,6 +460,7 @@ fn save_event(env: *Env) !void {
                 if (file.claimed) env.stats.saved_old += 1;
                 file.claimed = true;
             }
+            env.write_saved_ms = env.write_ms;
             env.rows_saved += 1;
             env.stats.saved += 1;
         },
@@ -489,6 +493,10 @@ fn restart_event(env: *Env) !void {
     const h = &env.h;
     // A restarted clock is the simulated one's start again.
     try h.restart();
+    // A server knows of the writes before it what its log holds: a save that
+    // failed left nothing there (`docs/internal/decision-operation-time.md`,
+    // "After a restart"). With the clock set back, time is earlier again.
+    env.write_ms = env.write_saved_ms;
     // A server draws from another seed each time it starts; the harness
     // gives it the same.
     h.sm.prng = PRNG.from_seed(env.prng.int(u64));

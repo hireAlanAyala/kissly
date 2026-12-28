@@ -26,7 +26,7 @@ pub fn check_expect(
 const audit_new = "note: audit.txt is new: the rules, which tests reach each, and the steps the " ++
     "rows took. Read it and commit it\n";
 
-const Expected = struct {
+pub const Expected = struct {
     stdout: []const u8 = "",
     stderr: []const u8 = "",
     /// A line that may be there: of a status that few random requests
@@ -71,7 +71,7 @@ fn cores_few_expect(shell: *Shell, project: []const u8, expected: Expected) !voi
 /// each kind, which says how many more.
 pub fn missed_left_out(arena: std.mem.Allocator, stdout: []const u8) ![]const u8 {
     const shown_max = 20;
-    const more_audit = " more: grep \"NOT TESTED\" audit.txt\n";
+    const more_audit = " more: grep \"NOT REACHED\" audit.txt\n";
     const at = missed_find(stdout) orelse return stdout;
     var rest = stdout[at..];
     for (missed_kinds) |kind| {
@@ -113,7 +113,7 @@ fn missed_find(stdout: []const u8) ?usize {
 }
 
 /// The same of the tests named, or of all of them.
-fn check_tests_expect(
+pub fn check_tests_expect(
     shell: *Shell,
     project: []const u8,
     tests: []const []const u8,
@@ -224,6 +224,24 @@ test "scaffolded project: check plays a worker's ends, the clock and crons" {
     try tests_workers(shell, project, dir);
 }
 
+test "scaffolded project: a test may end while the clock's workers run, and the list names them" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try items_write(dir);
+    try tests_left(shell, project, dir);
+}
+
 test "scaffolded project: check refuses a wrong test, and runs the handlers as they are now" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -241,6 +259,46 @@ test "scaffolded project: check refuses a wrong test, and runs the handlers as t
     try items_write(dir);
     try tests_refused(shell, project, dir);
     try handlers_changed(shell, project, dir);
+}
+
+test "scaffolded project: a test makes a cron late, and a line that cannot is refused" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try dir.makeDir("tests");
+    try dir.writeFile(.{ .sub_path = "src/count.ts", .data = count_handlers });
+
+    try dir.writeFile(.{ .sub_path = "tests/late.test", .data = late_test });
+    for (0..2) |_| try check_tests_expect(shell, project, &.{"tests/late.test"}, 0, .{
+        .stdout = "1 test passed, 23 steps\n",
+    });
+
+    try shell.pushd(project);
+    defer shell.popd();
+
+    for (late_refused) |refused| {
+        const text = try replaced(shell.arena.allocator(), late_test, late_line, refused[0]);
+        try dir.writeFile(.{ .sub_path = "tests/late.test", .data = text });
+        const result = try shell.exec_raw("{cli} check tests/late.test", .{
+            .cli = project_tests.cli_exe,
+        });
+        errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
+        try std.testing.expectEqual(std.process.Child.Term{ .Exited = 2 }, result.term);
+        try std.testing.expectEqualStrings("1 of 1 test refused, nothing run\n", result.stdout);
+        for (refused[1..]) |said| {
+            try std.testing.expect(std.mem.indexOf(u8, result.stderr, said) != null);
+        }
+    }
 }
 
 /// A test of the scaffold's actions, and three actions more.
@@ -388,18 +446,21 @@ test "example shop: its rules, as its own tests state them" {
     const expected = try shell.fmt("{d} tests passed, ", .{steps_tests});
     errdefer std.debug.print("{s}\n{s}\n", .{ passed.stdout, passed.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, passed.term);
-    // The shop's test of functions is said not to be one of them.
+    // Two of its tests open a page: what runs one is installed, this
+    // once. The shop's test of functions is said not to be one of them.
     try std.testing.expect(std.mem.startsWith(
         u8,
         passed.stderr,
-        "note: not played: tests/money.test.ts\n",
+        "[npm]     installing what runs a page under `check` (jsdom, 23 MB, once)...\n" ++
+            "note: not played: tests/money.test.ts\n",
     ));
     try std.testing.expect(std.mem.startsWith(u8, passed.stdout, expected));
     // The list committed with the shop is that of its code and its tests:
     // when it is not, `tiger-web check` there writes it again.
     try audit_expect(arena, dir, audit);
 
-    // The functions' own, in the language's tool (docs/guide/testing.md).
+    // The functions' own, in the language's tool (docs/guide/testing.md,
+    // "What these tests cannot do").
     try shell.exec("node --import tsx --test tests/money.test.ts", .{});
 
     // A rule broken in a handler is found, by the test that states it.
@@ -469,11 +530,25 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
 
     const refused = try audit_run(shell, 1, &.{});
     try std.testing.expectEqualStrings("error[step_new]: the tests took 1 step that audit.txt " ++
-        "does not have\n  " ++ step ++ " " ** 8 ++ "seen in image_lost.test\n" ++
+        "does not have\n  " ++ step ++ " " ** 8 ++ "seen in image_lost.test, once\n" ++
         "  = why: rows now go where none was seen to go: a person says whether they may\n" ++
         "  = help: if they may: `mv tigerweb/check/audit.txt audit.txt`; if not, correct the " ++
         "action\n", refused);
-    try audit_expect(arena, dir, first);
+    // While it waits the list says what the tests reach now: of the status
+    // the new test reached, no longer that nothing tests it; and of the
+    // step, that nobody has accepted it. Somebody looked for tests that
+    // were there.
+    const status = "rule     image_failed ok  src/image_failed.ts";
+    const untested = status ++ " " ** 27 ++ "NOT REACHED\n";
+    try std.testing.expect(std.mem.indexOf(u8, first, untested) != null);
+    const waits = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    try std.testing.expect(std.mem.indexOf(u8, waits, status ++ " " ** 27 ++
+        "reached by image_lost.test, once\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, waits, step ++ " " ** 8 ++
+        "NOT ACCEPTED: seen in image_lost.test, once\n") != null);
+    // Nobody accepted it by running `check` again.
+    try std.testing.expectEqualStrings(refused, try audit_run(shell, 1, &.{}));
+    try audit_expect(arena, dir, waits);
     try dir.rename("tigerweb/check/audit.txt", "audit.txt");
     try std.testing.expectEqualStrings("", try audit_run(shell, 0, &.{}));
     const second = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
@@ -485,7 +560,15 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
     try std.testing.expect(std.mem.startsWith(u8, lost, "error[reach_lost]: no test reaches 2 " ++
         "lines of audit.txt that one reached\n  rule     image_failed ok "));
     try std.testing.expect(std.mem.indexOf(u8, lost, "\n  " ++ step) != null);
-    try audit_expect(arena, dir, second);
+    // The list says of both that no test gets there now, and what did.
+    const gone = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    const was = "NOT ACCEPTED: no test gets there now. It was ";
+    try std.testing.expect(std.mem.indexOf(u8, gone, status ++ " " ** 27 ++ was ++
+        "reached by image_lost.test, once\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, gone, step ++ " " ** 8 ++ was ++
+        "seen in image_lost.test, once\n") != null);
+    try std.testing.expectEqualStrings(lost, try audit_run(shell, 1, &.{}));
+    try audit_expect(arena, dir, gone);
 
     // With the list as it was, nothing waits any more.
     try dir.writeFile(.{ .sub_path = "audit.txt", .data = first });
@@ -864,8 +947,8 @@ fn lists_audit(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     var lines = std.mem.splitScalar(u8, audit, '\n');
     while (lines.next()) |line| {
         const tested = for ([_][2][]const u8{
-            .{ " create_item name_missing ", "tested by slip.steps" },
-            .{ " create_item ok ", "tested by items.test, slip.steps" },
+            .{ " create_item name_missing ", "reached by slip.steps, once" },
+            .{ " create_item ok ", "reached by items.test, slip.steps" },
         }) |rule| {
             if (std.mem.indexOf(u8, line, rule[0]) != null) break rule[1];
         } else continue;
@@ -877,7 +960,7 @@ fn lists_audit(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
 
 /// Every way a step fails, each on its line and with what was found; and
 /// one that fails stops no other.
-fn tests_failing(
+pub fn tests_failing(
     shell: *Shell,
     project: []const u8,
     dir: std.fs.Dir,
@@ -924,7 +1007,7 @@ fn tests_failing(
     try std.testing.expect(std.mem.indexOf(u8, replayed.stdout, "byte for byte") != null);
 }
 
-const Failing = struct { written: []const u8, shown: []const u8 };
+pub const Failing = struct { written: []const u8, shown: []const u8 };
 
 const failing = [_]Failing{
     .{
@@ -1488,6 +1571,133 @@ fn tests_workers(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     try tests_failing(shell, project, dir, &failing_workers);
 }
 
+/// The end of a test, and the workers that still run then. One that the
+/// clock asked for, by a cron's run or by the action of a worker that
+/// timed out while time passed, fails nothing and is in the list of the
+/// rules. One that a step asked for, by the action its end of a worker
+/// ran too, fails the test.
+fn tests_left(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const arena = shell.arena.allocator();
+    for ([_][2][]const u8{
+        .{ "src/ask.ts", ask_handlers },
+        .{ "src/answer.ts", answer_handlers },
+        .{ "src/sweep.ts", sweep_handlers },
+    }) |file| try dir.writeFile(.{ .sub_path = file[0], .data = file[1] });
+
+    try dir.writeFile(.{ .sub_path = "tests/left_step.test", .data = left_step_test });
+    try check_tests_expect(shell, project, &.{"tests/left_step.test"}, 1, .{
+        .stdout = left_step_shown,
+    });
+    try dir.deleteFile("tests/left_step.test");
+
+    const tests = [_][2][]const u8{
+        .{ "tests/left_cron.test", left_cron_test },
+        .{ "tests/left_again.test", left_again_test },
+    };
+    for (tests) |file| try dir.writeFile(.{ .sub_path = file[0], .data = file[1] });
+    defer for (tests) |file| dir.deleteFile(file[0]) catch {};
+
+    try check_tests_expect(shell, project, &.{ tests[0][0], tests[1][0] }, 0, .{
+        .stdout = "2 tests passed, 8 steps\n",
+    });
+
+    try shell.pushd(project);
+    defer shell.popd();
+
+    shell.cwd.deleteFile("audit.txt") catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    };
+    _ = try audit_run(shell, 0, &.{});
+    const audit = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    var found: u32 = 0;
+    var lines = std.mem.splitScalar(u8, audit, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.indexOf(u8, line, " left running ") == null) continue;
+        try std.testing.expect(std.mem.startsWith(u8, line, "rule "));
+        try std.testing.expect(std.mem.indexOf(u8, line, " answer left running  src/") != null);
+        const tested = "at the end of left_again.test, left_cron.test";
+        try std.testing.expect(std.mem.endsWith(u8, line, tested));
+        found += 1;
+    }
+    try std.testing.expectEqual(@as(u32, 1), found);
+}
+
+/// A cron that asks for a worker, whose failure action asks once more.
+const sweep_handlers =
+    \\import type { HandleContext, WriteDb } from "tigerweb-node";
+    \\import { worker } from "tigerweb-node";
+    \\
+    \\// [cron] .sweep
+    \\// every 1m
+    \\
+    \\// [prefetch] .sweep
+    \\export function sweep_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .sweep
+    \\export function sweep(ctx: HandleContext, db: WriteDb): string {
+    \\  const id = ctx.random.id("swept");
+    \\  db.execute(
+    \\    "INSERT INTO items (id, name, created_at) VALUES (?1, 'swept', ?2)",
+    \\    [id, ctx.now],
+    \\  ).expectRows(1);
+    \\  worker.answer(id, { again: true });
+    \\  return "ok";
+    \\}
+    \\
+;
+const left_cron_test =
+    \\test: a cron's worker runs at the end
+    \\
+    \\at 2026-12-26 10:00
+    \\ann POST /asks/$mine {}
+    \\    -> ask ok
+    \\answer $mine ends threw
+    \\    -> answer_failed ok
+    \\after 1m
+    \\expect SELECT count(*) FROM items WHERE name = 'swept'
+    \\    -> 1
+    \\
+;
+const left_again_test =
+    \\test: what a worker that timed out asked for runs at the end
+    \\
+    \\at 2026-12-26 10:00
+    \\after 91s
+    \\expect SELECT name FROM items
+    \\    -> no_answer
+    \\
+;
+const left_step_test =
+    \\test: what the end a step gave asked for is the step's
+    \\
+    \\at 2026-12-26 10:00
+    \\after 1m
+    \\ann POST /asks/$one {"again": true}
+    \\    -> ask ok
+    \\answer $one ends threw
+    \\    -> answer_failed ok
+    \\
+;
+const left_step_shown =
+    \\failed: what the end a step gave asked for is the step's
+    \\ --> tests/left_step.test:7:1
+    \\  |
+    \\7 | answer $one ends threw
+    \\  | ^^^^^^^^^^^^^^^^^^^^^^ `answer $one` still runs at the end of the test
+    \\  |
+    \\  = note:
+    \\      say how it ends, one of:
+    \\      answer $one ends answered {...}
+    \\      answer $one ends threw   (or: timed out, no answer), which runs answer_failed
+    \\      running here: answer fd9feeffb644f6ff2d19a8714752019b, answer $one
+    \\
+    \\1 of 1 test failed
+    \\
+;
+
 /// A worker, the action that asks for it and those it runs, and a cron.
 const ask_handlers =
     \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
@@ -1524,7 +1734,7 @@ const ask_handlers =
 ;
 const answer_handlers =
     \\import type { WorkerContext, HandleContext, WriteDb, WorkerFailure } from "tigerweb-node";
-    \\import { action } from "tigerweb-node";
+    \\import { action, worker } from "tigerweb-node";
     \\
     \\// [worker] .answer
     \\// timeout 30s
@@ -1555,6 +1765,7 @@ const answer_handlers =
     \\export function answer_failed(ctx: HandleContext, db: WriteDb): string {
     \\  const failure = ctx.data as WorkerFailure<{}, {}>;
     \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", [ctx.id, failure.ended]).expectRows(1);
+    \\  if (failure.data.again) worker.answer(ctx.id, {});
     \\  return "ok";
     \\}
     \\
@@ -1638,6 +1849,93 @@ const time_test =
     \\    -> no_answer
     \\
 ;
+
+/// The cron is every minute: 20 seconds late it runs at 80 seconds, and
+/// the next a minute after that, so it stays behind. A second line for
+/// a run that has not come takes the first one's place.
+const late_test =
+    \\test: a cron runs late when a step says so, and the ones after it stay behind
+    \\
+    \\at 2026-12-26 10:00
+    \\count runs 20s late
+    \\after 1m
+    \\expect SELECT count(*) FROM items WHERE name = 'counted'
+    \\    -> 0
+    \\after 19s
+    \\expect SELECT count(*) FROM items WHERE name = 'counted'
+    \\    -> 0
+    \\after 1s
+    \\expect SELECT created_at / 1000 - unixepoch('2026-12-26 10:00') FROM items WHERE name = 'counted'
+    \\    -> 80
+    \\after 59s
+    \\expect SELECT count(*) FROM items WHERE name = 'counted'
+    \\    -> 1
+    \\after 1s
+    \\expect SELECT max(created_at) / 1000 - unixepoch('2026-12-26 10:00') FROM items
+    \\    -> 140
+    \\count runs 5m late
+    \\count runs 10s late
+    \\after 69s
+    \\expect SELECT count(*) FROM items WHERE name = 'counted'
+    \\    -> 2
+    \\after 1s
+    \\expect SELECT max(created_at) / 1000 - unixepoch('2026-12-26 10:00') FROM items
+    \\    -> 210
+    \\count runs 5m late
+    \\after 359s
+    \\expect SELECT count(*) FROM items WHERE name = 'counted'
+    \\    -> 3
+    \\after 1s
+    \\expect SELECT max(created_at) / 1000 - unixepoch('2026-12-26 10:00') FROM items
+    \\    -> 570
+    \\
+;
+const late_line = "count runs 20s late\n";
+
+/// The first line in the place of the test's, and what the refusal says.
+const late_refused = [_][]const []const u8{
+    &.{
+        "counts runs 20s late\n",
+        "error[cron_unknown]: a step makes a cron late that the project does not have\n",
+        " --> tests/late.test:4:1\n",
+        "^^^^^^ not a cron\n",
+        "the project's crons: count\n",
+    },
+    &.{
+        "ask runs 20s late\n",
+        "error[cron_unknown]",
+        "^^^ not a cron\n",
+    },
+    &.{
+        "count runs 6m late\n",
+        "error[late_range]: a step makes a cron later than a server does\n",
+        " --> tests/late.test:4:12\n",
+        "more than 5m",
+        "`count` is `// every 1m`: write at most `count runs 5m late`",
+    },
+    &.{
+        "count runs late\n",
+        "error[time_form]",
+        " --> tests/late.test:4:12\n",
+        "no time before it",
+        "`end_overdue runs 20s late`, a number and `s`, `m` or `h`",
+    },
+    &.{
+        "count runs 20s\n",
+        "error[time_form]",
+        "no `late`",
+    },
+    &.{
+        "count runs 0s late\n",
+        "error[time_form]",
+        "not a length of time",
+    },
+    &.{
+        "count runs 25h late\n",
+        "error[limit]",
+        "a cron runs at most 24h late",
+    },
+};
 
 /// The steps that ask for the worker `count` times, each for an id of
 /// its own: `$i1` and on.

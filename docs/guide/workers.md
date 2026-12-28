@@ -654,6 +654,11 @@ attempt, on purpose: only you know what counts as "the same effect".
 
 A cron does it. Which way depends on whether the work is still wanted.
 
+A cron that looks for work by its age must call it lost only at an age
+longer than the worker's timeout. One that calls a worker of
+`// timeout 30s` lost after 20 seconds asks a second time for work that
+is still running.
+
 ### Still wanted: ask again, with the same key
 
 If the first charge went through, the answer is that charge. If it did not,

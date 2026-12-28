@@ -467,7 +467,7 @@ fn refuse(
 ) !void {
     var made = diagnostic.make(kind, checker.file_index, at, .{
         .annotation = body_checks.annotation_around(
-            checker.file,
+            checker.file.path,
             checker.annotations,
             at.start,
         ),

@@ -14,7 +14,7 @@
 //! parameters (`prefetch_parameter_misnamed`). Its own file because the
 //! scanner was near the 256 KiB a file may have (tidy, "tidy no large
 //! blobs"). It takes from the scanner only the types of what it reads
-//! (`Phase`, `Annotation`, `FileRecord`, `PrefetchQuery`,
+//! (`Phase`, `Annotation`, `CodeRecord`, `PrefetchQuery`,
 //! `WorkerTarget`), the language adapters (`LanguageAdapter`,
 //! `find_adapter`) and what a SELECT is (`sql_starts_with_select`).
 //! What each check refuses is a diagnostic (`build_diagnostic.zig`).
@@ -25,7 +25,7 @@ const protocol = @import("framework/protocol.zig");
 const scanner = @import("annotation_scanner.zig");
 const Phase = scanner.Phase;
 const Annotation = scanner.Annotation;
-const FileRecord = scanner.FileRecord;
+const CodeRecord = scanner.CodeRecord;
 const LanguageAdapter = scanner.LanguageAdapter;
 const PrefetchQuery = scanner.PrefetchQuery;
 const find_adapter = scanner.find_adapter;
@@ -41,12 +41,10 @@ const Span = diagnostic.Span;
 /// What this proves is that the handler reads the name. It does not
 /// prove the handler branches on it correctly; a text scanner that
 /// serves every language cannot, and the type checker and the handler's
-/// own tests do that. It only errs towards rejecting:
-/// - Template literals (backticks) are skipped whole, so a name used
-///   only inside `${...}` is not seen.
-/// - A JS regex literal holding a quote is read as the start of a
-///   string and may hide code after it on the same line.
-/// Both produce a build error naming the handler, never a false pass.
+/// own tests do that. A template literal (backticks) is skipped whole,
+/// so a name used only inside `${...}` is not seen: who asks whether a
+/// name is used refuses the handler then. A regular expression hides
+/// nothing: `body` is a file's code (`annotation_code.zig`).
 pub fn body_uses_identifier(
     body: []const u8,
     identifier: []const u8,
@@ -357,12 +355,12 @@ pub const SdkImport = enum {
 /// code, that is not the source of a static named import (`SdkImport`).
 /// A file of a native language is not read: its handlers are given the
 /// project's `worker` by name.
-pub fn sdk_imports_check(diagnostics: *Diagnostics, file_index: u16, file: FileRecord) void {
+pub fn sdk_imports_check(diagnostics: *Diagnostics, file_index: u16, file: CodeRecord) void {
     const adapter = find_adapter(file.path) orelse return;
     const specifier = adapter.sdk_specifier;
     if (specifier.len == 0) return;
     assert(adapter.runtime == .sidecar);
-    const content = file.content;
+    const content = file.code;
 
     var tokens = CodeTokenIterator{
         .body = content,
@@ -699,11 +697,11 @@ const PrimitiveUse = enum {
 pub fn worker_uses_check(
     diagnostics: *Diagnostics,
     file_index: u16,
-    file: FileRecord,
+    file: CodeRecord,
     annotations: []const Annotation,
 ) void {
     const adapter = find_adapter(file.path) orelse return;
-    const content = file.content;
+    const content = file.code;
     const sidecar = adapter.sdk_specifier.len > 0;
     const imported = !sidecar or sdk_name_imported(content, adapter, primitive_worker);
     if (!imported and !phase_takes(annotations, file_index, content, primitive_worker) and
@@ -738,7 +736,7 @@ pub fn worker_uses_check(
             .not_imported => .sdk_name_not_imported,
         };
         diagnostics.add(diagnostic.make(kind, file_index, token_span(token), .{
-            .annotation = annotation_around(file, annotations, token.start),
+            .annotation = annotation_around(file.path, annotations, token.start),
             .name = switch (use) {
                 .import_other, .not_imported => primitive_worker,
                 else => "",
@@ -748,13 +746,13 @@ pub fn worker_uses_check(
 }
 
 fn worker_use(
-    file: FileRecord,
+    file: CodeRecord,
     annotations: []const Annotation,
     adapter: LanguageAdapter,
     token: CodeTokenIterator.Token,
     seen: CodeSeen,
 ) PrimitiveUse {
-    const content = file.content;
+    const content = file.code;
     assert(std.mem.eql(u8, content[token.start..token.end], primitive_worker));
 
     if (adapter.sdk_specifier.len == 0) {
@@ -824,12 +822,12 @@ fn import_names_use(
 pub fn operation_uses_check(
     diagnostics: *Diagnostics,
     file_index: u16,
-    file: FileRecord,
+    file: CodeRecord,
     annotations: []const Annotation,
 ) void {
     const adapter = find_adapter(file.path) orelse return;
     if (adapter.runtime != .sidecar) return;
-    const content = file.content;
+    const content = file.code;
     const imported = sdk_name_imported(content, adapter, primitive_operation);
     if (!imported and !phase_takes(annotations, file_index, content, primitive_operation) and
         word_declared(content, adapter, primitive_operation)) return;
@@ -865,7 +863,7 @@ pub fn operation_uses_check(
                 if (before == .import_other) continue;
                 const span = token_span(token);
                 diagnostics.add(diagnostic.make(.operation_renamed, file_index, span, .{
-                    .annotation = annotation_around(file, annotations, token.start),
+                    .annotation = annotation_around(file.path, annotations, token.start),
                 }));
                 continue;
             }
@@ -884,7 +882,7 @@ pub fn operation_uses_check(
             .not_imported => .sdk_name_not_imported,
         };
         diagnostics.add(diagnostic.make(kind, file_index, token_span(token), .{
-            .annotation = annotation_around(file, annotations, token.start),
+            .annotation = annotation_around(file.path, annotations, token.start),
             .name = switch (use) {
                 .import_other, .not_imported => primitive_operation,
                 else => "",
@@ -894,13 +892,13 @@ pub fn operation_uses_check(
 }
 
 fn operation_use(
-    file: FileRecord,
+    file: CodeRecord,
     annotations: []const Annotation,
     adapter: LanguageAdapter,
     token: CodeTokenIterator.Token,
     seen: CodeSeen,
 ) PrimitiveUse {
-    const content = file.content;
+    const content = file.code;
     assert(std.mem.eql(u8, content[token.start..token.end], primitive_operation));
     assert(!token.member);
 
@@ -933,8 +931,8 @@ fn in_zig_worker_binding(content: []const u8, at: usize) bool {
 
 /// Whether `at` is in the body of one of this file's annotations of
 /// `phase` (a `[handle]` for `worker`, a `[worker]` for `action`).
-fn in_phase_body(file: FileRecord, annotations: []const Annotation, phase: Phase, at: usize) bool {
-    assert(at < file.content.len);
+fn in_phase_body(file: CodeRecord, annotations: []const Annotation, phase: Phase, at: usize) bool {
+    assert(at < file.code.len);
     assert(phase == .execute or phase == .worker);
     for (annotations) |ann| {
         if (ann.phase != phase) continue;
@@ -943,7 +941,7 @@ fn in_phase_body(file: FileRecord, annotations: []const Annotation, phase: Phase
             .none, .skipped, .refused => continue,
         };
         if (!std.mem.eql(u8, ann.file, file.path)) continue;
-        assert(body.end <= file.content.len);
+        assert(body.end <= file.code.len);
         if (at >= body.start and at < body.end) return true;
     }
     return false;
@@ -1034,19 +1032,16 @@ fn hole_scan(text: []const u8, start: usize, word: []const u8, found: *bool, dep
     return text.len;
 }
 
-/// The line `offset` is on, counted from 1.
-/// The annotation whose function in `file` holds `at`: what a
+/// The annotation whose function in the file `path` holds `at`: what a
 /// diagnostic there is under. Null at the top of the file, or in a
 /// helper.
-pub fn annotation_around(file: FileRecord, annotations: []const Annotation, at: usize) ?Span {
-    assert(at < file.content.len);
+pub fn annotation_around(path: []const u8, annotations: []const Annotation, at: usize) ?Span {
     for (annotations) |ann| {
         const declaration = switch (ann.binding) {
             .function => |function| function.declaration,
             .none, .skipped, .refused => continue,
         };
-        if (!std.mem.eql(u8, ann.file, file.path)) continue;
-        assert(declaration.end <= file.content.len);
+        if (!std.mem.eql(u8, ann.file, path)) continue;
         if (at >= declaration.start and at < declaration.end) return ann.span;
     }
     return null;
@@ -1296,9 +1291,10 @@ pub fn declaration_async_span(content: []const u8, header: Span, line_comment: [
 // form may have whitespace between them, and a global is a global only
 // when no `.` precedes it (`order.fetch(` is a method). What it does not
 // read: the body of a helper the handler calls, and state of the module
-// (a counter at the top of the file); a regex literal holding `//` or a
-// quote may hide what follows it on its line. A global reached another
-// way (`globalThis.fetch(`, a renamed copy) is not seen.
+// (a counter at the top of the file). A global reached another way
+// (`globalThis.fetch(`, a renamed copy) is not seen. What a regular
+// expression holds is blanked before this reads (`annotation_code.zig`),
+// so it hides nothing that follows it.
 // =====================================================================
 
 pub const Nondeterministic = enum {
@@ -1497,7 +1493,7 @@ fn code_call_follows(body: []const u8, end: usize) bool {
 pub fn nondeterminism_check(
     diagnostics: *Diagnostics,
     file_index: u16,
-    file: FileRecord,
+    file: CodeRecord,
     annotations: []const Annotation,
 ) void {
     const adapter = find_adapter(file.path) orelse return;
@@ -1514,10 +1510,10 @@ pub fn nondeterminism_check(
             .worker, .cron => continue,
         }
 
-        const body = function.body.text(file.content);
+        const body = function.body.text(file.code);
         if (body.len == 0) continue;
         const body_offset: usize = function.body.start;
-        assert(body_offset + body.len <= file.content.len);
+        assert(body_offset + body.len <= file.code.len);
         var found = NondeterminismIterator.init(body, adapter.comment_prefix);
         while (found.next()) |use| {
             const prefetch_refuses = switch (use.form) {
@@ -2246,12 +2242,12 @@ const render_list_names = [_][]const u8{ "html", "js", "signals" };
 pub fn render_list_imports_check(
     diagnostics: *Diagnostics,
     file_index: u16,
-    file: FileRecord,
+    file: CodeRecord,
     annotations: []const Annotation,
 ) void {
     const adapter = find_adapter(file.path) orelse return;
     if (adapter.runtime != .sidecar) return;
-    const content = file.content;
+    const content = file.code;
     var tokens = CodeTokenIterator{ .body = content, .line_comment = adapter.comment_prefix };
     var seen: CodeSeen = .{};
     while (tokens.next()) |token| {
@@ -2266,7 +2262,7 @@ pub fn render_list_imports_check(
         const imported = import_names_use(content, adapter, token, seen) orelse continue;
         if (imported == .import_other) continue;
         diagnostics.add(diagnostic.make(.render_list_renamed, file_index, token_span(token), .{
-            .annotation = annotation_around(file, annotations, token.start),
+            .annotation = annotation_around(file.path, annotations, token.start),
             .name = text,
         }));
     }
@@ -2282,12 +2278,12 @@ const context_call_before = "dispatch";
 pub fn context_dispatch_check(
     diagnostics: *Diagnostics,
     file_index: u16,
-    file: FileRecord,
+    file: CodeRecord,
     annotations: []const Annotation,
 ) void {
     const adapter = find_adapter(file.path) orelse return;
     if (adapter.runtime != .sidecar) return;
-    const content = file.content;
+    const content = file.code;
     var tokens = CodeTokenIterator{ .body = content, .line_comment = adapter.comment_prefix };
     while (tokens.next()) |token| {
         if (!token.member) continue;
@@ -2297,7 +2293,7 @@ pub fn context_dispatch_check(
             .start = @intCast(context),
             .end = @intCast(token.end),
         }, .{
-            .annotation = annotation_around(file, annotations, token.start),
+            .annotation = annotation_around(file.path, annotations, token.start),
             .name = content[context..][0..3],
         }));
     }
@@ -2351,7 +2347,7 @@ fn worker_read_sql(body: []const u8, open: usize, line_comment: []const u8) Work
 pub fn worker_targets(
     arena: std.mem.Allocator,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    files: []const CodeRecord,
 ) ![]const scanner.WorkerTarget {
     var targets = std.ArrayList(scanner.WorkerTarget).init(arena);
     for (annotations) |ann| {
@@ -2374,7 +2370,7 @@ pub fn worker_targets(
             .none, .skipped => unreachable,
         };
         const content = for (files) |file| {
-            if (std.mem.eql(u8, file.path, ann.file)) break file.content;
+            if (std.mem.eql(u8, file.path, ann.file)) break file.code;
         } else unreachable; // Every annotation is from a file of the scan.
         const adapter = find_adapter(ann.file) orelse unreachable;
         const named_start = targets.items.len;

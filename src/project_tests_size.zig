@@ -336,12 +336,11 @@ test "a project at every limit of its size at once builds, starts and answers" {
         var dev = try ProjectServer.start(shell, project);
         defer dev.stop();
 
-        try dev.wait_until_serving();
-
+        // A page of its own, not `wait_until_serving`: no action here has
+        // the route `/`, which the server then answers by itself, whether
+        // the handlers run or not.
         const id = "000000000000000000000000000000d1";
-        const first = try dev.request(.GET, try path_of(arena, 0, id), null);
-        try first.expect_ok();
-        try std.testing.expect(std.mem.indexOf(u8, first.body, "it is 1<") != null);
+        try dev.wait_until_body(.GET, try path_of(arena, 0, id), "it is 1<");
         const last = try path_of(arena, requests_count - 1, id);
         const written = try dev.request(.POST, last, "{}");
         try written.expect_ok();

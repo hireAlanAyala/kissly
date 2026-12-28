@@ -343,7 +343,7 @@ signals it").
      `shm_file_descriptor`, `buf` → `buffer`, `len` → `length` throughout
      worker files. Comment punctuation (capital, period).
    - Consolidate RESULT-frame builder across test files (3 copies).
-   - Protocol spec: `docs/guide/sidecar-protocol.md`.
+   - Protocol spec: `docs/internal/sidecar-protocol.md`.
    - SHM discovery: slot_count + frame_max in RegionHeader.
    - prefetchKeyMap codegen (no runtime fn.toString() hack).
    - Decision doc: `docs/internal/decision-worker-query-transport.md`.
@@ -906,12 +906,50 @@ Fixed in that round: `src/client_build_review_test.zig`. Left:
   `argument_read`, `literal_read`, `space_skip`) walk the bytes of a
   body, for Zig and TypeScript alike, telling code from strings and
   comments themselves (`annotation_handle_checks.zig` has a third such
-  reader, with its own guess at where a regular expression begins).
-  The first two know no regular expression: one that holds
-  a quote, a backtick or `//` (`/"/.test(v)`) is read as the start of
-  a string or a comment, and the code after it on that line, or to the
-  next such character, is not seen. Their headers say so and say each
-  check errs towards refusing; that is argued per check, not built in.
+  reader). What a regular expression holds is blanked for them before
+  they read, from the tree (`annotation_code.zig`). What else they
+  misread, each tried on 2026-12-28, and the first input of the set
+  "Ordinary code, and a planted mistake behind it" (`mvp-2.md`).
+
+  Refused though valid:
+  - `` `${a ? `{` : ""}` ``, a brace in a template in a hole:
+    `function_without_body`.
+  - `` `${/* ` */ a}` ``, a backtick in a comment in a hole:
+    `handle_return_missing`.
+  - ``// it`s`` in a hole, the same in a line comment:
+    `handle_return_missing`.
+  - `a: for (;;) break a;`, a label: `handle_return_missing`.
+  - `{ fetch(a) { ... } }`, a method of one's own: `outside_reached`.
+  - `#fetch() { ... }`, a private one: `outside_reached`.
+  - `{ worker(a) { ... } }`, the same: `worker_not_called`.
+  - `éfetch(1)`, a letter that is not ASCII before a word they look
+    for: `outside_reached`.
+  - `édb.execute(s)`, the same: `sql_not_literal`.
+
+  Not seen by the build, and stopped at run time, in a handle under
+  `tiger-web check` (the guard, `ambient.ts`, in the build's words):
+  - `Date.now()` after a `//` comment that a lone CR ends.
+  - `Date.now()` after a `//` comment that U+2028 ends.
+  - `Date /* x */ .now()`.
+  - `Date?.now()`.
+  - `Date.now?.()`.
+  - `Date["now"]()`, and `Math["random"]()`.
+  - `(Date.now)()`.
+  - `(0, Date.now)()`.
+  - `D\u0061te.now()`.
+  - `fetch(...)` after a lone CR, and `globalThis["setTimeout"](...)`.
+  - `return "a_new_status";` after a lone CR: the sidecar refuses the
+    status, as one the build did not read.
+
+  Not seen by the build, and not stopped at run time either (the guard
+  has no wrapper for a promise; the action answers `ok`):
+  - `p["then"](f)`.
+  - `p?.then?.(f)`.
+  - `p.then(f)` after a lone CR.
+  - `new /* x */ Promise(f)`.
+  - `new (Promise)(f)`.
+  - `new Promise(f)` after a lone CR.
+
   What they decide: which calls run SQL and with what literal
   (`calls_check`, the read and write sets), a worker's outcomes and
   uses, `async`, the nondeterminism globals, what a sidecar's
@@ -1604,7 +1642,7 @@ An item ticked off was fixed after; how is said at its end.
   sidecar prefetch and worker query takes this path. `row_format_fuzz`
   checks Zig against Zig and the example schema is NOT NULL
   throughout, which is why nothing caught it.
-  `docs/guide/sidecar-protocol.md` also gives the column layout wrongly
+  `docs/internal/sidecar-protocol.md` also gives the column layout wrongly
   (the code writes the tag, a 2-byte name length, then the name).
   Fixed (protocol version 8): each value carries its own tag, as the
   guide already said and as a parameter does, and a column is its name
@@ -1911,7 +1949,7 @@ Reported by the same checks and not yet looked at again:
 
 Documents that contradict the code: `docs/guide/live-partial-updates.md`
 (a builder deleted in March; rewritten 2026-12-11), `docs/guide/pagination.md`,
-`docs/guide/scaling.md`, `docs/guide/sidecar-protocol.md` (8 slots; the
+`docs/guide/scaling.md`, `docs/internal/sidecar-protocol.md` (8 slots; the
 code has 4), and the inbox, tick and outbox loop that CLAUDE.md still
 describes, removed 2026-04-04. Seen 2026-12-09: CLAUDE.md's logging
 section names `timeout_idle` in `server.zig` and a "timed out" mark;

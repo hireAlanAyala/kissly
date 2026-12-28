@@ -49,6 +49,7 @@ pub const Kind = enum {
     answer_missing,
     answer_form,
     page_text_form,
+    page_step_form,
     value_form,
     packs_form,
     packs_access,
@@ -71,6 +72,8 @@ pub const Kind = enum {
     status_never,
     worker_unknown,
     ending_never,
+    cron_unknown,
+    late_range,
     value_unknown,
     value_known,
     value_inside_text,
@@ -80,6 +83,7 @@ pub const Kind = enum {
     row_columns,
     rows_unordered,
     time_backwards,
+    page_closed,
 };
 
 const Text = struct { title: []const u8, why: []const u8 };
@@ -165,6 +169,10 @@ fn text_of(kind: Kind) Text {
             .title = "a page's text is not in quotes",
             .why = "the quotes say where the text ends, spaces included",
         },
+        .page_step_form => .{
+            .title = "a step on a page is not one",
+            .why = "it names one button, link or field by the words a person reads on it",
+        },
         .value_form => .{
             .title = "a row's value is not one",
             .why = "a number and a text are different values to SQLite, so a row says which",
@@ -243,6 +251,15 @@ fn text_of(kind: Kind) Text {
             .why = "a run can only name an action its own code names, or fail and be given " ++
                 "to its `// failed` action",
         },
+        .cron_unknown => .{
+            .title = "a step makes a cron late that the project does not have",
+            .why = "a cron is named as its `// [cron]` line names it",
+        },
+        .late_range => .{
+            .title = "a step makes a cron later than a server does",
+            .why = "a server holds a cron back by its interval at most, or by five minutes " ++
+                "after a run that failed: a test of more shows what no server does",
+        },
         .value_unknown => .{
             .title = "a `$name` has no value here",
             .why = "a new id is made by the request that first sends it: before that, no row " ++
@@ -277,6 +294,10 @@ fn text_of(kind: Kind) Text {
         .rows_unordered => .{
             .title = "several rows are expected in no order",
             .why = "SQLite may return the rows of a query with no ORDER BY in any order",
+        },
+        .page_closed => .{
+            .title = "a step is on a page nobody opened",
+            .why = "a press, a text typed and a look are a person's on the page they have open",
         },
         .time_backwards => .{
             .title = "a step sets the clock back",

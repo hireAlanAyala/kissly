@@ -1,0 +1,13 @@
+test: an expired code is told so until the purge takes it, whenever that comes
+
+purge_login_codes runs 30s late
+ann POST /login/request {"email": "ann@example.com"}
+    -> request_login_code ok
+let code = SELECT code FROM login_codes
+after 10m
+after 29s
+ann POST /login/verify {"email": "ann@example.com", "code": "$code"}
+    -> verify_login_code code_expired
+after 1s
+ann POST /login/verify {"email": "ann@example.com", "code": "$code"}
+    -> verify_login_code invalid_code

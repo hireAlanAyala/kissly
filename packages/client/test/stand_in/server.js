@@ -33,6 +33,7 @@ import * as board from './pages/board.js'
 import * as shop from './pages/shop.js'
 import * as itemsPage from './pages/items.js'
 import * as misc from './pages/misc.js'
+import * as stale from './pages/stale.js'
 import * as form from './pages/form.js'
 import * as edge from './pages/edge.js'
 
@@ -127,6 +128,8 @@ function database() {
       items: [{ id: '1', name: 'apple', qty: 5 }, { id: '2', name: 'banana', qty: 5 }, { id: '3', name: 'cherry', qty: 5 }],
     },
     big: { version: 0 },
+    // `extra`: a part of the page that is not always there.
+    stale: { version: 1, back: 0, same: 'same', name: 'Ann', told: 'first', hidden: 1, panel: 1, extra: null, part: 'p1' },
     corpus: ['a', 'ab', 'abc', 'abcd', 'b', 'ba', 'bab', 'c'],
     notes: [],
     // The names a page's markup gives its controls and images (section L).
@@ -436,7 +439,14 @@ export function standIn(engineFile) {
     const request = req.headers['kissly-request']
     const visitor = cookies(req).kv ?? 'anonymous'
     let body = {}
-    if (req.method === 'POST') { const text = await bodyRead(req); try { body = text === '' ? {} : JSON.parse(text) } catch { body = {} } }
+    if (req.method === 'POST') { const text = await bodyRead(req); try { body = text === '' ? {} : JSON.parse(text) } catch { body = pathname === '/kissly-report' ? text : {} } }
+    // A page's report, which `dev`'s server writes in its terminal
+    // (`page_report` in src/framework/server_files.zig).
+    if (pathname === '/kissly-report' && req.method === 'POST' && request !== undefined) {
+      ctl.log.push({ kind: 'report', text: body })
+      res.writeHead(200, { 'content-length': 0, connection: 'close' })
+      return res.end()
+    }
     const found = match(req.method, pathname)
 
     if (request === undefined) {
@@ -603,6 +613,10 @@ function routesOf(db) {
     route('clobber_swap', 'GET', '/clobber/swap', { prefetch: clobber, render: edge.renderClobberSwap }),
     route('clobber_document', 'GET', '/clobber/document', { prefetch: clobber, render: edge.renderClobberDocument }),
     route('get_clobber_live', 'GET', '/clobber/live', { live: true, reads: ['clobber'], prefetch: clobber, render: edge.renderClobberLive }),
+    route('get_stale', 'GET', '/stale', { live: true, reads: ['stale'], prefetch: () => ({ row: db().stale }), render: stale.render }),
+    route('get_stale_still', 'GET', '/stale/still', { prefetch: () => ({ row: db().stale }), render: stale.render }),
+    route('get_stale_part', 'GET', '/stale/part', { live: true, reads: ['stale_part'], prefetch: () => ({ row: db().stale }), render: stale.renderPart }),
+    route('tell', 'POST', '/stale/tell', { handle: () => ({ told: 'by an answer' }), render: stale.renderTell }),
     route('clobber_write', 'POST', '/clobber/write', { writes: ['clobber'], handle: clobberWrite, render: edge.renderClobberWrite }),
   ]
 }

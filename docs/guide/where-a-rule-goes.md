@@ -394,7 +394,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 
 The status keeps the rule. The `assert` says what a double booking *is*,
 which nothing else in the code does. Without it, `tiger-web check` sends its
-[random requests](testing.md#requests-you-did-not-write), books a room twice
+[random requests](testing-check.md#requests-you-did-not-write), books a room twice
 through an action where you forgot the rule, and finds nothing wrong. With
 it, the next request for that room fails, and `check` shows you the two
 bookings. Write it in every action that makes or moves a booking.

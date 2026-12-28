@@ -45,7 +45,8 @@ const Inputs = check_random_inputs.Inputs;
 const KeySet = check_random_tables.KeySet;
 const Name = check_failure.Name;
 const PRNG = stdx.PRNG;
-const writes_max = @import("framework/protocol.zig").writes_max;
+const protocol = @import("framework/protocol.zig");
+const writes_max = protocol.writes_max;
 const Request = check_steps.Request;
 const Row = check_random_tables.Row;
 const Step = check_steps.Step;
@@ -85,6 +86,12 @@ const cron_runs_max = 500;
 /// the run has had: with a cron of every minute and one of every day,
 /// a day would be 1,440 runs for each of the 32 runs.
 const quiet_cron_runs_max = 64;
+
+/// Of a hundred crons that a run makes late: those late by up to the
+/// longest wait a server gives one after a run that failed
+/// (`protocol.cron_backoff_max_ms`), and not by their interval at most.
+/// Now and then: most crons never fail.
+const late_long_percent = 12;
 
 const words = [_][]const u8{
     "alder", "birch", "cedar", "elm", "fir", "hazel", "maple", "oak", "pine", "willow",
@@ -238,6 +245,25 @@ const Pursuit = struct {
     };
 };
 
+/// A cron of the project.
+pub const Cron = struct {
+    name: []const u8,
+    /// Its `// every`.
+    interval_ms: u32,
+};
+
+/// Whether the crons of this run are late (`Generator.crons_late`): those of
+/// the second half of a check's runs. Dealt and not drawn, so that half
+/// of every check has the crons together, as written tests have them, and
+/// is the half it was before a cron could be late. By halves and not by
+/// every other run: a worker's first ending goes round by the run's
+/// number (`Endings.planned`), and each half has every ending.
+pub fn late_dealt(run: u32, runs_count: u32) bool {
+    assert(runs_count >= 2);
+    assert(runs_count % 2 == 0);
+    return run % runs_count >= runs_count / 2;
+}
+
 pub const Generator = struct {
     /// The run's.
     arena: std.mem.Allocator,
@@ -245,12 +271,13 @@ pub const Generator = struct {
     inputs: *const Inputs,
     tables: *Tables,
     request_body_max: u32,
-    /// By operation; null for one that is no cron.
-    cron_intervals_ms: []const ?u32,
+    /// The project's.
+    crons: []const Cron,
     endings: *const Endings,
-    /// Which of the check's runs this is: its workers' first ends are
-    /// dealt by it.
+    /// Which of the check's runs this is, of how many: its workers' first
+    /// ends are dealt by it, and whether its crons are late.
     run: u32,
+    runs_count: u32,
 
     choices: []Choice = &.{},
     ways: std.enums.EnumArray(Way, u32) = .initFill(10),
@@ -290,6 +317,9 @@ pub const Generator = struct {
     /// The quiet end's time has passed.
     quiet_passed: bool = false,
     cron_runs: u64 = 0,
+    /// By the place of each cron in `crons`: the seconds this run made it
+    /// late. Empty until `crons_late`.
+    late_seconds: []const u32 = &.{},
     /// The steps being made: `let`s, then the one that uses them.
     made: std.ArrayListUnmanaged(Step) = .empty,
 
@@ -343,6 +373,55 @@ pub const Generator = struct {
         for (generator.askers) |*askers| askers.* = .empty;
     }
 
+    /// How late this run's crons are: a `runs late` step for each that
+    /// is, played before the run's own steps, so that it holds for all of
+    /// them. A written test has every cron at the same moments unless it
+    /// says otherwise, and a server never has: there each runs when the
+    /// one before it has ended, a failed one waits, and they drift apart.
+    /// So an action that trusts what another cron will have written by
+    /// now meets here the time in which it has not.
+    ///
+    /// None in half the runs (`late_dealt`). Else, for each cron, whole
+    /// seconds up to its interval, none among them; now and then up to
+    /// the wait after a failed run. Both are waits a server's schedule
+    /// has, and what a written test may say (`check_before.zig`,
+    /// `late_range`).
+    ///
+    /// They are drawn from a stream of their own, begun from the run's
+    /// without moving it. So every run draws for its requests what it
+    /// drew before crons were made late, and a late run differs from
+    /// what it was only from where a late cron changes what a request
+    /// meets: what the requests found before, they find.
+    pub fn crons_late(generator: *Generator) ![]const Step {
+        assert(generator.choices.len > 0);
+        assert(generator.late_seconds.len == 0);
+        const seconds = try generator.arena.alloc(u32, generator.crons.len);
+        @memset(seconds, 0);
+        generator.late_seconds = seconds;
+        if (!late_dealt(generator.run, generator.runs_count)) return &.{};
+        generator.made = .empty;
+        var run_stream = generator.prng;
+        var prng = PRNG.from_seed(run_stream.int(u64));
+        const backoff_seconds = protocol.cron_backoff_max_ms / std.time.ms_per_s;
+        for (generator.crons, seconds) |*cron, *late_cron| {
+            assert(cron.interval_ms >= protocol.cron_interval_min_ms);
+            assert(cron.interval_ms <= protocol.cron_interval_max_ms);
+            const interval_seconds = cron.interval_ms / std.time.ms_per_s;
+            const most = if (prng.chance(PRNG.ratio(late_long_percent, 100)))
+                @max(interval_seconds, backoff_seconds)
+            else
+                interval_seconds;
+            late_cron.* = prng.range_inclusive(u32, 0, most);
+            if (late_cron.* == 0) continue;
+            try generator.step_add(.{ .runs_late = .{
+                .cron = .{ .text = cron.name },
+                .time = .{ .text = "" },
+                .late = after_of(late_cron.*),
+            } });
+        }
+        return generator.made.items;
+    }
+
     fn rows_fixed_add(generator: *Generator, key: u32) !void {
         const arena = generator.arena;
         const count = try generator.tables.count(key);
@@ -380,6 +459,8 @@ pub const Generator = struct {
                 const first = number == 0 and index == 0;
                 if (step.action == .at and !first) continue;
                 if (step.action == .expect) continue;
+                // How late a cron runs is the run's own (`crons_late`).
+                if (step.action == .runs_late) continue;
                 if (step.action == .after) {
                     if (!generator.time_passes(step.action.after.seconds())) break;
                 }
@@ -428,8 +509,8 @@ pub const Generator = struct {
             .packs => |*packs| texts.push(
                 try std.mem.concat(arena, u8, &.{ "$", packs.name.text }),
             ),
-            .expect, .at, .after => {},
-            .plays => unreachable,
+            .expect, .at, .after, .runs_late => {},
+            .plays, .page => unreachable,
         }
         for (texts.const_slice()) |text| {
             var pos: usize = 0;
@@ -547,33 +628,28 @@ pub const Generator = struct {
         return generator.made.items;
     }
 
-    /// The time after which every cron has run once; when that is more
-    /// runs than the quiet end may have, the time of the shortest. Null
-    /// when the project has no cron.
+    /// The time after which every cron has run once, however late this
+    /// run made it; when that is more runs than the quiet end may have,
+    /// the time of the shortest. Null when the project has no cron.
     fn quiet_after(generator: *Generator) ?check_steps.After {
         var longest: u64 = 0;
         var shortest: u64 = std.math.maxInt(u64);
-        for (generator.cron_intervals_ms) |found| {
-            const interval = found orelse continue;
-            longest = @max(longest, interval);
-            shortest = @min(shortest, interval);
+        for (generator.crons, 0..) |*cron, place| {
+            const late_ms = if (generator.late_seconds.len == 0)
+                0
+            else
+                @as(u64, generator.late_seconds[place]) * std.time.ms_per_s;
+            longest = @max(longest, cron.interval_ms + late_ms);
+            shortest = @min(shortest, cron.interval_ms + late_ms);
         }
         if (longest == 0) return null;
-        for ([_]u64{ longest, shortest }) |interval| {
-            const seconds = stdx.div_ceil(interval, std.time.ms_per_s);
+        for ([_]u64{ longest, shortest }) |time_ms| {
+            const seconds = stdx.div_ceil(time_ms, std.time.ms_per_s);
             var runs: u64 = 0;
-            for (generator.cron_intervals_ms) |found| {
-                runs += seconds * std.time.ms_per_s / (found orelse continue);
-            }
+            for (generator.crons) |*cron| runs += seconds * std.time.ms_per_s / cron.interval_ms;
             if (runs > quiet_cron_runs_max) continue;
             assert(seconds <= check_steps.after_seconds_max);
-            if (seconds % std.time.s_per_hour == 0) {
-                return .{ .count = @intCast(seconds / std.time.s_per_hour), .unit = .h };
-            }
-            if (seconds % std.time.s_per_min == 0) {
-                return .{ .count = @intCast(seconds / std.time.s_per_min), .unit = .m };
-            }
-            return .{ .count = @intCast(seconds), .unit = .s };
+            return after_of(@intCast(seconds));
         }
         return null;
     }
@@ -622,10 +698,9 @@ pub const Generator = struct {
     /// each of its times in it.
     fn time_passes(generator: *Generator, seconds: u64) bool {
         var runs: u64 = 0;
-        for (generator.cron_intervals_ms) |found| {
-            const interval = found orelse continue;
-            assert(interval > 0);
-            runs += seconds * std.time.ms_per_s / interval;
+        for (generator.crons) |*cron| {
+            assert(cron.interval_ms > 0);
+            runs += seconds * std.time.ms_per_s / cron.interval_ms;
         }
         if (generator.cron_runs + runs > cron_runs_max) return false;
         generator.cron_runs += runs;
@@ -1887,6 +1962,19 @@ const specials = [_][]const u8{
 };
 
 /// The place of an action's requests that names rows by this key.
+/// A length of time as a step writes it: in the largest unit that holds
+/// it whole.
+fn after_of(seconds: u32) check_steps.After {
+    assert(seconds > 0);
+    if (seconds % std.time.s_per_hour == 0) {
+        return .{ .count = seconds / std.time.s_per_hour, .unit = .h };
+    }
+    if (seconds % std.time.s_per_min == 0) {
+        return .{ .count = seconds / std.time.s_per_min, .unit = .m };
+    }
+    return .{ .count = seconds, .unit = .s };
+}
+
 fn place_naming(action: *const Action, key: u32, fresh: bool) ?[]const u8 {
     for (action.held.keys()) |place| {
         const names = action.names(place) orelse continue;
@@ -2059,7 +2147,7 @@ fn story_action(
             return .{ .packs = copy };
         },
         .at, .after => return action.*,
-        .expect, .plays => unreachable,
+        .expect, .runs_late, .plays, .page => unreachable,
     }
 }
 
@@ -2102,9 +2190,10 @@ fn test_generator(arena: std.mem.Allocator, inputs: *const Inputs, tables: *Tabl
         .inputs = inputs,
         .tables = tables,
         .request_body_max = 4096,
-        .cron_intervals_ms = &.{},
+        .crons = &.{},
         .endings = &.{ .workers = &.{} },
         .run = 0,
+        .runs_count = 32,
     };
 }
 
@@ -2235,14 +2324,14 @@ test "random steps: a worker's first end is the one its run was dealt" {
     };
     // A cron of every second: 30 seconds are 30 of the runs a run may
     // have, so that the time of a second `timed out` may not pass.
-    const crons = [_]?u32{std.time.ms_per_s};
+    const crons = [_]Cron{.{ .name = "tick", .interval_ms = std.time.ms_per_s }};
     const expected = [_][]const u8{ "threw", "no answer", "timed out", "charged" };
     var seen = [_]u32{0} ** expected.len;
     for (0..8) |run| {
         var generator = test_generator(arena, &inputs, &tables);
         generator.endings = &endings;
         generator.run = @intCast(run);
-        generator.cron_intervals_ms = &crons;
+        generator.crons = &crons;
         generator.prng = PRNG.from_seed(run);
         _ = try generator.stories();
         try generator.begin();
@@ -2572,19 +2661,27 @@ test "random steps: a run's quiet end ends what runs, and the crons run once mor
         .{ .worker = "charge", .id = stdx.parse_uuid(id).?, .seconds_left = 30 },
     };
     const minute = std.time.ms_per_min;
-    const Case = struct { crons: []const ?u32, after: ?check_steps.After };
+    const Case = struct { crons: []const Cron, after: ?check_steps.After };
     const cases = [_]Case{
         // An hour: 60 runs of the cron of every minute, and the hour's.
-        .{ .crons = &.{ minute, null, 60 * minute }, .after = .{ .count = 1, .unit = .h } },
+        .{ .crons = &.{
+            .{ .name = "a", .interval_ms = minute },
+            .{ .name = "b", .interval_ms = 60 * minute },
+        }, .after = .{ .count = 1, .unit = .h } },
         // A day would be 1,440 of them: a minute, and the day's waits.
-        .{ .crons = &.{ minute, 24 * 60 * minute }, .after = .{ .count = 1, .unit = .m } },
-        .{ .crons = &.{90 * std.time.ms_per_s}, .after = .{ .count = 90, .unit = .s } },
-        .{ .crons = &.{ null, null }, .after = null },
+        .{ .crons = &.{
+            .{ .name = "a", .interval_ms = minute },
+            .{ .name = "b", .interval_ms = 24 * 60 * minute },
+        }, .after = .{ .count = 1, .unit = .m } },
+        .{ .crons = &.{
+            .{ .name = "a", .interval_ms = 90 * std.time.ms_per_s },
+        }, .after = .{ .count = 90, .unit = .s } },
+        .{ .crons = &.{}, .after = null },
     };
     for (cases) |case| {
         var generator = test_generator(arena, &inputs, &tables);
         generator.endings = &endings;
-        generator.cron_intervals_ms = case.crons;
+        generator.crons = case.crons;
         _ = try generator.stories();
         try generator.begin();
         generator.twice = 100;
@@ -2624,6 +2721,92 @@ test "random steps: a run's quiet end ends what runs, and the crons run once mor
     _ = try generator.stories();
     try generator.begin();
     try testing.expectEqual(@as(usize, 0), (try generator.quiet(&.{}, &running)).len);
+}
+
+test "random steps: half of a check's runs make each cron late, by a wait a server has" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = arena_state.allocator();
+    var database = try check_random_tables.TestDatabase.init(arena, tmp.dir, test_tables);
+    defer database.deinit();
+
+    var tables = try Tables.open(arena, database.path);
+    defer tables.close();
+
+    const inputs = try check_random_inputs.test_inputs(arena,
+        \\tidy runs 20s late
+        \\ann POST /orders {"id": "$order"}
+        \\    -> place_order ok
+    );
+    const crons = [_]Cron{
+        .{ .name = "tidy", .interval_ms = 30 * std.time.ms_per_s },
+        .{ .name = "count", .interval_ms = std.time.ms_per_hour },
+    };
+    const runs_count = 32;
+    // By cron: the runs that made it late, the most it was, and those
+    // past its interval.
+    var late_runs = [_]u32{ 0, 0 };
+    var late_most = [_]u32{ 0, 0 };
+    var late_long = [_]u32{ 0, 0 };
+    for (0..runs_count * 8) |number| {
+        var generator = test_generator(arena, &inputs, &tables);
+        generator.crons = &crons;
+        generator.run = @intCast(number % runs_count);
+        generator.prng = PRNG.from_seed(number);
+        // A test's own `runs late` is not a run's: the run says its own.
+        for (try generator.stories()) |*step| try testing.expect(step.action != .runs_late);
+        try generator.begin();
+        var before = generator.prng;
+        const steps = try generator.crons_late();
+        try testing.expectEqual(crons.len, generator.late_seconds.len);
+        // The run's own stream is where it was: its requests draw what
+        // they drew when no cron was late.
+        var after = generator.prng;
+        try testing.expectEqual(before.int(u64), after.int(u64));
+        if (generator.run < runs_count / 2) {
+            // The first half: nothing said.
+            try testing.expectEqual(@as(usize, 0), steps.len);
+            for (generator.late_seconds) |seconds| try testing.expectEqual(@as(u32, 0), seconds);
+            continue;
+        }
+        var said: usize = 0;
+        for (&crons, generator.late_seconds, 0..) |*cron, seconds, place| {
+            const interval_seconds = cron.interval_ms / std.time.ms_per_s;
+            // What a written test may say: `check_before.zig`.
+            try testing.expect(seconds <= @max(interval_seconds, 300));
+            if (seconds == 0) continue;
+            const late = steps[said].action.runs_late;
+            said += 1;
+            try testing.expectEqualStrings(cron.name, late.cron.text);
+            try testing.expectEqual(seconds, late.late.seconds());
+            late_runs[place] += 1;
+            late_most[place] = @max(late_most[place], seconds);
+            late_long[place] += @intFromBool(seconds > interval_seconds);
+        }
+        try testing.expectEqual(said, steps.len);
+        // The quiet end waits for the latest of them.
+        const quiet = generator.quiet_after().?;
+        try testing.expect(quiet.seconds() >= 30 + generator.late_seconds[0]);
+    }
+    // Most of the 128 late runs make each cron late; the one of every 30
+    // seconds now and then by more, up to five minutes; the one of every
+    // hour never by more than its hour.
+    for (late_runs) |count| try testing.expect(count > 96);
+    try testing.expect(late_long[0] > 4);
+    try testing.expect(late_long[0] < 40);
+    try testing.expect(late_most[0] > 30);
+    try testing.expect(late_most[0] <= 300);
+    try testing.expectEqual(@as(u32, 0), late_long[1]);
+    try testing.expect(late_most[1] > 3000);
+
+    try testing.expect(!late_dealt(0, 32));
+    try testing.expect(!late_dealt(15, 32));
+    try testing.expect(late_dealt(16, 32));
+    try testing.expect(late_dealt(31, 32));
 }
 
 test "random steps: data is written as a person spaces it" {

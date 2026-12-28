@@ -595,6 +595,10 @@ pub fn build(b: *std.Build) void {
             "build-errors",
             "Write docs/guide/build-errors.md and the build errors' golden file",
         ),
+        .check_errors = b.step(
+            "check-errors",
+            "Write docs/guide/testing-errors.md and the golden file of what check refuses",
+        ),
         .reference = b.step(
             "reference",
             "Write docs/guide/reference-cli.md and reference-limits.md from the code",
@@ -746,6 +750,12 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
+    });
+    build_check_errors(b, .{ .check_errors = steps.check_errors }, .{
+        .target = target,
+        .optimize = optimize,
+        .stdx_module = stdx_module,
+        .build_options = main_options,
     });
 
     build_reference(
@@ -1378,8 +1388,8 @@ const cli_install_dir: std.Build.InstallDir = .{ .custom = "dist" };
 /// (docs/internal/decision-project-compile.md). That is why it is a
 /// program of its own and not three more subcommands of `src/main.zig`.
 /// It lives at the repository root because it embeds files from
-/// packages/ and templates/, and a file can only embed what is at or
-/// below its module's root.
+/// packages/, templates/ and docs/guide/, and a file can only embed what
+/// is at or below its module's root.
 fn build_cli(
     b: *std.Build,
     steps: struct {
@@ -1569,6 +1579,35 @@ fn build_build_errors(
     steps.build_errors.dependOn(&cmd.step);
 }
 
+/// The page of what `check` refuses a test for and its golden file,
+/// written from the examples, each read by the parser and held to a
+/// small shop on SQLite (`main` of `src/check_refusal_examples.zig`).
+/// `ci -- scan` checks both are fresh.
+fn build_check_errors(
+    b: *std.Build,
+    steps: struct { check_errors: *std.Build.Step },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        optimize: std.builtin.OptimizeMode,
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+    },
+) void {
+    const exe = b.addExecutable(.{
+        .name = "check-errors",
+        .root_source_file = b.path("src/check_refusal_examples.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    exe.root_module.addImport("stdx", options.stdx_module);
+    exe.root_module.addOptions("build_options", options.build_options);
+    link_sqlite(exe);
+    const cmd = b.addRunArtifact(exe);
+    cmd.setCwd(b.path("."));
+    cmd.has_side_effects = true;
+    steps.check_errors.dependOn(&cmd.step);
+}
+
 /// tree-sitter's runtime and its JavaScript and TypeScript grammars,
 /// compiled into `compile` from the packages `build.zig.zon` pins by
 /// hash: the build reads the page's JavaScript with the first
@@ -1716,6 +1755,8 @@ fn build_unit_tests(
         "src/annotation_scanner.zig",
         "src/annotation_scanner_test.zig",
         "src/annotation_scanner_worker_test.zig",
+        "src/annotation_code.zig",
+        "src/annotation_code_test.zig",
         "src/annotation_body_checks.zig",
         "src/annotation_handle_checks.zig",
         "src/annotation_handle_checks_test.zig",
@@ -2246,6 +2287,14 @@ fn build_client_tests(
     firefox.has_side_effects = true;
     firefox.step.dependOn(&chromium.step);
     steps.test_client.dependOn(&firefox.step);
+    // The page process of `tiger-web check` (packages/pages/), alone: the
+    // test is its network and its clock. jsdom is its one package, from
+    // the root's node_modules (`npm ci`).
+    const check_pages = b.addSystemCommand(&.{ "node", "packages/pages/test/pages_test.mjs" });
+    check_pages.setName("check pages");
+    check_pages.has_side_effects = true;
+    check_pages.step.dependOn(&firefox.step);
+    steps.test_client.dependOn(&check_pages.step);
     // The fuzz binaries are the reference project's (`build_fuzz`).
     if (!project_is_reference(b)) return;
 
@@ -2437,6 +2486,21 @@ fn build_ci(
         build_errors_freshness.setName("freshness check: build errors");
         build_errors_freshness.step.dependOn(&build_errors.step);
         step_ci.dependOn(&build_errors_freshness.step);
+
+        // The same for the page of what `check` refuses a test for.
+        const check_errors = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "check-errors" });
+        check_errors.setName("check-errors");
+        check_errors.has_side_effects = true;
+        const check_errors_freshness = b.addSystemCommand(&.{
+            "git",
+            "diff",
+            "--exit-code",
+            "docs/guide/testing-errors.md",
+            "src/testdata/check_refusals.txt",
+        });
+        check_errors_freshness.setName("freshness check: check's errors");
+        check_errors_freshness.step.dependOn(&check_errors.step);
+        step_ci.dependOn(&check_errors_freshness.step);
 
         // The guide's reference pages, written from the argument
         // structs, their help and the limits' table: the same rule.

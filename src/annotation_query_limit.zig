@@ -44,7 +44,7 @@ pub const Limit = union(enum) {
 pub fn check(
     diagnostics: *diagnostic.List,
     annotations: []const Annotation,
-    files: []const diagnostic.File,
+    files: []const scanner.CodeRecord,
 ) void {
     for (annotations) |ann| {
         if (ann.phase != .prefetch and ann.phase != .worker) continue;
@@ -55,7 +55,7 @@ pub fn check(
             .function => |function| function,
             .none, .skipped, .refused => continue,
         };
-        const content = files[ann.file_index].content;
+        const content = files[ann.file_index].code;
         const prefix = adapter.comment_prefix;
         var calls = sql_calls.CallIterator.init(content, function.body, prefix);
         while (calls.next()) |call| {
@@ -232,10 +232,9 @@ fn test_check(path: []const u8, content: []const u8, expected: []const TestRefus
     const arena = arena_state.allocator();
     var annotations = std.ArrayList(Annotation).init(arena);
     var diagnostics: diagnostic.List = .{};
-    const files = [_]diagnostic.File{.{ .path = path, .content = content }};
     _ = try scanner.scan_file_content(arena, &diagnostics, 0, content, "//", path, &annotations);
     try std.testing.expectEqual(@as(u32, 0), diagnostics.errors_total);
-    check(&diagnostics, annotations.items, &files);
+    check(&diagnostics, annotations.items, &.{.{ .path = path, .code = content }});
     try std.testing.expectEqual(expected.len, diagnostics.errors_total);
     for (expected, diagnostics.errors_slice()) |refusal, *said| {
         try std.testing.expectEqual(refusal.kind, said.kind);

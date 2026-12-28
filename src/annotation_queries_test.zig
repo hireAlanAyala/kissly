@@ -63,7 +63,9 @@ fn build(arena: std.mem.Allocator, project: Project) !Built {
     defer tables.made.close();
 
     const items = annotations.items;
-    try annotation_queries.check(arena, &built.diagnostics, items, built.files.items, tables);
+    const code: scanner.CodeRecord = .{ .path = project.path, .code = project.source };
+    const files = built.files.items;
+    try annotation_queries.check(arena, &built.diagnostics, items, &.{code}, files, tables);
     return built;
 }
 

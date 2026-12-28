@@ -174,11 +174,12 @@ pub const List = struct {
     /// A file that does not parse has that one error: what else was
     /// said of it was read from text that is not what was meant. A file
     /// that is no text was not read at all, and what it holds is missing
-    /// everywhere: its error is then the only one. Nothing is left out
-    /// once the list is full, or the count would be wrong.
+    /// everywhere: its error is then the only one. Such an error is always
+    /// kept (`add`), so this holds of a full list too: there, what was
+    /// said of the file and not kept is still in the count.
     pub fn unread_alone(list: *List) void {
         assert(list.errors_count <= errors_max);
-        if (list.errors_total > list.errors_count) return;
+        const unkept = list.errors_total - list.errors_count;
         var unread = FilesBitSet.initEmpty();
         for (list.errors_slice()) |error_| {
             if (kind_unread(error_.kind)) unread.set(error_.file);
@@ -196,11 +197,11 @@ pub const List = struct {
             list.errors[kept] = error_;
             kept += 1;
         }
-        list.files_with_errors = FilesBitSet.initEmpty();
+        if (unkept == 0 or undecoded) list.files_with_errors = FilesBitSet.initEmpty();
         for (list.errors[0..kept]) |error_| list.files_with_errors.set(error_.file);
         assert(kept <= list.errors_count);
         list.errors_count = kept;
-        list.errors_total = kept;
+        list.errors_total = if (undecoded) kept else kept + unkept;
     }
 
     fn kind_unread(kind: Kind) bool {
@@ -221,6 +222,17 @@ pub const List = struct {
         if (list.errors_count < errors_max) {
             list.errors[list.errors_count] = diagnostic;
             list.errors_count += 1;
+        } else if (kind_unread(diagnostic.kind) or diagnostic.kind == .file_not_utf8) {
+            // In the place of the last kept that is no such error: that
+            // one is then the one not kept.
+            var index = list.errors_count;
+            while (index > 0) {
+                index -= 1;
+                const kept = list.errors[index].kind;
+                if (kind_unread(kept) or kept == .file_not_utf8) continue;
+                list.errors[index] = diagnostic;
+                break;
+            }
         }
         assert(list.errors_count <= list.errors_total);
         assert(list.errors_count <= errors_max);
@@ -2186,9 +2198,9 @@ const texts_sql = .{
         query_limit_why,
         "end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. " ++
             "Rows past it are not read, so where they are to be seen the page asks for the " ++
-            "next ones: `docs/guide/pagination.md`. An action that acts on every row asks for " ++
-            "one more than it takes, and refuses when it comes. One row, a COUNT among them, is " ++
-            "`db.query`",
+            "next ones: `tigerweb/guide/pagination.md`. An action that acts on every row asks " ++
+            "for one more than it takes, and refuses when it comes. One row, a COUNT among " ++
+            "them, is `db.query`",
     ),
     .query_all_limit_not_number = error_text(
         "a `LIMIT` is not a number written out",
@@ -2216,7 +2228,7 @@ const texts_queries = .{
         .label = "{name}",
         .why = queries_why,
         .help = "name a column the table has. A new column is made in `schema.sql` and in a " ++
-            "migration: `docs/guide/where-a-rule-goes.md`, \"Changing the tables\"",
+            "migration: `tigerweb/guide/where-a-rule-goes.md`, \"Changing the tables\"",
         .related = queries_removed,
     },
     .sql_table_unknown = Text{
@@ -2224,7 +2236,7 @@ const texts_queries = .{
         .label = "{name}",
         .why = queries_why,
         .help = "name a table the project has. A new table is made in `schema.sql` and in " ++
-            "a migration: `docs/guide/where-a-rule-goes.md`, \"Changing the tables\"",
+            "a migration: `tigerweb/guide/where-a-rule-goes.md`, \"Changing the tables\"",
         .related = queries_removed,
     },
     .sql_not_prepared = error_text(
@@ -2551,6 +2563,24 @@ test "list: a file that does not parse has that one error, and one that is no te
     try std.testing.expectEqual(@as(u32, 1), list.errors_total);
     try std.testing.expectEqual(Kind.file_not_utf8, list.errors_slice()[0].kind);
     try std.testing.expectEqual(@as(usize, 1), list.files_with_errors.count());
+}
+
+test "list: in a full list too, a file that does not parse has that one error" {
+    const place: Span = .{ .start = 0, .end = 1 };
+    var list: List = .{};
+    list.add(make(.function_default_export, 1, place, .{ .annotation = null }));
+    for (0..errors_max + 5) |_| {
+        list.add(make(.templates_too_deep, 0, place, .{ .annotation = null }));
+    }
+    list.add(make(.client_file_not_parsed, 0, place, .{ .annotation = null }));
+    try std.testing.expectEqual(@as(u32, errors_max), list.errors_count);
+    list.unread_alone();
+    try std.testing.expectEqual(@as(u32, 2), list.errors_count);
+    try std.testing.expectEqual(Kind.function_default_export, list.errors_slice()[0].kind);
+    try std.testing.expectEqual(Kind.client_file_not_parsed, list.errors_slice()[1].kind);
+    // Those that were not kept are counted: 71 found, 64 kept.
+    try std.testing.expectEqual(@as(u32, 2 + 7), list.errors_total);
+    try std.testing.expectEqual(@as(usize, 2), list.files_with_errors.count());
 }
 
 test "list: sorted by path, then by place" {

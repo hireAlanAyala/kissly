@@ -1,0 +1,495 @@
+error[character]: a test's file is text
+ --> tests/paid_order.test:1:19
+  |
+1 | test: a paid order? cannot be cancelled
+  |                   ^ this byte
+  |
+  = why: a byte that is not shown would make two tests that look the same differ
+  = help: save the file as UTF-8; in quotes, JSON writes a control character as \u0007
+
+error[limit]: a test is over a limit
+ --> tests/paid_order.test:3:7
+  |
+2 |
+3 | after 8785h
+  |       ^^^^^ more than a year
+  |
+  = why: every run is bounded, so that a mistake cannot make one run for ever
+  = help: one `after` is at most 366 days, 8784h
+
+error[name_missing]: a test has no name
+ --> tests/paid_order.test:1:1
+  |
+1 | ann GET /products
+  | ^^^^^^^^^^^^^^^^^ not a name
+  |
+  = why: the name says what must hold, and is what a failure is shown under
+  = help: the first line is the test's name: `test: the stock is back after a cancel`
+
+error[name_repeated]: a file holds two tests
+ --> tests/paid_order.test:5:1
+  |
+4 |
+5 | test: a cancelled order gives its stock back
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a second name
+  |
+  = why: each test starts from an empty database, and is run by its file's name
+  = help: put this test in a file of its own in tests/
+
+error[steps_missing]: a test has no steps
+ --> tests/paid_order.test:1:7
+  |
+1 | test: a paid order cannot be cancelled
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no step follows
+  |
+  = why: a test that does nothing passes whatever the application does
+  = help: a step begins its line, and is one of: `ann GET /orders`, `ann POST /orders {...}`, `<worker> $id ends <action> {...}`, `expect SELECT ...`, `let name = SELECT ...`, `at 2026-12-26 10:00`, `after 10m`, `<cron> runs 20s late`, `ann packs $photo jpg 48213 private`, `ann plays <list> {...}`
+
+error[step_unknown]: a line is not a step
+ --> tests/paid_order.test:3:1
+  |
+2 |
+3 | wait 5m
+  | ^^^^^^^ not a step
+  |
+  = why: a line passed over would be a test that says less than it reads
+  = help: time goes on with `after 5m`, or to a time of day with `at 2026-12-26 10:00`
+
+error[name_form]: a name is not one
+ --> tests/paid_order.test:3:1
+  |
+2 |
+3 | Ann GET /products
+  | ^^^ not a person's name
+  |
+  = why: names are told from the format's words and from text by their form
+  = help: a name is lowercase letters, digits and `_`, no digit first, at most 255 characters; `expect`, `let`, `at`, `after`, `shows`, `hides`, `ends`, `given`, `plays`, `packs` and `test` are the format's own
+
+error[method_unknown]: a request's method is not one
+ --> tests/paid_order.test:3:5
+  |
+2 |
+3 | ann PATCH /orders/$order
+  |     ^^^^^ not a method
+  |
+  = why: the server refuses every other method before it reaches an action
+  = help: a request is GET, POST, PUT or DELETE
+
+error[path_form]: a request's path is not one
+ --> tests/paid_order.test:3:9
+  |
+2 |
+3 | ann GET orders/$order
+  |         ^^^^^^^^^^^^^ not a path's
+  |
+  = why: the path is sent as it is written: a browser would send another
+  = help: a path begins with `/` and is written as in a browser's address, a space as `%20`; `$order` in it is that value
+
+error[body_form]: a step's data is not a JSON object
+ --> tests/paid_order.test:3:19
+  |
+2 |
+3 | ann GET /products {}
+  |                   ^^ a GET's body
+  |
+  = why: the server refuses such a body before the action is run
+  = help: a GET sends no body: put what it asks for in its path, or use POST
+
+error[ending_form]: a step does not say how a worker ended
+ --> tests/paid_order.test:5:23
+  |
+4 |     -> create_order ok
+5 | charge_payment $order ends
+  |                       ^^^^ ends how?
+  |
+  = why: a worker names one of its actions, throws, runs out of time, or its process is lost
+  = help: write `charge_payment $order ends payment_charged {...}`, or `ends threw`, `ends timed out`, `ends no answer`
+
+error[given_form]: a step does not say what a worker was given
+ --> tests/paid_order.test:6:11
+  |
+5 | charge_payment $order ends payment_charged
+6 |     given [3998]
+  |           ^^^^^^ not one JSON object
+  |
+  = why: a worker is given one JSON object, and it is compared whole: anything else could only fail
+  = help: write the whole of the data its action passed, as one JSON object: `given {"amount": 3998, "key": "$order"}`
+
+error[sql_form]: a step's SQL is not a SELECT
+ --> tests/paid_order.test:3:8
+  |
+2 |
+3 | expect DELETE FROM orders
+  |        ^^^^^^^^^^^^^^^^^^ not a SELECT
+  |
+  = why: a test reads the database and never writes to it: rows are made as the application makes them
+  = help: write a query of your database: `SELECT inventory FROM products WHERE id = $lamp`; a value alone is `SELECT 1999`
+
+error[let_form]: a `let` is not written as one
+ --> tests/paid_order.test:3:10
+  |
+2 |
+3 | let code SELECT code FROM login_codes
+  |          ^^^^^^ no `=` after the name
+  |
+  = why: it gives a name to the one value of a query
+  = help: write `let code = SELECT code FROM login_codes`, and `$code` where it is used
+
+error[time_form]: a step's time is not one
+ --> tests/paid_order.test:3:7
+  |
+2 |
+3 | after 1d
+  |       ^^ not a length of time
+  |
+  = why: the clock stands still but for these steps, so their time is exact
+  = help: write one number and its unit: `after 30s`, `after 10m` or `after 24h`
+
+error[expectation_place]: an expectation is out of place
+ --> tests/paid_order.test:4:5
+  |
+3 | after 10m
+4 |     -> get_order ok
+  |     ^^ of a step that answers nothing
+  |
+  = why: what is expected belongs to the step above it
+  = help: `let`, `at`, `after`, `packs` and `runs late` have no `->`
+
+error[answer_missing]: a step does not say what is expected
+ --> tests/paid_order.test:3:1
+  |
+2 |
+3 | ann GET /products
+  | ^^^^^^^^^^^^^^^^^ no `->` under it
+  |
+  = why: a step that fails without a word would leave the next ones to explain it
+  = help: write the action the path reaches and the status it answers: `-> create_order ok`
+
+error[answer_form]: a step's `->` is not an answer
+ --> tests/paid_order.test:4:8
+  |
+3 | ann GET /products
+4 |     -> list_products
+  |        ^^^^^^^^^^^^^ one word
+  |
+  = why: it is compared whole with what the application answers
+  = help: write the action the path reaches and the status it answers: `-> create_order ok`
+
+error[page_text_form]: a page's text is not in quotes
+ --> tests/paid_order.test:5:11
+  |
+4 |     -> list_products ok
+5 |     shows Lamp
+  |           ^^^^ not one quoted text
+  |
+  = why: the quotes say where the text ends, spaces included
+  = help: write the text the page holds in double quotes: `shows "Order not found"`
+
+error[page_step_form]: a step on a page is not one
+ --> tests/paid_order.test:3:12
+  |
+2 |
+3 | ann clicks Pay
+  |            ^^^ not a quoted text
+  |
+  = why: it names one button, link or field by the words a person reads on it
+  = help: write the words on the button or the link, in double quotes: `ann clicks "Try the payment again"`; when two say the same, `in #id` after it
+
+error[value_form]: a row's value is not one
+ --> tests/paid_order.test:4:8
+  |
+3 | expect SELECT inventory > 0 FROM products
+4 |     -> true
+  |        ^^^^ not a value
+  |
+  = why: a number and a text are different values to SQLite, so a row says which
+  = help: a value is a number, null, a word, or text in double quotes; an id is compared in the SQL: `WHERE id = $lamp`; true and false are 1 and 0 in SQLite
+
+error[packs_form]: a step does not say what file is added
+ --> tests/paid_order.test:3:18
+  |
+2 |
+3 | ann packs $photo html 48213 public
+  |                  ^^^^ not a kind that is taken
+  |
+  = why: a file has a name in the test, a kind and a size, as one that a page sends
+  = help: the kinds of file that are taken: avif, csv, docx, gif, heic, jpg, json, pdf, png, txt, webp, xlsx, zip
+
+error[packs_access]: a step adds a file and does not say who may see it
+ --> tests/paid_order.test:3:1
+  |
+2 |
+3 | ann packs $photo jpg 48213
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^ private or public?
+  |
+  = why: a page says it of each file, `{ public: false }` or `{ public: true }`, and nothing is taken for you: a file shown to too many people cannot be taken back
+  = help: end the line with `private`, for a file that only an action of yours shows (`page.pack`), or `public`, for one that anybody who has its name may see: `ann packs $photo jpg 48213 private`. Write the one that the page's `pack` says. Most files are private; a product's photo is public
+
+error[list_name_missing]: a list of steps does not say what it does
+ --> tests/sign_in.steps:1:1
+  |
+1 | they POST /login/request {"email": "$email"}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a name
+  |
+  = why: a test that plays it shows its name alone, and this line is where a reader looks what it means
+  = help: the first line says what the steps do: `steps: ask for a code by email, and give it back`
+
+error[list_steps_missing]: a list of steps has none
+ --> tests/sign_in.steps:1:8
+  |
+1 | steps: ask for a code by email, and give it back
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no step follows
+  |
+  = why: a test that plays it would do less than it reads
+  = help: a step begins its line, and is one of: `ann GET /orders`, `ann POST /orders {...}`, `<worker> $id ends <action> {...}`, `expect SELECT ...`, `let name = SELECT ...`, `at 2026-12-26 10:00`, `after 10m`, `<cron> runs 20s late`, `ann packs $photo jpg 48213 private`, `ann plays <list> {...}`
+
+error[list_person]: a step in a list is another person's
+ --> tests/sign_in.steps:3:1
+  |
+2 |
+3 | ann POST /login/request {"email": "$email"}
+  | ^^^ not `they`
+  |
+  = why: a list is played by one person, whom the test names: whoever else acts would do so unseen by the test's reader
+  = help: write `they`, who is whoever plays the list; what somebody else does is written in the test, or in a list that they play
+
+error[list_plays]: a list of steps plays another
+ --> tests/sign_in.steps:3:6
+  |
+2 |
+3 | they plays sign_up {"email": "$email"}
+  |      ^^^^^ a list in a list
+  |
+  = why: what a test does is found in one place beside it, and not in a chain of them
+  = help: write the other list's steps here, or play both in the test, one line after the other
+
+error[they_unknown]: a step in a test is done by `they`
+ --> tests/paid_order.test:3:1
+  |
+2 |
+3 | they GET /products
+  | ^^^^ who?
+  |
+  = why: `they` is whoever plays a list, and a test is played by nobody
+  = help: write the person's name, `ann GET /orders`; `they` is for a list of steps, tests/<name>.steps
+
+error[plays_form]: a step does not say which list is played, and with what
+ --> tests/paid_order.test:3:11
+  |
+2 |
+3 | ann plays sign_in.steps
+  |           ^^^^^^^^^^^^^ not a list's name
+  |
+  = why: a list is found by its file's name, and each value it uses is given by name
+  = help: write the list and the values it uses: `ann plays sign_in {"email": "ann@example.com"}`, which plays the steps in tests/sign_in.steps
+
+error[list_unknown]: a test plays a list of steps there is not
+ --> tests/paid_order.test:3:11
+  |
+2 |
+3 | ann plays sing_in {"email": "ann@example.com"}
+  |           ^^^^^^^ no tests/sing_in.steps
+  |
+  = why: a list is a file of its own in tests/, played by its file's name
+  = help: did you mean `sign_in`? The project's lists: sign_in
+
+error[list_value_missing]: a list of steps is not given a value it uses
+ --> tests/paid_order.test:3:11
+  |
+2 |
+3 | ann plays sign_in
+  |           ^^^^^^^ it uses `$email`
+  |
+  = why: nothing of the test is seen in a list but what the line gives it
+  = help: write `ann plays sign_in {"email": ...}`; an id its steps make is a new `$name` of the test: `"id": "$order"`
+
+error[list_value_unused]: a list of steps is given a value it does not take
+ --> tests/paid_order.test:3:49
+  |
+2 |
+3 | ann plays sign_in {"email": "ann@example.com", "name": "Ann"}
+  |                                                 ^^^^ no step of `sign_in` uses it
+  |
+  = why: a value passed over would be a test that says more than it does
+  = help: the values it uses: email
+
+error[packs_unused]: a step adds a file, and the project takes none
+ --> tests/paid_order.test:3:12
+  |
+2 |
+3 | ann packs $photo jpg 48213 private
+  |            ^^^^^ no file is taken here
+  |
+  = why: no page, worker or render of it calls `pack`, so its server keeps no files and nobody can add one
+  = help: a page adds one with `pack(input.files[0], { public: false })` in the data of an action's call: tigerweb/guide/files.md
+
+error[path_unknown]: a request asks for a path no action has
+ --> tests/paid_order.test:3:9
+  |
+2 |
+3 | ann GET /order/$order
+  |         ^^^^^^^^^^^^^ no action has GET /order/$order
+  |
+  = why: the server answers it before any handler, so it tests nothing of the application
+  = help: the project's paths: GET /orders/:id, POST /orders, POST /orders/:id/cancel, GET /products, POST /login/request, POST /login/verify; an `:id` is a `$name`, in lowercase letters, digits and `_`, or 32 hex digits
+
+error[action_unreached]: a request does not reach the action it expects
+ --> tests/paid_order.test:4:8
+  |
+3 | ann GET /products
+4 |     -> get_order ok
+  |        ^^^^^^^^^ this path reaches `list_products`
+  |
+  = why: the build gives each path to one action: this step can only fail
+  = help: write `-> list_products <status>`, one of its statuses: ok
+
+error[status_never]: a step expects a status the action never answers
+ --> tests/paid_order.test:6:21
+  |
+5 | ann POST /orders/$order/cancel
+6 |     -> cancel_order cancelled
+  |                     ^^^^^^^^^ `cancel_order` does not answer `cancelled`
+  |
+  = why: a test that expects what cannot be answered can only fail
+  = help: its statuses: ok, not_found, order_paid
+
+error[worker_unknown]: a step ends a worker the project does not have
+ --> tests/paid_order.test:5:1
+  |
+4 |     -> create_order ok
+5 | charge $order ends threw
+  | ^^^^^^ not a worker
+  |
+  = why: a worker is ended by its action's name
+  = help: the project's workers: charge_payment
+
+error[ending_never]: a step ends a worker as it never ends
+ --> tests/paid_order.test:5:28
+  |
+4 |     -> create_order ok
+5 | charge_payment $order ends cancel_order
+  |                            ^^^^^^^^^^^^ `charge_payment` never names it
+  |
+  = why: a run can only name an action its own code names, or fail and be given to its `// failed` action
+  = help: the actions it names: payment_charged; or `ends threw`, `ends timed out`, `ends no answer`, which run `payment_failed`
+
+error[cron_unknown]: a step makes a cron late that the project does not have
+ --> tests/paid_order.test:3:1
+  |
+2 |
+3 | purge_codes runs 30s late
+  | ^^^^^^^^^^^ not a cron
+  |
+  = why: a cron is named as its `// [cron]` line names it
+  = help: the project's crons: purge_login_codes
+
+error[late_range]: a step makes a cron later than a server does
+ --> tests/paid_order.test:3:24
+  |
+2 |
+3 | purge_login_codes runs 10m late
+  |                        ^^^ more than 5m
+  |
+  = why: a server holds a cron back by its interval at most, or by five minutes after a run that failed: a test of more shows what no server does
+  = help: `purge_login_codes` is `// every 1m`: write at most `purge_login_codes runs 5m late`
+
+error[value_unknown]: a `$name` has no value here
+ --> tests/paid_order.test:5:45
+  |
+4 |     -> create_order ok
+5 | expect SELECT status FROM orders WHERE id = $ordr
+  |                                             ^^^^^ nothing gave `$ordr` a value
+  |
+  = why: a new id is made by the request that first sends it: before that, no row and no worker can have it
+  = help: send it in a request above, or take it from the database with `let ordr = SELECT ...`; the names with a value here: $order
+
+error[value_known]: a step gives a value to a `$name` that has one
+ --> tests/paid_order.test:5:5
+  |
+4 |     -> create_order ok
+5 | let order = SELECT id FROM orders
+  |     ^^^^^ `$order` has a value already
+  |
+  = why: a name means one value from its first use to the end of the test
+  = help: give this one another name
+
+error[value_inside_text]: a `$name` is inside a text
+ --> tests/paid_order.test:5:45
+  |
+4 |     -> create_order ok
+5 | expect SELECT status FROM orders WHERE id = '$order'
+  |                                             ^^^^^^^^ text, not the value of `$order`
+  |
+  = why: in data and in SQL a name is a whole value: here it would be sent as it is written
+  = help: in SQL a value stands without quotes: `WHERE id = $order`
+
+error[value_in_page_text]: a page's text holds a `$name`
+ --> tests/paid_order.test:7:11
+  |
+6 |     -> get_order ok
+7 |     hides "Order $order"
+  |           ^^^^^^^^^^^^^^ `$order` is not looked up here
+  |
+  = why: the text is looked for as it is written: `hides` would pass, whatever the page shows
+  = help: write what the page says around it; what the app keeps is `expect SELECT ...`
+
+error[sql_refused]: a step's SQL does not run on the project's database
+ --> tests/paid_order.test:3:15
+  |
+2 |
+3 | expect SELECT stock FROM products
+  |               ^^^^^ no such column: stock
+  |
+  = why: it is prepared against the project's migrations, by a handler's rules
+  = help: schema.sql holds the tables as they are now
+
+error[sql_parameter]: a step's SQL has a parameter that is not a `$name`
+ --> tests/paid_order.test:3:8
+  |
+2 |
+3 | expect SELECT status FROM orders WHERE id = ?
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `?` has no value
+  |
+  = why: a parameter with no value is NULL to SQLite, and compares with nothing
+  = help: a parameter is a `$name` of the test: `WHERE id = $lamp`
+
+error[row_columns]: a row has more or fewer values than its SELECT
+ --> tests/paid_order.test:4:8
+  |
+3 | expect SELECT name, inventory FROM products
+4 |     -> Lamp
+  |        ^^^^ 1 where the SELECT has 2
+  |
+  = why: a row is compared whole
+  = help: write a value for each column, with commas between: text that holds a comma is in double quotes
+
+error[rows_unordered]: several rows are expected in no order
+ --> tests/paid_order.test:3:8
+  |
+2 |
+3 | expect SELECT name FROM products
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^ no ORDER BY
+  |
+  = why: SQLite may return the rows of a query with no ORDER BY in any order
+  = help: add `ORDER BY` with a column that tells the rows apart
+
+error[time_backwards]: a step sets the clock back
+ --> tests/paid_order.test:4:1
+  |
+3 | after 1h
+4 | at 2026-01-01 00:00
+  | ^^^^^^^^^^^^^^^^^^^ before the time it is here
+  |
+  = why: time only passes, as for the server: only a test's first step sets where it begins
+  = help: a test begins at 2026-01-01 00:00 unless its first step is `at ...`; after that, write a later time, or `after 10m`
+
+error[page_closed]: a step is on a page nobody opened
+ --> tests/paid_order.test:3:1
+  |
+2 |
+3 | ann sees
+  | ^^^ `ann` has no page open
+  |
+  = why: a press, a text typed and a look are a person's on the page they have open
+  = help: a person opens one first, and it stays open: `ann opens /orders`. `ann GET /orders` reads a page once and keeps none
+

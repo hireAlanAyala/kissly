@@ -598,6 +598,58 @@ test "files: a plain path under /assets/ is said in development, and only there"
     }
 }
 
+test "files: what a page reports is a line of a development server's log, and only there" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    const said = "the page shows an old value\x1b[2J\nerror: \xc3\xa9";
+    {
+        // A server users reach takes it as any address no route has.
+        h.connect_http();
+        const mark = marks.check("a page reports");
+        h.io.inject_post_call(client, "/kissly-report", said, App.engine_build);
+        _ = h.wait_response() orelse return error.TestUnexpectedResult;
+        try mark.expect_not_hit();
+        h.run_until(closed);
+    }
+    h.failures_on_page("tiger_web.db");
+    {
+        h.connect_http();
+        const mark = marks.check("a page reports");
+        h.io.inject_post_call(client, "/kissly-report", said, App.engine_build);
+        const response = h.wait_response() orelse return error.TestUnexpectedResult;
+        // One line, with nothing a terminal acts on.
+        try std.testing.expectEqualStrings(
+            "a page reports: the page shows an old value?[2J?error: ??",
+            mark.message(),
+        );
+        try mark.expect_hit();
+        try std.testing.expectEqualStrings("", response.body);
+        h.run_until(closed);
+    }
+    {
+        // Longer than a line is let be: cut.
+        h.connect_http();
+        const mark = marks.check("a page reports");
+        h.io.inject_post_call(client, "/kissly-report", "a" ** 1100, App.engine_build);
+        _ = h.wait_response() orelse return error.TestUnexpectedResult;
+        try std.testing.expectEqualStrings("a page reports: " ++ "a" ** 1000, mark.message());
+        try mark.expect_hit();
+        h.run_until(closed);
+    }
+    {
+        // Without the engine's header, which another site's page cannot
+        // send, it is no report.
+        h.connect_http();
+        h.server.declines = .{};
+        const mark = marks.check("a page reports");
+        h.io.inject_post(client, "/kissly-report", said);
+        _ = h.wait_response() orelse return error.TestUnexpectedResult;
+        try mark.expect_not_hit();
+    }
+}
+
 test "files: a request that does not keep its connection is sent the file, then closed" {
     var h: TestHarness = undefined;
     try h.init();

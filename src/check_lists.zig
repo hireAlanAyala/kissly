@@ -142,9 +142,9 @@ pub fn values_used(arena: Allocator, steps: []const Step) ![]const ValueUsed {
         },
         .expect => |*expect| try sql_values_add(arena, &values, expect.sql.text),
         .let => |*let| try sql_values_add(arena, &values, let.sql.text),
-        .at, .after, .packs => {},
+        .at, .after, .packs, .runs_late => {},
         // Refused by the parser.
-        .plays => unreachable,
+        .plays, .page => unreachable,
     };
     for (steps) |*step| {
         if (step.action.name_given()) |given| _ = values.orderedRemove(given.text);
@@ -363,8 +363,8 @@ const Expander = struct {
                 filled.shown = packs.name.text;
                 return .{ .packs = filled };
             },
-            .at, .after => return action.*,
-            .plays => unreachable,
+            .at, .after, .runs_late => return action.*,
+            .plays, .page => unreachable,
         }
     }
 

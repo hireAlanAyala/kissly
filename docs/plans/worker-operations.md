@@ -50,7 +50,7 @@ before the change. The worker as built: `docs/internal/lifecycles.md`
 - **Protocol 16**: READY carries the process's role (48 bytes), a
   worker's RESULT names the operation (or none) with its id and data,
   `worker_completion` is gone, `submitted_prefetch` is new
-  (`docs/guide/sidecar-protocol.md`).
+  (`docs/internal/sidecar-protocol.md`).
 - **`ctx.signal`** in the worker's `ctx`, and `ctx.data` (below, Q2).
 - Decisions 1 to 6 are built as ruled: a restart ends an unresolved
   dispatch `no_answer` and runs its failure operation (cause

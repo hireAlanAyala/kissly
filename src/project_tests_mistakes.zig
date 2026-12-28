@@ -380,6 +380,36 @@ const mistakes_client = [_]Mistake{
     },
 };
 
+/// What a regular expression holds hides nothing after it, and of a file
+/// that does not parse nothing is said but that: what the checks that
+/// read text made of it (`annotation_code.zig`), a clock read here, is not.
+const mistakes_code = [_]Mistake{
+    .{
+        .kind = .clock_read,
+        .path = create,
+        .from = "  db.execute(",
+        .to = "  const name = ctx.data.name.replace(/[\"']/g, \"\"); const t = Date.now();\n" ++
+            "  db.execute(",
+        .at = "Date.now()",
+    },
+    .{
+        .kind = .client_file_not_parsed,
+        .path = create,
+        .from = "  db.execute(",
+        .to = "  const t = Date.now();\n  const x = (;\n  db.execute(",
+        .at = "",
+    },
+    // More of them than a build shows.
+    .{
+        .kind = .client_file_not_parsed,
+        .path = create,
+        .from = "  db.execute(",
+        .to = "  Date.now();\n" ** (diagnostic.errors_max + 1) ++
+            "  const x = (;\n  db.execute(",
+        .at = "",
+    },
+};
+
 test "scaffolded project: each mistake is one error, of its kind, at its place" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -396,6 +426,7 @@ test "scaffolded project: each mistake is one error, of its kind, at its place" 
         &mistakes_sdk,
         &mistakes_sql,
         &mistakes_client,
+        &mistakes_code,
     }) |mistakes| {
         for (mistakes) |mistake| {
             mistake_check(shell, project, mistake) catch |err| switch (err) {
@@ -432,6 +463,11 @@ fn mistake_check(shell: *Shell, project: []const u8, mistake: Mistake) !void {
     }
 
     const said = try build_said(shell, project);
+    // Refused before anything is generated.
+    try std.testing.expectError(
+        error.FileNotFound,
+        dir.access("tigerweb/project.generated.zig", .{}),
+    );
     const kind = @tagName(mistake.kind);
     const title = try shell.fmt("error[{s}]: ", .{kind});
     const count = std.mem.count(u8, said, "error[");
@@ -483,7 +519,8 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
     try dir.writeFile(.{ .sub_path = note, .data = worker_file });
     // An action and statuses named with words Zig keeps, `action` and
     // `worker` as a variable and a field, a query's name in quotes, a
-    // number no 64-bit integer holds, and pages that begin like SQL.
+    // number no 64-bit integer holds, pages that begin like SQL, and
+    // quotes, brackets and slashes in regular expressions.
     try dir.writeFile(.{ .sub_path = "src/test.ts", .data = 
         \\import type { RouteRequest, HandleContext, PrefetchContext } from "tigerweb-node";
         \\import type { PrefetchDb, RenderContext, Page } from "tigerweb-node";
@@ -491,7 +528,8 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
         \\// [route] .test
         \\// match POST /test/:id
         \\export function route(req: RouteRequest) {
-        \\  return { id: req.params.id, data: { action: "keep", worker: "none" } };
+        \\  const id = req.params.id.replace(/`/g, "");
+        \\  return { id, data: { action: "keep", worker: "none" } };
         \\}
         \\// [prefetch] .test
         \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
@@ -500,6 +538,7 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
         \\// [handle] .test
         \\export function handle(ctx: HandleContext): string {
         \\  const action = ctx.data.action;
+        \\  if (/[{"']/.test(action)) return "error";
         \\  if (action === "resume") return "error";
         \\  return "ok";
         \\}
@@ -508,6 +547,7 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
         \\  let title = "";
         \\  if (ctx.status === "ok") title = "Update from the shop";
         \\  if (ctx.status === "error") title = "Delete it";
+        \\  title = title.replace(/`|}/g, "");
         \\  page.html(`<!DOCTYPE html><html lang="en"><head><title>${title}</title></head></html>`, {});
         \\}
         \\

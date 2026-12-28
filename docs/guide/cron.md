@@ -141,6 +141,12 @@ bob POST /bikes/$bike/take
     -> take_bike ok
 ```
 
+That works for a time a person's action sets. A time that one cron sets
+and another cron acts on has no such minute in a test: all your crons run
+together there, which they never do on a server. A step makes one of
+them late, `end_holds runs 20s late`, and the test stands in between
+([a cron that comes late](testing-workers-and-time.md#a-cron-that-comes-late)).
+
 ## The batch pattern
 
 A run takes a few rows that are due, marks them, and dispatches their
