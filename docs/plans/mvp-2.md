@@ -750,3 +750,11 @@ faults were business rules. What could have pointed at them:
       other service's clock where it gives one.
 - [ ] Guide, crons: when a cron leaves people until midnight, ask which other
       actions can end the same row sooner.
+- [ ] **A list cut off at its `LIMIT` says nothing** (TigerBeetle's adviser,
+      2026-12-28). The booking action decides "taken" from a list with
+      `LIMIT 25`; a 26th row would be left out in silence. Only the server
+      sees that a list came back full, so part of this is ours. `dev` and
+      `check` could say it: "`live` came back with 25 of 25 rows; were there
+      more?" A page of a long list is full on purpose, so first count on the
+      example applications how often it would speak for nothing. Until then
+      the guide and `AGENTS.md` ask for an `assert`.
