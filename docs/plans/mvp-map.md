@@ -26,7 +26,7 @@ Built, building, next (decided, not begun), open (not decided).
 | Saves kept | Folder, lock, backup, restore (`keep-the-data.md`) | built |
 | Full disk | No save lost, no false alarm, when the disk fills | building |
 | Clock jumps | One wrong clock does not spoil later dates | building |
-| Status | What the server is doing now, and a health address (`repl-and-status.md`) | proposed |
+| Status | What the server is doing now, and a health address (`repl-and-status.md`) | later (owner, 2026-12-27): files first |
 | Server guide | How to put a site on the internet | next |
 | Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | next |
 | Lost answers | Work that was sent and never heard of again | next |
@@ -47,7 +47,7 @@ What it finds may change the order of 4 and 5.
 
 | Name | What it gives | State |
 |---|---|---|
-| Files, the rest | Parts 2 to 5 | next |
+| Files, the rest | Parts 2 to 5, until an application can take a file end to end | building, the first thing now (owner, 2026-12-27) |
 | Webhooks | Another service calls an action, and is checked (`webhooks.md`) | next |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 | REPL | Run one action by hand; print it as a raw HTTP request (`repl-and-status.md`) | proposed |
