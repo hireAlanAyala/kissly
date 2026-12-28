@@ -3,7 +3,8 @@
 When a request fails, your user sees the framework's failure page. It
 says only what is known: that nothing was changed, that it failed, or
 that it was saved and cannot be shown. It never shows why. The why is
-kept for you, under a reference the page shows.
+kept for you, under a reference the page shows. What your page's own
+code is told is in [when a call fails](after-a-write.md#when-a-call-fails).
 
 Under `tiger-web dev` the page shows you the why as well: what your
 handler threw, and the two commands that read and replay it (below,

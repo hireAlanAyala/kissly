@@ -6,6 +6,24 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NEXT](https://github.com/hireAlanAyala/tiger_web/pull/NEXT)
+
+  A page's code knows whether its call was done.
+
+  - Breaking: `await action.<name>(...)` rejects when the server says that nothing was changed: the
+    handler threw, a rule of the table stopped the write, what was sent is too large, the page is
+    out of date. It resolved, and a page that shows a change at once and clears its "saving" mark
+    after the `await` then showed for good what the database does not have. A status of your own, a
+    refusal too, resolves as before, and so does "saved, but the page could not be shown".
+  - Breaking: the error is `NotConfirmed`, for no answer too. It was `NoReply`, and its `detail` is
+    gone. It says one thing, `nothingChanged`: `true`, put back what the page showed; `false`,
+    nobody knows, so put nothing back and send nothing again.
+  - A call that gets no answer and that the page does not catch tells the visitor: "No answer came.
+    It is not known whether this was saved." The page said nothing.
+  - The guide says what a call that fails means for the page, and how to mark several saves at once
+    ("When a call fails", in after-a-write.md). Clear such a mark in `finally`.
+  - The help of `sql_too_long` says that a list is given as its JSON text.
+
 - [#TBD](https://github.com/hireAlanAyala/tiger_web/pull/TBD)
 
   An error says nothing false, and its reason is where the error is.

@@ -91,7 +91,10 @@ try {
   check('a call that is too large says so, and that nothing was changed', await js(`document.getElementById('kissly-failure').textContent`), 'What was sent is too large Nothing was changed. At most 8,192 bytes can be sent at once.')
 
   check('no policy violation: the page, the engine\'s file, the handler, the call and its answer', await js('window.__violations'), [])
-  check('nothing in the console', logs.filter((line) => /error|EXCEPTION|violat/i.test(line)), [])
+  // The handler does not catch the call: the browser says so, once.
+  const left = (line) => line.includes('NotConfirmed: action.add_tally: it was not done; nothing was changed')
+  check('the console says the call was not done, once', logs.filter(left).length, 1)
+  check('and nothing else', logs.filter((line) => /error|EXCEPTION|violat/i.test(line) && !left(line)), [])
 
   // A form of the same size, sent as a navigation: the page that says so,
   // not the browser's own for a connection that was reset.

@@ -360,6 +360,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_query_param.zig",
     "src/project_tests_sql_effects.zig",
     "src/project_tests_client.zig",
+    "src/project_tests_client_outcome.zig",
     "src/project_tests_assets.zig",
     "src/project_tests_accounts.zig",
     "src/project_tests_handle_answers.zig",

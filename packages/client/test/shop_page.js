@@ -120,7 +120,11 @@ async function login() {
 try {
   await home()
   await login()
-  check('nothing in the console', logs.filter((line) => /error|EXCEPTION|violat|kissly/i.test(line)), [])
+  // The page does not catch the call that was too long to send: the
+  // browser says so, once.
+  const left = (line) => line.includes('NotConfirmed: action.create_product: it was not done; nothing was changed')
+  check('the console says that call was not done, once', logs.filter(left).length, 1)
+  check('and nothing else', logs.filter((line) => /error|EXCEPTION|violat|kissly/i.test(line) && !left(line)), [])
 } catch (error) {
   results.push({ name: 'the run', pass: false })
   console.log(`FAIL  the run stopped: ${error.stack ?? error}`)

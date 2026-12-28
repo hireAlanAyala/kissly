@@ -23,7 +23,12 @@
 //! `data-tiger-web-failure` (on `<body>` for a navigation, on the
 //! notice for the engine). It is how tests and tools tell a failure page
 //! from a handler's page (`outcome_of`): there is no response header
-//! for it, because the page is the one channel.
+//! for it, because the page is the one channel. The engine reads it too,
+//! and never the words, to tell the page's code whether its call was
+//! done, changed nothing, or is not known (`noticeSays` in
+//! packages/client/src/arrival.js): a new marker, or another meaning of
+//! one, is a change there. A call that got no answer has no notice from
+//! here; the engine shows one of its own, of this element's look.
 //!
 //! Not configurable by a project: every response is fixed at comptime.
 //!

@@ -2127,7 +2127,8 @@ const texts_sql = .{
         "over " ++ sql_max_text ++ " bytes",
         "the server runs a statement of at most " ++ sql_max_text ++ " bytes, and " ++
             "refuses a longer one when it is run",
-        "write a shorter statement: a list of values is one parameter, " ++
+        "write a shorter statement: a list of values is given as one parameter, its JSON " ++
+            "text (`JSON.stringify(list)`), and read with " ++
             "`WHERE id IN (SELECT value FROM json_each(?1))`",
     ),
     .write_replace = error_text(

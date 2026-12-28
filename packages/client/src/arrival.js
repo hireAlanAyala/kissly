@@ -57,6 +57,8 @@
 //                 live action is answered by its stream's first event),
 //                 else null
 //   stream        { key, instance } for a stream's event, else null
+//   notice        null for an action's own answer; for the framework's
+//                 notice, what its marker says (`noticeSays`)
 //   items         the answer's list, in order: { kind } for a js, signals,
 //                 placement or removal item, or { kind: 'html', targets } with one target
 //                 per top-level element of its markup:
@@ -78,9 +80,13 @@
 //                markup where another stream drew), 'skip-out-of-date'), and
 //                { item, action: 'run' } for every other item, in its place
 //                among them
-//   resolve      the call's promise resolves: every answer the engine
-//                finished with, an ignored one too, but an event of a
-//                replaced stream (its call was resolved when it was replaced)
+//   outcome      what the answer says of the call it answers, and so how
+//                its promise ends: 'done' resolves it, 'nothing changed'
+//                and 'not known' reject it, saying which. An action's own
+//                answer is 'done' whatever status it gave, and when it is
+//                ignored too: the action was carried out. So is an answer
+//                rule 3 ignores, a notice too: a later call of the same
+//                read is on the page, and nothing is left to undo.
 //   stopStreams  close every stream and open none again
 //   report       an ignored answer development says: one the rules do not
 //                expect. Rules 1 and 3 and an instance's first event that
@@ -89,6 +95,22 @@
 //                the record keeps every decision with its reason.
 
 export const failureId = 'kissly-failure'
+
+// What a notice of the framework says was done, by its marker (the value of
+// `data-tiger-web-failure`, src/framework/failure_page.zig), never by its
+// words. The server gives the four of the second group only where the
+// action's transaction was never begun or was rolled back, and the first
+// only after its commit. A marker that is none of these says nothing.
+export function noticeSays(marker) {
+  switch (marker) {
+    case 'saved-not-shown': return 'done'
+    case 'nothing-applied':
+    case 'failed':
+    case 'not-done':
+    case 'out-of-date': return 'nothing changed'
+    default: return 'not known'
+  }
+}
 
 export function initial(build) {
   assert(typeof build === 'string')
@@ -171,6 +193,7 @@ export function isOpen(state, key) {
 export function arrive(state, facts) {
   assert(facts.call === null || (facts.call.order > 0 && typeof facts.call.read === 'boolean'))
   assert(facts.stream === null || facts.stream.instance > 0)
+  assert(facts.notice === null || outcomes.includes(facts.notice))
   const next = copy(state)
 
   if (facts.build !== next.build) {
@@ -179,7 +202,10 @@ export function arrive(state, facts) {
     const steps = markupSteps(facts, (target) =>
       target.kind === 'element' && target.id === failureId && target.onPage ? 'apply' :
         'skip-out-of-date')
-    return decided(next, true, 'an answer of another build: its notice alone', steps, true, true)
+    // Without a marker it is no notice: another build's own answer, which
+    // the server does not give, says nothing.
+    return decided(next, true, 'an answer of another build: its notice alone', steps,
+      facts.notice ?? 'not known', true)
   }
 
   const key = facts.stream === null ? null : facts.stream.key
@@ -188,7 +214,7 @@ export function arrive(state, facts) {
     const current = !next.outOfDate && stream !== undefined && stream.open &&
       stream.instance === facts.stream.instance
     if (!current) return decided(next, false, 'rule 1: an event of a replaced or closed stream',
-      [], false, false)
+      [], 'not known', false)
   }
   // Whether this event is its instance's first: what it repeats is then
   // the page as it was loaded, reopened or called for (section 5).
@@ -199,21 +225,22 @@ export function arrive(state, facts) {
     const applied = next.readApplied[facts.call.op]
     if (applied !== undefined && applied > facts.call.order) {
       return decided(next, false, 'rule 3: a later call of this read action was applied', [],
-        true, false)
+        'done', false)
     }
   }
+  const outcome = facts.notice ?? 'done'
 
   const steps = markupSteps(facts, (target) => targetAction(next, target, key))
   if (key !== null) claim(next, facts, steps, key)
   if (facts.call !== null && facts.call.read) next.readApplied[facts.call.op] = facts.call.order
 
   if (key !== null && next.streams[key].lastSum === facts.sum) {
-    if (first) return decided(next, false, sameSumFirst, [], true, false)
-    return decided(next, false, sameSumLater, [], true, false, true)
+    if (first) return decided(next, false, sameSumFirst, [], outcome, false)
+    return decided(next, false, sameSumLater, [], outcome, false, true)
   }
   if (key !== null)
     next.streams[key].lastSum = steps.every((step) => step.action === 'apply') ? facts.sum : null
-  return decided(next, true, 'applied', inOrder(facts, steps), true, false)
+  return decided(next, true, 'applied', inOrder(facts, steps), outcome, false)
 }
 
 // The markup steps with a run step for each other item, in the
@@ -299,10 +326,13 @@ export const sameSumLater =
   'the same sum as the previous event of this stream instance (a server sends no unchanged ' +
   're-render)'
 
-function decided(state, apply, reason, steps, resolve, stopStreams, report = false) {
+const outcomes = ['done', 'nothing changed', 'not known']
+
+function decided(state, apply, reason, steps, outcome, stopStreams, report = false) {
+  assert(outcomes.includes(outcome))
   if (!apply) assert(steps.length === 0)
   if (apply) assert(!report)
-  return { state, decision: { apply, reason, steps, resolve, stopStreams, report } }
+  return { state, decision: { apply, reason, steps, outcome, stopStreams, report } }
 }
 
 function copy(state) {
