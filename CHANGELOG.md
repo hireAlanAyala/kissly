@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
 
   Tests sign a person in with one line.
 
@@ -19,7 +19,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - `they` and `plays` are words of the format: a person of a test cannot be called either.
   - Play a list only for what the test is not about ("Steps that every test needs", in testing.md).
 
-- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
 
   One worker whose service is slow or silent no longer stops the others.
 
@@ -45,7 +45,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Breaking: in `tiger-web check` one worker alone runs at most 14 times at once. A test that ends
     a fifteenth before one of those is told that it waits to run.
 
-- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
 
   The guide says what people building a whole application had to find out.
 
@@ -58,7 +58,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     you have, set `noEmit` and `allowImportingTsExtensions` in `tsconfig.json`.
   - `tiger-web check` no longer notes names of one or two letters as one letter apart.
 
-- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
 
   A site's first start is safe, and what goes wrong in it is said once.
 
