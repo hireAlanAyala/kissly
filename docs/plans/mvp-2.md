@@ -176,8 +176,12 @@ statuses). Labelled twice, 92% of the steps agreed: under five points
 between two runs means nothing. The costliest left, in this order:
 
 - [ ] Signing a person in, written out in every test: all four agents wrote
-  a script to write it. The idea to come back to is in
-  `../internal/decision-repeat-checks.md`: actions that live in `tests/`.
+  a script to write it. Asked again of the TigerBeetle adviser: not actions
+  that live in `tests/` (they drift from what production does), but a named
+  list of steps that runs the real actions, `ann plays sign_in {...}`. No
+  writes, conditions or lists within lists; every step says its status;
+  only the person's cookie and the database carry over; a failure shows the
+  step and the line that played it. New syntax: the owner's to rule.
 - [ ] The 16 places all workers share: fair workers, being built.
 - [ ] What the guide does not say, found by experiment: that no page shows
   an application of some size and how it is cut into actions, crons and
