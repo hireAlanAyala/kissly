@@ -94,6 +94,30 @@ Said in the guide: a name the developer's code damages is stored as text,
 and its file is deleted after two hours; a name built into the SQL text
 is not seen.
 
+**Built, first part** (2026-12-27; nothing of it is reached by a server yet):
+
+- [x] The name, its finder, and vectors for other languages
+  (`framework/pack_name.zig`, `packages/vectors/pack_name_vectors.json`). The
+  search costs 11 microseconds for an ordinary 60 KiB, and 0.9 ms for 256 KiB
+  of forged names, the dearest text there is.
+- [x] The contract and its limits (`pack_store.zig`), one test of it for
+  every store (`pack_contract.zig`), and two fuzzers.
+- [x] Three stores: memory, slow and unsure by default (`pack_memory.zig`);
+  the folder (`pack_folder.zig`); the cloud (`pack_cloud.zig`, `pack_call.zig`,
+  `pack_sign.zig`), tried against a server of ours that misbehaves in every
+  way of the table in `pack-r2.md`.
+- [x] The cloud store against a real bucket, on Cloudflare R2, 2026-12-27:
+  66 calls in 16 s, every case held, among them a list from a given name
+  on. The one refusal was the upload that begins too late, refused as it
+  should be. `./zig/zig build scripts -- pack-bucket` does it again, with
+  `PACK_ADDRESS`, `PACK_KEY_ID` and `PACK_SECRET` set.
+- [x] AWS's five examples of a signature, compared with AWS's own pages the
+  same day: all are as printed there.
+- [ ] Still silent here: a worker's `pack` makes "a name of its own kind"
+  (section 2), and the ruled form has two letters, `p` and `v`. Another
+  letter is text today, so one can be added.
+- [ ] What the server's start owes: the clock's check, core dumps off, the
+  random key's table, and a refusal without a bucket.
 
 What follows is the design as approved. Two reviews of its first version,
 one in TigerBeetle's manner and one by GPT, are answered in section 9.

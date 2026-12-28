@@ -17,7 +17,7 @@ Built, building, next (decided, not begun), open (not decided).
 | Clear errors | An error says what, where and why (`errors.md`) | step 1 of 6 at its end |
 | Random requests | `check` invents requests and finds what tests miss (`check.md`) | building |
 | Syntax fixes | Five small rules already decided (`mvp-2.md`) | building |
-| Files | A page sends a photo, a worker reads it (`pack.md`) | part 1 of 5 building |
+| Files | A page sends a photo, a worker reads it (`pack.md`) | part 1 of 5 built, and tried on a real bucket |
 
 ## 2. Safe to run
 

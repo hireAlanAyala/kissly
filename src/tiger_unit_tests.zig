@@ -166,6 +166,17 @@ comptime {
     _ = @import("framework/files.zig");
     _ = @import("framework/testing/paths.zig");
     _ = @import("framework/testing/port_held.zig");
+    _ = @import("framework/testing/tls_server.zig");
+    _ = @import("framework/testing/bucket_server.zig");
+    _ = @import("framework/pack_name.zig");
+    _ = @import("framework/pack_store.zig");
+    _ = @import("framework/pack_link.zig");
+    _ = @import("framework/pack_memory.zig");
+    _ = @import("framework/pack_contract.zig");
+    _ = @import("framework/pack_folder.zig");
+    _ = @import("framework/pack_sign.zig");
+    _ = @import("framework/pack_call.zig");
+    _ = @import("framework/pack_cloud.zig");
     _ = @import("framework/time.zig");
     _ = @import("framework/auth.zig");
     _ = @import("framework/secrets.zig");
@@ -338,6 +349,7 @@ const excluded_files = [_][]const u8{
     "src/hmac_session_benchmark.zig",
     "src/wal_parse_benchmark.zig",
     "src/route_match_benchmark.zig",
+    "src/pack_name_benchmark.zig",
     "src/state_machine_benchmark.zig",
     // Test binaries of their own, each built with options this one
     // does not have (the path of the built server; the scaffold).
