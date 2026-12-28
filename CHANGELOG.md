@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#TBD](https://github.com/hireAlanAyala/tiger_web/pull/TBD)
+- [#168](https://github.com/hireAlanAyala/tiger_web/pull/168)
 
   A server that cannot save goes on answering pages, says what is wrong once, and saves again by
   itself.
@@ -24,7 +24,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A database that may not be written, one that is damaged and one that is no database any more
     are causes of their own in the failure record. All were `database_fault`.
 
-- [#TBD](https://github.com/hireAlanAyala/tiger_web/pull/TBD)
+- [#167](https://github.com/hireAlanAyala/tiger_web/pull/167)
 
   An error says nothing false, and its reason is where the error is.
 
@@ -55,6 +55,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     write-ahead log is format 7; older logs are read.
   - Every line of the log about a request or a worker begins with its reference and names the
     action.
+
+- [#161](https://github.com/hireAlanAyala/tiger_web/pull/161)
+
+  The first recipe is "Chaining actions", and teaches what to do when a feature
+  is too big for one action: save where the job is, and let the next step pick it up.
 
 - [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
 
