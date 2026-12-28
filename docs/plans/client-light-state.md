@@ -404,6 +404,8 @@ ruled.
 
 ## The order of dispatch
 
+(To change, decided 2026-12-27: `saves-in-order.md`.)
+
 There is no gate and no queue: a call is sent when it is made, and two
 writes in flight may cross. What they do to each other is the
 application's. Each call carries where it stands in the order its page

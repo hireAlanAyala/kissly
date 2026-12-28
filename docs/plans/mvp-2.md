@@ -289,7 +289,7 @@ each: `../internal/client-heavy-pages.md`):
 - [ ] Two answers that cross, each drawing the whole table, leave the
   older value on the page. The guide is to teach the two ways out: answer
   with only what was written, or keep one call away at a time.
-  To be designed after that: the framework does a page's saves, and
+  Designed: `saves-in-order.md`. The framework does a page's saves, and
   shows their answers, in the order they were made (`ctx.dispatch` has
   it already), and what a lost one holds up.
 - [ ] When these three are built, write the three pages again, and count the

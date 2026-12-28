@@ -36,8 +36,10 @@ Built, building, next (decided, not begun), open (not decided).
 
 | Name | What it gives | State |
 |---|---|---|
-| Attack and fix | Three turns on the booking application: what still gets through | turn 1: 14 of 14 fixed; turn 2: 8 of 9, and a ninth kept in two places of three; turn 3 next |
+| Attack and fix | Three turns on the booking application: what still gets through | turn 1: 14 of 14 fixed; turn 2: 8 of 9, and a ninth kept in two places of three; turn 3: 9 of 9, none left |
 | Interface trial | A table edited in place, a board dragged about, a drawing, on the default primitives: how far signals carry them (`mvp-2.md`) | done: no new primitive needed; seven things to teach or mend |
+| Failed saves | A save that was not done goes to `catch`; no answer is said (`../internal/client-heavy-pages.md`) | building |
+| Saves in order | A page's saves happen in the order they were made (`saves-in-order.md`) | designed; tried on the trial pages next |
 
 What it finds may change the order of 4 and 5.
 
@@ -57,7 +59,7 @@ What it finds may change the order of 4 and 5.
 |---|---|---|
 | Written tests, auditor's list | Built (`action-tests.md`, `check.md`) | built |
 | Worker endings | `check` tries each way a worker can end | next |
-| A worker's own code | A test runs what a worker does, not only what it is told: a refund tried again with a new key pays twice, and no test sees it (`mvp-2.md`, the booking application's first point) | open, to be designed |
+| A worker's own code | A test runs what a worker does, not only what it is told: a refund tried again with a new key pays twice, and no test sees it (`worker-code-tests.md`) | designed; the owner sees the syntax first |
 | Maybe | The developer names what must be tried | next |
 | Crashes | A crash, and the same request sent again | next |
 | Page tests | A page is tried without a browser (`page-tests.md`) | next |
