@@ -181,7 +181,8 @@ between two runs means nothing. The costliest left, in this order:
   list of steps that runs the real actions, `ann plays sign_in {...}`. No
   writes, conditions or lists within lists; every step says its status;
   only the person's cookie and the database carry over; a failure shows the
-  step and the line that played it. New syntax: the owner's to rule.
+  step and the line that played it. Approved by the owner, 2026-12-27;
+  being built.
 - [ ] The 16 places all workers share: fair workers, being built.
 - [ ] What the guide does not say, found by experiment: that no page shows
   an application of some size and how it is cut into actions, crons and
