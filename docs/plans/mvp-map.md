@@ -109,6 +109,8 @@ application without us?
 | Crashes | A crash, and the same request sent again | next |
 | Worker endings | `check` tries each way a worker can end | built |
 | Rule breaker | Leaves out each condition and names those no test noticed. Measured on the booking application: it would name 12 of the 36 faults that got through, 6 with a test one can write today, on a list of 139 lines | after the gaps above; its cheapest part only |
+| Database's floor | The nine promises without which nothing else holds, each with its test and its break (`database-guarantees.md`, steps 1 to 3) | designed |
+| Ordinary JavaScript | The build accepts it, and refuses a mistake that stands behind it (`mvp-2.md`, "The build's structure") | regular expressions: building |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 
 **Experiment 3: the same repair application**, with the faults that
@@ -138,8 +140,6 @@ syntax, and each change would have to be made in every language.
 
 | Name | What it gives | State |
 |---|---|---|
-| Database promises, database adapter | What any database must keep, and SQLite's part set apart (`database-guarantees.md`, `../internal/decision-database-adapter.md`) | promises begun; before a language |
-| Shared core, Rust | One core under every language, then the second one (`multi-language-adapters.md`) | Rust stopped, until the owner says |
 | One durable thing | The database is all there is to keep; the server's own log goes (`one-durable-thing.md`) | designed |
 | Lost answers | Work that was sent and never heard of again. Until then an application needs a cron that asks again, as "Ask, don't trust" has | designed |
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | designed |
@@ -172,6 +172,27 @@ gave; tests of a worker's own code, until real applications ask
 (`../internal/decision-workers-carry.md`).
 
 ## MVP 3.0
+
+It begins with **the three contracts** (owner, 2026-12-28): not a new
+adapter, but one place for what each side must keep, so that Kissly stays right
+as it grows. Each is the same thing three times: a list of rules, for each rule
+the tests that hold it, and a deliberate break that a test must catch. A rule
+with no test is shown as open.
+
+| Name | What it gives | State |
+|---|---|---|
+| The readers' contract | What the build must accept and must refuse in handler code and SQL, one reader for each language (`mvp-2.md`, "The build's structure") | designed |
+| The database's contract | The rest of the 35 promises, SQLite's part set apart (`database-guarantees.md`) | begun |
+| The language's contract | How its process starts, answers and ends, and the bytes it sends (`multi-language-adapters.md`); held against TypeScript | designed |
+| Shared core, then Rust | One core under every language, then the second one, held to the three contracts | Rust stopped, until the owner says |
+
+Two parts do not wait (stage 3), as the first outside person meets them in 2.0:
+
+- the floor of the database's promises: "saved" is said only of what was
+  saved, and a saved thing survives a killed server;
+- ordinary JavaScript the build misreads, and the mistakes it hides.
+
+Then:
 
 | Name | What it gives | State |
 |---|---|---|
