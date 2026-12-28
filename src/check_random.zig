@@ -287,8 +287,13 @@ pub const Random = struct {
             }
             const status = std.posix.waitpid(pids[ended], 0).status;
             ended += 1;
-            if (!std.posix.W.IFEXITED(status)) return error.RandomRunsEnded;
-            if (std.posix.W.EXITSTATUS(status) != 0) return error.RandomRunsEnded;
+            if (!std.posix.W.IFEXITED(status) or std.posix.W.EXITSTATUS(status) != 0) {
+                var buffer: [64]u8 = undefined;
+                std.io.getStdErr().writer().print("note: a process of the random runs {s}\n", .{
+                    lane_ended_text(&buffer, status),
+                }) catch {};
+                return error.RandomRunsEnded;
+            }
         }
         // Only now: a lane begun after another was taken, on a machine
         // with fewer cores than lanes, would be a copy with its counts.
@@ -306,6 +311,7 @@ pub const Random = struct {
         if (pid != 0) return pid;
 
         assert(random.requests == 0);
+        lane_process = true;
         random.runs = runs;
         // The processes there are are the first one's to ask and to end.
         assert(random.kept == null);
@@ -909,6 +915,35 @@ pub const Random = struct {
         try buffered.flush();
     }
 };
+
+/// Whether this process is a copy that makes random runs. What goes wrong
+/// in one comes back as a finding, and the first process shows it once,
+/// with the server's own line when it plays the found test: a copy that
+/// printed the server's errors would print one for each of the hundred
+/// times its runs came to the same mistake (`check_main.zig`'s log).
+pub var lane_process: bool = false;
+
+/// How a process ended that did not end well, from what `waitpid` said
+/// of it: the error that follows can only guess.
+fn lane_ended_text(buffer: *[64]u8, status: u32) []const u8 {
+    if (std.posix.W.IFSIGNALED(status)) {
+        return std.fmt.bufPrint(buffer, "was ended by signal {d}", .{
+            std.posix.W.TERMSIG(status),
+        }) catch unreachable;
+    }
+    assert(std.posix.W.IFEXITED(status));
+    return std.fmt.bufPrint(buffer, "ended with exit code {d}", .{
+        std.posix.W.EXITSTATUS(status),
+    }) catch unreachable;
+}
+
+test "random: how a process of the runs ended is said" {
+    var buffer: [64]u8 = undefined;
+    // What `waitpid` gives for a kill, an abort and an exit of 1.
+    try std.testing.expectEqualStrings("was ended by signal 9", lane_ended_text(&buffer, 9));
+    try std.testing.expectEqualStrings("was ended by signal 6", lane_ended_text(&buffer, 6 | 0x80));
+    try std.testing.expectEqualStrings("ended with exit code 1", lane_ended_text(&buffer, 0x100));
+}
 
 /// The line of an ending no run gave, and why.
 fn ending_line(writer: anytype, worker: []const u8, how: []const u8, why: []const u8) !void {

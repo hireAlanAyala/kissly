@@ -71,6 +71,10 @@ const rows_fixed_max = 64;
 /// that only asked for more would see what their ends do too seldom.
 const workers_running_max = 4;
 
+/// The most requests sent about one worker's row before it is ended, or
+/// after: one is often refused, and more would be a run about one row.
+const pursuit_requests_max = 3;
+
 /// The most runs of crons a run's own time passes give, by their
 /// intervals. What it bounds: how long a run takes, a millisecond or two
 /// for each.
@@ -173,6 +177,39 @@ const WorkerPlan = struct {
     /// for is ended a handful of times in a whole check, and chance
     /// would give that handful one ending twice and another never.
     given: u32 = 0,
+    /// How many of them were followed to be ended again (`Pursuit`).
+    twice_given: u32 = 0,
+};
+
+/// A worker seen running, and the request that asked for it: the place
+/// in `sent` of the one made just before it began, when there is one.
+const Ran = struct { place: u32, id: u128, request: ?u32 };
+
+/// The requests sent next about one worker's row. A worker's end is
+/// tried where it matters by them, and not when chance brings a request
+/// to that row.
+const Pursuit = struct {
+    /// The worker, by its place in `endings`, and its id.
+    place: u32,
+    id: u128,
+    row: Touched,
+    /// The requests yet to send.
+    left: u32,
+    kind: Kind,
+    /// `twice`: the ending it gets when it is asked for again, and
+    /// whether it was.
+    second: u32 = 0,
+    asked: bool = false,
+
+    const Kind = enum {
+        /// While the worker runs: what is done to an order while its
+        /// bank is asked is done before the bank answers. The worker is
+        /// ended after the requests.
+        late,
+        /// After the worker ended: a request that asks for it again for
+        /// the same id (a retry) has it ended a second time.
+        twice,
+    };
 };
 
 pub const Generator = struct {
@@ -200,6 +237,10 @@ pub const Generator = struct {
     follow: u32 = 0,
     again: u32 = 0,
     ends: u32 = 0,
+    /// Of a hundred: workers whose row is acted on before they are
+    /// ended, and ends whose row is acted on after.
+    late: u32 = 0,
+    twice: u32 = 0,
 
     names: std.ArrayListUnmanaged(Name) = .empty,
     names_made: u32 = 0,
@@ -213,6 +254,13 @@ pub const Generator = struct {
     plan: ?Plan = null,
     /// By the place of each worker in `endings`.
     workers: []WorkerPlan = &.{},
+    /// By the same: the actions whose requests asked for it in this run.
+    askers: []std.ArrayListUnmanaged(*const Choice) = &.{},
+    /// The workers that ran when the last steps were made.
+    ran: std.ArrayListUnmanaged(Ran) = .empty,
+    /// The last step made, when it is a request: its place in `sent`.
+    request_last: ?u32 = null,
+    pursuit: ?Pursuit = null,
     cron_runs: u64 = 0,
     /// The steps being made: `let`s, then the one that uses them.
     made: std.ArrayListUnmanaged(Step) = .empty,
@@ -228,6 +276,8 @@ pub const Generator = struct {
         generator.follow = prng.range_inclusive(u32, 20, 80);
         generator.again = prng.range_inclusive(u32, 1, 10);
         generator.ends = prng.range_inclusive(u32, 5, 40);
+        generator.late = prng.range_inclusive(u32, 20, 100);
+        generator.twice = prng.range_inclusive(u32, 20, 100);
 
         const actions = generator.inputs.actions.values();
         assert(actions.len > 0);
@@ -261,6 +311,8 @@ pub const Generator = struct {
             assert(plan.planned < worker.endings.len);
         }
         generator.workers = workers;
+        generator.askers = try arena.alloc(std.ArrayListUnmanaged(*const Choice), workers.len);
+        for (generator.askers) |*askers| askers.* = .empty;
     }
 
     fn rows_fixed_add(generator: *Generator, key: u32) !void {
@@ -411,6 +463,11 @@ pub const Generator = struct {
         generator.made = .empty;
         generator.names = .empty;
         try generator.names.appendSlice(generator.arena, names);
+        try generator.running_see(running);
+        generator.request_last = null;
+        if (generator.plan == null and generator.pursuit != null) {
+            if (try generator.pursuit_next(running)) return generator.made.items;
+        }
         if (generator.plan == null and running.len > 0) {
             if (running.len >= workers_running_max or generator.chance(generator.ends)) {
                 if (try generator.worker_end(running)) return generator.made.items;
@@ -422,6 +479,7 @@ pub const Generator = struct {
         // Twice at most: a plan made in the first is begun in the second.
         for (0..2) |_| {
             if (try generator.request_next()) |request| {
+                generator.request_last = @intCast(generator.sent.items.len);
                 try generator.sent.append(generator.arena, request);
                 try generator.step_add(.{ .request = request });
                 return generator.made.items;
@@ -483,20 +541,168 @@ pub const Generator = struct {
         return true;
     }
 
+    /// Which workers began since the last steps were made: the request
+    /// made then asked for them. One of them may be pursued (`late`).
+    fn running_see(generator: *Generator, running: []const Running) !void {
+        const arena = generator.arena;
+        var ran: std.ArrayListUnmanaged(Ran) = .empty;
+        for (running) |*run| {
+            const place = generator.endings.index_of(run.worker).?;
+            const before: ?Ran = for (generator.ran.items) |*seen| {
+                if (seen.place == place and seen.id == run.id) break seen.*;
+            } else null;
+            if (before) |seen| {
+                try ran.append(arena, seen);
+                continue;
+            }
+            try ran.append(arena, .{
+                .place = place,
+                .id = run.id,
+                .request = generator.request_last,
+            });
+            if (generator.request_last) |request| try generator.asker_add(place, request);
+            if (generator.pursuit) |*pursuit| {
+                if (pursuit.kind != .twice) continue;
+                if (pursuit.place == place and pursuit.id == run.id) pursuit.asked = true;
+                continue;
+            }
+            if (!generator.chance(generator.late)) continue;
+            const row = try generator.row_of(run.id) orelse continue;
+            generator.pursuit = .{
+                .place = place,
+                .id = run.id,
+                .row = row,
+                .left = generator.prng.range_inclusive(u32, 1, pursuit_requests_max),
+                .kind = .late,
+            };
+        }
+        generator.ran = ran;
+    }
+
+    fn asker_add(generator: *Generator, place: u32, request: u32) !void {
+        const name = generator.sent.items[request].expected.action.text;
+        const asker = for (generator.choices) |*choice| {
+            if (std.mem.eql(u8, choice.action.name, name)) break choice;
+        } else return;
+        for (generator.askers[place].items) |known| if (known == asker) return;
+        try generator.askers[place].append(generator.arena, asker);
+    }
+
+    /// The row a worker's id names, and who wrote to it last; null when
+    /// no table has it.
+    fn row_of(generator: *Generator, id: u128) !?Touched {
+        const digits = try std.fmt.allocPrint(generator.arena, "{x:0>32}", .{id});
+        var from = generator.touched.items.len;
+        while (from > 0) {
+            from -= 1;
+            const touched = generator.touched.items[from];
+            if (std.mem.eql(u8, touched.value, digits)) return touched;
+        }
+        const keys = try generator.tables.holders(digits);
+        if (keys.count() == 0) return null;
+        return .{ .key = generator.key_random(keys), .value = digits, .who = generator.person() };
+    }
+
+    /// The next step of what is pursued. False when it is over and no
+    /// step was made.
+    fn pursuit_next(generator: *Generator, running: []const Running) !bool {
+        const pursuit = &generator.pursuit.?;
+        const runs: ?Running = for (running) |*run| {
+            if (run.id != pursuit.id) continue;
+            if (generator.endings.index_of(run.worker).? == pursuit.place) break run.*;
+        } else null;
+        const kind = pursuit.kind;
+        if (kind == .twice and pursuit.asked) {
+            const second = pursuit.second;
+            generator.pursuit = null;
+            // Two alike cannot be told apart by a step: neither is ended.
+            const again = runs orelse return false;
+            return try generator.worker_end_how(again, second);
+        }
+        if (kind == .late and runs == null) {
+            generator.pursuit = null;
+            return false;
+        }
+        if (pursuit.left == 0) {
+            generator.pursuit = null;
+            if (kind == .late) return try generator.worker_end_turn(runs.?);
+            return false;
+        }
+        pursuit.left -= 1;
+        const choice = try generator.pursuit_choice(pursuit) orelse {
+            generator.pursuit = null;
+            return false;
+        };
+        var context: Context = .{
+            .action = choice.action,
+            .vary = generator.vary,
+            .junk = 0,
+            .focus = pursuit.row,
+        };
+        const who = if (generator.chance(80)) pursuit.row.who else generator.person();
+        const request = try generator.request_make(&context, who);
+        generator.request_last = @intCast(generator.sent.items.len);
+        try generator.sent.append(generator.arena, request);
+        try generator.step_add(.{ .request = request });
+        return true;
+    }
+
+    /// An action that names the pursued row: after an end, half the time
+    /// one that was seen to ask for the worker, whatever this run's
+    /// weights are.
+    fn pursuit_choice(generator: *Generator, pursuit: *const Pursuit) !?*const Choice {
+        const askers = generator.askers[pursuit.place].items;
+        if (pursuit.kind == .twice and askers.len > 0 and generator.chance(50)) {
+            const from = generator.prng.index(askers);
+            for (0..askers.len) |turn| {
+                const asker = askers[(from + turn) % askers.len];
+                if (place_naming(asker.action, pursuit.row.key, false) != null) return asker;
+            }
+        }
+        return try generator.choice_naming(pursuit.row.key);
+    }
+
     /// End a worker: the first of its kind as this run was dealt, each
     /// after it with the next of its endings. False when it is not known
     /// what its id is called.
     fn worker_end(generator: *Generator, running: []const Running) !bool {
+        return try generator.worker_end_turn(generator.running_choose(running));
+    }
+
+    /// End this one with the ending whose turn it is. Its row may be
+    /// pursued after it (`twice`): with the ending it would get if it is
+    /// asked for again, the same one first, then the one after it, so
+    /// that the runs come to every pair.
+    fn worker_end_turn(generator: *Generator, chosen: Running) !bool {
+        const place = generator.endings.index_of(chosen.worker).?;
+        const count: u32 = @intCast(generator.endings.workers[place].endings.len);
+        const plan = &generator.workers[place];
+        const how = (plan.planned + plan.given) % count;
+        if (!try generator.worker_end_how(chosen, how)) return false;
+        plan.given += 1;
+        if (generator.pursuit != null or !generator.chance(generator.twice)) return true;
+        const row = try generator.row_of(chosen.id) orelse return true;
+        const shift = (generator.run / count + plan.twice_given) % count;
+        plan.twice_given += 1;
+        generator.pursuit = .{
+            .place = place,
+            .id = chosen.id,
+            .row = row,
+            .left = generator.prng.range_inclusive(u32, 1, pursuit_requests_max),
+            .kind = .twice,
+            .second = (how + shift) % count,
+        };
+        return true;
+    }
+
+    fn worker_end_how(generator: *Generator, chosen: Running, how_place: u32) !bool {
         const arena = generator.arena;
-        const chosen = generator.running_choose(running);
         const place = generator.endings.index_of(chosen.worker).?;
         const worker = &generator.endings.workers[place];
-        const plan = &generator.workers[place];
         const digits = try std.fmt.allocPrint(arena, "{x:0>32}", .{chosen.id});
         const id = check_failure.name_of(generator.names.items, digits) orelse return false;
 
-        var how = worker.endings[(plan.planned + plan.given) % worker.endings.len];
-        plan.given += 1;
+        var how = worker.endings[how_place];
         // The run has had its time: the application is told the same of
         // one whose process was lost.
         if (how == .timed_out and !generator.time_passes(chosen.seconds_left)) how = .no_answer;
@@ -1792,6 +1998,7 @@ test "random steps: a worker's first end is the one its run was dealt" {
         generator.run = @intCast(run);
         generator.cron_intervals_ms = &crons;
         generator.prng = PRNG.from_seed(run);
+        _ = try generator.stories();
         try generator.begin();
         try generator.names.append(arena, .{ .name = "mine", .value = .{ .text = id } });
 
@@ -1848,10 +2055,107 @@ test "random steps: a worker's first end is the one its run was dealt" {
     // An id no step has named cannot be written: nothing is ended.
     var generator = test_generator(arena, &inputs, &tables);
     generator.endings = &endings;
+    _ = try generator.stories();
     try generator.begin();
     try testing.expect(!try generator.worker_end(&running));
     try testing.expectEqual(@as(usize, 0), generator.made.items.len);
     try testing.expectEqual(@as(u32, 0), generator.workers[0].given);
+}
+
+test "random steps: a worker's row is acted on while it runs, and after it ended" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = arena_state.allocator();
+    var database = try check_random_tables.TestDatabase.init(arena, tmp.dir, test_tables);
+    defer database.deinit();
+
+    var inputs = try check_random_inputs.test_inputs(arena,
+        \\ann POST /lamps {"id": "$lamp"}
+        \\    -> make_lamp ok
+        \\ann POST /lamps/$lamp/light
+        \\    -> light_lamp ok
+    );
+    // As the test, played, taught it.
+    const lamp = "0a" ** 16;
+    try inputs.run_begin(arena, database.path);
+    const made = try inputs.request_before(arena, "/lamps", "{\"id\": \"" ++ lamp ++ "\"}");
+    try database.execute("INSERT INTO lamps VALUES ('" ++ lamp ++ "')");
+    try inputs.request_after("make_lamp", made);
+    const lit = try inputs.request_before(arena, "/lamps/" ++ lamp ++ "/light", null);
+    try inputs.request_after("light_lamp", lit);
+    inputs.run_end();
+
+    var tables = try Tables.open(arena, database.path);
+    defer tables.close();
+
+    const endings = try Endings.make(arena, &.{.{
+        .name = "glow",
+        .failure = "glow_failed",
+        .named = &.{},
+    }}, &.{});
+    const names = [_]Name{.{ .name = "mine", .value = .{ .text = lamp } }};
+    const running = [_]Running{
+        .{ .worker = "glow", .id = stdx.parse_uuid(lamp).?, .seconds_left = 30 },
+    };
+    // Run 0 is dealt `threw`, and gives the same to one asked for again;
+    // run 3 is dealt the same, and gives that one the ending after it.
+    const seconds = [_]std.meta.Tag(check_steps.Ending){ .threw, .no_answer };
+    for ([_]u32{ 0, 3 }, seconds) |run, second| {
+        var generator = test_generator(arena, &inputs, &tables);
+        generator.endings = &endings;
+        generator.run = run;
+        _ = try generator.stories();
+        try generator.begin();
+        for (generator.choices) |*choice| choice.weight = 1;
+        generator.late = 100;
+        generator.twice = 100;
+
+        // It began: one to three requests about its row, then its end.
+        var before: u32 = 0;
+        var mine: u32 = 0;
+        const first = while (true) {
+            const steps = try generator.next(&names, &running);
+            const last = &steps[steps.len - 1].action;
+            if (last.* == .worker_end) break last.worker_end;
+            try testing.expectEqualStrings("light_lamp", last.request.expected.action.text);
+            if (std.mem.eql(u8, last.request.path.text, "/lamps/$mine/light")) mine += 1;
+            before += 1;
+        };
+        try testing.expect(before >= 1);
+        try testing.expect(before <= pursuit_requests_max);
+        try testing.expect(mine >= 1);
+        try testing.expect(first.ending == .threw);
+        try testing.expectEqual(Pursuit.Kind.twice, generator.pursuit.?.kind);
+
+        // It ended: a request about its row. That asks for it again,
+        // and it is ended at once, as the pair says.
+        const after = try generator.next(&names, &.{});
+        try testing.expect(after[after.len - 1].action == .request);
+        const again = try generator.next(&names, &running);
+        try testing.expectEqual(@as(usize, 1), again.len);
+        try testing.expect(again[0].action.worker_end.ending == second);
+        try testing.expectEqual(@as(?Pursuit, null), generator.pursuit);
+        // The request before it began is what asked for it.
+        try testing.expectEqual(@as(usize, 1), generator.askers[0].items.len);
+        try testing.expectEqualStrings("light_lamp", generator.askers[0].items[0].action.name);
+    }
+
+    // A run that pursues nothing ends it when its turn comes, and sends
+    // what it would.
+    var generator = test_generator(arena, &inputs, &tables);
+    generator.endings = &endings;
+    _ = try generator.stories();
+    try generator.begin();
+    generator.late = 0;
+    generator.twice = 0;
+    generator.ends = 100;
+    const steps = try generator.next(&names, &running);
+    try testing.expect(steps[0].action == .worker_end);
+    try testing.expectEqual(@as(?Pursuit, null), generator.pursuit);
 }
 
 test "random steps: data is written as a person spaces it" {

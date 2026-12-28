@@ -427,6 +427,36 @@ every seed as before. The shop as it is: nothing, ten seeds. Time: none
 that can be measured (ten seeds twice, processor seconds 31.3 and 29.5
 before, 29.9 and 30.6 after).
 
+### Twice and late
+
+Built 2026-12-28. A run follows a worker on its row (`Pursuit` in
+`src/check_random_steps.zig`), by a share of its own of the workers it
+sees begin and of those it ends:
+
+- **Late**: one to three requests that name the worker's row, by the
+  run's own weights and mostly from the person who wrote to it, and then
+  the worker's end.
+- **Twice**: after an end, one to three requests that name the row, half
+  of them by an action that was seen to ask for this worker in the run
+  (learned from which request a worker began after; no table says it).
+  When the worker runs again for the same id it is ended at once: the
+  same way as before in the first runs, then one further along in its
+  endings, so that the runs come to every pair.
+
+Two faults planted in the shop, ten seeds: a second failed charge of one
+order (`payment_failed` asserts) 10; a product deleted while its image is
+processed (`image_failed` writes no row) 7, and 8 once a run follows from
+a fifth to all of the workers that begin, as it does those it ends, and
+no longer from none to three fifths. The seven had a cause that was
+counted: a check asks for `process_image` about 15 times, a third of them
+were followed, and one request in eight about a product deletes it. The
+six faults of the endings, measured again with this: 10, 10, 9, 9, 5, 3
+(they were 10, 10, 6, 4, 3, 1): a row that is followed is reached
+deeper. The twelve: 100 of 120. The shop as it is: nothing.
+
+The fuzzer's stand-in application has no retry, so a second end is tried
+by the unit test and by the planted fault, not by the fuzzer.
+
 ## What the test of the inputs found
 
 The shop's real server, 10,000 requests a run, ten seeds a bug. A bug

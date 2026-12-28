@@ -375,7 +375,9 @@ from the database which row each id names. It then sends that in other
 orders, twice, as someone else, with other amounts, longer lists, fields
 left out, and ids of rows that are gone or are another table's. A worker
 they ask for is ended in each way it can end, whether a test of yours
-ends it so or not.
+ends it so or not. Before it ends, requests are sent about its row: a
+cancel while the card is charged. After it ended they are sent again, and
+a worker that a retry asks for a second time is ended a second time.
 
 This is the shop, where someone had forgotten that a stranger may send
 the id of an order that is not theirs:

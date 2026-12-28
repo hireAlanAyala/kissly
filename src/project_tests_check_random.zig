@@ -416,5 +416,9 @@ fn check_run(shell: *Shell, exit: u8) !std.process.Child.RunResult {
     const result = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
     errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
+    // The server's own line for a failure action that did not commit is
+    // shown as the found test is played and shortened, and not once more
+    // for each run that came to it (some hundreds, past what is read).
+    try std.testing.expect(std.mem.count(u8, result.stderr, "dispatch held") < 100);
     return result;
 }

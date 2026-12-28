@@ -17,6 +17,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     names, are tried on rows you did not think of.
   - A mistake in an action that a worker's end runs is found. It was passed over: a run left out
     an end whose action did not answer `ok`, and what that action had done wrong with it.
+  - A worker is followed. While it runs, a run sends one to three requests about its row and
+    then ends it: what is done to an order while its bank is asked is done before the bank
+    answers. After it ended, a run sends requests about its row again, and a worker asked for
+    again for the same id (a retry) is ended a second time: the same way first, then each
+    other way.
+  - The server's error line for a failure action that did not commit (`dispatch held`) is
+    printed as the found test is played, and no longer once for every random run that came
+    to the same mistake.
+  - When a process of the random runs ends before it says what it found, a line says how: the
+    signal that ended it, or its exit code. The message guessed at memory.
   - The report names the ends no run gave, on `never ended` lines: an action a worker names that
     no test ends it with, and a worker none of the requests asked for.
 
