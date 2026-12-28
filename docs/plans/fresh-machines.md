@@ -36,7 +36,7 @@ Four causes hold thirteen of the sixteen findings.
 |---|---|---|
 | The guide was true only on the machine it was written on | The deployment page is a test: its commands are taken out of the page and run on a new 1 GB machine while people save. It types nothing that is not in a command of the page, and its times are the ones the guide quotes | next |
 | **A start changes the database before it knows that the rest will work.** The migrations run before the handlers are loaded, so a new version with a new table and a missing key leaves a site down that only a restored backup brings back. Nobody has met it yet | Another order inside `start`: everything that can refuse comes first, then the migration, then the first visitor. Then one sentence is true: a start that failed changed nothing, point the link back | building |
-| What a command needs is found out by something else failing: the kernel, node, 47 seconds of compiling | One rule: a command checks what it needs before it downloads, compiles or changes anything, and refuses in its own words. Machines that each lack one thing hold it, in the same test | with the mends |
+| What a command needs is found out by something else failing: the kernel, node, 47 seconds of compiling | One rule: a command checks what it needs before it downloads, compiles or changes anything, and refuses in its own words. Machines that each lack one thing hold it, in the same test | designed, `start-checks.md`; built after the start's order |
 | There is no release yet: no address, no version, the builder's folder inside | A release script | the owner says when |
 
 **Before anyone else runs it** (owner, 2026-12-28, open to all of these): the first
@@ -52,13 +52,14 @@ site starts, takes visitors, and fails at the first payment or mail. Only a
 developer who thought of it, and wrote a check that runs when the file is loaded,
 learns it at the start, one key at a time.
 
-- [ ] A project says which keys it needs, and `start` refuses without them,
-  before it changes anything, naming every missing one at once. It names keys and
-  never prints a value.
+- [ ] The guide shows three lines for the top of a handler file, which name
+  every missing key at once. They are enough once the handlers are loaded before a
+  table is changed (the start's order, being built): a start that lacks a key then
+  changes nothing. `start-checks.md`, delivery 5.
 
-Where it would be said is open. A sketch, not decided: a line in `.tigerweb`,
-`needs = CARD_KEY, MAIL_KEY`. The design of what a command checks first weighs it
-(being written), and the syntax is the owner's to choose.
+A declared list, `needs = CARD_KEY, MAIL_KEY` in `.tigerweb`, would be a little
+better and waits: no application has met the mistake
+(`../internal/decision-new-primitives.md`). The design: `start-checks.md`.
 
 It needs no new primitive for settings. `.tigerweb` is the one for the whole
 project, and there are four places in all:
