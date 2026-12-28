@@ -214,11 +214,17 @@ fn names_note(out: anytype, file: *const File) !void {
     }
 }
 
+/// The shortest name taken for another misspelt.
+const one_letter_size_min = 3;
+
 /// Whether two names differ by one letter: another, one more or one
 /// less, or two that changed places. Not by a digit: `$lamp1` and
-/// `$lamp2` are two of a kind.
+/// `$lamp2` are two of a kind. Nor when the shorter has one letter or
+/// two: `$a` and `$b` are names somebody chose, and every such pair of a
+/// test would be noted.
 fn one_letter_apart(a: []const u8, b: []const u8) bool {
     if (a.len > b.len) return one_letter_apart(b, a);
+    if (a.len < one_letter_size_min) return false;
     if (b.len - a.len > 1) return false;
     const start = std.mem.indexOfDiff(u8, a, b) orelse return false;
     if (std.ascii.isDigit(b[start])) return false;
@@ -239,7 +245,7 @@ const testing = std.testing;
 test "one_letter_apart" {
     const apart = [_][2][]const u8{
         .{ "order", "ordr" },   .{ "order", "odrer" }, .{ "order", "orden" },
-        .{ "order", "orders" }, .{ "lamp", "blamp" },
+        .{ "order", "orders" }, .{ "lamp", "blamp" },  .{ "ann", "ana" },
     };
     for (apart) |pair| {
         try testing.expect(one_letter_apart(pair[0], pair[1]));
@@ -248,6 +254,8 @@ test "one_letter_apart" {
     const other = [_][2][]const u8{
         .{ "lamp1", "lamp2" }, .{ "lamp", "lamp2" }, .{ "order", "order" },
         .{ "order", "odrre" }, .{ "a", "abc" },      .{ "ann", "bob" },
+        .{ "a", "b" },         .{ "x", "xy" },       .{ "ab", "ac" },
+        .{ "ab", "ba" },       .{ "me", "mea" },
     };
     for (other) |pair| {
         try testing.expect(!one_letter_apart(pair[0], pair[1]));

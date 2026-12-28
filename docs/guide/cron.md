@@ -86,6 +86,9 @@ in milliseconds, the same in both.
   a table with a time column (`send_at`), and the cron queries it.
   Write the handle so that running it again does no harm: mark what it
   did in the same transaction.
+- **What is due stays as it was until a run.** An action that asks whether
+  a hold is over compares its time with `ctx.now`, and does not trust the
+  status that the cron will write.
 
 ## The batch pattern
 

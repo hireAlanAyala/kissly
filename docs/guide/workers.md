@@ -314,7 +314,8 @@ the server submits it:
   room. A second `worker` call in it throws, and the action does
   not commit: for a named action, the failure action runs with
   `named`. To start several workers from what a worker found, write
-  rows and dispatch them from a request or a cron.
+  rows and let a cron dispatch them
+  ([the batch pattern](cron.md#the-batch-pattern)).
 
 Such an action may also have an address of its own (a `[route]`
 and a `[render]`): requested by a browser it routes and renders as any
@@ -556,6 +557,37 @@ it (a refund's row id), and pass it in the data.
 The framework does not hand the worker an identity of its own for the
 attempt, on purpose: only you know what counts as "the same effect".
 
+**When nobody is there to press "try again"**, a cron does, with the key
+in the row. If the first charge went through, the answer is that charge:
+
+```ts
+// [cron] .ask_again
+// every 1m
+
+// [prefetch] .ask_again
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return {
+    unknown: db.queryAll(
+      "SELECT id, price_cents, charge_key FROM repairs WHERE charge = 'unknown' ORDER BY id LIMIT 4",
+      [],
+    ),
+  };
+}
+
+// [handle] .ask_again
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  for (const repair of ctx.prefetched.unknown) {
+    db.execute("UPDATE repairs SET charge = 'asking' WHERE id = ?1", [repair.id]).expectRows(1);
+    worker.charge_card(repair.id, { amount: repair.price_cents, key: repair.charge_key });
+  }
+  return "ok";
+}
+```
+
+If the first charge did not go through, this one does. Where the person
+must not be charged any more, let a second worker only look the key up, if
+the service can.
+
 ## Other rules
 
 - **The build knows the names.** `worker.charge_paymnet(...)` with no
@@ -575,8 +607,6 @@ attempt, on purpose: only you know what counts as "the same effect".
   them.
 - **What you pass is taken when you call.** Changing the object
   afterwards does not change what the worker receives.
-- **A named or failure action's handle can dispatch the next
-  worker**, the same way, and only one.
 
 ## When the server cannot write its log
 
@@ -673,20 +703,6 @@ What it cannot do, and you should plan for:
 | Dispatches waiting or running at once | 16, and 16 more held. Past that, the request whose handler asks for one more is refused and nothing of it is saved: the user gets the framework's failure page, saying nothing was changed and to try again |
 
 Past the first two the call throws, in the handler that made it.
-
-## Watching it work
-
-The example shop does all of this (`examples/ecommerce-ts`): creating
-an order dispatches `charge_payment`, which names `payment_charged` or
-`payment_declined` and fails to `payment_failed`; completing one
-dispatches `send_order_email`; and giving a product an image dispatches
-`process_image`.
-
-```
-POST /orders                      {"id": "...", "items": [...]}
-GET  /orders/<id>                 ... payment: charging
-GET  /orders/<id>                 ... payment: paid (ch_...)
-```
 
 For a page that shows a loading bar until the worker is done, see the
 recipe [Chaining actions](../../site/docs/recipes/chaining-actions.md).

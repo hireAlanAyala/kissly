@@ -34,19 +34,42 @@ pub fn check(shell: *Shell, project: []const u8) !void {
 }
 
 /// A handler with a mistake of type in it: that error, at its line, and
-/// nothing else.
+/// nothing else. So a file imported by its name with `.ts`, from an action
+/// and from a test as the guide writes them, is no error.
 pub fn mistake_check(shell: *Shell, project: []const u8) !void {
     const path = "src/mistaken.ts";
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
+    const helper_path = "src/mistaken_amount.ts";
+    try dir.writeFile(.{ .sub_path = helper_path, .data = "export const cents = 5;\n" });
+    defer dir.deleteFile(helper_path) catch {};
+
+    // Deleted only when it was not there: it is then empty.
+    try dir.makePath("tests");
+    defer dir.deleteDir("tests") catch {};
+
+    const test_path = "tests/mistaken_amount.test.ts";
+    try dir.writeFile(.{
+        .sub_path = test_path,
+        .data =
+        \\import assert from "node:assert/strict";
+        \\import { cents } from "../src/mistaken_amount.ts";
+        \\
+        \\assert.equal(cents, 5);
+        \\
+        ,
+    });
+    defer dir.deleteFile(test_path) catch {};
+
     try dir.writeFile(.{
         .sub_path = path,
         .data =
         \\import type { RouteRequest } from "tigerweb-node";
+        \\import { cents } from "./mistaken_amount.ts";
         \\
         \\export function id_of(req: RouteRequest): number {
-        \\  return req.params.id;
+        \\  return cents > 0 ? req.params.id : 0;
         \\}
         \\
         ,
@@ -55,7 +78,7 @@ pub fn mistake_check(shell: *Shell, project: []const u8) !void {
 
     const result = try tsc(shell, project);
     try std.testing.expectEqualStrings(
-        "src/mistaken.ts(4,3): error TS2322: " ++
+        "src/mistaken.ts(5,22): error TS2322: " ++
             "Type 'string' is not assignable to type 'number'.\n",
         result.stdout,
     );

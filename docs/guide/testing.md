@@ -114,7 +114,9 @@ offered one is accepted. A test of the first says nothing of the second,
 and that is where a mistake stays: when 88 mistakes were made on purpose
 in an application with 71 tests, sixteen had no test to notice them,
 most in a second place the rule was written. After writing a test, look
-for every other action that makes the same decision.
+for every other action that makes the same decision. A page that says what
+an action will answer ("you can book again") is such a place: open the
+page and send the action in one test.
 
 ## Who does what
 
@@ -202,8 +204,10 @@ ann POST /login/verify {"email": "ann@example.com", "code": "$code"}
     -> verify_login_code ok
 ```
 
-`$code` is then a value like any other, in data, paths and SQL. Ann is
-signed in from here on, as `ann` has the cookie she was given.
+`$code` is then a value like any other, in data, paths and SQL. In data
+it keeps its quotes, and one that was read as a number arrives as a
+number: `{"at": "$when"}`. Ann is signed in from here on, as `ann` has the
+cookie she was given.
 
 `let` is also how to have a value that is wrong on purpose:
 `let wrong = SELECT printf('%06d', (code + 1) % 1000000) FROM login_codes`.
@@ -266,7 +270,11 @@ ann POST /orders/$order/cancel
 ```
 
 A failed end names the action as well, `-> payment_failed ok`, as the
-step itself does not say which runs.
+step itself does not say which runs. A worker that names no action when
+all went well can be ended only in these three ways.
+
+A worker that a [cron](cron.md) asked for is ended in the same way, by
+the id the cron gave it, after the `after` in which the cron ran.
 
 Until you end it, the worker is running, and you can test what may be
 done meanwhile. A test that ends with a worker still running fails, and
@@ -330,12 +338,18 @@ bob POST /login/verify {"email": "bob@example.com", "code": "$code_bob"}
 ```
 
 - **`after 10m`** lets time pass: a number and `s`, `m` or `h`.
-- **`at 2026-12-24 18:00`** is a moment, in UTC. As the first step it is
-  when the test begins; later, the time until then passes.
+- **`at 2026-12-24 18:00`** is a moment, in UTC, to the minute. As the
+  first step it is when the test begins; later, the time until then
+  passes. For seconds, `after 5s` follows it.
 
 [Crons](cron.md) that fall due while time passes run then, each at its
 time. The first run of one is a whole interval after the test begins. A
 worker you have not ended is timed out when its timeout passes.
+
+What is due comes a moment before the cron that acts on it, and people act
+in that moment too. To stand in it, begin with `after 5s`. With a cron of
+every 10 seconds, what Ann then does ends five seconds before a run,
+however many whole minutes later that is.
 
 One step runs at most 50,000 actions, crons among them, and fails past
 that. A cron of every minute runs 43,200 times in 30 days, so a month may
@@ -364,7 +378,9 @@ refused too. The cure is to have the same request in a test where it is
 answered `ok`.
 
 A test you have never seen fail may be wrong. Break the rule in your
-handler, run `check`, and put it back.
+handler, run `check`, and put it back. Leave the status where it is,
+`if (false && already) return "already_voted";`: with the status gone, the
+build stops at the `render` that still has words for it.
 
 ## Requests you did not write
 
@@ -593,6 +609,3 @@ other programs do to your rows, or what a worker's own code does.
   nothing else.
 - **Speed, and the machine.** Many people at once, a full disk and a
   power cut are not here.
-- **Rules you have not written down.** The requests `check` makes up
-  reach what your code says must not be. What it does not say, they pass
-  over.

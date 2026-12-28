@@ -16,6 +16,11 @@ could change the same row between your check and your write. Here they
 cannot: one change runs at a time, from reading its rows to saving its
 writes, so what your handler checked is still true when it saves.
 
+A rule over several rows is therefore the handler's as well. Two spans of
+time that may not overlap: read in `prefetch` one that does, for the new
+one from `?1` to `?2` (`WHERE starts_at < ?2 AND ends_at > ?1 LIMIT 1`), and
+answer with a status when there is one.
+
 | The rule is about | It goes | When it is broken |
 |---|---|---|
 | What a person may do, and when | The handler: a status of its own | The person is told why |
@@ -288,12 +293,11 @@ it holds is a comment above it. To know which part failed, write two:
 `assert(a); assert(b);`, not `assert(a && b);`.
 
 What it can see: the rows as `prefetch` read them, before this
-handler's writes. They are current: the server runs one request that
-writes at a time, from reading its rows to saving its writes, so no
-other write lands in between.
+handler's writes. They are current, as one change runs at a time.
 
 What it cannot see: what its own writes do (`db.execute` runs after the
-handler returns, and tells it nothing), rows its `prefetch` did not
+handler returns, and tells it nothing; the writes run in order, and the SQL
+of each sees those before it), rows its `prefetch` did not
 read, and anything after the save. A rule about the row a write leaves
 behind is a `CHECK`.
 
@@ -304,8 +308,8 @@ fails (`VALUES (...)` or `DEFAULT VALUES`; `OR ABORT`, `OR FAIL` and
 than one: an `UPDATE`, a `DELETE`, an upsert (`ON CONFLICT`, 1 when it
 updates, 0 for `DO NOTHING`), `INSERT OR IGNORE` (0 when ignored),
 `INSERT ... SELECT`, an `INSERT` of several rows, and a write that
-begins with `WITH`. Each of those ends with `.expectRows(1)` (any whole
-number), or `.expectRows("any")` for one that may rightly change any
+begins with `WITH`. Each of those ends with `.expectRows(1)` (a whole
+number written out, not a variable), or `.expectRows("any")` for one that may rightly change any
 number; the build refuses one that does not (`write_rows_unstated`,
 naming its form). The server compares SQLite's count of the rows the
 statement changed, in the transaction: a difference fails the
@@ -350,7 +354,15 @@ The build holds the render to that list, both ways: the render has a
 branch for every status its handle returns (`render_status_missing`),
 and tests for none its handle does not return
 (`render_status_unreturned`), so a misspelled or a left-over branch
-stops the build.
+stops the build. So each `return` has its status written out. A function
+that several handles share says what is wrong, and each handle returns it:
+
+```ts
+switch (problem(ctx.data.name)) {
+  case "name_missing": return "name_missing";
+  case "name_too_long": return "name_too_long";
+}
+```
 
 What counts is a test of `ctx.status` itself, in the render function:
 
@@ -529,10 +541,8 @@ db.execute(
 ).expectRows(1);
 ```
 
-rather than `SET inventory = ?2` with `source.inventory - qty`. Today
-both give the same result, because the row the handler read is current
-(above). Written relative, the write is right on its own, and the
-`CHECK` judges the value the database actually holds after it.
+rather than `SET inventory = ?2` with `source.inventory - qty`. Both give
+the same result today. Written relative, the write is right on its own.
 
 A value the user sets is the exception. The shop's `update_product`
 writes the price and stock the user typed, as they typed them: that is
@@ -696,6 +706,3 @@ the same rule holds there. See [sessions](sessions.md).
   guide recommends none.
 - **No undoing of a migration.** The way back is the copy made before
   it, or a new migration.
-
-What was considered, and why it was not built:
-`docs/internal/decision-application-rules.md`.

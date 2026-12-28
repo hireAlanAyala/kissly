@@ -35,6 +35,32 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 }
 ```
 
+### What a user may do: staff and customers
+
+A role is a row of yours, and each action that needs one reads it:
+
+```ts
+staff: db.query(
+  "SELECT staff.role FROM users JOIN staff ON staff.email = users.email WHERE users.id = ?1",
+  [ctx.user],
+),
+```
+
+```ts
+if (!ctx.prefetched.staff) return "not_staff";
+```
+
+Read it in every action, not only on the page that has the button: a
+request can be written by hand. Somebody who loses the role loses it at
+once, signed in or not.
+
+The first owner has nobody to let them in, so a migration writes that row
+(`INSERT INTO staff (email, role) VALUES ('owner@example.com', 'owner');`,
+in `schema.sql` too). A [test](testing.md) gets its owner in the same way:
+it signs in with that address.
+
+### Who has neither
+
 The action a worker names, its failure action and a cron's run
 are not asked for by a browser: their `ctx.visitor` and `ctx.user` are
 `null`. A worker's own function is given neither.
@@ -114,9 +140,20 @@ The example's `handlers/logout_everywhere.ts` does the second.
 - A revoke takes effect only if the handle's writes are saved, as a
   sign-in does.
 - An action a worker submits and a cron may revoke (`{ revoke: userId }`),
-  for an account closed by a job. They cannot sign a browser in.
+  for an account closed by a job.
 - A handle that revokes is a write, even with no `db` call: rebuild the
   project after adding one.
+
+## A page for people who are signed in
+
+`handle` returns a status, and `render` sends the browser on:
+
+```ts
+case "signed_out":
+  page.html(`<!DOCTYPE html><title>Sign in</title><a href="/login">Sign in</a>`, {});
+  page.run("location.replace(url)", { url: "/login" });
+  return;
+```
 
 ## What a session does not do
 

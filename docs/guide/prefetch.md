@@ -83,6 +83,11 @@ ways to the time (`Intl.DateTimeFormat().format()` with no date,
 them out of handlers. A worker is exempt: it is where the outside is
 reached.
 
+So a setting that a handler needs (an opening hour, a fee) is a constant
+in a file your handlers import, or a row, when it changes without a
+deployment. The address and the key of a service are the worker's, which
+reads them from `process.env`.
+
 The id `route` returns is 32 lowercase hex digits (dashes are allowed
 and removed), or none at all (`id` left out, or null): then
 `ctx.id` is `null` in every phase, and a query given it finds no row, as
@@ -149,9 +154,9 @@ ordinary object: log it, spread it, `JSON.stringify` it. A copy
 
 ## Rules
 
-- **Not `async`, no `await`.** There is nothing to wait for: the
-  queries have not run when `prefetch` returns. Because of that, one
-  query cannot use another's rows. If the second read depends on the
+- **Its parameters are named `ctx` and `db`**, used or not.
+- **One query cannot use another's rows**: none has run when `prefetch`
+  returns. If the second read depends on the
   first, write it as one SQL statement (a join, a subquery, `IN`).
 - **Return every query, by name, in the order you make them.** A query
   may be held in a name first:
@@ -187,20 +192,8 @@ Nothing to read is `return {};`.
 
 ## What you see when a rule is broken
 
-The build refuses what it can read from the source:
-
-```
-error[prefetch_async]: a [prefetch] is async
- --> src/get_order.ts:8:8
-  |
-7 | // [prefetch] .get_order
-8 | export async function prefetch(ctx, db) {
-  |        ^^^^^ async
-  |
-  = in: [prefetch] .get_order
-  = why: a prefetch declares what to read and the server reads it: it runs no query itself
-  = help: remove `async` and return the queries: `return { order: db.query(...) };`
-```
+The build refuses what it can read from the source, and says what to write
+instead.
 
 The database is yours only in the function it is given to: in a prefetch
 and a handle, the second parameter is named `db`, and all you do with it
@@ -291,7 +284,8 @@ says so too: the lines of an order that holds at most ten end with
 `LIMIT 10`, and so does a `json_each` of at most ten ids. A row past the
 number is not read, and nothing says so: where there may be more, ask for
 one more than is shown ([pagination](pagination.md)). A count is one row,
-`db.query`.
+`db.query`. Without an `ORDER BY` the rows may come in any order, and in
+another one tomorrow.
 
 The parameters are the second argument, one list written in the call,
 `?1` its first value. It is always given, `[]` when the query takes
@@ -390,8 +384,32 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 }
 ```
 
-Use it instead of `Date.now()`. A handler that reads the system clock
-gets a different time in each function, and a test cannot set it.
+### Local time
+
+A rule in local time ("open from 9", "until the end of the day") needs a
+moment made from a date and an hour there. Two
+days a year are an hour shorter or longer, so count in dates, and turn the
+date into a moment last:
+
+```ts
+const clock = new Intl.DateTimeFormat("sv-SE",
+  { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "medium" });
+
+/** What a clock there shows at a moment: "2026-12-24 18:00:00". */
+export function local(ms: number): string {
+  return clock.format(ms);
+}
+
+/** The moment a clock there shows a day and a time: "2026-12-24", "18:00". */
+export function moment(day: string, time: string): number {
+  const wanted = Date.parse(`${day}T${time}Z`);
+  const ahead = (ms: number) => Date.parse(local(ms).replace(" ", "T") + "Z") - ms;
+  return wanted - ahead(wanted - ahead(wanted));
+}
+```
+
+Of an hour that comes twice, when the clocks go back, it gives one of the
+two. One that is skipped becomes the hour after.
 
 ### Which write came first: `now_us`
 
@@ -526,7 +544,9 @@ db.queryAll("SELECT id FROM reminders WHERE send_at <= datetime(?1 / 1000, 'unix
 ```
 
 A date a client sends may be the word `now`: check it in `route`, or the
-action fails. For rows in a random order, read them and choose in
+action fails. `'localtime'` is the zone of the machine the server runs on,
+and nothing refuses it: turn a time into local time in your code
+([above](#local-time)). For rows in a random order, read them and choose in
 `handle` with `ctx.random`. A worker's own queries may ask for both, as
 its code may.
 

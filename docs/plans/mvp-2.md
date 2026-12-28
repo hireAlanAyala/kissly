@@ -135,7 +135,7 @@ What it asks of Kissly, most important first:
    said that somebody else had changed it. Page tests, below.
 5. [ ] **The same id in two tables.** The guide warns of nothing.
    `check`'s random requests are to use ids again, which would find it.
-6. [ ] The guide on roles (staff, customers, the first owner), on local
+6. [x] The guide on roles (staff, customers, the first owner), on local
    dates and hours, and on where a setting a handler needs lives.
 7. [ ] Small: one refused test stops the whole run; `at` takes no
    seconds; `check` does not say that it leaves `.test.ts` files out; the
@@ -226,7 +226,7 @@ another rule, and `check` said so. By the agent's own estimate 15% of the
 effort went to Kissly (30% in the first run); to be counted from the
 records. What it asks of Kissly:
 
-- [ ] An apostrophe in the text of a template inside a template stops the
+- [x] An apostrophe in the text of a template inside a template stops the
   build with "render has no body here": a wrong reason, and a wrong refusal.
 - [ ] Sign-in mails took every worker's place, and refunds waited behind
   them: fair workers (`workers-places-and-lost-work.md`), two complaints.
@@ -235,7 +235,7 @@ records. What it asks of Kissly:
 - [ ] A test cannot take a value out of a page and send it back.
 - [ ] When a cron runs within a test has to be worked out by hand; it caused
   most first failures of new tests.
-- [ ] The guide has no page about moving to a newer Kissly, and nothing says
+- [x] The guide has no page about moving to a newer Kissly, and nothing says
   that a Dockerfile still starts the server with an option that is gone.
 - [ ] Notes that say nothing is wrong bury the lines that matter in what
   `check` prints.
@@ -254,7 +254,7 @@ effort, by the agent's estimate. What it asks of Kissly beside turn 1's:
 - [ ] The step of a test that ends in `no_room` does not say what that is.
 - [ ] A test that names a new status is refused by the build on the code
   before the fix, so it cannot be seen to fail there.
-- [ ] The note "written once, a letter from" was shown 18 times and was
+- [x] The note "written once, a letter from" was shown 18 times and was
   never right.
 
 **The interface trial** (asked for by the owner, 2026-12-27, running): the
@@ -460,7 +460,7 @@ In the server and the build:
 - [ ] `integration_tests.zig` picks a free port, closes it and starts a
   server on it, so another test can take it first: the likely cause of
   one failed run on 2026-12-26, whose log did not show the server's error.
-- [ ] `<button id="insert">` in a render is refused by the build, which
+- [x] `<button id="insert">` in a render is refused by the build, which
   takes the word for SQL (seen in the trial of `page-tests.md`).
 - [ ] SQL's `'localtime'` and `'utc'`, and `total_changes()`, are not
   refused, though their answers do not come from what the handler was

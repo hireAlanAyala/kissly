@@ -251,12 +251,13 @@ pub const Random = struct {
                 continue;
             }
             const status = std.posix.waitpid(pids[ended], 0).status;
-            const number = ended;
             ended += 1;
             if (!std.posix.W.IFEXITED(status)) return error.RandomRunsEnded;
             if (std.posix.W.EXITSTATUS(status) != 0) return error.RandomRunsEnded;
-            try random.lane_take(number);
         }
+        // Only now: a lane begun after another was taken, on a machine
+        // with fewer cores than lanes, would be a copy with its counts.
+        for (0..lanes_count) |number| try random.lane_take(@intCast(number));
     }
 
     /// A copy of this process, with all that the tests taught it. Its
@@ -269,6 +270,7 @@ pub const Random = struct {
         const pid = try std.posix.fork();
         if (pid != 0) return pid;
 
+        assert(random.requests == 0);
         random.runs = runs;
         // The processes there are are the first one's to ask and to end.
         assert(random.kept == null);

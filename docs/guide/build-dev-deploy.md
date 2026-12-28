@@ -622,6 +622,23 @@ docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 - The server applies the migrations an older database lacks when the
   container starts.
 
+## Move to a newer Kissly
+
+Put the new `tiger-web` in the place of the old one. In the project, run
+`tiger-web build`, then `tiger-web check`. The build brings its own
+`node_modules/tigerweb-node`, and refuses what your handlers may no longer
+say.
+
+It does not read the files `new` once wrote for you, and one of them may
+start the server with a flag that is gone. Make a new project beside yours
+and compare these, and `.gitignore`, `.dockerignore` and `tsconfig.json`:
+
+```
+tiger-web new --ts ../fresh
+diff ../fresh/Dockerfile Dockerfile
+diff ../fresh/.tigerweb .tigerweb
+```
+
 ## Other commands of the server
 
 | | |
