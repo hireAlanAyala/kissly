@@ -22,7 +22,7 @@ const Object = pack_name.Object;
 
 /// Another label than a name's, under the same key: a link is never a
 /// name, nor the other way round.
-const mac_label = "kissly-pack.link.v1";
+pub const mac_label = "kissly-pack.link.v1";
 
 const until_mark = "?until=";
 const until_digits = 16;

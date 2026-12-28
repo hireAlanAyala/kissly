@@ -177,6 +177,8 @@ comptime {
     _ = @import("framework/pack_sign.zig");
     _ = @import("framework/pack_call.zig");
     _ = @import("framework/pack_cloud.zig");
+    _ = @import("framework/pack_admission.zig");
+    _ = @import("framework/pack_pass.zig");
     _ = @import("framework/time.zig");
     _ = @import("framework/auth.zig");
     _ = @import("framework/secrets.zig");

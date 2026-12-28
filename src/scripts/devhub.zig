@@ -608,6 +608,7 @@ const coverage_events_max = .{
     .streams = 10_000,
     .worker_lifecycle = 10_000, // Not measured.
     .files = 20_000, // Its default: most events are a tick.
+    .packs = 5_000, // Its default.
     .supervisor = 3_000, // Not measured.
 };
 

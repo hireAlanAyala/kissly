@@ -3820,6 +3820,13 @@ test "packs: one key for a database's life, and a file is claimed once" {
         defer s.deinit();
 
         try std.testing.expectEqual(first, try s.packs_begin(&first));
+    }
+    {
+        // Kept before any file is: names were given with it.
+        var s = try TestStorage.init(path);
+        defer s.deinit();
+
+        try std.testing.expectEqual(first, try s.packs_begin(&second));
         s.begin();
         try std.testing.expect(!s.pack_claimed("a"));
         try std.testing.expect(s.pack_claim("a"));

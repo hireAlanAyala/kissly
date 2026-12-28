@@ -10,7 +10,9 @@ const stdx = @import("stdx");
 const auth = @import("framework/auth.zig");
 const failure_record = @import("framework/failure_record.zig");
 const marks = @import("framework/marks.zig");
+const constants = @import("framework/constants.zig");
 const pack_name = @import("framework/pack_name.zig");
+const pack_pass = @import("framework/pack_pass.zig");
 const pack_store = @import("framework/pack_store.zig");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const sim_io = @import("sim_io.zig");
@@ -400,4 +402,290 @@ test "packs: many names of old private files, each looked for in the rows" {
     try (try post_two_trips(&h, "{}")).expect_ok();
     try std.testing.expectEqual(35, h.packs.rows_names.count());
     try std.testing.expect(row_saved(&h, "a"));
+}
+
+// =====================================================================
+// An upload: the pass, the file, "done", and the save.
+// =====================================================================
+
+/// What the server says about an upload (`pack_pass.Answer`), as a page
+/// reads it.
+const Said = struct {
+    put: []const u8 = "",
+    pass: []const u8 = "",
+    name: []const u8 = "",
+    again_ms: u32 = 0,
+    why: []const u8 = "",
+    refused: []const u8 = "",
+    words: []const u8 = "",
+    after_s: u32 = 0,
+};
+
+const Page = struct {
+    h: *TestHarness,
+    arena: std.heap.ArenaAllocator,
+
+    fn init(h: *TestHarness) Page {
+        return .{ .h = h, .arena = std.heap.ArenaAllocator.init(std.testing.allocator) };
+    }
+
+    fn deinit(page: *Page) void {
+        page.arena.deinit();
+    }
+
+    fn post(page: *Page, path: []const u8, body: []const u8) !Said {
+        const h = page.h;
+        h.prepare_next_request();
+        h.io.inject_post(TestHarness.http_slot, path, body);
+        // At most the deadline of a request, which is longer than the
+        // harness waits.
+        const response = h.wait_response() orelse h.wait_response() orelse
+            return error.TestUnexpectedResult;
+        try std.testing.expectEqual(200, response.status_code);
+        const arena = page.arena.allocator();
+        return std.json.parseFromSliceLeaky(Said, arena, try arena.dupe(u8, response.body), .{
+            .ignore_unknown_fields = true,
+        });
+    }
+
+    fn done(page: *Page, pass: []const u8) !Said {
+        var body: [256]u8 = undefined;
+        return page.post(pack_pass.path_done, try std.fmt.bufPrint(&body, "{{\"pass\":\"{s}\"}}", .{
+            pass,
+        }));
+    }
+
+    /// Until the store says something, as the engine is to ask.
+    fn done_settled(page: *Page, pass: []const u8) !Said {
+        for (0..100) |_| {
+            const said = try page.done(pass);
+            if (!std.mem.eql(u8, said.why, "cannot_tell")) return said;
+        }
+        return error.TestUnexpectedResult;
+    }
+};
+
+const pass_ask = "{\"size\":9,\"type\":\"image/jpeg\",\"public\":false}";
+
+/// The browser's upload: straight to the store, which the server learns
+/// nothing of.
+fn upload(h: *TestHarness, address: []const u8, bytes: []const u8) void {
+    const object = pack_pass.put_address_read(address, key).?;
+    var call: pack_store.Call = .{ .request = .{ .put = .{ .object = object, .bytes = bytes } } };
+    h.packs_store.submit(&call);
+    for (0..10 * std.time.ms_per_s) |_| {
+        if (call.answer != null) return;
+        h.tick_all();
+    }
+    unreachable; // The store is not slow here.
+}
+
+test "packs: a pass, the upload, done, and a save that names the file" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    const said = try page.post(pack_pass.path, pass_ask);
+    const object = pack_pass.put_address_read(said.put, key).?;
+    try std.testing.expectEqual(.private, object.kind);
+    try std.testing.expectEqual(9, object.size);
+    try std.testing.expectEqual(.jpg, object.extension);
+    // Said too early: ask again, and be given no name.
+    const early = try page.done(said.pass);
+    try std.testing.expectEqualStrings("not_there", early.why);
+    try std.testing.expectEqualStrings("", early.name);
+
+    upload(&h, said.put, "the bytes");
+    const done = try page.done(said.pass);
+    try std.testing.expect(object.equal(&pack_name.read(done.name, key).?));
+    // Asked again, the same.
+    try std.testing.expectEqualStrings(done.name, (try page.done(said.pass)).name);
+
+    var sql_buffer: [sql_size_max]u8 = undefined;
+    h.sidecar.write_sql = row_with(&sql_buffer, "a", done.name);
+    h.prepare_next_request();
+    try (try post(&h)).expect_ok();
+    var key_buffer: [pack_name.key_size_max]u8 = undefined;
+    try std.testing.expect(h.storage.pack_claimed(object.key_write(&key_buffer)));
+}
+
+test "packs: a pass is its visitor's, and a new one is given a cookie with it" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_http();
+    h.io.cookie = .none;
+    // No sidecar is needed, nor asked.
+    h.io.inject_post(TestHarness.http_slot, pack_pass.path, pass_ask);
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    const cookie = (try response.cookie()) orelse return error.TestUnexpectedResult;
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    const arena = page.arena.allocator();
+    const body = try arena.dupe(u8, response.body);
+    const said = try std.json.parseFromSliceLeaky(Said, arena, body, .{
+        .ignore_unknown_fields = true,
+    });
+    upload(&h, said.put, "the bytes");
+    try std.testing.expectEqualStrings("pass_invalid", (try page.done(said.pass)).refused);
+    h.io.cookie = .{ .signed = cookie };
+    try std.testing.expect((try page.done(said.pass)).name.len > 0);
+    try std.testing.expectEqual(0, h.sidecar.calls_processed);
+}
+
+test "packs: what an upload is refused for, in words" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_http();
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    const cases = [_]struct { []const u8, []const u8, []const u8 }{
+        .{ "{\"size\":16777217,\"type\":\"image/png\",\"public\":true}", "too_large", "16 MB" },
+        .{ "{\"size\":1,\"type\":\"text/html\",\"public\":true}", "type_not_taken", "kind" },
+        .{ "{}", "unreadable", "add it again" },
+    };
+    for (cases) |case| {
+        const said = try page.post(pack_pass.path, case[0]);
+        try std.testing.expectEqualStrings(case[1], said.refused);
+        try std.testing.expect(std.mem.indexOf(u8, said.words, case[2]) != null);
+        try std.testing.expectEqualStrings("", said.put);
+    }
+    // A pass from over an hour ago: no save could name its file.
+    const old = File.init(&h, .public, pack_store.claim_ms + minute_ms, 7);
+    var pass_buffer: [pack_pass.pass_size_max]u8 = undefined;
+    const pass = pack_pass.pass_write(&pass_buffer, &old.object, 1, key);
+    try std.testing.expectEqualStrings("too_late", (try page.done(pass)).refused);
+    // The server's own address by another method is the project's to answer.
+    try std.testing.expectError(error.SyntaxError, page.post("/kissly-pack/other", "{}"));
+
+    // The limits of one visitor, whose next hour is another.
+    const mark = marks.check("pack: an upload refused, over the limit");
+    const ask = "{\"size\":16777216,\"type\":\"image/png\",\"public\":true}";
+    for (0..16) |_| try std.testing.expect((try page.post(pack_pass.path, ask)).put.len > 0);
+    const said = try page.post(pack_pass.path, ask);
+    try std.testing.expectEqualStrings("visitor_limit", said.refused);
+    try std.testing.expect(said.after_s > 0);
+    try std.testing.expect(said.after_s <= std.time.s_per_hour);
+    try mark.expect_hit();
+}
+
+test "packs: a file with another size than its name says is given no name" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_http();
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    const said = try page.post(pack_pass.path, pass_ask);
+    var body_buffer: [256]u8 = undefined;
+    const body = try std.fmt.bufPrint(&body_buffer, "{{\"pass\":\"{s}\"}}", .{said.pass});
+    h.prepare_next_request();
+    h.io.inject_post(TestHarness.http_slot, pack_pass.path_done, body);
+    h.run_until(connection_waits);
+    // The store's answer, played by the test.
+    h.packs_store.server_died();
+    for (&h.packs.places) |*place| {
+        if (place.visitor != 0) place.call.answered(.{ .there = 8 });
+    }
+    const mark = marks.check("bytes in the store, and was to have");
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    try mark.expect_hit();
+    try std.testing.expect(std.mem.indexOf(u8, response.body, "size_differs") != null);
+}
+
+fn connection_waits(h: *TestHarness) bool {
+    return h.packs.connections_waiting() == 1;
+}
+
+test "packs: the server waits for no store, and a visitor for no longer than for a page" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    h.connect_http_b();
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    const said = try page.post(pack_pass.path, pass_ask);
+    // A store that answers nothing: the calls of before are nobody's.
+    var body_buffer: [256]u8 = undefined;
+    const body = try std.fmt.bufPrint(&body_buffer, "{{\"pass\":\"{s}\"}}", .{said.pass});
+    h.prepare_next_request();
+    h.io.inject_post(TestHarness.http_slot, pack_pass.path_done, body);
+    h.run_until(connection_waits);
+    h.packs_store.server_died();
+    const begun = h.server.tick_count;
+
+    // Somebody else is served meanwhile.
+    h.inject_post_b();
+    h.run_until(client_b_answered);
+    try std.testing.expectEqual(1, h.packs.connections_waiting());
+
+    for (0..constants.request_deadline_ticks + 10) |_| {
+        if (h.packs.connections_waiting() == 0) break;
+        h.tick_all();
+    }
+    const waited = h.server.tick_count - begun;
+    try std.testing.expect(waited >= constants.request_deadline_ticks - 2);
+    try std.testing.expect(waited <= constants.request_deadline_ticks + 2);
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expect(std.mem.indexOf(u8, response.body, "cannot_tell") != null);
+
+    // The place is held for as long as the store has the call: three
+    // more, and the visitor has its share.
+    try std.testing.expect(h.packs.places[h.packs.places.len - 1].visitor != 0);
+    for (h.packs.places[0..3]) |*place| place.* = .{ .visitor = 1 };
+    try std.testing.expectEqualStrings("busy", (try page.done(said.pass)).why);
+    h.packs.places = @splat(.{});
+}
+
+fn client_b_answered(h: *TestHarness) bool {
+    return h.io.read_response(TestHarness.http_slot_b) != null;
+}
+
+test "packs: whatever the store does, a name is only ever given to a file that is there" {
+    // The faulty store: slow, unsure, and late.
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_http();
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    var named: u32 = 0;
+    for (0..20) |_| {
+        const said = try page.post(pack_pass.path, pass_ask);
+        const object = pack_pass.put_address_read(said.put, key).?;
+        var call: pack_store.Call = .{
+            .request = .{ .put = .{ .object = object, .bytes = "the bytes" } },
+        };
+        h.packs_store.submit(&call);
+        for (0..5) |_| {
+            const done = try page.done_settled(said.pass);
+            if (done.name.len == 0) continue;
+            try std.testing.expect(h.packs_store.has(&object));
+            named += 1;
+            break;
+        }
+        h.packs_store.server_died();
+    }
+    try std.testing.expect(named > 0);
 }

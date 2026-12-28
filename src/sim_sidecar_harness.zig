@@ -35,6 +35,7 @@ const failure_record = @import("framework/failure_record.zig");
 const failure_page = @import("framework/failure_page.zig");
 const sim_io = @import("sim_io.zig");
 const Packs = @import("framework/server_packs.zig").Packs;
+const PacksMemory = @import("framework/pack_memory.zig").Memory;
 const call_text = @import("call_text.zig");
 const CallText = call_text.CallTextType(call_text.ProjectType(App));
 const checksum = @import("framework/checksum.zig").checksum;
@@ -1777,8 +1778,10 @@ pub const TestHarness = struct {
     server: Server,
     /// The server's side of packed files, which this project uses
     /// (`sim_sidecar_project.zig`): the key, read when the harness
-    /// begins, and a state for each server.
+    /// begins, the store, slow and unsure unless a test says
+    /// otherwise (`faults_stop`), and a state for each server.
     packs: Packs,
+    packs_store: PacksMemory,
     packs_key: [32]u8,
     sidecar: SimSidecar,
     sidecar_b: SimSidecar, // standby (hot standby tests)
@@ -1936,6 +1939,11 @@ pub const TestHarness = struct {
         // A stale file from a crashed run would be recovered as state.
         if (options.wal) std.posix.unlink(h.wal_path) catch {};
         h.packs_key = try h.storage.packs_begin(&sim_io.test_pack_key);
+        h.packs_store = try PacksMemory.init(allocator, 1, .{
+            .seed = options.seed,
+            .objects_max = 32,
+            .object_size_max = 1024,
+        });
         try h.server_start(options.wal);
         assert(h.server.pending_index.len == 0);
     }
@@ -1972,7 +1980,7 @@ pub const TestHarness = struct {
             pending_index,
         );
         h.server.wire_connections();
-        h.packs = Packs.init(&h.packs_key);
+        h.packs = try Packs.init(h.allocator, &h.packs_key, .{ .memory = &h.packs_store });
         h.server.packs = &h.packs;
         if (h.failures) |*writer| h.server.failures = writer;
         try h.server.wire_sidecar_test(h.allocator);
@@ -2091,6 +2099,8 @@ pub const TestHarness = struct {
             }
         }
         h.server.deinit(h.allocator);
+        h.packs.deinit(h.allocator);
+        h.packs_store.server_died();
         h.tracer.deinit(h.allocator);
         if (h.wal) |*wal| wal.deinit();
         h.wal = null;
@@ -2111,6 +2121,7 @@ pub const TestHarness = struct {
         h.server_stop();
         h.env_requests.deinit();
         h.env_workers.deinit();
+        h.packs_store.deinit(h.allocator);
         h.storage.deinit();
         if (h.failures != null) h.calls_as_text_check();
         if (h.failures_memory) |memory| h.allocator.free(memory);

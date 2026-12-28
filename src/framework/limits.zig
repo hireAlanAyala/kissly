@@ -28,6 +28,8 @@ const files = @import("files.zig");
 const http = @import("http.zig");
 const http_response = @import("http_response.zig");
 const migrations = @import("migrations.zig");
+const pack_admission = @import("pack_admission.zig");
+const pack_store = @import("pack_store.zig");
 const parse = @import("parse.zig");
 const protocol = @import("protocol.zig");
 
@@ -43,6 +45,7 @@ pub const Group = enum {
     workers,
     crons,
     live,
+    uploads,
     sessions,
     failures,
     tests,
@@ -57,6 +60,7 @@ pub const Group = enum {
             .workers => "Workers",
             .crons => "Crons",
             .live => "Live pages",
+            .uploads => "Files that people add",
             .sessions => "Sessions",
             .failures => "The failure record",
             .tests => "The tests of `tiger-web check`",
@@ -456,6 +460,55 @@ pub const met = [_]Limit{
         .why = "Proxies close a connection idle for long; this is half the shortest common " ++
             "idle limit.",
     }),
+
+    // Files that people add.
+    .{
+        .group = .uploads,
+        .name = "pack_store.size_max",
+        .value = pack_store.size_max,
+        .unit = .bytes,
+        .what = "One file",
+        .why = "A phone's photograph is 2 to 8 MB and a scanned contract under 10; what is " ++
+            "larger is video, which is not offered.",
+    },
+    .{
+        .group = .uploads,
+        .name = "pack_store.pass_ms",
+        .value = pack_store.pass_ms,
+        .unit = .milliseconds,
+        .what = "How long after it was allowed the upload of a file may begin",
+        .why = "A phone that lost its network for some minutes may go on; an upload that " ++
+            "began in time is let finish.",
+    },
+    .{
+        .group = .uploads,
+        .name = "pack_store.claim_ms",
+        .value = pack_store.claim_ms,
+        .unit = .milliseconds,
+        .what = "How long after its upload began a file may be saved for the first time",
+        .why = "A file that no action saves by then is nobody's, and may be deleted.",
+    },
+    of(.uploads, pack_admission, "visitor_passes_max", .count, .{
+        .what = "Files one visitor adds in an hour",
+        .why = "Many more than anyone adds by hand; the next is refused, and the page is told " ++
+            "how long to wait.",
+    }),
+    of(.uploads, pack_admission, "visitor_bytes_max", .bytes, .{
+        .what = "The files one visitor adds in an hour, together",
+        .why = "Sixteen of the largest.",
+    }),
+    of(.uploads, pack_admission, "passes_max", .count, .{
+        .what = "Files all visitors add in an hour",
+        .why = "It bounds what strangers can have stored and never save.",
+    }),
+    .{
+        .group = .uploads,
+        .name = "pack_admission.bytes_max",
+        .value = pack_admission.bytes_max,
+        .unit = .bytes,
+        .what = "The files all visitors add in an hour, together",
+        .why = "It bounds what strangers can have you pay to store before it is deleted.",
+    },
 
     // Sessions.
     of(.sessions, constants, "session_lifetime_ms", .milliseconds, .{

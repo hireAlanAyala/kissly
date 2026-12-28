@@ -22,6 +22,23 @@
 //! The rows are searched, never the request: what a visitor sent proves
 //! nothing.
 //!
+//! **An upload** (`docs/plans/pack.md`, ruling 4; its text: `pack_pass.zig`)
+//! is three requests of a page, none of which reaches a handler. It asks
+//! for a pass (`POST /kissly-pack`), and is answered with an address, or
+//! with why not (`pack_admission.zig`). It sends the file there. It says
+//! "done", and is answered with the name once the store says that the file
+//! is there, whole. The page says "done" after any end of its upload, a
+//! failed one too, for the file may be there all the same.
+//!
+//! The server's loop waits for no store. A "done" holds one of
+//! `pack_store.calls_max` places until its store has answered; the
+//! connection waits (`Connection.Waiting.pack`), at most as long as any
+//! request does, and is then told to ask again.
+//!
+//! Nothing of an upload is kept here between its requests: the pass says
+//! whose it is and which file. A server that dies loses the counters and the
+//! calls under way, and the page asks again.
+//!
 //! Functions that take the server (`Server.Packing`), and its state,
 //! `Packs`. An application that packs nothing has neither.
 
@@ -30,8 +47,16 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 
 const auth = @import("auth.zig");
+const http = @import("http.zig");
+const http_response = @import("http_response.zig");
+const constants = @import("constants.zig");
 const marks = @import("marks.zig");
 const pack_name = @import("pack_name.zig");
+const pack_pass = @import("pack_pass.zig");
+const Admission = @import("pack_admission.zig").Admission;
+const Cloud = @import("pack_cloud.zig").Cloud;
+const Folder = @import("pack_folder.zig").Folder;
+const Memory = @import("pack_memory.zig").Memory;
 const pack_store = @import("pack_store.zig");
 const protocol = @import("protocol.zig");
 const FailureCause = @import("failure_record.zig").Cause;
@@ -45,10 +70,71 @@ const log = marks.wrap_log(std.log.scoped(.server));
 /// fits in a frame, at the shortest a name is.
 const rows_names_max = @divFloor(protocol.frame_max, pack_name.name_size_min);
 
+/// The files that a server's packs are kept in (`pack_store.zig`).
+pub const Store = union(enum) {
+    cloud: *Cloud,
+    /// For development.
+    folder: *Folder,
+    /// The simulator's.
+    memory: *Memory,
+
+    fn room(store: Store) bool {
+        return switch (store) {
+            inline else => |kept| kept.room(),
+        };
+    }
+
+    fn submit(store: Store, call: *pack_store.Call) void {
+        switch (store) {
+            inline else => |kept| kept.submit(call),
+        }
+    }
+
+    fn tick(store: Store, now_ms: i64) void {
+        switch (store) {
+            inline .cloud, .folder => |kept| kept.tick(now_ms),
+            // Its files come late by its clock, which is not set back.
+            .memory => |kept| kept.tick(@max(now_ms, kept.now_ms)),
+        }
+    }
+
+    /// Where the file is to be sent: the provider's own address, or, for a
+    /// store that is no provider's, one that this server signed.
+    fn upload_address(
+        store: Store,
+        object: *const Object,
+        key: *const auth.Key,
+        buffer: *[pack_store.link_size_max]u8,
+    ) []const u8 {
+        return switch (store) {
+            .cloud => |cloud| cloud.upload_address(object, buffer),
+            .folder, .memory => pack_pass.put_address_write(buffer, object, key),
+        };
+    }
+};
+
+/// The most "done"s of one visitor that are asked of the store at once.
+/// What it bounds: one page's hold on the places, a quarter of them. Why 4:
+/// a page with 60 photos asks for them as they arrive, and a place is held
+/// for about 0.1 s. An excess is told `busy`, and asks again.
+const visitor_calls_max = @divExact(pack_store.calls_max, 4);
+
+/// How often a line is written of what a visitor can cause at will.
+const line_ticks_min = @divExact(60 * std.time.ms_per_s, constants.tick_ms);
+
 pub const Packs = struct {
     /// What names are signed with, from the server's own table
     /// (`Storage.packs_begin`).
     key: auth.Key,
+    store: Store,
+    admission: Admission,
+
+    /// The "done"s the store is being asked about.
+    places: [pack_store.calls_max]Place = @splat(.{}),
+
+    /// The lines of what visitors and the store can cause without end.
+    refused_line: Line = .{},
+    doubt_line: Line = .{},
 
     /// The private files that the rows of the handle being committed name,
     /// by the random part of the name, sorted: read once in a commit, and
@@ -59,8 +145,71 @@ pub const Packs = struct {
     /// (`Server.transaction_failure_text`): in `Server.failure_text_buf`.
     refused_text: []const u8 = "",
 
-    pub fn init(key: *const [32]u8) Packs {
-        return .{ .key = auth.Key.init(key) };
+    const Place = struct {
+        /// Zero: free.
+        visitor: u128 = 0,
+        /// Among the server's connections. Null: it was told to ask again,
+        /// and the place is held until the store has answered.
+        connection: ?u32 = null,
+        /// Read and written by the store until it is answered.
+        call: pack_store.Call = undefined,
+    };
+
+    /// At most one a minute, with how many there were.
+    const Line = struct {
+        tick: ?u32 = null,
+        count: u32 = 0,
+
+        fn wanted(line: *Line, tick_count: u32) ?u32 {
+            line.count +|= 1;
+            if (line.tick) |tick_last| {
+                if (tick_count -% tick_last < line_ticks_min) return null;
+            }
+            defer line.count = 0;
+
+            line.tick = tick_count;
+            return line.count;
+        }
+    };
+
+    /// `key` is the database's (`Storage.packs_begin`). The store is its
+    /// owner's to end.
+    pub fn init(gpa: std.mem.Allocator, key: *const [32]u8, store: Store) !Packs {
+        return .{
+            .key = auth.Key.init(key),
+            .store = store,
+            .admission = try Admission.init(gpa),
+        };
+    }
+
+    pub fn deinit(packs: *Packs, gpa: std.mem.Allocator) void {
+        packs.admission.deinit(gpa);
+        packs.* = undefined;
+    }
+
+    pub fn connections_waiting(packs: *const Packs) u32 {
+        var count: u32 = 0;
+        for (&packs.places) |*place| {
+            if (place.connection == null) continue;
+            assert(place.visitor != 0);
+            count += 1;
+        }
+        return count;
+    }
+
+    /// A place to ask the store from, or null: all are taken, or
+    /// `visitor` has its share.
+    fn place_free(packs: *Packs, visitor: u128) ?*Place {
+        assert(visitor != 0);
+        if (!packs.store.room()) return null;
+        var free: ?*Place = null;
+        var taken: u32 = 0;
+        for (&packs.places) |*place| {
+            if (place.visitor == 0) free = place;
+            if (place.visitor == visitor) taken += 1;
+        }
+        assert(taken <= visitor_calls_max);
+        return if (taken == visitor_calls_max) null else free;
     }
 
     /// The rows are given to a handle whole, so a name in them is whole.
@@ -90,6 +239,196 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
     return struct {
         const PipelineSlot = Server.PipelineSlot;
         const HandleDone = Server.HandleDone;
+        const Connection = std.meta.Child(@FieldType(Server, "connections"));
+
+        /// Take the request `conn` has read when it is one of an upload's:
+        /// answered here, or it waits for the store.
+        pub fn request_take(server: *Server, conn: *Connection) bool {
+            if (comptime !App.uses_pack) return false;
+            const request = &conn.request.?;
+            assert(conn.identity != null);
+            assert(conn.waiting == .none);
+            if (request.method != .post) return false;
+            if (std.mem.eql(u8, request.path, pack_pass.path)) {
+                pass_give(server, conn, request.body);
+                return true;
+            }
+            if (std.mem.eql(u8, request.path, pack_pass.path_done)) {
+                done_take(server, conn, request.body);
+                return true;
+            }
+            return false;
+        }
+
+        fn pass_give(server: *Server, conn: *Connection, body: []const u8) void {
+            const packs = server.packs.?;
+            const visitor = conn.identity.?.visitor;
+            const now_ms = server.state_machine.now_ms;
+            const ask = switch (pack_pass.ask_read(body)) {
+                .ask => |ask| ask,
+                .refused => |why| return refuse(server, conn, why),
+            };
+            if (packs.admission.pass(server.tick_count, visitor, ask.size)) |limit| {
+                return limit_refuse(server, conn, limit);
+            }
+            const drawn = server.state_machine.prng.int(u128);
+            const object: Object = .{
+                .kind = ask.kind,
+                .time_ms = now_ms,
+                .random = pack_pass.random_of(now_ms, drawn, &packs.key),
+                .size = ask.size,
+                .extension = ask.extension,
+            };
+            var address_buffer: [pack_store.link_size_max]u8 = undefined;
+            var pass_buffer: [pack_pass.pass_size_max]u8 = undefined;
+            answer(server, conn, &.{ .pass = .{
+                .address = packs.store.upload_address(&object, &packs.key, &address_buffer),
+                .content_type = object.extension.content_type(),
+                .pass = pack_pass.pass_write(&pass_buffer, &object, visitor, &packs.key),
+            } });
+        }
+
+        fn done_take(server: *Server, conn: *Connection, body: []const u8) void {
+            const packs = server.packs.?;
+            const visitor = conn.identity.?.visitor;
+            const object = pack_pass.done_read(body, visitor, &packs.key) orelse
+                return refuse(server, conn, .pass_invalid);
+            // No save could name it any more.
+            if (server.state_machine.now_ms - object.time_ms > pack_store.claim_ms) {
+                return refuse(server, conn, .too_late);
+            }
+            const place = packs.place_free(visitor) orelse
+                return answer(server, conn, &.{ .again = .busy });
+            if (packs.admission.done(server.tick_count, visitor)) |limit| {
+                return limit_refuse(server, conn, limit);
+            }
+            place.* = .{
+                .visitor = visitor,
+                .connection = @intCast(conn - server.connections.ptr),
+                .call = .{ .request = .{ .stat = object } },
+            };
+            conn.waiting = .pack;
+            packs.store.submit(&place.call);
+        }
+
+        /// Once a tick: what the store has answered since the last goes to
+        /// whoever waits for it, and who waited long enough is told so.
+        pub fn tick(server: *Server) void {
+            if (comptime !App.uses_pack) return;
+            const packs = server.packs.?;
+            packs.store.tick(server.state_machine.now_ms);
+            for (&packs.places) |*place| {
+                if (place.visitor == 0) continue;
+                if (place.call.answer) |*told| {
+                    done_end(server, place.connection, &place.call.request.stat, told);
+                    place.* = .{};
+                    continue;
+                }
+                const conn = &server.connections[place.connection orelse continue];
+                if (!server.deadline_passed(conn)) continue;
+                place.connection = null;
+                conn.waiting = .none;
+                answer(server, conn, &.{ .again = .cannot_tell });
+            }
+        }
+
+        fn done_end(
+            server: *Server,
+            connection: ?u32,
+            object: *const Object,
+            told: *const pack_store.Answer,
+        ) void {
+            const packs = server.packs.?;
+            var name_buffer: [pack_name.name_size_max]u8 = undefined;
+            const said: pack_pass.Answer = switch (told.*) {
+                .there => |size| if (size == object.size)
+                    .{ .name = pack_name.write(&name_buffer, object, &packs.key) }
+                else
+                    size_differs(object, size),
+                .not_there => .{ .again = .not_there },
+                .cannot_tell => |*doubt| doubted: {
+                    if (packs.doubt_line.wanted(server.tick_count)) |count| {
+                        log.mark.warn("pack: the store could not say whether a file is there: " ++
+                            "{}. {d} time(s) since the last such line; the pages ask again", .{
+                            doubt, count,
+                        });
+                    }
+                    break :doubted .{ .again = .cannot_tell };
+                },
+                .saved, .exists, .listed, .deleted => unreachable, // `stat`'s answers.
+            };
+            const conn = &server.connections[connection orelse return];
+            assert(conn.state == .ready);
+            assert(conn.waiting == .pack);
+            conn.waiting = .none;
+            answer(server, conn, &said);
+        }
+
+        /// The address says the size, so no upload through a pass does it.
+        fn size_differs(object: *const Object, size: u64) pack_pass.Answer {
+            var key_buffer: [pack_name.key_size_max]u8 = undefined;
+            log.mark.warn("pack: {s} has {d} bytes in the store, and was to have {d}: it is " ++
+                "given no name. Does another program write to this store?", .{
+                object.key_write(&key_buffer), size, object.size,
+            });
+            return .{ .refused = .{ .why = .size_differs, .after_s = 0 } };
+        }
+
+        fn limit_refuse(
+            server: *Server,
+            conn: *Connection,
+            limit: @import("pack_admission.zig").Refused,
+        ) void {
+            const packs = server.packs.?;
+            const after_s = Admission.window_left_s(server.tick_count);
+            if (packs.refused_line.wanted(server.tick_count)) |count| {
+                log.mark.warn("pack: an upload refused, over the limit of {s} in an hour, which " ++
+                    "ends in {d} s. {d} time(s) since the last such line", .{
+                    switch (limit) {
+                        .visitor => "one visitor",
+                        .site => "all visitors together",
+                    },
+                    after_s,
+                    count,
+                });
+            }
+            answer(server, conn, &.{ .refused = .{
+                .why = switch (limit) {
+                    .visitor => .visitor_limit,
+                    .site => .site_limit,
+                },
+                .after_s = after_s,
+            } });
+        }
+
+        fn refuse(server: *Server, conn: *Connection, why: pack_pass.Refused) void {
+            answer(server, conn, &.{ .refused = .{ .why = why, .after_s = 0 } });
+        }
+
+        /// The connection closes after it, as after every answer that is
+        /// no page: the next goes to its own.
+        fn answer(server: *Server, conn: *Connection, said: *const pack_pass.Answer) void {
+            assert(conn.state == .ready);
+            assert(conn.waiting == .none);
+            const cookie = http_response.format_cookie_header(
+                &conn.identity.?,
+                .none,
+                server.state_machine.secret_key,
+            );
+            var text_buffer: [pack_pass.Answer.size_max]u8 = undefined;
+            const text = said.write(&text_buffer);
+            comptime assert(256 + auth.set_cookie_header_max + pack_pass.Answer.size_max <=
+                http.send_buf_max);
+            const response = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 200 OK\r\n" ++
+                "Content-Type: application/json\r\n" ++
+                "Cache-Control: no-store\r\n" ++
+                "Content-Length: {d}\r\n" ++
+                "Connection: close\r\n" ++
+                "{s}\r\n{s}", .{
+                text.len, cookie.buf[0..cookie.len], text,
+            }) catch unreachable;
+            server.respond(conn, 0, @intCast(response.len), .close);
+        }
 
         /// In the transaction of a mutation, after its handle's writes and
         /// before anything is logged: every file it names is kept from now
@@ -99,7 +438,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// What it costs a save that names none: one search of the bytes it
         /// writes for the letters of the prefix (`pack_name_benchmark.zig`).
         /// At its worst, the 2,500 names that fit in an answer: an HMAC and
-        /// an insert for each.
+        /// an insert for each, about 5 ms.
         pub fn claim(
             server: *Server,
             slot: *const PipelineSlot,

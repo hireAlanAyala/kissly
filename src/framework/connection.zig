@@ -42,7 +42,13 @@ pub fn ConnectionType(
     return struct {
         const Connection = @This();
 
-        pub const Waiting = enum { none, slot, mutation_turn };
+        pub const Waiting = enum {
+            none,
+            slot,
+            mutation_turn,
+            /// For the store of the packed files (`server_packs.zig`).
+            pack,
+        };
 
         /// What became of a response within the call that started its
         /// send (`set_response`). The server is never called back from

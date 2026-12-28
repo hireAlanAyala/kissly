@@ -96,6 +96,7 @@ const revocations = @import("framework/revocations.zig");
 pub const App = @import("app.zig");
 const sim_io = @import("sim_io.zig");
 const Packs = @import("framework/server_packs.zig").Packs;
+const PacksMemory = @import("framework/pack_memory.zig").Memory;
 const failure_page = @import("framework/failure_page.zig");
 const FailureOutcome = failure_page.Outcome;
 const checksum = @import("framework/checksum.zig").checksum;
@@ -1281,6 +1282,7 @@ pub const Env = struct {
     wal: App.Wal,
     server: Server,
     packs: Packs,
+    packs_store: PacksMemory,
     /// The log, opened to read what the server appends (the server's
     /// descriptor is write-only).
     wal_read_fd: std.posix.fd_t,
@@ -1767,7 +1769,9 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
         pending_index,
     );
     env.server.wire_connections();
-    env.packs = Packs.init(&try env.storage.packs_begin(&sim_io.test_pack_key));
+    env.packs_store = try PacksMemory.init(allocator, 1, .{ .seed = 0 });
+    const packs_key = try env.storage.packs_begin(&sim_io.test_pack_key);
+    env.packs = try Packs.init(allocator, &packs_key, .{ .memory = &env.packs_store });
     env.server.packs = &env.packs;
     try env.server.wire_sidecar_test(allocator);
     env.server.sidecar_bus.listen_fd = sidecar_listen_fd;
@@ -1820,6 +1824,8 @@ fn env_deinit(env: *Env) void {
         tick(env);
     } else @panic("sidecar answer fuzz: the sidecar's connection did not close");
     env.server.deinit(env.allocator);
+    env.packs.deinit(env.allocator);
+    env.packs_store.deinit(env.allocator);
     env.tracer.deinit(env.allocator);
     std.posix.close(env.wal_read_fd);
     env.wal.deinit();

@@ -144,6 +144,7 @@ modes see the same texts.
 
 | Text | Run 1 | Run 2 | Run 3 | max | 10× | budget |
 |---|---|---|---|---|---|---|
+| small, 256 bytes, 1,000 times | 876 310 | 903 501 | 475 489 | 903 501 | 9 035 010 | 10 000 000 |
 | ordinary, 60 KiB, 15 names | 59 205 | 59 253 | 59 309 | 59 309 | 593 090 | 600 000 |
 | lookalikes, 256 KiB, 2 497 forged names | 9 072 918 | 8 887 503 | 8 906 214 | 9 072 918 | 90 729 180 | 100 000 000 |
 | near, 256 KiB of the word alone | 687 401 | 741 527 | 705 589 | 741 527 | 7 415 270 | 8 000 000 |
@@ -151,7 +152,15 @@ modes see the same texts.
 All in ns, 2026-12-27, on a machine that others were using. ReleaseSafe,
 what a server is, two runs: ordinary 10 618 and 10 982; lookalikes
 867 643 and 862 962; near 104 822 and 101 053. So the dearest answer a
-visitor can have searched holds the server for 0.9 ms.
+visitor can have searched holds the server for 0.9 ms. Small, on the same
+day: 31 254 and 31 998, so a save of a form with no name in it pays 31 ns.
+An application that packs nothing does not have the search compiled in.
+
+A name that is found costs its claim too, an insert in the save's own
+transaction (`Storage.pack_claim`; measured once in ReleaseSafe, SQLite in
+memory, not a budget): 1.1 to 1.9 us each, 2.7 to 4.7 ms for the 2,500
+that fit in one answer. No visitor can cause that without a handler that
+writes as many real names.
 
 ### state_machine_benchmark.zig (pipeline-tier)
 

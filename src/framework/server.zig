@@ -1075,7 +1075,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// deadline, the engine's build, and a stream's place. Every
         /// request that waits, in a queue or in a slot, was admitted:
         /// its identity and its deadline are the server's own state.
-        /// `.answered`: refused here, and its connection is closing.
+        /// `.answered`: refused here, and its connection is closing; or it
+        /// asks about an upload, and is answered or waits for that alone.
         fn request_admit(server: *Server, conn: *Connection) enum { admitted, answered } {
             assert(conn.state == .ready);
             assert(conn.waiting == .none);
@@ -1105,6 +1106,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     return .answered;
                 }
             }
+            // The framework's own address: no route of the project's sees it.
+            if (Packing.request_take(server, conn)) return .answered;
             // A stream's place, before any handler runs.
             if (native_route(request.method, request.path)) |route_result| {
                 const op = route_result.operation;
@@ -2387,6 +2390,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
             server.maybe_accept();
             server.update_time();
+            Packing.tick(server);
             server.state_machine.storage.changes_check();
             // Resume suspended connections when slots are free. Busy faults
             // suspend connections after pipeline_reset, so they need a tick-
@@ -4602,7 +4606,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
         }
 
-        fn deadline_passed(server: *const Server, conn: *const Connection) bool {
+        pub fn deadline_passed(server: *const Server, conn: *const Connection) bool {
             assert(conn.identity != null);
             return server.tick_count -% conn.dispatched_tick >= constants.request_deadline_ticks;
         }
@@ -4807,11 +4811,18 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         fn invariants_waiting(server: *const Server) void {
             var waiting_slot: u32 = 0;
             var waiting_turn: u32 = 0;
+            var waiting_pack: u32 = 0;
             for (server.connections) |*conn| switch (conn.waiting) {
                 .none => {},
                 .slot => waiting_slot += 1,
                 .mutation_turn => waiting_turn += 1,
+                .pack => waiting_pack += 1,
             };
+            if (App.uses_pack) {
+                assert(waiting_pack == server.packs.?.connections_waiting());
+            } else {
+                assert(waiting_pack == 0);
+            }
             const queues = [_]struct { ?*Connection, ?*Connection, Connection.Waiting, u32 }{
                 .{ server.suspended_head, server.suspended_tail, .slot, waiting_slot },
                 .{
