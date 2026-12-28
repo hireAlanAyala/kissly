@@ -771,3 +771,13 @@ faults were business rules. What could have pointed at them:
       pages clean where 6 were found. Six rules they said no test holds were
       broken together, and all 127 tests passed. They name two of the fourth
       attack's eight finds, so an attack stays. One application, one run each.
+- [ ] **Prove, or drop, that Kissly's parts suit specialist agents** (owner,
+      2026-12-28). The claim: every action has the same steps, the deciding
+      step gets all it needs handed to it, and outside calls are in workers
+      only, so an agent can judge one part by itself. With the Next.js
+      comparison of stage 3: the same readers on both applications, the same
+      faults planted in both, three runs each. Count the real findings, the
+      false alarms, the time and the tokens. Count apart the rules that span
+      several actions, where the split may work against us. Nothing is said
+      of it on the site before that. Convex, Elm and Redux split in part the
+      same way: look at them before claiming to be the only one.

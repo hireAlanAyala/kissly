@@ -111,7 +111,9 @@ survived stage 2 kept in a copy. Does `check` find by itself what the
 attackers had to find by hand?
 
 With it, the **Next.js comparison**: the repair application's brief, built
-on both, for the numbers the landing page wants.
+on both, for the numbers the landing page wants. The same specialist
+agents read both: is an application in our parts easier to judge
+(`mvp-2.md`)?
 
 ## Stage 4. What was missing
 
