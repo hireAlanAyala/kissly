@@ -289,11 +289,14 @@ each: `../internal/client-heavy-pages.md`):
 - [ ] Two answers that cross, each drawing the whole table, leave the
   older value on the page. The guide is to teach the two ways out: answer
   with only what was written, or keep one call away at a time.
-  Designed: `saves-in-order.md`. The framework does a page's saves, and
-  shows their answers, in the order they were made (`ctx.dispatch` has
-  it already), and what a lost one holds up.
-- [ ] When these three are built, write the three pages again, and count the
-  lines and the mistakes.
+  A line for a page's saves was designed, tried and parked
+  (`saves-in-order.md`): the guide teaches it.
+- [x] Write the three pages again, and count the lines and the mistakes:
+  `../internal/client-heavy-pages.md`, "Written again".
+- [ ] A handler written in a file that does not declare the signal it sets
+  builds, and throws in the browser: `held is not defined`. The build
+  knows a signal in the file that declares it. It is to refuse the name.
+  Found writing the recipe "One source of truth".
 - [ ] A value typed again while its first save is away is lost, with no
   word, when every cell holds an input the answer draws.
 - [ ] One `saving` signal is right for one save. For several, a signal

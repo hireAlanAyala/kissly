@@ -1,4 +1,33 @@
-# Plan: a page's saves happen in the order they were made
+# Parked: a page's saves happen in the order they were made
+
+**Not to be built (owner, 2026-12-27: skeptical of what it gives for what
+it costs).** The trial agrees. The board, a table and a drawing were
+written with their unsaved state on the element, with this line and
+without it:
+
+- Without it, no page showed unsaved work as saved in 72 rough runs. It
+  gave these pages nothing they lacked.
+- With it, six quick moves took 3.7 s to be saved at 300 ms each way,
+  against 0.6 s, and a refusal behind five saves was seen 3 s later.
+- It does not end the trouble it is for: an earlier answer still draws
+  over a newer change.
+
+What is left without it, and the best case for it: two quick saves of one
+thing can arrive in the wrong order, and a page written without care then
+keeps the older one and says nothing. We made that happen by holding the
+first request back. A page that wants to be safe sends one at a time for
+that thing and the last value after it, about three lines on the element
+(the trial's `/pattern`), or does not let the thing be changed until its
+save is answered. A recipe teaches it.
+
+Look at this again when a real application is hurt by it, and then first
+at something smaller that makes nobody wait: the server refusing a save of
+a thing when it already has a later one of it from the same page.
+
+Rule 7 below, the server refusing a request it already has, is a question
+of its own (a request the network delivers twice) and is parked with it.
+
+What follows is the design as it was.
 
 A person moves a card twice. The first move must never win over the
 second, in the database or on the screen, and nobody should have to write

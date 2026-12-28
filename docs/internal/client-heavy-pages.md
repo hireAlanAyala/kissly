@@ -48,7 +48,7 @@ Worst first. "Mend" is ours to do; "teach" is for the guide and recipes.
 |---|---|---|---|
 | 1 | A save that failed looks saved: the call ends as if all went well when the framework could not do it | A signal every render sets, emptied before each call and looked at after it | Mend: such a call goes to `catch` (being built) |
 | 2 | No answer comes, and the page says "Saving" for good | A `catch`, which the guide does not mention | Mend: a notice of ours when the page does not catch it (being built) |
-| 3 | Answers that arrive in another order leave an older value on the page | Send one save at a time from a list of its own: six quick moves took 3.7 s at 300 ms each way | To be designed: a page's saves are done and shown in the order they were made. Until then, teach |
+| 3 | Answers that arrive in another order leave an older value on the page | Send one save at a time from a list of its own: six quick moves took 3.7 s at 300 ms each way | Teach: one save at a time for one thing. A line for the whole page was tried and parked (`../plans/saves-in-order.md`) |
 | 4 | A signal holds one text, number or yes/no, and what is not saved is a list | Keep it as JSON text: `JSON.parse` and `JSON.stringify` 9 to 12 times a page. Searching that text for an id marked the wrong card | Look again after 1 and 3, which may take away the need. The rule for signals stays until then |
 | 5 | A cell typed in again while its first save is away loses the new text, when the answer draws that cell's input | One editor over the table, outside what any answer draws | Teach |
 | 6 | One "saving" signal cannot stand for two saves | A list | Teach; goes with 4 |
@@ -56,11 +56,24 @@ Worst first. "Mend" is ours to do; "teach" is for the guide and recipes.
 | 8 | A moved card loses the focus when the answer sends the two lists apart | Send the element round both | Teach |
 | 9 | A page's own script grows long, 70 to 150 lines, as one text, and `check` does not run it | Try it in a browser | Page tests, on the map |
 
-About 1 to 3: with a call that fails honestly, and saves kept in order by
-the framework, the part each page got wrong would shrink to a mark set
-before the call and cleared after it. That is what we expect, not what we
-have seen: the three pages are to be written again when both are built,
-and the lines and the mistakes counted.
+## Written again
+
+The three pages were written a second time, with what is not saved marked
+on the element it belongs to, and not in a list in a signal. The server
+draws an element without the mark, so the answer clears it.
+
+| | First | Second |
+|---|---|---|
+| Lines for saving: table / board / drawing | 48 / 35 / 26 | 40 / 45 / 29 |
+| `JSON.parse` and `JSON.stringify` | 5 / 7 / 8 | 0 |
+| Six quick card moves saved, 300 ms each way | 3.7 s | 0.6 s |
+| Runs that showed unsaved work as saved, calls late or lost | 1 of 36 | 0 of 72 |
+| The same, one call also delivered twice | 4 of 36 | 4 of 72 |
+
+It is safer and faster, and it is not shorter. The board's saving code is
+harder to read than before, and somebody else's move does not show after
+a save of your own. This settles 4 and 6 in the table above: no list, and
+no list in a signal.
 
 ## What a recipe has to teach
 
