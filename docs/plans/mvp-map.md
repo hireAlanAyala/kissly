@@ -35,7 +35,28 @@ through, and the turns until none did.
 | Recipes | One source of truth; Ask, don't trust | built |
 
 **Experiment 1: the booking application again**, the same brief, a new
-agent. Is Kissly under 10% of the effort now? Begun on 2026-12-28, at #174.
+agent. Is Kissly under 10% of the effort now? Run on 2026-12-28, at #174.
+
+| | First run | This run |
+|---|---|---|
+| Effort on Kissly, two readers | 23.2%, 20.9% | 16.3%, 14.7% |
+| Faults the first attacker found | 14 | 10 |
+| Planted faults caught | 64 of 88 | 80 of 116 |
+
+Not under 10%, and one run: the gain is about the size of the method's
+error. The faults were business rules; none was a double booking, a double
+charge or a lost save. Turn 1 mended all ten. The second attacker found
+ten more, three of them made by the mending. Turn 2 is being mended.
+
+**Kissly's own gaps it showed**, mended now (owner, 2026-12-28: "Fix our
+own gaps"):
+
+| Name | What it gives | State |
+|---|---|---|
+| Page tests | A page's own code runs in `check`, without a browser; it presses the buttons a page offers (`page-tests.md`) | building |
+| Honest `audit.txt` | A rule tested in one way only does not read as tested; a test ends without a wait tuned by hand | building |
+| Guide's gaps | Sign-in by mail, forms, never charging twice, limits that lock somebody out | writing |
+| Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending | drafted, with the owner |
 
 Then **clear errors** (`errors.md`, step 1 of 6 built), the ones that cost
 that agent the most first.
@@ -50,7 +71,7 @@ opens.
 |---|---|---|
 | Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built, tried on a real bucket; waits its turn |
 | Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | built |
-| Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built, being merged |
+| Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built |
 
 **Experiment 2: a new application that needs all of it**, repair jobs with
 photos, card payments and a slow outside service. Can someone build a real
@@ -61,8 +82,8 @@ application without us?
 | Name | What it gives | State |
 |---|---|---|
 | Crashes | A crash, and the same request sent again | next |
-| Worker endings | `check` tries each way a worker can end | building |
-| Rule breaker | Breaks each rule and names those no test noticed | next |
+| Worker endings | `check` tries each way a worker can end | built, waits its turn |
+| Rule breaker | Leaves out each condition and names those no test noticed. Measured on the booking application: it would name 12 of the 36 faults that got through, 6 with a test one can write today, on a list of 139 lines | after the gaps above; its cheapest part only |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 
 **Experiment 3: the same repair application**, with the faults that
@@ -97,7 +118,6 @@ syntax, and each change would have to be made in every language.
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | designed |
 | REPL | Run one action by hand; print it as a raw HTTP request (`repl-and-status.md`) | proposed |
 | Audit trail | Who changed what | to be designed |
-| Page tests | A page is tried without a browser (`page-tests.md`) | designed |
 | Maybe | The developer names what must be tried | decided |
 
 An experiment that shows one of these is needed moves it to stage 4.
