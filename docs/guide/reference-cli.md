@@ -85,12 +85,13 @@ Usage:
   tiger-web schema    [--data=<folder>] reset
   tiger-web backup    --data=<folder> <file>
   tiger-web restore   --data=<folder> <file>
-  tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
+  tiger-web failures  [--calls] [--call=<n>]
+                      [--export=<file> | --export-text=<file>]
                       [--data=<folder>] [<file>] [<reference>]
   tiger-web replay    --handlers=<command> [--call=<n>]
                       [--data=<folder>] [<file>] [<reference>]
   tiger-web replay    --handlers=<command> --all [--data=<folder>] [<file>]
-  tiger-web replay    --handlers=<command> <file>.json
+  tiger-web replay    --handlers=<command> <text or folder of texts>
   tiger-web benchmark --ops=<mix> [options]
 
   create     Make a new site's database, once, in <folder>: a folder on a
@@ -163,13 +164,13 @@ Usage:
              recorded too (start --failures=calls); with a reference
              (8 to 32 of its hex digits; a file of such a name is
              given as ./<file>), its records in full, one per CALL
-             (--call=<n>: CALL n's only); --raw writes one record's
-             CALL then its answer to stdout (--call=<n> picks it when
-             there are several); --export=<file> copies its records to
-             a new file of the same format, which failures and replay
-             read as given; --export=<file>.json writes one record's
-             CALL as text to read and edit (--call=<n> when there are
-             several). Only reads: safe beside a running server
+             (--call=<n>: CALL n's only); --export=<file> copies them
+             to a new file of the same format, which failures and
+             replay read as given; --export-text=<file> writes one
+             record's CALL and its answer as text, to read, edit and
+             keep as a test (--call=<n> when there are several): it
+             holds the request's data. Only reads: safe beside a
+             running server
   replay     The project's handlers, as they are now, given a record's
              CALLs again (every CALL of the reference, or --call=<n>):
              what they print, then whether they answer as recorded,
@@ -184,13 +185,15 @@ Usage:
              a line for each CALL that differs or is not answered
              in 10 s (its process killed), then the counts
              (replayed, same, different, skipped and why). Exit 2
-             also when nothing could be replayed. <file>.json: the
-             CALL a text says (failures --export=<file>.json, edited
-             or not), checked as outside input, encoded and given to
-             the handlers: what they print, then their answer
-             decoded. Exit 0: they answered; 1: they refused it (a
-             handler threw, or the SDK's limits); 2: the file was
-             refused, or the handlers could not answer
+             also when nothing could be replayed. A text (failures
+             --export-text=<file>, edited or not) is told from a
+             record by what is in it, and is run the same way: its
+             answer compared, the same exits. One whose `answer` was
+             taken out is run and its answer shown; exit 0: they
+             answered; 1: they refused it (a handler threw, or the
+             SDK's limits). A folder: every text in it, in the order
+             of their names, each in a process of its own; a line for
+             each, then the counts; exit 1 if any differs
   benchmark  Closed-loop HTTP load test: throughput and latencies. Its requests
              are the framework's own shop's: another project has none.
              It writes, so it loads only a server started with
@@ -260,10 +263,10 @@ Arguments, in order: `<file>`.
 
 | Flag | Takes | When not given |
 |---|---|---|
-| `--raw` | nothing | off |
 | `--calls` | nothing | off |
 | `--call` | a number | not set |
 | `--export` | text | not set |
+| `--export-text` | text | not set |
 | `--data` | text | not set |
 
 Arguments, in order: `<file>` (optional) `<reference>` (optional).

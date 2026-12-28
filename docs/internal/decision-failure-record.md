@@ -387,8 +387,6 @@ successes recorded too, not only failures.
 - **Reading.** `tiger-web failures` lists failures only, as
   before; `--calls` lists the call records too, marked `call <n>` with
   their stage. A reference shows every record of it, oldest first.
-  `--raw` writes one record's frames: the reference's one, or, when it
-  has several, the one `--call=<n>` names (it refuses to guess).
 
 ## Replay (built 2026-12-12)
 
@@ -471,10 +469,8 @@ not as a user reads it.
   version, registry, operation, call number, kind) and a checksum are
   the slot header's already, and the record's fuzzer and readers cover
   it; a round-trip unit test covers the copy. The file is sparse: 520
-  KiB logical, a few KiB of disk. `--raw` stays what it was, one
-  trip's bare bytes for a tool of one's own: nothing to check them by,
-  nothing to say what they were recorded with, so replay does not read
-  it.
+  KiB logical, a few KiB of disk. `--raw`, one trip's bare bytes, went
+  on 2026-12-28 (ruled 2026-12-17): nothing read them.
 - **Tests.** `packages/ts/test/replay_test.ts` (the shared dispatch
   gives the same bytes from either caller; a module counter differs; a
   throw's stack; the bin over its pipes) and the end-to-end test in
@@ -712,20 +708,40 @@ that answered its CALL.
   after its handler is edited under `dev`, its older record replays as
   changed code, and `--all` counts both as changed.
 
-## A CALL as text (built 2026-12-12)
+## A CALL as text (built 2026-12-12; its answer 2026-12-28)
 
-`tiger-web failures --export=<file>.json [--call=<n>] <reference>`
-writes one recorded CALL as JSON; `tiger-web replay <file>.json` reads
+`tiger-web failures --export-text=<file> [--call=<n>] <reference>`
+writes one recorded CALL as JSON; `tiger-web replay <file>` reads
 it, encodes it and gives it to the handlers. The owner's goal: a CALL a
 developer can read, edit and run (`src/call_text.zig`; the user's view
 is `docs/guide/failures.md`, "Editing a request and running it").
 
-- **Command shapes.** Two flags already meant "a record to a file" and
-  "a file to the handlers": `--export` and `replay <file>`. The text is
-  picked by the name's `.json`, so there is no third command, no flag
-  to forget, and a record file and a text cannot be confused (a text
-  names one CALL, so `--call` is needed when the reference has several,
-  and `replay` refuses a reference, `--call` or `--all` beside one).
+- **Command shapes** (the owner, 2026-12-17). `--export` writes a
+  record and `--export-text` a text, and `replay` tells the two apart by
+  what is in the file, never by its name: a record begins with a header
+  that has the record's magic, a text with `{`. A version of either that
+  this build does not know is refused, saying which. Until then the
+  name's `.json` chose the format. A text is one CALL, so `--call` is
+  needed when the reference has several, and `replay` refuses a
+  reference, `--call` or `--all` beside one.
+- **The recorded answer** (format 4). The text holds the answer's bytes
+  as hex, the protocol version they are in, and the fingerprint of the
+  handlers that gave them. Bytes, not the decoded answer: they are
+  compared exactly, as a record's are, by the same code, and decoded only
+  to say how they differ. Another protocol's are refused: the CALL is
+  encoded in this build's, so its answer would differ and say nothing of
+  the handlers. A text with no answer is run and shown. An answer is
+  never written by hand; an edited text with its answer left in differs,
+  and replay says it may be the edit.
+- **A folder of texts.** `replay <folder>` runs each, in the order of
+  their names, in a process of its own for the reason `--all` does, one
+  after another. A file that does not begin as a text is left out and
+  named; one that does and cannot be read is refused, and so is an empty
+  one, and the run's exit is then 2 when nothing differed: a test that
+  was not run has not passed. No test language of its own.
+- **What it holds is said.** An export of a text says that the file
+  holds the request's data. Nothing is removed: what is private is the
+  developer's to know.
 - **One encoder, in Zig.** The text is read by the server binary, which
   knows the project's operations, its body limits and its prefetch
   keys, and encodes the frame with the builders it sends CALLs with:
@@ -769,11 +785,12 @@ is `docs/guide/failures.md`, "Editing a request and running it").
   visitor, by `submitted_prefetch` or a `handle_render` with no route;
   a request with a visitor), a field that does not
   belong and a field given twice are refused. A text is at most
-  `text_size_max` (16 frames, with its reasoning).
-- **Exit.** 0 when the handlers answered (success, a route declined, a
-  reroute), 1 when they refused (a throw, or the SDK's limits), 2 when
-  the file is refused or the handlers' process could not answer.
-  Nothing is compared: an edited CALL has no recorded answer.
+  `text_size_max` (18 frames, with its reasoning).
+- **Exit.** With an answer to compare: a record's exits, 0 for the same
+  and 1 for another. With none: 0 when the handlers answered (success, a
+  route declined, a reroute), 1 when they refused (a throw, or the SDK's
+  limits). 2 when the file is refused or the handlers' process could not
+  answer.
 - **What the JSON cannot carry**, refused, never dropped: bytes after a
   CALL's args; a row set of rows with no columns (no query returns one,
   and its text would have no frame bytes behind it); row sets that are
@@ -901,9 +918,9 @@ document, inside the notice of a Datastar event.
 
 `tiger-web failures [--data=<folder>] [<file>] [<reference>]` lists the records newest
 first, or shows one in full by its reference or a prefix of at least 8
-of its digits, with the CALL and its answer decoded. `--raw` writes the
-frames' bytes; `--export` copies the records to a file of their own
-(above, "Replay").
+of its digits, with the CALL and its answer decoded. `--export` copies
+the records to a file of their own (above, "Replay"), and
+`--export-text` writes one's CALL and answer as text.
 It only reads, so it runs beside a server, and on a file moved aside
 (read with as many slots as its size holds when its header does not
 check). It needs no project: an operation is its wire value, with its
@@ -932,7 +949,7 @@ returned exactly, and the newest undamaged record is found.
 - **Generated inputs** for a CALL as text: a body made from its type
   needs the body types, which are parked (the adapters own them). The
   text takes the body a developer writes.
-- **A persistent interactive prompt.** Each `replay <file>.json` starts
+- **A persistent interactive prompt.** Each `replay <text>` starts
   the handlers' process and runs one CALL: an editor and the command
   line already give the loop, and a prompt would hold handlers loaded
   across edits, which replay exists to avoid.

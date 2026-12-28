@@ -45,13 +45,16 @@ const stdx = @import("stdx");
 /// is refused: a field read another way would be a CALL not meant.
 /// Version 2 is `context.dispatch`, the order of dispatch (protocol 20).
 /// Version 3 is `context.time_us`, where 2 had `time_ms` (protocol 27).
-pub const format_version = 3;
+/// Version 4 is `answer`, the recorded one.
+pub const format_version = 4;
 
 /// The most bytes of a CALL's text read, and of one written.
 ///
 /// What it bounds: the file `replay` reads, and the JSON tree parsed
 /// from it, in memory at once.
-/// Why 16 frames: the text of the largest CALL. A frame is at most
+/// Why 18 frames: the text of the largest CALL, 16, and of the largest
+/// answer, 2: it is a frame too, written as 2 hex digits a byte. The
+/// CALL's: a frame is at most
 /// `protocol.frame_max` (262,144) bytes, and no frame byte becomes more
 /// than 16 bytes of text: the worst are a row of one NULL cell (1 byte
 /// of frame; the line `      [null],` and its break, 14 bytes), a
@@ -63,7 +66,14 @@ pub const format_version = 3;
 /// What a text over it gets: refused whole, before it is parsed.
 /// Who checks: `import_frame`; `export_text` asserts what it writes is
 /// within it, so whatever it writes can be read back.
-pub const text_size_max = 16 * protocol.frame_max;
+pub const text_size_max = 18 * protocol.frame_max;
+
+/// Whether a file that begins so is meant as a CALL's text: an object of
+/// JSON, whole or not. What it says is `import_frame`'s to read.
+pub fn text_like(beginning: []const u8) bool {
+    const text = std.mem.trimLeft(u8, beginning, " \t\r\n");
+    return text.len > 0 and text[0] == '{';
+}
 
 /// The kind of CALL, by the function it names: what the handlers run.
 pub const Kind = enum {
@@ -138,6 +148,17 @@ pub const Diagnostic = struct {
 
 pub const Error = error{ Refused, OutOfMemory };
 
+/// What a CALL was answered with when it was recorded: compared, byte for
+/// byte, with what the handlers answer now (`replay_command.zig`).
+pub const Answer = struct {
+    /// The code that answered (`SlotHeader.handlers_fingerprint`): with
+    /// what answers now, whether it changed since. 0 when not known,
+    /// which the text writes as null.
+    handlers: u128,
+    /// The answer's frame, in this build's protocol.
+    bytes: []const u8,
+};
+
 /// The functions of a CALL text for `Project` (`ProjectType`, or a test's
 /// own): its operations, its body limits and its prefetch keys.
 pub fn CallTextType(comptime Project: type) type {
@@ -172,6 +193,10 @@ pub fn CallTextType(comptime Project: type) type {
             /// A handle_render's, one per key of its operation's
             /// prefetch, in order; empty for the others.
             rows: []const RowSet,
+            /// What the handlers answered it with when it was recorded:
+            /// no part of the CALL, and of no frame. Null: none was
+            /// recorded, or it was taken out to run the CALL and look.
+            answer: ?Answer = null,
         };
 
         pub const Route = struct {
@@ -199,12 +224,20 @@ pub fn CallTextType(comptime Project: type) type {
         /// an operation this build does not have, rows its prefetch does
         /// not name) or what no server sends (`call_check`). Asserts the
         /// text encodes back to `frame`, byte for byte.
+        /// `answer` is what a record holds of it, written beside it.
         pub fn export_text(
             arena: std.mem.Allocator,
             frame: []const u8,
+            answer: ?Answer,
             diagnostic: *Diagnostic,
         ) Error![]const u8 {
-            const call = try call_decode(arena, frame, diagnostic);
+            var call = try call_decode(arena, frame, diagnostic);
+            assert(call.answer == null);
+            if (answer) |recorded| {
+                assert(recorded.bytes.len > 0);
+                assert(recorded.bytes.len <= protocol.frame_max);
+                call.answer = recorded;
+            }
             try call_check(arena, &call, diagnostic);
             var text = std.ArrayList(u8).init(arena);
             try text_write(arena, text.writer(), &call);
@@ -225,6 +258,11 @@ pub fn CallTextType(comptime Project: type) type {
                     diagnostic.message,
                 }),
             };
+            assert((again.answer == null) == (answer == null));
+            if (answer) |recorded| {
+                assert(again.answer.?.handlers == recorded.handlers);
+                assert(std.mem.eql(u8, again.answer.?.bytes, recorded.bytes));
+            }
             const buffer = try arena.create([protocol.frame_max]u8);
             const len = try call_encode(arena, buffer, &again);
             if (!std.mem.eql(u8, buffer[0..len], frame)) {
@@ -238,21 +276,29 @@ pub fn CallTextType(comptime Project: type) type {
             return text.items;
         }
 
-        /// The CALL frame `text` says, in `buffer`; its length. Refused,
-        /// with the field and the reason, when the text is not one.
+        /// What a text says: a CALL's frame, and what was answered.
+        pub const Imported = struct {
+            len: usize,
+            answer: ?Answer,
+        };
+
+        /// The CALL frame `text` says, in `buffer`; its length, and the
+        /// recorded answer. Refused, with the field and the reason, when
+        /// the text is not one.
         pub fn import_frame(
             arena: std.mem.Allocator,
             text: []const u8,
             buffer: *[protocol.frame_max]u8,
             diagnostic: *Diagnostic,
-        ) Error!usize {
+        ) Error!Imported {
             if (text.len > text_size_max) {
                 return refuse(arena, diagnostic, "the text is {d} bytes; the most read is {d} " ++
                     "(text_size_max)", .{ text.len, text_size_max });
             }
             const call = try text_read(arena, text, diagnostic);
             try call_check(arena, &call, diagnostic);
-            return call_encode(arena, buffer, &call);
+            const len = try call_encode(arena, buffer, &call);
+            return .{ .len = len, .answer = call.answer };
         }
 
         fn refuse(
@@ -1023,6 +1069,7 @@ pub fn CallTextType(comptime Project: type) type {
                 names.json,
                 names.text,
                 names.hex,
+                "answer",
             });
             // Past `fields_known`, a required field is there: `get(...).?`.
 
@@ -1061,7 +1108,41 @@ pub fn CallTextType(comptime Project: type) type {
             if (kind == .handle_render) {
                 call.rows = try rows_read(arena, d, top.get("rows").?);
             }
+            if (top.get("answer")) |value| call.answer = try answer_read(arena, d, value);
             return call;
+        }
+
+        /// `{"protocol": <n>, "handlers": <32 hex digits or null>,
+        /// "bytes": <hex>}`. The bytes are compared, and decoded to say
+        /// how they differ, so they are taken in this build's protocol
+        /// alone: another's would differ, and say nothing of the handlers.
+        fn answer_read(
+            arena: std.mem.Allocator,
+            d: *Diagnostic,
+            value: std.json.Value,
+        ) Error!Answer {
+            const object = try object_of(arena, d, value, "answer");
+            const fields = [_][]const u8{ "protocol", "handlers", "bytes" };
+            try fields_known(arena, d, object, "answer.", &fields, &.{});
+            const version_value = object.get("protocol").?;
+            const version = try integer_of(arena, d, u16, version_value, "answer.protocol");
+            if (version != protocol.protocol_version) {
+                return refuse(arena, d, "answer.protocol: {d}, and this build's is {d}: the " ++
+                    "two write an answer differently, so they cannot be compared. Export the " ++
+                    "text again from a new record, or take `answer` out: the call is run and " ++
+                    "its answer shown", .{ version, protocol.protocol_version });
+            }
+            const hex = try string_of(arena, d, object.get("bytes").?, "answer.bytes");
+            const bytes = try hex_bytes(arena, d, hex, "answer.bytes");
+            if (bytes.len == 0 or bytes.len > protocol.frame_max) {
+                return refuse(arena, d, "answer.bytes: {d} bytes: an answer is 1 to {d}. With " ++
+                    "none, leave `answer` out", .{ bytes.len, protocol.frame_max });
+            }
+            const handlers_value = object.get("handlers").?;
+            return .{
+                .handlers = try id_or_null_of(arena, d, handlers_value, "answer.handlers"),
+                .bytes = bytes,
+            };
         }
 
         fn context_read(
@@ -1535,7 +1616,22 @@ pub fn CallTextType(comptime Project: type) type {
                 }
                 try w.writeAll(if (call.rows.len == 0) "]" else "\n  ]");
             }
+            if (call.answer) |*answer| try answer_write(w, answer);
             try w.writeAll("\n}\n");
+        }
+
+        fn answer_write(w: anytype, answer: *const Answer) !void {
+            assert(answer.bytes.len > 0);
+            try w.print(",\n  \"answer\": {{\n    \"protocol\": {d},\n", .{
+                protocol.protocol_version,
+            });
+            if (answer.handlers == 0) {
+                try w.writeAll("    \"handlers\": null,\n");
+            } else {
+                try w.print("    \"handlers\": \"{x:0>32}\",\n", .{answer.handlers});
+            }
+            const bytes = std.fmt.fmtSliceHexLower(answer.bytes);
+            try w.print("    \"bytes\": \"{}\"\n  }}", .{bytes});
         }
 
         fn context_write(w: anytype, context: *const protocol.OperationContext) !void {
@@ -1950,10 +2046,10 @@ test "call text: a CALL of each kind, written and encoded again, is its bytes" {
         const frame = try arena.create([protocol.frame_max]u8);
         const len = try TestText.call_encode(arena, frame, &call);
         // export_text asserts the round trip; import gives the bytes.
-        const text = try TestText.export_text(arena, frame[0..len], &diagnostic);
+        const text = try TestText.export_text(arena, frame[0..len], null, &diagnostic);
         const again = try arena.create([protocol.frame_max]u8);
-        const again_len = try TestText.import_frame(arena, text, again, &diagnostic);
-        try testing.expectEqualSlices(u8, frame[0..len], again[0..again_len]);
+        const imported = try TestText.import_frame(arena, text, again, &diagnostic);
+        try testing.expectEqualSlices(u8, frame[0..len], again[0..imported.len]);
     }
 }
 
@@ -1966,7 +2062,7 @@ test "call text: the text names its fields in a developer's terms" {
     const calls = try test_calls(arena);
     const frame = try arena.create([protocol.frame_max]u8);
     var len = try TestText.call_encode(arena, frame, &calls[0]);
-    var text = try TestText.export_text(arena, frame[0..len], &diagnostic);
+    var text = try TestText.export_text(arena, frame[0..len], null, &diagnostic);
     for ([_][]const u8{
         "\"kind\": \"handle_render\"",
         "\"operation\": \"get_thing\"",
@@ -1989,16 +2085,16 @@ test "call text: the text names its fields in a developer's terms" {
     // A JSON body written compact is JSON in the text; one that is not
     // is its text, and bytes that are not UTF-8 are hex.
     len = try TestText.call_encode(arena, frame, &calls[1]);
-    text = try TestText.export_text(arena, frame[0..len], &diagnostic);
+    text = try TestText.export_text(arena, frame[0..len], null, &diagnostic);
     try test_contains(text, "\"data\": {\"name\":\"x\",\"n\":[1,2.5e3,-0]}");
     try test_contains(text, "\"visitor\": \"00000000000000000000000000000001\"");
     len = try TestText.call_encode(arena, frame, &calls[2]);
-    text = try TestText.export_text(arena, frame[0..len], &diagnostic);
+    text = try TestText.export_text(arena, frame[0..len], null, &diagnostic);
     try test_contains(text, "\"data_hex\": \"006e6f742074657874ff\"");
     try test_contains(text, "\"route\": null");
     // A submitted operation's first trip: no request, no browser.
     len = try TestText.call_encode(arena, frame, &calls[3]);
-    text = try TestText.export_text(arena, frame[0..len], &diagnostic);
+    text = try TestText.export_text(arena, frame[0..len], null, &diagnostic);
     try test_contains(text, "\"kind\": \"submitted_prefetch\"");
     try test_contains(text, "\"operation\": \"thing_made\"");
     try test_contains(text, "\"id\": \"ffffffffffffffffffffffffffffffff\"");
@@ -2007,7 +2103,7 @@ test "call text: the text names its fields in a developer's terms" {
     try testing.expect(std.mem.indexOf(u8, text, "\"route\"") == null);
     try testing.expect(std.mem.indexOf(u8, text, "\"rows\"") == null);
     len = try TestText.call_encode(arena, frame, &calls[5]);
-    text = try TestText.export_text(arena, frame[0..len], &diagnostic);
+    text = try TestText.export_text(arena, frame[0..len], null, &diagnostic);
     try test_contains(text, "\"data\": {\"worker\":\"make_thing\",\"ended\":\"no_answer\",");
 }
 
@@ -2019,7 +2115,7 @@ test "call text: an edited text is encoded as edited" {
     var diagnostic: Diagnostic = .{};
     const text =
         \\{
-        \\  "tiger_web_call": 3,
+        \\  "tiger_web_call": 4,
         \\  "kind": "handle_render",
         \\  "operation": "list_things",
         \\  "id": null,
@@ -2036,7 +2132,7 @@ test "call text: an edited text is encoded as edited" {
         \\}
     ;
     const frame = try arena.create([protocol.frame_max]u8);
-    const len = try TestText.import_frame(arena, text, frame, &diagnostic);
+    const len = (try TestText.import_frame(arena, text, frame, &diagnostic)).len;
     const call = try TestText.call_decode(arena, frame[0..len], &diagnostic);
     try testing.expectEqual(@as(u64, 1), call.request_id);
     try testing.expectEqual(http.Dispatch{ .page = 0xff, .order = 2 }, call.context.dispatch);
@@ -2045,7 +2141,56 @@ test "call text: an edited text is encoded as edited" {
     try testing.expectEqual(@as(usize, 2), call.rows[0].rows.len);
     try testing.expectEqual(@as(f64, 2), call.rows[1].rows[0][0].float);
     // The frame it gives is one its export accepts.
-    _ = try TestText.export_text(arena, frame[0..len], &diagnostic);
+    _ = try TestText.export_text(arena, frame[0..len], null, &diagnostic);
+}
+
+test "call text: the recorded answer is written beside the CALL, and no part of it" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var diagnostic: Diagnostic = .{};
+    const call = (try test_calls(arena))[1];
+    const frame = try arena.create([protocol.frame_max]u8);
+    const len = try TestText.call_encode(arena, frame, &call);
+    const again = try arena.create([protocol.frame_max]u8);
+
+    // The largest answer there is, and handlers known and not.
+    const longest = try arena.create([protocol.frame_max]u8);
+    @memset(longest, 0xff);
+    for ([_]Answer{
+        .{ .handlers = 0xabc, .bytes = "\x00answer\xff" },
+        .{ .handlers = 0, .bytes = longest },
+    }) |answer| {
+        const text = try TestText.export_text(arena, frame[0..len], answer, &diagnostic);
+        const imported = try TestText.import_frame(arena, text, again, &diagnostic);
+        try testing.expectEqualSlices(u8, frame[0..len], again[0..imported.len]);
+        try testing.expectEqual(answer.handlers, imported.answer.?.handlers);
+        try testing.expectEqualSlices(u8, answer.bytes, imported.answer.?.bytes);
+    }
+
+    const text = try TestText.export_text(arena, frame[0..len], .{
+        .handlers = 0xabc,
+        .bytes = "\x00answer\xff",
+    }, &diagnostic);
+    const version = std.fmt.comptimePrint("\"protocol\": {d}", .{protocol.protocol_version});
+    try test_contains(text, "\"handlers\": \"" ++ "0" ** 29 ++ "abc\"");
+    try test_contains(text, "\"bytes\": \"00616e73776572ff\"");
+    const cases = [_]struct { []const u8, []const u8, []const u8 }{
+        .{ version, "\"protocol\": 27", "answer.protocol: 27, and this build's is" },
+        .{ version, "\"protocol\": \"new\"", "answer.protocol: an integer" },
+        .{ "\"bytes\": \"00616e73776572ff\"", "\"bytes\": \"\"", "answer.bytes: 0 bytes" },
+        .{ "\"bytes\": \"00616e73776572ff\"", "\"bytes\": \"0\"", "answer.bytes: hex is two" },
+        .{ "\"bytes\": \"00616e73776572ff\"", "\"more\": 1", "answer.more: not a field" },
+        .{ "\"handlers\": \"0", "\"handlers\": \"", "answer.handlers: 32 hex digits" },
+    };
+    for (cases) |case| {
+        const edited = try std.mem.replaceOwned(u8, arena, text, case[0], case[1]);
+        try testing.expect(!std.mem.eql(u8, edited, text));
+        const imported = TestText.import_frame(arena, edited, again, &diagnostic);
+        try testing.expectError(error.Refused, imported);
+        try test_contains(diagnostic.message, case[2]);
+    }
 }
 
 test "call text: what is not a CALL is refused, naming the field" {
@@ -2057,7 +2202,7 @@ test "call text: what is not a CALL is refused, naming the field" {
     var diagnostic: Diagnostic = .{};
     const frame = try arena.create([protocol.frame_max]u8);
     const len = try TestText.call_encode(arena, frame, &calls[1]);
-    const text = try TestText.export_text(arena, frame[0..len], &diagnostic);
+    const text = try TestText.export_text(arena, frame[0..len], null, &diagnostic);
     const cases = [_]struct { []const u8, []const u8, []const u8 }{
         .{
             "\"operation\": \"list_things\"",
@@ -2081,7 +2226,7 @@ test "call text: what is not a CALL is refused, naming the field" {
             "\"kind\": \"submitted_prefetch\"",
             "route: not a field",
         },
-        .{ "\"tiger_web_call\": 3", "\"tiger_web_call\": 1", "tiger_web_call:" },
+        .{ "\"tiger_web_call\": 4", "\"tiger_web_call\": 3", "tiger_web_call:" },
         .{ "\"request_id\": 7", "\"request_id\": 7, \"extra\": 1", "extra: not a field" },
         .{ "\"request_id\": 7", "\"request_id\": -7", "request_id: -7" },
         .{
@@ -2274,7 +2419,7 @@ test "call text: a submitted operation has no visitor; with one, it is a request
     // And from a text: the first trip given a visitor.
     const frame = try arena.create([protocol.frame_max]u8);
     const len = try TestText.call_encode(arena, frame, &named);
-    const text = try TestText.export_text(arena, frame[0..len], &diagnostic);
+    const text = try TestText.export_text(arena, frame[0..len], null, &diagnostic);
     const given = try std.fmt.allocPrint(arena, "\"visitor\": \"{x:0>32}\"", .{visitor});
     const edited = try std.mem.replaceOwned(u8, arena, text, "\"visitor\": null", given);
     try testing.expect(!std.mem.eql(u8, edited, text));

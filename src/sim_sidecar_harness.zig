@@ -2190,11 +2190,15 @@ pub const TestHarness = struct {
                 frames,
             )) continue;
             var diagnostic: call_text.Diagnostic = .{};
-            _ = CallText.export_text(arena, frames[0..header.call_len], &diagnostic) catch |err|
-                switch (err) {
-                    error.OutOfMemory => unreachable,
-                    error.Refused => continue,
-                };
+            const answer: ?call_text.Answer = if (header.answer_len == 0) null else .{
+                .handlers = header.handlers_fingerprint,
+                .bytes = frames[header.call_len..][0..header.answer_len],
+            };
+            const call = frames[0..header.call_len];
+            _ = CallText.export_text(arena, call, answer, &diagnostic) catch |err| switch (err) {
+                error.OutOfMemory => unreachable,
+                error.Refused => continue,
+            };
         }
     }
 

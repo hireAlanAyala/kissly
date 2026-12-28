@@ -50,7 +50,7 @@ pub const BenchmarkArgs = arguments.BenchmarkArgs;
 const FailuresArgs = arguments.FailuresArgs;
 const ReplayArgs = arguments.ReplayArgs;
 const SchemaArgs = arguments.SchemaArgs;
-/// A CALL as text for this build's operations (`failures --export=*.json`,
+/// A CALL as text for this build's operations (`failures --export-text`,
 /// `replay *.json`).
 const CallText = call_text.CallTextType(call_text.ProjectType(App));
 
@@ -984,15 +984,16 @@ fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
     defer file.close();
 
     const source: failure_record.Target = .{ .file = file.handle };
-    const slot_count = try failures_slot_count(file, source, stderr, path);
+    const slot_count = try failures_slot_count(file, source, stderr, path) orelse
+        std.process.exit(1);
     const names = command.Names{
         .registry_checksum = comptime protocol.registry_checksum(App.Operation),
         .name_of = &operation_name,
         .keys_of = &operation_keys,
     };
     const prefix = named.reference orelse {
-        if (cli.raw or cli.call != null or cli.@"export" != null) {
-            try stderr.print("error: --raw, --call and --export name a record: " ++
+        if (cli.call != null or cli.@"export" != null or cli.export_text != null) {
+            try stderr.print("error: --call, --export and --export-text are of one record: " ++
                 "give its reference\n", .{});
             std.process.exit(1);
         }
@@ -1012,7 +1013,8 @@ fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
     try failures_reference_run(allocator, cli, source, slot_count, names, path, header.reference);
 }
 
-/// One reference's records: every one in full, or one's frames (`--raw`).
+/// One reference's records: every one in full, copied to a file
+/// (`--export`), or one's CALL written as text (`--export-text`).
 fn failures_reference_run(
     allocator: std.mem.Allocator,
     cli: FailuresArgs,
@@ -1025,29 +1027,18 @@ fn failures_reference_run(
     const command = @import("failures_command.zig");
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
-    if (cli.@"export") |export_path| {
-        if (std.mem.endsWith(u8, export_path, ".json")) {
-            if (cli.raw) {
-                try stderr.print("error: --raw writes the frames to stdout, --export a file: " ++
-                    "one or the other\n", .{});
-                std.process.exit(1);
-            }
-            const exported = try failures_export_text(
-                allocator,
-                source,
-                slot_count,
-                reference,
-                cli.call,
-                export_path,
-            );
-            if (!exported) std.process.exit(1);
-            return;
-        }
-        if (cli.raw) {
-            try stderr.print("error: --raw writes the frames to stdout, --export a file: " ++
-                "one or the other\n", .{});
+    if (cli.export_text) |export_path| {
+        if (cli.@"export" != null) {
+            try stderr.print("error: --export copies the record and --export-text writes a " ++
+                "text: one or the other\n", .{});
             std.process.exit(1);
         }
+        const call = cli.call;
+        if (!try failures_export_text(allocator, source, slot_count, reference, call, export_path))
+            std.process.exit(1);
+        return;
+    }
+    if (cli.@"export") |export_path| {
         const target = try allocator.dupeZ(u8, export_path);
         const count = command.export_records(
             allocator,
@@ -1078,53 +1069,29 @@ fn failures_reference_run(
         });
         return;
     }
-    if (!cli.raw) {
-        const shown = try command.show_reference(
-            allocator,
-            stdout,
-            source,
-            slot_count,
-            reference,
-            cli.call,
-            names,
-        );
-        if (shown == 0) {
-            try stderr.print("error: {s}: {x:0>32}: no record of CALL {?d}\n", .{
-                path,
-                reference,
-                cli.call,
-            });
-            std.process.exit(1);
-        }
-        return;
-    }
-    var header: failure_record.SlotHeader = undefined;
-    const index = command.raw_pick(
+    const shown = try command.show_reference(
         allocator,
+        stdout,
         source,
         slot_count,
         reference,
         cli.call,
-        &header,
-    ) catch |err| {
-        try stderr.print("error: {s}: {x:0>32}: {s}\n", .{ path, reference, switch (err) {
-            error.NotFound => "no record of that CALL",
-            error.CallNeeded => "it has a record per CALL: name one with --call=<n>",
-            else => |e| return e,
-        } });
+        names,
+    );
+    if (shown == 0) {
+        try stderr.print("error: {s}: {x:0>32}: no record of CALL {?d}\n", .{
+            path,
+            reference,
+            cli.call,
+        });
         std.process.exit(1);
-    };
-    const frames = try allocator.create([failure_record.frames_size]u8);
-    defer allocator.destroy(frames);
-
-    const frames_checked = command.frames_checked(source, slot_count, index, &header, frames);
-    try command.show(allocator, stderr, &header, names, frames_checked);
-    if (frames_checked) |bytes| try stdout.writeAll(bytes);
+    }
 }
 
-/// `failures --export=<file>.json`: one record's CALL written as text
-/// (`call_text.zig`), to a new file, to read, edit and run with
-/// `tiger-web replay <file>.json`. False when refused, said on stderr.
+/// `failures --export-text=<file>`: one record's CALL, and the answer
+/// recorded, written as text (`call_text.zig`) to a new file, to read,
+/// edit and run with `tiger-web replay <file>`. False when refused, said
+/// on stderr.
 fn failures_export_text(
     allocator: std.mem.Allocator,
     source: failure_record.Target,
@@ -1140,7 +1107,7 @@ fn failures_export_text(
     defer arena_instance.deinit();
 
     const arena = arena_instance.allocator();
-    const call = try replay.call_pick(
+    const record = try replay.call_pick(
         arena,
         stderr,
         source,
@@ -1149,8 +1116,15 @@ fn failures_export_text(
         call_number,
         replay_project(),
     ) orelse return false;
+    // Its CALL failed with no answer: the text says none, and is run and
+    // shown.
+    const answer: ?call_text.Answer = if (record.answer.len == 0) null else .{
+        .handlers = record.header.handlers_fingerprint,
+        .bytes = record.answer,
+    };
     var diagnostic: call_text.Diagnostic = .{};
-    const text = CallText.export_text(arena, call, &diagnostic) catch |err| switch (err) {
+    const exported = CallText.export_text(arena, record.call, answer, &diagnostic);
+    const text = exported catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Refused => {
             try stderr.print("error: {x:0>32}: its CALL cannot be written as text: {s}\n", .{
@@ -1170,8 +1144,14 @@ fn failures_export_text(
     defer file.close();
 
     try file.writeAll(text);
-    try stdout.print("{s}: the CALL of {x:0>32} as text. Edit it, then run it with: " ++
-        "tiger-web replay {s}\n", .{ export_path, reference, export_path });
+    try stdout.print("{s}: the CALL of {x:0>32} as text{s}. Run it with: tiger-web replay {s}\n" ++
+        "It holds the request's own data, its user's too: take out what is private before " ++
+        "you keep it as a test.\n", .{
+        export_path,
+        reference,
+        if (answer == null) ": no answer was recorded" else ", and what it was answered",
+        export_path,
+    });
     return true;
 }
 
@@ -1188,13 +1168,14 @@ fn replay_project() @import("replay_command.zig").Project {
 }
 
 /// The slots of the file: its header's, or, when the header does not
-/// check (a file moved aside for it), as many as its size holds.
+/// check (a file moved aside for it), as many as its size holds. Null
+/// when it holds none, said.
 fn failures_slot_count(
     file: std.fs.File,
     source: failure_record.Target,
     stderr: anytype,
     path: []const u8,
-) !u32 {
+) !?u32 {
     if (failure_record.file_header_read(source)) |header| return header.slot_count;
     const size = (try file.stat()).size;
     const slots = if (size <= failure_record.header_size)
@@ -1204,7 +1185,7 @@ fn failures_slot_count(
     const slot_count: u32 = @intCast(@min(slots, failure_record.slots_max));
     try stderr.print("{s}: its header is not this format's: reading the {d} slots its " ++
         "size holds\n", .{ path, slot_count });
-    if (slot_count == 0) std.process.exit(1);
+    if (slot_count == 0) return null;
     return slot_count;
 }
 
@@ -1238,22 +1219,43 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
             "tiger-web replay gives the TypeScript SDK's\n", .{});
         return .refused;
     };
+    if (try replay_folder_named(allocator, stderr, &cli)) |folder| {
+        return replay_folder_run(allocator, folder, handlers);
+    }
     const named = try RecordNamed.of(allocator, stderr, cli.data, cli.file, cli.reference) orelse
         return .refused;
     const path = named.path;
-    if (std.mem.endsWith(u8, path, ".json")) {
-        if (cli.all or cli.call != null or named.reference != null) {
-            try stderr.print("error: {s}: a CALL as text is one CALL: give no reference, no " ++
-                "--call and no --all\n", .{path});
-            return .refused;
-        }
-        return replay_text_run(allocator, path, handlers);
-    }
     const file = try record_open(stderr, &named) orelse return .refused;
     defer file.close();
 
+    switch (replay_contents(file)) {
+        .record => {},
+        .record_other => |version| {
+            try stderr.print("error: {s}: a failure record of format {d}, and this build reads " ++
+                "{d}\n" ++
+                "  = help: replay it with the tiger-web that wrote it, the one its project's " ++
+                ".tigerweb named then\n", .{ path, version, failure_record.format_version });
+            return .refused;
+        },
+        .text => {
+            if (cli.all or cli.call != null or named.reference != null) {
+                try stderr.print("error: {s}: a CALL as text is one CALL: give no reference, " ++
+                    "no --call and no --all\n", .{path});
+                return .refused;
+            }
+            return replay_text_run(allocator, path, handlers);
+        },
+        .neither => {
+            try stderr.print("error: {s}: neither a failure record nor a CALL as text\n" ++
+                "  = help: `tiger-web failures` writes both: --export=<file> a record, and " ++
+                "--export-text=<file> a text\n", .{path});
+            return .refused;
+        },
+    }
+
     const source: failure_record.Target = .{ .file = file.handle };
-    const slot_count = try failures_slot_count(file, source, stderr, path);
+    const slot_count = try failures_slot_count(file, source, stderr, path) orelse
+        return .refused;
     const project = replay_project();
     if (cli.all) {
         if (named.reference != null or cli.call != null) {
@@ -1280,9 +1282,110 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
     return replay.run(allocator, stdout, source, slot_count, reference, call, handlers, project);
 }
 
-/// `replay <file>.json`: the CALL the text says, read as outside input
-/// and encoded by the server's builders (`call_text.zig`), given to the
-/// handlers (`replay_command.run_text`).
+/// What a file `replay` is given holds: told by its contents, never by
+/// its name.
+const ReplayContents = union(enum) {
+    record,
+    /// A failure record of another version of the format.
+    record_other: u32,
+    text,
+    neither,
+};
+
+fn replay_contents(file: std.fs.File) ReplayContents {
+    var beginning: [failure_record.header_size]u8 align(@alignOf(failure_record.FileHeader)) =
+        undefined;
+    const len = file.preadAll(&beginning, 0) catch return .neither;
+    if (len == beginning.len) {
+        const header: *const failure_record.FileHeader = @ptrCast(&beginning);
+        if (header.magic == failure_record.magic) {
+            if (header.format_version == failure_record.format_version) return .record;
+            return .{ .record_other = header.format_version };
+        }
+    }
+    if (call_text.text_like(beginning[0..len])) return .text;
+    // Its first page is damaged, and its slots may be whole: what they
+    // hold is read as `failures` reads it.
+    const size = (file.stat() catch return .neither).size;
+    if (size >= failure_record.header_size + failure_record.slot_size) return .record;
+    return .neither;
+}
+
+/// The folder of texts `replay` was given, or null when it was given no
+/// folder. A server's data is a folder too, and is named another way:
+/// `RecordNamed.of` says so.
+fn replay_folder_named(
+    arena: std.mem.Allocator,
+    stderr: anytype,
+    cli: *const ReplayArgs,
+) !?[]const u8 {
+    if (cli.data != null) return null;
+    const folder = cli.file orelse return null;
+    if (cli.reference == null and RecordNamed.reference_like(folder)) return null;
+    const stat = std.fs.cwd().statFile(folder) catch return null;
+    if (stat.kind != .directory) return null;
+    const db = try data_folder.database_path(arena, folder);
+    if (std.fs.cwd().access(db, .{})) |_| return null else |_| {}
+    if (cli.reference != null or cli.call != null or cli.all) {
+        try stderr.print("error: {s}: every text in a folder is run: give no reference, no " ++
+            "--call and no --all\n", .{folder});
+        std.process.exit(@intFromEnum(@import("replay_command.zig").Exit.refused));
+    }
+    return folder;
+}
+
+/// `replay <folder>`: every text in it, in the order of their names, each
+/// given to handlers of its own (`replay_command.TextsRun`).
+fn replay_folder_run(
+    allocator: std.mem.Allocator,
+    folder: []const u8,
+    handlers: []const u8,
+) !@import("replay_command.zig").Exit {
+    const replay = @import("replay_command.zig");
+    const stdout = std.io.getStdOut().writer();
+    const stderr = std.io.getStdErr().writer();
+    var names_arena = std.heap.ArenaAllocator.init(allocator);
+    defer names_arena.deinit();
+
+    const names = try replay.texts_folder_names(names_arena.allocator(), stderr, folder) orelse
+        return .refused;
+    var run: replay.TextsRun = .{};
+    var arena_instance = std.heap.ArenaAllocator.init(allocator);
+    defer arena_instance.deinit();
+
+    for (names) |name| {
+        _ = arena_instance.reset(.retain_capacity);
+        const arena = arena_instance.allocator();
+        const path = try std.fs.path.join(arena, &.{ folder, name });
+        const file = std.fs.cwd().openFile(path, .{}) catch |err| {
+            try stdout.print("refused: {s}: {}\n", .{ name, err });
+            run.refused += 1;
+            continue;
+        };
+        defer file.close();
+
+        const contents = replay_contents(file);
+        if (contents != .text and (try file.stat()).size > 0) {
+            try stdout.print("left out: {s}: not a CALL as text\n", .{name});
+            run.left_out += 1;
+            continue;
+        }
+        var why: []const u8 = "";
+        const text = try replay_text_read(arena, path, &why) orelse {
+            try stdout.print("refused: {s}: {s}\n", .{ name, why });
+            run.refused += 1;
+            continue;
+        };
+        const project_names = replay_project().names;
+        if (!try run.text_run(allocator, stdout, name, text, handlers, project_names)) {
+            return .refused;
+        }
+    }
+    return run.end(stdout, folder);
+}
+
+/// `replay <file>` of a text: the CALL it says, given to the handlers
+/// (`replay_command.run_text`).
 fn replay_text_run(
     allocator: std.mem.Allocator,
     path: []const u8,
@@ -1294,32 +1397,44 @@ fn replay_text_run(
     var arena_instance = std.heap.ArenaAllocator.init(allocator);
     defer arena_instance.deinit();
 
-    const arena = arena_instance.allocator();
-    // One byte past the most read, so that a text over it is refused by
-    // `import_frame`, which names the limit, and not cut short here.
-    const text = std.fs.cwd().readFileAlloc(arena, path, call_text.text_size_max + 1) catch |err|
-        switch (err) {
-            error.FileTooBig => {
-                try stderr.print("error: {s}: over {d} bytes, the most a CALL's text is " ++
-                    "(text_size_max)\n", .{ path, call_text.text_size_max });
-                return .refused;
-            },
-            else => {
-                try stderr.print("error: {s}: {}\n", .{ path, err });
-                return .refused;
-            },
-        };
-    const frame = try arena.create([protocol.frame_max]u8);
-    var diagnostic: call_text.Diagnostic = .{};
-    const len = CallText.import_frame(arena, text, frame, &diagnostic) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.Refused => {
-            try stderr.print("error: {s}: {s}\n", .{ path, diagnostic.message });
-            return .refused;
-        },
+    var why: []const u8 = "";
+    const text = try replay_text_read(arena_instance.allocator(), path, &why) orelse {
+        try stderr.print("error: {s}: {s}\n", .{ path, why });
+        return .refused;
     };
     try stdout.print("replay {s}\n", .{path});
-    return replay.run_text(allocator, stdout, frame[0..len], handlers, replay_project().names);
+    return replay.run_text(allocator, stdout, text, handlers, replay_project().names);
+}
+
+/// The CALL the text at `path` says, read as outside input and encoded by
+/// the server's builders (`call_text.zig`), with the answer it holds.
+/// Null when refused, and `why` says why.
+fn replay_text_read(
+    arena: std.mem.Allocator,
+    path: []const u8,
+    why: *[]const u8,
+) !?@import("replay_command.zig").TextCall {
+    // One byte past the most read, so that a text over it is refused by
+    // `import_frame`, which names the limit, and not cut short here.
+    const text = std.fs.cwd().readFileAlloc(arena, path, call_text.text_size_max + 1) catch |err| {
+        why.* = switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.FileTooBig => std.fmt.comptimePrint("over {d} bytes, the most a CALL's text " ++
+                "is (text_size_max)", .{call_text.text_size_max}),
+            else => @errorName(err),
+        };
+        return null;
+    };
+    const frame = try arena.create([protocol.frame_max]u8);
+    var diagnostic: call_text.Diagnostic = .{};
+    const imported = CallText.import_frame(arena, text, frame, &diagnostic) catch |err| {
+        switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Refused => why.* = diagnostic.message,
+        }
+        return null;
+    };
+    return .{ .call = frame[0..imported.len], .answer = imported.answer };
 }
 
 /// `tiger-web schema [--data=<folder>] reset`.

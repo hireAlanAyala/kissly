@@ -248,7 +248,8 @@ pub const BenchmarkArgs = struct {
 /// `tiger-web failures`: reads the failure record (`failures_command.zig`).
 pub const FailuresArgs = struct {
     const usage =
-        \\  tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
+        \\  tiger-web failures  [--calls] [--call=<n>]
+        \\                      [--export=<file> | --export-text=<file>]
         \\                      [--data=<folder>] [<file>] [<reference>]
         \\
     ;
@@ -260,28 +261,27 @@ pub const FailuresArgs = struct {
         \\             recorded too (start --failures=calls); with a reference
         \\             (8 to 32 of its hex digits; a file of such a name is
         \\             given as ./<file>), its records in full, one per CALL
-        \\             (--call=<n>: CALL n's only); --raw writes one record's
-        \\             CALL then its answer to stdout (--call=<n> picks it when
-        \\             there are several); --export=<file> copies its records to
-        \\             a new file of the same format, which failures and replay
-        \\             read as given; --export=<file>.json writes one record's
-        \\             CALL as text to read and edit (--call=<n> when there are
-        \\             several). Only reads: safe beside a running server
+        \\             (--call=<n>: CALL n's only); --export=<file> copies them
+        \\             to a new file of the same format, which failures and
+        \\             replay read as given; --export-text=<file> writes one
+        \\             record's CALL and its answer as text, to read, edit and
+        \\             keep as a test (--call=<n> when there are several): it
+        \\             holds the request's data. Only reads: safe beside a
+        \\             running server
         \\
     ;
     pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
-    /// Write the record's CALL and answer, as bytes, to stdout.
-    raw: bool = false,
     /// List the call records too, not only failures.
     calls: bool = false,
     /// The record of this CALL of the reference's operation, from 1.
     call: ?u8 = null,
     /// Copy the reference's records (or CALL `call`'s) to a new file of
-    /// the record's format, to keep past the ring and replay later; or,
-    /// to a name ending `.json`, write one record's CALL as text, to
-    /// read, edit and replay (`call_text.zig`).
+    /// the record's format, to keep past the ring and replay later.
     @"export": ?[]const u8 = null,
+    /// Write one record's CALL, and the answer recorded, as text to a new
+    /// file, to read, edit and replay (`call_text.zig`).
+    export_text: ?[]const u8 = null,
     /// The folder the record is in, when it is not the project's own.
     data: ?[]const u8 = null,
     @"--": void,
@@ -299,7 +299,7 @@ pub const ReplayArgs = struct {
         \\  tiger-web replay    --handlers=<command> [--call=<n>]
         \\                      [--data=<folder>] [<file>] [<reference>]
         \\  tiger-web replay    --handlers=<command> --all [--data=<folder>] [<file>]
-        \\  tiger-web replay    --handlers=<command> <file>.json
+        \\  tiger-web replay    --handlers=<command> <text or folder of texts>
         \\
     ;
     const about =
@@ -317,13 +317,15 @@ pub const ReplayArgs = struct {
         \\             a line for each CALL that differs or is not answered
         \\             in 10 s (its process killed), then the counts
         \\             (replayed, same, different, skipped and why). Exit 2
-        \\             also when nothing could be replayed. <file>.json: the
-        \\             CALL a text says (failures --export=<file>.json, edited
-        \\             or not), checked as outside input, encoded and given to
-        \\             the handlers: what they print, then their answer
-        \\             decoded. Exit 0: they answered; 1: they refused it (a
-        \\             handler threw, or the SDK's limits); 2: the file was
-        \\             refused, or the handlers could not answer
+        \\             also when nothing could be replayed. A text (failures
+        \\             --export-text=<file>, edited or not) is told from a
+        \\             record by what is in it, and is run the same way: its
+        \\             answer compared, the same exits. One whose `answer` was
+        \\             taken out is run and its answer shown; exit 0: they
+        \\             answered; 1: they refused it (a handler threw, or the
+        \\             SDK's limits). A folder: every text in it, in the order
+        \\             of their names, each in a process of its own; a line for
+        \\             each, then the counts; exit 1 if any differs
         \\
     ;
     pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
@@ -341,8 +343,8 @@ pub const ReplayArgs = struct {
     data: ?[]const u8 = null,
     @"--": void,
     /// A record's own file (one `failures --export` made), a CALL as text
-    /// (a name ending `.json`, one `failures --export=<file>.json` made),
-    /// or the reference when it comes alone.
+    /// (`failures --export-text`), a folder of texts, or the reference
+    /// when it comes alone.
     file: ?[]const u8 = null,
     /// A record's reference, or at least 8 of its first hex digits. Not
     /// needed for a file that holds one reference's records.

@@ -306,18 +306,9 @@ and the size of what came back. The kept request holds the action's
 random seed too, so it gives back every value `ctx.random` drew: keep
 these files as you would those values.
 
-`--raw` writes the exact bytes of the request and its answer to the
-standard output, for a tool of your own:
-
-```
-tiger-web failures --raw --data=/var/lib/shop 3f9a0c51 > failure.bin
-```
-
 A request that took two trips to your sidecar (its `route` and
 `prefetch` first, then `handle` and `render`) has a request per trip,
-numbered 1 and 2. When a reference has more than one record, `--raw`
-asks which: `--call=2` picks the second trip's. `--call` also narrows
-what is shown.
+numbered 1 and 2: `--call=2` shows the second trip's alone.
 
 The command only reads. Run it while the server runs, or on a copy.
 
@@ -518,35 +509,76 @@ reference's records (`--call=<n>` takes one trip), each with its
 checksum, so it is read and replayed as the database's file is, and a
 damaged copy is refused. A file of one reference needs no reference
 on the command line. It holds the request's data, its users' data in
-production: keep it as you would that. `--raw` is different: it writes
-the bare bytes of one trip, for a tool of your own, with nothing to
-check them by or to say what they were recorded with, so replay does
-not read them.
+production: keep it as you would that.
 
 ### Editing a request and running it: a CALL as text
 
 A record holds what your handlers were given, exactly. To try a
 different input (another body, a row your query did not return, a time
-or a user), write it as text, edit it, and run it:
+or a user), or to keep a request as a test, write it as text:
 
 ```
-tiger-web failures --export=lamp.json b629f562
+tiger-web failures --export-text=lamp.json b629f562
 tiger-web replay lamp.json
 ```
 
-A name ending in `.json` writes one trip as text (`--call=<n>` picks it
-when the request took two). Replay of a `.json` file reads the text as
-it reads anything from outside, encodes it with the code the server
-sends its requests with, and gives it to your handlers through the
-same code as a live request. It compares nothing: an edited request has
-no recorded answer. It shows the request, what your handlers print, and
-their answer decoded: the status, each write with its SQL and
-parameters, each worker dispatched, the session change, and the page in
-full. A handler that throws shows what it threw and its stack.
+That writes one trip (`--call=<n>` picks it when the request took two):
+what your handlers were given, and, under `answer`, what they answered.
+Replay tells a text from a record by what is in the file, whatever its
+name. It reads the text as it reads anything from outside, encodes it
+with the code the server sends its requests with, and gives it to your
+handlers through the same code as a live request.
 
-The exit code is 0 when your handlers answered, 1 when they refused the
-request (a handler threw, or the SDK's limits refused its answer), and
-2 when the file was refused or your handlers could not start.
+- **With its `answer`, the text is a test.** What your handlers answer
+  now is compared with it, as a record's answer is: `same`, exit 0, or
+  `different`, exit 1, with what differs, and whether your handlers
+  changed since it was recorded.
+- **With `answer` deleted, it is an experiment.** Nothing is compared.
+  Replay shows the request, what your handlers print, and their answer
+  decoded: the status, each write with its SQL and parameters, each
+  worker dispatched, the session change, and the page in full. A handler
+  that throws shows what it threw and its stack. Exit 0 when your
+  handlers answered, 1 when they refused the request (a handler threw,
+  or the SDK's limits refused its answer).
+
+Either way the exit is 2 when the file was refused or your handlers
+could not start.
+
+The text holds the request's data as it was sent, your users' data in
+production, and nothing is taken out of it. Change what is private
+before you commit it. Change it in the `answer` too, or run the request
+again with the new data in `dev`, and write the text from that: the
+answer is bytes, and is not edited by hand.
+
+### Keeping requests as tests: a folder of texts
+
+Put the texts in a folder, and give replay the folder:
+
+```
+tiger-web replay kept/
+```
+
+It runs every text in it, in the order of their names, each in a fresh
+node process, and says a line for each:
+
+```
+same: 01-create-lamp.json
+different: 02-lamp-exists.json
+  the handlers have changed since this was recorded
+  status: recorded "version_conflict", now "ok"
+ran 2: 1 same, 1 different, 0 with no answer to compare; refused 0; left out 0
+```
+
+The exit is 1 when any differs, and 2 when none does but one could not
+be read, or there was none. A file that is not a text is left out, and
+named. When a difference is what you meant, write the text again from a
+new request.
+
+Build before you run it (`tiger-web build`), unless `dev` is running:
+replay runs the handlers as they were last built.
+
+This tests your handlers alone: the rows are the ones in the text, and
+no SQL runs. `tiger-web check` tests an action with its database.
 
 #### A worked example: the example shop
 
@@ -561,12 +593,12 @@ lists it:
 Write it as text:
 
 ```
-tiger-web failures --export=lamp.json b629f562
+tiger-web failures --export-text=lamp.json b629f562
 ```
 
 ```json
 {
-  "tiger_web_call": 3,
+  "tiger_web_call": 4,
   "kind": "handle_render",
   "request_id": 2,
   "operation": "create_product",
@@ -593,11 +625,17 @@ tiger-web failures --export=lamp.json b629f562
       "columns": ["id"],
       "rows": []
     }
-  ]
+  ],
+  "answer": {
+    "protocol": 28,
+    "handlers": "5f0b1c7e93d24a68b1f7c0e2a9d43b16",
+    "bytes": "1100000000000000020101005e5b726f7574655d..."
+  }
 }
 ```
 
-Run it, and it fails again, with the stack:
+(The bytes are cut short here.) Run it, and it fails again, with the
+stack:
 
 ```
 --- the handlers' output ---
@@ -606,11 +644,12 @@ Run it, and it fails again, with the stack:
     at route (src/create_product.ts:8:23)
     ...
 --- end of the handlers' output ---
-answer flag       failure
+same: it fails as it did when recorded, with the same text.
 ```
 
-The body was not JSON, so the text holds it as `body_text`. Replace that
-line with the body you meant, as JSON:
+The body was not JSON, so the text holds it as `body_text`. Delete
+`answer`, since another is what you want to see, and replace the body
+with the one you meant, as JSON:
 
 ```json
   "body": {"id":"0123456789abcdef0123456789abcdef","name":"Lamp","price_cents":1999,"inventory":5},
@@ -660,7 +699,7 @@ NODE_OPTIONS=--inspect-brk tiger-web replay lamp.json
 
 | Field | What it is |
 |---|---|
-| `tiger_web_call` | The text's version: `3` |
+| `tiger_web_call` | The text's version: `4` |
 | `kind` | `route_prefetch` (the first trip of a request of two: `route` and `prefetch`), `handle_render` (`handle` and `render`, and `route` first when it carries the request), or `submitted_prefetch` (the first trip of an action a worker submitted: its `prefetch`) |
 | `request_id` | The trip's number on the wire. Optional: 1 when left out |
 | `operation` | The action's name. Not in a `route_prefetch`: its `route` decides |
@@ -673,6 +712,7 @@ NODE_OPTIONS=--inspect-brk tiger-web replay lamp.json
 | `body`, `body_text`, `body_hex` | When the CALL carries the request (`route` is not `null`): the request's own body, what `route` reads as `req.body`. Exactly one of them: JSON (sent as `JSON.stringify` writes it, with no spaces), text, or bytes as hex |
 | `data`, `data_text`, `data_hex` | When it does not (the second trip, a cron's run, an action a worker submitted): the action's data, what `prefetch` and `handle` read as `ctx.data`. Exactly one of them, as for `body`. The other name is not a field of such a CALL, and is refused |
 | `rows` | In a `handle_render`: one row set per query of the action's prefetch, in order, each named by its `key` (the name your prefetch returns it under), with its `columns` and `rows` |
+| `answer` | What was answered when the call was recorded: `{"protocol": <n>, "handlers": <32 hex digits or null>, "bytes": <hex>}`. The bytes are the whole answer, `handlers` the fingerprint of the code that gave it. Optional: deleted, or not there when none was recorded, nothing is compared. One that another version of `tiger-web` wrote with another `protocol` is refused: write the text again, or delete its `answer` |
 
 A cell is an integer, a string (text), `null`, `{"real": 2.5}`,
 `{"blob": "00ff"}` (bytes as hex), `{"text_hex": "fffe"}` (text that is
@@ -809,10 +849,11 @@ full ring of 4,096 about nine.
 
 ### What replay is, and is not
 
-Replay runs your handlers as they are now on the input they were given
-then. When nothing in your handlers changed, a `same` verdict says
-they depend only on what they were given, and `different` that they
-read something else: state kept at the top of a module, the
+Replay runs your handlers as they were last built, on the input they
+were given then: `dev` builds as you save, and with no `dev` running,
+`tiger-web build` comes first. When nothing in them changed, a `same`
+verdict says they depend only on what they were given, and `different`
+that they read something else: state kept at the top of a module, the
 environment, a file. When you changed them, the verdict says whether
 the change changed this answer: a regression check, not a
 reproduction.

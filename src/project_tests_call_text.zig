@@ -1,12 +1,14 @@
 //! Project tests: a CALL as text, end to end (`call_text.zig`).
 //!
-//! A recorded CALL is written as JSON (`failures --export=<file>.json`),
-//! read and edited as a developer would, and run (`replay <file>.json`):
-//! the server binary encodes it with the builders it sends CALLs with,
-//! and the SDK's replay process answers it through the dispatch the live
-//! sidecar uses. Run unchanged, the answer is the recorded one; with its
-//! body edited, its status changes; with a row edited, its page; told to
-//! throw, the error and its stack are shown. Every CALL a session
+//! A recorded CALL is written as text (`failures --export-text=<file>`),
+//! read and edited as a developer would, and run (`replay <file>`): the
+//! server binary encodes it with the builders it sends CALLs with, and
+//! the SDK's replay process answers it through the dispatch the live
+//! sidecar uses. Run unchanged, the answer is the one recorded, which the
+//! text holds; with its body edited, it differs. The answer taken out,
+//! it is run and shown: with its body edited, its status changes; with a
+//! row edited, its page; told to throw, the error and its stack are
+//! shown. A folder of them is run whole. Every CALL a session
 //! recorded is written as text, which `export_text` checks encodes back
 //! to its bytes. What is not a CALL is refused, naming the field.
 //!
@@ -128,7 +130,7 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
 
     const arena = shell.arena.allocator();
     const grade_hex = try shell.fmt("{x:0>32}", .{grade.reference});
-    try shell.exec("{cli} failures --export=grade.json {reference}", .{
+    try shell.exec("{cli} failures --export-text=grade.json {reference}", .{
         .cli = cli_exe,
         .reference = grade_hex,
     });
@@ -142,14 +144,26 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
         "\"rows\": []",
     }) |expected| try text_expect(grade_text, expected);
 
-    // Unchanged, the handlers answer as recorded: each part of the
+    const grade_shown = try answer_out(arena, grade_text);
+    try dir.writeFile(.{ .sub_path = "grade_shown.json", .data = grade_shown });
+
+    // Unchanged, it is compared, and the same.
+    {
+        const replay = try shell.exec_raw("{cli} replay grade.json", .{ .cli = cli_exe });
+        try replay_expect(replay, 0, &.{
+            "replay grade.json\n",
+            " now (the same)\n",
+            "same: the answer is the recorded one, byte for byte",
+        }, &.{"answer status"});
+    }
+    // Its answer taken out, it is run and shown: each part of the
     // recorded answer, decoded, is the answer now.
     {
         const shown = try shell.exec_stdout("{cli} failures {reference}", .{
             .cli = cli_exe,
             .reference = grade_hex,
         });
-        const replay = try shell.exec_raw("{cli} replay grade.json", .{ .cli = cli_exe });
+        const replay = try shell.exec_raw("{cli} replay grade_shown.json", .{ .cli = cli_exe });
         var answer_lines: u32 = 0;
         var lines = std.mem.splitScalar(u8, shown, '\n');
         while (lines.next()) |line| {
@@ -168,16 +182,29 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
         }
         try std.testing.expect(answer_lines >= 4);
         try replay_expect(replay, 0, &.{
-            "replay grade.json\n",
+            "replay grade_shown.json\n",
             "call function     handle_render",
             "answer status     \"passed\"",
             "answer write 1    \"INSERT OR IGNORE INTO items",
             "<p>grade=passed</p>",
         }, &.{});
     }
-    // The body edited: another status.
+    // The body edited: another answer than the recorded one, by the same
+    // handlers.
     {
         const edited = try replace_one(arena, grade_text, "{\"score\":80}", "{\"score\":10}");
+        try dir.writeFile(.{ .sub_path = "grade_edited.json", .data = edited });
+        const replay = try shell.exec_raw("{cli} replay grade_edited.json", .{ .cli = cli_exe });
+        try replay_expect(replay, 1, &.{
+            "different: the answer is not the recorded one.",
+            "\"passed\"",
+            "\"low\"",
+            "The handlers are the ones recorded: the text was edited since",
+        }, &.{"same:"});
+    }
+    // The body edited, and no answer to compare: another status.
+    {
+        const edited = try replace_one(arena, grade_shown, "{\"score\":80}", "{\"score\":10}");
         try dir.writeFile(.{ .sub_path = "grade_low.json", .data = edited });
         const replay = try shell.exec_raw("{cli} replay grade_low.json", .{ .cli = cli_exe });
         try replay_expect(replay, 0, &.{ "answer status     \"low\"", "<p>grade=low</p>" }, &.{});
@@ -187,7 +214,7 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
     {
         const edited = try replace_one(
             arena,
-            grade_text,
+            grade_shown,
             "{\"score\":80}",
             "{\"score\":80,\"mode\":\"throw\"}",
         );
@@ -200,7 +227,7 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
     }
     // A row edited: another page.
     {
-        try shell.exec("{cli} failures --export=list.json {reference}", .{
+        try shell.exec("{cli} failures --export-text=list.json {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{list.reference}),
         });
@@ -208,8 +235,9 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
         try text_expect(list_text, "\"key\": \"items\"");
         try text_expect(list_text, "\"columns\": [\"id\", \"name\"]");
         const replay_same = try shell.exec_raw("{cli} replay list.json", .{ .cli = cli_exe });
-        try replay_expect(replay_same, 0, &.{"<li>kept</li>"}, &.{});
-        const edited = try replace_one(arena, list_text, "\"kept\"]", "\"edited by hand\"]");
+        try replay_expect(replay_same, 0, &.{"same: the answer is the recorded one"}, &.{});
+        const list_shown = try answer_out(arena, list_text);
+        const edited = try replace_one(arena, list_shown, "\"kept\"]", "\"edited by hand\"]");
         try dir.writeFile(.{ .sub_path = "list_edited.json", .data = edited });
         const replay = try shell.exec_raw("{cli} replay list_edited.json", .{ .cli = cli_exe });
         try replay_expect(replay, 0, &.{"<li>edited by hand</li>"}, &.{"<li>kept</li>"});
@@ -217,7 +245,124 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
 
     try submitted_expect(shell, dir, stamped_record.reference);
     try refusals_expect(shell, dir, grade_text, grade_hex);
+    try contents_expect(shell, dir, grade_text, grade_hex);
+    try folder_expect(shell, dir, grade_text, grade_shown);
     try session_export_all(shell, project);
+
+    // The handler changed: the text says so of the difference.
+    const source_new = try replace_one(arena, grade_item_source, "<p>grade=", "<p>mark=");
+    try dir.writeFile(.{ .sub_path = "src/grade_item.ts", .data = source_new });
+    try shell.exec("{cli} build", .{ .cli = cli_exe });
+    const replay = try shell.exec_raw("{cli} replay grade.json", .{ .cli = cli_exe });
+    try replay_expect(replay, 1, &.{
+        " now (changed)\n",
+        "different: the answer is not the recorded one.",
+        "<p>mark=passed</p>",
+        "The handlers have changed since this was recorded",
+    }, &.{});
+}
+
+/// What a file is, by what is in it and not by its name; what is neither
+/// a record nor a text, or is another version's, is refused.
+fn contents_expect(
+    shell: *Shell,
+    dir: std.fs.Dir,
+    grade_text: []const u8,
+    grade_hex: []const u8,
+) !void {
+    const arena = shell.arena.allocator();
+    try dir.writeFile(.{ .sub_path = "grade.failures", .data = grade_text });
+    const text = try shell.exec_raw("{cli} replay grade.failures", .{ .cli = cli_exe });
+    try replay_expect(text, 0, &.{"same: the answer is the recorded one"}, &.{});
+
+    const exported = try shell.exec_raw("{cli} failures --export=record.json {reference}", .{
+        .cli = cli_exe,
+        .reference = grade_hex,
+    });
+    try std.testing.expectEqual(@as(u8, 0), exported.term.Exited);
+    const record = try shell.exec_raw("{cli} replay record.json", .{ .cli = cli_exe });
+    try replay_expect(record, 0, &.{"same: the answer is the recorded one"}, &.{});
+
+    // The record's format, a version on.
+    const bytes = try dir.readFileAlloc(arena, "record.json", 1 << 22);
+    const version_at = @offsetOf(failure_record.FileHeader, "format_version");
+    std.mem.writeInt(u32, bytes[version_at..][0..4], failure_record.format_version + 1, .little);
+    try dir.writeFile(.{ .sub_path = "newer.record", .data = bytes });
+    const newer = try shell.exec_raw("{cli} replay newer.record", .{ .cli = cli_exe });
+    try replay_expect(newer, 2, &.{"newer.record: a failure record of format 5, and this build " ++
+        "reads 4\n"}, &.{});
+
+    for ([_][]const u8{ "", "grade: 80\n" }) |data| {
+        try dir.writeFile(.{ .sub_path = "neither.json", .data = data });
+        const neither = try shell.exec_raw("{cli} replay neither.json", .{ .cli = cli_exe });
+        try replay_expect(neither, 2, &.{"neither.json: neither a failure record nor a CALL " ++
+            "as text\n"}, &.{});
+    }
+}
+
+/// `replay <folder>`: every text in it, in the order of their names, and
+/// what each comes to; the exit says whether any differs.
+fn folder_expect(
+    shell: *Shell,
+    dir: std.fs.Dir,
+    grade_text: []const u8,
+    grade_shown: []const u8,
+) !void {
+    const arena = shell.arena.allocator();
+    try dir.makeDir("kept");
+    const none = try shell.exec_raw("{cli} replay kept", .{ .cli = cli_exe });
+    try replay_expect(none, 2, &.{"error: kept holds no CALL as text\n"}, &.{});
+
+    try dir.writeFile(.{ .sub_path = "kept/b.json", .data = grade_text });
+    try dir.writeFile(.{ .sub_path = "kept/a.json", .data = grade_text });
+    try dir.writeFile(.{ .sub_path = "kept/c.json", .data = grade_shown });
+    try dir.writeFile(.{ .sub_path = "kept/README.md", .data = "What each one is.\n" });
+    const same = try shell.exec_raw("{cli} replay kept", .{ .cli = cli_exe });
+    try replay_expect(same, 0, &.{"left out: README.md: not a CALL as text\n" ++
+        "same: a.json\n" ++
+        "same: b.json\n" ++
+        "answered: c.json: it holds no answer to compare with\n" ++
+        "ran 3: 2 same, 0 different, 1 with no answer to compare; refused 0; left out 1\n"}, &.{});
+
+    // One that cannot be read is no test that passed.
+    try dir.writeFile(.{ .sub_path = "kept/d.json", .data = "" });
+    const refused = try shell.exec_raw("{cli} replay kept", .{ .cli = cli_exe });
+    try replay_expect(refused, 2, &.{
+        "refused: d.json: not JSON",
+        "refused 1; left out 1\n",
+    }, &.{});
+
+    const edited = try replace_one(arena, grade_text, "{\"score\":80}", "{\"score\":10}");
+    try dir.writeFile(.{ .sub_path = "kept/b.json", .data = edited });
+    const throws = try replace_one(
+        arena,
+        grade_shown,
+        "{\"score\":80}",
+        "{\"score\":80,\"mode\":\"throw\"}",
+    );
+    try dir.writeFile(.{ .sub_path = "kept/c.json", .data = throws });
+    const different = try shell.exec_raw("{cli} replay kept", .{ .cli = cli_exe });
+    try replay_expect(different, 1, &.{
+        "same: a.json\ndifferent: b.json\n  the handlers are the ones recorded",
+        "\"low\"",
+        "different: c.json\n  it holds no answer, and the handlers refused it:\n",
+        "grade_item: told to throw",
+        "ran 3: 1 same, 2 different, 0 with no answer to compare; refused 1; left out 1\n",
+        "tiger-web replay kept/<name>\n",
+    }, &.{});
+
+    const called = try shell.exec_raw("{cli} replay --all kept", .{ .cli = cli_exe });
+    try replay_expect(called, 2, &.{"kept: every text in a folder is run"}, &.{});
+    // A folder that is a server's data holds a record, and no texts.
+    const data = try shell.exec_raw("{cli} replay ./", .{ .cli = cli_exe });
+    try replay_expect(data, 2, &.{"a server's data is named with --data=./"}, &.{});
+}
+
+/// A text with its recorded answer taken out, as a developer deletes it.
+fn answer_out(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
+    const start = std.mem.indexOf(u8, text, ",\n  \"answer\": {").?;
+    const end = std.mem.indexOfPos(u8, text, start, "\n  }").? + "\n  }".len;
+    return std.mem.concat(arena, u8, &.{ text[0..start], text[end..] });
 }
 
 /// The first trip of the operation the worker named, as text: no
@@ -226,7 +371,7 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
 /// visitor, and a submitted_prefetch is the one with none.
 fn submitted_expect(shell: *Shell, dir: std.fs.Dir, reference: u128) !void {
     const arena = shell.arena.allocator();
-    try shell.exec("{cli} failures --export=stamped.json --call=1 {reference}", .{
+    try shell.exec("{cli} failures --export-text=stamped.json --call=1 {reference}", .{
         .cli = cli_exe,
         .reference = try shell.fmt("{x:0>32}", .{reference}),
     });
@@ -241,7 +386,7 @@ fn submitted_expect(shell: *Shell, dir: std.fs.Dir, reference: u128) !void {
     try std.testing.expect(std.mem.indexOf(u8, text, "\"route\"") == null);
 
     const replay = try shell.exec_raw("{cli} replay stamped.json", .{ .cli = cli_exe });
-    try replay_expect(replay, 0, &.{"call function     submitted_prefetch"}, &.{});
+    try replay_expect(replay, 0, &.{ "call function     submitted_prefetch", "same: " }, &.{});
 
     const visitor = "\"visitor\": \"" ++ item_id ++ "\"";
     const edited = try replace_one(arena, text, "\"visitor\": null", visitor);
@@ -295,7 +440,8 @@ fn refusals_expect(
         .{ "\"body\": {\"score\":80}", body_long, "body: 65536 bytes; the most is" },
         .{ "\"seed\": \"", "\"seed\": \"0", "context.seed: 64 hex digits" },
         .{ "\"method\": \"POST\"", "\"method\": \"post\"", "route.method: \"post\"" },
-        .{ "\"tiger_web_call\": 3,", "\"tiger_web_call\": 3", "not JSON, at line 3" },
+        .{ "\"tiger_web_call\": 4,", "\"tiger_web_call\": 4", "not JSON, at line 3" },
+        .{ "\"tiger_web_call\": 4,", "\"tiger_web_call\": 5,", "tiger_web_call: this build reads" },
         .{
             "\"dispatch\": null",
             "\"dispatch\": {\"page\": \"" ++ "0" ** 32 ++ "\", \"order\": 1}",
@@ -313,7 +459,7 @@ fn refusals_expect(
     const called = try shell.exec_raw("{cli} replay --call=1 grade.json", .{ .cli = cli_exe });
     try replay_expect(called, 2, &.{"a CALL as text is one CALL"}, &.{});
     // An export does not write over a file.
-    const again = try shell.exec_raw("{cli} failures --export=grade.json {ref}", .{
+    const again = try shell.exec_raw("{cli} failures --export-text=grade.json {ref}", .{
         .cli = cli_exe,
         .ref = grade_hex,
     });
@@ -340,7 +486,7 @@ fn session_export_all(shell: *Shell, project: []const u8) !void {
         if (header.slot_kind == @intFromEnum(failure_record.SlotKind.worker_run)) continue;
         if (header.call_len == 0) continue;
         const name = try shell.fmt("session_{d}.json", .{index});
-        const result = try shell.exec_raw("{cli} failures --export={name} --call={call} " ++
+        const result = try shell.exec_raw("{cli} failures --export-text={name} --call={call} " ++
             "{reference}", .{
             .cli = cli_exe,
             .name = name,

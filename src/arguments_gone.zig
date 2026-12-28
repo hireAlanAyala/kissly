@@ -37,6 +37,12 @@ const gone = [_]Gone{
         .help = "leave it out: a server started with `--development` shows a failure's record " ++
             "on its page, and no other does",
     },
+    .{
+        .command = "failures",
+        .argument = "--raw",
+        .help = "write `--export-text=<file>`: the call and its answer, as text. " ++
+            "`--export=<file>` copies the record itself",
+    },
 };
 
 const failures_count_help = "how many failures are kept is a line of .tigerweb: " ++

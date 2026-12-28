@@ -1141,16 +1141,15 @@ fn expect_failure_recorded(
     try std.testing.expect(std.mem.indexOf(u8, shown, reference_hex) != null);
     try std.testing.expect(std.mem.indexOf(u8, shown, "[handle] .request_stamp") != null);
     try std.testing.expect(std.mem.indexOf(u8, shown, "handle_render") != null);
-    const raw = try shell.exec_stdout(
-        "{cli} failures --raw {prefix}",
+    // The text holds the answer's bytes, those the file does.
+    try shell.exec(
+        "{cli} failures --export-text=stamp.json {prefix}",
         .{ .cli = cli_exe, .prefix = reference_hex[0..12] },
     );
-    // The bytes are the frames the file holds (the shell drops a lone
-    // trailing newline from what it captures).
-    const frames_len = header.call_len + header.answer_len;
-    try std.testing.expect(raw.len + 1 >= frames_len);
-    try std.testing.expect(raw.len <= frames_len);
-    try std.testing.expect(std.mem.eql(u8, raw, frames[0..raw.len]));
+    const text = try shell.cwd.readFileAlloc(shell.arena.allocator(), "stamp.json", 1 << 22);
+    const answer = frames[header.call_len..][0..header.answer_len];
+    const answer_hex = try shell.fmt("{}", .{std.fmt.fmtSliceHexLower(answer)});
+    try std.testing.expect(std.mem.indexOf(u8, text, answer_hex) != null);
 }
 
 /// `dev` records every call (`--failures=calls`): a successful request

@@ -14,7 +14,7 @@
 1048576 memset x1 framework.server.ServerType.wire_sidecar  # startup: the server's copies of the answers, allocated once
 906784 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
 906784 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
-524288 memset x2 main.failures_reference_run  # command: `failures`, a record's frames
+524288 memset x1 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 269328 memset x2 backup_command.workers_beside  # command: `backup` and `restore`, the index the log is read into
 269328 memset x1 main.server_run  # startup: the index the log is read into
@@ -22,7 +22,7 @@
 262144 memset x1 framework.disk.holder_find  # startup: a refusal of a locked database, the locks read to name who holds it; failure: the first save that waited a second for a lock
 262144 memset x1 framework.server.ServerType.wire_sidecar  # startup: the server's copy of a worker's answer, allocated once
 262144 memset x1 main.failures_reference_run  # command: `failures --export` of a CALL as text
-262144 memset x1 main.replay_run  # command: `replay` of a CALL as text
+262144 memset x1 main.replay_text_read  # command: `replay` of a CALL as text
 262144 memset x1 replay_command.HandlersProcess.start  # command: `replay`, the frame the handlers answer into
 243134 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 243134 memset x1 framework.server.ServerType.init  # startup: the rows of the CALL being built, allocated once

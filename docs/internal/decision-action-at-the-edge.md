@@ -28,7 +28,7 @@ log entry written meanwhile needs reading twice.
 
 Kept as "operation", because a tool or the user's own code parses it:
 
-- `--export=<file>.json` (a CALL as text): the key `"operation"`. The
+- `--export-text=<file>` (a CALL as text): the key `"operation"`. The
   messages about it keep the field's name as their prefix
   (`operation: "x": no action of this build has that name`).
 - A worker's failure data, given to the failure action as `ctx.data`:
