@@ -17,11 +17,11 @@
 807952 memset x1 framework.server.ServerType.init  # startup: the same, for a server given no index that the log was read into
 637472 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
 637472 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
-524288 memset x2 main.failures_reference_run  # command: `failures`, a record's frames
+524288 memset x1 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 262144 memset x1 framework.server.ServerType.wire_sidecar  # startup: the server's copy of a worker's answer, allocated once
-262144 memset x1 main.failures_reference_run  # command: `failures --export` of a CALL as text
-262144 memset x1 main.replay_run  # command: `replay` of a CALL as text
+262144 memset x1 main.failures_reference_run  # command: `failures --export-text`
+262144 memset x1 main.replay_text_read  # command: `replay` of a CALL as text
 262144 memset x1 replay_command.HandlersProcess.start  # command: `replay`, the frame the handlers answer into
 243134 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 243134 memset x1 framework.server.ServerType.init  # startup: the rows of the CALL being built, allocated once
@@ -31,8 +31,8 @@
 67504 memcpy x1 framework.server.ServerType.init  # startup: the crons' schedule
 65552 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 65536 memset x1 trace_command.read  # command: `trace`, the piece of the file it reads into
-47708 memset x1 framework.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
-47231 memset x1 framework.server.ServerType.failure_respond  # failure: the record on a failure page, with --failures-on-page only
+47724 memset x1 framework.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
+47247 memset x1 framework.server.ServerType.failure_respond  # failure: the record on a failure page, with --development only
 30240 memset x2 trace_command.read  # command: `trace`, the durations of a kind of span, none counted yet
 24968 memcpy x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
 24960 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
@@ -69,7 +69,7 @@
 6400 memset x1 trace_command.Summary.deinit  # command: `trace`, what was kept of the file, let go
 6288 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
 6200 memset x1 main.trace_summary  # command: `trace`, the thread ids, none seen yet
-5396 memset x1 framework.server.ServerType.request_take  # failure: a cross-site write refused, with --failures-on-page only
+5396 memset x1 framework.server.ServerType.request_take  # failure: a cross-site write refused, with --development only
 4992 memset x1 framework.server.ServerType.tick  # request: of none; the metrics' counts, begun again when they are logged, every 100 s
 4992 memset x1 trace.init  # startup: the tracer
 4384 memcpy x1 main.cmd_copy  # command: `backup`, why it failed, begun empty

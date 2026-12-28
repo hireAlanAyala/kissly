@@ -82,7 +82,7 @@ failed: a person votes for an item once
    |                 ^^ it answered `already_voted`
    |
    = page: { message : You have already voted for Milk. }
-   = again: tiger-web replay tigerweb/check/runs/one_vote 10ea073de9aa
+   = again: tiger-web replay --data=tigerweb/check/runs/one_vote 10ea073de9aa
 
 1 of 1 test failed
 ```
@@ -461,8 +461,8 @@ failed: complete_order: an `assert` in it did not hold
 8 |     -> complete_order ok
   |                       ^^ `complete_order` gave no status: an `assert` in it did not hold
   |
-  = complete_order: [handle] .complete_order: assertion failed (at handlers/complete_order.ts:45:3)
-  = again: tiger-web replay tigerweb/check/runs/complete_order_assert 10ea073de9aa
+  = complete_order: [handle] .complete_order: assertion failed (at src/complete_order.ts:45:3)
+  = again: tiger-web replay --data=tigerweb/check/runs/complete_order_assert 10ea073de9aa
   = keep: mv tigerweb/check/found/complete_order_assert.test tests/
 ```
 
@@ -545,7 +545,7 @@ language it is written in. Node has one built in. This is
 ```ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { price } from "../handlers/money.ts";
+import { price } from "../src/money.ts";
 
 test("an amount is shown in dollars and cents", () => {
   assert.equal(price(5), "$0.05");
@@ -584,9 +584,7 @@ fails when somebody changed a rule and did not commit the list.
 To run one test, or a few, name the files:
 `tiger-web check tests/one_vote.test`.
 
-Your handlers may be in `src/` or `handlers/`. In another folder, name
-it: `tiger-web check actions/`. What your handlers print is not shown
-here; `tiger-web dev` shows it.
+What your handlers print is not shown here; `tiger-web dev` shows it.
 
 ## The list of your rules
 
@@ -600,10 +598,10 @@ answers questions. These lines are the shop's (`tiger-web check` pads
 them into columns):
 
 ```
-rule  cancel_order order_paid  handlers/cancel_order.ts  tested by cancel_charged.test
-rule  complete_order invalid  handlers/complete_order.ts  NOT TESTED
+rule  cancel_order order_paid  src/cancel_order.ts  tested by cancel_charged.test
+rule  complete_order invalid  src/complete_order.ts  NOT TESTED
 rule  orders order_total_not_negative CHECK (total_cents >= 0)  schema.sql  held by the database
-writes  orders.status cancel_order  handlers/cancel_order.ts  in a row there is
+writes  orders.status cancel_order  src/cancel_order.ts  in a row there is
 step  orders.status pending -> cancelled cancel_order  seen in cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
 step  orders.email_status order_email_sent  NOT SEEN: it writes this column, and no test saw it change
 ```

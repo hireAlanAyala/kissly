@@ -141,6 +141,38 @@ test "start: a server is reached on its address and on no other, and has its por
     try said_listening(&site, "[::]:{d}: every address of the machine\n");
 }
 
+test "start: what it was not told is said, with the flag that changes it" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init(null);
+    defer site.deinit();
+
+    const data = try std.fmt.allocPrint(site.arena(), "--data={s}", .{site.folder});
+    try serve(&site, &.{ "start", "--development", "--port=0", data });
+    try said_once(try site.kill_said(), &.{
+        ": log: info (--log)\n",
+        ": trace: none (--trace)\n",
+        " newest 256 failures are kept (failures_max in .tigerweb), in 130 MB; " ++
+            "what users sent with them is not kept (--failures)\n",
+    });
+    try serve(&site, &.{
+        "start", "--development", "--port=0", data, "--log=debug", "--failures=inputs",
+    });
+    try said_once(try site.kill_said(), &.{
+        ": log: debug (--log)\n",
+        " MB; what users sent with them is kept too (--failures)\n",
+    });
+}
+
+fn said_once(said: []const u8, lines: []const []const u8) !void {
+    errdefer std.debug.print("\n{s}\n", .{said});
+    for (lines) |line| {
+        errdefer std.debug.print("\nnot said once: {s}\n", .{line});
+        try testing.expectEqual(1, std.mem.count(u8, said, line));
+    }
+}
+
 fn serve(site: *Site, arguments: []const []const u8) !void {
     assert(site.server == null);
     var server = std.process.Child.init(try site.command(arguments), testing.allocator);

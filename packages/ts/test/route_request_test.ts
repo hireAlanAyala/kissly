@@ -18,7 +18,7 @@ import {
 import { declined_id_max } from "../src/protocol_generated.ts";
 import { HandlerRandom } from "../src/random.ts";
 
-// Routes shaped like the example app's (examples/ecommerce-ts/handlers),
+// Routes shaped like the example app's (examples/ecommerce-ts/src),
 // one per way a route can depart from "id is the path's :id, data is
 // the request's". Written out here so this test needs no installed
 // example project.
@@ -101,7 +101,9 @@ const visitor = "f123456789abcdef0123456789abcdef";
 const user = "00000000000000000000000000000007";
 const random = new HandlerRandom();
 random.seedSet(new Uint8Array(32).fill(0x5e));
-const context = { now, now_us, visitor, user, random };
+/** Which call of which page asked. */
+const call = { page: "0123456789abcdef0123456789abcdef", order: 7 };
+const context = { now, now_us, visitor, user, random, call };
 /** What the routes run below declined, and how: emptied by who reads it. */
 const declines: RouteDeclined[] = [];
 const declinesTake = () => declines.splice(0).map((one) =>
@@ -134,6 +136,7 @@ assertEq(methodNames, ["get", "put", "post", "delete"], "method wire values");
   assertEq(seen.now, now, "route sees the operation's time, a number of milliseconds");
   assertEq(seen.now_us, now_us, "and in microseconds");
   assertEq(seen.visitor, visitor, "route sees the visitor");
+  assertEq(seen.call, call, "and which call of which page it is");
   assertEq(seen.user, user, "route sees the user");
   assert(seen.random === random, "route sees the operation's randomness");
 

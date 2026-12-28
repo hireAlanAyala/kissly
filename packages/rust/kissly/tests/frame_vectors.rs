@@ -154,9 +154,9 @@ fn context_check(frame: &Fields, prefix: &str, context: &call::Context) {
     assert!(context.visitor == frame.id(&field("visitor")));
     assert!(context.user == frame.id(&field("user")));
     assert!(context.seed[..] == frame.bytes(&field("seed")));
-    let page = context.dispatch.map(|order| order.page);
+    let page = context.call.map(|order| order.page);
     assert!(page == frame.id(&field("dispatch_page")));
-    let order = context.dispatch.map_or(0, |order| order.order.get());
+    let order = context.call.map_or(0, |order| order.order.get());
     assert!(u128::from(order) == frame.int(&field("dispatch_order")));
 }
 

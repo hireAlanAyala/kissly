@@ -6,10 +6,15 @@
 //! **Edits vs TB's original:**
 //!
 //!   - Import paths rewritten for our layout (principled).
-//!   - Kernel: `checksum(blob)` → `inline for (gen.routes)` calling
-//!     `parse.match_route` per row (principled — our domain).
+//!   - Kernel: `checksum(blob)` → `route_table.find` over the project's
+//!     routes, the function a request's route is found by (principled —
+//!     our domain).
+//!   - A sample is many passes, and the figure is one's (flaw fix): a
+//!     pass takes a few hundred ns, and a sample of one was a few ticks
+//!     of the clock and whatever the cache held. The same machine code
+//!     was published as 210 and as 942 ns.
 //!   - `cache_line_size` + arena + `alignedAlloc` + `prng.fill`
-//!     removed (principled — probes are comptime path literals).
+//!     removed (principled — the probes are a fixed set of paths).
 //!   - `blob_size` + `KiB`/`MiB` removed (principled — fixed probe
 //!     set).
 //!   - Counter `u128` → `u64` (principled).
@@ -21,22 +26,15 @@
 //!     regression, not performance.
 //!   - `bench.assert_budget` call (flaw fix — documented in
 //!     `framework/bench.zig`).
-//!   - `match_any` helper — ours, not transplanted (routing
-//!     primitive is ours). Stand-alone function with primitive
-//!     args per TIGER_STYLE "extract hot loops".
 //!
 //! **External commitment:** scanner → generated-table contract.
 //! Matcher implementation is plastic; interface (method+path →
 //! Operation) is locked by the scanner output.
 //!
 //! **Actionability:** if ns/pass rises >10%, check whether the
-//! generated route table grew or `parse.match_route`'s inner loop
-//! changed. A rise on parameterized probes but not exact-match
-//! usually means the pattern splitter got slower. If the
+//! generated route table grew or `parse.match_route` changed. If the
 //! *negative* pair-assertion fires, a path that should 404 is now
-//! matching — DoS-surface regression, fix before shipping. If
-//! unmatched-probe latency alone regresses (not matched-probe), the
-//! 404 cost path widened — still a DoS concern.
+//! matching — DoS-surface regression, fix before shipping.
 //!
 //! **Budget:** `docs/internal/benchmark-budgets.md#route_match_benchmarkzig`
 //! holds the 3-run calibration. Phase F regenerates on `ubuntu-22.04`.
@@ -52,14 +50,18 @@ const stdx = @import("stdx");
 const Bench = @import("framework/bench.zig");
 
 const http = @import("framework/http.zig");
-const parse = @import("framework/parse.zig");
+const route_table = @import("framework/route_table.zig");
 const message = @import("project").message;
 const gen = @import("app.zig");
 
 const repetitions = 35;
 
-// Budget — see docs/internal/benchmark-budgets.md.
-const budget_ns_smoke_max: stdx.Duration = .{ .ns = 70_000 };
+/// How often a sample goes over the probes: some 0.3 ms of a release
+/// build, thousands of the clock's ticks, and 0.2 s of `unit-test`.
+const passes = 1000;
+
+// Budget — see docs/internal/benchmark-budgets.md. Of one pass.
+const budget_ns_smoke_max: stdx.Duration = .{ .ns = 25_000 };
 
 const Probe = struct {
     method: http.Method,
@@ -67,58 +69,44 @@ const Probe = struct {
     expect: ?message.Operation, // null = expected unmatched
 };
 
+const id = "0123456789abcdef0123456789abcdef";
+
 const probes = [_]Probe{
     .{ .method = .get, .path = "/products", .expect = .list_products },
-    .{ .method = .get, .path = "/products/abc123def456", .expect = .get_product },
-    .{ .method = .post, .path = "/collections/c1/products/p9", .expect = .add_collection_member },
+    .{ .method = .get, .path = "/products/" ++ id, .expect = .get_product },
+    .{
+        .method = .post,
+        .path = "/collections/" ++ id ++ "/products/p9",
+        .expect = .add_collection_member,
+    },
     .{ .method = .get, .path = "/definitely-not-a-route/extra", .expect = null },
     .{ .method = .get, .path = "/", .expect = .page_load_dashboard },
 };
 
-// Ours, not transplanted from TB — routing primitive is ours.
-// Mirrors `app.zig:handler_route` minus the handler-body decode.
-fn match_any(method: http.Method, path: []const u8) ?message.Operation {
-    var result: ?message.Operation = null;
-    inline for (gen.routes) |route| {
-        if (method == route.method) {
-            if (parse.match_route(path, route.pattern)) |_| {
-                if (result == null) result = route.operation;
-            }
-        }
-    }
-    return result;
+/// As the server asks it (`server.zig`, `app.zig`), of a path it did not
+/// know when it was compiled.
+fn route_find(method: http.Method, path: []const u8) ?message.Operation {
+    @setEvalBranchQuota(100_000);
+    const found = route_table.find(gen.routes, method, path) orelse return null;
+    // By the index alone, as the server's switch: no copy of the table.
+    return switch (found.index) {
+        inline 0...gen.routes.len - 1 => |index| gen.routes[index].operation,
+        else => unreachable,
+    };
 }
 
 test "benchmark: route_match" {
     var bench: Bench = .init();
     defer bench.deinit();
 
-    // Pair-assertion — positive: known routes resolve to expected ops.
-    for (probes) |p| {
-        if (p.expect) |expected| {
-            const got = match_any(p.method, p.path) orelse
-                std.debug.panic(
-                    "route_match: probe {s} {s} unmatched",
-                    .{ @tagName(p.method), p.path },
-                );
-            if (got != expected) {
-                std.debug.panic(
-                    "route_match: probe {s} {s} resolved to {}, want {}",
-                    .{ @tagName(p.method), p.path, got, expected },
-                );
-            }
-        }
-    }
-
-    // Pair-assertion — negative: unmatched probe must return null.
-    for (probes) |p| {
-        if (p.expect == null) {
-            if (match_any(p.method, p.path) != null) {
-                std.debug.panic(
-                    "route_match: unmatched probe {s} {s} was matched",
-                    .{ @tagName(p.method), p.path },
-                );
-            }
+    // Pair-assertion: every probe is for its operation, and the one that
+    // is for none finds none.
+    for (probes) |probe| {
+        const found = route_find(probe.method, probe.path);
+        if (found != probe.expect) {
+            std.debug.panic("route_match: probe {s} {s} resolved to {?}, want {?}", .{
+                @tagName(probe.method), probe.path, found, probe.expect,
+            });
         }
     }
 
@@ -127,12 +115,17 @@ test "benchmark: route_match" {
 
     for (&duration_samples) |*duration| {
         bench.start();
-        inline for (probes) |p| {
-            if (match_any(p.method, p.path)) |op| {
-                match_counter_sum +%= @intFromEnum(op);
+        for (0..passes) |_| {
+            var asked = probes;
+            std.mem.doNotOptimizeAway(&asked);
+            for (&asked) |*probe| {
+                if (route_find(probe.method, probe.path)) |operation| {
+                    match_counter_sum +%= @intFromEnum(operation);
+                }
             }
         }
         duration.* = bench.stop();
+        duration.ns /= passes;
     }
 
     const result = bench.estimate(&duration_samples);

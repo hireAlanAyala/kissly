@@ -44,15 +44,15 @@
 //! after a handler changed: the admin socket's `sidecars-restart`), and
 //! killed with its group on `shutdown`, as the server stops. A process
 //! that exits before it ever paired with the server, unasked, failed to
-//! start (a start hook that does not run, handlers that do not load): it
+//! start (no `node`, handlers that do not load): it
 //! is started again after a backoff that doubles, up to 5 s, so that a
 //! start that fails at once does not spin. Why it failed is said once,
 //! not once for each start: when it changes, and once a minute in a line
 //! (`Supervisor.failure_say`; `start_failure.zig`, how the process tells
 //! it).
 //!
-//! The limits: a process that leaves its group (`setsid`, a start hook
-//! that daemonizes) after it paired is not reached by a kill of the
+//! The limits: a process that leaves its group (`setsid`, a `node`
+//! of the project's own that daemonizes) after it paired is not reached by a kill of the
 //! group; one that left before is refused by the server, as is one in
 //! another pid namespace (`docker run`), whose group the kernel cannot
 //! name here.
@@ -1815,7 +1815,7 @@ test "full cycle: running → exited → backoff → spawn" {
 }
 
 test "backoff increases across starts that fail: exits before pairing, unasked" {
-    // A start hook that does not run, or handlers that do not load: the
+    // No `node` on the PATH, or handlers that do not load: the
     // process exits before it pairs, and nobody killed it. Each such
     // exit doubles the wait before the next start.
     var p = SupervisorOS.Process.init_running();

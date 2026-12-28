@@ -1,4 +1,4 @@
-//! Sidecar sim tests: call records (`--failures-calls`, what `tiger-web
+//! Sidecar sim tests: call records (`--failures=calls`, what `tiger-web
 //! dev` keeps). Every CALL the sidecar answered and the server took is
 //! recorded once, with its frames, under its operation's reference: a
 //! request's one CALL, or both of two round trips or of a reroute; a
@@ -353,7 +353,7 @@ test "calls: a stream's re-render is recorded under a reference of its own" {
     });
 }
 
-test "calls: without --failures-calls no call is recorded" {
+test "calls: without --failures=calls no call is recorded" {
     var h: TestHarness = undefined;
     try h.init_options(.{ .wal = true });
     defer h.deinit();

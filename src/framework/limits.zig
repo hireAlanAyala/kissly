@@ -502,7 +502,7 @@ pub const met = [_]Limit{
 
     // The failure record.
     of(.failures, failure_record, "slots_default", .count, .{
-        .what = "Failures kept, when `--failures` is not given",
+        .what = "Failures kept, when `.tigerweb` says no `failures_max`",
         .why = "The newest are kept; each has its room reserved on the disk at start.",
     }),
     of(.failures, failure_record, "slots_development", .count, .{
@@ -510,7 +510,7 @@ pub const met = [_]Limit{
         .why = "Successes share the ring there, so it is larger.",
     }),
     of(.failures, failure_record, "slots_max", .count, .{
-        .what = "The most `--failures` may be",
+        .what = "The most `failures_max` may be",
         .why = "It bounds the scan at start and the disk a server reserves.",
     }),
 };

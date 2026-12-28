@@ -2,10 +2,11 @@
 // tigerweb-sidecar — loads generated handler registry and starts the SHM sidecar.
 //
 // Usage: tigerweb-sidecar <shm-name> <socket-path>
-// Called by the .tigerweb start hook:
-//   start = exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts $SHM $SOCK
-// node itself, with the TypeScript loader in it: no npx and no tsx
-// process around it, and `exec` so that the hook's shell becomes it.
+// Started by the project's server (`command_typescript`,
+// server_processes.zig), in the project's folder:
+//   node --import tsx tigerweb/node/src/bin/tigerweb-sidecar.ts <shm-name> <socket-path>
+// node itself, with the TypeScript loader in it: no npx, no tsx process
+// and no shell around it.
 // The server pairs only the process it started (contract clause P9),
 // and refuses, and stops, when a process it started started this one.
 //
@@ -24,6 +25,7 @@ import { resolve } from "path";
 import { createSidecar, processIdDraw, processIdFromEnvironment } from "../sidecar.js";
 import { createWorkerHost } from "../worker_host.js";
 import { generatedLoad } from "../dispatch.js";
+import { build_directory } from "../place.js";
 import { ambientInstall } from "../ambient.js";
 import { handlersFingerprint } from "../fingerprint.js";
 import { leftInRequests, leftInWorker } from "../left.js";
@@ -40,8 +42,8 @@ if (!shmName) {
 const role = process.env.TIGERWEB_ROLE;
 if (role === undefined) {
   console.error("error: TIGERWEB_ROLE is not set; the server sets it to \"requests\" or " +
-    "\"worker\" when it starts this process. A start hook that clears the environment must " +
-    "pass it on, as it passes on SHM and SOCK.");
+    "\"worker\" when it starts this process. A `node` of your own that clears the environment " +
+    "must pass it on.");
   process.exit(1);
 }
 if (role !== "requests" && role !== "worker") {
@@ -53,15 +55,15 @@ if (role !== "requests" && role !== "worker") {
 // READY says: a server that starts its sidecars pairs no process it did
 // not start, and asks a kill by this id (protocol 22). A worker process
 // is started only so: a server pairs one only if it can kill it. A
-// request process started by someone else (`--sidecar` without `--`)
+// request process started by someone else (`--sidecar`)
 // draws its own.
 let processId: bigint;
 try {
   processId = processIdFromEnvironment(process.env.TIGERWEB_PROCESS) ?? (() => {
     if (role === "worker") {
       throw new Error("error: TIGERWEB_PROCESS is not set; the server sets it when it starts " +
-        "a worker process, and pairs no worker process it did not start. A start hook that " +
-        "clears the environment must pass it on, as it passes on SHM and SOCK.");
+        "a worker process, and pairs no worker process it did not start. A `node` of your " +
+        "own that clears the environment must pass it on.");
     }
     return processIdDraw();
   })();
@@ -71,7 +73,7 @@ try {
 }
 
 // Load the user's generated handler registry.
-const genPath = resolve(process.cwd(), "tigerweb/handlers.generated.ts");
+const genPath = resolve(process.cwd(), build_directory, "handlers.generated.ts");
 
 // Before the handler modules load: a reference one takes at load
 // (`const now = Date.now`) is then the wrapper that refuses it in a

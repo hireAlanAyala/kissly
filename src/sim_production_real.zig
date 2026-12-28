@@ -85,7 +85,7 @@ pub const Production = struct {
         try environment.put("TIGERWEB_CACHE", try std.fs.cwd().realpathAlloc(arena, cache));
         const built = try std.process.Child.run(.{
             .allocator = arena,
-            .argv = &.{ test_options.cli_exe, "build", "handlers/" },
+            .argv = &.{ test_options.cli_exe, "build" },
             .cwd = sim_production.project_path,
             .env_map = &environment,
             .max_output_bytes = file_size_max,
@@ -107,6 +107,7 @@ pub const Production = struct {
         };
         defer production.stop();
 
+        try production.create();
         var steps = std.ArrayList(Step).init(arena);
         try steps.append(try production.step(.{ .start = .{ .sql = "" } }, &.{}));
         for (lines, 0..) |*line, index| {
@@ -247,6 +248,20 @@ pub const Production = struct {
         return rows[0][0];
     }
 
+    /// The database made as a site's is: `create`, once. The server is then
+    /// started as one is that users reach, whose failure page says nothing
+    /// of the failure: what is compared is what it answers there.
+    fn create(production: *Production) !void {
+        const created = try std.process.Child.run(.{
+            .allocator = production.arena,
+            .argv = &.{ test_options.cli_exe, "create", std.fs.path.dirname(production.db).? },
+            .cwd = sim_production.project_path,
+        });
+        if (created.term == .Exited and created.term.Exited == 0) return;
+        std.debug.print("{s}\n{s}\n", .{ created.stdout, created.stderr });
+        return error.CreateFailed;
+    }
+
     fn start(production: *Production) !void {
         assert(production.child == null);
         production.life.reset();
@@ -255,19 +270,15 @@ pub const Production = struct {
         std.fs.cwd().deleteFile(port_path) catch {};
         var environment = try std.process.getEnvMap(arena);
         try environment.put("SECRET_KEY", @import("sim_io.zig").test_secret);
-        var socket_buf: [paths.path_max]u8 = undefined;
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --development --port=0 --data=\"$3\" " ++
-                "--sidecar=\"$2\" --workers=1 " ++
-                std.fmt.comptimePrint("--failures={d} ", .{sim_production.record_slots}) ++
-                "--failures-calls -- sh -c 'exec node --import tsx " ++
-                "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts \"$SHM\" \"$SOCK\"' " ++
+            "exec \"$0\" start --address=127.0.0.1 --port=0 --data=\"$2\" " ++
+                "--workers=1 " ++
+                "--failures=calls " ++
                 ">\"$1.port\" 2>>\"$1.server.log\"",
             test_options.cli_exe,
             production.db,
-            try arena.dupe(u8, paths.temporary(&socket_buf, "sim_production", ".sock")),
             std.fs.path.dirname(production.db).?,
         }, arena);
         child.cwd = sim_production.project_path;
@@ -306,8 +317,7 @@ pub const Production = struct {
             const name = paths.shared_memory(&path_buf, production.port, region);
             std.fs.deleteFileAbsolute(name) catch {};
         }
-        const socket = paths.temporary(&path_buf, "sim_production", ".sock");
-        std.fs.deleteFileAbsolute(socket) catch {};
+        std.fs.deleteFileAbsolute(paths.sidecar_socket(&path_buf, production.port)) catch {};
     }
 
     /// Send one request, and read its response whole: on the connection
@@ -388,7 +398,11 @@ pub const Production = struct {
         for (0..polls_max) |_| {
             // A copy: the step reads them again, as its own.
             var records = production.records;
-            _ = try records.read(production.arena);
+            _ = records.read(production.arena) catch |err| switch (err) {
+                // The server is writing it.
+                error.RecordTorn => {},
+                else => return err,
+            };
             if (records.next > production.records.next) return;
             std.time.sleep(poll_ms * std.time.ns_per_ms);
         }

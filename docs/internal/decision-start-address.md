@@ -20,6 +20,9 @@ so a firewall was not always an answer.
   says so. Its pages show what the code threw: they are for this machine.
 - **All that is missing is said in one go** (`needs_check` in `main.zig`):
   nobody corrects one and meets the next.
+- **`dev` takes the same `--address`**, and is 127.0.0.1 without one. It
+  says at each start who reaches it, and what to type for a phone or a
+  container.
 - **An IP address, IPv4 or IPv6, never a name.** A name can lead to several
   addresses, and to another one tomorrow. `::` takes IPv4 callers too,
   whatever the machine's setting (`IPV6_V6ONLY` off).

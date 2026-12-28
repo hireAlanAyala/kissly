@@ -175,7 +175,7 @@ test "sessions: a cross-site write is refused before it is anyone's; from the si
     // a sign-in, sent without the cookie. Refused, it reaches no
     // handler, mints no visitor and sets no cookie (the browser keeps
     // its own), and leaves no record (no slot). The page names the cause
-    // and the headers, escaped, with `--failures-on-page`.
+    // and the headers, escaped, with `--development`.
     for ([_]bool{ false, true }) |is_call| {
         var h: TestHarness = undefined;
         try h.init();

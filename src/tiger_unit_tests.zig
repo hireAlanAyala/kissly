@@ -84,7 +84,11 @@ comptime {
     _ = @import("client_assets_css.zig");
     _ = @import("client_assets_test.zig");
     _ = @import("copyhound.zig");
+    _ = @import("build_lock.zig");
     _ = @import("dev_machine.zig");
+    _ = @import("project_root.zig");
+    _ = @import("project_settings.zig");
+    _ = @import("arguments_gone.zig");
     _ = @import("project_tools.zig");
     _ = @import("start_address.zig");
     _ = @import("start_refusal.zig");
@@ -123,6 +127,7 @@ comptime {
     _ = @import("create_command.zig");
     _ = @import("backup_command.zig");
     _ = @import("restore_command.zig");
+    _ = @import("server_arguments.zig");
     _ = @import("rescue.zig");
     _ = @import("schema_command.zig");
     _ = @import("replay.zig");
@@ -374,6 +379,7 @@ const excluded_files = [_][]const u8{
     "src/integration_tests.zig",
     // Imported by integration_tests.zig, in its binary.
     "src/integration_tests_data.zig",
+    "src/integration_tests_commands.zig",
     "src/integration_tests_keep.zig",
     "src/integration_tests_room.zig",
     "src/integration_tests_address.zig",
@@ -383,8 +389,10 @@ const excluded_files = [_][]const u8{
     "src/project_tests_fingerprint.zig",
     "src/project_tests_call_text.zig",
     "src/project_tests_check.zig",
+    "src/project_tests_check_beside_dev.zig",
     "src/project_tests_failure_page.zig",
     "src/project_tests_mistakes.zig",
+    "src/project_tests_shape.zig",
     "src/project_tests_constraints.zig",
     "src/project_tests_binding.zig",
     "src/project_tests_build_digest.zig",

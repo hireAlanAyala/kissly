@@ -124,20 +124,17 @@ fn context(prng: &mut Prng, visitor: bool) -> call::Context {
     let mut seed = [0u8; 32];
     seed.iter_mut().for_each(|byte| *byte = prng.byte());
     seed[prng.below(32)] |= 1;
-    let dispatch = visitor
-        .filter(|_| prng.chance(2))
-        .map(|_| call::DispatchOrder {
-            page: Id::new(u128::from(prng.next()) | 1).unwrap(),
-            order: std::num::NonZeroU32::new(u32::try_from(prng.below(1 << 20) + 1).unwrap())
-                .unwrap(),
-        });
+    let call = visitor.filter(|_| prng.chance(2)).map(|_| call::CallOrder {
+        page: Id::new(u128::from(prng.next()) | 1).unwrap(),
+        order: std::num::NonZeroU32::new(u32::try_from(prng.below(1 << 20) + 1).unwrap()).unwrap(),
+    });
     let now_us = *prng.pick(&[1, 1_765_000_000_123_456, i64::MAX]);
     call::Context {
         now_us,
         visitor,
         user,
         seed,
-        dispatch,
+        call,
     }
 }
 

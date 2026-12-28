@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { routeIdPlace } from "../src/place.ts";
+import { projectPath, routeIdPlace } from "../src/place.ts";
 import { left_fails_variable, replay_fd_variable } from "../src/replay.ts";
 import {
   buildCallFrame, failure_text_max, operation_context_size, ResultFlag,
@@ -209,6 +209,21 @@ export function route(req: any) {
   } finally {
     process.chdir(back);
     rmSync(project, { recursive: true });
+  }
+}
+
+{
+  // The framework's package is in the project's own folder, where the
+  // link in node_modules leads: a line of it is never the developer's.
+  const paths: Array<[string, string | null]> = [
+    ["/p/src/a.ts", "src/a.ts"],
+    ["/p/tigerweb/run/src/a.ts", "src/a.ts"],
+    ["/p/tigerweb/node/src/bin/tigerweb-sidecar.ts", null],
+    ["/p/node_modules/tsx/index.js", null],
+    ["/q/src/a.ts", null],
+  ];
+  for (const [path, own] of paths) {
+    check(`whose file ${path} is`, projectPath(path, "/p") === own, String(projectPath(path, "/p")));
   }
 }
 

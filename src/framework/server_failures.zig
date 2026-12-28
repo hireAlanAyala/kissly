@@ -21,7 +21,7 @@
 //! (`WorkerDispatch.Entry.reference`), and its record names its
 //! dispatch and its attempt (always 1: a run is never run again).
 //!
-//! With call records kept (`--failures-calls`, `tiger-web dev`), every
+//! With call records kept (`--failures=calls`, `tiger-web dev`), every
 //! CALL of a slot that the sidecar answered and the server took is
 //! recorded too, when the server is done with it and nothing failed it
 //! (`call_done`): a request's (both of two round trips, or of one
@@ -36,7 +36,7 @@
 //! for the response timeout already) to the tick its answer arrived in
 //! (`call_answered`), or the tick the server gave up on it.
 //!
-//! With failure pages showing their record (`--failures-on-page`,
+//! With failure pages showing their record (`--development`,
 //! `tiger-web dev`), the record of a failed request is kept for its page
 //! (`failure_page.Development`), which the server writes right after
 //! (`page_write`).
@@ -285,7 +285,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             });
         }
 
-        /// What waits for a server started with `--failures-on-page`
+        /// What waits for a server started with `--development`
         /// (`Server.failure_development`) to stop, after an assertion
         /// (class `assertion`, cause `sidecar_assertion`; piece 9.5):
         /// its record is written, then its page is sent (a request's),
@@ -455,7 +455,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
 
         /// Write the failure page into `buffer` (`failure_page.zig`):
         /// the production page, or, with failure pages showing their
-        /// record (`--failures-on-page`), the page with the record under
+        /// record (`--development`), the page with the record under
         /// its message, kept by `slot_failed` just before (`cancel_slot`
         /// records, then answers). `reference` null is a request
         /// answered before it held a slot.
@@ -509,7 +509,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         /// keeps it. No slot, so no reference and no record. One warning,
         /// at most `cross_site.refusals_warned_per_tick_max` a tick; its
         /// headers are someone else's bytes and are not logged. With
-        /// `--failures-on-page` the page names the cause and the headers.
+        /// `--development` the page names the cause and the headers.
         pub fn cross_site_refuse(
             server: *Server,
             conn: *Connection,
@@ -734,7 +734,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             };
         }
 
-        /// Whether a record of every CALL is kept (`--failures-calls`).
+        /// Whether a record of every CALL is kept (`--failures=calls`).
         fn calls_kept(server: *const Server) bool {
             const writer = server.failures orelse return false;
             return writer.calls;

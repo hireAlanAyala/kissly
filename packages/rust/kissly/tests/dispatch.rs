@@ -121,7 +121,7 @@ fn handle_render(
     if !browser {
         context.visitor = None;
         context.user = None;
-        context.dispatch = None;
+        context.call = None;
     }
     let call = HandleRender {
         context,
@@ -403,7 +403,7 @@ fn submitted(operation: u16, body: &str) -> Vec<u8> {
     let (mut context, _, _) = request();
     context.visitor = None;
     context.user = None;
-    context.dispatch = None;
+    context.call = None;
     let call = SubmittedPrefetch {
         context,
         operation,

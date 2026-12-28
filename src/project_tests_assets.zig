@@ -174,7 +174,7 @@ test "scaffolded project: its assets/ files are served at the addresses of their
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
     // The developer's files are as written; the copy that runs holds
     // the address, and there is no engine's file.
@@ -188,12 +188,8 @@ test "scaffolded project: its assets/ files are served at the addresses of their
     );
     try std.testing.expectError(error.FileNotFound, dir.access("tigerweb/assets/.DS_Store", .{}));
 
-    var socket_path_buf: [paths.path_max]u8 = undefined;
-    const socket_path = paths.temporary(&socket_path_buf, "web_assets", ".sock");
-    defer std.fs.cwd().deleteFile(socket_path) catch {};
-
     const first = first: {
-        var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+        var server = try ProjectServer.start_built(shell, project, 0);
         defer server.stop();
         defer paths.shared_memory_remove(server.port);
 
@@ -209,10 +205,10 @@ test "scaffolded project: its assets/ files are served at the addresses of their
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} build src/", .{ .cli = cli_exe });
+        try shell.exec("{cli} build", .{ .cli = cli_exe });
     }
     {
-        var server = try ProjectServer.start_built(shell, project, socket_path, 0);
+        var server = try ProjectServer.start_built(shell, project, 0);
         defer server.stop();
         defer paths.shared_memory_remove(server.port);
 
@@ -268,11 +264,11 @@ test "scaffolded project: its assets/ files are served at the addresses of their
 
         try dir.rename("assets", "kept");
         try dir.symLink("kept", "assets", .{ .is_directory = true });
-        const linked = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const linked = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try dir.deleteFile("assets");
         try dir.rename("kept", "assets");
         try std.posix.fchmodat(dir.fd, "assets/css/site.css", 0, 0);
-        const locked = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const locked = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.posix.fchmodat(dir.fd, "assets/css/site.css", 0o644, 0);
         const Want = struct { build: std.process.Child.RunResult, texts: []const []const u8 };
         for ([_]Want{
@@ -301,7 +297,7 @@ test "scaffolded project: its assets/ files are served at the addresses of their
         try shell.pushd(project);
         defer shell.popd();
 
-        const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+        const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(build.term == .Exited);
         try std.testing.expect(build.term.Exited != 0);
         for ([_][]const u8{

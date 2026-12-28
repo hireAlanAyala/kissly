@@ -1,6 +1,6 @@
 //! Project tests: the failure page in development, end to end.
 //!
-//! `tiger-web dev` starts its server with `--failures-on-page`: a
+//! `tiger-web dev` starts its server with `--development`: a
 //! request whose handler throws gets a failure page that shows the
 //! failure's record under its message, what the handler threw with it,
 //! and the commands that read and replay the record. The commands are
@@ -69,11 +69,11 @@ test "scaffolded project: under dev a failure's page shows its record, and its c
     const failures_command = try command_of(shell, page, "tiger-web failures ");
     const replay_command = try command_of(shell, page, "tiger-web replay ");
     try std.testing.expectEqualStrings(
-        try shell.fmt("tiger-web failures . {s}", .{hex}),
+        try shell.fmt("tiger-web failures {s}", .{hex}),
         failures_command,
     );
     try std.testing.expectEqualStrings(
-        try shell.fmt("tiger-web replay . {s}", .{hex}),
+        try shell.fmt("tiger-web replay {s}", .{hex}),
         replay_command,
     );
 

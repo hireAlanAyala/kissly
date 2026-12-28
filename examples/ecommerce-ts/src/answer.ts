@@ -2,12 +2,12 @@ import type { RenderContext, Page } from "tigerweb-node";
 
 // An action's answer: signals of the page whose script called it, which
 // keeps the page, and what was typed in it, as it is; markup for any other
-// request (`ctx.dispatch` null: curl, a form without the script), which
+// request (`ctx.call` null: curl, a form without the script), which
 // cannot carry a signal.
 export function answer(
   ctx: RenderContext, page: Page, signals: Record<string, string>, markup: string,
 ): void {
-  if (ctx.dispatch === null) {
+  if (ctx.call === null) {
     page.html(markup, {});
     return;
   }

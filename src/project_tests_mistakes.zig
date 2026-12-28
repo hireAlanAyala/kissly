@@ -462,7 +462,7 @@ fn build_said(shell: *Shell, project: []const u8) ![]const u8 {
     try shell.pushd(project);
     defer shell.popd();
 
-    const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+    const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
     if (build.term == .Exited and build.term.Exited == 1) return build.stderr;
     return "nothing: it did not stop with exit code 1\n";
 }
@@ -533,7 +533,7 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
         try std.testing.expectEqual(@as(usize, 0), help.stderr.len);
     }
 
-    const build = try shell.exec_raw("{cli} build src/", .{ .cli = cli_exe });
+    const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
     if (build.term != .Exited or build.term.Exited != 0) {
         std.debug.print("stderr: {s}\n", .{build.stderr});
         return error.TestUnexpectedResult;
@@ -545,18 +545,15 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
     // The server that ships is of this build, so `start` passes it on (to
     // be told the flag is unknown). Once another scan has written the
     // tables, as `dev` does, `start` says so before a page fails.
-    const passed = try shell.exec_raw("{cli} start --no-such-flag -- true", .{ .cli = cli_exe });
+    const passed = try shell.exec_raw("{cli} start --no-such-flag", .{ .cli = cli_exe });
     try std.testing.expect(std.mem.indexOf(u8, passed.stderr, "no-such-flag") != null);
     const manifest = try dir.readFileAlloc(arena, "tigerweb/manifest.json", 1 << 20);
     const digest_at = std.mem.indexOf(u8, manifest, "\"build_digest\": \"").? + 17;
     const digest = manifest[digest_at..];
     digest[0] = if (digest[0] == '0') '1' else '0';
     try dir.writeFile(.{ .sub_path = "tigerweb/manifest.json", .data = manifest });
-    const stale = try shell.exec_raw("{cli} start --no-such-flag -- true", .{ .cli = cli_exe });
+    const stale = try shell.exec_raw("{cli} start --no-such-flag", .{ .cli = cli_exe });
     try std.testing.expectEqual(@as(u32, 1), stale.term.Exited);
     try std.testing.expect(std.mem.startsWith(u8, stale.stderr, "error: tigerweb/bin/tiger-web " ++
         "is not the build of the files beside it\n"));
-    // With no command for the handlers there is none to refuse.
-    const alone = try shell.exec_raw("{cli} start --no-such-flag", .{ .cli = cli_exe });
-    try std.testing.expect(std.mem.indexOf(u8, alone.stderr, "no-such-flag") != null);
 }

@@ -89,9 +89,9 @@ call took  under 10 ms
 error      CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1
 ```
 
-`tiger-web failures . <reference>` shows the same text, as
+`tiger-web failures <reference>` shows the same text, as
 `failure text`. The values the write was given are not in it: they are
-your users' data, and are in the record only with `--failures-inputs`
+your users' data, and are in the record only with `--failures=inputs`
 (`dev` keeps them). `tiger-web replay` runs your handler again and says
 it answers as it did: the refusal came after your handler, in the
 database. See [When something fails](failures.md).
@@ -184,7 +184,7 @@ build without the migration does not start on it any more.
   with none missing. `0001_initial.sql` makes the first tables.
 - It runs once per database. Never edit one that was applied anywhere
   that matters: write the next one. On your own machine, `tiger-web
-  schema --data=. reset` deletes the database, and `dev` makes a new
+  schema reset` deletes the database, and `dev` makes a new
   one.
 - It is one transaction with its record: applied whole, or not at all.
   It holds no `BEGIN`, `COMMIT`, `ATTACH` or `PRAGMA`.
@@ -520,7 +520,7 @@ async function add() {
 - **A text over the project's `body_max` reaches no handler.** The page
   shows the framework's notice, which names the limit
   ([a request that is too large](failures.md#a-request-that-is-too-large)).
-- **A request that no page's script made** (`ctx.dispatch` is `null`)
+- **A request that no page's script made** (`ctx.call` is `null`)
   cannot carry a signal. If the action is to answer one, write the
   messages as markup, as the shop's `answer.ts` does.
 

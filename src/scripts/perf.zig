@@ -80,7 +80,8 @@ pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
     ) catch unreachable;
     const reqs_str = std.fmt.bufPrint(&reqs_buf, "{d}", .{cli_args.requests}) catch unreachable;
     try shell.exec(
-        "zig-out/bin/tiger-web benchmark --port={port} --connections={conns} --requests={reqs}",
+        "zig-out/bin/tiger-web benchmark --port={port} --connections={conns} --requests={reqs} " ++
+            "--ops=create_product:80,list_products:20",
         .{ .port = port, .conns = conns_str, .reqs = reqs_str },
     );
 

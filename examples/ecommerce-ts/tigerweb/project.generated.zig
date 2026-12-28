@@ -810,7 +810,7 @@ pub const operation_statuses = [40][]const Status{
 /// the engine's file (`kissly.generated.js`, beside this file), which
 /// is served at `/kissly-<build>.js`. Every answer to the engine is
 /// stamped with it, and every call of the engine states it.
-pub const engine_build: u128 = 0xbdd9e7933327e9e2280b1fecf9746436;
+pub const engine_build: u128 = 0x9f59a594e05ff5eb2b43e81dbc592430;
 
 /// Whether a navigation to each operation is answered with the engine's
 /// document: every operation with a GET route that a sidecar renders.
@@ -863,9 +863,9 @@ pub const engine_pages = [40]bool{
 pub fn files(comptime File: type) []const File {
     return &.{
         .{
-            .path = "/kissly-bdd9e7933327e9e2280b1fecf9746436.js",
+            .path = "/kissly-9f59a594e05ff5eb2b43e81dbc592430.js",
             .content_type = "text/javascript; charset=utf-8",
-            .digest = 0xbdd9e7933327e9e2280b1fecf9746436,
+            .digest = 0x9f59a594e05ff5eb2b43e81dbc592430,
             .bytes = @embedFile("kissly.generated.js"),
         },
     };
@@ -907,4 +907,4 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
 /// and of the manifest written with it, as the scanner computed it.
 /// A sidecar states in READY the digest of the build its table was
 /// generated in, and the server refuses a sidecar of another build.
-pub const build_digest: u128 = 0x0565cf9aa63060bfb0defb35983bf4bd;
+pub const build_digest: u128 = 0x7a77d8ce266a68f7ec2b14470d15d940;

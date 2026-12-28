@@ -396,7 +396,7 @@ From `syntax-audit.md` unless said otherwise.
   worker is) and Small workers (TypeScript, how to write one), and the
   guide's `workers.md` (693 lines, everything). One short page to start
   with, one to look things up in.
-- [ ] `ctx.dispatch` becomes `ctx.call` (owner, 2026-12-27): which call of
+- [x] `ctx.dispatch` becomes `ctx.call` (owner, 2026-12-27): which call of
   which page this action is. "Dispatch" is our word, and in React it is
   something one does, not something one reads. Breaking: the SDK, the guide,
   `docs/guide/action-order.md`, the examples, the name in a kept call.
@@ -441,7 +441,7 @@ From `syntax-audit.md` unless said otherwise.
   are decisions (a paid order names its charge, a line's total, an order
   has items) become `assert`s in the handlers that write them.
 - [x] A cron's prefetch may use a computed parameter.
-- [ ] The command line and the project's files (pieces 14 and 15), and a
+- [x] The command line and the project's files (pieces 14 and 15), and a
   CALL as text (piece 16).
 - [ ] A route's `null` only for a request no page sends: the shop does
   so with #130.

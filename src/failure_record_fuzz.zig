@@ -11,7 +11,7 @@
 //! damage changed is known exactly. Then the readers run on the damaged
 //! file (`slot_header_read`, `slot_frames_read`, `find`, `find_all`,
 //! `count_valid`, and the command's `list`, with and without call
-//! records, `lookup` and `raw_pick`), and `Writer.open` opens it.
+//! records, and `lookup`), and `Writer.open` opens it.
 //!
 //! What must hold:
 //! - Nothing crashes, whatever the bytes.
@@ -456,7 +456,7 @@ fn readers_check(
         newest = @max(newest orelse 0, expected.sequence);
         header_check(&header, &expected);
         try frames_check(run, source, index, &header, fd, offset + header_size, stats);
-        try lookup_check(allocator, run, source, index, header.reference);
+        try lookup_check(run, source, index, header.reference);
     }
     assert(failure_record.count_valid(source, run.slot_count) == whole_count);
     try list_check(allocator, run, source, whole_count, whole_answered);
@@ -525,7 +525,6 @@ fn frames_check(
 /// command takes; a random prefix finds a record that begins with it,
 /// or none.
 fn lookup_check(
-    allocator: std.mem.Allocator,
     run: *const Run,
     source: failure_record.Target,
     index: u32,
@@ -538,16 +537,6 @@ fn lookup_check(
     const records = failure_record.find_all(source, run.slot_count, reference, &found_buffer);
     assert(records.len == 1);
     assert(records[0].index == index);
-    const call_number: ?u8 = if (run.prng.boolean()) null else header.call_number;
-    const picked = try failures_command.raw_pick(
-        allocator,
-        source,
-        run.slot_count,
-        reference,
-        call_number,
-        &header,
-    );
-    assert(picked == index);
     var digits: [32]u8 = undefined;
     _ = std.fmt.bufPrint(&digits, "{x:0>32}", .{reference}) catch unreachable;
     // Another record's reference may begin with the same short prefix

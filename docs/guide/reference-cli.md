@@ -19,28 +19,30 @@ command's flags as the program parses them. A flag is written
 ```text
 Usage:
   tiger-web new --ts <name>                      Scaffold a TypeScript project
-  tiger-web build [--check] [--cpu=native] [<path>]
+  tiger-web build [--check] [--cpu=native]
                                                  Scan, generate, compile the server
-  tiger-web dev [--port=N] [--timeout=N] [<path>]
+  tiger-web dev [--address=<ip>] [--port=N] [--timeout=N]
                                                  Build + server + sidecar + watch + reload
-  tiger-web check [<path>] [tests/<name>.test ...]
+  tiger-web check [tests/<name>.test ...]
                                                  Play the project's tests, tests/*.test,
                                                  or the ones named, against its handlers
                                                  and a database, in the simulated server.
                                                  Exit 0: all passed; 1: one failed, or
                                                  audit.txt waits for you; 2: one was
                                                  refused, or there is none
-  <path> is the folder of the project's actions: when not given, src/ or
-  handlers/, whichever the project has.
+
+  Each works in the whole project: from the folder that has .tigerweb, found
+  from the current one upward. The project's actions are in its src/.
 
   In a project that has been built, the commands of its server
   (tigerweb/bin/tiger-web), which this program passes on to it:
   tiger-web create | start | trace | schema | backup | restore | failures |
             replay | benchmark                   [their own arguments]
-  `failures` and `replay` only read: with no build, they go to the server
-  `dev` runs, and those of a failed test's record (tigerweb/check/runs/) to
-  the program that ran it. `replay` runs the handlers with the TypeScript SDK's
-  command unless given --handlers=<command>.
+  `failures` only reads: with no build, it goes to the server `dev` runs, and
+  that of a failed test's record (tigerweb/check/runs/) to the program that ran
+  it. `replay` builds first, so that it runs the source as it is now, and leaves
+  tigerweb/bin/tiger-web as it is. It runs the handlers with the TypeScript
+  SDK's command unless given --handlers=<command>.
 
   tiger-web <command> --help says more of one command.
 ```
@@ -60,48 +62,46 @@ Arguments, in order: `<name>`.
 | `--check` | nothing | off |
 | `--cpu` | `baseline` or `native` | `baseline` |
 
-Arguments, in order: `<path>` (optional).
-
 ### `tiger-web dev`
 
 | Flag | Takes | When not given |
 |---|---|---|
+| `--address` | text | not set |
 | `--port` | a number | 0 |
 | `--timeout` | a number | 0 |
-
-Arguments, in order: `<path>` (optional).
 
 ### `tiger-web check`
 
 No flags.
 
-Arguments, in order: `<path>` (optional) `<tests>` (optional).
+Arguments, in order: `<tests>` (optional).
 
 ## The project's server
 
 ```text
 Usage:
   tiger-web create    <folder>
-  tiger-web start     --address=<ip> --data=<folder> [options] [-- sidecar-command...]
+  tiger-web start     --address=<ip> --data=<folder> [options]
   tiger-web trace     --max=<size> :<port>
   tiger-web trace     <file>.json
-  tiger-web schema    --data=<folder> reset
+  tiger-web schema    [--data=<folder>] reset
   tiger-web backup    --data=<folder> <file>
   tiger-web restore   --data=<folder> <file>
-  tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
-                      <data> [<reference>]
+  tiger-web failures  [--calls] [--call=<n>]
+                      [--export=<file> | --export-text=<file>]
+                      [--data=<folder>] [<file>] [<reference>]
   tiger-web replay    --handlers=<command> [--call=<n>]
-                      <data> [<reference>]
-  tiger-web replay    --handlers=<command> --all <data>
-  tiger-web replay    --handlers=<command> <file>.json
-  tiger-web benchmark [options]
+                      [--data=<folder>] [<file>] [<reference>]
+  tiger-web replay    --handlers=<command> --all [--data=<folder>] [<file>]
+  tiger-web replay    --handlers=<command> <text or folder of texts>
+  tiger-web benchmark --ops=<mix> [options]
 
   create     Make a new site's database, once, in <folder>: a folder on a
              disk of this machine, outside the project, as /var/lib/shop.
              The folder is made when the one it is in is there. Never
              in the place of a database
-  start      Run the server. The command after -- is the sidecar's: the
-             server starts it, supervises it and starts it again.
+  start      Run the server. It starts the processes that run the
+             project's handlers, and starts each again when it ends.
              Without --development the server needs a key of 32 bytes
              in SECRET_KEY: openssl rand -hex 16 makes one
     --address=<ip>       The address to listen on. Always given, but with
@@ -115,28 +115,30 @@ Usage:
                          database
     --development        The data is there to be thrown away: a database
                          is made when there is none, in any folder,
-                         and SECRET_KEY and --address may be left out.
+                         a failure's page shows its record, and
+                         SECRET_KEY and --address may be left out.
                          dev passes it: never on a server users reach
-    --sidecar=<path>     The Unix socket sidecars connect to, for a
-                         sidecar started by something else
-    --workers=<n>        Worker processes started with the command
-                         after --, 1 to 16 (4); none for a project
-                         with no worker
+    --sidecar=<path>     The processes that run the handlers are
+                         started by something else, and connect to
+                         this Unix socket
+    --workers=<n>        Processes that each run one worker at a time,
+                         1 to 16 (6); none for a project with no
+                         worker. Of one worker at most 16 runs go
+                         on or wait
     --clock-is-right=<YYYY-MM-DD>
                          The clock is right and the last save's time,
                          ahead of it, is not: saves go on from the
                          clock's time. Holds on that day (UTC) only
-    --failures=<n>       Slots of the failure record, each one
-                         failure (256, at most 16384; 0 keeps none)
-    --failures-inputs    Keep each failure's CALL and answer, the
-                         user's input with them
-    --failures-calls     Keep every CALL a sidecar answered, not only
-                         failures (implies --failures-inputs)
-    --failures-on-page   Show a failure's record on its page. For
-                         development: never on a server users reach
-    --log-debug          Log debug messages too
-    --log-trace          Log each request's timings (needs --log-debug)
-    --log-quiet          Log only warnings and errors
+    --failures=<what>    What is kept of what fails: failures (that it
+                         failed, and why), inputs (also the call the
+                         action got and its answer, the user's input
+                         with them) or calls (also every call that did
+                         not fail) (failures). How many are kept is
+                         failures_max in .tigerweb
+    --log=<level>        What is logged: warn (warnings and errors), info
+                         (also what the server does), debug (also each
+                         connection) or trace (also how long each
+                         request took) (info)
     --trace              Trace from the start until the bound, to a
                          file named as the trace command's is (below)
     --trace-max=<size>   The trace file's bound, needed with --trace
@@ -151,10 +153,11 @@ Usage:
              action) with its count, total, median, p99 and longest,
              the slowest single spans, and whether the trace reached
              its bound. Exit 0: read; 1: refused, or not a trace
-  schema     reset: delete the database of --data, every row of it, and
-             what its log holds. create makes a new one, and dev its
-             own. Its tables are changed by start, from the migrations
-             the server was built with
+  schema     reset: delete the database of the project's data (data in
+             .tigerweb), or of --data, every row of it, and what its
+             log holds. create makes a new one, and dev its own. Its
+             tables are changed by start, from the migrations the
+             server was built with
   backup     Write the database of --data, as it is at one moment, to
              <file>: while the server runs or not. The copy is read
              through before it has its name, is its owner's alone to
@@ -165,25 +168,27 @@ Usage:
              Stopped half way, a start refuses, and the same command
              ends it. Workers that had not finished in the backup are
              said, by name, and not run
-  failures   The failure record of <data>, the folder a server was started
-             on (. for dev's), or a record's own file, one moved aside
-             or exported too: every failure, newest first, and with
-             --calls every call recorded too (--failures-calls); with a reference (8 to 32
-             of its hex digits), its records in full, one per CALL
-             (--call=<n>: CALL n's only); --raw writes one record's
-             CALL then its answer to stdout (--call=<n> picks it when
-             there are several); --export=<file> copies its records to
-             a new file of the same format, which failures and replay
-             read as given; --export=<file>.json writes one record's
-             CALL as text to read and edit (--call=<n> when there are
-             several). Only reads: safe beside a running server
-  replay     The project's handlers, as they are now, given a record's
+  failures   The failure record of the project's data (data in .tigerweb),
+             or of --data=<folder>, the folder a server was started
+             on, or a record's own file, one moved aside or exported:
+             every failure, newest first, and with --calls every call
+             recorded too (start --failures=calls); with a reference
+             (8 to 32 of its hex digits; a file of such a name is
+             given as ./<file>), its records in full, one per CALL
+             (--call=<n>: CALL n's only); --export=<file> copies them
+             to a new file of the same format, which failures and
+             replay read as given; --export-text=<file> writes one
+             record's CALL and its answer as text, to read, edit and
+             keep as a test (--call=<n> when there are several): it
+             holds the request's data. Only reads: safe beside a
+             running server
+  replay     The project's handlers, as last built, given a record's
              CALLs again (every CALL of the reference, or --call=<n>):
              what they print, then whether they answer as recorded,
              and what differs. Opens no database, applies nothing,
-             runs no worker. <data> is as for failures. --handlers is
-             the shell command that runs
-             them (tiger-web replay gives the TypeScript SDK's). Exit
+             runs no worker. Which record is as for failures.
+             --handlers is the shell command that runs them
+             (tiger-web replay gives the TypeScript SDK's). Exit
              0: every answer the recorded one; 1: one differs; 2:
              refused, or the handlers could not answer. --all: every
              record that can be replayed, oldest first, each CALL in
@@ -191,20 +196,25 @@ Usage:
              a line for each CALL that differs or is not answered
              in 10 s (its process killed), then the counts
              (replayed, same, different, skipped and why). Exit 2
-             also when nothing could be replayed. <file>.json: the
-             CALL a text says (failures --export=<file>.json, edited
-             or not), checked as outside input, encoded and given to
-             the handlers: what they print, then their answer
-             decoded. Exit 0: they answered; 1: they refused it (a
-             handler threw, or the SDK's limits); 2: the file was
-             refused, or the handlers could not answer
+             also when nothing could be replayed. A text (failures
+             --export-text=<file>, edited or not) is told from a
+             record by what is in it, and is run the same way: its
+             answer compared, the same exits. One whose `answer` was
+             taken out is run and its answer shown; exit 0: they
+             answered; 1: they refused it (a handler threw, or the
+             SDK's limits). A folder: every text in it, in the order
+             of their names, each in a process of its own; a line for
+             each, then the counts; exit 1 if any differs
   benchmark  Closed-loop HTTP load test: throughput and latencies. Its requests
-             are the framework's own shop's: another project has none
+             are the framework's own shop's: another project has none.
+             It writes, so it loads only a server started with
+             --development, whose data is there to be thrown away:
+             start --development --data=<a new folder>
+    --ops=<mix>          The actions and their weights, as
+                         create_product:80,list_products:20
     --port=<n>           The port of the server to load (3000)
     --connections=<n>    Connections held open (128)
     --requests=<n>       Requests sent in all (100000)
-    --ops=<mix>          The actions and their weights
-                         (create_product:80,list_products:20)
 ```
 
 ### `tiger-web create`
@@ -219,22 +229,15 @@ Arguments, in order: `<data>`.
 |---|---|---|
 | `--address` | text | not set |
 | `--port` | a number | 3000 |
-| `--log-debug` | nothing | off |
-| `--log-trace` | nothing | off |
-| `--log-quiet` | nothing | off |
+| `--log` | `warn` or `info` or `debug` or `trace` | `info` |
 | `--trace` | nothing | off |
 | `--trace-max` | text | not set |
 | `--sidecar` | text | not set |
 | `--data` | text | not set |
 | `--development` | nothing | off |
 | `--clock-is-right` | text | not set |
-| `--failures` | a number | 256 |
-| `--failures-inputs` | nothing | off |
-| `--failures-calls` | nothing | off |
-| `--failures-on-page` | nothing | off |
+| `--failures` | `failures` or `inputs` or `calls` | `failures` |
 | `--workers` | a number | 6 |
-
-Everything after `--` is the command that runs the sidecar.
 
 ### `tiger-web trace`
 
@@ -248,7 +251,7 @@ Arguments, in order: `<target>`.
 
 | Flag | Takes | When not given |
 |---|---|---|
-| `--data` | text | required |
+| `--data` | text | not set |
 
 Arguments, in order: `<action>`.
 
@@ -272,12 +275,13 @@ Arguments, in order: `<file>`.
 
 | Flag | Takes | When not given |
 |---|---|---|
-| `--raw` | nothing | off |
 | `--calls` | nothing | off |
 | `--call` | a number | not set |
 | `--export` | text | not set |
+| `--export-text` | text | not set |
+| `--data` | text | not set |
 
-Arguments, in order: `<data>` `<reference>` (optional).
+Arguments, in order: `<file>` (optional) `<reference>` (optional).
 
 ### `tiger-web replay`
 
@@ -286,8 +290,9 @@ Arguments, in order: `<data>` `<reference>` (optional).
 | `--handlers` | text | not set |
 | `--call` | a number | not set |
 | `--all` | nothing | off |
+| `--data` | text | not set |
 
-Arguments, in order: `<path>` `<reference>` (optional).
+Arguments, in order: `<file>` (optional) `<reference>` (optional).
 
 ### `tiger-web benchmark`
 
@@ -296,4 +301,4 @@ Arguments, in order: `<path>` `<reference>` (optional).
 | `--port` | a number | 3000 |
 | `--connections` | a number | 128 |
 | `--requests` | a number | 100000 |
-| `--ops` | text | `create_product:80,list_products:20` |
+| `--ops` | text | required |

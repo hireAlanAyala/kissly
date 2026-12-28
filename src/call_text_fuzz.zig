@@ -28,6 +28,7 @@ const call_text = @import("call_text.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
+const ratio = PRNG.ratio;
 
 const log = std.log.scoped(.fuzz);
 
@@ -62,15 +63,21 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         const len = try Text.call_encode(arena, frame, &call);
         switch (prng.chances(.{ .valid = 4, .frame_damaged = 3, .text_damaged = 3 })) {
             .valid => {
-                const text = try Text.export_text(arena, frame[0..len], &diagnostic);
-                const again_len = try Text.import_frame(arena, text, again, &diagnostic);
-                assert(std.mem.eql(u8, frame[0..len], again[0..again_len]));
+                const answer = try answer_random(arena, &prng);
+                const text = try Text.export_text(arena, frame[0..len], answer, &diagnostic);
+                const imported = try Text.import_frame(arena, text, again, &diagnostic);
+                assert(std.mem.eql(u8, frame[0..len], again[0..imported.len]));
+                assert((imported.answer == null) == (answer == null));
+                if (answer) |recorded| {
+                    assert(imported.answer.?.handlers == recorded.handlers);
+                    assert(std.mem.eql(u8, imported.answer.?.bytes, recorded.bytes));
+                }
                 stats.valid += 1;
                 stats.kinds[@intFromEnum(call.kind)] += 1;
             },
             .frame_damaged => {
                 const damaged_len = frame_damage(&prng, frame, len);
-                if (Text.export_text(arena, frame[0..damaged_len], &diagnostic)) |_| {
+                if (Text.export_text(arena, frame[0..damaged_len], null, &diagnostic)) |_| {
                     stats.frame_accepted += 1;
                 } else |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
@@ -78,12 +85,15 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
                 }
             },
             .text_damaged => {
-                const text = try Text.export_text(arena, frame[0..len], &diagnostic);
+                const answer = try answer_random(arena, &prng);
+                const text = try Text.export_text(arena, frame[0..len], answer, &diagnostic);
                 const damaged = try text_damage(arena, &prng, text);
-                if (Text.import_frame(arena, damaged, again, &diagnostic)) |again_len| {
+                if (Text.import_frame(arena, damaged, again, &diagnostic)) |imported| {
                     // What the text says is a CALL the server could send:
                     // written as text itself, and encoded back exactly.
-                    _ = Text.export_text(arena, again[0..again_len], &diagnostic) catch |err|
+                    const call_again = again[0..imported.len];
+                    const kept = imported.answer;
+                    _ = Text.export_text(arena, call_again, kept, &diagnostic) catch |err|
                         switch (err) {
                             error.OutOfMemory => return error.OutOfMemory,
                             error.Refused => std.debug.panic("call_text_fuzz: a frame the " ++
@@ -131,6 +141,19 @@ const Stats = struct {
     text_accepted: u64 = 0,
     text_refused: u64 = 0,
 };
+
+/// What a record holds of a CALL's answer: none, or any bytes, most of
+/// them few, by handlers known or not.
+fn answer_random(arena: std.mem.Allocator, prng: *PRNG) !?call_text.Answer {
+    if (prng.chance(ratio(1, 3))) return null;
+    const size_max: usize = if (prng.chance(ratio(1, 50))) protocol.frame_max else 200;
+    const bytes = try arena.alloc(u8, prng.range_inclusive(usize, 1, size_max));
+    prng.fill(bytes);
+    return .{
+        .handlers = if (prng.boolean()) 0 else prng.int(u128),
+        .bytes = bytes,
+    };
+}
 
 const kinds_count = @typeInfo(call_text.Kind).@"enum".fields.len;
 

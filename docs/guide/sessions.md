@@ -132,7 +132,7 @@ return { status: "ok", session: { revoke: userId } };
 return { status: "ok", session: { signIn: ctx.user, revoke: true } };
 ```
 
-The example's `handlers/logout_everywhere.ts` does the second.
+The example's `src/logout_everywhere.ts` does the second.
 
 - Every browser signed in as that user before the revoke is signed out
   on its next request, and its live pages are closed at once.

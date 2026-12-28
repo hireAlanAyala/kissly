@@ -805,6 +805,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
         .exe = exe,
+        .build_options = main_options,
         .test_filter = test_filter,
     });
     build_project_tests(b, .{
@@ -2032,12 +2033,24 @@ fn build_integration_tests(
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
         exe: *std.Build.Step.Compile,
+        build_options: *std.Build.Step.Options,
         /// Null: every test.
         test_filter: ?[]const u8,
     },
 ) void {
     const integration_tests_options = b.addOptions();
     integration_tests_options.addOptionPath("tiger_web_exe", options.exe.getEmittedBin());
+    // The TypeScript example's: a server that starts processes for its
+    // handlers, which the shop's, all in Zig, does not.
+    const handlers_exe = build_project.server_add(b, .{
+        .name = "tiger-web-handlers",
+        .target = options.target,
+        .optimize = options.optimize,
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project_root = b.path("examples/ecommerce-ts/tigerweb/project.generated.zig"),
+    });
+    integration_tests_options.addOptionPath("tiger_web_handlers_exe", handlers_exe.getEmittedBin());
 
     const integration_tests = test_add(b, .{
         .name = "test-integration",

@@ -15,14 +15,14 @@
 //!
 //! Every phase of one action is given the same values: the action's
 //! name (`action`), its `id`, its data, its time, who is asking, its
-//! randomness and its order of dispatch. Each context is
+//! randomness and which call of which page it is. Each context is
 //! `non_exhaustive`, so only the SDK makes one, and nothing in it reaches
 //! the clock, the operating system's randomness or the database.
 //!
 //! A live action's handle is given no `db` (it answers a GET, which
 //! only reads) and returns its status alone.
 
-use crate::call::{Context, DispatchOrder};
+use crate::call::{CallOrder, Context};
 use crate::id::Id;
 use crate::random::Draws;
 
@@ -56,7 +56,7 @@ pub struct PrefetchCtx<D> {
     /// draws (`kissly::random`).
     pub random: Draws,
     /// Which call of which page started the action, or none.
-    pub dispatch: Option<DispatchOrder>,
+    pub call: Option<CallOrder>,
 }
 
 /// What a handle is given beside its `db`: the prefetch's struct, with
@@ -72,7 +72,7 @@ pub struct HandleCtx<D, P> {
     pub visitor: Option<Id>,
     pub user: Option<Id>,
     pub random: Draws,
-    pub dispatch: Option<DispatchOrder>,
+    pub call: Option<CallOrder>,
 }
 
 /// What a render is given: the handle's, and its status.
@@ -88,7 +88,7 @@ pub struct RenderCtx<D, P, S> {
     pub visitor: Option<Id>,
     pub user: Option<Id>,
     pub random: Draws,
-    pub dispatch: Option<DispatchOrder>,
+    pub call: Option<CallOrder>,
 }
 
 /// A live action's prefetch context (`// live`): its page is rendered
@@ -102,7 +102,7 @@ pub struct LivePrefetchCtx<D> {
     pub data: D,
     pub visitor: Option<Id>,
     pub user: Option<Id>,
-    pub dispatch: Option<DispatchOrder>,
+    pub call: Option<CallOrder>,
 }
 
 /// A live action's handle context: no `now`, no `random`.
@@ -114,7 +114,7 @@ pub struct LiveHandleCtx<D, P> {
     pub prefetched: P,
     pub visitor: Option<Id>,
     pub user: Option<Id>,
-    pub dispatch: Option<DispatchOrder>,
+    pub call: Option<CallOrder>,
 }
 
 /// A live action's render context: no `now`, no `random`.
@@ -127,7 +127,7 @@ pub struct LiveRenderCtx<D, P, S> {
     pub status: S,
     pub visitor: Option<Id>,
     pub user: Option<Id>,
-    pub dispatch: Option<DispatchOrder>,
+    pub call: Option<CallOrder>,
 }
 
 /// The values every phase of one action is given, from its CALL.
@@ -149,7 +149,7 @@ impl Given {
             visitor: self.context.visitor,
             user: self.context.user,
             random: Draws::new(self.context.seed),
-            dispatch: self.context.dispatch,
+            call: self.context.call,
         }
     }
 
@@ -164,7 +164,7 @@ impl Given {
             visitor: self.context.visitor,
             user: self.context.user,
             random: Draws::new(self.context.seed),
-            dispatch: self.context.dispatch,
+            call: self.context.call,
         }
     }
 
@@ -175,7 +175,7 @@ impl Given {
             data,
             visitor: self.context.visitor,
             user: self.context.user,
-            dispatch: self.context.dispatch,
+            call: self.context.call,
         }
     }
 
@@ -187,7 +187,7 @@ impl Given {
             prefetched,
             visitor: self.context.visitor,
             user: self.context.user,
-            dispatch: self.context.dispatch,
+            call: self.context.call,
         }
     }
 }
@@ -205,7 +205,7 @@ impl<D, P> HandleCtx<D, P> {
             visitor,
             user,
             random,
-            dispatch,
+            call,
         } = self;
         RenderCtx {
             action,
@@ -219,7 +219,7 @@ impl<D, P> HandleCtx<D, P> {
             user,
             // The render is a phase of its own: its own draws.
             random: Draws::new(random.seed()),
-            dispatch,
+            call,
         }
     }
 }
@@ -233,7 +233,7 @@ impl<D, P> LiveHandleCtx<D, P> {
             prefetched,
             visitor,
             user,
-            dispatch,
+            call,
         } = self;
         LiveRenderCtx {
             action,
@@ -243,7 +243,7 @@ impl<D, P> LiveHandleCtx<D, P> {
             status,
             visitor,
             user,
-            dispatch,
+            call,
         }
     }
 }
@@ -252,7 +252,7 @@ impl<D, P> LiveHandleCtx<D, P> {
 mod tests {
     use super::Given;
     use crate::Id;
-    use crate::call::{Context, DispatchOrder};
+    use crate::call::{CallOrder, Context};
     use std::num::NonZeroU32;
 
     #[test]
@@ -265,7 +265,7 @@ mod tests {
                 visitor: Id::new(1),
                 user: Id::new(2),
                 seed: [9; 32],
-                dispatch: Some(DispatchOrder {
+                call: Some(CallOrder {
                     page: Id::new(3).unwrap(),
                     order: NonZeroU32::new(4).unwrap(),
                 }),
@@ -278,11 +278,11 @@ mod tests {
         assert!(prefetch.now == render.now && render.now == 1_765_000_000_123);
         assert!(prefetch.now_us == render.now_us && render.now_us == 1_765_000_000_123_999);
         assert!(prefetch.visitor == render.visitor && prefetch.user == render.user);
-        assert!(prefetch.dispatch == render.dispatch);
+        assert!(prefetch.call == render.call);
         assert!(prefetch.random.id("a") == render.random.id("a"));
         assert!(render.prefetched == 7 && render.status == "ok" && render.data == "data");
         let live = given.live_handle("data", 7u8).render("ok");
-        assert!(live.visitor == render.visitor && live.dispatch == render.dispatch);
+        assert!(live.visitor == render.visitor && live.call == render.call);
         assert!(given.live_prefetch(1).id == Id::new(5));
     }
 }

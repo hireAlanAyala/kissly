@@ -103,7 +103,7 @@ pub const live_operation_two_trips: Operation = .get_collection;
 pub const live_operation_account: Operation = .get_product_inventory;
 pub const live_operations = live: {
     var live = generated.live_operations;
-    // The example's (`examples/ecommerce-ts/handlers/get_order.ts`).
+    // The example's (`examples/ecommerce-ts/src/get_order.ts`).
     assert(live[@intFromEnum(live_operation)]);
     const operations = [_]Operation{
         live_operation_two_trips,

@@ -2,11 +2,12 @@
 //! the program itself says.
 //!
 //! `create` says a command that runs the site. It is run here as it is
-//! said, and a page has to be the project's: it was said without the
-//! command that runs the handlers, and whoever followed it had a site
-//! where every page failed. Then the same command in the wrong folder,
-//! and in the right one without the framework's package: each is refused
-//! once and ends, where Node's own error was printed at every retry.
+//! said, and a page has to be the project's: it was once said without what
+//! runs the handlers, and whoever followed it had a site where every page
+//! failed. Then the same command in the wrong folder, and in the right one
+//! without the framework's package: each is refused once and ends, where
+//! Node's own error was printed at every retry. (Without the project's own
+//! packages: `integration_tests.zig`, as here the repository's are found.)
 //!
 //! And the first second (`framework/first_start.zig`): who asks for a page
 //! before the handlers are ready is held and gets it, not the failure
@@ -22,10 +23,8 @@ const paths = @import("framework/testing/paths.zig");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
 
-const package = "node_modules/tigerweb-node";
+const package = "tigerweb/node";
 const script = package ++ "/src/bin/tigerweb-sidecar.ts";
-const why = "  = why: the command after -- is run in the folder the server is started in, and " ++
-    "there is no " ++ script ++ " in it: no page could be answered\n";
 
 pub fn check(shell: *Shell, project: []const u8) !void {
     assert(std.fs.path.isAbsolute(project));
@@ -61,11 +60,13 @@ pub fn check(shell: *Shell, project: []const u8) !void {
     try std.testing.expect(std.mem.startsWith(u8, run, program ++ " "));
     const elsewhere = try shell.fmt("{s}/{s}", .{ project, run });
     try refused(shell, site, elsewhere, try shell.fmt("error: the server was started in {s}, " ++
-        "which is not the folder of a built project\n" ++ why ++
-        "  = help: `cd` to the project's folder first, the one with tigerweb and node_modules " ++
-        "in it (systemd: WorkingDirectory=). Nothing was changed\n", .{site}));
+        "which is not in a project\n" ++
+        "  = why: it runs the project's handlers from the project's folder: no page could be " ++
+        "answered\n" ++
+        "  = help: `cd` to the project's folder first, the one with .tigerweb in it " ++
+        "(systemd: WorkingDirectory=). Nothing was changed\n", .{site}));
 
-    // In the project's, after an `npm ci`, which takes the package out.
+    // In the project's, of which a part was not copied.
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
@@ -73,10 +74,11 @@ pub fn check(shell: *Shell, project: []const u8) !void {
     defer dir.rename(package ++ "-taken", package) catch {};
 
     try refused(shell, project, run, try shell.fmt("error: the framework's package is not " ++
-        "installed in {s}\n" ++ why ++
-        "  = help: where the project is built: `npm ci`, and then `tiger-web build src/`, which " ++
-        "puts the package in after npm has taken it out. A copy of the built project needs its " ++
-        "node_modules too. Nothing was changed\n", .{project}));
+        "in {s}\n" ++
+        "  = why: the server runs the project's handlers with " ++ script ++ ", and it is " ++
+        "not there: no page could be answered\n" ++
+        "  = help: build the project there with `tiger-web build`, which writes it. A copy " ++
+        "of a built project needs all of its tigerweb/. Nothing was changed\n", .{project}));
 }
 
 /// The command, run by a shell in `folder`, serves the project's page.

@@ -6,5 +6,5 @@
     "module": "nodenext",
     "moduleResolution": "nodenext"
   },
-  "include": ["handlers/**/*.ts"]
+  "include": ["src/**/*.ts"]
 }

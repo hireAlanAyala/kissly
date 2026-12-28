@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
 
   `tiger-web check` ends every worker in every way it can end.
 
@@ -37,6 +37,107 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     signal that ended it, or its exit code. The message guessed at memory.
   - The report names the ends no run gave, on `never ended` lines: an action a worker names that
     no test ends it with, and a worker none of the requests asked for.
+
+- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+
+  A project has one shape, and `tiger-web dev` alone starts it.
+
+  - `dev` and `build` install the project's packages when they are missing or out of date. After
+    `tiger-web new`, or a fresh clone, there is one command to type.
+  - Breaking: `tiger-web start` runs your handlers itself. It took the command after `--`, the same
+    line in every project; it takes none, and says so. Type now
+    `tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop`, in your service's file
+    and in your Dockerfile's `CMD` too (there `--address=0.0.0.0`).
+  - Breaking: `.tigerweb` has no `build` and no `start` line, and names the version of `tiger-web`
+    the project is built with. Delete the two lines and write `version = 0.1.0`. Another version
+    refuses to build it.
+  - Breaking: actions are in `src/`: `git mv handlers src`. `dev`, `build` and `check` take no
+    folder: `tiger-web dev`.
+  - Breaking: `operations.json` is at the project's root. `mv tigerweb/operations.json .` in a
+    project you have. Everything in `tigerweb/` is generated: do not commit it
+    (`git rm -r --cached tigerweb`, and `tigerweb/` in `.gitignore`).
+  - Breaking: `package.json` names the framework's package as `"tigerweb-node":
+    "file:tigerweb/node"`, a folder that `tiger-web` writes. `npm ci` no longer removes it.
+  - Every command works from any folder inside the project.
+
+- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+
+  Every command knows the project's data, and each choice of a command is one flag.
+
+  - `tiger-web failures`, `replay` and `schema reset` read the data of `.tigerweb` when you name no
+    folder: `tiger-web replay 3f9a0c51`. `--data=<folder>` names another.
+  - Breaking: they take no folder as a plain word. It was `tiger-web failures . 3f9a0c51`;
+    type `tiger-web failures 3f9a0c51`, or `--data=.` before the reference.
+  - Breaking: `start --log=warn|info|debug|trace`. It was `--log-quiet`, `--log-debug`, and
+    `--log-debug --log-trace`.
+  - Breaking: `start --failures=failures|inputs|calls`. It was `--failures-inputs` and
+    `--failures-calls`, and `--failures=<n>` was a count: that is `failures_max = <n>` in
+    `.tigerweb`, read at each start, so a change of it needs no build.
+  - Breaking: a failure's page shows its record on a server started with `--development`, and on no
+    other. `--failures-on-page` is gone; type `--development`, never on a server users reach.
+  - Breaking: `benchmark` needs `--ops`, and loads only a server started with `--development`: it
+    writes thousands of rows, and they stay.
+
+- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+
+  A call kept as text is a test.
+
+  - `tiger-web failures --export-text=<file> <reference>` writes a recorded call as text, with what
+    your handlers answered. `tiger-web replay <file>` compares: `same`, exit 0, or `different`, exit
+    1, with what differs and whether your handlers changed since. Delete `answer` from the text to
+    edit the call and look at the answer.
+  - `tiger-web replay` builds first, so it runs your source as it is now. When the build refuses, it
+    shows why and exits 2.
+  - `tiger-web replay <folder>` runs every text in it, and exits 1 when any differs.
+  - Breaking: `failures --export=<file>.json` writes a record, as any other name does.
+    `--export-text` writes the text.
+  - Breaking: `failures --raw` is gone. Type `--export-text=<file>`.
+  - Breaking: a text of an older `tiger-web` (`"tiger_web_call": 3`) is refused. Write it again from
+    its record with `--export-text`.
+
+- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+
+  `ctx.call` says which call of which page an action is.
+
+  - Breaking: it was `ctx.dispatch`, `{ page, order }` or null, in `route` (`req.call`) and in every
+    phase. "Dispatch" is the word for starting a worker. The build refuses the old name and says the
+    new one. The type is `CallOrder`, which was `DispatchOrder`, in the Rust crate too.
+  - Breaking: a call kept as text has it as `call`, and its version is 5.
+
+- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+
+  A server says at its start what it does that you did not ask for.
+
+  - Its first lines say what is logged, that nothing is traced, and which failures are kept, on how
+    many MB of the disk and whether with what users sent. Each names the flag that changes it.
+  - The guide has every default in one table, with what to use for a real site and why ("Which
+    options to give", in on-the-internet.md).
+  - `tiger-web dev --address=0.0.0.0` lets a phone or a container reach `dev`. Without it only your
+    own machine does, and `dev` says so.
+
+- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+
+  `dev`, `check` and `replay` run beside each other.
+
+  - A file you save is built while tests run: `check` plays a copy of the build to its end, whatever
+    is saved meanwhile. `dev` could show the failure page until the next save.
+  - `replay` runs a copy too. With `dev` building beside it, `replay --all` could run two versions
+    of your handlers.
+  - A second `check` waits for the first, and says so.
+
+- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+
+  The recipe "One source of truth" puts back two cards that were moved at once.
+
+  - When both moves failed, one card stayed where the database does not have it. Each goes back to
+    its place. If you copied the recipe, copy its `drop` again.
+
+- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+
+  The benchmark `route_match` measures how a request's route is found.
+
+  - It tried every route and went on past the first match, which no request does. Do not compare its
+    figures with those from before.
 
 - [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
 

@@ -175,7 +175,7 @@ test "engine: the same list to a navigation of a write: nothing saved, and its p
     }) |part| try std.testing.expect(std.mem.indexOf(u8, response.body, part) != null);
     try std.testing.expect(std.mem.indexOf(u8, response.body, "Trying again") == null);
     // Production: the record's section is not on the page.
-    try std.testing.expect(std.mem.indexOf(u8, response.body, "ctx.dispatch") == null);
+    try std.testing.expect(std.mem.indexOf(u8, response.body, "ctx.call") == null);
     const found = h.failure_find(response.reference().?) orelse
         return error.TestUnexpectedResult;
     try std.testing.expectEqual(
@@ -194,7 +194,7 @@ test "engine: the same list to a navigation of a write: nothing saved, and its p
         "<h1>This page needs its script</h1>",
         "cause      items_undeliverable (limit)",
         "Only the page&#39;s script, the engine, applies one",
-        "when <code>ctx.dispatch</code> is null",
+        "when <code>ctx.call</code> is null",
     }) |part| {
         if (std.mem.indexOf(u8, shown.body, part) == null) {
             std.debug.print("not found: {s}\nin: {s}\n", .{ part, shown.body });

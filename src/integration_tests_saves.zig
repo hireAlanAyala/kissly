@@ -36,9 +36,17 @@ const Shop = struct {
     /// Start a server on the folder `data`, whose file writes past a limit
     /// fail with an error and do not kill it.
     fn start(data: []const u8) !Shop {
+        var settings_path: [std.fs.max_path_bytes]u8 = undefined;
         // No failure record: it would write past the limit too.
+        const settings = try std.fs.cwd().createFile(
+            try std.fmt.bufPrint(&settings_path, "{s}/.tigerweb", .{data}),
+            .{},
+        );
+        defer settings.close();
+
+        try settings.writeAll("failures_max = 0\n");
         const script = "trap '' XFSZ; export SECRET_KEY=0123456789abcdef0123456789abcdef; " ++
-            "exec \"$0\" start --address=127.0.0.1 --port=0 --failures=0 --data=\"$1\"";
+            "cd \"$1\" && exec \"$0\" start --address=127.0.0.1 --port=0 --data=.";
         var server = std.process.Child.init(
             &.{ "sh", "-c", script, tiger_web, data },
             std.testing.allocator,

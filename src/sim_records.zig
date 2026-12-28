@@ -1,6 +1,6 @@
 //! What a server left of the operations it ran, read back from its
 //! files: the CALLs and their answers from its failure record, which
-//! keeps every one (`--failures-calls`), and the entries of its log.
+//! keeps every one (`--failures=calls`), and the entries of its log.
 //!
 //! Two read it: the comparison with production (`sim_production.zig`),
 //! which holds the files of both servers to each other, and `tiger-web

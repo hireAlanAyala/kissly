@@ -335,9 +335,14 @@ Taken from the advisers, the owner's to change:
       played: what a crash is to an application is a worker's ending and a
       request sent again (`check-crashes-design`). See "Twice and late",
       "The request again" and "The quiet end".
-- [ ] The `sent again` lines in `audit.txt`, and a line for a worker ended
-      by an action that answered another status than `ok` (nothing saved,
-      the failure action not run): facts, no judgement.
+- [ ] A line in `audit.txt` for a worker ended by an action that answered
+      another status than `ok` (nothing saved, the failure action not
+      run): a fact, no judgement. Moved from this work (the design's step
+      5) to the branch `check-honest`, which owns `audit.txt`; the two
+      sentences for `../guide/workers.md` ("How a run ends") to the branch
+      `guide-gaps-2`. The design's `sent again` lines are not built
+      (ruled 2026-12-28): from random runs they would change with the
+      seed, and from written tests they are too few to be worth a line.
 - [ ] Runs that keep going until stopped.
 
 ## What the first version does
@@ -518,6 +523,22 @@ All four steps together, ten seeds each: the six faults of the endings
 a cancel 7; the twelve 101 of 120; the shop as it is nothing. Time added
 to the shop's check: none that can be measured (medians of ten seeds,
 twice: 6.2 and 4.3 seconds before, 5.2 and 4.2 after, on a busy machine).
+
+Five of these miss the design's 8 seeds of 10, and are not met:
+
+| Fault | Found | What it needs that is rare |
+|---|---|---|
+| `order_email_failed` asserts | 6 | a completed order: 1 to 3 in a check |
+| `payment_charged` writes no row | 5 | a charge of an order over 200.00 |
+| `image_failed` writes no row | 2 | `threw`, on a product with none in stock |
+| the repeat after a cancel | 7 | a declined charge, then the cancel |
+| a second decline of one order (below) | 6 | one pair of endings in five |
+
+A check that passes does not say these five kinds of mistake are absent:
+with one seed it finds the weakest one time in five. Each needs a row the
+generator seldom makes as well as an ending, and no dealing of endings
+moved them; what would is the generator reaching deeper rows, which is
+not part of this work.
 
 ### Two faults nothing was tuned on
 
