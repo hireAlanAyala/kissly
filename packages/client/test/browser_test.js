@@ -208,6 +208,7 @@ try {
   if (runs('V')) await sectionV()
   if (runs('W')) await sectionW()
   if (runs('X')) await sectionX()
+  if (runs('Y')) await sectionY()
   if (runs('I')) await sectionI()
 } catch (error) {
   results.push({ section, name: 'the run', pass: false })
@@ -1455,6 +1456,101 @@ async function sectionW() {
   const verdicts = await js(`${JSON.stringify(cases)}.map((c) => { try { document.querySelectorAll(c.selector); return false } catch { return true } })`)
   check(`the build's selector check agrees with this browser on each of its ${cases.length} cases`,
     cases.filter((c, i) => c.refused !== verdicts[i]).map((c) => c.selector), [])
+}
+
+// In development the page says when a signal keeps a value the server has
+// since replaced, and says nothing when the page may be right.
+async function sectionY() {
+  section = 'Y'
+  const said = async () => (await reports()).filter((r) => r.startsWith('the page shows an old value'))
+  const names = async () => (await said()).map((r) => /`(\w+)`/.exec(r)[1])
+  const terminal = () => ctl.log.filter((l) => l.kind === 'report').map((l) => l.text)
+  const commit = async (values, table = 'stale') => {
+    const before = await decisions()
+    control.commit([table], (db) => { Object.assign(db.stale, values); db.stale.version++ })
+    return nextDecision(before)
+  }
+  // The page open and its stream's first event drawn.
+  const opened = async () => {
+    await open('/stale')
+    await until(`${record}.decisions.length === 1`, 'the first event')
+  }
+  control.reset(); streamRetryMs = 100
+  await opened()
+  check('the first event draws the page again, with another value made of chance: nothing said', [await js(`${record}.decisions[0].apply`), await text('#chance'), await said()], [true, await js(`String(kissly.debug.value('chance'))`), []])
+  await commit({ same: 'same' })
+  check('an update that leaves every value as it was, but chance\'s: nothing said', [await text('#version'), await said()], ['2', []])
+  await commit({ back: 1200 })
+  const words = 'the page shows an old value: the signal `back` (pages/stale.js:18:5) took its value from the server when the page was loaded, and an update has brought another. A signal takes the server\'s value once. Write the value itself in the markup instead of {{ }}, and let code that needs it read it from an attribute, as this.dataset.value of data-value="${...}"'
+  check('an update brings another value for a signal the page shows and never set: said', [await text('#back'), await said()], ['0', [words]])
+  await untilServer(() => terminal().length === 1, 'the report at the server')
+  check('... in the box on the page and at the server, for its terminal, in the same words', [await js(`document.getElementById('kissly-development').textContent.includes(${JSON.stringify(words)})`), terminal()], [true, [words]])
+  await commit({ back: 1300 })
+  check('... once a page', [await names(), terminal().length], [['back'], 1])
+
+  await opened()
+  await commit({ back: 5 }); await commit({ back: 1300 })
+  check('a value that came and went: said while the page was old', await names(), ['back'])
+  await opened()
+  await commit({ hidden: 2 })
+  check('a signal that nothing on the page shows (a call may send it, to be refused): nothing said', await said(), [])
+  await js(`document.getElementById('open').click()`)
+  await js(`document.getElementById('open').click()`)
+  await commit({ panel: 2 }); await commit({ panel: 1 })
+  await js(`document.getElementById('open').click()`)
+  check('a value that came and went while nothing showed it: nothing said', [await text('#panel'), await said()], ['1', []])
+  await js(`document.getElementById('open').click()`)
+  await commit({ panel: 2 })
+  check('... nor one shown only in a part that is closed', await said(), [])
+  await js(`document.getElementById('open').click()`)
+  check('... until the part is opened, and shows the old one', [await text('#panel'), await names()], ['1', ['panel']])
+
+  // What the page set, or may.
+  await opened()
+  await commit({ name: 'Bea' })
+  check('a signal a field sets, before anything is typed: nothing said', [await js(`document.getElementById('name').value`), await said()], ['Ann', []])
+  await js(`document.getElementById('name').focus()`); await type('X')
+  await commit({ name: 'Cat' })
+  check('... nor after', [(await js(`document.getElementById('name').value`)).includes('X'), await said()], [true, []])
+  check('a signal an answer set with page.sig: nothing said', [await settle(await start(`kissly.action.tell(null, {})`)), await commit({ told: 'second' }).then(() => text('#told')), await said()], ['resolved', 'by an answer', []])
+  await opened()
+  await commit({ told: 'third' })
+  check('... and said where no answer has set it', await names(), ['told'])
+
+  // A signal of a part that one update has and another has not.
+  await opened()
+  await commit({ extra: 'one' })
+  await commit({ extra: null })
+  await commit({ extra: 'two' })
+  check('a signal of a part that went and came back starts at the new value: nothing said', [await text('#extra-text'), await said()], ['extra two', []])
+  await commit({ extra: 'three' })
+  check('... and an old one there is said, read through a function', [await text('#extra-text'), await names()], ['extra two', ['extraSeen']])
+
+  // A page that is not live, with a live part: each event of the part reads
+  // the page's scripts again.
+  ctl.db.stale.extra = null
+  await open('/stale/still')
+  const before = await decisions()
+  await settle(await start(`kissly.action.get_stale_part(null, {})`))
+  await nextDecision(before)
+  await commit({ version: 90, back: 77 }, 'stale_part')
+  await commit({}, 'stale_part')
+  check('updates of a part that bring no other value: nothing said, of the rest of the page neither', [await js(`document.getElementById('part-text').dataset.version`), await said()], ['92', []])
+  await commit({ part: 'p2' }, 'stale_part')
+  check('... and one that does is said', [await text('#part-text'), await names()], ['p1', ['part']])
+
+  // Another page and back: the page as it was left (Chromium, WebKit), or
+  // loaded again (Firefox).
+  ctl.db.stale.back = 1
+  await opened()
+  await commit({ same: 'same' })
+  const back0 = await decisions()
+  await open('/note')
+  await back()
+  await until(`location.pathname === '/stale' && window.kissly && kissly.ready && ${record}.decisions.length > (window.__shows.at(-1) ? ${back0} : 0)`, 'the page again, and its stream\'s event')
+  check('back to the page, nothing written: nothing said', await said(), [])
+  await commit({ back: 2 })
+  check('... and an old value there is said', [await text('#back'), await names()], ['1', ['back']])
 }
 
 async function sectionI() {

@@ -317,7 +317,12 @@ const Entry = struct {
     file: u16,
     offset: u32,
     resolutions: []const Named,
+    /// A signals script's signals whose first value the server sends.
+    sent: []const Sent = &.{},
 };
+
+/// A signal whose first value the server sends, and where it is declared.
+const Sent = struct { name: []const u8, offset: u32 };
 
 const Named = struct { name: []const u8, resolution: Resolution };
 
@@ -1200,7 +1205,29 @@ const FileBuild = struct {
             span_of(literal, base, base + 1),
             try named_of(arena, edits.references),
         );
+        const kept = file.project.scripts.getPtr(read.key).?;
+        // The same script in two places is one entry, at its first place.
+        if (kept.sent.len == 0) kept.sent = try file.sent_of(literal, read);
         try file.script_replace(literal, read, entry.id);
+    }
+
+    /// The script's signals whose first value the server sends, each at
+    /// its name.
+    fn sent_of(file: *FileBuild, literal: *const Literal, read: *const ScriptRead) ![]const Sent {
+        assert(read.names.len == read.firsts.len);
+        var sent: std.ArrayListUnmanaged(Sent) = .{};
+        for (read.sigs) |sig| {
+            const first = for (read.names, read.firsts) |name, first| {
+                if (std.mem.eql(u8, name, sig.name)) break first;
+            } else continue;
+            if (first != null) continue;
+            const at = read.content_start + read.sigs_tree.node(sig.name_node).start;
+            try sent.append(file.project.arena, .{
+                .name = sig.name,
+                .offset = span_of(literal, at, at + 1).start,
+            });
+        }
+        return sent.items;
     }
 
     /// The script, from its `<script` to past its `</script>`, taken
@@ -2409,6 +2436,7 @@ fn entries_write(
         try place_write(project, writer, entry.file, entry.offset);
         try writer.print("  {d}: {{ ", .{entry.id});
         try where_write(project, writer, entry.file, entry.offset);
+        try sent_write(project, writer, &entry);
         try writer.print("{s} }},\n", .{entry.code});
         try project.pieces.append(project.arena, .{
             .start = start,
@@ -2440,6 +2468,32 @@ fn where_write(project: *Project, writer: anytype, file: u16, offset: u32) !void
     try writer.writeAll("w: ");
     try std.json.stringify(place, .{}, writer);
     try writer.writeAll(", ");
+}
+
+/// In development, the signals of a script that show an old value when an
+/// update brings another (`s`, `sentRead` in the engine): the server sends
+/// their first value, and no code of the pages assigns them.
+fn sent_write(project: *Project, writer: anytype, entry: *const Entry) !void {
+    if (!project.input.development) return;
+    if (entry.sent.len == 0) return;
+    const source = project.input.files[entry.file];
+    try writer.writeAll("s: {");
+    var written: u32 = 0;
+    for (entry.sent) |sent| {
+        if (project.assigned.contains(sent.name)) continue;
+        if (written > 0) try writer.writeAll(", ");
+        written += 1;
+        const at = diagnostic.location(source.content, sent.offset);
+        try std.json.stringify(sent.name, .{}, writer);
+        const place = try std.fmt.allocPrint(
+            project.arena,
+            "{s}:{d}:{d}",
+            .{ source.path, at.line, at.column },
+        );
+        try writer.writeAll(": ");
+        try std.json.stringify(place, .{}, writer);
+    }
+    try writer.writeAll("}, ");
 }
 
 /// The element a marker is on, as the table names it (a JSON string):
@@ -2672,6 +2726,37 @@ test "client_build: a signals script is taken out; its server values stay as a J
         "first: [null, \"x<y\", null], functions: [\"both\"], " ++
         "make: function ($ks, $kf, action) {") != null);
     try testing.expect(std.mem.indexOf(u8, table, "return $ks.a < $ks.c;") != null);
+}
+
+test "client_build: development names the server's signals no code assigns, with their places" {
+    const source =
+        \\import { value } from "tigerweb-node";
+        \\export function render(ctx) {
+        \\  return `<html><head></head><body>
+        \\<script type="kissly">
+        \\sig back = ${value(ctx.back)};
+        \\sig name = ${value(ctx.name)};
+        \\sig count = ${value(ctx.count)};
+        \\sig open = false;
+        \\sig paid = ${value(ctx.paid)};
+        \\function more() { count++; }
+        \\</script>
+        \\<p>{{back}} {{count}} {{paid}} {{open}}</p><button onclick="more()">+</button>
+        \\<input value="{{name}}" oninput="name = this.value">
+        \\</body></html>`;
+        \\}
+    ;
+    const result = try test_build(&.{.{ .path = "src/page.ts", .content = source }}, &.{});
+    defer {
+        result.deinit();
+        testing.allocator.destroy(result);
+    }
+
+    try testing.expectEqual(@as(u32, 0), result.list.errors_total);
+    // Not `name`, a field's, nor `count`, a function's, nor `open`, whose
+    // first value is the page's own.
+    try testing.expect(std.mem.indexOf(u8, result.output.table, "w: \"src/page.ts:4:23\", " ++
+        "s: {\"back\": \"src/page.ts:5:5\", \"paid\": \"src/page.ts:9:5\"}, names: [") != null);
 }
 
 test "client_build: a page's pieces compiled and its literal rewritten on its lines" {

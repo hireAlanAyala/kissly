@@ -822,7 +822,10 @@ pub fn ServerProcessesType(comptime Server: type) type {
             // distinct among the ready, and a close frees its entries).
             if (ready.role == .worker) assert(server.worker_dispatch.idle(ready.process));
             // Other code may record what the old could not.
-            if (ready.role == .requests) Workers.held_release(server, ready.handlers_fingerprint);
+            if (ready.role == .requests) {
+                Workers.held_release(server, ready.handlers_fingerprint);
+                server.live.streams.handlers_paired(ready.handlers_fingerprint);
+            }
             log.info("sidecar: slot {d} ready (role={s}, version={d}, registry=0x{x:0>8}, " ++
                 "process=0x{x}, build={x:0>32}, handlers={x:0>32})", .{
                 connection_index,
