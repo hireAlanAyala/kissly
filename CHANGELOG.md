@@ -11,6 +11,33 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   The first recipe is "Chaining actions", and teaches what to do when a feature
   is too big for one action: save where the job is, and let the next step pick it up.
 
+- [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
+
+  `tiger-web check` writes down your application's rules, for the person who has to audit them.
+
+  - When all the tests pass, `audit.txt` is written beside `schema.sql`, one fact on a line: each
+    status, `assert` and constraint, and the tests that reached it or `NOT TESTED`; the actions that
+    write each column; and, for a column whose `CHECK` lists its values, each step a row took from
+    one to another, with its action and test. Commit it: `git diff audit.txt` is then what a change
+    did to the rules. Nothing is declared for it.
+  - Breaking: `check` exits with 1 when the tests take a step that a committed `audit.txt` does not
+    have, or no longer reach something it says they reached. `mv tigerweb/check/audit.txt audit.txt`
+    accepts the new list.
+
+- [#163](https://github.com/hireAlanAyala/tiger_web/pull/163)
+
+  A site is backed up and put back with two commands, and a server whose files are taken away
+  saves everything first.
+
+  - `tiger-web backup --data=<folder> <file>` writes the database into one file, while the site runs
+    or not. `tiger-web restore --data=<folder> <file>` puts one in its place: it keeps what was
+    there, refuses a file that is damaged or from a newer version, and can be stopped at any step
+    and given again. It says which workers had not finished in the backup, and runs none.
+  - A running server whose database is deleted, moved or replaced stops within a hundredth of a
+    second and writes every save into a new file first. It went on answering "saved", and all of it
+    was lost. A start refuses until that file is restored, and says the command. Without room for
+    the file the server stays, says why, and tries again.
+
 - [#159](https://github.com/hireAlanAyala/tiger_web/pull/159)
 
   A running application never loses what it said was saved.

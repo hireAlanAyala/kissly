@@ -89,6 +89,84 @@ deleted file into a new, empty site that answered every request
   away, so it is made when there is none, in any place. The same checks
   of the files and of the room are made.
 
+## A server that lost its files
+
+SQLite trusts names, and Linux keeps a deleted file for whoever has it
+open: a server whose database was deleted answered every request as
+saved, and 150 of 150 saves were gone with it. So once a tick, before
+anything else, the server asks whether the three names (the database,
+`-wal`, `-shm`) still lead to the files it has open
+(`src/framework/database_files.zig`): three `stat` calls, one read of 32
+bytes, and what SQLite has in memory. A request pays nothing.
+
+- **Gone, or another file: the whole database is in the open files.**
+  The server answers nothing more, kills its sidecars, closes its
+  connections and its port, and writes the database out through its own
+  connection into `tiger_web.db.rescued-<time>`; then it exits with 1
+  (`src/rescue.zig`). A save made since the last tick is in those files,
+  so a tick is soon enough. A stop signal looks first, for the same
+  reason.
+- **No room, no folder: it stays**, says why, and tries every two
+  seconds, for as long as it takes: exiting would destroy the only copy.
+  It holds no port meanwhile. Its unfinished file, `.rescuing`, is locked
+  and stays there, empty, so that a start after a `kill -9` is refused
+  and says what happened.
+- **Smaller than what was saved needs: written over in place** (`cp`,
+  `truncate`). Nothing true is left to copy. It exits, and leaves
+  `.overwritten`, which a start refuses on. The size of a database can
+  fall rightly, when another program commits a `VACUUM`: so it is held
+  against the pages the `-shm` counts, with what is still in the `-wal`,
+  and looked at twice. A `-wal` that was cut and written on again has its
+  size and a hole: its header is read for that. The `-shm` cut loses
+  nothing: SQLite makes it again.
+- **`--development` copies nothing.** Its database is there to be thrown
+  away, and `dev` makes a new one.
+- **Until a restore has ended, every start refuses** (`unsettled_find` in
+  `data_folder.zig`), `create` and `backup` too, and names the one
+  command. What was saved must not be left behind unseen.
+
+**What still loses saves.** A server killed before its copy is whole. A
+file as large written over the database: seen only when `cp` cuts it first
+and a tick falls between. Measured, looking every 10 ms: a smaller one
+132 of 132 times; as large or larger 2 to 3 of 60 at 0.2 MB, 50 of 60 at
+5 MB, 12 of 12 at 100 MB; written with no cut (`dd conv=notrunc`) never.
+A database copied by hand beside an old `-wal`: a start cannot tell. In 5
+of 5 trials it served, with old rows among the new, and 2 of the 5
+databases were malformed after. The database being newer than its `-wal`
+is no sign of it: a checkpoint leaves that too.
+
+## Backup and restore
+
+`src/backup_command.zig`, `src/restore_command.zig`, and what the two and
+the rescue share, `src/framework/database_copy.zig`.
+
+- **SQLite's own backup, in one step.** It is one moment, and a reader in
+  `-wal` mode stands in no writer's way: 864 MB took 0.43 s under saves
+  without pause, none refused and none slower. Then `integrity_check` (1.3
+  s) and `fsync` (2 to 3 s). The name comes last, by a rename that never
+  goes over a file.
+- **A copy says which workers had not finished** (table
+  `tiger_web_unfinished`, by name and count), read from the site's log at
+  the copy's marker, or from a server's own index. The database does not
+  hold it, and whoever restores has to know: a restore runs none, since a
+  worker may have done its work after the copy was made. The table is
+  taken out by the restore. It goes when a dispatch is a row
+  (`docs/plans/workers-places-and-lost-work.md`).
+- **A restore gives the copy a new lineage**, so the log beside it is
+  nobody's, and it begins its own.
+- **Refused by a restore**: a file that is damaged, that is not a site's,
+  whose migrations are newer than the build's or cannot be read. One
+  whose migration file was changed since is taken: the start says the
+  cure, which is in the project.
+- **It deletes nothing and stops anywhere.** Its note, `.restore-from`,
+  is its lock, and says the file it was given and the folder it moves
+  things into. The whole copy is `.restored` before anything is moved, so
+  from then on the command needs nothing else. The note goes before the
+  copy gets its name: the other way round, one stopped between the two
+  would send the restored database aside.
+- **The file may be the folder's own database**: the way on with every
+  row and a new log, when the log is not its own.
+
 ## A start
 
 The order in `server_run` (`src/main.zig`), and what a crash at each

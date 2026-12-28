@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import * as sdk from "../src/index.ts";
 import { ambientInstall, phaseRun, type Phase } from "../src/ambient.ts";
+import { assertsWatch } from "../src/assert.ts";
 import { RunScope, runWorker } from "../src/action.ts";
 import { capturePrefetch } from "../src/prefetch_capture.ts";
 import { failureClassOf } from "../src/failure.ts";
@@ -206,6 +207,24 @@ async function runThrew(scope: RunScope, fn: () => unknown): Promise<any> {
   const named = new Error("assertion failed");
   named.name = "AssertionError";
   check("an error a handler names so is of class threw", failureClassOf(named) === "threw");
+}
+
+// --- Which asserts ran, for the list an auditor reads ------------------------
+{
+  // As the project's own: the paths are from the directory it runs in.
+  const own = (at: number) => `assert_test.ts:${at}:`;
+  assert(1 > 0);
+  const seen = assertsWatch();
+  check("what ran before is not given", seen().length === 0);
+  let at = 0;
+  for (let count = 0; count < 3; count += 1) { at = line(); assert(count >= 0); }
+  thrown(() => assert(false));
+  const places = seen();
+  check("each place that ran is given once, one that failed too", places.length === 2 &&
+    places[0].includes(own(at)) && places[1].includes(own(at + 1)) &&
+    /^[^ /][^ ]*:\d+:\d+$/.test(places[0]), places.join(", "));
+  thrown(() => assert(false));
+  check("and then only what is new", seen().length === 1 && seen().length === 0);
 }
 
 // --- UTC, whatever the environment says -------------------------------------

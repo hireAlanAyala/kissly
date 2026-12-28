@@ -34,6 +34,7 @@ const project_shapes = @import("project.zig");
 const marks = @import("marks.zig");
 const fw_worker = @import("worker.zig");
 const cron = @import("cron.zig");
+const database_files = @import("database_files.zig");
 const revocations = @import("revocations.zig");
 const ServerStreamsType = @import("server_streams.zig").ServerStreamsType;
 const ServerMutationsType = @import("server_mutations.zig").ServerMutationsType;
@@ -274,6 +275,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             /// `Failures.AssertionStop`). Its exit code is its own, for
             /// `tiger-web dev` to wait for the next save.
             assertion,
+            /// The database's files are not the ones the server has open
+            /// (`files_trouble`, `files_check`).
+            database_files,
         };
 
         comptime {
@@ -743,6 +747,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// after each call into it: main.zig kills the sidecars it
         /// started and exits non-zero, before the server runs again.
         stop: ?Stop = null,
+        /// What became of the database's files, when that is why.
+        files_trouble: ?database_files.Trouble = null,
         /// An assertion that stops this development server once its page
         /// is sent (`Failures.assertion_stop_check`), or null.
         assertion_stop: ?Failures.AssertionStop = null,
@@ -2305,6 +2311,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// connection scanning. TB pattern: callbacks drive request
         /// processing (recv_callback → dispatch → send). The tick handles:
         ///
+        /// 0. Look whether the database's files are still there
+        ///    (`files_check`): when not, nothing else
         /// 1. Accept new connections (drain pending)
         /// 2. Update wall-clock time; mark the tables changed other
         ///    than by this server's transactions (`changes_check`)
@@ -2319,6 +2327,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // asked for since the last tick, before `tick_accept` can
             // give a connection's index to another process.
             assert(!server.processes.sidecar_kill_waits());
+            // First: a server that lost its database does nothing more.
+            server.files_check();
+            if (server.files_trouble != null) return;
             server.tick_count +%= 1;
             // A CALL's limit runs per bus slot, from its publish
             // (`ShmBus.overdue`).
@@ -2360,6 +2371,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (constants.verify) Mutations.turn_check(server);
             Failures.tick(server);
             server.log_metrics();
+        }
+
+        /// Whether the database's names still lead to the files the server
+        /// has open: it stops when they do not (`Stop.database_files`).
+        /// Once a tick, and before it ends for another reason.
+        pub fn files_check(server: *Server) void {
+            if (server.files_trouble != null) return;
+            server.files_trouble = server.state_machine.storage.files_trouble() orelse return;
+            Processes.stop_ask(server, .database_files);
         }
 
         /// Take the sidecar's answers and move worker dispatches along.

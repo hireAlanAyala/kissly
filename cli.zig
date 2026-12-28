@@ -522,7 +522,12 @@ fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
 fn project_generate(
     gpa: std.mem.Allocator,
     path: []const u8,
-    options: struct { registry_check: bool, development: bool },
+    options: struct {
+        registry_check: bool,
+        development: bool,
+        /// As the scanner's (`ScanOptions`); its folder is made.
+        audit_path: ?[]const u8 = null,
+    },
 ) !void {
     try tools_check(gpa);
 
@@ -549,6 +554,9 @@ fn project_generate(
         error.PathAlreadyExists => {},
         else => return err,
     };
+    if (options.audit_path) |audit_path| {
+        try std.fs.cwd().makePath(std.fs.path.dirname(audit_path).?);
+    }
 
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
     scanner.scan(allocator, .{
@@ -560,6 +568,7 @@ fn project_generate(
         .body_max = body_max.value,
         .client = .{ .development = options.development },
         .schema_dir = ".",
+        .audit_path = options.audit_path,
     }) catch |err| switch (err) {
         // The scan says itself what it cannot read: this is a write.
         error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
@@ -646,6 +655,9 @@ fn server_compile(
 const check_dir = "tigerweb/check";
 const check_program_path = check_dir ++ "/bin/tiger-web-check";
 const check_runs_path = check_dir ++ "/runs";
+/// What the build read of the project's rules, for the program that plays
+/// the tests: it writes the list an auditor reads.
+const check_facts_path = check_dir ++ "/facts.json";
 
 const CheckCommand = struct {
     path: ?[]const u8,
@@ -709,6 +721,7 @@ fn cmd_check(
         try project_generate(gpa, path, .{
             .registry_check = false,
             .development = client_development(gpa),
+            .audit_path = check_facts_path,
         });
     }
     try server_compile(gpa, .check, .Debug, .baseline);
@@ -719,6 +732,7 @@ fn cmd_check(
         check_program_path,
         "--handlers=" ++ check_handlers_typescript,
         "--runs=" ++ check_runs_path,
+        "--facts=" ++ check_facts_path,
         "--",
     });
     for (tests) |name| try argv.append(gpa, name);

@@ -26,6 +26,26 @@ const log_suffix = @import("framework/wal.zig").file_suffix;
 /// server's has a name that begins with this one.
 pub const database_name = "tiger_web.db";
 
+/// The files of a trouble and of its cure. Each is there only until a
+/// restore has ended, and a start refuses while one is (`unsettled_find`).
+///
+/// A server that lost its files writes what was saved to `rescuing`, which
+/// has the name `rescued` and a time when it is whole; one whose database
+/// was written over in place leaves `overwritten`, empty, since it has
+/// nothing true to write (`rescue.zig`).
+pub const rescuing_name = database_name ++ ".rescuing";
+pub const rescued_prefix = database_name ++ ".rescued-";
+pub const overwritten_name = database_name ++ ".overwritten";
+/// A restore keeps in `restore_from`, for as long as it is at work, which
+/// file it was given and where it puts what was there, copies to
+/// `restoring`, and has the whole copy as `restored` until it has moved the
+/// files that were there into the folder `replaced`
+/// (`restore_command.zig`).
+pub const restore_from_name = database_name ++ ".restore-from";
+pub const restoring_name = database_name ++ ".restoring";
+pub const restored_name = database_name ++ ".restored";
+pub const replaced_prefix = database_name ++ ".replaced-";
+
 /// What a server and SQLite keep beside the database.
 const suffixes = [_][]const u8{ "-wal", "-shm", log_suffix, failures_suffix };
 
@@ -51,6 +71,7 @@ pub fn start_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bo
     const folder = folder_name(data);
     if (try folder_refused(w, folder)) return true;
     if (try place_refused(arena, w, folder)) return true;
+    if (try unsettled_refused(arena, w, data)) return true;
     const db = try database_path(arena, data);
     if (try database_missing(arena, w, folder, db)) return true;
     return start_refused_development(arena, w, data);
@@ -60,6 +81,7 @@ pub fn start_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bo
 pub fn start_refused_development(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
     const folder = folder_name(data);
     const db = try database_path(arena, data);
+    if (try unsettled_refused(arena, w, data)) return true;
     if (try files_refused(arena, w, db)) return true;
     if (try unwritable_refused(w, folder, db)) return true;
     return room_refused(w, db, disk.free_bytes_at(folder));
@@ -68,6 +90,70 @@ pub fn start_refused_development(arena: std.mem.Allocator, w: anytype, data: []c
 /// Why `create` makes no database in `data`. False: it may, in a folder
 /// that is there, or that `create` makes in one that is.
 pub fn create_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
+    if (try folder_new_refused(arena, w, data, "create")) return true;
+    const folder = folder_name(data);
+    if (try unsettled_refused(arena, w, data)) return true;
+    const db = try database_path(arena, data);
+    if (kind_of(db)) |_| {
+        try database_there_write(w, folder);
+        return true;
+    } else |_| {}
+    if (try leftover_find(arena, db)) |left| {
+        try leftover_write(w, folder, left);
+        return true;
+    }
+    const there = folder_there(folder);
+    if (try unwritable_refused(w, there, db)) return true;
+    return room_refused(w, db, disk.free_bytes_at(there));
+}
+
+/// Why nothing is put back in `data`: false when a restore may move what is
+/// there aside, whatever it is, and make the folder when it is not there.
+/// The room is the restore's own question: it knows the file's size.
+pub fn restore_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
+    if (try folder_new_refused(arena, w, data, "restore")) return true;
+    const db = try database_path(arena, data);
+    if (try files_foreign_refused(arena, w, db)) return true;
+    return unwritable_refused(w, folder_there(folder_name(data)), db);
+}
+
+/// Why no backup is made of the database of `data`.
+pub fn backup_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
+    const folder = folder_name(data);
+    if (try folder_refused(w, folder)) return true;
+    if (try unsettled_refused(arena, w, data)) return true;
+    const db = try database_path(arena, data);
+    // As another user, SQLite would make files beside it that are not the
+    // server's to write.
+    if (kind_of(db)) |_| return files_refused(arena, w, db) else |err| switch (err) {
+        error.FileNotFound => {},
+        else => return false,
+    }
+    if (try leftover_find(arena, db)) |left| {
+        try leftover_write(w, folder, left);
+        return true;
+    }
+    try w.print("error: there is no database in {s}\n" ++
+        "  = help: correct --data: the folder the server was started on. Nothing was made\n", .{
+        folder,
+    });
+    return true;
+}
+
+/// The folder itself, or the one it will be made in.
+fn folder_there(folder: []const u8) []const u8 {
+    if (kind_of(folder)) |_| return folder else |_| {}
+    return std.fs.path.dirname(folder) orelse ".";
+}
+
+/// Why `command` puts no database in the folder `data`, for the folder's
+/// own sake. False: it is there, or its parent is, and the place is good.
+fn folder_new_refused(
+    arena: std.mem.Allocator,
+    w: anytype,
+    data: []const u8,
+    comptime command: []const u8,
+) !bool {
     const folder = folder_name(data);
     const parent = std.fs.path.dirname(folder) orelse ".";
     const made = if (kind_of(folder)) |_| true else |err| switch (err) {
@@ -78,26 +164,14 @@ pub fn create_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !b
         if (try folder_refused(w, folder)) return true;
     } else if (kind_of(parent)) |_| {} else |_| {
         try w.print("error: the folder {s} is not there\n" ++
-            "  = why: create makes one folder, the last of the path: a disk that is not " ++
-            "mounted, or a name typed wrong, would be a new place that nobody looks in\n" ++
+            "  = why: " ++ command ++ " makes one folder, the last of the path: a disk that is " ++
+            "not mounted, or a name typed wrong, would be a new place that nobody looks in\n" ++
             "  = help: mount the disk, or correct the path. If it is right, `mkdir -p {s}` " ++
             "makes what leads to it. Nothing was made\n", .{ parent, parent });
         return true;
     }
     // What the folder will be on is what its parent is on.
-    if (try place_refused(arena, w, folder)) return true;
-    const db = try database_path(arena, data);
-    if (kind_of(db)) |_| {
-        try database_there_write(w, folder);
-        return true;
-    } else |_| {}
-    if (try leftover_find(arena, db)) |left| {
-        try leftover_write(w, folder, left);
-        return true;
-    }
-    const there = if (made) folder else parent;
-    if (try unwritable_refused(w, there, db)) return true;
-    return room_refused(w, db, disk.free_bytes_at(there));
+    return place_refused(arena, w, folder);
 }
 
 /// `create` was given a folder that has a database, or that another
@@ -174,13 +248,182 @@ fn leftover_find(arena: std.mem.Allocator, db: []const u8) !?[]const u8 {
 }
 
 fn leftover_write(w: anytype, folder: []const u8, left: []const u8) !void {
-    // restore: name the command here
     try w.print("error: the database of {s} is gone, and files of it are still there\n" ++
         "  --> {s}\n" ++
         "  = why: something deleted or moved " ++ database_name ++ " alone. Saved rows may be " ++
         "in what is left\n" ++
-        "  = help: " ++ migrations.restore_help ++ " For a new site, take another folder. " ++
-        "Nothing was changed\n", .{ folder, left });
+        "  = help: ", .{ folder, left });
+    try migrations.restore_write(w, folder);
+    try w.writeAll(" For a new site, take another folder. Nothing was changed\n");
+}
+
+// ---------------------------------------------------------------------
+// What a trouble left
+// ---------------------------------------------------------------------
+
+/// What is not settled in a folder: a start on it would leave saves out
+/// that a person was told are saved, or run on a file nobody knows.
+pub const Unsettled = union(enum) {
+    /// A restore is at work now.
+    restore_running,
+    /// One was stopped: the file to give it again; null when it was stopped
+    /// before it had written which.
+    restore_stopped: ?[]const u8,
+    /// What servers that lost their files wrote out, the newest last.
+    rescued: []const []const u8,
+    /// A server is writing out what was saved.
+    rescue_running,
+    /// It was stopped before the copy was whole.
+    rescue_stopped,
+    overwritten,
+};
+
+pub fn unsettled_find(arena: std.mem.Allocator, data: []const u8) !?Unsettled {
+    const folder = folder_name(data);
+    const restore_from = try file_path(arena, folder, restore_from_name);
+    const restored = try file_path(arena, folder, restored_name);
+    if (locked(restore_from)) return .restore_running;
+    if (kind_of(restored)) |_| return .{ .restore_stopped = restored } else |_| {}
+    if (std.fs.cwd().readFileAlloc(arena, restore_from, 2 * std.fs.max_path_bytes)) |text| {
+        const note = RestoreNote.read(text);
+        return .{ .restore_stopped = if (note) |found| found.source else null };
+    } else |err| switch (err) {
+        error.FileNotFound => {},
+        else => return .{ .restore_stopped = null },
+    }
+    const rescued = try rescued_find(arena, folder);
+    if (rescued.len > 0) return .{ .rescued = rescued };
+    if (try rescue_running(arena, folder)) return .rescue_running;
+    const rescuing = try file_path(arena, folder, rescuing_name);
+    if (kind_of(rescuing)) |_| return .rescue_stopped else |_| {}
+    if (kind_of(try file_path(arena, folder, overwritten_name))) |_| return .overwritten else |_| {}
+    return null;
+}
+
+/// A path as short as the folder was given.
+pub fn file_path(arena: std.mem.Allocator, folder: []const u8, name: []const u8) ![:0]const u8 {
+    assert(std.mem.startsWith(u8, name, database_name));
+    if (std.mem.eql(u8, folder, ".")) return arena.dupeZ(u8, name);
+    return std.fs.path.joinZ(arena, &.{ folder, name });
+}
+
+/// Another program has the lock on a file that it is making
+/// (`framework/database_lock.zig`). Never asked of the database's file:
+/// the close here would drop SQLite's locks in a server.
+fn locked(path: []const u8) bool {
+    assert(!std.mem.endsWith(u8, path, database_name));
+    const fd = std.posix.open(path, .{ .CLOEXEC = true }, 0) catch return false;
+    defer std.posix.close(fd);
+
+    std.posix.flock(fd, std.posix.LOCK.SH | std.posix.LOCK.NB) catch |err| {
+        return switch (err) {
+            error.WouldBlock => true,
+            else => false,
+        };
+    };
+    return false;
+}
+
+/// A server is writing out what was saved in `folder`, now.
+pub fn rescue_running(arena: std.mem.Allocator, folder: []const u8) !bool {
+    return locked(try file_path(arena, folder, rescuing_name));
+}
+
+fn rescued_find(arena: std.mem.Allocator, folder: []const u8) ![]const []const u8 {
+    var dir = std.fs.cwd().openDir(folder, .{ .iterate = true }) catch return &.{};
+    defer dir.close();
+
+    var names = std.ArrayListUnmanaged([]const u8).empty;
+    var iterator = dir.iterate();
+    while (iterator.next() catch null) |entry| {
+        if (!std.mem.startsWith(u8, entry.name, rescued_prefix)) continue;
+        try names.append(arena, try file_path(arena, folder, entry.name));
+    }
+    std.mem.sort([]const u8, names.items, {}, struct {
+        fn less_than(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.lessThan(u8, a, b);
+        }
+    }.less_than);
+    return names.items;
+}
+
+/// What a restore says of itself while it is at work, a line each: the
+/// folder it moves the files that were there into, and the file it was
+/// given, by its whole path.
+pub const RestoreNote = struct {
+    replaced: []const u8,
+    source: []const u8,
+
+    /// Null when it is not whole: read from a disk.
+    pub fn read(text: []const u8) ?RestoreNote {
+        var lines = std.mem.splitScalar(u8, text, '\n');
+        const replaced = lines.next() orelse return null;
+        const source = lines.next() orelse return null;
+        // A text cut short has no end of its last line.
+        if (lines.next() == null) return null;
+        if (!std.mem.startsWith(u8, replaced, replaced_prefix)) return null;
+        if (std.mem.indexOfScalar(u8, replaced, '/') != null) return null;
+        if (!std.fs.path.isAbsolute(source)) return null;
+        return .{ .replaced = replaced, .source = source };
+    }
+
+    pub fn write(note: *const RestoreNote, w: anytype) !void {
+        try w.print("{s}\n{s}\n", .{ note.replaced, note.source });
+    }
+};
+
+fn unsettled_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
+    const folder = folder_name(data);
+    const unsettled = try unsettled_find(arena, data) orelse return false;
+    try unsettled_write(w, folder, &unsettled);
+    return true;
+}
+
+pub fn unsettled_write(w: anytype, folder: []const u8, unsettled: *const Unsettled) !void {
+    switch (unsettled.*) {
+        .restore_running => try w.print("error: a restore is putting a backup into {s} now\n" ++
+            "  = help: wait for it to end. Nothing was changed\n", .{folder}),
+        .restore_stopped => |source| {
+            try w.print("error: a restore into {s} was stopped before it was done\n" ++
+                "  = why: a start now would run on files that are partly the old ones\n" ++
+                "  = help: give it again, and it ends what it began: `tiger-web restore " ++
+                "--data={s} {s}`. Nothing is lost: what was there is kept\n", .{
+                folder, folder, source orelse "<your backup>",
+            });
+        },
+        .rescued => |files| {
+            try w.print("error: what was saved in {s} is in another file\n", .{folder});
+            for (files) |file| try w.print("  --> {s}\n", .{file});
+            try w.print("  = why: the database was deleted, moved or replaced while a server " ++
+                "ran on it, and before it stopped the server wrote every save it had answered " ++
+                "to that file\n" ++
+                "  = help: put it in its place, then start again: `tiger-web restore " ++
+                "--data={s} {s}`. Nothing was changed\n", .{ folder, files[files.len - 1] });
+        },
+        .rescue_running => try w.print("error: a server is still writing what was saved in {s} " ++
+            "to another file\n" ++
+            "  = why: the database was deleted, moved or replaced while it ran\n" ++
+            "  = help: wait for it to end, and do not kill it: it has the only copy. What it " ++
+            "says then names the file. Nothing was changed\n", .{folder}),
+        .rescue_stopped => {
+            try w.print("error: a server lost the database of {s}, and was killed while it " ++
+                "wrote what was saved to another file\n" ++
+                "  = why: the database was deleted, moved or replaced under it. The copy is not " ++
+                "whole, so saves of the time since your last backup may be lost\n" ++
+                "  = help: ", .{folder});
+            try migrations.restore_write(w, folder);
+            try w.writeAll(" If the database was only moved, that file, given to the same " ++
+                "command, has the saves. Nothing was changed\n");
+        },
+        .overwritten => {
+            try w.print("error: the database of {s} was written over while a server ran on it\n" ++
+                "  = why: another program put its bytes into " ++ database_name ++ ", or cut it " ++
+                "or its -wal. What it holds now is not what was saved, and nobody has the rest\n" ++
+                "  = help: ", .{folder});
+            try migrations.restore_write(w, folder);
+            try w.writeAll(" Nothing was changed\n");
+        },
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -234,14 +477,13 @@ fn file_system_write(w: anytype, folder: []const u8, system: FileSystem) !void {
 }
 
 /// The end of a place refused. With a database in it, whoever reads it
-/// would move the files, and leave one of them: SQLite's copy is whole.
+/// would move the files, and leave one of them: a backup is whole.
 fn elsewhere_write(w: anytype, folder: []const u8) !void {
     var path_buf: [std.fs.max_path_bytes]u8 = undefined;
     const db = std.fmt.bufPrint(&path_buf, "{s}/" ++ database_name, .{folder}) catch "";
-    // restore: name the command here
-    if (kind_of(db)) |_| try w.print(" The database that is here gets there by SQLite's own " ++
-        "copy: `sqlite3 {s} \".backup <new folder>/" ++ database_name ++ "\"`. Workers that had " ++
-        "not finished are not run there. Leave these files as they are.", .{db}) else |_| {}
+    if (kind_of(db)) |_| try w.print(" The database that is here gets there in two steps: " ++
+        "`tiger-web backup --data={s} shop.db`, then `tiger-web restore --data=<new folder> " ++
+        "shop.db`.", .{folder}) else |_| {}
     try w.writeAll(" Nothing was changed\n");
 }
 
@@ -361,6 +603,24 @@ fn owner_refused(w: anytype, path: []const u8, folder: []const u8) !bool {
 // ---------------------------------------------------------------------
 
 fn files_refused(arena: std.mem.Allocator, w: anytype, db: []const u8) !bool {
+    if (try files_foreign_refused(arena, w, db)) return true;
+    const stat = std.posix.fstatat(std.posix.AT.FDCWD, db, 0) catch return false;
+    // SQLite takes an empty file for a new database, and deletes the -wal
+    // beside it, with the rows that are in it.
+    if (stat.size == 0) {
+        try w.print("error: {s} is empty\n" ++
+            "  = why: a database never is: something cut the file\n" ++
+            "  = help: ", .{db});
+        try migrations.restore_write(w, std.fs.path.dirname(db) orelse ".");
+        try w.writeAll(" Nothing was changed\n");
+        return true;
+    }
+    return false;
+}
+
+/// The database's name is a link's or a folder's, or a file of it is
+/// another user's.
+fn files_foreign_refused(arena: std.mem.Allocator, w: anytype, db: []const u8) !bool {
     const folder = std.fs.path.dirname(db) orelse ".";
     // Not there: `database_missing` said it, or `dev` makes it.
     const stat = std.posix.fstatat(
@@ -385,15 +645,6 @@ fn files_refused(arena: std.mem.Allocator, w: anytype, db: []const u8) !bool {
     for (suffixes) |suffix| {
         const path = try std.mem.concat(arena, u8, &.{ db, suffix });
         if (try owner_refused(w, path, folder)) return true;
-    }
-    // SQLite takes an empty file for a new database, and deletes the -wal
-    // beside it, with the rows that are in it.
-    if (stat.size == 0) {
-        // restore: name the command here
-        try w.print("error: {s} is empty\n" ++
-            "  = why: a database never is: something cut the file\n" ++
-            "  = help: " ++ migrations.restore_help ++ " Nothing was changed\n", .{db});
-        return true;
     }
     return false;
 }
@@ -537,9 +788,9 @@ test "data folder: files of a database that is gone are no place for a new one" 
             "  --> $/shop/tiger_web.db" ++ suffix ++ "\n" ++
             "  = why: something deleted or moved tiger_web.db alone. Saved rows may be in what " ++
             "is left\n" ++
-            "  = help: start on your last backup, in a folder of its own. Leave these files as " ++
-            "they are: they may hold rows the backup does not. For a new site, take another " ++
-            "folder. Nothing was changed\n";
+            "  = help: put your last backup in its place: `tiger-web restore --data=$/shop " ++
+            "<your backup>`. It keeps what is there now, in a folder beside it. For a new " ++
+            "site, take another folder. Nothing was changed\n";
         try env.refuses(start_refused, "shop", words);
         try env.refuses(create_refused, "shop", words);
         try env.tmp.dir.deleteFile("shop/tiger_web.db" ++ suffix);
@@ -555,8 +806,9 @@ test "data folder: an empty database, a link to one, and one that may not be wri
     try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "" });
     try env.refuses(start_refused, "shop", "error: $/shop/tiger_web.db is empty\n" ++
         "  = why: a database never is: something cut the file\n" ++
-        "  = help: start on your last backup, in a folder of its own. Leave these files as " ++
-        "they are: they may hold rows the backup does not. Nothing was changed\n");
+        "  = help: put your last backup in its place: `tiger-web restore --data=$/shop " ++
+        "<your backup>`. It keeps what is there now, in a folder beside it. Nothing was " ++
+        "changed\n");
 
     try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "pages" });
     try env.accepts(start_refused, "shop");
@@ -621,6 +873,66 @@ test "data folder: the file systems of memory and of the network, by their numbe
     if (builtin.os.tag != .linux) return;
     // Every Linux machine has one of these.
     try testing.expectEqual(@as(?u32, 0x9fa0), disk.file_system_at("/proc"));
+}
+
+test "data folder: what is not settled is refused by all three, and the first thing to do named" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    try env.tmp.dir.makeDir("shop");
+    const note = "tiger_web.db.replaced-1\n/backups/shop.db\n";
+    // Each beside those before it: what has to be done first is said.
+    const cases = [_]struct { name: []const u8, text: []const u8 = "", words: []const u8 }{
+        .{ .name = overwritten_name, .words = "was written over while a server ran on it\n" },
+        .{ .name = rescuing_name, .words = "was killed while it wrote what was saved" },
+        .{ .name = rescued_prefix ++ "1", .words = "  --> $/shop/tiger_web.db.rescued-1\n  = " },
+        .{
+            .name = rescued_prefix ++ "2",
+            .words = "`tiger-web restore --data=$/shop $/shop/tiger_web.db.rescued-2`",
+        },
+        .{
+            .name = restore_from_name,
+            .text = note[0..20],
+            .words = "`tiger-web restore --data=$/shop <your backup>`",
+        },
+        .{
+            .name = restore_from_name,
+            .text = note,
+            .words = "`tiger-web restore --data=$/shop /backups/shop.db`",
+        },
+        .{
+            .name = restored_name,
+            .words = "`tiger-web restore --data=$/shop $/shop/tiger_web.db.restored`",
+        },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("{s}\n", .{case.name});
+        const path = try std.fmt.allocPrint(env.arena(), "shop/{s}", .{case.name});
+        try env.tmp.dir.writeFile(.{ .sub_path = path, .data = case.text });
+        const words = try std.mem.replaceOwned(u8, env.arena(), case.words, "$", env.root);
+        inline for (.{ start_refused_development, create_refused, backup_refused }) |asked| {
+            env.said = .empty;
+            const w = env.said.writer(env.arena());
+            try testing.expect(try asked(env.arena(), w, try env.path("shop")));
+            errdefer std.debug.print("{s}\n", .{env.said.items});
+            try testing.expect(std.mem.indexOf(u8, env.said.items, words) != null);
+        }
+        // Whatever it is, a restore is the way out.
+        try env.accepts(restore_refused, "shop");
+    }
+}
+
+test "data folder: a restore's note is whole, or none" {
+    const note = "tiger_web.db.replaced-1\n/backups/shop.db\n";
+    const read = RestoreNote.read(note).?;
+    try testing.expectEqualStrings("tiger_web.db.replaced-1", read.replaced);
+    try testing.expectEqualStrings("/backups/shop.db", read.source);
+    for (0..note.len) |len| try testing.expectEqual(null, RestoreNote.read(note[0..len]));
+    // No folder but one of its own, in the data folder.
+    try testing.expectEqual(null, RestoreNote.read("tiger_web.db.replaced-/../..\n/a\n"));
+    try testing.expectEqual(null, RestoreNote.read("shop\n/a\n"));
+    try testing.expectEqual(null, RestoreNote.read("tiger_web.db.replaced-1\nshop.db\n"));
 }
 
 test "data folder: a disk with less than the room a server needs" {

@@ -184,6 +184,26 @@ a step is wrong: a person does. A rule nobody wrote is not in it, and
    the list of who writes a column comes from the code and is complete,
    and what was seen never is.
 
+**Built** (2026-12-27): `audit.txt`, beside `schema.sql`
+(`src/annotation_audit.zig`, `src/check_audit.zig`,
+`src/check_audit_list.zig`; for users, `../guide/testing.md`). What the
+rulings left open:
+
+- **Accepting is moving a file.** A list that waits is
+  `tigerweb/check/audit.txt`, and `mv` puts it in place. No flag.
+- **A constraint is "held by the database", with no test named.** A run
+  that passes never broke one, so no test could be. NOT NULL is left out.
+- **An `assert` is named by its file and condition**, not its line, which
+  every edit would move.
+- **At most three tests on a line, then "and more"**, and no count.
+- **A step is the net change of one commit**, read by replaying the
+  test's log, so an upsert, a trigger and a cascade are seen as they are.
+- **Only a run of all the tests, all passed, writes it.** A status that is
+  gone from the code is a changed line, and fails nothing; one still there
+  that no test reaches any more fails.
+- **Workers**: "tested" of what a test says one was `given`. The asserts
+  in their own code say that it does not run in a test.
+
 Its known weakness: if accepting becomes a habit, the list is decoration.
 And numbers (stock, balances, refunds) matter more than states, and it
 does not show them. The first thing to look at after the booking
@@ -300,7 +320,8 @@ Taken from the advisers, the owner's to change:
       comparison with production found".
 - [x] A harness that knows no project (`src/sim_project.zig`), carried
       by the CLI.
-- [ ] Written tests (`action-tests.md`).
+- [x] Written tests (`action-tests.md`).
+- [x] The list an auditor reads, from the written tests.
 - [ ] The first version: the driver, the framework's own findings, the
       report of what was reached, shortening, kept runs.
 - [ ] Workers' ends.

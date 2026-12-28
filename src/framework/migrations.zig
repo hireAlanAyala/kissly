@@ -351,8 +351,7 @@ pub fn refusal_write(
             try w.writeAll(", and runs only on the schema it was built with\n");
             try w.print(help ++ "start the build that has migration {d}, or a newer one. " ++
                 "To run this one, ", .{row.number});
-            // restore: name the command here
-            try w.writeAll(restore_help);
+            try restore_write(w, folder_of(db));
             try w.print(" The backup must be from before migration {d}.", .{row.number});
             try reset_write(w, db);
         },
@@ -404,8 +403,7 @@ pub fn refusal_write(
             try w.print(arrow ++ "tiger_web_migrations: {s}\n", .{message.slice()});
             try w.writeAll(why ++ "the table is the server's own, and it did not write it so: " ++
                 "it cannot tell what was applied\n" ++ help);
-            // restore: name the command here
-            try w.writeAll(restore_help);
+            try restore_write(w, folder_of(db));
         },
         .schema_differs => |*differs| {
             try w.print("error: the tables of {s} are not as migration {d} left them\n", .{
@@ -491,15 +489,13 @@ fn disk_write(w: anytype, said: *const DiskFault, db: []const u8) !void {
         .damaged => {
             try w.writeAll(why ++ "part of the file is not what SQLite wrote: the disk changed " ++
                 "it, or a program wrote over it\n" ++ help);
-            // restore: name the command here
-            try w.writeAll(restore_help);
+            try restore_write(w, folder_of(db));
         },
         .not_a_database => {
             try w.writeAll(why ++ "the file does not begin as an SQLite database does: another " ++
                 "file is in its place, or its beginning was written over\n" ++
                 help ++ "if this is the wrong folder, correct --data. If it is the right one, ");
-            // restore: name the command here
-            try w.writeAll(restore_help);
+            try restore_write(w, folder_of(db));
         },
         .disk_error => try w.writeAll(why ++ "the system could not read or write the file, " ++
             "which says nothing of the rows in it\n" ++ help ++ "`dmesg` says what the disk " ++
@@ -513,11 +509,14 @@ fn disk_write(w: anytype, said: *const DiskFault, db: []const u8) !void {
 pub const room_help = "make room on that disk (`df -h` shows what is free), then start again. " ++
     "Delete no file whose name begins with the database's: saved rows are in them.";
 
-/// No text says to delete, move or copy a file of a database: rows were
-/// lost by doing what one of ours said (`docs/plans/keep-the-data.md`).
-/// A backup in a folder of its own meets no file of another moment.
-pub const restore_help = "start on your last backup, in a folder of its own. Leave these files " ++
-    "as they are: they may hold rows the backup does not.";
+/// The way out of a database that cannot be used. No text says to delete,
+/// move or copy a file of one: rows were lost by doing what one of ours
+/// said (`docs/plans/keep-the-data.md`). The command moves what is there
+/// aside, all of it together.
+pub fn restore_write(w: anytype, folder: []const u8) !void {
+    try w.print("put your last backup in its place: `tiger-web restore --data={s} <your " ++
+        "backup>`. It keeps what is there now, in a folder beside it.", .{folder});
+}
 
 fn reset_write(w: anytype, db: []const u8) !void {
     try w.print(" If every row can be lost (a development database): " ++
@@ -1368,11 +1367,9 @@ pub const settings = [_]Setting{
         .answer = "wal",
         .why = "in any other mode a program that reads the database stops the server's " ++
             "writes, and a machine that loses power can leave the file damaged",
-        // restore: name the command here
-        .help = "SQLite's write-ahead log does not work on a network file system: have SQLite " ++
-            "copy the database to a folder on a disk of this machine, and start on that: " ++
-            "`sqlite3 <database> \".backup <new folder>/tiger_web.db\"`. Leave these files as " ++
-            "they are",
+        .help = "SQLite's write-ahead log does not work on a network file system. Take the " ++
+            "database to a folder on a disk of this machine: `tiger-web backup --data=<folder> " ++
+            "shop.db`, then `tiger-web restore --data=<new folder> shop.db`",
     },
 };
 
