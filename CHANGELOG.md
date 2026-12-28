@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#169](https://github.com/hireAlanAyala/tiger_web/pull/169)
+- [#171](https://github.com/hireAlanAyala/tiger_web/pull/171)
 
   The second recipe is "One source of truth": the server owns the data and draws the page, and the
   browser draws first only when a hand is on it.
