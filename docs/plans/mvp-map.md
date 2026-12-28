@@ -24,8 +24,8 @@ through, and the turns until none did.
 
 | Name | What it gives | State |
 |---|---|---|
-| Full disk, clock jumps | No save lost when the disk fills; one wrong clock does not spoil later dates | built, held: what it costs in speed is being counted |
-| Server guide | How to put a site on the internet | written, goes in after the full disk |
+| Full disk, clock jumps | No save lost when the disk fills; one wrong clock does not spoil later dates | built: 0.1% more work for a transfer, counted |
+| Server guide | How to put a site on the internet (`../guide/on-the-internet.md`) | built |
 | Syntax fixes | Five small rules already decided (`mvp-2.md`) | built, waits its turn |
 | Random requests | `check` invents requests and finds what tests miss (`check.md`) | built, waits its turn |
 | Failed saves | A save that was not done goes to `catch`; no answer is said (`../internal/client-heavy-pages.md`) | built, waits its turn |

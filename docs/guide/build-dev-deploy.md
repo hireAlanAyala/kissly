@@ -336,10 +336,11 @@ file, and only you can read it. A backup that was killed leaves its
 
 ```
 tiger-web restore --data=/var/lib/shop /mnt/backups/shop-2026-12-27.db
-tiger-web start --data=/var/lib/shop
 ```
 
-It reads the file through first. One that is damaged, not a site's, or
+Then start it as you always do, with the command after `--`.
+
+`restore` reads the file through first. One that is damaged, not a site's, or
 from a newer version of your project is refused, and nothing is changed.
 Then what is in the folder now is moved aside together, into
 `tiger_web.db.replaced-<time>` in it, and the backup is put in its place.
@@ -529,16 +530,23 @@ the same lines.
 The server starts the sidecar again for as long as it does not start. It
 says why once, not at each start: again whole when the reason changes,
 and otherwise in one line a minute, with the file and line and how many
-starts failed. So the end of a log tells why no page is served.
+starts failed. So the end of a log tells why no page is served. When Node
+does not get as far as the sidecar (the server was not started in the
+project's folder, or `node_modules` is not there), it is Node's own error,
+`Cannot find package 'tsx'`, at each start.
 
 ## Deploy
+
+To put a site on a server of your own, step by step:
+[Putting a site on the internet](on-the-internet.md). This section is what
+that rests on.
 
 What has to be on the machine that runs it: the project directory after
 `npm install` and `tiger-web build` (the server in `tigerweb/bin/`, the
 generated files in `tigerweb/`, your `src/`, `node_modules/`), and Node
 22. Not `tiger-web`, and not the compiler.
 
-Two rules today:
+The rules today:
 
 - **The server runs on any 64-bit machine of its architecture from
   the last ten years.** It is built for a baseline CPU (x86-64 with
