@@ -274,32 +274,16 @@ From `syntax-audit.md` unless said otherwise.
     service that signs);
   - the names of the body's fields are only as sure as the calls seen, until
     an action's input is declared (`developer-primitives.md`).
-- [ ] **Asking a running application a question** (proposed 2026-12-27, not
-  ruled; names open). Plain text, for a person or an agent. What failed is
-  covered (`failures`, `replay`), and what the code can do (`audit.txt`).
-  Missing, in this order:
-  - *what is it doing now*: requests in flight, workers running and waiting
-    and since when, each cron's last and next run, live pages open, the
-    processes and whether each is ready. The health address needs the same
-    facts;
-  - *why was that slow*: one request by its reference, with the time of each
-    phase and each query. `trace` shows times for the whole server, and not
-    a query run ahead of a call. Why a query is slow is for the database's
-    own tools (the owner: most databases have theirs);
-  - *run this cron now*, under `dev` only: today one waits its interval;
-  - *which action answers this address*, or that none does and the nearest:
-    part of the raw request command above, not another command.
-  Not wanted: a database browser, and a web page of figures.
-- [ ] **`repl`: run an action by hand** (the owner's goal of April 2026: "I
-  can run each lifecycle function with a cli repl either using my own data or
-  generated data"; `developer-primitives.md`, part 3; the site names it).
-  Built: a recorded call replayed, or written as text, edited and run again.
-  Missing: starting from nothing but the action's name; made-up data (what
-  `check`'s random requests learn of an action's inputs can give it); one
-  phase alone, such as a render for a status. Proposed, not ruled: a command
-  that runs once, not a prompt that stays open, since a prompt would keep
-  old code loaded; the rows read from the development database, read only;
-  nothing saved, no worker sent.
+- [ ] **`status`: what the server is doing now** (proposed). Requests,
+  workers, crons, live pages, processes; the health address uses the same
+  facts. First of the three: the server guide needs it. The split between
+  these and the records: `repl-and-status.md`.
+- [ ] **`repl`: what an action would do** (the owner's goal of April 2026).
+  Run by name, address or reference, on given, made-up or recorded data, one
+  phase or all, nothing saved. The raw HTTP request above is one of its
+  options. After `check`'s random requests.
+- [ ] **Each phase's and query's time in the records the server keeps**, so
+  that a slow request can be explained afterwards. No new command.
 - [ ] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
   build refuses it.
 - [ ] Two routes that match one address: fixed text wins over a
