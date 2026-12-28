@@ -105,6 +105,10 @@ flight are lost.
 The server `dev` runs is a Debug build with every check on, kept in
 `tigerweb/dev/`. It is never the one you ship.
 
+Run `tiger-web check` beside it when you like. One of the two works in
+the project at a time: a file saved while your tests run is built when
+they are over.
+
 ## Build: `tiger-web build`
 
 ```

@@ -84,6 +84,7 @@ comptime {
     _ = @import("client_assets_css.zig");
     _ = @import("client_assets_test.zig");
     _ = @import("copyhound.zig");
+    _ = @import("build_lock.zig");
     _ = @import("dev_machine.zig");
     _ = @import("project_tools.zig");
     _ = @import("start_refusal.zig");
@@ -375,6 +376,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_fingerprint.zig",
     "src/project_tests_call_text.zig",
     "src/project_tests_check.zig",
+    "src/project_tests_check_beside_dev.zig",
     "src/project_tests_failure_page.zig",
     "src/project_tests_mistakes.zig",
     "src/project_tests_constraints.zig",

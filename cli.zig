@@ -40,6 +40,7 @@ const secrets = @import("src/framework/secrets.zig");
 const toolchain = @import("src/toolchain.zig");
 const data_folder = @import("src/data_folder.zig");
 const dev_machine = @import("src/dev_machine.zig");
+const BuildLock = @import("src/build_lock.zig").BuildLock;
 const project_tools = @import("src/project_tools.zig");
 
 /// The source a project's server is built from, packed by
@@ -503,10 +504,12 @@ const server_dev_path = "tigerweb/dev/bin/tiger-web";
 fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
     const path = args.path orelse handlers_dir_find("build") orelse return error.ProjectRefused;
     const stdout = std.io.getStdOut().writer();
-    try project_generate(gpa, path, .{
+    const lock = try project_generate(gpa, path, .{
         .registry_check = args.check,
         .development = false,
     });
+    defer lock.release();
+
     try server_compile(gpa, .server, .ReleaseSafe, args.cpu);
     const digest = manifest_digest() orelse return error.ManifestInvalid;
     try std.fs.cwd().writeFile(.{ .sub_path = server_digest_path, .data = &digest });
@@ -518,7 +521,9 @@ fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
 /// registry, the manifest, the Zig file the server is compiled with,
 /// the copy of the handlers that runs and the client file
 /// (`src/annotation_client.zig`), and
-/// whatever the project's build hook makes of them.
+/// whatever the project's build hook makes of them. No other command
+/// writes them until the lock returned is released: the caller holds it
+/// until nothing reads them that must have these.
 fn project_generate(
     gpa: std.mem.Allocator,
     path: []const u8,
@@ -527,13 +532,11 @@ fn project_generate(
         development: bool,
         /// As the scanner's (`ScanOptions`); its folder is made.
         audit_path: ?[]const u8 = null,
+        /// Set, a wait for another command's lock ends: `Interrupted`.
+        stop: ?*const std.atomic.Value(bool) = null,
     },
-) !void {
+) !BuildLock {
     try tools_check(gpa);
-
-    // Ensure the tigerweb-node package is extracted to node_modules/tigerweb-node/.
-    // The binary bundles the package — no npm install needed.
-    ensure_package();
 
     // Arena for scanner (allocates freely, freed after scan completes).
     var arena = std.heap.ArenaAllocator.init(gpa);
@@ -549,11 +552,12 @@ fn project_generate(
     };
     const body_max = parse_body_max(dot_tigerweb) orelse return error.ProjectRefused;
 
-    // Ensure tigerweb/ directory exists for generated output.
-    std.fs.cwd().makeDir("tigerweb") catch |err| switch (err) {
-        error.PathAlreadyExists => {},
-        else => return err,
-    };
+    const lock = try build_lock_take(options.stop);
+    errdefer lock.release();
+
+    // Ensure the tigerweb-node package is extracted to node_modules/tigerweb-node/.
+    // The binary bundles the package — no npm install needed.
+    ensure_package();
     if (options.audit_path) |audit_path| {
         try std.fs.cwd().makePath(std.fs.path.dirname(audit_path).?);
     }
@@ -572,10 +576,7 @@ fn project_generate(
     }) catch |err| switch (err) {
         // The scan says itself what it cannot read: this is a write.
         error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
-            stderr.print("error: cannot write in tigerweb/: {s}\n" ++
-                "  = help: it may belong to another user, from a build as root or in a " ++
-                "container\n", .{folder_error(err)}) catch {};
-            return error.ProjectRefused;
+            return generated_refused(err);
         },
         else => return err,
     };
@@ -586,6 +587,35 @@ fn project_generate(
     // Step 3: the copy of the handlers the scan made, put in place of
     // the one that ran, now that the module importing it is written.
     try scanner.client_swap(allocator, .{ .development = options.development });
+    return lock;
+}
+
+/// The lock on `tigerweb/` (`build_lock.zig`), which is made when it is
+/// not there.
+fn build_lock_take(stop: ?*const std.atomic.Value(bool)) !BuildLock {
+    std.fs.cwd().makeDir("tigerweb") catch |err| switch (err) {
+        error.PathAlreadyExists => {},
+        else => return err,
+    };
+    const lock = lock: {
+        // Asked first, for a file system that cannot be written: the
+        // open of the lock does not name that error.
+        std.fs.cwd().access("tigerweb", .{ .mode = .read_write }) catch |err| break :lock err;
+        break :lock BuildLock.take(stop);
+    } catch |err| switch (err) {
+        error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
+            return generated_refused(err);
+        },
+        else => return err,
+    };
+    return lock orelse error.Interrupted;
+}
+
+fn generated_refused(err: anyerror) error{ProjectRefused} {
+    stderr.print("error: cannot write in tigerweb/: {s}\n" ++
+        "  = help: it may belong to another user, from a build as root or in a " ++
+        "container\n", .{folder_error(err)}) catch {};
+    return error.ProjectRefused;
 }
 
 /// Refuse a project whose handlers cannot run here, before anything is
@@ -705,7 +735,7 @@ fn cmd_check(
     tests: []const [:0]const u8,
 ) !void {
     const path = path_given orelse handlers_dir_find("check") orelse return error.ProjectRefused;
-    {
+    const lock = lock: {
         // What a build says of a project it accepts is not said: `check`
         // is run again and again, and its output is its tests'. What it
         // refuses is said, on standard error.
@@ -718,12 +748,14 @@ fn cmd_check(
         try std.posix.dup2(nowhere.handle, std.posix.STDOUT_FILENO);
         defer std.posix.dup2(stdout, std.posix.STDOUT_FILENO) catch unreachable;
 
-        try project_generate(gpa, path, .{
+        break :lock try project_generate(gpa, path, .{
             .registry_check = false,
             .development = client_development(gpa),
             .audit_path = check_facts_path,
         });
-    }
+    };
+    defer lock.release();
+
     try server_compile(gpa, .check, .Debug, .baseline);
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
     defer argv.deinit(gpa);
@@ -736,6 +768,8 @@ fn cmd_check(
         "--",
     });
     for (tests) |name| try argv.append(gpa, name);
+    // Every test starts processes that load the handlers.
+    try lock.keep();
     const err = std.process.execv(gpa, argv.items);
     stderr.print("error: could not run {s}: {}\n", .{ check_program_path, err }) catch {};
     return error.CommandFailed;
@@ -795,12 +829,24 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
     const hooks = try read_dev_hooks(gpa);
     defer gpa.free(hooks.dot_tigerweb.content);
 
-    try project_generate(gpa, path, .{ .registry_check = false, .development = true });
-    // Watched from before the first compile, which takes the longest: a
-    // file saved during it is a change the loop below then finds.
-    var watcher = try FileWatcher.init(gpa, path);
-    try stdout.print("[server]  building...\n", .{});
-    try server_compile(gpa, .server, .Debug, .baseline);
+    var watcher: FileWatcher = undefined;
+    var build: [build_digest_len]u8 = undefined;
+    var workers_run: bool = undefined;
+    {
+        const lock = try project_generate(gpa, path, .{
+            .registry_check = false,
+            .development = true,
+        });
+        defer lock.release();
+
+        // Watched from before the first compile, which takes the longest:
+        // a file saved during it is a change the loop below then finds.
+        watcher = try FileWatcher.init(gpa, path);
+        try stdout.print("[server]  building...\n", .{});
+        try server_compile(gpa, .server, .Debug, .baseline);
+        build = manifest_digest() orelse return error.ManifestInvalid;
+        workers_run = try manifest_has_worker(gpa);
+    }
 
     // Handlers reach the signal's flag, not the server: installed
     // before it exists, so there is no moment at which a Ctrl-C leaves
@@ -813,7 +859,8 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
         .data = hooks.data,
         .start_hook = hooks.start_hook,
         .port = args.port,
-        .workers_run = try manifest_has_worker(gpa),
+        .build = build,
+        .workers_run = workers_run,
         .server = null,
         .starting = null,
         .running_said = false,
@@ -933,6 +980,10 @@ const DevProcesses = struct {
     /// got. Later servers are started on that same port, so the address
     /// printed at the start stays true across rebuilds.
     port: u16,
+    /// The digest of the build the server was compiled from. Kept here,
+    /// not read from the files at a change: `check` may have written them
+    /// again since.
+    build: [build_digest_len]u8,
     /// The project has a worker (`manifest_has_worker`), as of the last
     /// scan: the server starts its worker processes (it reads the same
     /// fact from its build, `App.has_workers`).
@@ -1379,6 +1430,7 @@ fn dev_watch_loop(
         );
         dev_reload(gpa, path, dev) catch |err| switch (err) {
             error.ServerBuildFailed, error.ScanFailed => {
+                if (shutdown_requested.load(.acquire)) return;
                 try stdout.print("[watch]   build failed — {s}\n", .{
                     if (dev.server == null)
                         "no server is running"
@@ -1425,18 +1477,18 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
 }
 
 /// A source file changed. Rescan, and sort the change by what it did
-/// to the project file the server is compiled with:
+/// to the build's digest, which covers the project file the server is
+/// compiled with, and the manifest:
 ///
-/// - the same bytes: only handler bodies changed, which live in the
+/// - the same: only handler bodies changed, which live in the
 ///   sidecar. Restart the sidecar.
-/// - different bytes: an operation, status, route or prefetch query
+/// - another: an operation, status, route or prefetch query
 ///   changed, which are compiled into the server. Compile it, then
-///   restart both. The file ends with the build's digest, which also
-///   covers the manifest: a change the server does not read (a bound
+///   restart both. A change the server does not read (a bound
 ///   function's name, a handler's file) recompiles it too, so the
 ///   server and the table are always of one build.
 ///
-/// The scanner is deterministic, so "the same bytes" is the whole test.
+/// The scanner is deterministic, so "the same digest" is the whole test.
 /// If the scan or the compile fails, nothing is restarted: the server
 /// and the sidecar that are running still agree with each other.
 ///
@@ -1446,24 +1498,23 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
 ///
 /// What was restarted is said once it serves (`DevProcesses.ready_check`).
 fn dev_reload(gpa: std.mem.Allocator, path: []const u8, dev: *DevProcesses) !void {
-    const before = try std.fs.cwd().readFileAlloc(gpa, project_file_path, generated_size_max);
-    defer gpa.free(before);
-
-    project_generate(gpa, path, .{
+    const lock = project_generate(gpa, path, .{
         .registry_check = false,
         .development = true,
+        .stop = &shutdown_requested,
     }) catch return error.ScanFailed;
+    defer lock.release();
+
     // Read now, taken when the processes are restarted: a compile that
     // fails leaves the processes, and what they were started for, as
     // they are.
     const workers_run = try manifest_has_worker(gpa);
 
-    const after = try std.fs.cwd().readFileAlloc(gpa, project_file_path, generated_size_max);
-    defer gpa.free(after);
+    const build = manifest_digest() orelse return error.ManifestInvalid;
 
-    if (std.mem.eql(u8, before, after) and dev.server != null) {
-        // The project file ends with the digest of the manifest too: the
-        // same bytes are the same annotations, a worker's among them.
+    if (std.mem.eql(u8, &dev.build, &build) and dev.server != null) {
+        // The digest covers the manifest: the same one is the same
+        // annotations, a worker's among them.
         assert(workers_run == dev.workers_run);
         try dev.sidecars_restart();
         dev.starting = .{ .since_ns = std.time.nanoTimestamp(), .reloaded = .sidecar };
@@ -1472,6 +1523,7 @@ fn dev_reload(gpa: std.mem.Allocator, path: []const u8, dev: *DevProcesses) !voi
 
     try server_compile(gpa, .server, .Debug, .baseline);
     dev.stop();
+    dev.build = build;
     dev.workers_run = workers_run;
     try dev.start_or_wait(.server_and_sidecar);
 }

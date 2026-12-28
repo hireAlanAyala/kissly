@@ -807,6 +807,7 @@ comptime {
     _ = @import("project_tests_migrations.zig");
     _ = @import("project_tests_size.zig");
     _ = @import("project_tests_check.zig");
+    _ = @import("project_tests_check_beside_dev.zig");
     _ = @import("project_tests_assets.zig");
     _ = @import("project_tests_fingerprint.zig");
     _ = @import("project_tests_call_text.zig");
