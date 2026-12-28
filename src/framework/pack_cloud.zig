@@ -707,6 +707,9 @@ fn test_each(pair: *TestPair, saved: *const Object) [5]Answer {
 }
 
 test "pack cloud: every way a provider can be silent ends in time" {
+    // It measures time, which a tracer takes. CI's other jobs run it.
+    if (test_traced()) return error.SkipZigTest;
+
     const Row = struct {
         manner: bucket_server.Manner,
         failure: ?anyerror = null,
@@ -732,6 +735,19 @@ test "pack cloud: every way a provider can be silent ends in time" {
         std.debug.print("pack cloud: {s}\n", .{@tagName(row.manner)});
         return failure;
     };
+}
+
+/// Whether a tracer runs this program: the coverage run's kcov, which stops
+/// its threads at each line met for the first time. Six seconds took ten
+/// under it on a workstation and more than eleven in CI, and with four times
+/// the limits two runs of four still failed (2026-12-27).
+fn test_traced() bool {
+    var buffer: [4096]u8 = undefined;
+    // Not Linux: no such file, and no kcov.
+    const status = std.fs.cwd().readFile("/proc/self/status", &buffer) catch return false;
+    const name = "\nTracerPid:\t";
+    const at = std.mem.indexOf(u8, status, name) orelse return false;
+    return status[at + name.len] != '0';
 }
 
 fn test_silent(manner: bucket_server.Manner) !void {
