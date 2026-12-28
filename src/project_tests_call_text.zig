@@ -249,17 +249,82 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
     try folder_expect(shell, dir, grade_text, grade_shown);
     try session_export_all(shell, project);
 
-    // The handler changed: the text says so of the difference.
+    try edited_expect(shell, dir, grade_hex);
+}
+
+/// A handler edited and nothing built: `replay` runs it as it is now, of
+/// a text, a folder of them, a record and every record; and what the
+/// build refuses is replayed by nobody.
+fn edited_expect(shell: *Shell, dir: std.fs.Dir, grade_hex: []const u8) !void {
+    const arena = shell.arena.allocator();
     const source_new = try replace_one(arena, grade_item_source, "<p>grade=", "<p>mark=");
     try dir.writeFile(.{ .sub_path = "src/grade_item.ts", .data = source_new });
-    try shell.exec("{cli} build", .{ .cli = cli_exe });
-    const replay = try shell.exec_raw("{cli} replay grade.json", .{ .cli = cli_exe });
-    try replay_expect(replay, 1, &.{
-        " now (changed)\n",
-        "different: the answer is not the recorded one.",
+    for ([_][]const u8{ "grade.json", grade_hex }) |played| {
+        const replay = try shell.exec_raw("{cli} replay {played}", .{
+            .cli = cli_exe,
+            .played = played,
+        });
+        try replay_expect(replay, 1, &.{
+            " now (changed)\n",
+            "different: the answer is not the recorded one.",
+            "<p>mark=passed</p>",
+            "The handlers have changed since this was recorded",
+        }, &.{});
+    }
+    const folder = try shell.exec_raw("{cli} replay kept", .{ .cli = cli_exe });
+    try replay_expect(folder, 1, &.{
+        "different: a.json\n  the handlers have changed since",
         "<p>mark=passed</p>",
-        "The handlers have changed since this was recorded",
+    }, &.{"same: a.json"});
+    const every = try shell.exec_raw("{cli} replay --all", .{ .cli = cli_exe });
+    try replay_expect(every, 1, &.{
+        "<p>mark=passed</p>",
+        " different (0 with the handlers recorded, ",
+    }, &.{"(0 with the handlers recorded, 0 with"});
+
+    // What the build refuses is not replayed as it was before.
+    const refused_source = try replace_one(arena, source_new, "// match POST /grade", "// match");
+    try dir.writeFile(.{ .sub_path = "src/grade_item.ts", .data = refused_source });
+    for ([_][]const u8{ "grade.json", "kept", "--all" }) |played| {
+        const refused = try shell.exec_raw("{cli} replay {played}", .{
+            .cli = cli_exe,
+            .played = played,
+        });
+        try replay_expect(refused, 2, &.{"src/grade_item.ts"}, &.{
+            "<p>mark=passed</p>",
+            "same: ",
+        });
+    }
+
+    // Put back, it answers as it did. A build that takes long is said:
+    // here npm runs a script of the project's.
+    try dir.writeFile(.{ .sub_path = "src/grade_item.ts", .data = grade_item_source });
+    const quick = try dir.readFileAlloc(arena, "package.json", 1 << 20);
+    const slow = try replace_one(arena, quick, "\"private\": true,", "\"private\": true,\n" ++
+        "  \"scripts\": { \"postinstall\": \"sleep 2\" },");
+    try dir.writeFile(.{ .sub_path = "package.json", .data = slow });
+    const replay = try shell.exec_raw("{cli} replay grade.json", .{ .cli = cli_exe });
+    try replay_expect(replay, 0, &.{
+        "note: building the project first, to replay your source as it is now\n",
+        "same: the answer is the recorded one",
     }, &.{});
+
+    // What NODE_OPTIONS holds, a debugger's flag most often, reaches the
+    // process that runs the handlers, and none of the build's.
+    try dir.writeFile(.{ .sub_path = "said.cjs", .data = "if (require(" ++
+        "'node:worker_threads').isMainThread) require('node:fs')" ++
+        ".appendFileSync('said.txt', process.argv[1] + '\\n');\n" });
+    try shell.env.put("NODE_OPTIONS", "--require ./said.cjs");
+    defer _ = shell.env.remove("NODE_OPTIONS");
+
+    const debugged = try shell.exec_raw("{cli} replay grade.json", .{ .cli = cli_exe });
+    try replay_expect(debugged, 0, &.{"same: the answer is the recorded one"}, &.{});
+    const said = try dir.readFileAlloc(arena, "said.txt", 1 << 20);
+    try std.testing.expect(std.mem.count(u8, said, "\n") > 0);
+    try std.testing.expectEqual(
+        std.mem.count(u8, said, "\n"),
+        std.mem.count(u8, said, "tigerweb-replay"),
+    );
 }
 
 /// What a file is, by what is in it and not by its name; what is neither

@@ -447,6 +447,20 @@ not as a user reads it.
   CALL no sidecar answers. The READY is then checked: the handlers'
   protocol version, and the registry they were loaded with, which must
   be the record's (a project edited and not built again).
+- **It builds first (2026-12-28).** The CLI scans, generates and
+  rewrites the pages before it runs the server's `replay`, once for a
+  run of a folder or `--all`. A handler with `page.html` runs from the
+  copy the build makes, so an edit not built answered `same`: somebody
+  fixes a handler, replays the failure and is told nothing changed. The
+  program that reads the record must know the same actions: the server
+  that ships when it is of this build (its digest), else `dev`'s, which
+  is compiled in seconds; a record `check` left, `check`'s. The server
+  that ships is never written: `start` then says that it is of another
+  build. When the build refuses, nothing is replayed: exit 2. The
+  build's own `node` is not given `NODE_OPTIONS`, or it would wait for
+  the debugger that is meant for the handlers. Run by the server
+  directly (`tigerweb/bin/tiger-web replay --handlers=...`), where there
+  is no CLI, there is no build.
 - **The verdict.** `same` for an identical answer; for a record of a
   failure, whether it fails again with the same text, or answers as it
   did with the failure in the server after it (a write SQLite refused:

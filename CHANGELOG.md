@@ -48,6 +48,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     your handlers answered. `tiger-web replay <file>` compares: `same`, exit 0, or `different`, exit
     1, with what differs and whether your handlers changed since. Delete `answer` from the text to
     edit the call and look at the answer.
+  - `tiger-web replay` builds first, so it runs your source as it is now. When the build refuses, it
+    shows why and exits 2.
   - `tiger-web replay <folder>` runs every text in it, and exits 1 when any differs.
   - Breaking: `failures --export=<file>.json` writes a record, as any other name does.
     `--export-text` writes the text.

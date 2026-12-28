@@ -404,6 +404,13 @@ randomness and the outside. It opens no database: what your queries
 returned is in the record. It applies nothing, runs no worker and sends
 nothing. You can run it while `dev` runs.
 
+It builds first, so an edit you have not built is what runs, and what
+the build refuses is shown and nothing is replayed (exit 2). That is
+half a second; after a change of your routes, queries or actions the
+server is compiled too, which takes seconds and is said. The server you
+ship (`tigerweb/bin/tiger-web`) is not touched: `tiger-web build` makes
+that one.
+
 What it prints, for each trip of the request (a request that took two
 trips has two, replayed in order; `--call=2` replays only the second):
 
@@ -573,9 +580,6 @@ The exit is 1 when any differs, and 2 when none does but one could not
 be read, or there was none. A file that is not a text is left out, and
 named. When a difference is what you meant, write the text again from a
 new request.
-
-Build before you run it (`tiger-web build`), unless `dev` is running:
-replay runs the handlers as they were last built.
 
 This tests your handlers alone: the rows are the ones in the text, and
 no SQL runs. `tiger-web check` tests an action with its database.
@@ -849,14 +853,12 @@ full ring of 4,096 about nine.
 
 ### What replay is, and is not
 
-Replay runs your handlers as they were last built, on the input they
-were given then: `dev` builds as you save, and with no `dev` running,
-`tiger-web build` comes first. When nothing in them changed, a `same`
-verdict says they depend only on what they were given, and `different`
-that they read something else: state kept at the top of a module, the
-environment, a file. When you changed them, the verdict says whether
-the change changed this answer: a regression check, not a
-reproduction.
+Replay runs your handlers as they are now, on the input they were given
+then. When nothing in them changed, a `same` verdict says they depend
+only on what they were given, and `different` that they read something
+else: state kept at the top of a module, the environment, a file. When
+you changed them, the verdict says whether the change changed this
+answer: a regression check, not a reproduction.
 
 It does not replay a worker's run, a sequence of requests, or the
 request's HTTP bytes (the record holds what your handlers were given,

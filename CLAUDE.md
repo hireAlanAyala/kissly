@@ -115,8 +115,8 @@ npm run dev                 # tiger-web dev: server + sidecar + watch + reload
 #
 # replay — a record's CALLs given to the project's handlers as they are
 # now, from the project's directory, through the CLI (which gives the
-# SDK's command as --handlers); compared byte for byte with the recorded
-# answers. Exit 0 same, 1 different, 2 refused. Debugger:
+# SDK's command as --handlers, and builds the source first, Debug);
+# compared byte for byte with the recorded answers. Exit 0 same, 1 different, 2 refused. Debugger:
 # NODE_OPTIONS=--inspect-brk tiger-web replay ...
 # --all: every record that can be replayed, each CALL in a fresh
 # process, handlers' output held back: the determinism check at the end

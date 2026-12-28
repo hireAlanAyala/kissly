@@ -293,9 +293,12 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     const either = for (server_commands_either) |command| {
         if (std.mem.eql(u8, argv[1], command)) break true;
     } else false;
+    const replay = std.mem.eql(u8, argv[1], "replay");
     const release_exists = path_exists(server_release_path);
     const dev_exists = path_exists(server_dev_path);
-    const server_path = if (check_record(argv))
+    const server_path = if (replay)
+        replay_build(gpa, argv)
+    else if (check_record(argv))
         check_program_path
     else
         server_for(either, release_exists, dev_exists) orelse {
@@ -318,14 +321,11 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     start_stale_refuse(gpa, argv);
 
     // `replay` runs the project's handlers: the SDK this program
-    // installs, written again so that its replay entry is the one this
-    // program carries, unless the command was given.
-    const replay = std.mem.eql(u8, argv[1], "replay");
+    // installs, unless the command was given.
     const handlers_given = for (argv[2..]) |argument| {
         if (std.mem.startsWith(u8, argument, "--handlers")) break true;
     } else false;
     const handlers_add = replay and !handlers_given;
-    if (handlers_add) ensure_package() catch std.process.exit(1);
 
     const server_argv = try gpa.alloc([]const u8, argv.len + @intFromBool(handlers_add));
     defer gpa.free(server_argv);
@@ -345,6 +345,76 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     std.process.exit(1);
 }
 
+/// Build the project's source as it is now, for `replay`: somebody edits
+/// a fix and gives the failure to it again, and handlers of an older build
+/// would answer that nothing changed. One build for every CALL of the run.
+/// Returns the program that reads the record, which must know the actions
+/// the handlers have; exits 2, replay's "refused", when the build refuses.
+fn replay_build(gpa: std.mem.Allocator, argv: []const [:0]const u8) []const u8 {
+    return replay_build_try(gpa, check_record(argv)) catch |err| {
+        switch (err) {
+            // Said by who refused it.
+            error.BuildRefused,
+            error.ProjectRefused,
+            error.CommandFailed,
+            error.ServerBuildFailed,
+            => {},
+            else => stderr.print("error: the project could not be built: {s}\n", .{
+                @errorName(err),
+            }) catch {},
+        }
+        std.process.exit(2);
+    };
+}
+
+fn replay_build_try(gpa: std.mem.Allocator, of_check: bool) ![]const u8 {
+    var built: std.Thread.ResetEvent = .{};
+    const note = try std.Thread.spawn(.{}, replay_build_note, .{&built});
+    defer {
+        built.set();
+        note.join();
+    }
+
+    // `NODE_OPTIONS=--inspect-brk` is for the process that runs the
+    // handlers: the build's own would wait for the debugger first.
+    const node_options = std.posix.getenv(node_options_variable);
+    const node_options_given = if (node_options) |given| try gpa.dupeZ(u8, given) else null;
+    defer if (node_options_given) |given| gpa.free(given);
+
+    if (unsetenv(node_options_variable) != 0) return error.EnvironmentNotChanged;
+    defer if (node_options_given) |given| {
+        // It copies the value. It fails when memory is out.
+        if (setenv(node_options_variable, given, 1) != 0) @panic("setenv: out of memory");
+    };
+
+    try project_generate_quiet(gpa, null);
+    if (of_check) {
+        try server_compile(gpa, .check, .Debug, .baseline);
+        return check_program_path;
+    }
+    // The server that ships is only used: when it is another build's,
+    // `dev`'s is compiled, in seconds, and `start` keeps the one it had.
+    if (server_current(gpa)) return server_release_path;
+    try server_compile(gpa, .server, .Debug, .baseline);
+    return server_dev_path;
+}
+
+const node_options_variable = "NODE_OPTIONS";
+extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
+extern "c" fn unsetenv(name: [*:0]const u8) c_int;
+
+/// Say what takes long, when it does.
+fn replay_build_note(built: *std.Thread.ResetEvent) void {
+    built.timedWait(replay_build_silent_ns) catch |err| switch (err) {
+        error.Timeout => stderr.writeAll("note: building the project first, to replay your " ++
+            "source as it is now\n") catch {},
+    };
+}
+
+/// How long the build before a replay takes before it is said: most take
+/// less, and a line each time would tell nobody anything.
+const replay_build_silent_ns = std.time.ns_per_s;
+
 /// End here when `start` would run a server whose handlers it refuses:
 /// said now, and not by every page.
 fn start_stale_refuse(gpa: std.mem.Allocator, argv: []const [:0]const u8) void {
@@ -352,8 +422,8 @@ fn start_stale_refuse(gpa: std.mem.Allocator, argv: []const [:0]const u8) void {
     if (!server_stale(gpa)) return;
 
     stderr.print("error: {s} is not the build of the files beside it\n" ++
-        "  = why: `tiger-web dev` ran here since, or a handler was changed and checked: " ++
-        "the server would refuse the handlers, and every page would fail\n" ++
+        "  = why: `tiger-web dev` ran here since, or a handler was changed and checked, " ++
+        "or replayed: the server would refuse the handlers, and every page would fail\n" ++
         "  = help: run `tiger-web build` again\n", .{server_release_path}) catch {};
     std.process.exit(1);
 }
@@ -364,14 +434,28 @@ fn start_stale_refuse(gpa: std.mem.Allocator, argv: []const [:0]const u8) void {
 /// program, or copied alone) is not said to be stale, as nothing is
 /// known: at READY the server refuses other tables itself.
 fn server_stale(gpa: std.mem.Allocator) bool {
+    const built = server_digest(gpa) orelse return false;
+    const now = manifest_digest() orelse return false;
+    return !std.mem.eql(u8, &built, &now);
+}
+
+/// Whether the server that ships is there and is known to be of the
+/// tables in `tigerweb/`. Not the opposite of `server_stale`: of a server
+/// without a digest neither is known.
+fn server_current(gpa: std.mem.Allocator) bool {
+    if (!path_exists(server_release_path)) return false;
+    const built = server_digest(gpa) orelse return false;
+    const now = manifest_digest() orelse return false;
+    return std.mem.eql(u8, &built, &now);
+}
+
+fn server_digest(gpa: std.mem.Allocator) ?[build_digest_len]u8 {
     const cwd = std.fs.cwd();
-    const built = cwd.readFileAlloc(gpa, server_digest_path, build_digest_len) catch return false;
+    const built = cwd.readFileAlloc(gpa, server_digest_path, build_digest_len) catch return null;
     defer gpa.free(built);
 
-    if (built.len != build_digest_len) return false;
-
-    const now = manifest_digest() orelse return false;
-    return !std.mem.eql(u8, built, &now);
+    if (built.len != build_digest_len) return null;
+    return built[0..build_digest_len].*;
 }
 
 /// The build digest in the manifest the last scan wrote, or null when no
@@ -783,25 +867,7 @@ fn cmd_check(
     gpa: std.mem.Allocator,
     tests: []const [:0]const u8,
 ) !void {
-    {
-        // What a build says of a project it accepts is not said: `check`
-        // is run again and again, and its output is its tests'. What it
-        // refuses is said, on standard error.
-        const stdout = try std.posix.dup(std.posix.STDOUT_FILENO);
-        defer std.posix.close(stdout);
-
-        const nowhere = try std.fs.openFileAbsolute("/dev/null", .{ .mode = .write_only });
-        defer nowhere.close();
-
-        try std.posix.dup2(nowhere.handle, std.posix.STDOUT_FILENO);
-        defer std.posix.dup2(stdout, std.posix.STDOUT_FILENO) catch unreachable;
-
-        try project_generate(gpa, .{
-            .registry_check = false,
-            .development = client_development(gpa),
-            .audit_path = check_facts_path,
-        });
-    }
+    try project_generate_quiet(gpa, check_facts_path);
     try server_compile(gpa, .check, .Debug, .baseline);
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
     defer argv.deinit(gpa);
@@ -819,8 +885,29 @@ fn cmd_check(
     return error.CommandFailed;
 }
 
-/// Whether the client file now in the project is `dev`'s. `check`
-/// generates the project's files again, and leaves them as the command
+/// Generate the project's files for a command that is not the build: what
+/// a build says of a project it accepts is not said, as `check` and
+/// `replay` are run again and again, and their output is their own. What
+/// it refuses is said, on standard error.
+fn project_generate_quiet(gpa: std.mem.Allocator, audit_path: ?[]const u8) !void {
+    const stdout = try std.posix.dup(std.posix.STDOUT_FILENO);
+    defer std.posix.close(stdout);
+
+    const nowhere = try std.fs.openFileAbsolute("/dev/null", .{ .mode = .write_only });
+    defer nowhere.close();
+
+    try std.posix.dup2(nowhere.handle, std.posix.STDOUT_FILENO);
+    defer std.posix.dup2(stdout, std.posix.STDOUT_FILENO) catch unreachable;
+
+    try project_generate(gpa, .{
+        .registry_check = false,
+        .development = client_development(gpa),
+        .audit_path = audit_path,
+    });
+}
+
+/// Whether the client file now in the project is `dev`'s. `check` and
+/// `replay` generate the project's files again, and leave them as the command
 /// before it made them: a `dev` that runs beside it has its sidecar load
 /// them, and a server `build` made is refused files that are not its own.
 fn client_development(gpa: std.mem.Allocator) bool {

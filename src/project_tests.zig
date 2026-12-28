@@ -1499,16 +1499,26 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     try std.testing.expectEqual(stamp_runs, try worker_runs_count(shell, dir, "stamp"));
     try std.testing.expectEqual(files_before, try project_files_digest(shell, project));
 
-    // The project gains an operation and is built again: its registry
-    // is another, and the record, of the old one, is refused.
+    // The project gains an operation: its registry is another, and the
+    // record, of the old one, is refused. `replay` built it, with a server
+    // that knows the operation, and the server that ships is the one it
+    // was, which `start` then does not run.
     {
-        try dir.writeFile(.{ .sub_path = "src/ping.ts", .data = ping_source });
         try shell.exec("{cli} build", .{ .cli = cli_exe });
+        const shipped = try dir.statFile("tigerweb/bin/tiger-web");
+        try dir.writeFile(.{ .sub_path = "src/ping.ts", .data = ping_source });
         const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{create_reference}),
         });
         try replay_expect(replay, 2, &.{"recorded with another registry of actions"}, &.{});
+        const shipped_after = try dir.statFile("tigerweb/bin/tiger-web");
+        try std.testing.expectEqual(shipped.inode, shipped_after.inode);
+        try std.testing.expectEqual(shipped.mtime, shipped_after.mtime);
+        const start = try shell.exec_raw("{cli} start", .{ .cli = cli_exe });
+        try std.testing.expectEqual(@as(u32, 1), start.term.Exited);
+        try std.testing.expect(std.mem.indexOf(u8, start.stderr, "was changed and checked, " ++
+            "or replayed: ") != null);
     }
     // `dev`, its server and the replays were given the server's key, and
     // the project's code was not.
