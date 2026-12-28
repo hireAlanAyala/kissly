@@ -9,7 +9,8 @@
 //! folder beside its database, which `schema reset` deletes with it.
 //!
 //! A bucket is tried apart: `pack_start.zig`, and against a provider's
-//! real one `zig build scripts -- pack-bucket`.
+//! real one `zig build scripts -- pack-bucket`, and `files_page.js` with
+//! `bucket` as its last word, on a site that was started with one.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -41,7 +42,7 @@ test "scaffolded project: a file is packed by a page and a worker, and shown, in
         var dev = try project_tests.ProjectServer.start(shell, project);
         defer dev.stop();
 
-        try shell.exec("node packages/client/test/files_page.js {base} {folder}", .{
+        try shell.exec("node packages/client/test/files_page.js {base} {folder} folder", .{
             .base = try shell.fmt("http://localhost:{d}", .{dev.port}),
             .folder = try shell.fmt("{s}/chosen", .{project}),
         });

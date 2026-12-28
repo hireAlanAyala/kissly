@@ -1,23 +1,26 @@
 // The guide's app of files (examples/files, docs/guide/files.md), in a real
-// browser: headless Chromium (chromium.js) against `tiger-web dev` with its
-// real sidecar, its files in the folder beside the database.
+// browser: headless Chromium (chromium.js) against a running site of it,
+// whose database is new. The last argument says where the site keeps its
+// files: `folder` for `tiger-web dev`, `bucket` for `tiger-web start` with
+// a provider's.
 //
-//   node packages/client/test/files_page.js <base url> <folder for its files>
+//   node packages/client/test/files_page.js <base url> <folder for the files it chooses> folder|bucket
 //
 // A photo is chosen, sent, made smaller by the worker and shown, on this
 // page and on another; a contract is chosen, sent, and given back to the
 // browser that added it and to no other; what the actions refuse is said.
 //
-// Run by `zig build test-project` (src/project_tests_files.zig). No
-// browser: the run fails, naming where it looked.
+// Run with `folder` by `zig build test-project` (src/project_tests_files.zig);
+// with `bucket` by hand, for it needs an account. No browser: the run
+// fails, naming where it looked.
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { launch } from './chromium.js'
 
-const [base, folder] = process.argv.slice(2)
-if (process.argv.length !== 4) {
-  console.error('usage: node packages/client/test/files_page.js <base url> <folder>')
+const [base, folder, kept] = process.argv.slice(2)
+if (process.argv.length !== 5 || (kept !== 'folder' && kept !== 'bucket')) {
+  console.error('usage: node packages/client/test/files_page.js <base url> <folder> folder|bucket')
   process.exit(2)
 }
 const { browser, cdp, js, logs, close } = await launch()
@@ -93,7 +96,9 @@ async function photos() {
   await choose('photo', 'cat.pdf', Buffer.from('%PDF-1.4 no picture'))
   await shows('no picture: the action says so', message, 'Choose a JPEG, PNG or WebP picture.')
   await choose('photo', 'cat.exe', Buffer.from('MZ'))
-  await shows('a type that is not taken: the notice says so', `document.getElementById('kissly-failure') !== null`, true)
+  // Its words, not that it is there: a page keeps an empty one.
+  await shows('a type that is not taken: the notice says so', `document.getElementById('kissly-failure')?.textContent`,
+    'The file was not added. Files of this kind cannot be added here.')
   check('one photo as before', (await js(widths)).length, 1)
   await cdp('Page.navigate', { url: base + '/' })
   await shows('loaded again, it is there', widths, [7])
@@ -108,9 +113,20 @@ async function contracts() {
   check('not for the other browser', await other.js(links), [])
   const [href] = await js(links)
   check('its browser is given it, to be saved', await js(`fetch('${href}').then(async (response) =>
-    [response.status, response.headers.get('content-type'), response.headers.get('content-disposition'),
-      (await response.arrayBuffer()).byteLength])`),
-  [200, 'application/pdf', `attachment; filename*=UTF-8''contract.pdf`, bytes.length])
+    [response.status, response.headers.get('content-type'), (await response.arrayBuffer()).byteLength])`),
+  [200, 'application/pdf', bytes.length])
+  // The way there, by hand: a page may not read a redirect, nor the file's
+  // name from the answer of a bucket, which is another origin.
+  const { cookies } = await cdp('Network.getCookies', { urls: [base] })
+  const cookie = cookies.map(({ name, value }) => `${name}=${value}`).join('; ')
+  const sent = await fetch(base + href, { redirect: 'manual', headers: { cookie } })
+  check('it is sent to the file, and nobody keeps the way', [sent.status, sent.headers.get('cache-control')], [302, 'no-store'])
+  const address = new URL(sent.headers.get('location'), base)
+  check(`which the ${kept} has`, address.origin === new URL(base).origin ? 'folder' : 'bucket', kept)
+  const file = await fetch(address)
+  check('under the name to save it by', [file.status, file.headers.get('content-disposition')],
+    [200, `attachment; filename*=UTF-8''contract.pdf`])
+  check('and is the contract', Buffer.from(await file.arrayBuffer()).equals(bytes), true)
   const refused = await fetch(base + href)
   check('another is not', [refused.status, (await refused.text()).includes('There is no such contract.')], [200, true])
 }
@@ -118,13 +134,18 @@ async function contracts() {
 try {
   for (const page of [{ cdp, js }, other]) {
     await page.cdp('Page.navigate', { url: base + '/' })
-    await shows('the page is loaded, and empty', `document.readyState + document.querySelectorAll('li').length`, 'complete0', page.js)
+    await shows('the page is loaded, and empty', `[document.readyState, document.querySelectorAll('#photo').length,
+      document.querySelectorAll('li').length]`, ['complete', 1, 0], page.js)
   }
   await photos()
   await contracts()
-  // Chromium says of its own accord that an upload was refused; nothing else.
+  // The call with a file that was not taken failed, and the page's code did
+  // not catch it: Chromium says so, wherever files are kept. A line of
+  // anything else is shown as it is.
+  const notTaken = (line) => line.includes('action.add_photo: the server did not take the file (type_not_taken)')
   check('nothing in the console of the other', other.logs, [])
-  check('and in this one the file that was not taken', logs.length > 0 && logs.every((line) => line.includes('add_photo')), true)
+  check('in this one the file that was not taken', logs.filter(notTaken).length, 1)
+  check('and nothing else', logs.filter((line) => !notTaken(line)), [])
 } catch (error) {
   results.push({ name: 'the run', pass: false })
   console.log(`FAIL  the run stopped: ${error.stack ?? error}`)
