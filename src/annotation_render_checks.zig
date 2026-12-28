@@ -33,7 +33,7 @@ const diagnostic = @import("build_diagnostic.zig");
 
 const Annotation = scanner.Annotation;
 const Diagnostics = diagnostic.List;
-const FileRecord = scanner.FileRecord;
+const CodeRecord = scanner.CodeRecord;
 const StatusSet = scanner.StatusSet;
 
 /// An operation's `[handle]`, as read.
@@ -54,7 +54,7 @@ pub fn check(
     allocator: std.mem.Allocator,
     diagnostics: *Diagnostics,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    files: []const CodeRecord,
     read: Handle,
 ) !void {
     const handle = read.handle;
@@ -69,7 +69,7 @@ pub fn check(
         .none, .skipped => unreachable, // A render binds its function.
     };
     const adapter = scanner.find_adapter(render.file) orelse unreachable;
-    const content = files[render.file_index].content;
+    const content = files[render.file_index].code;
     const returned = statuses_returned(read, files);
     // Never run: nothing to hold it to.
     if (returned.len == 0) return;
@@ -134,11 +134,11 @@ pub fn check(
 /// for the handle: for one with no function, which answers it, and for a
 /// Zig handle, whose status is `ok` unless it says another. Empty for a
 /// handle that only throws, or none of whose returns could be read.
-fn statuses_returned(read: Handle, files: []const FileRecord) StatusSet {
+fn statuses_returned(read: Handle, files: []const CodeRecord) StatusSet {
     const handle = read.handle;
     const adapter = scanner.find_adapter(handle.file) orelse unreachable;
     if (handle.binding == .skipped or adapter.runtime == .native) return read.statuses.*;
-    const content = files[handle.file_index].content;
+    const content = files[handle.file_index].code;
     var returned: StatusSet = .{};
     for (0..read.statuses.len) |index| {
         const status = read.statuses.get(index);
@@ -155,11 +155,11 @@ fn missing_say(
     diagnostics: *Diagnostics,
     handle: Annotation,
     render: Annotation,
-    files: []const FileRecord,
+    files: []const CodeRecord,
     status: []const u8,
 ) void {
     const related = switch (handle.binding) {
-        .function => scanner.status_returned(handle, files[handle.file_index].content, status),
+        .function => scanner.status_returned(handle, files[handle.file_index].code, status),
         .none, .skipped, .refused => null,
     };
     diagnostics.add(diagnostic.make(.render_status_missing, render.file_index, render.span, .{

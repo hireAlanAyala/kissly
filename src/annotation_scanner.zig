@@ -91,6 +91,7 @@ const sdk_imports_check = body_checks.sdk_imports_check;
 // What an annotation binds, read once (`annotation_binding.zig` says
 // how), and the phases an operation needs.
 const annotation_binding = @import("annotation_binding.zig");
+const annotation_code = @import("annotation_code.zig");
 const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_database_use = @import("annotation_database_use.zig");
 const annotation_get_writes = @import("annotation_get_writes.zig");
@@ -205,6 +206,9 @@ const ParamSpec = struct {
 /// A scanned source file, kept for the passes that read handler bodies.
 /// Its index in the scan's files is what a diagnostic names it by.
 pub const FileRecord = diagnostic.File;
+/// The same file as the checks that read text have it: `annotation_code.zig`
+/// says who reads which.
+pub const CodeRecord = annotation_code.CodeRecord;
 
 /// A registered annotation with its source location.
 pub const Annotation = struct {
@@ -1943,7 +1947,7 @@ pub fn operations_check(
     allocator: std.mem.Allocator,
     diagnostics: *Diagnostics,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    files: []const CodeRecord,
 ) ![]const WorkerTarget {
     // Each annotation bound the function under it, by its name, as the
     // walk read it (`file_scan`): the adapter imports that name,
@@ -2106,6 +2110,11 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     var files = std.ArrayList(FileRecord).init(allocator);
     defer files.deinit();
 
+    // Each handler file's code, at its file's index: what the checks
+    // that read text are given (`annotation_code.zig`).
+    var codes = std.ArrayList(CodeRecord).init(allocator);
+    defer codes.deinit();
+
     // The errors about the developer's code, written together at the end
     // (`diagnostics_report`). `errors` counts the plain ones: a file that
     // cannot be read.
@@ -2215,6 +2224,9 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 return error.BuildRefused;
             }
             try files.append(.{ .path = path, .content = content });
+            const record = try annotation_code.code_read(allocator, path, content);
+            try codes.append(record);
+            assert(codes.items.len == files.items.len);
             const file_index: u16 = @intCast(files.items.len - 1);
             if (mistakes.utf8_ends(content)) |at| {
                 diagnostics.add(diagnostic.make(.file_not_utf8, file_index, at, .{
@@ -2227,7 +2239,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 allocator,
                 &diagnostics,
                 file_index,
-                content,
+                record.code,
                 prefix,
                 path,
                 &annotations,
@@ -2239,7 +2251,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         allocator,
         &diagnostics,
         annotations.items,
-        files.items,
+        codes.items,
     );
 
     // --- Status exhaustiveness check ---
@@ -2280,7 +2292,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                     .operation = ann.operation,
                     .statuses = try ss.owned(allocator),
                 });
-                try render_checks.check(allocator, &diagnostics, annotations.items, files.items, .{
+                try render_checks.check(allocator, &diagnostics, annotations.items, codes.items, .{
                     .handle = ann,
                     .statuses = &ss,
                     .read_whole = true,
@@ -2290,8 +2302,8 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         };
 
         // File content must exist — stored in the same scan pass that registered this annotation.
-        const content = for (files.items) |f| {
-            if (std.mem.eql(u8, f.path, ann.file)) break f.content;
+        const content = for (codes.items) |f| {
+            if (std.mem.eql(u8, f.path, ann.file)) break f.code;
         } else unreachable;
 
         // A sidecar's handle is read as statements: its own returns,
@@ -2361,7 +2373,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             .statuses = try handle_statuses.owned(allocator),
         });
 
-        try render_checks.check(allocator, &diagnostics, annotations.items, files.items, .{
+        try render_checks.check(allocator, &diagnostics, annotations.items, codes.items, .{
             .handle = ann,
             .statuses = &handle_statuses,
             .read_whole = read_whole,
@@ -2380,7 +2392,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     // names one the build reads (`worker_targets`). Both read a bare
     // word as the SDK's because its module is imported only by name
     // (`sdk_imports_check`).
-    for (files.items, 0..) |file, index| {
+    for (codes.items, 0..) |file, index| {
         const file_index: u16 = @intCast(index);
         sdk_imports_check(&diagnostics, file_index, file);
         worker_uses_check(&diagnostics, file_index, file, annotations.items);
@@ -2395,8 +2407,8 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             .none, .skipped, .refused => continue,
         };
 
-        const content = for (files.items) |f| {
-            if (std.mem.eql(u8, f.path, ann.file)) break f.content;
+        const content = for (codes.items) |f| {
+            if (std.mem.eql(u8, f.path, ann.file)) break f.code;
         } else continue;
 
         const line_comment = comment_prefix(ann.file) orelse continue;
@@ -2431,7 +2443,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         if (ann.phase != .worker) continue;
         // A refused [worker] has no body to read.
         if (ann.binding == .refused) continue;
-        const content = files.items[ann.file_index].content;
+        const content = codes.items[ann.file_index].code;
         // find_adapter null is unreachable, as in the SQL validation.
         const adapter = find_adapter(ann.file) orelse unreachable;
         worker_reads_check(&diagnostics, ann, content, adapter.comment_prefix);
@@ -2444,7 +2456,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     // (`render_page_check`).
     for (annotations.items) |ann| {
         if (ann.phase != .render) continue;
-        render_page_check(&diagnostics, ann, files.items[ann.file_index].content);
+        render_page_check(&diagnostics, ann, codes.items[ann.file_index].code);
     }
 
     // --- Synchronous phases ---
@@ -2463,8 +2475,8 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             .prefetch, .worker, .cron => continue,
         }
 
-        const content = for (files.items) |f| {
-            if (std.mem.eql(u8, f.path, ann.file)) break f.content;
+        const content = for (codes.items) |f| {
+            if (std.mem.eql(u8, f.path, ann.file)) break f.code;
         } else continue;
 
         // find_adapter null is unreachable, as in the SQL validation.
@@ -2488,7 +2500,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     // A sidecar handler's route, prefetch, handle and render call
     // nothing that differs between two runs of the operation ("What a
     // sidecar handler may not call").
-    for (files.items, 0..) |file, index| {
+    for (codes.items, 0..) |file, index| {
         nondeterminism_check(&diagnostics, @intCast(index), file, annotations.items);
     }
 
@@ -2504,8 +2516,8 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             .none, .skipped, .refused => continue,
         };
 
-        const content = for (files.items) |f| {
-            if (std.mem.eql(u8, f.path, ann.file)) break f.content;
+        const content = for (codes.items) |f| {
+            if (std.mem.eql(u8, f.path, ann.file)) break f.code;
         } else continue;
 
         // find_adapter null is unreachable — see explanation at line 1198.
@@ -2602,7 +2614,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                     const trace = route_trace_for(
                         allocator,
                         annotations.items,
-                        files.items,
+                        codes.items,
                         ann.operation,
                     );
                     if (server_queries(allocator, plan.one_trip, &trace)) |predicted| {
@@ -2650,14 +2662,20 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             .translate, .worker, .cron => {}, // Route/worker/cron have no SQL.
         }
     }
-    mistakes.check(&diagnostics, annotations.items, files.items);
-    try annotation_database_use.check(allocator, &diagnostics, annotations.items, files.items);
-    annotation_query_limit.check(&diagnostics, annotations.items, files.items);
+    mistakes.check(&diagnostics, annotations.items, codes.items);
+    try annotation_database_use.check(
+        allocator,
+        &diagnostics,
+        annotations.items,
+        codes.items,
+        files.items,
+    );
+    annotation_query_limit.check(&diagnostics, annotations.items, codes.items);
     // What the server can run of a cron's prefetch: known only once
     // the queries are extracted, above.
     cron_prefetch_check(&diagnostics, annotations.items);
     live_check(&diagnostics, annotations.items);
-    route_body_returned_check(&diagnostics, annotations.items, files.items);
+    route_body_returned_check(&diagnostics, annotations.items, codes.items);
     // No body limit is held against the workers: the framework sizes a
     // project's message for its failure operation's data (`app.zig`,
     // `body_max`), so no project sets one for it.
@@ -2678,6 +2696,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             allocator,
             &diagnostics,
             annotations.items,
+            codes.items,
             &files,
             scan_dir,
             client_options,
@@ -2704,6 +2723,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             allocator,
             &diagnostics,
             annotations.items,
+            codes.items,
             &files,
             schema_dir,
             stderr,
@@ -2718,6 +2738,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         try audit_facts.write(path, &try annotation_audit.facts_of(
             allocator,
             annotations.items,
+            codes.items,
             files.items[0..files_code],
             op_statuses.items,
             schema.schema,
@@ -2762,7 +2783,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 "--check and commit {s}.\n", .{ path, added, path });
             return error.BuildRefused;
         }
-        registry_derive_mutations(registry.items, annotations.items, files.items, targets);
+        registry_derive_mutations(registry.items, annotations.items, codes.items, targets);
         // Rewritten only when it grew: an unchanged registry is left
         // byte for byte as it was committed.
         if (added > 0) try registry_write(allocator, path, registry.items);
@@ -2776,7 +2797,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             allocator,
             &diagnostics,
             annotations.items,
-            files.items,
+            codes.items,
             op_statuses.items,
         );
         defer statuses.deinit();
@@ -2843,6 +2864,7 @@ fn schema_read(
     allocator: std.mem.Allocator,
     diagnostics: *Diagnostics,
     annotations: []const Annotation,
+    codes: []const CodeRecord,
     files: *std.ArrayList(FileRecord),
     schema_dir: []const u8,
     stderr: anytype,
@@ -2866,7 +2888,7 @@ fn schema_read(
     ) orelse return input;
     defer tables.made.close();
 
-    try annotation_queries.check(allocator, diagnostics, annotations, files.items, tables);
+    try annotation_queries.check(allocator, diagnostics, annotations, codes, files.items, tables);
     return input;
 }
 
@@ -3707,7 +3729,7 @@ fn js_property(entry: []const u8) ?struct { key: []const u8, value: []const u8 }
 pub fn route_body_returned_check(
     diagnostics: *Diagnostics,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    files: []const CodeRecord,
 ) void {
     for (annotations) |ann| {
         if (ann.phase != .translate) continue;
@@ -3717,7 +3739,7 @@ pub fn route_body_returned_check(
             .function => |function| function,
             .none, .skipped, .refused => continue,
         };
-        const content = files[ann.file_index].content;
+        const content = files[ann.file_index].code;
         const body = function.body.text(content);
         var tokens = CodeTokenIterator{ .body = body, .line_comment = adapter.comment_prefix };
         while (tokens.next()) |token| {
@@ -3802,7 +3824,7 @@ pub fn pattern_path_params(allocator: std.mem.Allocator, pattern: []const u8) []
 fn route_trace_for(
     allocator: std.mem.Allocator,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    files: []const CodeRecord,
     operation: []const u8,
 ) RouteTrace {
     var route: ?Annotation = null;
@@ -3822,7 +3844,7 @@ fn route_trace_for(
     const match = ann.route_match orelse return RouteTrace.unknown;
 
     const content = for (files) |file| {
-        if (std.mem.eql(u8, file.path, ann.file)) break file.content;
+        if (std.mem.eql(u8, file.path, ann.file)) break file.code;
     } else return RouteTrace.unknown;
     const request_name = route_request_name(function.header.text(content)) orelse
         return RouteTrace.unknown;
@@ -4616,7 +4638,7 @@ pub fn cron_prefetch_check(diagnostics: *Diagnostics, annotations: []const Annot
 pub fn registry_derive_mutations(
     registry: []OperationEntry,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    files: []const CodeRecord,
     targets: []const WorkerTarget,
 ) void {
     for (registry) |*entry| {
@@ -4644,7 +4666,7 @@ pub fn registry_derive_mutations(
 /// scan, or one whose body cannot be read, is taken to.
 pub fn operation_may_write(
     annotations: []const Annotation,
-    files: []const FileRecord,
+    files: []const CodeRecord,
     name: []const u8,
 ) bool {
     const handle: Annotation = for (annotations) |ann| {
@@ -4660,7 +4682,7 @@ pub fn operation_may_write(
         .none => unreachable,
     };
     const content = for (files) |file| {
-        if (std.mem.eql(u8, file.path, handle.file)) break file.content;
+        if (std.mem.eql(u8, file.path, handle.file)) break file.code;
     } else return true;
     const line_comment = comment_prefix(handle.file) orelse return true;
     return handle_may_write(function.body.text(content), line_comment);
@@ -4692,7 +4714,7 @@ pub fn statuses_collect(
     allocator: std.mem.Allocator,
     diagnostics: *Diagnostics,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    files: []const CodeRecord,
     op_statuses: []const OperationStatuses,
 ) !std.ArrayList([]const u8) {
     var statuses = std.ArrayList([]const u8).init(allocator);
@@ -4740,7 +4762,7 @@ pub fn statuses_collect(
 fn status_diagnostic(
     kind: Kind,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    files: []const CodeRecord,
     operation: []const u8,
     status: []const u8,
 ) Diagnostic {
@@ -4750,7 +4772,7 @@ fn status_diagnostic(
     // A status the framework's are not is read from a body: a skipped
     // [handle] returns only `ok`.
     assert(handle.binding == .function);
-    const content = files[handle.file_index].content;
+    const content = files[handle.file_index].code;
     const place = status_returned(handle, content, status) orelse unreachable;
     assert(place.file == handle.file_index);
     return diagnostic.make(kind, handle.file_index, place.span, .{

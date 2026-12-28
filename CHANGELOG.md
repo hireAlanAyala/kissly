@@ -6,6 +6,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+
+  The build reads a regular expression as one.
+
+  - A quote, a backtick, a brace or a slash in a regular expression no longer stops the build
+    with "has no body here": `.replace(/`/g, "")` and `/[{"']/.test(name)` build.
+  - Code after such a regular expression on its line is checked. A `Date.now()` there was not
+    seen, and built.
+  - A file that does not parse is refused with that one error, in a project with more than 64
+    errors too.
+
 - [#177](https://github.com/hireAlanAyala/tiger_web/pull/177)
 
   The guide answers what people met while building and mending a whole application.

@@ -42,6 +42,7 @@ fn test_check(content: []const u8, path: []const u8, expected: []const Refusal) 
     var annotations = std.ArrayList(Annotation).init(arena);
     var diagnostics: Diagnostics = .{};
     const files = [_]scanner.FileRecord{.{ .path = path, .content = content }};
+    const code: scanner.CodeRecord = .{ .path = path, .code = content };
     _ = try scanner.scan_file_content(arena, &diagnostics, 0, content, "//", path, &annotations);
     try build_diagnostic.expect_errors(&files, &diagnostics, &.{});
 
@@ -57,15 +58,15 @@ fn test_check(content: []const u8, path: []const u8, expected: []const Refusal) 
             statuses = scanner.extract_statuses_from_handle(body, patterns);
             read_whole = false;
         } else {
-            const code = try handle_checks.handle_read(arena, content, function, "//");
-            statuses = handle_checks.handle_statuses(&diagnostics, handle, content, &code);
+            const read = try handle_checks.handle_read(arena, content, function, "//");
+            statuses = handle_checks.handle_statuses(&diagnostics, handle, content, &read);
             read_whole = diagnostics.errors_total == 0;
         },
         .skipped => statuses.add("ok"),
         .none, .refused => unreachable,
     }
     var said: Diagnostics = .{};
-    try render_checks.check(arena, &said, annotations.items, &files, .{
+    try render_checks.check(arena, &said, annotations.items, &.{code}, .{
         .handle = handle,
         .statuses = &statuses,
         .read_whole = read_whole,

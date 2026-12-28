@@ -16,6 +16,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const annotation_code = @import("annotation_code.zig");
 const annotation_migrations = @import("annotation_migrations.zig");
 const audit_facts = @import("audit_facts.zig");
 const client_closure = @import("client_closure.zig");
@@ -59,11 +60,13 @@ const Lists = struct {
     }
 };
 
-/// `files` are the handler files and what they import. The strings of
+/// `codes` are the handler files' code, `files` those files and what
+/// they import. The strings of
 /// what is returned are `arena`'s, or slices of what was given.
 pub fn facts_of(
     arena: std.mem.Allocator,
     annotations: []const Annotation,
+    codes: []const scanner.CodeRecord,
     files: []const FileRecord,
     statuses: []const scanner.OperationStatuses,
     schema: ?[]const u8,
@@ -89,7 +92,7 @@ pub fn facts_of(
         }
     }
     for (files, 0..) |*file, index| try asserts_read(&lists, annotations, file, index);
-    if (schema) |sql| try tables_read(&lists, annotations, files, sql);
+    if (schema) |sql| try tables_read(&lists, annotations, codes, sql);
     return .{
         .statuses = lists.statuses.items,
         .workers = lists.workers.items,
@@ -246,7 +249,7 @@ fn worker_holds(annotations: []const Annotation, file_index: usize, node: ts.Nod
 fn tables_read(
     lists: *Lists,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    codes: []const scanner.CodeRecord,
     schema: []const u8,
 ) !void {
     const arena = lists.arena;
@@ -287,7 +290,7 @@ fn tables_read(
             } else null,
         });
     }
-    try writers_read(lists, annotations, files, database);
+    try writers_read(lists, annotations, codes, database);
 }
 
 /// A column and the values its `CHECK` lists.
@@ -585,7 +588,7 @@ const Recorder = struct {
 fn writers_read(
     lists: *Lists,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    codes: []const scanner.CodeRecord,
     database: Database,
 ) !void {
     for (annotations) |*ann| {
@@ -601,7 +604,7 @@ fn writers_read(
             .action = ann.operation,
             .file = try path_plain(lists.arena, ann.file),
         };
-        const content = files[ann.file_index].content;
+        const content = codes[ann.file_index].code;
         const prefix = adapter.comment_prefix;
         var calls = sql_calls.CallIterator.init(content, ann.binding.function.body, prefix);
         while (calls.next()) |call| {
@@ -641,14 +644,15 @@ fn test_facts(arena: std.mem.Allocator, content: []const u8, schema: []const u8)
     var annotations = std.ArrayList(Annotation).init(arena);
     var diagnostics: diagnostic.List = .{};
     const files = [_]FileRecord{.{ .path = path, .content = content }};
-    _ = try scanner.scan_file_content(arena, &diagnostics, 0, content, "//", path, &annotations);
+    const code = try annotation_code.code_read(arena, path, content);
+    _ = try scanner.file_scan(arena, &diagnostics, 0, code.code, path, &annotations);
     try diagnostic.expect_errors(&files, &diagnostics, &.{});
     var statuses = std.ArrayList(scanner.OperationStatuses).init(arena);
     for (annotations.items) |*ann| if (ann.phase == .execute) try statuses.append(.{
         .operation = ann.operation,
         .statuses = &.{"ok"},
     });
-    return facts_of(arena, annotations.items, &files, statuses.items, schema);
+    return facts_of(arena, annotations.items, &.{code}, &files, statuses.items, schema);
 }
 
 test "audit: what the schema holds, as it is written" {

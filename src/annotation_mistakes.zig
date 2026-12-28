@@ -27,7 +27,7 @@ const scanner = @import("annotation_scanner.zig");
 
 const Annotation = scanner.Annotation;
 const Diagnostics = diagnostic.List;
-const FileRecord = scanner.FileRecord;
+const CodeRecord = scanner.CodeRecord;
 const Kind = diagnostic.Kind;
 const Phase = scanner.Phase;
 const Span = diagnostic.Span;
@@ -340,11 +340,11 @@ pub fn markup_outside_string(content: []const u8, at: u32) ?u32 {
 pub fn check(
     diagnostics: *Diagnostics,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    files: []const CodeRecord,
 ) void {
     functions_repeated_check(diagnostics, annotations);
     for (annotations) |ann| {
-        const content = files[ann.file_index].content;
+        const content = files[ann.file_index].code;
         if (ann.phase == .translate) route_check(diagnostics, ann);
         const adapter = scanner.find_adapter(ann.file) orelse unreachable;
         if (adapter.runtime != .sidecar) continue;
