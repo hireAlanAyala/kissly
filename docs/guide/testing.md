@@ -101,12 +101,14 @@ shop, not from the list of your actions. Each sentence is one file, and
 the sentence is its name.
 
 Then ask of each: what would a person do to get round it? Do it twice,
-do it as someone else, do it too late, do it in the other order. Those
-are the steps to write.
+do it as someone else, do it too late, do it in the other order. Then
+ask what is left when nobody does anything until the time is over, and
+when it is undone and done again. Those are the steps to write.
 
-The rest of this page uses a shop, whose tests are in
-`examples/ecommerce-ts/tests` in the framework's source. Its orders are
-placed, charged by a [worker](workers.md), and cancelled or confirmed.
+The rest of this page uses a shop
+([its tests](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/ecommerce-ts/tests)).
+Its orders are placed, charged by a [worker](workers.md), and cancelled or
+confirmed.
 
 **Two actions that hold the same rule need a test each.** "At most
 three bookings" is checked where a booking is made and again where an
@@ -117,6 +119,12 @@ most in a second place the rule was written. After writing a test, look
 for every other action that makes the same decision. A page that says what
 an action will answer ("you can book again") is such a place: open the
 page and send the action in one test.
+
+**A refusal that says what to do next needs a test that does it.** "That
+code is over. Ask for a new one", and the next answer is "You asked less
+than a minute ago": each action is right, and the person is stuck. So the
+test does not end at the refusal. It opens the page the person is on, and
+sends what the words tell them to send, at that same moment, `-> ok`.
 
 ## Who does what
 
@@ -182,8 +190,9 @@ expect SELECT name, inventory FROM products ORDER BY name
     -> Lamp, 5
 ```
 
-Each `->` is a row, its values with commas between them. Values are
-numbers, `null`, or text, in double quotes when it holds a comma. The
+Each `->` is a row, its values with commas between them. A value is a
+number, `null`, or text. Only a text of one word may stand without double
+quotes: `Lamp`, but `"Desk lamp"` and `"2026-07-05 17:00:00"`. The
 rows must be all there are, so a `SELECT` that may find several needs an
 `ORDER BY`. For no rows, write `SELECT count(*)` and `-> 0`.
 
@@ -296,7 +305,7 @@ A worker can also fail, in three ways. Each runs its `// failed` action:
 |---|---|
 | `charge_payment $order ends threw` | It threw an error |
 | `charge_payment $order ends no answer` | The process it ran in was lost |
-| `charge_payment $order ends timed out` | Its `// timeout` passed |
+| `charge_payment $order ends timed out` | Its `// timeout` passed: the clock moves on to that moment. What it asked for may have been done all the same: the card charged, the mail delivered |
 
 These are the ends worth testing most. They are rare while you develop,
 and what your app then says to a person who may have paid is a rule too:
@@ -371,7 +380,8 @@ code then does with it, which does not run in a test: one that is told
 ## Time
 
 The clock stands still in a test. It begins at midnight of 1 January
-2026, and moves when you say so:
+2026, and moves when you say so, with one of these or with a worker that
+`ends timed out`:
 
 ```test
 after 10m
@@ -396,6 +406,11 @@ What is due comes a moment before the cron that acts on it, and people act
 in that moment too. To stand in it, begin with `after 5s`. With a cron of
 every 10 seconds, what Ann then does ends five seconds before a run,
 however many whole minutes later that is.
+
+Begin so in every test of a time that people and a cron both set. A hold
+for an hour that is given at 10:00:00 ends at 11:00:00, the very second of
+another run, so the test never sees it over and not yet handled. One that
+begins at 10:00:05 shows what a person sees in between.
 
 One step runs at most 50,000 actions, crons among them, and fails past
 that. A cron of every minute runs 43,200 times in 30 days, so a month may

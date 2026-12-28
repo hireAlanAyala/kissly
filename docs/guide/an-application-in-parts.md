@@ -66,7 +66,7 @@ longest text allowed, is a plain function or constant in `src/lib/`.
    says so, and `pay_repair` now refuses: the money may have been taken.
 3. Within a minute or so `ask_again` finds the row, and asks for
    `charge_card` with the key in it
-   ([its code](workers.md#naming-what-the-worker-does-for-the-service-it-calls)).
+   ([the code of such a cron](workers.md#still-wanted-ask-again-with-the-same-key)).
 4. The card company knows the key and answers with the charge it has.
    `repair_paid` writes `paid`, and the page shows it.
 
