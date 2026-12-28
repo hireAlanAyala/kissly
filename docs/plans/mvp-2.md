@@ -260,9 +260,16 @@ effort, by the agent's estimate. What it asks of Kissly beside turn 1's:
 **The interface trial** (asked for by the owner, 2026-12-27, running): the
 browser's side was tried with drag and drop once, before its engine was
 built, and never with a table or a drawing. Three pages in a real browser,
-two people on each, a slow connection, a refused change, an update in the
-middle of a word, a drag or a stroke. What it finds is evidence for
-`live-element.md`, and goes before the comparison with Next.js.
+on the default primitives and without live pages, which are for later.
+The owner's rules for them:
+
+- What the browser holds is signals.
+- What signals cannot carry is broken into smaller pieces, or makes a trip
+  to the server: that is the way out.
+- For quick feedback, or a loading state while the server answers, the
+  browser sets a signal and the server's answer resets it.
+
+It goes before the comparison with Next.js.
 
 **The planted faults are the measure of `check`.** The 88 edits are kept,
 with the application, its tests and the 14 failing ones. After each new
