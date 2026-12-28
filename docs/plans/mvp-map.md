@@ -121,7 +121,9 @@ attackers had to find by hand?
 With it, the **Next.js comparison**: the repair application's brief, built
 on both, for the numbers the landing page wants. The same specialist
 agents read both: is an application in our parts easier to judge
-(`mvp-2.md`)?
+(`mvp-2.md`)? And speed
+under real use: which of the two tells its developer of a slow page before a
+visitor does?
 
 ## Stage 4. What was missing
 

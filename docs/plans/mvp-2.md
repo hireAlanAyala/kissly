@@ -799,6 +799,29 @@ faults were business rules. What could have pointed at them:
       several actions, where the split may work against us. Nothing is said
       of it on the site before that. Convex, Elm and Redux split in part the
       same way: look at them before claiming to be the only one.
+- [ ] **Speed under real use, in the Next.js comparison** (owner,
+      2026-12-28). The same application on both, on one rented machine, in turn,
+      with the same rows: many of them, as after a year, not a test's ten.
+      What counts as better is written down before the first run.
+  - **Who learns of a slow page before a visitor does?** The same faults
+    planted in both: an index dropped, a list without an end, a query for
+    each row where the framework allows one, 50 ms of work in the middle of
+    a request. Which does each framework's own tools name, when, and how many
+    lines were read to find it? A tool that must be added is counted as added.
+  - **What does it take to load the application safely?** Lines of script
+    written, whether signed-in paths and saves are in it, and whether a card
+    could be charged or a live site written to by mistake.
+  - **Does it hold as rows grow?** The waits (half, 99 of 100, longest) at the
+    same visits a second, on few rows and on many. Counted from when a visit was
+    due, so that a server that falls behind cannot hide it.
+  - **What does one slow action do to the others?** Our handlers answer one
+    request at a time and saves take turns, so this may go against us: it is
+    written down as it is.
+  - **After each change of a rule**: did a page get slower, and did anything say
+    so?
+  - Kissly's half uses its own benchmark and the query lines of `check`, both
+    designed and not built (the owner has the design). The same outside load
+    tool measures both sides, so that neither is judged by its own.
 - [ ] **A list of where actions meet**: for each column, which actions change
       it, which decide by it, which pages show it, and who calls whom. All of
       it can be read from the SQL (a script did, 198 of 198 statements).
