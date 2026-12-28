@@ -8,8 +8,8 @@ the page read is written.
 
 ## Making a page live
 
-The example's order page (`examples/ecommerce-ts/src/get_order.ts`)
-is live. The route has `// live` under its `// match GET`:
+This is a shop's order page. The route has `// live` under its
+`// match GET`:
 
 ```ts
 // [route] .get_order
@@ -116,12 +116,39 @@ matched by `id`:
 Give every element a user can change, and every element above which
 rows may be inserted, a stable `id`.
 
+### A server's value in a signal goes stale
+
+A signal takes its first value once, when the page is loaded. An update does
+not change it. So on a live page a signal made from a row shows what the row
+was:
+
+```ts
+page.html(`<script type="kissly">
+sig back = ${value(order.back_cents)};
+</script>
+<p>You get {{back}} cents back.</p>`, {});           // stays 0 when the payment comes in
+```
+
+Write the value itself, and every update brings the new one:
+
+```ts
+page.html(`<p>You get ${order.back_cents} cents back.</p>`, {});
+```
+
+Code that needs it reads it from an attribute when it runs:
+
+```html
+<button data-back="${order.back_cents}" onclick="cancel(this.dataset.back)">Cancel</button>
+```
+
+A signal is for what only the page knows: what is typed, what is open. Give
+it a server's value only as the start of something the person then edits.
+
 **A call cannot draw inside what a stream draws.** The order page's
 stream draws its whole body, so markup in the answer of an action called
 from it is not applied there; the stream's next page shows the change.
-Say what happened with a signal instead (`page.sig({ message: ... })`),
-as `retry_payment.ts` does. `tiger-web dev` tells you in the browser's
-console when it left markup out.
+Say what happened with a signal instead (`page.sig({ message: ... })`).
+`tiger-web dev` tells you in the browser's console when it left markup out.
 
 ## A live page's render time
 
@@ -179,11 +206,12 @@ the page is told to ask again, as for any first render that fails.
   again.
 - A stream that has been silent for 70 seconds is closed by the page
   and opened again: the server writes something at least every 30.
-- After a deploy that changed the scripts of your pages, or moved them
-  to other lines of their files, or changed an action's address, an open
-  page is out of date. At its next request it says "This page is out of
-  date. Nothing was changed. Reload to continue.", and it opens no stream
-  again until it is reloaded. After any other deploy open pages go on
+- After a deploy, or a save under `tiger-web dev`, that changed the
+  scripts of your pages, or moved them to other lines of their files, or
+  changed an action's address, an open page is out of date. At its next
+  request it says, across its top, "This page is out of date. Nothing was
+  changed. Reload to continue.", and it opens no stream again until it is
+  reloaded. A live page asks by itself, so it says so within seconds. After any other deploy open pages go on
   working, and a live one shows what the new version renders.
 - A page left by a link closes its streams, and one that comes back
   from the browser's back/forward cache opens them again.

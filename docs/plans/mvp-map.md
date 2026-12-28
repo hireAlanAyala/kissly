@@ -84,7 +84,7 @@ opens.
 |---|---|---|
 | Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built, tried on a real bucket; waits its turn |
 | Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | built |
-| Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built, being merged |
+| Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built |
 
 **Experiment 2: a new application that needs all of it**, repair jobs with
 photos, card payments and a slow outside service. Can someone build a real
@@ -95,8 +95,8 @@ application without us?
 | Name | What it gives | State |
 |---|---|---|
 | Crashes | A crash, and the same request sent again | next |
-| Worker endings | `check` tries each way a worker can end | building |
-| Rule breaker | Breaks each rule and names those no test noticed | next |
+| Worker endings | `check` tries each way a worker can end | built, waits its turn |
+| Rule breaker | Leaves out each condition and names those no test noticed. Measured on the booking application: it would name 12 of the 36 faults that got through, 6 with a test one can write today, on a list of 139 lines | after the gaps above; its cheapest part only |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 
 **Experiment 3: the same repair application**, with the faults that
@@ -131,7 +131,6 @@ syntax, and each change would have to be made in every language.
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | designed |
 | REPL | Run one action by hand; print it as a raw HTTP request (`repl-and-status.md`) | proposed |
 | Audit trail | Who changed what | to be designed |
-| Page tests | A page is tried without a browser (`page-tests.md`) | designed |
 | Maybe | The developer names what must be tried | decided |
 
 An experiment that shows one of these is needed moves it to stage 4.

@@ -1009,7 +1009,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/hmac_session_benchmark.zig` | Primitive-tier — session cookie HMAC-SHA256 verify throughput |
 | `src/wal_parse_benchmark.zig` | Primitive-tier — WAL body parse (skip_writes_section + parse_one_dispatch) throughput |
 | `src/pack_name_benchmark.zig` | Primitive-tier — the search for names of uploaded files in an ordinary answer and in the dearest one |
-| `src/route_match_benchmark.zig` | Primitive-tier — full route-table iteration + `parse.match_route` throughput |
+| `src/route_match_benchmark.zig` | Primitive-tier — `route_table.find`, as a request is routed, over a fixed set of paths |
 | `src/benchmark_driver.zig` | `tiger-web benchmark` CLI — closed-loop HTTP load generator (SLA-tier) |
 | `examples/ecommerce-zig/benchmark_load.zig` | SLA-tier HTTP load generator (closed-loop) for the shop's requests — part of the shop's project; `benchmark_driver.zig` takes it from the project |
 
