@@ -526,6 +526,16 @@ longest pages are read whole by nobody: `sidecar-protocol.md` 10,700,
 `build-dev-deploy.md` 6,800, `failures.md` 6,300, `workers.md` 5,900. An
 agent pays for each page it opens, needed or not.
 
+Measured, 2026-12-28, after the owner worried about giving an agent what it
+does not need. The guide is now 100,900 words in 24 pages, and two pages
+are 40% of it: `build-errors.md` (30,000) and `sidecar-protocol.md`
+(10,800). The two agents that built the booking application took in about
+118,000 and 166,000 tokens from commands that read the guide, repeats
+included, and about 57,000 and 46,000 of those in their first 13 commands.
+Two cuts need no experiment and go with the project's agent file: the
+protocol leaves the guide, and `AGENTS.md` says to search the build errors,
+not read them. The rest waits for what experiment 1 shows.
+
 - [ ] **One page to begin with**: enough to build a first feature, and
   nothing else. It names the page to open for each thing that comes after.
 - [ ] **Sections**, in the order a developer meets them:
