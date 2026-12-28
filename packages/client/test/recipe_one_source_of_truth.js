@@ -87,6 +87,12 @@ async function moveFails() {
   await shows('the card is back, between the two it was between', board, before)
   check('the page does not say that no answer came', await js(message), '')
   await saved('which is what the database has', before)
+
+  // The card after it goes too, before either answer: the first back finds
+  // its neighbour gone from the list.
+  check('Milk and then Jam are shown in the new list', await js(`${drag('Milk', 'done')}, ${drag('Jam', 'done')}`),
+    ['Salt', 'Bread', 'Milk Jam'])
+  await shows('both are back, in their places', board, before)
 }
 
 async function saves() {

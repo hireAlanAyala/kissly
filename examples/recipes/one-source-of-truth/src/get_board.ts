@@ -62,12 +62,14 @@ async function clear() {
 async function drop(list) {
   const card = document.getElementById(held);
   const from = card.parentElement;
-  const next = card.nextSibling;
+  const next = card.nextElementSibling;
   list.append(card);
   try {
     await action.move_task(card.id, { to: list.id });
   } catch (error) {
-    if (error.nothingChanged) from.insertBefore(card, next);
+    // The next card may have moved too.
+    const place = next?.parentElement === from ? next : null;
+    if (error.nothingChanged) from.insertBefore(card, place);
     else message = "No answer came. Reload to see where it is.";
   }
 }
