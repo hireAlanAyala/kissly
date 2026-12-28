@@ -130,6 +130,19 @@ And one thing known already: **files kept for good** (`files-for-good.md`; owner
 2026-12-28). A file can be deleted, as a person may ask to be forgotten, and the
 rows and the files can be compared. The owner sees the form of it first.
 
+Two things come before the first real server (owner, 2026-12-28):
+
+- **The name.** Everything called Tiger Web becomes Kissly: the command, the
+  package, a project's folder, the tables, the cookie, the documents. One
+  script does it, run while the experiment works on a Kissly that no longer
+  changes and few branches are open. After it `tidy` refuses the old name.
+- **Fresh machines.** Someone who has only the guide installs Kissly on a
+  machine that never saw it, and puts a site live on another: small memory, a
+  second version with a changed table, a bad version and the way back, a
+  reboot, a kill in the middle of saves, a full disk, a backup restored on a
+  new machine. A first round runs now, to find what is obvious; the last one
+  has to pass with nothing asked, before experiment 4.
+
 **Experiment 4: the owner's own application**, on a real server. Does it
 hold up in real use?
 
