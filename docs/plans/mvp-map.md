@@ -27,7 +27,7 @@ Built, building, next (decided, not begun), open (not decided).
 | Full disk | No save lost, no false alarm, when the disk fills | built |
 | Clock jumps | One wrong clock does not spoil later dates | built |
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | proposed |
-| Server guide | How to put a site on the internet | next |
+| Server guide | How to put a site on the internet (`../guide/on-the-internet.md`) | built |
 | Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | next |
 | Lost answers | Work that was sent and never heard of again | next |
 | One durable thing | The database is all there is to keep; the server's own log goes (`one-durable-thing.md`) | next, with the two above |
