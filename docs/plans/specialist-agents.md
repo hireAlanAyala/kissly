@@ -12,6 +12,7 @@ direction". Not proved yet; the comparison below decides what is shipped.
 | Correctness | tests, `check`, `replay`, `audit.txt`, asserts | page layout, deployment |
 | Page | the thin client, what is shown after a save | tables, workers |
 | Worker and cron | outside calls, asking again, work that is owed | page code |
+| Debugger | the failure record, `replay`, a call written out and edited, the logs | the feature's request, the page's layout |
 | Attacker | the rules, the running application, how a proof is written | how it was built, and why |
 
 Two reasons. An agent pays for each page it reads: the two that built the
@@ -30,6 +31,28 @@ together and all 127 tests still passed.
   its finding; the main agent mends the code.
 - **A change of a few lines calls nobody.**
 
+## The debugger
+
+The owner, 2026-12-28: "we might also want a debugger agent in the md,
+especially once we have the repl command and some other cli tools".
+
+It is given a reference, or what a person saw, and nothing else. It gives
+back the cause (file, line, the rows and the time that made it happen), a test
+that fails because of it, and which rule is broken or missing. It changes no
+code: who mends it needs the cause, not the search.
+
+- **When it is called.** The main agent replays a failure once itself. If
+  that does not explain it, it calls the debugger, so that dead ends do not
+  fill the context of the agent that has to go on building.
+- **It has work after the build is over**: a failure on a real site, with the
+  record copied from there. No other agent here does.
+- **It can be tried today**: `failures`, `replay`, and `replay` of a call
+  written out as text and edited. The REPL gives it one more: ask the rows a
+  question, and run one action by hand (`repl-and-status.md`).
+- **How it is tried:** failures planted in the booking application, given by
+  their reference alone. Counted: causes named rightly, tokens and minutes,
+  against the main agent doing it with the same tools.
+
 ## What to build, in order
 
 - [ ] The correctness agent's brief: about 350 words, drafted. Tried once on
@@ -42,6 +65,7 @@ together and all 127 tests still passed.
   whose steps 3 and 4 shrink to what the main agent needs.
 - [ ] The page agent and the worker agent as builders, each only after the
   one before it has won. Today they read and report.
+- [ ] The debugger's brief, tried with today's tools, and again with the REPL.
 - [ ] The guide's sections follow the agents: one section for each. The
   sections in `mvp-2.md` nearly do.
 
