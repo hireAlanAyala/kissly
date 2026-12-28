@@ -25,20 +25,33 @@ lost the last second, as the guide says.
 asked, and must have no finding that stops, loses or misleads. Not tried yet: ARM;
 other systems on their own kernel; files in a bucket.
 
-## What may lie behind them
+## What lies behind them
 
 The owner, 2026-12-28: is there a fix from first principles, or are these
-separate problems? Are we missing primitives? A design session is on it. The
-first reading, not yet tested:
+separate problems? Are we missing primitives? A design session's answer, its
+main claim checked in the code: **no single fault, and no missing primitive.**
+Four causes hold thirteen of the sixteen findings.
 
-| Cause | What it would explain |
-|---|---|
-| The old version is stopped before the new one is proven | handlers that do not load, a failed migration, part of an update's wait |
-| What is known is said late, or not at all | the 30 seconds, the silent first build, the build that is killed |
-| The guide has a person put together parts that nobody checks | Node, the proxy, the firewall, permissions |
-| Nobody runs the guide's own commands, as its code examples are run | the commands that simply fail |
+| Cause | What removes it | State |
+|---|---|---|
+| The guide was true only on the machine it was written on | The deployment page is a test: its commands are taken out of the page and run on a new 1 GB machine while people save. It types nothing that is not in a command of the page, and its times are the ones the guide quotes | next |
+| **A start changes the database before it knows that the rest will work.** The migrations run before the handlers are loaded, so a new version with a new table and a missing key leaves a site down that only a restored backup brings back. Nobody has met it yet | Another order inside `start`: everything that can refuse comes first, then the migration, then the first visitor. Then one sentence is true: a start that failed changed nothing, point the link back | building |
+| What a command needs is found out by something else failing: the kernel, node, 47 seconds of compiling | One rule: a command checks what it needs before it downloads, compiles or changes anything, and refuses in its own words. Machines that each lack one thing hold it, in the same test | with the mends |
+| There is no release yet: no address, no version, the builder's folder inside | A release script | the owner says when |
 
-If a word is missing it is the first: a new version proven beside the running
-one before it takes over, so that a bad one is an update refused and not a site
-that is down. Held to `../internal/decision-new-primitives.md`. A new word goes to
-the owner first. The mends above do not wait for this.
+**Weighed, and waiting:**
+
+- `tiger-web try --data=<folder>`: a new version's migrations tried on a copy of the
+  site's own rows, before anything is stopped. It would find the one thing the
+  new order cannot: a migration that fails on real rows, or takes minutes. A new
+  word, for a mistake no application has met yet: after experiment 4, with
+  the owner.
+- A stop that finishes the requests it holds, at most five seconds. An update cut
+  off four saves; each page said that no answer came. It would change "the
+  server is killed" (`../internal/decision-*`), so it is decided apart.
+
+**Not to be built:** a new version started beside the old one that then takes over.
+It sounds like the answer and is not: one server holds a database, the
+migration has to run again on the real rows with the old one stopped, and the
+handlers' keys are only in the system's service. Nor a proxy of our own, nor files for
+systemd written by a command: those the guide has worked as written.
