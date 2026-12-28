@@ -126,6 +126,10 @@ agents read both: is an application in our parts easier to judge
 
 Only what the first three experiments showed.
 
+And one thing known already: **files kept for good** (`files-for-good.md`; owner,
+2026-12-28). A file can be deleted, as a person may ask to be forgotten, and the
+rows and the files can be compared. The owner sees the form of it first.
+
 **Experiment 4: the owner's own application**, on a real server. Does it
 hold up in real use?
 
