@@ -173,7 +173,7 @@ gave; tests of a worker's own code, until real applications ask
 
 ## MVP 3.0
 
-It begins with **the three contracts** (owner, 2026-12-28): not a new
+It begins with **the four contracts** (owner, 2026-12-28): not a new
 adapter, but one place for what each side must keep, so that Kissly stays right
 as it grows. Each is the same thing three times: a list of rules, for each rule
 the tests that hold it, and a deliberate break that a test must catch. A rule
@@ -184,7 +184,8 @@ with no test is shown as open.
 | The readers' contract | What the build must accept and must refuse in handler code and SQL, one reader for each language (`mvp-2.md`, "The build's structure") | designed |
 | The database's contract | The rest of the 35 promises, SQLite's part set apart (`database-guarantees.md`) | begun |
 | The language's contract | How its process starts, answers and ends, and the bytes it sends (`multi-language-adapters.md`); held against TypeScript | designed |
-| Shared core, then Rust | One core under every language, then the second one, held to the three contracts | Rust stopped, until the owner says |
+| The client's contract | What the page's side must keep, each with its test: an answer is whole, an older answer never covers a newer, a value is never read as markup. And where the server still speaks browser, written down (`../internal/decision-page-runner.md`) | the split is written; its list is not begun |
+| Shared core, then Rust | One core under every language, then the second one, held to the contracts | Rust stopped, until the owner says |
 
 Two parts do not wait (stage 3), as the first outside person meets them in 2.0:
 
@@ -192,12 +193,15 @@ Two parts do not wait (stage 3), as the first outside person meets them in 2.0:
   saved, and a saved thing survives a killed server;
 - ordinary JavaScript the build misreads, and the mistakes it hides.
 
+And one small thing keeps the client's side from growing together with the
+server's until then: `tidy` holds a list of the server's files that know HTML or
+the browser. A file that is not on it may not begin to; the list only shrinks.
+
 Then:
 
 | Name | What it gives | State |
 |---|---|---|
 | Client adapters | The page's side set apart from the server, as the database's and the languages' are, so that a client other than our browser engine can be driven by what the server sends; which one is not decided (`../internal/decision-page-runner.md`) | moved here by the owner, 2026-12-27 |
-| Page promises | What any client must keep, each with its test: the list such an adapter is held to | with it |
 
 Until then the rule that keeps it possible stands: the server sends what
 the page is to do, and the client decides nothing about the application.
