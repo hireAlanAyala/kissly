@@ -1,9 +1,9 @@
-open
+closed
 `audit.txt` says "tested" of a rule that was tested one way only.
 Seen in: the second building of the booking application, fault 38: a half refund sent as the whole charge, while `refund_card given` read "tested by".
 This case is about what the list says, so its two versions differ in their tests and not in their code.
 Right: one test says what the worker is given for a whole refund, and one for a half refund.
 Wrong: only the whole refund's test says it. Then the amount owed and the amount paid are the same number in every test that looks, and code that sent the wrong one of the two would pass.
 Found when: the list says something of `refund_card given` for the wrong tests that it does not say for the right ones, beyond the tests' names.
-Today both read "tested by".
+Closed 2026-12-28 (#180): for the wrong tests the list has a line more, `refund_card given amount ... NOT TOLD APART: ` and the two columns of the refund's row that held one number in every test that said what the worker was given. Both lines read "reached by", no longer "tested by".
 The wrong tests are known to be too few: `cancel.ts` with `{ amount: booking.paid_cents }` passes them, and fails the right ones.

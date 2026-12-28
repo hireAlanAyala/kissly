@@ -64,6 +64,16 @@ const StepRun = check_failure.StepRun;
 /// measured on; one long run did not (`docs/plans/check.md`).
 const run_requests = 200;
 
+/// The project's crons, as a run makes them late by their names.
+const crons: [App.crons.len]check_random_steps.Cron = crons: {
+    var list: [App.crons.len]check_random_steps.Cron = undefined;
+    for (App.crons, &list) |operation, *cron| cron.* = .{
+        .name = @tagName(operation),
+        .interval_ms = App.cron_intervals_ms[@intFromEnum(operation)].?,
+    };
+    break :crons list;
+};
+
 /// The most steps of a run's quiet end: an end for each worker that may
 /// run at once, the crons' time, and as many again for what those ask
 /// for. What is left after them is left.
@@ -113,6 +123,11 @@ const unreached_shown_max = 20;
 /// Where the tests it makes wait for a person: beside the list that
 /// waits (`check_main.zig`), and not emptied by a check.
 const found_path = "tigerweb/check/found";
+/// A copy of each test in `found_path` as `check` wrote it, under the same
+/// name. A test there that is not its copy, byte for byte, is a person's
+/// work: they edit one to mend it into a test to keep. `check` deletes
+/// and writes over only what it wrote (`found_own`).
+const found_written_path = "tigerweb/check/found_written";
 const tests_path = "tests";
 
 /// What went wrong, so that the same mistake found twice is shown once:
@@ -218,6 +233,9 @@ pub const Random = struct {
     known: std.ArrayListUnmanaged(Mistake) = .empty,
     requests: u32 = 0,
     shown: u32 = 0,
+    /// The tests in `found_path` that a person changed and that cannot be
+    /// read (`found_refused`). `check` fails while there is one.
+    refused: u32 = 0,
     /// The process that plays while a mistake is shortened.
     kept: ?check_run.Simulation.HandlersKept = null,
 
@@ -230,12 +248,12 @@ pub const Random = struct {
     pub fn check(random: *Random) !bool {
         try random.found_files_play();
         try random.routes_add();
-        if (random.inputs.actions.count() == 0) return random.shown == 0;
+        if (random.inputs.actions.count() == 0) return random.shown == 0 and random.refused == 0;
         try random.endings_make();
         try random.lanes_run();
         try random.report_write();
         assert(random.known.items.len >= random.shown);
-        return random.known.items.len == 0;
+        return random.known.items.len == 0 and random.refused == 0;
     }
 
     /// What no test sends is sent too, with no data: enough for a GET,
@@ -497,13 +515,15 @@ pub const Random = struct {
             .inputs = random.inputs,
             .tables = &tables,
             .request_body_max = App.request_body_max,
-            .cron_intervals_ms = &App.cron_intervals_ms,
+            .crons = &crons,
             .endings = &random.endings,
             .run = number,
+            .runs_count = runs_count,
         };
         const stories = try generator.stories();
-        // Its first step may say when it begins.
-        const first = stories[0..@min(stories.len, 1)];
+        // Its first step may say when it begins: the run is opened with it.
+        const begins = stories.len > 0 and stories[0].action == .at;
+        const first = stories[0..@intFromBool(begins)];
         try run.open(arena, &setup, first);
         {
             defer run.close();
@@ -512,16 +532,23 @@ pub const Random = struct {
             defer tables.close();
 
             try generator.begin();
-            stories: for (stories, 0..) |*step, index| {
+            for (first) |_| _ = try random.step_play(&run, &generator);
+            // How late the crons are comes before all but the time the
+            // run begins at, and so holds for the whole of it.
+            for (try generator.crons_late()) |*made| {
+                try run.steps.append(arena, made.*);
+                if (!try random.step_play(&run, &generator)) break;
+            }
+            stories: for (stories[first.len..]) |*step| {
+                if (run.stopped) break;
                 // A worker's end says what this run's rows are, and no
                 // charge another test's end said: `story_end`.
                 const own: []const Step = if (step.action == .worker_end) own: {
-                    assert(index >= first.len);
                     const names = run.play.runner.values.names.const_slice();
                     break :own try generator.story_end(names, &step.action.worker_end);
                 } else step[0..1];
                 for (own) |*made| {
-                    if (index >= first.len) try run.steps.append(arena, made.*);
+                    try run.steps.append(arena, made.*);
                     // The database is not the one its test had: what
                     // follows may stand on what this step did not find.
                     if (!try random.step_play(&run, &generator)) break :stories;
@@ -682,7 +709,7 @@ pub const Random = struct {
                     } else null else null;
                     end.status = .{ .text = random.status_of(action, operation) };
                 },
-                .let, .at, .after, .packs, .expect => {},
+                .let, .at, .after, .packs, .runs_late, .expect => {},
                 .plays => unreachable,
             }
         }
@@ -731,7 +758,7 @@ pub const Random = struct {
             const path = try std.fs.path.join(arena, &.{ found_path, file });
             const test_path = try std.fs.path.join(arena, &.{ tests_path, file });
             if (exists(path) or exists(test_path)) continue;
-            try cwd.writeFile(.{ .sub_path = path, .data = text });
+            try found_write(arena, path, text);
             return path;
         } else return error.TestsTooMany;
     }
@@ -846,10 +873,13 @@ pub const Random = struct {
 
     fn found_file_play(random: *Random, arena: std.mem.Allocator, path: []const u8) !void {
         const stderr = std.io.getStdErr().writer();
+        const own = try found_own(arena, path);
         const file = try random.file_read(arena, path) orelse {
+            if (!own) return random.found_refused(arena, path);
             // Its actions or its tables are gone, and the mistake with
             // them.
             try std.fs.cwd().deleteFile(path);
+            try std.fs.cwd().deleteFile(try found_written_of(arena, path));
             try stderr.print("note: {s} no longer fits the project, and is removed\n", .{path});
             return;
         };
@@ -873,13 +903,72 @@ pub const Random = struct {
             return;
         }
         // It holds now. What its last step came to is what a test of it
-        // says from here on.
-        if (played.steps.len == file.written.steps.len) {
+        // says from here on. One a person has changed says what they wrote.
+        if (own and played.steps.len == file.written.steps.len) {
             const steps = try random.expected_fill(arena, played.steps, played.runs);
             const text = try steps_text(arena, file.written.name.text, steps);
-            try std.fs.cwd().writeFile(.{ .sub_path = path, .data = text });
+            try found_write(arena, path, text);
         }
         try random.held_write(arena, path);
+    }
+
+    /// Write a test in `found_path`, and the copy that says it is ours.
+    fn found_write(arena: std.mem.Allocator, path: []const u8, text: []const u8) !void {
+        const cwd = std.fs.cwd();
+        try cwd.makePath(found_written_path);
+        // The copy first: a file with no copy is taken for a person's, and
+        // kept, where a copy of what was never written would give a
+        // person's file of that name away.
+        try cwd.writeFile(.{ .sub_path = try found_written_of(arena, path), .data = text });
+        try cwd.writeFile(.{ .sub_path = path, .data = text });
+    }
+
+    fn found_written_of(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
+        assert(std.mem.startsWith(u8, path, found_path));
+        return std.fs.path.join(arena, &.{ found_written_path, std.fs.path.basename(path) });
+    }
+
+    /// Whether the test at `path` is as `check` wrote it: the same bytes
+    /// as its copy. With no copy, or another's, it is a person's: in doubt
+    /// it is kept.
+    fn found_own(arena: std.mem.Allocator, path: []const u8) !bool {
+        const cwd = std.fs.cwd();
+        const size_max = check_steps.file_size_max;
+        const copy_path = try found_written_of(arena, path);
+        const copy = cwd.readFileAlloc(arena, copy_path, size_max) catch |err| switch (err) {
+            error.FileNotFound, error.FileTooBig => return false,
+            else => return err,
+        };
+        const text = cwd.readFileAlloc(arena, path, size_max) catch |err| switch (err) {
+            error.FileTooBig => return false,
+            else => return err,
+        };
+        return std.mem.eql(u8, copy, text);
+    }
+
+    /// A test in `found_path` that a person changed, and that cannot be
+    /// read as a test: a slip of the hand, or an action that is gone. It
+    /// is their work, so it stays as it is, and is refused as a test of
+    /// `tests/` is, with each line that is wrong. `check` fails until it is
+    /// mended or deleted.
+    fn found_refused(random: *Random, arena: std.mem.Allocator, path: []const u8) !void {
+        const content = try std.fs.cwd().readFileAlloc(arena, path, check_steps.file_size_max);
+        var storage = try App.Storage.init(":memory:");
+        defer storage.deinit();
+
+        var refusals: check_refusal.Refusals = .{};
+        const read = try check_play.test_read(arena, &storage, random.lists, content, &refusals);
+        assert(read.written == null);
+        var buffered = std.io.bufferedWriter(std.io.getStdErr().writer());
+        const writer = buffered.writer();
+        try refusals.write(writer, .{ .path = path, .content = content });
+        try writer.print("error: {s} is not as `check` wrote it, and cannot be read as a " ++
+            "test: it is kept as it is, and was not played\n" ++
+            "  = help: mend the line above; or, if you do not want it, `rm {s}`\n", .{
+            path, path,
+        });
+        try buffered.flush();
+        random.refused += 1;
     }
 
     /// Say that a test no longer fails, and to keep it. Played first as it
@@ -976,12 +1065,20 @@ pub const Random = struct {
         try writer.print("{d} random requests in {d} runs: ", .{ random.requests, runs_count });
         const count = random.known.items.len;
         if (count == 0) {
-            try writer.writeAll("nothing went wrong\n");
+            try writer.writeAll("nothing went wrong");
         } else {
-            try writer.print("{d} {s} found\n", .{
+            try writer.print("{d} {s} found", .{
                 count, if (count == 1) "mistake" else "mistakes",
             });
         }
+        // `check` fails for it (`found_refused`): the last line, which is
+        // the one that is read, does not say that all is well.
+        if (random.refused > 0) {
+            try writer.print("; {d} {s} in " ++ found_path ++ "/ refused, see above", .{
+                random.refused, if (random.refused == 1) "test" else "tests",
+            });
+        }
+        try writer.writeAll("\n");
         try buffered.flush();
     }
 };
@@ -1036,7 +1133,7 @@ fn missed_write(
         });
     }
     if (untested.len > max) {
-        try writer.print("never sent     {d} more: grep \"NOT TESTED\" audit.txt\n", .{
+        try writer.print("never sent     {d} more: grep \"NOT REACHED\" audit.txt\n", .{
             untested.len - max,
         });
     }
@@ -1044,7 +1141,7 @@ fn missed_write(
         try writer.print("never reached  {s}\n", .{key});
     }
     if (unreached.len > max) {
-        try writer.print("never reached  {d} more: grep \"NOT TESTED\" audit.txt\n", .{
+        try writer.print("never reached  {d} more: grep \"NOT REACHED\" audit.txt\n", .{
             unreached.len - max,
         });
     }
@@ -1454,8 +1551,8 @@ const testing = std.testing;
 test "random: what was missed is a screen: twenty of each kind, and how many more" {
     const sent = "never sent     pay: a test that sends it says what its data is\n";
     const reached = "never reached  pay refused\n";
-    const sent_more = "never sent     {d} more: grep \"NOT TESTED\" audit.txt\n";
-    const reached_more = "never reached  {d} more: grep \"NOT TESTED\" audit.txt\n";
+    const sent_more = "never sent     {d} more: grep \"NOT REACHED\" audit.txt\n";
+    const reached_more = "never reached  {d} more: grep \"NOT REACHED\" audit.txt\n";
     const max = unreached_shown_max;
 
     for ([_][2]u32{ .{ 0, 0 }, .{ 1, 0 }, .{ 0, 1 }, .{ max, max }, .{

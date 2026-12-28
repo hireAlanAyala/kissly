@@ -140,7 +140,8 @@ pub const Inputs = struct {
             },
             .after => |after| try inputs.afters.append(arena, after),
             .packs => |*packs_one| try inputs.people.put(arena, packs_one.who.text, {}),
-            .expect, .let, .at => {},
+            // How late a cron runs is each run's own (`Generator.crons_late`).
+            .expect, .let, .at, .runs_late => {},
             // Its list's steps are in its place.
             .plays => unreachable,
         };

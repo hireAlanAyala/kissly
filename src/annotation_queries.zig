@@ -77,6 +77,7 @@ pub fn check(
     arena: std.mem.Allocator,
     diagnostics: *diagnostic.List,
     annotations: []const Annotation,
+    codes: []const scanner.CodeRecord,
     files: []const diagnostic.File,
     tables: Tables,
 ) !void {
@@ -95,7 +96,7 @@ pub fn check(
             .function => |function| function,
             .none, .skipped, .refused => continue,
         };
-        const content = files[ann.file_index].content;
+        const content = codes[ann.file_index].code;
         const prefix = adapter.comment_prefix;
         switch (adapter.runtime) {
             .sidecar => switch (ann.phase) {

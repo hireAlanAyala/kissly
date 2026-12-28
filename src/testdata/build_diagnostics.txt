@@ -3069,7 +3069,7 @@ error[db_call_not_read]: a call of `db` is written so that the build cannot read
   |
   = in: [handle] .add_order
   = why: the build checks every statement an action runs, and this one would run unchecked
-  = help: write `db.query(`, `db.queryAll(` or `db.execute(` in one piece, in the body of the function; a regular expression before it that holds a quote goes in a constant above the annotation
+  = help: write `db.query(`, `db.queryAll(` or `db.execute(` in one piece, in the body of the function
 
 error[render_reads_database]: a [render] uses `db`, which it is not given
  --> src/orders.ts:3:13

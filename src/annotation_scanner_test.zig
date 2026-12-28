@@ -13,6 +13,7 @@ const assert = std.debug.assert;
 const Phase = scanner.Phase;
 const PrefetchQuery = scanner.PrefetchQuery;
 const FileRecord = scanner.FileRecord;
+const CodeRecord = scanner.CodeRecord;
 const Annotation = scanner.Annotation;
 const max_annotation_param_hints = scanner.max_annotation_param_hints;
 const ParamHint = scanner.ParamHint;
@@ -898,7 +899,7 @@ fn test_worker_uses(path: []const u8, content: []const u8, expected: []const Exp
     try expect_errors(&files, &scanned, &.{});
 
     var diagnostics: Diagnostics = .{};
-    worker_uses_check(&diagnostics, 0, files[0], annotations.items);
+    worker_uses_check(&diagnostics, 0, .{ .path = path, .code = content }, annotations.items);
     try expect_errors(&files, &diagnostics, expected);
 }
 
@@ -1159,6 +1160,12 @@ const TestScan = struct {
         try std.testing.expectEqual(result.diagnostics.errors_total, result.errors);
     }
 
+    /// The file as the text checks have it: none here holds a regular
+    /// expression.
+    fn code(result: *const TestScan) CodeRecord {
+        return .{ .path = result.files[0].path, .code = result.files[0].content };
+    }
+
     /// The scan refused one thing, in its file, under the annotation of
     /// operation `a`.
     fn expect_one(result: *const TestScan, error_at: TestScanError) !void {
@@ -1225,7 +1232,7 @@ fn test_scan_one_error(content: []const u8, expected: TestScanError, operation: 
         arena.allocator(),
         &result.diagnostics,
         result.annotations.items,
-        &result.files,
+        &.{result.code()},
     );
     live_check(&result.diagnostics, result.annotations.items);
     try expect_errors(&result.files, &result.diagnostics, &.{.{
@@ -2181,14 +2188,14 @@ test "registry_derive_mutations: root, body-less, worker, submitted and unscanne
         .{ .name = "gone", .value = 5 },
         .{ .name = "email_sent", .value = 6 },
     };
-    const files = [_]FileRecord{
-        .{ .path = "list.ts", .content = "export function handle(_ctx) { return \"ok\"; }" },
+    const files = [_]CodeRecord{
+        .{ .path = "list.ts", .code = "export function handle(_ctx) { return \"ok\"; }" },
         .{
             .path = "create.ts",
-            .content = "export function handle(ctx, db) { db.execute(\"X\", []); }",
+            .code = "export function handle(ctx, db) { db.execute(\"X\", []); }",
         },
         // A submitted operation that happens not to write.
-        .{ .path = "sent.ts", .content = "export function handle(ctx) { return \"ok\"; }" },
+        .{ .path = "sent.ts", .code = "export function handle(ctx) { return \"ok\"; }" },
     };
     var annotations = [_]Annotation{
         test_annotation(.execute, "list_items"),
@@ -2198,13 +2205,13 @@ test "registry_derive_mutations: root, body-less, worker, submitted and unscanne
         test_annotation(.execute, "email_sent"),
     };
     annotations[0].file = "list.ts";
-    annotations[0].binding = .{ .function = test_function(files[0].content, 1) };
+    annotations[0].binding = .{ .function = test_function(files[0].code, 1) };
     annotations[1].file = "create.ts";
-    annotations[1].binding = .{ .function = test_function(files[1].content, 1) };
+    annotations[1].binding = .{ .function = test_function(files[1].code, 1) };
     annotations[2].binding = .skipped;
     annotations[3].file = "email.ts";
     annotations[4].file = "sent.ts";
-    annotations[4].binding = .{ .function = test_function(files[2].content, 1) };
+    annotations[4].binding = .{ .function = test_function(files[2].code, 1) };
     const targets = [_]WorkerTarget{
         .{
             .worker = "send_email",
@@ -2433,7 +2440,7 @@ test "statuses_collect: a status that cannot be an enum field is an error, at it
         std.testing.allocator,
         &diagnostics,
         &.{handle},
-        &files,
+        &.{.{ .path = "t.ts", .code = content }},
         &op_statuses,
     );
     defer statuses.deinit();
@@ -2465,6 +2472,7 @@ test "statuses_collect: the status past the limit is an error, at its name" {
 
     const allocator = arena.allocator();
     var files: [count]FileRecord = undefined;
+    var codes: [count]CodeRecord = undefined;
     var annotations: [count]Annotation = undefined;
     var op_statuses: [count]OperationStatuses = undefined;
     for (0..count) |index| {
@@ -2476,6 +2484,7 @@ test "statuses_collect: the status past the limit is an error, at its name" {
         );
         const path = try std.fmt.allocPrint(allocator, "s{d}.ts", .{index});
         files[index] = .{ .path = path, .content = content };
+        codes[index] = .{ .path = path, .code = content };
         var handle = test_annotation(.execute, operation);
         handle.file = files[index].path;
         handle.file_index = @intCast(index);
@@ -2492,7 +2501,7 @@ test "statuses_collect: the status past the limit is an error, at its name" {
         std.testing.allocator,
         &diagnostics,
         &annotations,
-        &files,
+        &codes,
         &op_statuses,
     );
     defer statuses.deinit();
@@ -3782,10 +3791,11 @@ fn test_nondeterminism_check(content: []const u8, expected: []const Expected) !v
         &annotations,
     );
     const files = [_]FileRecord{.{ .path = "file.ts", .content = content }};
+    const code: CodeRecord = .{ .path = "file.ts", .code = content };
     try expect_errors(&files, &scanned, &.{});
 
     var diagnostics: Diagnostics = .{};
-    nondeterminism_check(&diagnostics, 0, files[0], annotations.items);
+    nondeterminism_check(&diagnostics, 0, code, annotations.items);
     try expect_errors(&files, &diagnostics, expected);
 }
 
@@ -4966,7 +4976,7 @@ test "route_body_returned_check: a route's `body` and `params` keys are refused,
 
     try std.testing.expectEqual(@as(u32, 0), result.errors);
 
-    route_body_returned_check(&result.diagnostics, result.annotations.items, &result.files);
+    route_body_returned_check(&result.diagnostics, result.annotations.items, &.{result.code()});
     // Only the returned object's own key: not a field of its `data`,
     // not an arrow's object, and not the other route's.
     // `params`, deleted, is refused the same way.
@@ -5012,7 +5022,7 @@ test "route_body_returned_check: an id written as 32 zeros" {
     defer free_test_scan(&result.annotations);
 
     try std.testing.expectEqual(@as(u32, 0), result.errors);
-    route_body_returned_check(&result.diagnostics, result.annotations.items, &result.files);
+    route_body_returned_check(&result.diagnostics, result.annotations.items, &.{result.code()});
     // In the object, and in the `const` it names; not in the data.
     try expect_errors(&result.files, &result.diagnostics, &.{ .{
         .kind = .route_id_zeros,
@@ -5415,7 +5425,7 @@ test "routes: another method, another path, or two patterns that differ are not 
         arena.allocator(),
         &result.diagnostics,
         result.annotations.items,
-        &result.files,
+        &.{result.code()},
     );
     try expect_errors(&result.files, &result.diagnostics, &.{});
 }

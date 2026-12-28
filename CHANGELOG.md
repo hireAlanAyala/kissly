@@ -6,6 +6,128 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+
+  The build reads a regular expression as one.
+
+  - A quote, a backtick, a brace or a slash in a regular expression no longer stops the build
+    with "has no body here": `.replace(/`/g, "")` and `/[{"']/.test(name)` build.
+  - Code after such a regular expression on its line is checked. A `Date.now()` there was not
+    seen, and built.
+  - A file that does not parse is refused with that one error, in a project with more than 64
+    errors too.
+
+- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+
+  `tiger-web dev` says when a page shows an old value of the server's.
+
+  - `sig back = ${value(order.back_cents)};` takes the server's value once, when the page is
+    loaded. When an update of a live page brings another and the page shows the signal, the page
+    and the terminal of `dev` name the signal, its file and line, and what to write instead.
+  - It is silent for a signal that the page's code or an answer sets, that nothing on the page
+    shows, or whose value is another at every render (a random one, the time).
+  - Only in `dev`. A real site checks nothing and says nothing.
+
+  A save under `dev` that changes only a page's markup is shown at once in the tabs that have a
+  live page open. They showed the old page until something was written.
+
+- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+
+  A test can make a cron late, and `tiger-web check` makes them late by itself.
+
+  - A written test keeps all crons together: two of every 30 seconds run in one instant, so
+    what one cron ends and another tidies is tidied in the same second, and no step stands
+    between. A server never has them so. The new step `end_overdue runs 20s late` makes that
+    cron's next run come 20 seconds after it is due, once; its later runs count from that
+    run, so it stays behind for the rest of the test. The other crons are not moved.
+  - The time is one second at least, and at most the cron's interval or five minutes, the
+    longer of the two: as late as a server's schedule makes a cron. A name that is no cron
+    is refused with the project's crons, a line with no time or no `late` with what to
+    write, a time past the most with the most.
+  - In half of its 32 runs `check` makes each cron late by seconds of its own, now and then
+    by up to five minutes, as after a run that failed. The other half is as it was. An
+    action that trusts what another cron has written by now is found where an `assert` or a
+    constraint says so, and is kept as a test that begins with its `runs late` lines.
+    Counted on the shop with twelve faults planted, 40 seeds: 447 finds before, 445 now.
+    Not found: such an action at the end of an hour's hold, in an application with many
+    crons (`docs/plans/our-gaps.md`).
+  - `gaps/cron-second` is closed: `bash src/scripts/gaps.sh` finds it.
+  - A test in `tigerweb/check/found/` that you changed and that cannot be read fails `check`,
+    and its last line now says so: "nothing went wrong; 1 test in tigerweb/check/found/
+    refused, see above". It could read "nothing went wrong" alone.
+  - The guide says that a written test keeps crons together, and that an action which
+    looks for lost work must call it lost only after longer than the worker's timeout.
+
+- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+
+  A test `check` made that you have edited is yours: it is never deleted, nor written over.
+
+  - A test in `tigerweb/check/found/` with a slip of the hand in it was said to "no longer fit
+    the project", and deleted. It is now refused as a test in `tests/` is, with the line that is
+    wrong, and stays as you left it. `check` fails until it is mended, or you delete it.
+  - One you edited whose mistake is then mended is not written over with the last answer.
+  - `check` knows its own by a copy of what it wrote (`tigerweb/check/found_written/`): a file
+    that is not that copy, byte for byte, is yours. In doubt it is kept. One nobody touched is
+    still filled in when it holds, and removed when its action is gone.
+
+- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+
+  `audit.txt` says `reached by`, not `tested by`.
+
+  - A rule's line said `tested by` when a test had got there, which is all `check` knows. In
+    an application with 22 mistakes that no test found, the action of 21 had every status
+    "tested by" a test. The line now says `reached by`, and `NOT REACHED` where it said `NOT
+    TESTED`: `grep "NOT REACHED" audit.txt`.
+  - An `assert` that `ran in` many tests held in each: none of them met the case it refuses.
+    The note at the top of the file and the guide say so.
+  - Your committed `audit.txt` is written anew by the next `tiger-web check`. The diff is these
+    words on every `rule` line and in the notes at the top, and the new lines of the entries
+    below. No step is new by it and none is lost, so nothing waits to be accepted: commit the
+    file.
+
+- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+
+  A test may end while a worker the clock asked for still runs.
+
+  - A worker that a cron's run asked for while time passed, or the failure action of a worker
+    that timed out then, no longer fails the test that ends before it does. Such tests ended in
+    a wait counted by hand to the second between a timeout and the next cron, and a change of
+    a retry time broke tests about something else. Those last lines can go.
+  - A worker that a step of the test asked for must still be ended: by its request, or by the
+    action that an end the test gave a worker ran. A request that asks for a worker it should
+    not is found as before.
+  - `audit.txt` names each worker that tests left running, and the tests: `left running ... at
+    the end of ...`. Nothing of those runs is tested there.
+  - The guide says what `ends timed out` does to the clock: it moves on by what was left of the
+    worker's timeout, and what falls due in that time runs.
+
+- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+
+  `audit.txt` says no more than the tests saw.
+
+  It is read for the rules no test would notice, and a line could be read as more than it knew.
+
+  - A line ends `, once` when one step of all your tests got there: the rule has been seen with
+    one set of values.
+  - An `assert` is `ran in`, and no longer `tested by`: it held there, and no test can expect one
+    to fail. One that never ran is `NOT RUN`.
+  - `NOT TOLD APART` names a field of a worker's `given` whose value the worker's row held in
+    more than one column, each time a test stated it. A half refund sent as the whole charge
+    had passed every test: all of them refunded in full, so what was owed and what was paid
+    were one number. The line names the two columns, and goes when a test states a `given`
+    where they differ.
+  - `ends` lines name each status, other than `ok` and without `keep: true`, of an action a
+    worker names: nothing is saved, and the failure action does not run. The work ends in
+    silence. They come from your code, tested or not.
+  - While a new step or a lost line waits for you, `audit.txt` is written all the same, and
+    says what your tests reach now. It said `NOT TESTED` of rules whose tests had just passed.
+    The lines that wait are marked: `grep "NOT ACCEPTED" audit.txt` shows every one, where the
+    message shows twenty. Accepting is still the `mv`.
+
+  Your `audit.txt` changes once, in these words. No step is new by it and none is lost.
+  (`tested by` and `NOT TESTED` in this entry are `reached by` and `NOT REACHED` since the
+  entry above.)
+
 - [#179](https://github.com/hireAlanAyala/tiger_web/pull/179)
 
   Files too large for a request: a photo, a contract (docs/guide/files.md).

@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const annotation_code = @import("annotation_code.zig");
 const scanner = @import("annotation_scanner.zig");
 const handle_checks = @import("annotation_handle_checks.zig");
 const sql = @import("annotation_sql.zig");
@@ -30,6 +31,8 @@ const TestHandle = struct {
     annotations: std.ArrayList(Annotation),
     diagnostics: Diagnostics,
     files: [1]File,
+    /// The file as the build's text checks have it.
+    code: []const u8,
     statuses: StatusSet,
 
     fn init(content: []const u8) !TestHandle {
@@ -44,11 +47,14 @@ const TestHandle = struct {
         returns: bool = false,
     };
 
-    fn init_checked(content: []const u8, checks: Checks) !TestHandle {
+    fn init_checked(source: []const u8, checks: Checks) !TestHandle {
+        const allocator = std.testing.allocator;
+        const content = (try annotation_code.code_read(allocator, test_path, source)).code;
         var handle: TestHandle = .{
+            .code = content,
             .annotations = std.ArrayList(Annotation).init(std.testing.allocator),
             .diagnostics = .{},
-            .files = .{.{ .path = test_path, .content = content }},
+            .files = .{.{ .path = test_path, .content = source }},
             .statuses = .{},
         };
         errdefer handle.deinit();
@@ -102,6 +108,7 @@ const TestHandle = struct {
             std.testing.allocator.free(ann.file);
         }
         handle.annotations.deinit();
+        std.testing.allocator.free(handle.code);
     }
 };
 
@@ -277,7 +284,7 @@ test "status: a string that is not lowercase letters, digits and _ is spelled wr
     });
 }
 
-test "status: the statuses of a handle are slices of its file, read where returned" {
+test "status: the statuses of a handle are slices of its code, read where returned" {
     const content = test_wrap(
         \\  return "sold_out";
         \\
@@ -287,7 +294,7 @@ test "status: the statuses of a handle are slices of its file, read where return
 
     const name = handle.statuses.get(0);
     try std.testing.expectEqualStrings("sold_out", name);
-    const span = Span.of(content, name);
+    const span = Span.of(handle.code, name);
     try std.testing.expectEqualStrings("sold_out", span.text(content));
 }
 

@@ -158,8 +158,7 @@ pub const texts_sdk = .{
         "its SQL is not found",
         "the build checks every statement an action runs, and this one would run unchecked",
         "write `db.query(`, `db.queryAll(` or `db.execute(` in one piece, in the body of " ++
-            "the function; a regular expression before it that holds a quote goes in a " ++
-            "constant above the annotation",
+            "the function",
     ),
     .render_reads_database = error_text(
         "a [render] uses `db`, which it is not given",

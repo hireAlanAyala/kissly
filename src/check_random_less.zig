@@ -39,7 +39,7 @@ pub fn steps_standing(
                 .worker_end => |*end| !std.mem.eql(u8, end.id.text, name.*) and
                     !given.contains(name.*),
                 .packs => true, // Its own, and it has no other.
-                .at, .after, .expect, .plays => unreachable,
+                .at, .after, .runs_late, .expect, .plays => unreachable,
             };
             if (!new) break false;
         } else true;
@@ -110,7 +110,7 @@ pub fn step_names_add(
             if (end.ending == .named) if (end.ending.named.data) |data| texts.push(data.text);
         },
         .packs => |*packs| try names.put(arena, packs.name.text, {}),
-        .at, .after, .expect => {},
+        .at, .after, .runs_late, .expect => {},
         .plays => unreachable,
     }
     for (texts.const_slice()) |text| {

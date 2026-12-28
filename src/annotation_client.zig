@@ -51,6 +51,7 @@ const builtin = @import("builtin");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
 
+const annotation_code = @import("annotation_code.zig");
 const scanner = @import("annotation_scanner.zig");
 const client_build = @import("client_build.zig");
 const closure_reader = @import("client_closure.zig");
@@ -96,6 +97,8 @@ pub fn check(
     arena: std.mem.Allocator,
     diagnostics: *diagnostic.List,
     annotations: []const Annotation,
+    /// The handler files' code, at the files' indexes.
+    codes: []const scanner.CodeRecord,
     files: *std.ArrayList(FileRecord),
     scan_dir: []const u8,
     options: Options,
@@ -108,8 +111,8 @@ pub fn check(
         } else false;
         try roots.append(.{ .file = @intCast(index), .page = page });
     }
-    const operations = try operations_of(arena, annotations, files.items);
-    const renders = try renders_of(arena, annotations, files.items);
+    const operations = try operations_of(arena, annotations, codes);
+    const renders = try renders_of(arena, annotations, codes);
     // Where the copy is laid out: known only for a directory that
     // exists, and one that holds no source is refused by the scan.
     const scan_path: ?[]const u8 = if (roots.items.len > 0)
@@ -191,7 +194,7 @@ fn source_is(path: []const u8) bool {
 fn operations_of(
     arena: std.mem.Allocator,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    codes: []const scanner.CodeRecord,
 ) ![]const client_build.Operation {
     var operations = std.ArrayList(client_build.Operation).init(arena);
     // `params` is the annotation's own list of names, in the scan's
@@ -219,7 +222,7 @@ fn operations_of(
             .path = match.pattern,
             .params = match.query_params,
             .live = ann.live,
-            .read = !scanner.operation_may_write(annotations, files, ann.operation),
+            .read = !scanner.operation_may_write(annotations, codes, ann.operation),
         });
     }
     return operations.items;
@@ -229,7 +232,7 @@ fn operations_of(
 fn renders_of(
     arena: std.mem.Allocator,
     annotations: []const Annotation,
-    files: []const FileRecord,
+    codes: []const scanner.CodeRecord,
 ) ![]const client_build.Render {
     var renders = std.ArrayList(client_build.Render).init(arena);
     for (annotations) |ann| {
@@ -241,7 +244,7 @@ fn renders_of(
         try renders.append(.{
             .file = ann.file_index,
             .body = function.body,
-            .read = !scanner.operation_may_write(annotations, files, ann.operation),
+            .read = !scanner.operation_may_write(annotations, codes, ann.operation),
         });
     }
     return renders.items;
@@ -516,6 +519,17 @@ fn test_files(
     return files;
 }
 
+fn test_codes(
+    arena: std.mem.Allocator,
+    files: []const FileRecord,
+) ![]const scanner.CodeRecord {
+    const codes = try arena.alloc(scanner.CodeRecord, files.len);
+    for (codes, files) |*code, file| {
+        code.* = try annotation_code.code_read(arena, file.path, file.content);
+    }
+    return codes;
+}
+
 test "annotation_client: the copy is what the scan read, and changes places after the hook" {
     var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_instance.deinit();
@@ -564,8 +578,9 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     var list: diagnostic.List = .{};
     const paths = [_][]const u8{ "handlers/page.ts", "handlers/deep/gone.ts" };
     var files_first = try test_files(arena, &paths);
+    const codes_first = try test_codes(arena, files_first.items);
     const render = [_]Annotation{test_render(0)};
-    const first = try check(arena, &list, &render, &files_first, "handlers/", options);
+    const first = try check(arena, &list, &render, codes_first, &files_first, "handlers/", options);
     const files = files_first.items;
     try testing.expectEqual(@as(u32, 0), list.errors_total);
     // The two helpers were read, and added to the scan's files.
@@ -629,7 +644,9 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     // leaves the copy and the client file that ran.
     try cwd.writeFile(.{ .sub_path = "handlers/page.ts", .data = page_v2 });
     var files_second = try test_files(arena, &.{"handlers/page.ts"});
-    const second = try check(arena, &list, &render, &files_second, "handlers", options);
+    const codes_second = try test_codes(arena, files_second.items);
+    const second =
+        try check(arena, &list, &render, codes_second, &files_second, "handlers", options);
     try testing.expectEqual(@as(u32, 0), list.errors_total);
     try write(arena, "handlers", files_second.items, second, options);
     const still = try cwd.readFileAlloc(arena, "tigerweb/run/handlers/page.ts", 1 << 20);
@@ -661,7 +678,8 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     const page_plain = "export const page = `<p>x</p>`;\n";
     try cwd.writeFile(.{ .sub_path = "handlers/page.ts", .data = page_plain });
     var files_third = try test_files(arena, &.{"handlers/page.ts"});
-    const third = try check(arena, &list, &render, &files_third, "handlers", options);
+    const codes_third = try test_codes(arena, files_third.items);
+    const third = try check(arena, &list, &render, codes_third, &files_third, "handlers", options);
     try testing.expectEqual(@as(u32, 0), list.errors_total);
     try testing.expectEqual(@as(usize, 0), third.output.pieces.len);
     try write(arena, "handlers", files_third.items, third, options);
@@ -677,7 +695,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
 
     // A scan that read no file in a sidecar's language has neither.
     var files_none = std.ArrayList(FileRecord).init(arena);
-    const none = try check(arena, &list, &.{}, &files_none, "handlers", options);
+    const none = try check(arena, &list, &.{}, &.{}, &files_none, "handlers", options);
     try testing.expect(none.scan_path == null);
     try write(arena, "handlers", files_none.items, none, options);
     try swap(arena, options);

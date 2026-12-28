@@ -71,6 +71,8 @@ pub const Kind = enum {
     status_never,
     worker_unknown,
     ending_never,
+    cron_unknown,
+    late_range,
     value_unknown,
     value_known,
     value_inside_text,
@@ -242,6 +244,15 @@ fn text_of(kind: Kind) Text {
             .title = "a step ends a worker as it never ends",
             .why = "a run can only name an action its own code names, or fail and be given " ++
                 "to its `// failed` action",
+        },
+        .cron_unknown => .{
+            .title = "a step makes a cron late that the project does not have",
+            .why = "a cron is named as its `// [cron]` line names it",
+        },
+        .late_range => .{
+            .title = "a step makes a cron later than a server does",
+            .why = "a server holds a cron back by its interval at most, or by five minutes " ++
+                "after a run that failed: a test of more shows what no server does",
         },
         .value_unknown => .{
             .title = "a `$name` has no value here",

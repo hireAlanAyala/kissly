@@ -319,6 +319,10 @@ fn places_verify(read: *const check_steps.Test, text: []const u8) void {
                 place_verify(packs.name, text);
             },
             .at, .after => {},
+            .runs_late => |late| {
+                place_verify(late.cron, text);
+                place_verify(late.time, text);
+            },
             .plays => |plays| {
                 place_verify(plays.who, text);
                 place_verify(plays.list, text);
@@ -434,6 +438,16 @@ fn action_random(
             ),
             .access = prng.enum_uniform(pack_name.Kind),
         } },
+        .runs_late => late: {
+            const unit = prng.enum_uniform(check_steps.After.Unit);
+            const most = check_steps.late_seconds_max / unit.seconds();
+            const count = prng.range_inclusive(u32, 1, if (prng.boolean()) 100 else most);
+            break :late .{ .runs_late = .{
+                .cron = try name_random(arena, prng),
+                .time = .{ .text = "" },
+                .late = .{ .count = @min(count, most), .unit = unit },
+            } };
+        },
         // A list plays none.
         .plays => if (file == .list)
             .{ .after = .{ .count = 1, .unit = .m } }

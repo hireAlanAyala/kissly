@@ -35,7 +35,7 @@ const paths_shown_max = 12;
 
 /// `Project` gives `Operation` (with `is_worker`), `routes`,
 /// `operation_statuses`, `worker_failures`, `worker_operations`,
-/// `request_body_max` and `uses_pack`, as `app.zig` does.
+/// `cron_intervals_ms`, `request_body_max` and `uses_pack`, as `app.zig` does.
 pub fn BeforeType(comptime Project: type) type {
     return struct {
         const Before = @This();
@@ -114,6 +114,7 @@ pub fn BeforeType(comptime Project: type) type {
                     .at => |at| before.at_check(at, step.line, index == 0),
                     .after => |after| before.now_seconds += after.seconds(),
                     .packs => |*packs| try before.packs_check(packs),
+                    .runs_late => |*late| try before.runs_late_check(late),
                     .plays => |*plays| try before.plays_check(plays, step.line, index == 0),
                 }
             }
@@ -532,6 +533,73 @@ pub fn BeforeType(comptime Project: type) type {
             before.now_seconds = seconds;
         }
 
+        /// A cron of the project, and no later than a server's own schedule
+        /// ever holds one back (`cron.Schedule.invariants`): its interval,
+        /// or the longest wait after a run that failed.
+        fn runs_late_check(before: *Before, late: *const check_steps.RunsLate) Error!void {
+            const operation = project_shapes.operation_from_name(Operation, late.cron.text);
+            const interval_ms = if (operation) |found|
+                Project.cron_intervals_ms[@intFromEnum(found)]
+            else
+                null;
+            if (interval_ms == null) {
+                const crons = try before.crons_list();
+                if (crons.len == 0) return before.refuse(
+                    .cron_unknown,
+                    late.cron,
+                    "not a cron",
+                    .{},
+                    "the project has no cron: one is `// [cron] .{s}` and `// every 30s` " ++
+                        "above its `[prefetch]` and `[handle]`",
+                    .{late.cron.text},
+                );
+                return before.refuse(
+                    .cron_unknown,
+                    late.cron,
+                    "not a cron",
+                    .{},
+                    "the project's crons: {s}",
+                    .{crons},
+                );
+            }
+            const most_seconds = @max(interval_ms.?, protocol.cron_backoff_max_ms) /
+                std.time.ms_per_s;
+            assert(most_seconds <= check_steps.late_seconds_max);
+            assert(late.late.seconds() > 0);
+            if (late.late.seconds() <= most_seconds) return;
+            try before.refuse(.late_range, late.time, "more than {s}", .{
+                try before.seconds_text(most_seconds),
+            }, "`{s}` is `// every {s}`: write at most `{s} runs {s} late`", .{
+                late.cron.text,
+                try before.seconds_text(interval_ms.? / std.time.ms_per_s),
+                late.cron.text,
+                try before.seconds_text(most_seconds),
+            });
+        }
+
+        fn crons_list(before: *Before) Error![]const u8 {
+            var crons: std.ArrayListUnmanaged(Operation) = .empty;
+            @setEvalBranchQuota(project_shapes.branches_max);
+            for (comptime std.enums.values(Operation)) |operation| {
+                if (Project.cron_intervals_ms[@intFromEnum(operation)] == null) continue;
+                try crons.append(before.arena, operation);
+            }
+            return before.tags_list(crons.items);
+        }
+
+        /// A length of time as a step writes it: in the largest unit that
+        /// holds it whole.
+        fn seconds_text(before: *Before, seconds: u64) Error![]const u8 {
+            assert(seconds > 0);
+            if (seconds % std.time.s_per_hour == 0) {
+                return std.fmt.allocPrint(before.arena, "{d}h", .{seconds / std.time.s_per_hour});
+            }
+            if (seconds % std.time.s_per_min == 0) {
+                return std.fmt.allocPrint(before.arena, "{d}m", .{seconds / std.time.s_per_min});
+            }
+            return std.fmt.allocPrint(before.arena, "{d}s", .{seconds});
+        }
+
         // --- The values of `$names` ---
 
         fn name_known(before: *const Before, name: []const u8) bool {
@@ -835,7 +903,8 @@ const testing = std.testing;
 const SqliteStorageType = @import("framework/storage.zig").SqliteStorageType;
 
 /// A project of each kind of action: two that share a path by another
-/// method, one with an id, and a worker with one action it names and one it fails to.
+/// method, one with an id, a worker with one action it names and one it fails to,
+/// and two crons: one of every 30 seconds and one of every hour.
 const TestProject = struct {
     const Operation = enum(u16) {
         list_lamps = 0,
@@ -845,6 +914,8 @@ const TestProject = struct {
         ship_lamp = 4,
         lamp_shipped = 5,
         ship_failed = 6,
+        tidy_lamps = 7,
+        count_lamps = 8,
 
         fn is_worker(operation: Operation) bool {
             return operation == .ship_lamp;
@@ -860,11 +931,17 @@ const TestProject = struct {
     };
     const operation_statuses = [_][]const Status{
         &.{.ok}, &.{.ok},               &.{ .ok, .not_found }, &.{ .ok, .sold_out },
-        &.{},    &.{ .ok, .not_found }, &.{.ok},
+        &.{},    &.{ .ok, .not_found }, &.{.ok},               &.{.ok},
+        &.{.ok},
     };
-    const worker_failures = [_]?Operation{ null, null, null, null, .ship_failed, null, null };
+    const worker_failures = [_]?Operation{
+        null, null, null, null, .ship_failed, null, null, null, null,
+    };
     const worker_operations = [_][]const Operation{
-        &.{}, &.{}, &.{}, &.{}, &.{.lamp_shipped}, &.{}, &.{},
+        &.{}, &.{}, &.{}, &.{}, &.{.lamp_shipped}, &.{}, &.{}, &.{}, &.{},
+    };
+    const cron_intervals_ms = [_]?u32{
+        null, null, null, null, null, null, null, 30_000, 3_600_000,
     };
     const request_body_max = 64;
     const uses_pack = true;
@@ -921,6 +998,10 @@ test "check: a test of what the project has is let through" {
         "at 2000-01-01 00:00\nafter 1h\nat 2000-01-01 01:00",
         "ann packs $photo jpg 48213 public\nann POST /lamps {\"name\": \"$photo\"}\n" ++
             "    -> make_lamp ok\nexpect SELECT id FROM lamps WHERE name = $photo\n    -> a",
+        // A cron is late by its interval at most, or by the five minutes
+        // a server holds one back after a run that failed.
+        "tidy_lamps runs 1s late\ntidy_lamps runs 5m late\ncount_lamps runs 1h late",
+        "at 2000-01-01 00:00\ncount_lamps runs 3600s late\nafter 1h",
     }) |steps| {
         var refusals: Refusals = .{};
         const text = try test_check(arena, steps, &refusals);
@@ -1020,6 +1101,23 @@ test "check: what the project does not have is refused, at its place" {
             "is the whole text",
             "ship_lamp $lamp ends threw\n  given {\"a\": \"id-$lamp\"}\n  -> ship_failed ok",
         },
+        // No cron: an action, a worker, and a name the project has not.
+        .{ .cron_unknown, "make_lamp", "crons: tidy_lamps, count_lamps", "make_lamp runs 1s late" },
+        .{ .cron_unknown, "ship_lamp", "crons: tidy_lamps, count_lamps", "ship_lamp runs 1s late" },
+        .{ .cron_unknown, "tidy", "crons: tidy_lamps, count_lamps", "tidy runs 20s late" },
+        // Later than its interval, and than a failed run's five minutes.
+        .{
+            .late_range,
+            "301s",
+            "`tidy_lamps` is `// every 30s`: write at most `tidy_lamps runs 5m late`",
+            "tidy_lamps runs 301s late",
+        },
+        .{
+            .late_range,
+            "61m",
+            "`count_lamps` is `// every 1h`: write at most `count_lamps runs 1h late`",
+            "count_lamps runs 61m late",
+        },
         .{ .value_known, "lamp", "another name", "let lamp = SELECT 1" },
         .{ .value_known, "lamp", "another name", "ann packs $lamp jpg 1 public" },
         .{
@@ -1107,6 +1205,7 @@ test "check: a file is added only where the project takes them" {
         const operation_statuses = TestProject.operation_statuses;
         const worker_failures = TestProject.worker_failures;
         const worker_operations = TestProject.worker_operations;
+        const cron_intervals_ms = TestProject.cron_intervals_ms;
         const request_body_max = TestProject.request_body_max;
         const uses_pack = false;
     };

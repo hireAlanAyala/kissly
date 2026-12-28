@@ -20,13 +20,14 @@
 //! visitors of one of a few operations, with a cookie naming one of a
 //! few users (so the caps are hit, and a session change is crossed),
 //! close one, change a visitor's session (ending its streams), commit
-//! to random tables, run a first render, ask which stream to re-render
-//! and start it or fail to send it, pass the time limit of a render in
-//! flight, end a render (a page, the same page, a failure answered, or
-//! one cut short), end a send, send a heartbeat, end a stream that has
-//! lived its time or whose send is overdue, and turn on or off a
-//! connection waiting for a slot. After every step the machine's state
-//! must be the model's. Checked besides:
+//! to random tables, pair a process of the same code or of another, run
+//! a first render, ask which stream to re-render and start it or fail
+//! to send it, pass the time limit of a render in flight, end a render
+//! (a page, the same page, a failure answered, or one cut short), end a
+//! send, send a heartbeat, end a stream that has lived its time or
+//! whose send is overdue, and turn on or off a connection waiting for a
+//! slot. After every step the machine's state must be the model's.
+//! Checked besides:
 //!
 //! - Places: a request is refused exactly when the caps are full, and
 //!   its retry is within what the refusals of the window allow. A
@@ -75,6 +76,8 @@ const Model = struct {
     rerender: ?u8,
     /// Commits so far: what the machine's counter must be.
     counter: u64,
+    /// The handlers' code of the last process that paired.
+    code: u128,
     /// The newest refusals' ticks, a ring. Only counts up to the most
     /// that changes the retry matter, and one more.
     refusals: [refusal_ring_size]u64,
@@ -116,6 +119,10 @@ const Model = struct {
         /// Tables written since the counter it holds; since dispatch.
         dirty: TableSet,
         dirty_dispatch: TableSet,
+        /// The handlers changed since the page it holds was dispatched;
+        /// since dispatch.
+        code_old: bool,
+        code_old_dispatch: bool,
         checksum: u128,
         failures: u32,
         /// The tick from which it may be rendered again.
@@ -148,6 +155,8 @@ const Model = struct {
         .counter_dispatch = 0,
         .dirty = 0,
         .dirty_dispatch = 0,
+        .code_old = false,
+        .code_old_dispatch = false,
         .checksum = 0,
         .failures = 0,
         .render_after = 0,
@@ -174,7 +183,8 @@ const Model = struct {
     }
 
     fn due(stream: *const Stream) bool {
-        return stream.rendered and stream.dirty & stream.reads != 0;
+        if (!stream.rendered) return false;
+        return stream.code_old or stream.dirty & stream.reads != 0;
     }
 
     fn eligible(model: *const Model, stream: *const Stream, now: u64, waiting: bool) bool {
@@ -273,6 +283,7 @@ const Stats = struct {
     first_failed: u64 = 0,
     first_retries: u64 = 0,
     sent: u64 = 0,
+    codes: u64 = 0,
     unchanged: u64 = 0,
     failed: u64 = 0,
     backoff_capped: u64 = 0,
@@ -319,6 +330,8 @@ const Action = enum {
     close,
     session,
     commit,
+    /// A request process pairs, of the code there was or of another.
+    pair,
     render_first,
     rerender,
     render_end,
@@ -385,6 +398,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         assert(stats.refused_all > 0);
         assert(stats.floods > 0);
         assert(stats.sent > 0);
+        assert(stats.codes > 0);
         assert(stats.unchanged > 0);
         assert(stats.failed > 0);
         assert(stats.backoff_capped > 0);
@@ -448,6 +462,7 @@ const Harness = struct {
                 .streams = .{Model.stream_free} ** streams_max,
                 .rerender = null,
                 .counter = 0,
+                .code = 0,
                 .refusals = undefined,
                 .refusals_count = 0,
                 .rerender_dispatched_ns = 0,
@@ -471,6 +486,7 @@ const Harness = struct {
                 .close = prng.range_inclusive(u64, 0, 5),
                 .session = prng.range_inclusive(u64, 1, 3),
                 .commit = prng.range_inclusive(u64, 1, 20),
+                .pair = prng.range_inclusive(u64, 1, 2),
                 .render_first = prng.range_inclusive(u64, 1, 20),
                 .rerender = prng.range_inclusive(u64, 1, 30),
                 .render_end = prng.range_inclusive(u64, 1, 30),
@@ -529,6 +545,7 @@ const Harness = struct {
                 .close => harness.step_close(),
                 .session => harness.step_session(),
                 .commit => harness.step_commit(),
+                .pair => harness.step_pair(),
                 .render_first => harness.step_render_first(),
                 .rerender => harness.step_next(true),
                 .render_end => harness.step_render_end(failure_ratio),
@@ -935,6 +952,19 @@ const Harness = struct {
         }
     }
 
+    fn step_pair(harness: *Harness) void {
+        const code = harness.prng.range_inclusive(u128, 1, 3);
+        harness.streams.handlers_paired(code);
+        if (code == harness.model.code) return;
+        harness.model.code = code;
+        harness.stats.codes += 1;
+        for (&harness.model.streams) |*stream| {
+            if (stream.state == .free) continue;
+            stream.code_old = true;
+            if (stream.rendering) stream.code_old_dispatch = true;
+        }
+    }
+
     /// Of eight tables, and now and then the shared bit or every one.
     fn tables_random(harness: *Harness) TableSet {
         const prng = harness.prng;
@@ -960,6 +990,7 @@ const Harness = struct {
         stream.rendering = true;
         stream.counter_dispatch = harness.model.counter;
         stream.dirty_dispatch = 0;
+        stream.code_old_dispatch = false;
     }
 
     /// Ask which stream to re-render, check the answer, and start it
@@ -1133,6 +1164,7 @@ const Harness = struct {
                 stream.checksum = page.checksum;
                 stream.counter_held = stream.counter_dispatch;
                 stream.dirty = stream.dirty_dispatch;
+                stream.code_old = stream.code_old_dispatch;
                 stream.failures = 0;
                 stream.due_since = null;
                 stream.render_after = harness.now + constants.live_render_gap_ticks;
@@ -1288,6 +1320,7 @@ const Harness = struct {
         } else unreachable;
         for (&harness.streams.entries) |*entry| {
             if (entry.state != .open) continue;
+            assert(entry.handlers == harness.streams.handlers_changes);
             var rest = entry.reads;
             while (rest != 0) : (rest &= rest - 1) {
                 assert(harness.commits.written_at[@ctz(rest)] <= entry.counter);

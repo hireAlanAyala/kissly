@@ -906,12 +906,50 @@ Fixed in that round: `src/client_build_review_test.zig`. Left:
   `argument_read`, `literal_read`, `space_skip`) walk the bytes of a
   body, for Zig and TypeScript alike, telling code from strings and
   comments themselves (`annotation_handle_checks.zig` has a third such
-  reader, with its own guess at where a regular expression begins).
-  The first two know no regular expression: one that holds
-  a quote, a backtick or `//` (`/"/.test(v)`) is read as the start of
-  a string or a comment, and the code after it on that line, or to the
-  next such character, is not seen. Their headers say so and say each
-  check errs towards refusing; that is argued per check, not built in.
+  reader). What a regular expression holds is blanked for them before
+  they read, from the tree (`annotation_code.zig`). What else they
+  misread, each tried on 2026-12-28, and the first input of the set
+  "Ordinary code, and a planted mistake behind it" (`mvp-2.md`).
+
+  Refused though valid:
+  - `` `${a ? `{` : ""}` ``, a brace in a template in a hole:
+    `function_without_body`.
+  - `` `${/* ` */ a}` ``, a backtick in a comment in a hole:
+    `handle_return_missing`.
+  - ``// it`s`` in a hole, the same in a line comment:
+    `handle_return_missing`.
+  - `a: for (;;) break a;`, a label: `handle_return_missing`.
+  - `{ fetch(a) { ... } }`, a method of one's own: `outside_reached`.
+  - `#fetch() { ... }`, a private one: `outside_reached`.
+  - `{ worker(a) { ... } }`, the same: `worker_not_called`.
+  - `éfetch(1)`, a letter that is not ASCII before a word they look
+    for: `outside_reached`.
+  - `édb.execute(s)`, the same: `sql_not_literal`.
+
+  Not seen by the build, and stopped at run time, in a handle under
+  `tiger-web check` (the guard, `ambient.ts`, in the build's words):
+  - `Date.now()` after a `//` comment that a lone CR ends.
+  - `Date.now()` after a `//` comment that U+2028 ends.
+  - `Date /* x */ .now()`.
+  - `Date?.now()`.
+  - `Date.now?.()`.
+  - `Date["now"]()`, and `Math["random"]()`.
+  - `(Date.now)()`.
+  - `(0, Date.now)()`.
+  - `D\u0061te.now()`.
+  - `fetch(...)` after a lone CR, and `globalThis["setTimeout"](...)`.
+  - `return "a_new_status";` after a lone CR: the sidecar refuses the
+    status, as one the build did not read.
+
+  Not seen by the build, and not stopped at run time either (the guard
+  has no wrapper for a promise; the action answers `ok`):
+  - `p["then"](f)`.
+  - `p?.then?.(f)`.
+  - `p.then(f)` after a lone CR.
+  - `new /* x */ Promise(f)`.
+  - `new (Promise)(f)`.
+  - `new Promise(f)` after a lone CR.
+
   What they decide: which calls run SQL and with what literal
   (`calls_check`, the read and write sets), a worker's outcomes and
   uses, `async`, the nondeterminism globals, what a sidecar's
