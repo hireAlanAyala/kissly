@@ -360,6 +360,10 @@ From `syntax-audit.md` unless said otherwise.
   between charged and declined. It is to carry the answer to one action,
   `payment_answered`, and `docs/guide/workers.md` with it
   (`../internal/decision-workers-carry.md`).
+- [ ] One set of worker pages out of three: the site's Workers (Rust, what a
+  worker is) and Small workers (TypeScript, how to write one), and the
+  guide's `workers.md` (693 lines, everything). One short page to start
+  with, one to look things up in.
 - [ ] `ctx.dispatch` becomes `ctx.call` (owner, 2026-12-27): which call of
   which page this action is. "Dispatch" is our word, and in React it is
   something one does, not something one reads. Breaking: the SDK, the guide,
