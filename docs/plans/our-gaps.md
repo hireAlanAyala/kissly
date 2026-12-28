@@ -15,6 +15,7 @@ readers each).
 | A page's script runs in no test | second building, and an attack | pounds sent for pence; a cancel button that never works | open: page tests, being built |
 | `audit.txt` says "tested" of a rule tested one way only | second building | half refunds that no test saw | open, being mended |
 | A test must end at a second counted by hand | every mending | nothing; it cost the most repeated edits | open, being mended |
+| Random requests go little further than the tests showed them | second building, tests taken away | none of 16 planted faults found; an `assert` a fault made false was reached in none of 4 cases | open, no design. Worker endings, new, found 1 of 5 where the older tool found none |
 | A test cannot lose a worker without its end | both buildings | work that is never asked for again | open: stage 3, crashes |
 | A test cannot stand at a second between two runs of a cron | both buildings | an offer taken at the moment it ends | open, no design |
 | A worker's own code runs in no test | both buildings | a lost answer taken for a no | open; put off by the owner: a worker is kept small and decides nothing (`../internal/decision-workers-carry.md`) |

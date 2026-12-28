@@ -15,10 +15,12 @@ experiment finds is mended before the next stage starts.**
 1. A new agent builds the application from our documents alone.
 2. A second agent, who knows the business rules, attacks it.
 3. What got through is mended, and it is attacked again: three turns at most.
+   When complaints fall on one part twice, its rules are written again as a
+   whole.
 
-The same three numbers are written down each time: the share of the effort
-spent on Kissly and not on the business, the broken rules that got
-through, and the turns until none did. **Before reading them, sort each
+The same numbers are written down each time: the share of the effort spent
+on Kissly and not on the business, the faults of ours that an attack found,
+and the faults that a mending made. **Before reading them, sort each
 fault into ours and the developer's**
 (`../internal/decision-grading-tools.md`): only the first kind says anything
 about Kissly. Ours go on the list in `our-gaps.md`, and stay there until
