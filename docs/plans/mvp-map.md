@@ -15,10 +15,12 @@ experiment finds is mended before the next stage starts.**
 1. A new agent builds the application from our documents alone.
 2. A second agent, who knows the business rules, attacks it.
 3. What got through is mended, and it is attacked again: three turns at most.
+   When complaints fall on one part twice, its rules are written again as a
+   whole.
 
-The same three numbers are written down each time: the share of the effort
-spent on Kissly and not on the business, the broken rules that got
-through, and the turns until none did. **Before reading them, sort each
+The same numbers are written down each time: the share of the effort spent
+on Kissly and not on the business, the faults of ours that an attack found,
+and the faults that a mending made. **Before reading them, sort each
 fault into ours and the developer's**
 (`../internal/decision-grading-tools.md`): only the first kind says anything
 about Kissly. Ours go on the list in `our-gaps.md`, and stay there until
@@ -51,6 +53,13 @@ Not under 10%, and one run: the gain is about the size of the method's
 error. The faults were business rules; none was a double booking, a double
 charge or a lost save. Turn 1 mended all ten. The second attacker found
 ten more, three of them made by the mending. Turn 2 is being mended.
+
+**Experiment 1b: a year of changes** (owner, 2026-12-28: the first build is
+the easiest part; our tools are for the time after). The same application,
+finished, gets one wanted change after another: a new rule, a rule changed, a
+table changed with data in it, a new Kissly. Each is made by a new agent that
+has never seen it. What is counted: `../internal/decision-grading-tools.md`,
+"Grade the years". Being designed.
 
 **Kissly's own gaps it showed**, mended now (owner, 2026-12-28: "Fix our
 own gaps"):

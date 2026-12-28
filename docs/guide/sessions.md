@@ -10,7 +10,8 @@ Every request knows two things about the browser that sent it:
 
 What a user is, and how they prove it, is yours: a table of accounts,
 a login code, a password. The framework only remembers, in the cookie,
-which user a browser signed in as.
+which user a browser signed in as. The default is a code sent by email,
+whole in [Signing in with a code](sign-in-with-a-code.md).
 
 ## Reading them
 
@@ -131,8 +132,6 @@ return { status: "ok", session: { revoke: userId } };
 // Sign out every other browser, and keep this one signed in.
 return { status: "ok", session: { signIn: ctx.user, revoke: true } };
 ```
-
-The example's `src/logout_everywhere.ts` does the second.
 
 - Every browser signed in as that user before the revoke is signed out
   on its next request, and its live pages are closed at once.

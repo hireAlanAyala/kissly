@@ -94,7 +94,10 @@ export function handle(_ctx: HandleContext): string {
 - `prefetch` does not run its query. It returns it, under a name, and
   the server runs it. `render` finds the rows under that name, in
   `ctx.prefetched.items` ([prefetch](prefetch.md)).
-- `handle` has nothing to decide here, so it says `"ok"`.
+- `handle` has nothing to decide here, so it says `"ok"`. A `handle` may
+  be left out: keep its line, `// [handle] .list_items`, with no function
+  under it, and it answers `"ok"`. The other three are always written; a
+  `prefetch` with nothing to read is `return {};`.
 
 ## The page
 
@@ -443,6 +446,8 @@ and the handler makes it polite. Put `[ctx.id, ctx.visitor]` back.
 - [After a write](after-a-write.md): everything `page` can do, and how
   to show what changed.
 - [Pagination](pagination.md): this list, when it is longer than a page.
+- [Forms](forms.md): every kind of field, and a form for each row.
+- [Signing in with a code](sign-in-with-a-code.md), sent by email.
 - [Sessions](sessions.md): signing in and out.
 - [Workers](workers.md): sending an email, charging a card, anything
   that waits.
@@ -454,5 +459,6 @@ and the handler makes it polite. Put `[ctx.id, ctx.visitor]` back.
 - [What the build says when it refuses](build-errors.md): every error,
   with an example.
 
-`examples/first-app` in the framework's source is this app, finished.
-`examples/ecommerce-ts` is a whole shop.
+On GitHub:
+[this app, finished](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/first-app),
+and [a whole shop](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/ecommerce-ts).

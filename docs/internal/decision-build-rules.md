@@ -51,6 +51,8 @@ on 2026-12-25), so a new one has to earn its place.
 4. **Would a better error do?** A wish for a command, a flag or a
    generator is answered first with an error that says more (owner,
    2026-12-25, `decision-database.md`).
+5. **Was it turned down before?** `decision-rejected-checks.md` has those
+   that did not meet the bar, and why.
 
 ## How a rule finds out
 
