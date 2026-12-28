@@ -145,8 +145,9 @@ Two things come before the first real server (owner, 2026-12-28):
   machine that never saw it, and puts a site live on another: small memory, a
   second version with a changed table, a bad version and the way back, a
   reboot, a kill in the middle of saves, a full disk, a backup restored on a
-  new machine. A first round runs now, to find what is obvious; the last one
-  has to pass with nothing asked, before experiment 4.
+  new machine. The first round is done, and what it found is being mended
+  (`fresh-machines.md`); the last one has to pass with nothing asked, before
+  experiment 4.
 
 **Experiment 4: the owner's own application**, on a real server. Does it
 hold up in real use?
