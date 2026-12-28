@@ -172,9 +172,11 @@ three are ranked in stage 1 and begun):
   fresh machines.
 
 - **A benchmark of one's own application.** A baseline, and a guard against
-  getting slower: a kept file says what is measured, by its own scenes or a
-  program of the developer's, against an earlier version of the application run
-  in turn on the same machine. Designed; the words are the owner's to choose.
+  getting slower. The benchmark is a program of the developer's, in the
+  language they write already; Kissly runs it against an earlier version of
+  the application and this one, in turn on the same machine, and compares.
+  No file format of ours for it (owner, 2026-12-28). The first design had one,
+  so the command is to be designed again, smaller.
 
 **Experiment 4: the owner's own application**, on a real server. Does it
 hold up in real use?
