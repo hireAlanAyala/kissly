@@ -672,6 +672,12 @@ pub const Runner = struct {
         if (before) |found| try runner.learn.?.request_after(end.ending.named.action.text, found);
         assert(runner.sim.driver.ending == null);
         try runner.step_done(null);
+        // A run of `check`'s own expects nothing: the worker has ended,
+        // and what its action came to is read from the step
+        // (`check_random.zig`). Held to `ok`, an end that was ignored, or
+        // whose action failed, would be left out of the run as a step
+        // that did nothing, and its mistake with it.
+        if (!runner.expects) return null;
 
         const action: App.Operation = switch (end.ending) {
             .named => |named| App.Operation.from_string(named.action.text).?,

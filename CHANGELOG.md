@@ -6,6 +6,38 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#176](https://github.com/hireAlanAyala/tiger_web/pull/176)
+
+  `tiger-web check` ends every worker in every way it can end.
+
+  - A worker that one of its requests asks for is ended `threw`, `no answer` and `timed out`,
+    whether a test of yours ends it so or not, and in each action it names that a test ends it
+    with, with that test's data. Each ending is given first in two of the 32 runs at least, and
+    a run gives a worker its endings in turn. Your failure action, and the actions a worker
+    names, are tried on rows you did not think of.
+  - A mistake in an action that a worker's end runs is found. It was passed over: a run left out
+    an end whose action did not answer `ok`, and what that action had done wrong with it.
+  - A worker is followed. While it runs, a run sends one to three requests about its row and
+    then ends it: what is done to an order while its bank is asked is done before the bank
+    answers. After it ended, a run sends requests about its row again, and a worker asked for
+    again for the same id (a retry) is ended a second time: the same way first, then each
+    other way.
+  - A request is sent again where a repeat matters: straight after its answer (a button
+    pressed twice), after the worker it asked for has ended, and after other requests wrote
+    to its row (a delivery come late); now and then from another person, which stands in for
+    the browser that never got its answer. A repeat that only saves twice is not reported:
+    whether that is wrong is yours to say, with a constraint or an `assert`.
+  - A run ends quietly. When it has sent its requests, every worker that still runs is ended,
+    and time passes once so that each cron runs on what the ends left: no work is left to an
+    answer nobody saw.
+  - The server's error line for a failure action that did not commit (`dispatch held`) is
+    printed as the found test is played, and no longer once for every random run that came
+    to the same mistake.
+  - When a process of the random runs ends before it says what it found, a line says how: the
+    signal that ended it, or its exit code. The message guessed at memory.
+  - The report names the ends no run gave, on `never ended` lines: an action a worker names that
+    no test ends it with, and a worker none of the requests asked for.
+
 - [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
 
   A project has one shape, and `tiger-web dev` alone starts it.

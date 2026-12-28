@@ -219,6 +219,7 @@ comptime {
     _ = @import("check_random_less.zig");
     _ = @import("check_random_tables.zig");
     _ = @import("check_random_inputs.zig");
+    _ = @import("check_random_endings.zig");
     _ = @import("check_random_steps.zig");
     _ = @import("replay_command.zig");
 

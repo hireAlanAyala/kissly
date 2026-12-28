@@ -63,18 +63,21 @@ fn cores_few_expect(shell: *Shell, project: []const u8, expected: Expected) !voi
     try check_expect(shell, project, 0, expected);
 }
 
-/// What `check` prints, without the actions it says nothing sent and the
-/// statuses it says nothing reached. Which these are is the luck of the
+/// What `check` prints, without the actions it says nothing sent, the
+/// statuses it says nothing reached and the ends it says no worker had.
+/// Which these are is the luck of the
 /// random requests, and any change of the SDK's source draws others: no
 /// test may state them. What is certain is held here: they stand right
 /// before the line that counts the requests, and are cut at twenty of
 /// each kind, which says how many more.
 pub fn missed_left_out(arena: std.mem.Allocator, stdout: []const u8) ![]const u8 {
     const shown_max = 20;
-    const more = " more: grep \"NOT TESTED\" audit.txt\n";
+    const more_audit = " more: grep \"NOT TESTED\" audit.txt\n";
     const at = missed_find(stdout) orelse return stdout;
     var rest = stdout[at..];
     for (missed_kinds) |kind| {
+        // The ends no run gave a worker are in no list to look in.
+        const more = if (kind.ptr == missed_kinds[2].ptr) " more\n" else more_audit;
         var count: u32 = 0;
         while (std.mem.startsWith(u8, rest, kind)) : (count += 1) {
             const end = std.mem.indexOfScalar(u8, rest, '\n').? + 1;
@@ -95,7 +98,7 @@ pub fn missed_left_out(arena: std.mem.Allocator, stdout: []const u8) ![]const u8
     return std.mem.concat(arena, u8, &.{ stdout[0..at], rest });
 }
 
-const missed_kinds = [_][]const u8{ "never sent     ", "never reached  " };
+const missed_kinds = [_][]const u8{ "never sent     ", "never reached  ", "never ended    " };
 
 /// Where the first line of what was missed begins. A line begins with its
 /// kind: a note may say "never answered" in its middle.

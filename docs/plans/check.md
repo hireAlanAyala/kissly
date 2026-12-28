@@ -328,9 +328,21 @@ Taken from the advisers, the owner's to change:
       first version does".
 - [ ] A step a random run takes that `audit.txt` does not have fails (rule
       3 of the list an auditor reads).
-- [ ] Workers' ends.
+- [x] Workers' ends: every ending of every worker, 2026-12-28. See "What
+      the workers' endings found".
 - [ ] `maybe`.
-- [ ] A crash and the request sent again, the quiet end.
+- [x] The request sent again, and the quiet end, 2026-12-28. No crash is
+      played: what a crash is to an application is a worker's ending and a
+      request sent again (`check-crashes-design`). See "Twice and late",
+      "The request again" and "The quiet end".
+- [ ] A line in `audit.txt` for a worker ended by an action that answered
+      another status than `ok` (nothing saved, the failure action not
+      run): a fact, no judgement. Moved from this work (the design's step
+      5) to the branch `check-honest`, which owns `audit.txt`; the two
+      sentences for `../guide/workers.md` ("How a run ends") to the branch
+      `guide-gaps-2`. The design's `sent again` lines are not built
+      (ruled 2026-12-28): from random runs they would change with the
+      seed, and from written tests they are too few to be worth a line.
 - [ ] Runs that keep going until stopped.
 
 ## What the first version does
@@ -373,6 +385,170 @@ other twelve break a rule about money, time or words that no `assert`
 states, and those a request cannot show by itself. Every seed found one or
 two that the list does not have: an id used again that the database
 refuses, when a login code is asked for or a room is closed.
+
+## What the workers' endings found
+
+Built 2026-12-28 (`src/check_random_endings.zig`), the first step of "a
+worker's every ending, and the request sent again". Every worker a request
+asks for is ended `threw`, `no answer` and `timed out`, and in each action
+it names that a test ends it with, with that test's data. A run is dealt
+the ending it gives a worker first, and gives the next one to each it ends
+after: two of the 32 runs at least begin with each.
+
+Two things were wrong before it, and both hid what an ending finds:
+
+- **A mistake in an action a worker's end runs was passed over.** A run
+  left out an end whose action did not answer `ok`, and the mistake with
+  it. Of five faults planted in such actions the check before this found
+  none, in ten seeds.
+- **Two orders were told the same charge.** A test's `{"charge_id":
+  "ch_1"}` was given to every order a run ended so; the shop's index of
+  charges refused the second, and that was reported as the shop's mistake
+  (3 seeds of 10). What a worker's data makes new is now made new for each
+  end, as a request's is.
+
+Six faults planted at once in the shop's `payment_*`, `image_*` and
+`order_email_*` actions, each needing one ending, ten seeds:
+
+| Fault | Needs | Found |
+|---|---|---|
+| `payment_failed` asserts | a failed charge of an order over 200.00 | 10 |
+| `image_failed` asserts | `no answer` | 10 |
+| `payment_declined` asserts | a declined order of three lines | 6 |
+| `order_email_failed` asserts | `no answer` | 4 |
+| `payment_charged` writes no row | a charged order over 200.00 | 3 |
+| `image_failed` writes no row | `threw`, a product with none in stock | 1 |
+
+The design asked for 8 of 10 each, and its own three faults (an order
+still pending, a cancelled order, an empty reason) cannot be planted: the
+shop refuses a cancel while a charge runs, and a worker's data is not
+changed (ruled). Why four fall short was looked for before anything was
+changed, by counting each run's ends: a check ends `charge_payment` about
+130 times, `process_image` about 15 and `send_order_email` 1 to 3, since
+few runs complete an order. An ending is given often enough only where the
+worker is asked for often enough, and a fault that also needs a rare row
+needs both at once. Three ways of dealing (the dealt ending first and then
+the run's own weights; the dealt ending most of the time; in turn) came to
+the same within what ten seeds can tell, so the simplest was kept. What
+moves these is more ends, which the quiet end adds, and reaching deeper
+rows, which is the generator's.
+
+The twelve faults of the first version, measured again: 101 of 120 before
+and 101 after (10, 8, 10, 10, 11, 11, 10, 10, 11, 10), eight found by
+every seed as before. The shop as it is: nothing, ten seeds. Time: none
+that can be measured (ten seeds twice, processor seconds 31.3 and 29.5
+before, 29.9 and 30.6 after).
+
+### Twice and late
+
+Built 2026-12-28. A run follows a worker on its row (`Pursuit` in
+`src/check_random_steps.zig`), by a share of its own of the workers it
+sees begin and of those it ends:
+
+- **Late**: one to three requests that name the worker's row, by the
+  run's own weights and mostly from the person who wrote to it, and then
+  the worker's end.
+- **Twice**: after an end, one to three requests that name the row, half
+  of them by an action that was seen to ask for this worker in the run
+  (learned from which request a worker began after; no table says it).
+  When the worker runs again for the same id it is ended at once: the
+  same way as before in the first runs, then one further along in its
+  endings, so that the runs come to every pair.
+
+Two faults planted in the shop, ten seeds: a second failed charge of one
+order (`payment_failed` asserts) 10; a product deleted while its image is
+processed (`image_failed` writes no row) 7, and 8 once a run follows from
+a fifth to all of the workers that begin, as it does those it ends, and
+no longer from none to three fifths. The seven had a cause that was
+counted: a check asks for `process_image` about 15 times, a third of them
+were followed, and one request in eight about a product deletes it. The
+six faults of the endings, measured again with this: 10, 10, 9, 9, 5, 3
+(they were 10, 10, 6, 4, 3, 1): a row that is followed is reached
+deeper. The twelve: 100 of 120. The shop as it is: nothing.
+
+The fuzzer's stand-in application has no retry, so a second end is tried
+by the unit test and by the planted fault, not by the fuzzer.
+
+### The request again
+
+Built 2026-12-28. A repeat (one request in a hundred to one in ten, by
+the run) is the last request, one whose row a later request of the run
+wrote to, or one of the last four as before. The request that asked for
+a worker is sent again after the worker's end, half the time before each
+of the requests that follow its row, so straight after the end or after
+other requests wrote to the row. One repeat in five is from another
+person: the browser that never got its answer cannot be written in a
+test, and a second browser stands in (ruled).
+
+The design's two faults do not measure this step: `order_exists` taken out
+of `create_order`, and a `retry_payment` that fails pressed twice, were
+found by 10 seeds of 10 before it (the first version's repeats and the
+second end) and by 10 after. The shop's own tests catch both, and were
+taken out to measure. Two that need a place, ten seeds, before and after:
+`create_order` again after its charge ended 10 and 10; `create_order`
+again after the order was cancelled 4 and 7 (5 with the asking request
+only straight after the end: sending it after the row's other requests
+too is what moved it). The second stays under 8 because an order is
+cancelled 7 to 11 times in a check: its charge must be declined first.
+
+A cancel that puts the stock back twice (it only saves twice) is not
+reported, by any of ten seeds; the shop as it is: nothing.
+
+### The quiet end
+
+Built 2026-12-28. When a run has sent its requests, each worker that
+still runs is ended, with the ending whose turn it is; then time passes
+once, as long as the longest cron's interval, so that each cron runs on
+what the ends left; and what began in that time is ended too. The design
+said a day of clock: with the shop's cron of every minute that is 1,440
+runs of it for each of the 32 runs, so the time is the longest interval
+when that is 64 runs of crons or fewer, and else the shortest.
+
+What it adds in the shop is small, and the design's fault for it cannot
+be planted: an action cannot know that its worker was still running at
+the end. Counted instead, ten seeds: a run ends most of its workers
+itself (four may run at once, and a followed one is ended), so the quiet
+end ends 0 to 5 more in a whole check, of about 150. 317 runs of 320 end
+with no dispatch left and none held; three leave two or three that no
+step can end (an id no step names, or two alike). A dispatch is held when
+a failure action does not commit, which is a mistake that is reported
+where it happens.
+
+Not covered by a test: that the runs call the quiet end. The generator's
+part has its unit test and the fuzzer plays it after every run of its
+own; the call in `run_make` is seen only in the counts above.
+
+All four steps together, ten seeds each: the six faults of the endings
+10, 10, 8, 6, 5, 2; the two of twice and late 10 and 8; the repeat after
+a cancel 7; the twelve 101 of 120; the shop as it is nothing. Time added
+to the shop's check: none that can be measured (medians of ten seeds,
+twice: 6.2 and 4.3 seconds before, 5.2 and 4.2 after, on a busy machine).
+
+Five of these miss the design's 8 seeds of 10, and are not met:
+
+| Fault | Found | What it needs that is rare |
+|---|---|---|
+| `order_email_failed` asserts | 6 | a completed order: 1 to 3 in a check |
+| `payment_charged` writes no row | 5 | a charge of an order over 200.00 |
+| `image_failed` writes no row | 2 | `threw`, on a product with none in stock |
+| the repeat after a cancel | 7 | a declined charge, then the cancel |
+| a second decline of one order (below) | 6 | one pair of endings in five |
+
+A check that passes does not say these five kinds of mistake are absent:
+with one seed it finds the weakest one time in five. Each needs a row the
+generator seldom makes as well as an ending, and no dealing of endings
+moved them; what would is the generator reaching deeper rows, which is
+not part of this work.
+
+### Two faults nothing was tuned on
+
+Planted after the four steps were built, ten seeds each. A product edited
+after its image failed (`update_product` asserts): 10. A second decline
+of one order (`payment_declined` asserts): 6. The second needs a decline,
+a retry among the one to three requests that follow the order, and the
+pair's second ending to be a decline again, which is one pair in five:
+about one such order in a check. A fault that stands on one pair of
+endings of one worker is found by most checks, not by each.
 
 ## What the test of the inputs found
 
