@@ -54,6 +54,13 @@ error. The faults were business rules; none was a double booking, a double
 charge or a lost save. Turn 1 mended all ten. The second attacker found
 ten more, three of them made by the mending. Turn 2 is being mended.
 
+**Experiment 1b: a year of changes** (owner, 2026-12-28: the first build is
+the easiest part; our tools are for the time after). The same application,
+finished, gets one wanted change after another: a new rule, a rule changed, a
+table changed with data in it, a new Kissly. Each is made by a new agent that
+has never seen it. What is counted: `../internal/decision-grading-tools.md`,
+"Grade the years". Being designed.
+
 **Kissly's own gaps it showed**, mended now (owner, 2026-12-28: "Fix our
 own gaps"):
 
