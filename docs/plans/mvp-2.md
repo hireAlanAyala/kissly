@@ -1,5 +1,8 @@
 # MVP 2.0: what is in progress, next, loose and put off
 
+**The map, in order and under simple names: `mvp-map.md`.** This page is
+the detail behind it.
+
 2026-12-26. The one list of what is left before someone else runs Kissly
 on their own computer, with tools that show their application is right.
 What it is all for: `../internal/mission.md`.
@@ -38,7 +41,9 @@ Each line points to where the thing is worked out. A line that says
 - [x] Recipes in the docs, and the first: #157.
 - [x] Every SQL statement checked, and the database's promises listed: #158.
 - [x] A site's data in a folder, one server on it by any name: #159.
-- [x] The list an auditor reads, `audit.txt` (`check.md`).
+- [x] The list an auditor reads, `audit.txt` (`check.md`): #162.
+- [x] Backup, restore, and saves rescued when the database's file is
+  replaced or deleted (`keep-the-data.md`, step 4): #163.
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Merged 2026-12-27 in #141: the
   frame checksum, reading a browser's headers, the check of a page for
