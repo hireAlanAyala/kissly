@@ -1131,18 +1131,18 @@ fn expect_failure_recorded(
     try shell.cwd.access("tigerweb/dev/bin/tiger-web", .{});
 
     const reference_hex = try shell.fmt("{x:0>32}", .{reference});
-    const listing = try shell.exec_stdout("{cli} failures .", .{ .cli = cli_exe });
+    const listing = try shell.exec_stdout("{cli} failures", .{ .cli = cli_exe });
     try std.testing.expect(std.mem.indexOf(u8, listing, reference_hex) != null);
     try std.testing.expect(std.mem.indexOf(u8, listing, ".request_stamp") != null);
     const shown = try shell.exec_stdout(
-        "{cli} failures . {prefix}",
+        "{cli} failures {prefix}",
         .{ .cli = cli_exe, .prefix = reference_hex[0..12] },
     );
     try std.testing.expect(std.mem.indexOf(u8, shown, reference_hex) != null);
     try std.testing.expect(std.mem.indexOf(u8, shown, "[handle] .request_stamp") != null);
     try std.testing.expect(std.mem.indexOf(u8, shown, "handle_render") != null);
     const raw = try shell.exec_stdout(
-        "{cli} failures --raw . {prefix}",
+        "{cli} failures --raw {prefix}",
         .{ .cli = cli_exe, .prefix = reference_hex[0..12] },
     );
     // The bytes are the frames the file holds (the shell drops a lone
@@ -1153,7 +1153,7 @@ fn expect_failure_recorded(
     try std.testing.expect(std.mem.eql(u8, raw, frames[0..raw.len]));
 }
 
-/// `dev` records every call (`--failures-calls`): a successful request
+/// `dev` records every call (`--failures=calls`): a successful request
 /// of `operation` has a call record, its CALL and answer kept, and its
 /// writes' log entry named. `tiger-web failures` lists it only with
 /// `--calls`, and shows it by its reference.
@@ -1190,11 +1190,11 @@ fn expect_call_recorded(shell: *Shell, project: []const u8, operation: u16) !voi
     defer shell.popd();
 
     const reference_hex = try shell.fmt("{x:0>32}", .{header.reference});
-    const failures_only = try shell.exec_stdout("{cli} failures .", .{ .cli = cli_exe });
+    const failures_only = try shell.exec_stdout("{cli} failures", .{ .cli = cli_exe });
     try std.testing.expect(std.mem.indexOf(u8, failures_only, reference_hex) == null);
     try std.testing.expect(std.mem.indexOf(u8, failures_only, "  answered") == null);
     const listing = try shell.exec_stdout(
-        "{cli} failures --calls .",
+        "{cli} failures --calls",
         .{ .cli = cli_exe },
     );
     const line_start = std.mem.indexOf(u8, listing, reference_hex) orelse
@@ -1207,7 +1207,7 @@ fn expect_call_recorded(shell: *Shell, project: []const u8, operation: u16) !voi
     try std.testing.expect(std.mem.indexOf(u8, line, "  request  answered  ") != null);
     try std.testing.expect(std.mem.endsWith(u8, line, " ms") or std.mem.endsWith(u8, line, ")"));
     const shown = try shell.exec_stdout(
-        "{cli} failures . {prefix}",
+        "{cli} failures {prefix}",
         .{ .cli = cli_exe, .prefix = reference_hex[0..12] },
     );
     try std.testing.expect(std.mem.indexOf(u8, shown, "outcome           answered") != null);
@@ -1369,7 +1369,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // A success: the same answer, exit 0.
     {
         const hex = try shell.fmt("{x:0>32}", .{create_reference});
-        const replay = try shell.exec_raw("{cli} replay . {prefix}", .{
+        const replay = try shell.exec_raw("{cli} replay {prefix}", .{
             .cli = cli_exe,
             .prefix = hex[0..12],
         });
@@ -1382,7 +1382,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     }
     // A dispatch: the same answer, and its worker is not run.
     {
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{stamp_reference}),
         });
@@ -1391,7 +1391,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // Two trips: both CALLs, in their order; `--call` takes one.
     {
         const hex = try shell.fmt("{x:0>32}", .{find_reference});
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
@@ -1402,7 +1402,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
             "call function     handle_render",
         }, &.{});
         try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, replay.stdout, "same: "));
-        const second = try shell.exec_raw("{cli} replay --call=2 . {reference}", .{
+        const second = try shell.exec_raw("{cli} replay --call=2 {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
@@ -1413,7 +1413,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // A throw: the failure as recorded, and its error with its stack,
     // pointing into the handler's source.
     {
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{thrown_reference}),
         });
@@ -1430,7 +1430,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // not what a fresh process gives, and the difference is decoded. The
     // handler's print is shown.
     {
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{seen_reference}),
         });
@@ -1446,7 +1446,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
 
     // Refusals, each with exit 2 and its reason.
     {
-        const unknown = try shell.exec_raw("{cli} replay . 00000000deadbeef", .{
+        const unknown = try shell.exec_raw("{cli} replay 00000000deadbeef", .{
             .cli = cli_exe,
         });
         try std.testing.expectEqual(@as(u8, 2), unknown.term.Exited);
@@ -1457,13 +1457,13 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
         ) != null);
 
         const hex = try shell.fmt("{x:0>32}", .{create_reference});
-        const call_absent = try shell.exec_raw("{cli} replay --call=3 . {reference}", .{
+        const call_absent = try shell.exec_raw("{cli} replay --call=3 {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
         try replay_expect(call_absent, 2, &.{"no record of CALL 3"}, &.{});
 
-        const worker_run = try shell.exec_raw("{cli} replay . {reference}", .{
+        const worker_run = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{worker_run_reference}),
         });
@@ -1474,7 +1474,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // same verdict. Damaged, it is refused.
     {
         const hex = try shell.fmt("{x:0>32}", .{seen_reference});
-        try shell.exec("{cli} failures --export=seen.record . {reference}", .{
+        try shell.exec("{cli} failures --export=seen.record {reference}", .{
             .cli = cli_exe,
             .reference = hex,
         });
@@ -1505,7 +1505,7 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     {
         try dir.writeFile(.{ .sub_path = "src/ping.ts", .data = ping_source });
         try shell.exec("{cli} build", .{ .cli = cli_exe });
-        const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{create_reference}),
         });
@@ -1578,7 +1578,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
     // process does. Run beside the server. The handlers' output is held
     // back.
     {
-        const replay = try shell.exec_raw("{cli} replay --all .", .{ .cli = cli_exe });
+        const replay = try shell.exec_raw("{cli} replay --all", .{ .cli = cli_exe });
         try replay_expect(replay, 0, &.{
             " same, 0 different; skipped ",
             "  skipped 1: a worker's run (never replayed)\n",
@@ -1626,7 +1626,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
                 "since); skipped ",
             "  skipped 1: a worker's run (never replayed)\n",
             "Each CALL ran in a process of its own.",
-            "tiger-web replay . <reference>",
+            "tiger-web replay <reference>",
         }, &.{ "count_seen handle: seen=", try shell.fmt("{x:0>32} CALL 1", .{
             primed_reference,
         }) });
@@ -1639,7 +1639,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
 
     // An exported record is replayed the same way.
     {
-        try shell.exec("{cli} failures --export=seen.record . {reference}", .{
+        try shell.exec("{cli} failures --export=seen.record {reference}", .{
             .cli = cli_exe,
             .reference = seen_hex,
         });
@@ -1653,7 +1653,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
 
     // --all takes no reference.
     {
-        const replay = try shell.exec_raw("{cli} replay --all . {reference}", .{
+        const replay = try shell.exec_raw("{cli} replay --all {reference}", .{
             .cli = cli_exe,
             .reference = seen_hex,
         });
@@ -1661,7 +1661,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
     }
 }
 
-/// `tiger-web replay --all .`, from the project's directory,
+/// `tiger-web replay --all`, from the project's directory,
 /// as `shell.exec_raw` runs it, but failed past a time limit, where
 /// `exec_raw` would wait forever for a run that never ends. The limit
 /// is the bound of the one CALL that loops (10 s) and the rest of the
@@ -1672,7 +1672,7 @@ fn all_exec_bounded(shell: *Shell, project: []const u8) !std.process.Child.RunRe
     var child = try shell.spawn(.{
         .stdout_behavior = .Pipe,
         .stderr_behavior = .Pipe,
-    }, "{cli} replay --all .", .{ .cli = cli_exe });
+    }, "{cli} replay --all", .{ .cli = cli_exe });
     var poller = std.io.poll(shell.gpa, enum { stdout, stderr }, .{
         .stdout = child.stdout.?,
         .stderr = child.stderr.?,
@@ -2296,7 +2296,7 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         const line = std.mem.count(u8, dot_tigerweb_new, "\n") + 1;
         const said = try shell.fmt(
             ".tigerweb:{d}: unknown key `body_mx`; did you mean `body_max`? " ++
-                "The keys are: version, data, body_max",
+                "The keys are: version, data, body_max, failures_max",
             .{line},
         );
         if (std.mem.indexOf(u8, build.stderr, said) == null) {
@@ -2771,7 +2771,7 @@ test "example shop: a visitor signs in with a code, is signed in on later reques
     try shell.pushd(project);
     defer shell.popd();
 
-    const replay = try shell.exec_raw("{cli} replay . {reference}", .{
+    const replay = try shell.exec_raw("{cli} replay {reference}", .{
         .cli = cli_exe,
         .reference = try shell.fmt("{x:0>32}", .{code_reference}),
     });

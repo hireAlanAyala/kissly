@@ -1,9 +1,9 @@
-//! `tiger-web failures <folder> [<reference>] [--calls] [--call=<n>] [--raw]`:
+//! `tiger-web failures [<reference>] [--calls] [--call=<n>] [--raw]`:
 //! reads the failure record (`framework/failure_record.zig`) and prints
 //! it.
 //!
 //! With no reference: every failure, newest first, one line each; with
-//! `--calls`, the call records too (`--failures-calls`), each marked
+//! `--calls`, the call records too (`--failures=calls`), each marked
 //! `call <n>`. With a reference (all 32 digits, or a prefix of at least
 //! 8 that only one reference begins with): every record of it, oldest
 //! first, each in full, every field of its header by name, its failure
@@ -410,7 +410,7 @@ fn frames_absent_write(out: anytype, header: *const SlotHeader) !void {
     if (header.slot_kind == @intFromEnum(failure_record.SlotKind.worker_run)) {
         return out.writeAll("frames            not kept: a worker's run keeps none\n");
     }
-    try out.writeAll("frames            not kept (--failures-inputs)\n");
+    try out.writeAll("frames            not kept (--failures=inputs)\n");
 }
 
 /// A failure the sidecar answered: its class (`protocol.FailureClass`),

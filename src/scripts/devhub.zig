@@ -388,7 +388,8 @@ fn run_sla_benchmark(shell: *Shell) !SlaMetrics {
     // stderr carries log output. The stderr newline count is our
     // `bench_log_lines` metric (analog of TB's `replica log lines`).
     const bench_captured = shell.exec_stdout_stderr(
-        "zig-out/bin/tiger-web benchmark --port={port} --connections=64 --requests=50000",
+        "zig-out/bin/tiger-web benchmark --port={port} --connections=64 --requests=50000 " ++
+            "--ops=create_product:80,list_products:20",
         .{ .port = port },
     ) catch |err| {
         log.err("SLA benchmark: `tiger-web benchmark` failed: {s}", .{@errorName(err)});

@@ -82,7 +82,7 @@ failed: a person votes for an item once
    |                 ^^ it answered `already_voted`
    |
    = page: { message : You have already voted for Milk. }
-   = again: tiger-web replay tigerweb/check/runs/one_vote 10ea073de9aa
+   = again: tiger-web replay --data=tigerweb/check/runs/one_vote 10ea073de9aa
 
 1 of 1 test failed
 ```
@@ -391,7 +391,7 @@ failed: complete_order: an `assert` in it did not hold
   |                       ^^ `complete_order` gave no status: an `assert` in it did not hold
   |
   = complete_order: [handle] .complete_order: assertion failed (at src/complete_order.ts:45:3)
-  = again: tiger-web replay tigerweb/check/runs/complete_order_assert 10ea073de9aa
+  = again: tiger-web replay --data=tigerweb/check/runs/complete_order_assert 10ea073de9aa
   = keep: mv tigerweb/check/found/complete_order_assert.test tests/
 ```
 

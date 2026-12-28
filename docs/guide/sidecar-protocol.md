@@ -379,7 +379,7 @@ panic outside a phase, an exception in its own loop) does not answer:
 it ends its process, and the server fails the CALLs that process held
 and starts another, as for any process that ends.
 
-On a server started with `--failures-on-page` (what `tiger-web dev`
+On a server started with `--development` (what `tiger-web dev`
 passes), an `assertion` stops the server: its record is written, its
 failure page sent, then the server exits with code 3, and `dev` says
 the record's text and starts it again at the next save. A worker's

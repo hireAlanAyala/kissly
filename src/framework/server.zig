@@ -274,7 +274,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             /// A server that started no sidecar process has every
             /// request slot quarantined (`Processes.sidecar_process_gone`).
             slots_quarantined,
-            /// A development server (`--failures-on-page`) met an
+            /// A development server (`--development`) met an
             /// assertion: recorded, its page sent (piece 9.5,
             /// `Failures.AssertionStop`). Its exit code is its own, for
             /// `tiger-web dev` to wait for the next save.
@@ -553,9 +553,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         wal: ?*Wal,
         /// The failure record (`failure_record.zig`), when the server
         /// keeps one: set after `init` by whoever opened it, as
-        /// `wire_sidecar` is called after it (main.zig, `--failures`).
+        /// `wire_sidecar` is called after it (main.zig, `failures_max`).
         failures: ?*FailureWriter = null,
-        /// Failure pages show their record (`--failures-on-page`).
+        /// Failure pages show their record (`--development`).
         failure_development: ?*failure_page.Development = null,
         /// The words of the failure being told, where they are made of
         /// more than one part (`Failures.answered_failure`,

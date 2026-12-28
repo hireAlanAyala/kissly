@@ -109,7 +109,7 @@ running together.
 - **The development key.** With `SECRET_KEY` unset the server uses its
   development default, and the values follow from the reference, as a
   cookie can be forged. The warning at start says so.
-- **A recorded CALL holds the seed.** With `--failures-inputs` the
+- **A recorded CALL holds the seed.** With `--failures=inputs` the
   failure record keeps the exact CALL; it reproduces every value the
   operation drew. That is the point (replay), and it makes those files
   as sensitive as the values: a login code drawn this way is as secret

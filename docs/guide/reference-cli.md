@@ -82,16 +82,16 @@ Usage:
   tiger-web start     --data=<folder> [options]
   tiger-web trace     --max=<size> :<port>
   tiger-web trace     <file>.json
-  tiger-web schema    --data=<folder> reset
+  tiger-web schema    [--data=<folder>] reset
   tiger-web backup    --data=<folder> <file>
   tiger-web restore   --data=<folder> <file>
   tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
-                      <data> [<reference>]
+                      [--data=<folder>] [<file>] [<reference>]
   tiger-web replay    --handlers=<command> [--call=<n>]
-                      <data> [<reference>]
-  tiger-web replay    --handlers=<command> --all <data>
+                      [--data=<folder>] [<file>] [<reference>]
+  tiger-web replay    --handlers=<command> --all [--data=<folder>] [<file>]
   tiger-web replay    --handlers=<command> <file>.json
-  tiger-web benchmark [options]
+  tiger-web benchmark --ops=<mix> [options]
 
   create     Make a new site's database, once, in <folder>: a folder on a
              disk of this machine, outside the project, as /var/lib/shop.
@@ -104,7 +104,8 @@ Usage:
                          create. Always given: a start makes no
                          database
     --development        The data is there to be thrown away: a database
-                         is made when there is none, in any folder.
+                         is made when there is none, in any folder,
+                         and a failure's page shows its record.
                          dev passes it: never on a server users reach
     --sidecar=<path>     The processes that run the handlers are
                          started by something else, and connect to
@@ -116,17 +117,16 @@ Usage:
                          The clock is right and the last save's time,
                          ahead of it, is not: saves go on from the
                          clock's time. Holds on that day (UTC) only
-    --failures=<n>       Slots of the failure record, each one
-                         failure (256, at most 16384; 0 keeps none)
-    --failures-inputs    Keep each failure's CALL and answer, the
-                         user's input with them
-    --failures-calls     Keep every CALL a sidecar answered, not only
-                         failures (implies --failures-inputs)
-    --failures-on-page   Show a failure's record on its page. For
-                         development: never on a server users reach
-    --log-debug          Log debug messages too
-    --log-trace          Log each request's timings (needs --log-debug)
-    --log-quiet          Log only warnings and errors
+    --failures=<what>    What is kept of what fails: failures (that it
+                         failed, and why), inputs (also the call the
+                         action got and its answer, the user's input
+                         with them) or calls (also every call that did
+                         not fail) (failures). How many are kept is
+                         failures_max in .tigerweb
+    --log=<level>        What is logged: warn (warnings and errors), info
+                         (also what the server does), debug (also each
+                         connection) or trace (also how long each
+                         request took) (info)
     --trace              Trace from the start until the bound, to a
                          file named as the trace command's is (below)
     --trace-max=<size>   The trace file's bound, needed with --trace
@@ -141,10 +141,11 @@ Usage:
              action) with its count, total, median, p99 and longest,
              the slowest single spans, and whether the trace reached
              its bound. Exit 0: read; 1: refused, or not a trace
-  schema     reset: delete the database of --data, every row of it, and
-             what its log holds. create makes a new one, and dev its
-             own. Its tables are changed by start, from the migrations
-             the server was built with
+  schema     reset: delete the database of the project's data (data in
+             .tigerweb), or of --data, every row of it, and what its
+             log holds. create makes a new one, and dev its own. Its
+             tables are changed by start, from the migrations the
+             server was built with
   backup     Write the database of --data, as it is at one moment, to
              <file>: while the server runs or not. The copy is read
              through before it has its name, is its owner's alone to
@@ -155,11 +156,13 @@ Usage:
              Stopped half way, a start refuses, and the same command
              ends it. Workers that had not finished in the backup are
              said, by name, and not run
-  failures   The failure record of <data>, the folder a server was started
-             on (. for dev's), or a record's own file, one moved aside
-             or exported too: every failure, newest first, and with
-             --calls every call recorded too (--failures-calls); with a reference (8 to 32
-             of its hex digits), its records in full, one per CALL
+  failures   The failure record of the project's data (data in .tigerweb),
+             or of --data=<folder>, the folder a server was started
+             on, or a record's own file, one moved aside or exported:
+             every failure, newest first, and with --calls every call
+             recorded too (start --failures=calls); with a reference
+             (8 to 32 of its hex digits; a file of such a name is
+             given as ./<file>), its records in full, one per CALL
              (--call=<n>: CALL n's only); --raw writes one record's
              CALL then its answer to stdout (--call=<n> picks it when
              there are several); --export=<file> copies its records to
@@ -171,9 +174,9 @@ Usage:
              CALLs again (every CALL of the reference, or --call=<n>):
              what they print, then whether they answer as recorded,
              and what differs. Opens no database, applies nothing,
-             runs no worker. <data> is as for failures. --handlers is
-             the shell command that runs
-             them (tiger-web replay gives the TypeScript SDK's). Exit
+             runs no worker. Which record is as for failures.
+             --handlers is the shell command that runs them
+             (tiger-web replay gives the TypeScript SDK's). Exit
              0: every answer the recorded one; 1: one differs; 2:
              refused, or the handlers could not answer. --all: every
              record that can be replayed, oldest first, each CALL in
@@ -189,12 +192,15 @@ Usage:
              handler threw, or the SDK's limits); 2: the file was
              refused, or the handlers could not answer
   benchmark  Closed-loop HTTP load test: throughput and latencies. Its requests
-             are the framework's own shop's: another project has none
+             are the framework's own shop's: another project has none.
+             It writes, so it loads only a server started with
+             --development, whose data is there to be thrown away:
+             start --development --data=<a new folder>
+    --ops=<mix>          The actions and their weights, as
+                         create_product:80,list_products:20
     --port=<n>           The port of the server to load (3000)
     --connections=<n>    Connections held open (128)
     --requests=<n>       Requests sent in all (100000)
-    --ops=<mix>          The actions and their weights
-                         (create_product:80,list_products:20)
 ```
 
 ### `tiger-web create`
@@ -208,19 +214,14 @@ Arguments, in order: `<data>`.
 | Flag | Takes | When not given |
 |---|---|---|
 | `--port` | a number | 3000 |
-| `--log-debug` | nothing | off |
-| `--log-trace` | nothing | off |
-| `--log-quiet` | nothing | off |
+| `--log` | `warn` or `info` or `debug` or `trace` | `info` |
 | `--trace` | nothing | off |
 | `--trace-max` | text | not set |
 | `--sidecar` | text | not set |
 | `--data` | text | not set |
 | `--development` | nothing | off |
 | `--clock-is-right` | text | not set |
-| `--failures` | a number | 256 |
-| `--failures-inputs` | nothing | off |
-| `--failures-calls` | nothing | off |
-| `--failures-on-page` | nothing | off |
+| `--failures` | `failures` or `inputs` or `calls` | `failures` |
 | `--workers` | a number | 4 |
 
 ### `tiger-web trace`
@@ -235,7 +236,7 @@ Arguments, in order: `<target>`.
 
 | Flag | Takes | When not given |
 |---|---|---|
-| `--data` | text | required |
+| `--data` | text | not set |
 
 Arguments, in order: `<action>`.
 
@@ -263,8 +264,9 @@ Arguments, in order: `<file>`.
 | `--calls` | nothing | off |
 | `--call` | a number | not set |
 | `--export` | text | not set |
+| `--data` | text | not set |
 
-Arguments, in order: `<data>` `<reference>` (optional).
+Arguments, in order: `<file>` (optional) `<reference>` (optional).
 
 ### `tiger-web replay`
 
@@ -273,8 +275,9 @@ Arguments, in order: `<data>` `<reference>` (optional).
 | `--handlers` | text | not set |
 | `--call` | a number | not set |
 | `--all` | nothing | off |
+| `--data` | text | not set |
 
-Arguments, in order: `<path>` `<reference>` (optional).
+Arguments, in order: `<file>` (optional) `<reference>` (optional).
 
 ### `tiger-web benchmark`
 
@@ -283,4 +286,4 @@ Arguments, in order: `<path>` `<reference>` (optional).
 | `--port` | a number | 3000 |
 | `--connections` | a number | 128 |
 | `--requests` | a number | 100000 |
-| `--ops` | text | `create_product:80,list_products:20` |
+| `--ops` | text | required |

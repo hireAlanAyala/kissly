@@ -483,7 +483,7 @@ the request fails with the reason.
 
 Two things it is not. With the development key (`SECRET_KEY` unset) the
 values can be worked out from what a failure page shows, as cookies can
-be forged. And a kept input (`--failures-inputs`) holds the seed, so it
+be forged. And a kept input (`--failures=inputs`) holds the seed, so it
 reproduces every value the action drew: a code drawn this way is as
 secret as those files. A value passed to a prefetch query makes the
 action take two round trips. A `[worker]` function is not given

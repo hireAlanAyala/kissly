@@ -23,6 +23,23 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     "file:tigerweb/node"`, a folder that `tiger-web` writes. `npm ci` no longer removes it.
   - Every command works from any folder inside the project.
 
+- [#NNN](https://github.com/hireAlanAyala/tiger_web/pull/NNN)
+
+  Every command knows the project's data, and each choice of a command is one flag.
+
+  - `tiger-web failures`, `replay` and `schema reset` read the data of `.tigerweb` when you name no
+    folder: `tiger-web replay 3f9a0c51`. `--data=<folder>` names another.
+  - Breaking: they take no folder as a plain word. It was `tiger-web failures . 3f9a0c51`.
+  - Breaking: `start --log=warn|info|debug|trace`. It was `--log-quiet`, `--log-debug`, and
+    `--log-debug --log-trace`.
+  - Breaking: `start --failures=failures|inputs|calls`. It was `--failures-inputs` and
+    `--failures-calls`, and `--failures=<n>` was a count: that is `failures_max = <n>` in
+    `.tigerweb`, read at each start, so a change of it needs no build.
+  - Breaking: a failure's page shows its record on a server started with `--development`, and on no
+    other. `--failures-on-page` is gone.
+  - Breaking: `benchmark` needs `--ops`, and loads only a server started with `--development`: it
+    writes thousands of rows, and they stay.
+
 - [#172](https://github.com/hireAlanAyala/tiger_web/pull/172)
 
   A page's code knows whether its call was done.

@@ -3,7 +3,7 @@
 //! the record it keeps (`framework/failure_record.zig`, held in memory
 //! here), carry the same reference. A request that succeeds is not
 //! recorded. Every record says how long its CALL took, in ticks; and
-//! with failure pages showing their record (`--failures-on-page`), the
+//! with failure pages showing their record (`--development`), the
 //! page shows it, while a page without is the production page, byte for
 //! byte.
 
@@ -1439,12 +1439,12 @@ test "failures: the development page shows the record, both forms, its error tex
         try expect_contains(body, "error      " ++ hostile_escaped ++ "</pre>");
         try expect_contains(body, try std.fmt.bufPrint(
             &line_buffer,
-            "tiger-web failures &#39;my shop/tiger_web.db&#39; {s}</pre>",
+            "tiger-web failures --data=&#39;my shop/tiger_web.db&#39; {s}</pre>",
             .{hex},
         ));
         try expect_contains(body, try std.fmt.bufPrint(
             &line_buffer,
-            "tiger-web replay &#39;my shop/tiger_web.db&#39; {s}</pre>",
+            "tiger-web replay --data=&#39;my shop/tiger_web.db&#39; {s}</pre>",
             .{hex},
         ));
         // Nothing of the text is markup, or a line of the event stream.
@@ -1486,7 +1486,7 @@ test "failures: the development page of a request with no slot says it has no re
     }
 }
 
-test "failures: without --failures-on-page an answer is the production one, byte for byte" {
+test "failures: without --development an answer is the production one, byte for byte" {
     const Case = struct { call: bool, sidecar: bool };
     const cases = [_]Case{
         .{ .call = false, .sidecar = true },
@@ -1678,7 +1678,7 @@ fn tick_until_stop(h: *TestHarness, ticks_max: u32) bool {
 }
 
 test "failures: on a development server an assertion stops it, once recorded and its page sent" {
-    // Piece 9.5 (`--failures-on-page`): the record is written, the
+    // Piece 9.5 (`--development`): the record is written, the
     // failure page sent, then the server stops (`Stop.assertion`, its
     // own exit code). A throw, a limit and a CALL not read do not stop
     // it; nor does an assertion on a server that is not one.

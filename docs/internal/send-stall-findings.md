@@ -34,7 +34,7 @@ Linux 7.3.4 (Arch), ReleaseSafe server built by `tiger-web build` for a
 scaffolded TypeScript project with one added handler, `GET /big`, whose
 page is 100,000 bytes of text (100,011 with its tags): over a
 connection's 64 KiB, so it borrows a large buffer. One sidecar,
-`--log-debug`, the server's default 8 large buffers. A Python client
+`--log=debug`, the server's default 8 large buffers. A Python client
 (`stall.py`, kept outside the repository) that every second counts the
 server's established connections (`ss`), makes one fast `GET /big`
 (full page or the failure page), and follows the server's log.

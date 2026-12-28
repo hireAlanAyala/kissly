@@ -86,6 +86,7 @@ comptime {
     _ = @import("copyhound.zig");
     _ = @import("dev_machine.zig");
     _ = @import("project_root.zig");
+    _ = @import("project_settings.zig");
     _ = @import("arguments_gone.zig");
     _ = @import("project_tools.zig");
     _ = @import("start_refusal.zig");
@@ -122,6 +123,7 @@ comptime {
     _ = @import("create_command.zig");
     _ = @import("backup_command.zig");
     _ = @import("restore_command.zig");
+    _ = @import("server_arguments.zig");
     _ = @import("rescue.zig");
     _ = @import("schema_command.zig");
     _ = @import("replay.zig");
@@ -369,6 +371,7 @@ const excluded_files = [_][]const u8{
     "src/integration_tests.zig",
     // Imported by integration_tests.zig, in its binary.
     "src/integration_tests_data.zig",
+    "src/integration_tests_commands.zig",
     "src/integration_tests_keep.zig",
     "src/integration_tests_room.zig",
     "src/integration_tests_saves.zig",

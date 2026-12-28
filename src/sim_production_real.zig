@@ -107,6 +107,7 @@ pub const Production = struct {
         };
         defer production.stop();
 
+        try production.create();
         var steps = std.ArrayList(Step).init(arena);
         try steps.append(try production.step(.{ .start = .{ .sql = "" } }, &.{}));
         for (lines, 0..) |*line, index| {
@@ -247,6 +248,20 @@ pub const Production = struct {
         return rows[0][0];
     }
 
+    /// The database made as a site's is: `create`, once. The server is then
+    /// started as one is that users reach, whose failure page says nothing
+    /// of the failure: what is compared is what it answers there.
+    fn create(production: *Production) !void {
+        const created = try std.process.Child.run(.{
+            .allocator = production.arena,
+            .argv = &.{ test_options.cli_exe, "create", std.fs.path.dirname(production.db).? },
+            .cwd = sim_production.project_path,
+        });
+        if (created.term == .Exited and created.term.Exited == 0) return;
+        std.debug.print("{s}\n{s}\n", .{ created.stdout, created.stderr });
+        return error.CreateFailed;
+    }
+
     fn start(production: *Production) !void {
         assert(production.child == null);
         production.life.reset();
@@ -258,10 +273,9 @@ pub const Production = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --development --port=0 --data=\"$2\" " ++
+            "exec \"$0\" start --port=0 --data=\"$2\" " ++
                 "--workers=1 " ++
-                std.fmt.comptimePrint("--failures={d} ", .{sim_production.record_slots}) ++
-                "--failures-calls " ++
+                "--failures=calls " ++
                 ">\"$1.port\" 2>>\"$1.server.log\"",
             test_options.cli_exe,
             production.db,

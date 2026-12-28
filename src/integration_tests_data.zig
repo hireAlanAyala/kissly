@@ -75,6 +75,16 @@ pub const Site = struct {
     /// The server is told that its database may be lost.
     development: bool = false,
     saved_count: u32 = 0,
+    /// The project's folder the commands are run in, when the test needs
+    /// one (`settings`).
+    project: ?testing.TmpDir = null,
+
+    /// Have the commands from here on run in a project whose `.tigerweb`
+    /// is `text`.
+    pub fn settings(site: *Site, text: []const u8) !void {
+        if (site.project == null) site.project = testing.tmpDir(.{});
+        try site.project.?.dir.writeFile(.{ .sub_path = ".tigerweb", .data = text });
+    }
 
     pub fn init(site: *Site, disk_mb: ?u32) !void {
         try site.init_empty(disk_mb);
@@ -107,6 +117,7 @@ pub const Site = struct {
     pub fn deinit(site: *Site) void {
         if (site.server != null) site.kill() catch {};
         if (site.disk) |*disk| disk.deinit();
+        if (site.project) |*project| project.cleanup();
         site.tmp.cleanup();
         site.arena_state.deinit();
     }
@@ -128,6 +139,10 @@ pub const Site = struct {
     pub fn command(site: *Site, arguments: []const []const u8) ![]const []const u8 {
         var list = std.ArrayList([]const u8).init(site.arena());
         if (site.disk) |*disk| try list.appendSlice(&disk.prefix());
+        if (site.project) |project| {
+            const folder = try project.dir.realpathAlloc(site.arena(), ".");
+            try list.appendSlice(&.{ "env", "-C", folder });
+        }
         try list.append(tiger_web);
         try list.appendSlice(arguments);
         return list.items;
@@ -442,11 +457,12 @@ test "data: a disk without room for the failure record is left its room, and the
     try testing.expect(std.mem.indexOf(u8, said, "no room for the failure record: it needs " ++
         "129 MB more, 64 MB have to stay free after it, and 17") != null);
     try testing.expect(std.mem.indexOf(u8, said, "The site runs without it: why a request " ++
-        "failed is not kept. Make room and start again, or keep fewer with --failures=<n>: " ++
-        "256 take 130 MB\n") != null);
+        "failed is not kept. Make room and start again, or keep fewer, with failures_max in " ++
+        ".tigerweb: 256 take 130 MB\n") != null);
 
     // What it names is what works.
-    try site.start(&.{"--failures=32"});
+    try site.settings("failures_max = 32\n");
+    try site.start(&.{});
     try site.saved_check();
     const said_fewer = try site.kill_said();
     try testing.expect(std.mem.indexOf(u8, said_fewer, "failure record: it needs") == null);

@@ -1008,7 +1008,7 @@ pub const SqlFault = enum(u8) {
 /// `threw`: handler code failed in any way but the SDK's assert (a
 /// JavaScript throw of any type, a Rust panic of any origin). `assertion`:
 /// the SDK's `assert` was given false; on a server started with
-/// `--failures-on-page` it stops the server once its record is written
+/// `--development` it stops the server once its record is written
 /// (`Server.assertion_stop`). `limit`: the SDK refused something at a
 /// call, a limit of the wire's (`docs/guide/limits.md`); its text names
 /// the limit. `call_unreadable`: the SDK could not read the CALL, and ran

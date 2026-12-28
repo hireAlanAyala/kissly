@@ -259,11 +259,11 @@ whole reasoning is written beside it.
 
 ## The failure record
 
-- **Failures kept, when `--failures` is not given:** 256. The newest are kept;
-  each has its room reserved on the disk at start. `slots_default`
+- **Failures kept, when `.tigerweb` says no `failures_max`:** 256. The newest
+  are kept; each has its room reserved on the disk at start. `slots_default`
 - **Records `tiger-web dev` keeps, calls and failures together:** 4,096.
   Successes share the ring there, so it is larger. `slots_development`
-- **The most `--failures` may be:** 16,384. It bounds the scan at start and
+- **The most `failures_max` may be:** 16,384. It bounds the scan at start and
   the disk a server reserves. `slots_max`
 
 ## The tests of `tiger-web check`

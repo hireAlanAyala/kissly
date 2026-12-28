@@ -11,7 +11,7 @@
 //!   - every response, headers included, and whether the server closed
 //!     the connection after it;
 //!   - every CALL and its answer, as each server's failure record keeps
-//!     them (`--failures-calls`), with the record's header;
+//!     them (`--failures=calls`), with the record's header;
 //!   - what each step appended to the log: the writes, the dispatches,
 //!     how each run ended, the times and the chain of checksums;
 //!   - the whole database at the end, the framework's tables included.
@@ -76,7 +76,7 @@ pub const project_path = "examples/ecommerce-ts";
 /// The slots of both servers' failure records: more than a sequence
 /// has CALLs, so that none is written over before it is read
 /// (`sim_records.Reader`). The files are sparse.
-pub const record_slots = 4_096;
+pub const record_slots = @import("framework/failure_record.zig").slots_development;
 
 /// One item of a sequence, which is a JSON array of them.
 pub const Line = struct {

@@ -1,12 +1,12 @@
-//! `tiger-web replay [--call=<n>] <db or record file> [<reference>]`:
+//! `tiger-web replay [--call=<n>] [<record file>] [<reference>]`:
 //! the project's handlers, as they are now, given a recorded CALL again
 //! (`docs/internal/decision-failure-record.md`, "Replay").
 //!
 //! Not the log's replay tool (`replay.zig`, `tiger-replay`), which
 //! applies a log of writes to a database. This one opens no database,
 //! applies nothing and runs no worker: it gives the CALLs a record kept
-//! (`--failures-calls`, which `tiger-web dev` passes, or
-//! `--failures-inputs`) to the project's handlers in a process of the
+//! (`--failures=calls`, which `tiger-web dev` passes, or
+//! `--failures=inputs`) to the project's handlers in a process of the
 //! SDK's (`tigerweb-replay`), shows what they print, and compares what
 //! they answer now with what they answered then, byte for byte. A
 //! debugging tool first: the record finds the input, the developer adds
@@ -18,7 +18,7 @@
 //! the live sidecar's READY, and the replay process's, stated by its.
 //!
 //! Every record is checked before anything runs: a record without its
-//! frames (production without `--failures-inputs`, a worker's run, a
+//! frames (production without `--failures=inputs`, a worker's run, a
 //! native Zig handler's operation, which sends no CALL), one of another
 //! protocol version or registry, or one whose frames do not check, is
 //! refused, with the reason.
@@ -308,7 +308,7 @@ const all_processes_max = 4;
 /// so past the first few the list repeats one cause: sixteen leave room
 /// for the first differences of several operations, and keep them and
 /// the summary within a screen or two. A CALL shown is replayed alone
-/// to see its handlers' output and stack (`tiger-web replay <folder>
+/// to see its handlers' output and stack (`tiger-web replay
 /// <reference>`).
 const all_differences_shown_max = 16;
 
@@ -437,7 +437,7 @@ pub fn run_all(
     out: anytype,
     source: Target,
     slot_count: u32,
-    path: []const u8,
+    again: []const u8,
     handlers: []const u8,
     project: Project,
 ) !Exit {
@@ -468,18 +468,18 @@ pub fn run_all(
         batch_count += 1;
         if (batch_count < all_processes_max) continue;
         const replayed = batch[0..batch_count];
-        if (!try batch_replay(allocator, out, replayed, &tally, path, handlers, project)) {
+        if (!try batch_replay(allocator, out, replayed, &tally, again, handlers, project)) {
             return .refused;
         }
         batch_count = 0;
     }
     if (batch_count > 0) {
         const replayed = batch[0..batch_count];
-        if (!try batch_replay(allocator, out, replayed, &tally, path, handlers, project)) {
+        if (!try batch_replay(allocator, out, replayed, &tally, again, handlers, project)) {
             return .refused;
         }
     }
-    try summary_write(out, &tally, path);
+    try summary_write(out, &tally, again);
     if (tally.different > 0) return .different;
     if (tally.same == 0) return .refused;
     return .same;
@@ -516,7 +516,7 @@ fn batch_replay(
     out: anytype,
     records: []const Replayed,
     tally: *Tally,
-    path: []const u8,
+    again: []const u8,
     handlers: []const u8,
     project: Project,
 ) !bool {
@@ -548,8 +548,8 @@ fn batch_replay(
         // started, beside the batch's others.
         var deadline = try Deadline.start(all_call_timeout_ms);
         const where = try std.fmt.allocPrint(arena_instance.allocator(), "its output is held " ++
-            "back by --all: replay one record to see it (tiger-web replay {s} {x:0>32})", .{
-            path,
+            "back by --all: replay one record to see it (tiger-web replay {s}{x:0>32})", .{
+            again,
             header.reference,
         });
         const registry = header.registry_checksum;
@@ -686,7 +686,7 @@ fn difference_head_write(
 }
 
 /// `--all`'s counts: what was replayed, what was skipped and why.
-fn summary_write(out: anytype, tally: *const Tally, path: []const u8) !void {
+fn summary_write(out: anytype, tally: *const Tally, again: []const u8) !void {
     if (tally.different > all_differences_shown_max) {
         try out.print("{d} more CALLs differ: counted, not shown\n", .{
             tally.different - all_differences_shown_max,
@@ -730,10 +730,10 @@ fn summary_write(out: anytype, tally: *const Tally, path: []const u8) !void {
             });
         }
         try out.print("Each CALL ran in a process of its own. Replay one alone to see its " ++
-            "handlers' output:\ntiger-web replay {s} <reference>\n", .{path});
+            "handlers' output:\ntiger-web replay {s}<reference>\n", .{again});
     } else if (tally.same == 0) {
         try out.writeAll("error: nothing was replayed: no record holds a CALL with its " ++
-            "answer (tiger-web dev keeps them;\na server keeps them with --failures-calls)\n");
+            "answer (tiger-web dev keeps them;\na server keeps them with --failures=calls)\n");
     }
 }
 
@@ -810,7 +810,7 @@ pub const Unreplayable = enum {
                 "there is nothing to replay",
             .no_call => "no CALL was sent for it: nothing to replay",
             .inputs_not_kept => "its inputs were not kept: the server ran without " ++
-                "--failures-inputs (tiger-web dev keeps them)",
+                "--failures=inputs (tiger-web dev keeps them)",
             .frames_damaged => "its frames do not match their checksum: damaged, or written " ++
                 "over by a running server",
             .call_not_sidecar => "its CALL is not one a sidecar answers",

@@ -22,7 +22,29 @@ const gone = [_]Gone{
         .help = "end the command before the `--`: the server starts the processes that run " ++
             "the project's handlers itself",
     },
+    .{ .command = "start", .argument = "--log-quiet", .help = "write `--log=warn`" },
+    .{ .command = "start", .argument = "--log-debug", .help = "write `--log=debug`" },
+    .{
+        .command = "start",
+        .argument = "--log-trace",
+        .help = "write `--log=trace`, which also logs what `--log=debug` does",
+    },
+    .{ .command = "start", .argument = "--failures-inputs", .help = "write `--failures=inputs`" },
+    .{ .command = "start", .argument = "--failures-calls", .help = "write `--failures=calls`" },
+    .{
+        .command = "start",
+        .argument = "--failures-on-page",
+        .help = "leave it out: a server started with `--development` shows a failure's record " ++
+            "on its page, and no other does",
+    },
 };
+
+const failures_count_help = "how many failures are kept is a line of .tigerweb: " ++
+    "`failures_max = <n>`, where 0 keeps none. `--failures` says what is kept of each: " ++
+    "failures, inputs or calls";
+
+const data_help = "leave it out: the project's own data is what is read. Another folder is " ++
+    "named with `--data=<folder>`";
 
 const folder_help = "leave the folder out: the project's actions are in src/, and the command " ++
     "is the same from any folder of the project";
@@ -62,6 +84,14 @@ fn help_of(command: []const u8, argument: []const u8) ?[]const u8 {
             if (std.mem.eql(u8, argument, entry.argument)) return entry.help;
         }
     }
+    if (std.mem.eql(u8, command, "start")) {
+        // Words are what it takes now, and digits what it took.
+        const before = "--failures=";
+        if (std.mem.startsWith(u8, argument, before) and argument.len > before.len and
+            std.ascii.isDigit(argument[before.len])) return failures_count_help;
+    }
+    const reads = std.mem.eql(u8, command, "failures") or std.mem.eql(u8, command, "replay");
+    if (reads and std.mem.eql(u8, argument, ".")) return data_help;
     const builds = std.mem.eql(u8, command, "build") or std.mem.eql(u8, command, "dev") or
         std.mem.eql(u8, command, "check");
     if (builds) {
@@ -80,6 +110,15 @@ test "arguments gone: each is refused with what is typed now, and no other is" {
     for ([_][*:0]const u8{ "build", "dev", "check" }) |command| {
         try std.testing.expectEqualStrings(folder_help, find(&.{ command, "src/" }).?.help);
         try std.testing.expectEqual(null, find(&.{command}));
+    }
+    for ([_][*:0]const u8{ "--failures=0", "--failures=256" }) |argument| {
+        const refusal = find(&.{ "start", argument }).?;
+        try std.testing.expectEqualStrings(failures_count_help, refusal.help);
+    }
+    try std.testing.expectEqual(null, find(&.{ "start", "--failures=calls", "--log=warn" }));
+    for ([_][*:0]const u8{ "failures", "replay" }) |command| {
+        try std.testing.expectEqualStrings(data_help, find(&.{ command, "." }).?.help);
+        try std.testing.expectEqual(null, find(&.{ command, "3f9a0c51" }));
     }
     try std.testing.expectEqual(null, find(&.{ "check", "tests/home.test" }));
     try std.testing.expectEqual(null, find(&.{ "build", "--check" }));

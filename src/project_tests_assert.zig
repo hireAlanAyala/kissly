@@ -167,13 +167,13 @@ test "scaffolded project: a failed assertion names its line, caught or not, and 
         .{ reference, handle_place },
         .{ run.reference, worker_place },
     }) |case| {
-        const shown = try shell.exec_raw("{cli} failures . {reference}", .{
+        const shown = try shell.exec_raw("{cli} failures {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{case[0]}),
         });
         try project_tests.replay_expect(shown, 0, &.{ "assertion failed (at ", case[1] }, &.{});
     }
-    const replayed = try shell.exec_raw("{cli} replay . {reference}", .{
+    const replayed = try shell.exec_raw("{cli} replay {reference}", .{
         .cli = cli_exe,
         .reference = try shell.fmt("{x:0>32}", .{reference}),
     });
@@ -183,7 +183,7 @@ test "scaffolded project: a failed assertion names its line, caught or not, and 
         "same: it fails as it did when recorded, with the same text.",
     }, &.{});
     // Every call of the session, the page that shows a date among them.
-    const all = try shell.exec_raw("{cli} replay --all .", .{ .cli = cli_exe });
+    const all = try shell.exec_raw("{cli} replay --all", .{ .cli = cli_exe });
     try project_tests.replay_expect(all, 0, &.{" same, 0 different;"}, &.{});
 }
 

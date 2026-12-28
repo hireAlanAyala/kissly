@@ -96,14 +96,15 @@ are joined by the dispatch both records name.
 ## What production keeps, and why
 
 Diagnostics by default; exact inputs only when asked for
-(`--failures-inputs`). Keeping bodies and rows makes a failure
+(`--failures=inputs`). Keeping bodies and rows makes a failure
 replayable and puts users' data in a file. That is about whose data it
-is, not about disk. `tiger-web dev` passes `--failures-inputs`: on a
+is, not about disk. `tiger-web dev` keeps them: on a
 developer's machine the data is the developer's own. The file is made
 with mode 0600.
 
-`--failures=<N>` sets the slots, 256 by default, at most 16,384; 0 keeps
-no file. The slot count is part of the file's shape: a file of another
+`failures_max` in `.tigerweb` sets the slots, 256 by default, at most
+16,384; 0 keeps no file. The server reads it at each start, so a full
+disk is answered by a line and no build (2026-12-28; it was a flag). The slot count is part of the file's shape: a file of another
 shape, version or magic is moved aside (`<db>.failures.aside-<size>-<checksum>`),
 never deleted, and a new one begun.
 
@@ -120,7 +121,7 @@ size with `ftruncate`.
   MiB when every slot holds the largest.
 
 **Production reserves the whole file (decided 2026-12-12).** Without
-`--failures-calls`, `open` then reserves the file's whole size on the
+`--failures=calls`, `open` then reserves the file's whole size on the
 disk with `fallocate` (mode 0), for a new file and for one of before:
 mode 0 allocates blocks only where the file has none and keeps what it
 holds, so a sparse file left by an older server is reserved with its
@@ -131,7 +132,7 @@ that a full disk shows at start (`fs_allocate` in
 `tigerbeetle/src/io/linux.zig`; ours is a copy of it,
 `space_reserve`, with a spent quota added).
 
-- **Development stays sparse.** With `--failures-calls` (`dev`: 4,096
+- **Development stays sparse.** With `--failures=calls` (`dev`: 4,096
   slots, 2.0 GiB logical, about 144 MiB written in a session) the file
   is not reserved: a development database may sit on a scarce disk, and
   whether a record is lost to a full disk there is the developer's
@@ -198,7 +199,7 @@ with one line per tick that dropped any.
   was made just before the machine lost power, its size reached the
   disk and its header did not. It was moved aside, with 129 MiB that
   held nothing.
-- Without `--failures-calls` the file's whole size is reserved (above),
+- Without `--failures=calls` the file's whole size is reserved (above),
   or the server runs without a record.
 
 ## Kinds and causes
@@ -212,7 +213,7 @@ gives up names a cause; `kind_of` maps each to its kind.
 | Cause | Kind | Where |
 |---|---|---|
 | `sidecar_failed` | application | the sidecar answered with the failure flag, class `threw` (a handler threw); before protocol 26, any failure it answered |
-| `sidecar_assertion` | application | the sidecar answered with the failure flag, class `assertion` (the SDK's `assert` not given true, caught or not), for a phase or a worker's run; it stops a server started with `--failures-on-page` once recorded (added 2026-12-25, protocol 26) |
+| `sidecar_assertion` | application | the sidecar answered with the failure flag, class `assertion` (the SDK's `assert` not given true, caught or not), for a phase or a worker's run; it stops a server started with `--development` once recorded (added 2026-12-25, protocol 26) |
 | `query_failed` | application | a prefetch query failed: SQL the database cannot run, or rows over a limit; its text has the reason (2026-12-27) |
 | `query_several_rows` | application | a prefetch's query for one row (`db.query`) found a second; its text names the query's key and its SQL (added 2026-12-25) |
 | `write_constraint` | application | a rule of the table refused a handler's write; its text has SQLite's words, which name the rule (added 2026-12-27) |
@@ -265,7 +266,7 @@ the page which it was. An address no route takes leaves a line and no
 record: nobody's code ran.
 
 `route_null` and `route_id_malformed` take no place in the record on a
-server users reach, only where every CALL is kept (`--failures-calls`,
+server users reach, only where every CALL is kept (`--failures=calls`,
 `dev`): `Cause.of_visitor`, `record_wanted`. Null is the documented way
 to refuse a request, and an id that is none is what the visitor wrote in
 the address or the body, so either comes as often as a visitor likes,
@@ -344,11 +345,11 @@ build and the sidecar's guard cannot catch, such as state kept at the
 top of a module (`decision-handler-determinism.md`). That needs
 successes recorded too, not only failures.
 
-- **The flag.** `--failures-calls` keeps a record of every CALL of a
-  slot that the sidecar answered and the server took; it implies
-  `--failures-inputs`, as a call record is its frames. Off by default:
-  production is unchanged. `tiger-web dev` passes it with
-  `--failures=4096` (`failure_record.slots_development`, its reasoning
+- **The flag.** `--failures=calls` keeps a record of every CALL of a
+  slot that the sidecar answered and the server took; it keeps
+  inputs, as a call record is its frames. Off by default:
+  production is unchanged. `tiger-web dev` passes it, and the ring has
+  4,096 slots then (`failure_record.slots_development`, its reasoning
   beside it: 2.0 GiB logical, about 144 MiB of disk for 4,096 records of
   a 2 KiB CALL and a 30 KiB page, 16 MiB of headers scanned at start).
 - **One record per CALL, the same file and format.** A call record has
@@ -383,7 +384,7 @@ successes recorded too, not only failures.
   800 a second; a load test against `dev` drops some, and its
   failures may be among them, which is said in the tick's line. Not
   changed: nothing measured asks for it.
-- **Reading.** `tiger-web failures <folder>` lists failures only, as
+- **Reading.** `tiger-web failures` lists failures only, as
   before; `--calls` lists the call records too, marked `call <n>` with
   their stage. A reference shows every record of it, oldest first.
   `--raw` writes one record's frames: the reference's one, or, when it
@@ -391,7 +392,7 @@ successes recorded too, not only failures.
 
 ## Replay (built 2026-12-12)
 
-`tiger-web replay [--call=<n>] <folder or record file> [<reference>]` gives
+`tiger-web replay [--call=<n>] [--data=<folder>] [<record file>] [<reference>]` gives
 a record's CALLs to the project's handlers as they are now, shows what
 they print, and compares each answer with the recorded one, byte for
 byte. A debugging tool first (the owner's notes: find the input, add a
@@ -460,7 +461,7 @@ not as a user reads it.
 - **Exit code.** 0 when every CALL gave its recorded answer, 1 when one
   did not or had none to compare with, 2 when refused or the handlers'
   process could not answer. Tests and scripts rely on it.
-- **Export.** `tiger-web failures --export=<file> <folder> <reference>`
+- **Export.** `tiger-web failures --export=<file> <reference>`
   copies the reference's records (or `--call`'s one) to a new file in
   the record's own format: a file header and a slot per record, each
   copied verbatim with its checksums but for its sequence, which is
@@ -491,7 +492,7 @@ not as a user reads it.
 
 ## Replay of every record (built 2026-12-12)
 
-`tiger-web replay --all <folder or record file>` replays every record that
+`tiger-web replay --all [--data=<folder>] [<record file>]` replays every record that
 can be replayed, oldest first, and fails if any answer differs from the
 recorded one. The determinism of handlers is otherwise enforced only
 where a source can be blocked: the build's check and the sidecar's
@@ -499,7 +500,7 @@ guard (`decision-handler-determinism.md`). State kept at the top of a
 module, a file read and the environment are found only when a call is
 given again. TigerBeetle's simulator compares on every run; the closest
 we have is this, run at the end of a project's test run or a `dev`
-session, over every call `--failures-calls` kept.
+session, over every call `--failures=calls` kept.
 
 - **A process for each CALL, not one for all.** The question asked is
   whether an answer depends only on its CALL. One process given the
@@ -713,7 +714,7 @@ that answered its CALL.
 
 ## A CALL as text (built 2026-12-12)
 
-`tiger-web failures --export=<file>.json <folder> <reference> [--call=<n>]`
+`tiger-web failures --export=<file>.json [--call=<n>] <reference>`
 writes one recorded CALL as JSON; `tiger-web replay <file>.json` reads
 it, encodes it and gives it to the handlers. The owner's goal: a CALL a
 developer can read, edit and run (`src/call_text.zig`; the user's view
@@ -831,24 +832,24 @@ from the slot header's padding.
 ## The record on the page, in development (built 2026-12-12)
 
 The owner's notes: "In dev mode record inputs and outputs and show them
-to the user for them to debug easily". With `--failures-on-page`, which
-`tiger-web dev` passes, the failure page shows the failure's record
+to the user for them to debug easily". On a server started with `--development`,
+as `tiger-web dev` starts it, the failure page shows the failure's record
 under its plain message (`failure_page.write_development`): the
 operation, the stage, the cause and its kind, what was applied, how
 long the CALL took, the sidecar's error text, and the two commands to
-run next, `tiger-web failures <folder> <reference>` and `tiger-web replay
-<folder> <reference>`, with the database as the server was given it and
-the reference filled in. Both forms: before `</body>` in a navigation's
+run next, `tiger-web failures <reference>` and `tiger-web replay
+<reference>`, with `--data=<folder>` when the server runs on other data
+than the project's own. Both forms: before `</body>` in a navigation's
 document, inside the notice of a Datastar event.
 
-- **Its own flag, not `--failures-calls`.** `--failures-calls` is about
-  what the file keeps; the guide tells a test run to pass it too, and
-  an operator may keep every call on a staging server for `replay
-  --all`. Neither should put handlers' error text in front of whoever
-  loads a page. A flag named for what it does, that nothing implies, is
-  the explicit choice: a production operator would have had to type
-  `--failures-on-page` on the server's command line. It is refused with
-  `--failures=0`, as the other record flags are, and said at start.
+- **Not `--failures=calls`.** What the file keeps is one thing: the
+  guide tells a test run to pass it too, and an operator may keep every
+  call on a staging server for `replay --all`. Neither should put
+  handlers' error text in front of whoever loads a page. Until
+  2026-12-28 it was a flag of its own, `--failures-on-page`; the owner
+  ruled it away (syntax audit, piece 15): the details show only where
+  the data is there to be thrown away, `--development`, which `dev`
+  passes and the server says at start.
 - **Why production stays silent.** The teapot decision: the page tells
   the reader what is known about the outcome, and the why is the
   developer's. A handler's error text is whatever its code put there (a
@@ -872,12 +873,12 @@ document, inside the notice of a Datastar event.
   for the shell (single quotes when it needs them, a `'` as `'\''`,
   `./` before a leading `-`), then escaped.
 - **Bounded.** In the connection's own 64 KiB send buffer, as the
-  production page. The section is at most 44,183 bytes
+  production page. The section is at most 47,247 bytes
   (`section_size_max`, its sum beside it): its words (2,048), four names
   (`name_max`, 128, each byte at most 6 escaped), the error text
   (`protocol.failure_text_max`, 1,024 bytes, at most 6,144 escaped), a
   duration, a log entry's number, and two commands whose path is at
-  most `db_path_max` (1,024 bytes; `--failures-on-page` with a longer
+  most `data_path_max` (1,024 bytes; `--development` with a longer
   `--data` is refused) at 16 bytes a byte (`'` is `'\''` and each `'`
   `&#39;`). With the longest production page and cookie, under 46 KiB.
   A unit test writes the worst case. A stream's request never gets the
@@ -898,7 +899,7 @@ document, inside the notice of a Datastar event.
 
 ## Reading it: `tiger-web failures`
 
-`tiger-web failures <folder> [<reference>] [--raw]` lists the records newest
+`tiger-web failures [--data=<folder>] [<file>] [<reference>]` lists the records newest
 first, or shows one in full by its reference or a prefix of at least 8
 of its digits, with the CALL and its answer decoded. `--raw` writes the
 frames' bytes; `--export` copies the records to a file of their own

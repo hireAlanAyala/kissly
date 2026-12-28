@@ -35,6 +35,20 @@ const Said = struct {
         }
     }
 
+    /// Read what is there to read, and keep none of it.
+    fn forget(said: *Said) !void {
+        const stderr = said.site.server.?.stderr.?;
+        var polled = [_]std.posix.pollfd{.{
+            .fd = stderr.handle,
+            .events = std.posix.POLL.IN,
+            .revents = 0,
+        }};
+        while (try std.posix.poll(&polled, 0) > 0) {
+            if (try stderr.read(&said.text) == 0) return error.ServerEnded;
+        }
+        said.size = 0;
+    }
+
     fn count(said: *const Said, words: []const u8) usize {
         return std.mem.count(u8, said.text[0..said.size], words);
     }
@@ -81,9 +95,11 @@ test "room: under 64 MB saves are refused and pages answered; at 128 MB they go 
     try fill_remove(&site, "fill-a");
     try said.wait("saves are taken again: 6 were refused");
     try site.save_many(5);
-    // One line for the first, and no more.
-    try testing.expectEqual(1, said.count("given up: "));
-    try testing.expectEqual(1, said.count("There is no room for the database: free some"));
+    // On a disk in memory the server is a development's, whose failure
+    // pages show their record: each has its line, where a site's server
+    // has one for the first and no more (`sim_sidecar_saves.zig`).
+    try testing.expectEqual(6, said.count("given up: "));
+    try testing.expectEqual(6, said.count("There is no room for the database: free some"));
     try site.kill();
     try site.start(&.{});
     try site.saved_check();
@@ -97,23 +113,27 @@ test "room: a disk that is full under the saves themselves ends no server, and l
     defer site.deinit();
 
     var prng = PRNG.from_seed(testing.random_seed);
-    try site.start(&.{"--failures=0"});
+    try site.settings("failures_max = 0\n");
+    try site.start(&.{});
     var said: Said = .{ .site = &site };
     var refused: u32 = 0;
-    for (0..6) |round| {
+    for (0..6) |_| {
         try site.save_many(prng.range_inclusive(u32, 1, 40));
         // Full between two looks at the disk, a second apart: the save
         // finds it, in one file or the other, and not the server.
         std.time.sleep(prng.int_inclusive(u32, 900) * std.time.ns_per_ms);
         try fill_whole(&site, "fill-whole");
         for (0..60) |_| {
+            // A line for each refusal: unread, they fill the pipe, which
+            // may be one page when the machine has many, and stop it.
+            try said.forget();
             if (!try site.save()) refused += 1;
         }
         try page_answered(&site);
         try testing.expect(!try site.save());
         try fill_remove(&site, "fill-whole");
         const again = try std.fmt.allocPrint(site.arena(), "saves are taken again", .{});
-        while (said.count(again) <= round) {
+        while (said.count(again) == 0) {
             try said.wait(again);
             if (try site.save()) break;
             std.time.sleep(50 * std.time.ns_per_ms);
@@ -121,14 +141,13 @@ test "room: a disk that is full under the saves themselves ends no server, and l
         // Killed with a disk just full, now and then: one history.
         if (prng.boolean()) continue;
         try site.kill();
-        try site.start(&.{"--failures=0"});
-        said.size = 0;
+        try site.start(&.{});
         try site.saved_check();
     }
     try testing.expect(refused > 0);
     try site.save_many(3);
     try site.kill();
-    try site.start(&.{"--failures=0"});
+    try site.start(&.{});
     try site.saved_check();
 }
 

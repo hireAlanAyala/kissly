@@ -13,8 +13,9 @@
 //! flag of every command is named in the help and that the help names
 //! no flag that does not exist.
 
+const std = @import("std");
+
 const protocol = @import("framework/protocol.zig");
-const failure_record = @import("framework/failure_record.zig");
 
 pub const Command = union(enum) {
     create: CreateArgs,
@@ -55,6 +56,33 @@ pub const CreateArgs = struct {
     data: []const u8,
 };
 
+/// `start --log`: each level logs what the one before it does too.
+pub const LogLevel = enum {
+    /// Warnings and errors.
+    warn,
+    /// What the server does: its start, its processes, its counts.
+    info,
+    /// Each connection, and what the parts of the server decide.
+    debug,
+    /// Each request, with how long its parts took.
+    trace,
+};
+
+/// `start --failures`: each level keeps what the one before it keeps too.
+pub const FailuresKept = enum {
+    /// A record of each failure: the operation, the stage, the cause.
+    failures,
+    /// Each failure's CALL and answer, the user's input with them: what
+    /// replay gives the handlers again.
+    inputs,
+    /// Every CALL a sidecar answered, with its answer.
+    calls,
+
+    pub fn keeps(kept: FailuresKept, level: FailuresKept) bool {
+        return @intFromEnum(kept) >= @intFromEnum(level);
+    }
+};
+
 pub const StartArgs = struct {
     const usage =
         \\  tiger-web start     --data=<folder> [options]
@@ -68,7 +96,8 @@ pub const StartArgs = struct {
         \\                         create. Always given: a start makes no
         \\                         database
         \\    --development        The data is there to be thrown away: a database
-        \\                         is made when there is none, in any folder.
+        \\                         is made when there is none, in any folder,
+        \\                         and a failure's page shows its record.
         \\                         dev passes it: never on a server users reach
         \\    --sidecar=<path>     The processes that run the handlers are
         \\                         started by something else, and connect to
@@ -80,17 +109,16 @@ pub const StartArgs = struct {
         \\                         The clock is right and the last save's time,
         \\                         ahead of it, is not: saves go on from the
         \\                         clock's time. Holds on that day (UTC) only
-        \\    --failures=<n>       Slots of the failure record, each one
-        \\                         failure (256, at most 16384; 0 keeps none)
-        \\    --failures-inputs    Keep each failure's CALL and answer, the
-        \\                         user's input with them
-        \\    --failures-calls     Keep every CALL a sidecar answered, not only
-        \\                         failures (implies --failures-inputs)
-        \\    --failures-on-page   Show a failure's record on its page. For
-        \\                         development: never on a server users reach
-        \\    --log-debug          Log debug messages too
-        \\    --log-trace          Log each request's timings (needs --log-debug)
-        \\    --log-quiet          Log only warnings and errors
+        \\    --failures=<what>    What is kept of what fails: failures (that it
+        \\                         failed, and why), inputs (also the call the
+        \\                         action got and its answer, the user's input
+        \\                         with them) or calls (also every call that did
+        \\                         not fail) (failures). How many are kept is
+        \\                         failures_max in .tigerweb
+        \\    --log=<level>        What is logged: warn (warnings and errors), info
+        \\                         (also what the server does), debug (also each
+        \\                         connection) or trace (also how long each
+        \\                         request took) (info)
         \\    --trace              Trace from the start until the bound, to a
         \\                         file named as the trace command's is (below)
         \\    --trace-max=<size>   The trace file's bound, needed with --trace
@@ -100,10 +128,7 @@ pub const StartArgs = struct {
     pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
     port: u16 = 3000,
-    log_debug: bool = false,
-    log_trace: bool = false,
-    /// Only warnings and errors are logged.
-    log_quiet: bool = false,
+    log: LogLevel = .info,
     /// Trace from the start: what `tiger-web trace` asks of a running
     /// server, done before the first tick (`main.trace_start`).
     trace: bool = false,
@@ -114,32 +139,24 @@ pub const StartArgs = struct {
     /// The folder of the site's data (`data_folder.zig`). Optional here so
     /// that a start without one says what it is for (`main.data_missing`).
     data: ?[]const u8 = null,
-    /// The database is there to be thrown away: made when there is none,
-    /// in any place. `tiger-web dev` passes it.
+    /// The data is there to be thrown away: the database is made when
+    /// there is none, in any place, and each failure page shows the
+    /// failure's record under its message: the operation, stage, cause,
+    /// what was applied, how long its CALL took, what the handler threw,
+    /// and the commands that read and replay it. `tiger-web dev` passes
+    /// it. Without it a page says only what is known and the reference
+    /// (`docs/internal/decision-teapot.md`).
     development: bool = false,
     /// Today, in UTC, said by a person who has looked at the clock: the
     /// last save is ahead of it and is what is wrong
     /// (`main.clock_said_right`). A day and not a switch: left in a
     /// deploy's command it says nothing of a clock that is wrong later.
     @"clock-is-right": ?[]const u8 = null,
-    /// Slots of the failure record, `tiger_web.db.failures`: each keeps one
-    /// failure (`failure_record.zig`). 0 keeps none.
-    failures: u32 = failure_record.slots_default,
-    /// Keep each failure's CALL and answer, the user's input with
-    /// them.
-    failures_inputs: bool = false,
-    /// Keep every CALL the sidecar answered, with its answer, not only
-    /// failures: what replay gives the sidecar again. Implies
-    /// `--failures-inputs`. `tiger-web dev` passes it, with
-    /// `--failures=4096` (`failure_record.slots_development`).
-    failures_calls: bool = false,
-    /// Each failure page shows the failure's record under its message:
-    /// the operation, stage, cause, what was applied, how long its CALL
-    /// took, what the handler threw, and the commands that read and
-    /// replay it. For development: `tiger-web dev` passes it, and no
-    /// other flag implies it. Without it the page says only what is
-    /// known and the reference (`docs/internal/decision-teapot.md`).
-    failures_on_page: bool = false,
+    /// What the failure record, `tiger_web.db.failures`, keeps
+    /// (`failure_record.zig`); `tiger-web dev` passes `calls`. How many
+    /// records it holds is `failures_max` in `.tigerweb`
+    /// (`project_settings.zig`).
+    failures: FailuresKept = .failures,
     /// Worker processes the supervisor starts, beside the `sidecar_count`
     /// processes that answer requests: how many workers' runs go at once,
     /// since one runs one run at a time and no request handler. 1 to
@@ -200,17 +217,20 @@ pub const TraceArgs = struct {
 /// then with observed data.
 pub const BenchmarkArgs = struct {
     const usage =
-        \\  tiger-web benchmark [options]
+        \\  tiger-web benchmark --ops=<mix> [options]
         \\
     ;
     const about =
         \\  benchmark  Closed-loop HTTP load test: throughput and latencies. Its requests
-        \\             are the framework's own shop's: another project has none
+        \\             are the framework's own shop's: another project has none.
+        \\             It writes, so it loads only a server started with
+        \\             --development, whose data is there to be thrown away:
+        \\             start --development --data=<a new folder>
+        \\    --ops=<mix>          The actions and their weights, as
+        \\                         create_product:80,list_products:20
         \\    --port=<n>           The port of the server to load (3000)
         \\    --connections=<n>    Connections held open (128)
         \\    --requests=<n>       Requests sent in all (100000)
-        \\    --ops=<mix>          The actions and their weights
-        \\                         (create_product:80,list_products:20)
         \\
     ;
     pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
@@ -220,23 +240,26 @@ pub const BenchmarkArgs = struct {
     requests: u32 = 100_000,
     /// Operation-weight mix, e.g. `create_product:80,list_products:20`.
     /// Weights are relative; PRNG-driven selection per request so
-    /// replay under the same seed is deterministic.
-    ops: []const u8 = "create_product:80,list_products:20",
+    /// replay under the same seed is deterministic. Always given: a mix
+    /// that writes is not begun by a command that did not say so.
+    ops: []const u8,
 };
 
 /// `tiger-web failures`: reads the failure record (`failures_command.zig`).
 pub const FailuresArgs = struct {
     const usage =
         \\  tiger-web failures  [--calls] [--call=<n>] [--raw | --export=<file>]
-        \\                      <data> [<reference>]
+        \\                      [--data=<folder>] [<file>] [<reference>]
         \\
     ;
     const about =
-        \\  failures   The failure record of <data>, the folder a server was started
-        \\             on (. for dev's), or a record's own file, one moved aside
-        \\             or exported too: every failure, newest first, and with
-        \\             --calls every call recorded too (--failures-calls); with a reference (8 to 32
-        \\             of its hex digits), its records in full, one per CALL
+        \\  failures   The failure record of the project's data (data in .tigerweb),
+        \\             or of --data=<folder>, the folder a server was started
+        \\             on, or a record's own file, one moved aside or exported:
+        \\             every failure, newest first, and with --calls every call
+        \\             recorded too (start --failures=calls); with a reference
+        \\             (8 to 32 of its hex digits; a file of such a name is
+        \\             given as ./<file>), its records in full, one per CALL
         \\             (--call=<n>: CALL n's only); --raw writes one record's
         \\             CALL then its answer to stdout (--call=<n> picks it when
         \\             there are several); --export=<file> copies its records to
@@ -259,9 +282,12 @@ pub const FailuresArgs = struct {
     /// to a name ending `.json`, write one record's CALL as text, to
     /// read, edit and replay (`call_text.zig`).
     @"export": ?[]const u8 = null,
+    /// The folder the record is in, when it is not the project's own.
+    data: ?[]const u8 = null,
     @"--": void,
-    /// The folder the record is in, or the record's own file.
-    data: []const u8,
+    /// A record's own file, or the reference when it comes alone
+    /// (`record_command.zig`).
+    file: ?[]const u8 = null,
     /// A record's reference, or at least 8 of its first hex digits.
     reference: ?[]const u8 = null,
 };
@@ -271,8 +297,8 @@ pub const FailuresArgs = struct {
 pub const ReplayArgs = struct {
     const usage =
         \\  tiger-web replay    --handlers=<command> [--call=<n>]
-        \\                      <data> [<reference>]
-        \\  tiger-web replay    --handlers=<command> --all <data>
+        \\                      [--data=<folder>] [<file>] [<reference>]
+        \\  tiger-web replay    --handlers=<command> --all [--data=<folder>] [<file>]
         \\  tiger-web replay    --handlers=<command> <file>.json
         \\
     ;
@@ -281,9 +307,9 @@ pub const ReplayArgs = struct {
         \\             CALLs again (every CALL of the reference, or --call=<n>):
         \\             what they print, then whether they answer as recorded,
         \\             and what differs. Opens no database, applies nothing,
-        \\             runs no worker. <data> is as for failures. --handlers is
-        \\             the shell command that runs
-        \\             them (tiger-web replay gives the TypeScript SDK's). Exit
+        \\             runs no worker. Which record is as for failures.
+        \\             --handlers is the shell command that runs them
+        \\             (tiger-web replay gives the TypeScript SDK's). Exit
         \\             0: every answer the recorded one; 1: one differs; 2:
         \\             refused, or the handlers could not answer. --all: every
         \\             record that can be replayed, oldest first, each CALL in
@@ -311,11 +337,13 @@ pub const ReplayArgs = struct {
     /// of its own (`replay_command.run_all`): the determinism check of a
     /// whole session or test run.
     all: bool = false,
+    /// The folder the record is in, when it is not the project's own.
+    data: ?[]const u8 = null,
     @"--": void,
-    /// The folder the record is in, a record's own file (one
-    /// `failures --export` made), or a CALL as text (a name ending
-    /// `.json`, one `failures --export=<file>.json` made).
-    path: []const u8,
+    /// A record's own file (one `failures --export` made), a CALL as text
+    /// (a name ending `.json`, one `failures --export=<file>.json` made),
+    /// or the reference when it comes alone.
+    file: ?[]const u8 = null,
     /// A record's reference, or at least 8 of its first hex digits. Not
     /// needed for a file that holds one reference's records.
     reference: ?[]const u8 = null,
@@ -323,19 +351,21 @@ pub const ReplayArgs = struct {
 
 pub const SchemaArgs = struct {
     const usage =
-        \\  tiger-web schema    --data=<folder> reset
+        \\  tiger-web schema    [--data=<folder>] reset
         \\
     ;
     const about =
-        \\  schema     reset: delete the database of --data, every row of it, and
-        \\             what its log holds. create makes a new one, and dev its
-        \\             own. Its tables are changed by start, from the migrations
-        \\             the server was built with
+        \\  schema     reset: delete the database of the project's data (data in
+        \\             .tigerweb), or of --data, every row of it, and what its
+        \\             log holds. create makes a new one, and dev its own. Its
+        \\             tables are changed by start, from the migrations the
+        \\             server was built with
         \\
     ;
     pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
-    data: []const u8,
+    /// The folder, when it is not the project's own.
+    data: ?[]const u8 = null,
     /// Positional: what to do, `reset`.
     @"--": void,
     action: []const u8,
@@ -385,3 +415,13 @@ pub const RestoreArgs = struct {
     /// The file to put in place.
     file: []const u8,
 };
+
+test "failures kept: each level keeps what the one before it keeps too" {
+    const levels = std.enums.values(FailuresKept);
+    try std.testing.expectEqualSlices(FailuresKept, &.{ .failures, .inputs, .calls }, levels);
+    for (levels, 0..) |kept, place| {
+        for (levels, 0..) |level, other| {
+            try std.testing.expectEqual(other <= place, kept.keeps(level));
+        }
+    }
+}

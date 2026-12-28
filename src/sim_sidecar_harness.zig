@@ -2199,7 +2199,7 @@ pub const TestHarness = struct {
     }
 
     /// Keep a failure record of `slot_count` slots in memory, with
-    /// the frames when `inputs` (`--failures-inputs`).
+    /// the frames when `inputs` (`--failures=inputs`).
     pub fn failures_record(h: *TestHarness, slot_count: u32, inputs: bool) !void {
         try h.failures_record_options(.{
             .slot_count = slot_count,
@@ -2210,7 +2210,7 @@ pub const TestHarness = struct {
     }
 
     /// Keep a failure record of `slot_count` slots in memory, with a
-    /// record of every CALL answered (`--failures-calls`).
+    /// record of every CALL answered (`--failures=calls`).
     pub fn failures_record_calls(h: *TestHarness, slot_count: u32) !void {
         try h.failures_record_options(.{
             .slot_count = slot_count,
@@ -2229,7 +2229,7 @@ pub const TestHarness = struct {
         h.server.failures = &h.failures.?;
     }
 
-    /// Failure pages show their record, as with `--failures-on-page`
+    /// Failure pages show their record, as with `--development`
     /// (`tiger-web dev`); the commands name `db_path`.
     pub fn failures_on_page(h: *TestHarness, db_path: []const u8) void {
         assert(h.server.failure_development == null);

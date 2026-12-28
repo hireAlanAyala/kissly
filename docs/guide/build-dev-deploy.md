@@ -33,7 +33,7 @@ going up, with a `.tigerweb` file in it.
 | `src/*.ts` | Your actions: `route`, `prefetch`, `handle`, `render` each. The build looks for them here and nowhere else |
 | `schema.sql` | Your tables, as they are now. It makes a new database |
 | `migrations/0001_initial.sql` | How a database gets there: the same first tables. Every later change is a new file ([Changing the tables](where-a-rule-goes.md#changing-the-tables)) |
-| `.tigerweb` | Three settings. `version` is the version of `tiger-web` the project is built with: another one refuses to build it, and says both, so two people on one project never build it differently without knowing. To move to a newer one, write its version here. `data` is the folder of the development database, the project's own if absent. `body_max` is the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
+| `.tigerweb` | Four settings, one `key = value` a line. `version` is the version of `tiger-web` the project is built with: another one refuses to build it, and says both, so two people on one project never build it differently without knowing. To move to a newer one, write its version here. `data` is the folder of the development database, the project's own if absent: `dev` runs on it, and `failures`, `replay` and `schema reset` read it. `failures_max` is how many failures a server keeps ([When something fails](failures.md#what-is-kept-and-how-much)); it is read at each start. `body_max` is the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
 | `Dockerfile`, `.dockerignore` | A container image for the built project (see Deploy) |
 | `package.json`, `tsconfig.json`, `.gitignore` | The usual |
 | `package-lock.json` | The exact packages the project runs on (tsx 4.22.5, TypeScript 5.9.3, Node's types, and what they need, down to esbuild), the ones the framework's own tests passed with. `npm install` installs those and no newer ones; the first install writes your project's name into the file. Commit it. The framework's own package, `tigerweb-node`, is in it as the folder `tigerweb/node`: `tiger-web` writes that folder at each build, from itself, and npm only links to it. To move to newer packages, change the versions in `package.json` and run `npm install` |
@@ -208,7 +208,11 @@ writes the same generated files for its own server, and `start` refuses
 a server that is not of the files beside it.
 
 - Options come before the other arguments, in every command:
-  `failures --calls /var/lib/shop`, not the other way round.
+  `failures --calls 3f9a0c51`, not the other way round.
+- Without `--data`, `failures`, `replay` and `schema reset` work on the
+  project's own data: the folder that `data` names in `.tigerweb`, or the
+  project's own folder. `create`, `start`, `backup` and `restore` are
+  always told the folder.
 - One server runs on a database. A second is refused while the first
   runs, by a link, another mount or another container on the same volume
   too, so stop the old one before you start the new one.
@@ -256,7 +260,7 @@ option changes them:
 | `tiger_web.db.rescued-<time>` | What a server saved, written out because its files were taken away. A start refuses until it is restored |
 | `tiger_web.db.replaced-<time>/` | What was in the folder before a restore, whole |
 | `tiger_web.db.restore-from`, `.restoring`, `.restored`, `.rescuing`, `.overwritten`, `.creating` | There while a command is at work, or because it was stopped. The next start, or `create`, says what to do |
-| `tiger_web.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures-inputs`, what the handler was given. Its whole size (130 MB at 256) is reserved on the disk at start, and only when 64 MB stay free after it: with less, the server says so and the site runs without a record. Under `dev` it takes disk only as records are written. `--failures=<N>` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures-calls`). Read it with `tiger-web failures /var/lib/shop`: [When something fails](failures.md) |
+| `tiger_web.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures=inputs`, what the handler was given. Its whole size (130 MB at 256) is reserved on the disk at start, and only when 64 MB stay free after it: with less, the server says so and the site runs without a record. Under `dev` it takes disk only as records are written. `failures_max` in `.tigerweb` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures=calls`). Read it with `tiger-web failures --data=/var/lib/shop`: [When something fails](failures.md) |
 | `/dev/shm/tiger-<port>`, `tiger-<port>-workers` | Memory shared with the sidecar, about 11 MB. One pair per port: the next server on the port replaces them |
 
 **Stopping it.** The server has no shutdown procedure. Kill it. What it
@@ -601,12 +605,12 @@ docker run -p 3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 
 | | |
 |---|---|
-| `tiger-web failures /var/lib/shop [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
+| `tiger-web failures [--data=/var/lib/shop] [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
 | `tiger-web create /var/lib/shop` | Make a site's database, once ([Run the built server](#run-the-built-server)) |
-| `tiger-web schema --data=. reset` | Delete the database of a folder (`.`: the one `dev` made), every row of it, and its log. `dev` makes a new one, and so does `create`. Refused while a server runs on it, and for a file that is not a database or is not there |
+| `tiger-web schema reset` | Delete the database of the project (the one `dev` made), or with `--data=<folder>` of another folder, every row of it, and its log. `dev` makes a new one, and so does `create`. Refused while a server runs on it, and for a file that is not a database or is not there |
 | `tiger-web trace --max=50mb :3000` | Trace the running server on port 3000 until Ctrl-C, then say where the time went ([When a page is slow](#when-a-page-is-slow)) |
 | `tiger-web trace <file>.json` | Say it again of a trace made before |
-| `tiger-web start --log-debug ...` | Debug log output |
+| `tiger-web start --log=debug ...` | Log more: `warn` (warnings and errors), `info` (what it does without the flag), `debug` or `trace` (how long each request took) |
 
 ## When a page is slow
 

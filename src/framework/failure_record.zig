@@ -47,7 +47,7 @@
 //! does not check is skipped. At most `failure_records_per_tick_max`
 //! records are written per tick; the rest are counted as dropped.
 //!
-//! With `Options.calls` (`--failures-calls`, which `tiger-web dev`
+//! With `Options.calls` (`--failures=calls`, which `tiger-web dev`
 //! passes) the ring keeps a record of every CALL the sidecar answered
 //! and the server took, not only of failures: a call record
 //! (`Outcome.answered`, no cause), in the same slots and format, its
@@ -96,7 +96,7 @@ pub const frames_size = 2 * protocol.frame_max;
 /// A slot: its header, then the frames.
 pub const slot_size = header_size + frames_size;
 
-/// The slots when `--failures` is not given. 256 slots are 132 MiB,
+/// The slots when `.tigerweb` says no `failures_max`. 256 slots are 132 MiB,
 /// reserved on the disk when the server starts (`Writer.open`), so that
 /// every record has its room: the largest record with inputs is 516
 /// KiB, 129 MiB when every slot holds one; diagnostics alone write 4 KiB
@@ -146,7 +146,7 @@ pub const slots_max = 16_384;
 /// counter and its log line report.
 pub const failure_records_per_tick_max = 8;
 
-/// The exit code of a server started with `--failures-on-page` that
+/// The exit code of a server started with `--development` that
 /// stopped at an assertion (class `assertion`, cause
 /// `sidecar_assertion`; piece 9.5), once its record was written and its
 /// page sent. `tiger-web dev` reads the newest record then, says its
@@ -277,7 +277,7 @@ pub const Cause = enum(u8) {
     /// The sidecar answered with the failure flag, class `assertion`
     /// (protocol 26), for a phase or a worker's run: the SDK's `assert`
     /// was given false. Its text is where. On a server started with
-    /// `--failures-on-page` it stops the server once it is recorded
+    /// `--development` it stops the server once it is recorded
     /// (`Server.assertion_stop`).
     sidecar_assertion = 27,
     /// The sidecar answered with the failure flag, class `limit`
@@ -768,10 +768,10 @@ pub const Target = union(enum) {
 
 pub const Options = struct {
     slot_count: u32,
-    /// Keep the CALL and answer frames (`--failures-inputs`).
+    /// Keep the CALL and answer frames (`--failures=inputs`).
     inputs: bool,
     /// Keep a record of every CALL answered, not only of failures
-    /// (`--failures-calls`). Needs `inputs`: a call record is its
+    /// (`--failures=calls`). Needs `inputs`: a call record is its
     /// frames.
     calls: bool,
     /// The registry of the operations the server records
@@ -946,7 +946,7 @@ pub const Writer = struct {
         log.mark.warn("no room for the failure record: it needs {d} MB more, {d} MB have to " ++
             "stay free after it, and {d} MB are free on the disk of {s}. The site runs " ++
             "without it: why a request failed is not kept. Make room and start again, or " ++
-            "keep fewer with --failures=<n>: {d} take {d} MB", .{
+            "keep fewer, with failures_max in .tigerweb: {d} take {d} MB", .{
             // Rounded up, as the free room is rounded down.
             std.math.divCeil(u64, wanted, disk.mb) catch unreachable,
             disk.free_min / disk.mb,

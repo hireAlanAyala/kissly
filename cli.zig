@@ -41,6 +41,7 @@ const toolchain = @import("src/toolchain.zig");
 const data_folder = @import("src/data_folder.zig");
 const dev_machine = @import("src/dev_machine.zig");
 const project_root = @import("src/project_root.zig");
+const project_settings = @import("src/project_settings.zig");
 const project_tools = @import("src/project_tools.zig");
 
 /// The source a project's server is built from, packed by
@@ -175,7 +176,7 @@ fn main_result(result: anyerror!void) !u8 {
 
 /// Every command but `new` is a project's: it works from the project's
 /// folder, wherever in it the command was typed. Outside a project, what
-/// needs one says so (`read_dot_tigerweb`, `server_forward`).
+/// needs one says so (`settings_read`, `server_forward`).
 fn project_enter() void {
     const argv = std.os.argv;
     assert(argv.len >= 2); // `command_check`.
@@ -301,15 +302,13 @@ fn server_forward(gpa: std.mem.Allocator) !void {
             if (either) {
                 stderr.print(
                     "error: no server at {s} or {s}: '{s}' is a command of this project's " ++
-                        "server.\nBuild it or run it first, from the project's directory: " ++
-                        "tiger-web build, or tiger-web dev\n",
+                        "server.\nBuild it or run it first: tiger-web build, or tiger-web dev\n",
                     .{ server_release_path, server_dev_path, argv[1] },
                 ) catch {};
             } else {
                 stderr.print(
                     "error: no server at {s}: '{s}' is a command of this project's server.\n" ++
-                        "Build it first, from the project's directory: " ++
-                        "tiger-web build\n",
+                        "Build it first: tiger-web build\n",
                     .{ server_release_path, argv[1] },
                 ) catch {};
             }
@@ -402,7 +401,7 @@ fn check_record(argv: []const [:0]const u8) bool {
     assert(argv.len >= 2);
     if (!std.mem.eql(u8, argv[1], "replay") and !std.mem.eql(u8, argv[1], "failures")) return false;
     for (argv[2..]) |argument| {
-        if (std.mem.startsWith(u8, argument, check_runs_path ++ "/")) break;
+        if (std.mem.startsWith(u8, argument, "--data=" ++ check_runs_path ++ "/")) break;
     } else return false;
     return path_exists(check_program_path);
 }
@@ -564,9 +563,11 @@ fn project_generate(
     const allocator = arena.allocator();
 
     // What the project's folder says, before anything is written in it.
-    const dot_tigerweb = read_dot_tigerweb(allocator) orelse return error.ProjectRefused;
-    const body_max = parse_body_max(dot_tigerweb) orelse return error.ProjectRefused;
-    if (!version_expected(dot_tigerweb)) return error.ProjectRefused;
+    const settings = settings_read(allocator) orelse return error.ProjectRefused;
+    const body_max = parse_body_max(&settings) orelse return error.ProjectRefused;
+    // The server reads it, each time it starts: refused here first.
+    _ = settings.failures_max(stderr) catch return error.ProjectRefused;
+    if (!version_expected(&settings)) return error.ProjectRefused;
     if (!actions_dir_there()) return error.ProjectRefused;
     if (registry_misplaced()) return error.ProjectRefused;
 
@@ -847,8 +848,8 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
         null;
 
     if (dev_refused(gpa)) std.process.exit(1);
-    const dot_tigerweb = read_dot_tigerweb(gpa) orelse return error.ProjectRefused;
-    defer gpa.free(dot_tigerweb.content);
+    const settings = settings_read(gpa) orelse return error.ProjectRefused;
+    defer gpa.free(settings.content);
 
     try project_generate(gpa, .{ .registry_check = false, .development = true });
     // Watched from before the first compile, which takes the longest: a
@@ -865,7 +866,8 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
 
     var dev = DevProcesses{
         .gpa = gpa,
-        .data = dot_tigerweb.values.get(.data) orelse ".",
+        .data = settings.data(),
+        .failures_none = (settings.failures_max(stderr) catch null) == 0,
         .port = args.port,
         .workers_run = try manifest_has_worker(gpa),
         .server = null,
@@ -961,6 +963,8 @@ fn sidecars_status(port: u16) admin.SidecarsStatus {
 const DevProcesses = struct {
     gpa: std.mem.Allocator,
     data: []const u8,
+    /// `.tigerweb` says that no failure is kept.
+    failures_none: bool,
     /// 0 until the first server has started and said which port it
     /// got. Later servers are started on that same port, so the address
     /// printed at the start stays true across rebuilds.
@@ -994,6 +998,7 @@ const DevProcesses = struct {
         dev.server = try ServerChild.spawn(dev.gpa, .{
             .port = dev.port,
             .data = dev.data,
+            .failures_none = dev.failures_none,
         });
         dev.port = dev.server.?.port;
     }
@@ -1193,6 +1198,7 @@ const ServerChild = struct {
         /// 0 lets the server pick one.
         port: u16,
         data: []const u8,
+        failures_none: bool,
     };
 
     /// Start the server and wait until it is ready: listening, its
@@ -1216,21 +1222,15 @@ const ServerChild = struct {
             std.fmt.bufPrint(&port_buf, "--port={d}", .{port}) catch unreachable,
             std.fmt.bufPrint(&data_buf, "--data={s}", .{options.data}) catch
                 return error.DataPathTooLong,
-            // Made when it is not there, and made again when it is gone.
+            // Made when it is not there, and made again when it is gone;
+            // and a failure's page shows its record.
             "--development",
             // A project with no worker gets none, whatever this says.
             std.fmt.comptimePrint("--workers={d}", .{dev_worker_processes}),
-            "--log-quiet",
+            "--log=warn",
             // On the developer's machine, every CALL answered is kept
-            // with its answer, a failure's too, for replay; in a ring
-            // larger than a server's default, as successes share it
-            // (`failure_record.slots_development`).
-            "--failures-calls",
-            std.fmt.comptimePrint("--failures={d}", .{failure_record.slots_development}),
-            // A failure's page shows its record: what the handler threw
-            // and the commands to read and replay it. Only here: a
-            // server started any other way says only the reference.
-            "--failures-on-page",
+            // with its answer, a failure's too, for replay.
+            if (options.failures_none) "--failures=failures" else "--failures=calls",
         };
         server.child = std.process.Child.init(&argv, gpa);
         server.child.stdin_behavior = .Ignore;
@@ -1404,6 +1404,7 @@ const Reloaded = enum { sidecar, server_and_sidecar };
 /// The newest assertion's record in `tiger_web.db.failures`, said: its action,
 /// its reference and its text, which says where the assertion is. A file
 /// that cannot be read says nothing more than the server's log above.
+/// `dev` runs on the project's own data, which the command reads.
 fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
@@ -1424,9 +1425,8 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
         &header,
     ) orelse return;
     stderr.print("[server]  assertion failed: {}\n" ++
-        "           tiger-web failures {s} {x:0>32}\n", .{
+        "           tiger-web failures {x:0>32}\n", .{
         std.zig.fmtEscapes(header.text()),
-        data,
         header.reference,
     }) catch {};
 }
@@ -1484,143 +1484,26 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
 }
 
 // =============================================================
-// .tigerweb file parsing
+// The project's .tigerweb
 // =============================================================
 
-/// The keys of a .tigerweb file: the one list. The file is read into a
-/// value per key (`DotTigerweb.values`), so a key the code reads is
-/// named by this enum and cannot be missing from it, and a key the
-/// file has that is not here stops the command that reads it: a
-/// misspelt key would otherwise do nothing and tell nobody.
-const DotTigerwebKey = enum { version, data, body_max };
-
-/// "version, data, body_max", for the message about an unknown key.
-const dot_tigerweb_keys_text = keys: {
-    var text: []const u8 = "";
-    for (std.meta.fieldNames(DotTigerwebKey), 0..) |name, index| {
-        text = text ++ (if (index == 0) "" else ", ") ++ name;
-    }
-    break :keys text;
-};
-
-/// A .tigerweb file, read and checked. The values are slices of
-/// `content`, which the caller frees.
-const DotTigerweb = struct {
-    content: []const u8,
-    values: std.EnumArray(DotTigerwebKey, ?[]const u8),
-};
-
-/// Read .tigerweb file from cwd. Returns null and prints error on failure.
-fn read_dot_tigerweb(allocator: std.mem.Allocator) ?DotTigerweb {
-    const content = std.fs.cwd().readFileAlloc(allocator, ".tigerweb", 4096) catch {
-        stderr.print(
-            "error: there is no .tigerweb file here or in a folder above, so this is not in a " ++
-                "project\n" ++
-                "  = help: go to the project's folder, or make a project: " ++
-                "`tiger-web new --ts my-app`\n",
-            .{},
-        ) catch {};
+/// The project's settings, or null, and why is said.
+fn settings_read(allocator: std.mem.Allocator) ?project_settings.Settings {
+    const read = project_settings.read(allocator, stderr) catch return null;
+    return read orelse {
+        stderr.writeAll("error: there is no .tigerweb file here or in a folder above, so this " ++
+            "is not in a project\n" ++
+            "  = help: go to the project's folder, or make a project: " ++
+            "`tiger-web new --ts my-app`\n") catch {};
         return null;
     };
-    const values = dot_tigerweb_parse(content) orelse {
-        allocator.free(content);
-        return null;
-    };
-    return .{ .content = content, .values = values };
-}
-
-/// The lines of a .tigerweb file. A line is blank, a comment (`#` in
-/// its first column), or `key = value`: the key in the first column,
-/// one of `DotTigerwebKey`, at most once in the file, and a value that
-/// is not empty. Spaces around `=` and at the end of the line are not
-/// part of the key or the value; a `\r` before the newline is dropped.
-/// Anything else prints the file, the line and what is wrong with it,
-/// and returns null.
-fn dot_tigerweb_parse(content: []const u8) ?std.EnumArray(DotTigerwebKey, ?[]const u8) {
-    var values = std.EnumArray(DotTigerwebKey, ?[]const u8).initFill(null);
-    var lines_given = std.EnumArray(DotTigerwebKey, u32).initFill(0);
-    var line_number: u32 = 0;
-    var lines = std.mem.splitScalar(u8, content, '\n');
-    while (lines.next()) |line_raw| {
-        line_number += 1;
-        const line = std.mem.trimRight(u8, line_raw, " \t\r");
-        if (line.len == 0) continue;
-        if (line[0] == '#') continue;
-
-        const equals = std.mem.indexOfScalar(u8, line, '=') orelse {
-            dot_tigerweb_line_refuse(line_number, "the line is not `key = value`: `{s}`", .{line});
-            return null;
-        };
-        const key_text = std.mem.trimRight(u8, line[0..equals], " \t");
-        const value = std.mem.trimLeft(u8, line[equals + 1 ..], " \t");
-        if (key_text.len == 0 or line[0] == ' ' or line[0] == '\t') {
-            dot_tigerweb_line_refuse(
-                line_number,
-                "the line is not `key = value` with the key in the first column: `{s}`",
-                .{line},
-            );
-            return null;
-        }
-        const key = std.meta.stringToEnum(DotTigerwebKey, key_text) orelse {
-            if (dot_tigerweb_key_gone(line_number, key_text)) return null;
-            if (dot_tigerweb_key_near(key_text)) |near| {
-                dot_tigerweb_line_refuse(
-                    line_number,
-                    "unknown key `{s}`; did you mean `{s}`? The keys are: " ++
-                        dot_tigerweb_keys_text,
-                    .{ key_text, @tagName(near) },
-                );
-            } else {
-                dot_tigerweb_line_refuse(
-                    line_number,
-                    "unknown key `{s}`. The keys are: " ++ dot_tigerweb_keys_text,
-                    .{key_text},
-                );
-            }
-            return null;
-        };
-        if (values.get(key) != null) {
-            dot_tigerweb_line_refuse(line_number, "`{s}` is given twice, first on line {d}", .{
-                key_text,
-                lines_given.get(key),
-            });
-            return null;
-        }
-        if (value.len == 0) {
-            dot_tigerweb_line_refuse(line_number, "`{s}` has no value", .{key_text});
-            return null;
-        }
-        values.set(key, value);
-        lines_given.set(key, line_number);
-    }
-    return values;
-}
-
-/// A line that projects had until 2026-12-27, said with what is in its
-/// place. False for any other key.
-fn dot_tigerweb_key_gone(line_number: u32, key_text: []const u8) bool {
-    if (std.mem.eql(u8, key_text, "build")) {
-        dot_tigerweb_line_refuse(line_number, "the `build` line is gone\n" ++
-            "  = why: `tiger-web` runs its own code generation, and no command of the " ++
-            "project's\n" ++
-            "  = help: take the line out. A command of your own is run before " ++
-            "`tiger-web build`", .{});
-        return true;
-    }
-    if (std.mem.eql(u8, key_text, "start")) {
-        dot_tigerweb_line_refuse(line_number, "the `start` line is gone\n" ++
-            "  = why: the server starts the processes that run the handlers itself\n" ++
-            "  = help: take the line out", .{});
-        return true;
-    }
-    return false;
 }
 
 /// Whether this program is the version of `tiger-web` the project
 /// expects, said on standard error when it is not, or when the project
 /// does not say.
-fn version_expected(dot_tigerweb: DotTigerweb) bool {
-    const expected = dot_tigerweb.values.get(.version) orelse {
+fn version_expected(settings: *const project_settings.Settings) bool {
+    const expected = settings.values.get(.version) orelse {
         stderr.writeAll("error: .tigerweb does not say which version of tiger-web the project " ++
             "is built with\n" ++
             "  = why: another version may read the project otherwise, so each builds only the " ++
@@ -1639,64 +1522,11 @@ fn version_expected(dot_tigerweb: DotTigerweb) bool {
     return false;
 }
 
-fn dot_tigerweb_line_refuse(line_number: u32, comptime format: []const u8, args: anytype) void {
-    assert(line_number > 0);
-    stderr.print("error: .tigerweb:{d}: " ++ format ++ "\n", .{line_number} ++ args) catch {};
-}
-
-/// The one key `key_text` is a misspelling of: the key at the least
-/// edit distance (insert, delete or replace a character), if that is at
-/// most 2 and no other key is as near. Null otherwise.
-fn dot_tigerweb_key_near(key_text: []const u8) ?DotTigerwebKey {
-    // Longer than any key by more than the distance asked for: not near.
-    const key_length_max = 8 + 2;
-    comptime for (std.meta.fieldNames(DotTigerwebKey)) |name| {
-        assert(name.len + 2 <= key_length_max);
-    };
-    if (key_text.len > key_length_max) return null;
-
-    var near: ?DotTigerwebKey = null;
-    var near_distance: usize = 2 + 1;
-    var near_tied = false;
-    for (std.enums.values(DotTigerwebKey)) |key| {
-        const distance = edit_distance(key_length_max, key_text, @tagName(key));
-        if (distance < near_distance) {
-            near = key;
-            near_distance = distance;
-            near_tied = false;
-        } else if (distance == near_distance) {
-            near_tied = true;
-        }
-    }
-    if (near_tied) return null;
-    return near;
-}
-
-/// Levenshtein distance of two strings of at most `length_max` bytes,
-/// one row at a time.
-fn edit_distance(comptime length_max: usize, a: []const u8, b: []const u8) usize {
-    assert(a.len <= length_max);
-    assert(b.len <= length_max);
-    var row: [length_max + 1]usize = undefined;
-    for (row[0 .. b.len + 1], 0..) |*cell, index| cell.* = index;
-    for (a, 0..) |a_byte, a_index| {
-        var diagonal = row[0];
-        row[0] = a_index + 1;
-        for (b, 0..) |b_byte, b_index| {
-            const above = row[b_index + 1];
-            const replace = diagonal + @intFromBool(a_byte != b_byte);
-            row[b_index + 1] = @min(replace, @min(above, row[b_index]) + 1);
-            diagonal = above;
-        }
-    }
-    return row[b.len];
-}
-
 /// `body_max` in .tigerweb, as given to the scanner: null when the line
 /// is absent (the framework's default). Prints the error and returns
 /// null when the value is not a number of bytes in the range.
-fn parse_body_max(dot_tigerweb: DotTigerweb) ?struct { value: ?u32 } {
-    const text = dot_tigerweb.values.get(.body_max) orelse return .{ .value = null };
+fn parse_body_max(settings: *const project_settings.Settings) ?struct { value: ?u32 } {
+    const text = settings.values.get(.body_max) orelse return .{ .value = null };
     const range_text = std.fmt.comptimePrint(
         "it is a number of bytes from {d} to {d} (the most bytes of a request's " ++
             "body, and of the body a route returns; the default is {d})",
