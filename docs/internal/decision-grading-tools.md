@@ -32,21 +32,31 @@ every application, ours; depends on the business, theirs.
    stated the rule and tested it with what we give? If yes and they did not,
    it is theirs. If they could not, because no test can reach the place or
    stand in the situation, it is ours. If they did and our tool said
-   nothing, or something untrue, it is ours.
+   nothing, or something untrue, it is ours. If they wrote the rule as an
+   `assert` or a constraint and our random requests never got there, it is
+   ours: they did their half. If the guide's own example has the fault, it is
+   ours. Some faults change nothing a person meets: they count for nobody.
 2. **Report the two apart.** One total of both says nothing.
 3. **Help counts in part.** A tool need not find a fault alone. It counts
    when it shows some of a fault, makes another tool able to find it, or
    shortens the way to its cause (the owner: "any movement towards
    correctness counts a little"). Do not give all the credit to whatever
    failed first.
-4. **What a tool costs counts too**: its time, what an agent has to read,
+4. **Write a catch as two names**: what made the thing happen (a test, a
+   random request, a worker's ending) and what said it was wrong (a test's
+   line, an `assert`, a constraint, a new step in `audit.txt`). Then take the
+   tool away and run again: did anything else speak? Counts, no points.
+5. **Keep planted and real faults apart.** A planted one tests whether a
+   written rule is held. Real ones are mostly rules nobody wrote.
+6. **What a tool costs counts too**: its time, what an agent has to read,
    its false alarms. A tool can still be found not worth it.
 
 ## So that the edge is not an excuse
 
 Calling a miss "the developer's" is easy, so it needs proof: a test that
 passes on the right application and fails on the fault, written with what
-the developer had. Without that test the miss is ours until shown otherwise.
+the developer had. Somebody who did not write that test runs it. Without it
+the miss is ours until shown otherwise.
 
 ## What this has already changed
 
@@ -56,16 +66,21 @@ ours. Sorted:
 
 - 22 are the developer's: for each there is such a test, and it passes on
   the application.
-- 14 are ours, or partly: 5 in code no test runs (page scripts, a worker's
-  own code), 9 that no test can stage, or that hardly matter.
+- 12 are ours: 5 in code no test runs (page scripts, a worker's own code), 7
+  in situations no test can stage (a lost worker, the second between two
+  runs of a cron).
+- 2 change nothing a person meets.
 
-So 80 of 94 were caught, and what to build is another thing: page tests,
-and a way to stage a lost worker. This first sorting is by one reader and is
-being checked.
+Of the 80 that were caught, 76 broke a rule the developer had tested, and
+every one of those 76 was held. The other 4 were shown by us alone or first:
+the build and `audit.txt`. So: 76 tested rules, all held; 16 ours, 4 shown;
+22 the developer's. What to build is page tests and a way to stage a hard
+moment, and random requests that go further: with the tests taken away they
+found none of 16.
 
-Faults found by attacking an application again and again (10, 10, 9)
-are mostly business rules. They grade the way of working with an agent, not
-the tools.
+Of 29 faults that three attacks found (10, 10, 9), 26 were business rules
+nobody had written and 3 were ours. Six of the last nine were made by the
+mending before. That grades the way of working with an agent, not the tools.
 
 ## What it rules out
 
