@@ -591,12 +591,18 @@ control waits for it. This is the page's own code:
 sig state = "idle";
 async function save() {
   state = "saving";
-  await action.add_note(genId(), { text });
-  state = "idle";
+  try {
+    await action.add_note(genId(), { text });
+  } finally {
+    state = "idle";
+  }
 }
 </script>
 <button disabled="{{state === 'saving'}}">Save</button>
 ```
+
+The `finally` ends the wait when the call fails too
+([when a call fails](after-a-write.md#when-a-call-fails)).
 
 It holds for one tab. Another tab, or another device, is another page:
 only the first two designs hold across them.

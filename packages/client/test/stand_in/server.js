@@ -119,7 +119,9 @@ export function standIn(engineFile) {
     // silence timer is reasoned from it.
     build: engineBuild, engineBuild, heartbeatMs: 30000, lifetimeMs: 600000, refuseRetryMs: 500,
     streamsPerVisitor: 4, keepReplacedUntilReleased: false, log: [], db: database(), references: 0,
-    throwIn: new Set(), pollRetryMs: null,
+    // noticeFor: an action -> the framework's notice its calls are answered
+    // with, the action run first only for `saved_not_shown`.
+    throwIn: new Set(), noticeFor: new Map(), pollRetryMs: null,
   }
   const db = () => ctl.db
   const routes = routesOf(db)
@@ -431,7 +433,10 @@ export function standIn(engineFile) {
     }
     if (found === null) return callSend(res, { ...info, notice: 'no-route' }, eventFor(noticeItems('not_done', null)))
     if (wantsStream && found.route.live) return streamOpen(res, found.route, visitor, page, order, url.searchParams, req.url)
-    const result = run(found.route, { id: found.id, query: url.searchParams, body })
+    const notice = ctl.noticeFor.get(found.route.op)
+    const result = notice === undefined || notice === 'saved_not_shown' ?
+      run(found.route, { id: found.id, query: url.searchParams, body }) : { failed: true }
+    if (notice !== undefined) result.items = noticeItems(notice, null)
     const event = eventFor(result.items)
     // The write's commit makes the live events first; then the call's answer.
     commitsFlush()
@@ -444,6 +449,7 @@ export function standIn(engineFile) {
       ctl.db = database()
       ctl.log.length = 0
       ctl.throwIn.clear()
+      ctl.noticeFor.clear()
       ctl.pollRetryMs = null
       gate.rules.length = 0
       for (const entry of gate.held.splice(0)) if (entry.kind === 'call') entry.deliver()

@@ -1597,7 +1597,7 @@ error[sql_too_long]: SQL is longer than the server runs
   |
   = in: [prefetch] .get_order
   = why: the server runs a statement of at most 4096 bytes, and refuses a longer one when it is run
-  = help: write a shorter statement: a list of values is one parameter, `WHERE id IN (SELECT value FROM json_each(?1))`
+  = help: write a shorter statement: a list of values is given as one parameter, its JSON text (`JSON.stringify(list)`), and read with `WHERE id IN (SELECT value FROM json_each(?1))`
 
 error[write_replace]: a write replaces rows (REPLACE)
  --> src/orders.ts:3:15

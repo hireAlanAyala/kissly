@@ -115,6 +115,9 @@ await null; $ks.seen += 'later '; throw new Error('later threw')
   27: { e: "click", t: "a", f: function ($ks, $kf, action, event) {
 $ks.seen += 'stay '; return false
 } },
+  28: { w: "pages/form.js:44:23", e: "click", t: "button", f: async function ($ks, $kf, action, event) {
+await action.fail(null, {}); $ks.seen += 'done '
+} },
   30: { e: "submit", t: "form", f: function ($ks, $kf, action, event) {
 $ks.q = 'submitted'
 } },
