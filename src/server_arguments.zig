@@ -70,6 +70,10 @@ pub const StartArgs = struct {
         \\    --development        The data is there to be thrown away: a database
         \\                         is made when there is none, in any folder.
         \\                         dev passes it: never on a server users reach
+        \\    --pack=<address>     The bucket that the files people add are kept
+        \\                         in, as https://<endpoint>/<bucket>, for an
+        \\                         application that packs any. Its key is in
+        \\                         the environment: PACK_KEY_ID, PACK_SECRET
         \\    --sidecar=<path>     The Unix socket sidecars connect to, for a
         \\                         sidecar started by something else
         \\    --workers=<n>        Worker processes started with the command
@@ -112,6 +116,8 @@ pub const StartArgs = struct {
     /// The database is there to be thrown away: made when there is none,
     /// in any place. `tiger-web dev` passes it.
     development: bool = false,
+    /// The bucket that packed files are kept in (`pack_start.zig`).
+    pack: ?[]const u8 = null,
     /// Slots of the failure record, `tiger_web.db.failures`: each keeps one
     /// failure (`failure_record.zig`). 0 keeps none.
     failures: u32 = failure_record.slots_default,

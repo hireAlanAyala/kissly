@@ -226,6 +226,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
                 .sending,
                 .sending_file,
                 .refusing,
+                .uploading,
                 .streaming,
                 => unreachable,
             }

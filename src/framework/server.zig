@@ -1065,7 +1065,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             switch (conn.state) {
                 .streaming => server.live.sent(server.connections, conn, server.tick_count),
                 .free, .receiving, .ready, .sending, .sending_file => unreachable,
-                .refusing, .ending, .closing => unreachable,
+                .refusing, .uploading, .ending, .closing => unreachable,
             }
         }
 
@@ -4662,7 +4662,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     .receiving => connections_receiving += 1,
                     .ready => connections_ready += 1,
                     .sending, .sending_file => connections_sending += 1,
-                    .refusing, .streaming, .ending, .closing, .free => {},
+                    .refusing, .uploading, .streaming, .ending, .closing, .free => {},
                 }
             }
             // Pair: the sum of by-state counters equals the total active count.

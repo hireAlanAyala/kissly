@@ -2131,6 +2131,8 @@ const DeadFilesDetector = struct {
             "memory_snapshot_test.zig",
             // The root of the sidecar simulation's project module.
             "sim_sidecar_project.zig",
+            // And of the server that the tests of packed files start.
+            "integration_packs_project.zig",
             // The root of the module that holds the browser engine's
             // sources (packages/client/), named by build.zig.
             "kissly_engine_sources.zig",

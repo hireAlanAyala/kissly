@@ -775,6 +775,71 @@ pub fn parse_request(buf: []const u8, request_body_max: u32) ParseResult {
     } };
 }
 
+/// A PUT whose body is not read with it: a packed file on its way to the
+/// folder of a development server (`connection_upload.zig`).
+pub const Head = struct {
+    path: []const u8,
+    /// The header lines, each with its end.
+    lines: []const u8,
+    /// Of the line, the headers and the blank line: the body follows.
+    size: u32,
+
+    /// The value of the first header of this name, or null.
+    pub fn header(head: *const Head, name: []const u8) ?[]const u8 {
+        var rest = head.lines;
+        while (crlf_find(rest)) |end| { // Bounded: each pass takes a line.
+            const line = rest[0..end];
+            rest = rest[end + 2 ..];
+            const colon = std.mem.indexOfScalar(u8, line, ':').?;
+            if (!ascii_eql_ignore_case(line[0..colon], name)) continue;
+            return std.mem.trim(u8, line[colon + 1 ..], " \t");
+        }
+        return null;
+    }
+};
+
+/// The head of the PUT that `buf` begins with. Null: not whole yet, or not
+/// one that `parse_request` would read, which then says what it is.
+pub fn head_read(buf: []const u8) ?Head {
+    const end = find_header_end(buf[0..@min(buf.len, max_header_size)]) orelse return null;
+    const line_end = crlf_find(buf[0 .. end + 2]).?;
+    const line = buf[0..line_end];
+    const after_method = stdx.cut_prefix(line, "PUT ") orelse return null;
+    const path = stdx.cut_suffix(after_method, " HTTP/1.1") orelse return null;
+    if (path.len == 0 or path[0] != '/') return null;
+    if (!target_bytes_valid(path)) return null;
+    const lines = buf[line_end + 2 .. end + 2];
+    var rest = lines;
+    while (crlf_find(rest)) |header_end| {
+        if (!header_line_valid(rest[0..header_end])) return null;
+        rest = rest[header_end + 2 ..];
+    }
+    assert(rest.len == 0);
+    const head: Head = .{ .path = path, .lines = lines, .size = @intCast(end + 4) };
+    return if (head.header("Transfer-Encoding") == null) head else null;
+}
+
+test "http: the head of an upload" {
+    const text = "PUT /kissly-pack/v?put=1 HTTP/1.1\r\nHost: a\r\ncontent-LENGTH:  7 \r\n\r\nbody";
+    const head = head_read(text).?;
+    try std.testing.expectEqualStrings("/kissly-pack/v?put=1", head.path);
+    try std.testing.expectEqualStrings("body", text[head.size..]);
+    try std.testing.expectEqualStrings("7", head.header("Content-Length").?);
+    try std.testing.expectEqual(null, head.header("Cookie"));
+    for (0..text.len - "body".len) |size| {
+        try std.testing.expectEqual(null, head_read(text[0..size]));
+    }
+    try std.testing.expectEqualStrings("/a", head_read("PUT /a HTTP/1.1\r\n\r\n").?.path);
+    for ([_][]const u8{
+        "POST /a HTTP/1.1\r\n\r\n",
+        "PUT a HTTP/1.1\r\n\r\n",
+        "PUT /a b HTTP/1.1\r\n\r\n",
+        "PUT /a HTTP/1.0\r\n\r\n",
+        "PUT /a HTTP/1.1\r\nHost : a\r\n\r\n",
+        "PUT /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+    }) |other| try std.testing.expectEqual(null, head_read(other));
+}
+
 fn body_too_large(content_length: u32, engine: ?EngineRequest) ParseResult {
     assert(content_length > body_max_floor);
     return .{ .too_large = .{

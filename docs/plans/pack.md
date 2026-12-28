@@ -112,8 +112,48 @@ is not seen.
 - [ ] Still silent here: a worker's `pack` makes "a name of its own kind"
   (section 2), and the ruled form has two letters, `p` and `v`. Another
   letter is text today, so one can be added.
-- [ ] What the server's start owes: the clock's check, core dumps off, the
-  random key's table, and a refusal without a bucket.
+- [x] What the server's start owes: the clock's check, core dumps off, the
+  random key's table, and a refusal without a bucket (second part).
+
+**Built, second part** (2026-12-27; no application can use it before the
+SDK's part, because no build writes `uses_pack` yet):
+
+- [x] The key, random and once, in the database (`tiger_web_pack_key`).
+- [x] The claim (`framework/server_packs.zig`), in the save's transaction and
+  before the log's entry. By ruling 1 it asks the mac and the table, never the
+  store: an upload that is not finished has no name to save. A save without a
+  name pays 31 nanoseconds; an application without `pack` has no search at all.
+- [x] Two causes, `pack_expired` and `pack_private`, each with its record, its
+  line and its words for the person.
+- [x] The pass, "done", and the limits of an hour (`pack_pass.zig`,
+  `pack_admission.zig`). "Done" is where the store is asked: a store that
+  cannot tell gets the page told to ask again, and the server waits for none.
+- [x] The folder takes the files in itself, in development
+  (`connection_upload.zig`), whatever their size.
+- [x] The start (`pack_start.zig`): the bucket is asked one question first. A
+  provider that cannot be reached is a warning, not a refusal.
+
+What the next parts have to do or know:
+
+- [ ] The build writes `pub const uses_pack = true;` into the project file when
+  a handler or a page uses `pack`, and refuses a route at `/kissly-pack`.
+- [ ] The engine: `POST /kissly-pack` with `{"size":n,"type":"image/jpeg",
+  "public":false}`; `PUT` the file to `put` with the three headers of
+  `pack_sign.PutHeaders`; then, however that ended, `POST /kissly-pack/done`
+  with `{"pass":"..."}` until it says `name` or `refused`. Each answer closes
+  its connection.
+- [ ] `tiger-web dev` and the deployment guide give `--pack`; the CLI's own
+  list of secrets has to name `PACK_KEY_ID` and `PACK_SECRET`.
+- [ ] Reading: private links, `page.pack`, and the folder's files, which
+  nothing serves yet.
+- [ ] Expiry, and what `schema reset` does with the folder.
+- [ ] A worker's name that nobody claimed within the hour is refused when its
+  end saves it, like anybody's.
+- [ ] A handle written in Zig cannot save an old private name again: it is
+  sent no CALL whose rows could show it.
+- [ ] The hour's limits begin again with the server, and a store that never
+  answers a call keeps its place. The cloud store always answers in time.
+- [ ] The start shows that the key may list, not that it may write.
 
 What follows is the design as approved. Two reviews of its first version,
 one in TigerBeetle's manner and one by GPT, are answered in section 9.

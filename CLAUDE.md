@@ -438,9 +438,11 @@ SHM operations short-circuit on `!sidecar_bus_wired`, so pure
   random key their names are signed with (`tiger_web_pack_key`), made
   once: with another key every name in the application's rows would be
   text, so a database with files and no key is refused
-  (`docs/plans/pack.md`). Only an
-  application whose generated project says `uses_pack` has any of
-  this: no build writes that yet.
+  (`docs/plans/pack.md`). The files themselves are in a bucket
+  (`--pack=https://<endpoint>/<bucket>`, with `PACK_KEY_ID` and
+  `PACK_SECRET` in the environment), or, with `--development` alone, in
+  the folder `<db>.packs`. Only an application whose generated project
+  says `uses_pack` has any of this: no build writes that yet.
 - The prefix
   `tiger_web_` is reserved for the framework's tables: SQLite's
   authorizer (`authorize` in `storage.zig`, installed on every
@@ -718,6 +720,7 @@ No framework file imports from the app root except via comptime generics (e.g. `
 | `src/framework/server_packs.zig` | `ServerPacksType(App, Server)` — the server's side of packed files (`Server.Packing`, state `Packs`), for an application that uses them (`App.uses_pack`; otherwise nothing of it is compiled in). The claim: the names found in what a handle writes and gives its workers, each kept in the save's transaction, or the save refused whole (`pack_expired`, `pack_private`) |
 | `src/framework/pack_pass.zig` | What a page and the server say about an upload: the ask (size, type, public), the pass bound to its visitor, a development server's own upload address, and every answer with its words. Five labels keep one key's signatures apart |
 | `src/framework/pack_admission.zig` | How many files may be added in an hour, and how large, by one visitor and in all; counted by the ticks, in memory, and begun again with the server |
+| `src/framework/connection_upload.zig` | A packed file taken in by a development server (`Connection` state `.uploading`): read from its connection straight into the folder's file, whatever its size; at most 16 at once, each bounded in time. `conn.bounds.uploads` is null on every other server |
 | `src/framework/pack_cloud.zig` | The store of a real site, over S3's interface: a few threads make the calls, and `tick` gives their answers. `pack_sign.zig`: the signature, held to AWS's published examples. `pack_call.zig`: one HTTPS call that ends in time whatever the provider does (`Watch` shuts the socket, `Lookup` is given up on), tried again once on a new connection. Tested against `testing/bucket_server.zig`, a provider that misbehaves, over `testing/tls_server.zig`; a real bucket by `zig build scripts -- pack-bucket` |
 | `src/framework/server_stream_renders.zig` | `ServerStreamRendersType(App, Server)` — the server's side of a live page's renders, as functions that take the server (`Server.StreamRenders`): a stream's place taken at a request's first dispatch or the request refused with a retry (`stream_open`), its render started when its CALL is sent (`stream_render_start`), its page checked against a stream's event (`stream_page_refused`), and its end sent, unchanged, or told to ask again (`stream_first_render_end`, `stream_rerender_end`, `stream_release`, `stream_first_render_failed`); a stream due again dispatched from its connection (`stream_rerender_try`). Its own file because `server.zig` is near the blob limit |
 | `src/framework/server_answers.zig` | `ServerAnswersType(App, Server)` — the engine's answers (`Server.Answers`, `docs/plans/client-travel.md` sections 3 to 5): which form a request is answered in (`form`: a page, the engine's call event or the engine's document), whether its list is kept whole (`items_kept`), its size measured and refused before any write (`refused`, `stream_refused`, `fits_connection`), the answer written (`write`, `stream_event_write`), a native handler's page as an event of one item (`native_write`), and the notices that answer before a route (`notice_respond`: another build, no route). Which client a request is is decided in one place, `client_of`: `Kissly-Request` with the server's build is the engine's, whatever else it says; any other request is a navigation. Its own file because `server.zig` is near the blob limit |
@@ -817,6 +820,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | File | Role |
 |---|---|
 | `src/main.zig` | Entry point, GPA for init, CLI subcommands (create/start/trace/benchmark/schema/backup/restore/failures/replay), RunState event loop, the admin socket's commands (`framework/admin.zig`: the trace toggle, `sidecars-restart`), the supervisor's wiring (`framework/supervision.zig`: starts and reaps told to the server, kills by id, pairings; SIGTERM and SIGINT), runtime log level filtering |
+| `src/pack_start.zig` | What a start does about packed files, when the application has any: the bucket of `--pack` with its key from the environment, or the folder `<db>.packs` in development, or a refusal; the bucket asked one question before the site opens (address, key, and how far the clock is off); no core dump once a bucket's secret is held |
 | `src/server_arguments.zig` | The server's commands and flags: the structs `stdx.flags` parses, and the hand-written `--help`. Apart from `main.zig` so the reference page is written from them |
 | `src/cli_arguments.zig` | The same for the CLI (`cli.zig`): `new`, `build`, `dev`, their help, and the names of the server's commands it passes on |
 | `src/tiger_web.zig` | tiger-web public module root — re-export hub, vsr-style |
@@ -938,6 +942,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/project_tests_query_param.zig` | End to end, in `test-project`'s binary: a `// query` parameter `route` passes on (as it is, `??`, `||`) takes one trip (one CALL a request, in the call records), and its page is byte for byte the one a copy taking two trips gives, for `+`, escapes, a bare `%`, a repeated name, a value not UTF-8; the example's `list_products` the same; a query not ASCII or too long takes two |
 | `src/project_tests_size.zig` | End to end, in `test-project`'s binary: a project at every limit of its size at once is built, started and asked, and its tests run. The longest compile of the suite |
 | `src/integration_tests.zig` | TB-shape binary smoke — spawns `./tiger-web`, asserts boots/listens/serves. Wired as `zig build test-integration` |
+| `src/integration_packs_tests.zig` | Packed files against a real server and its folder: 16 MiB sent, saved, and saved again after a restart; what a start refuses; the secret kept from the handlers and from core dumps. The server is `src/integration_packs_project.zig`'s, a project of one action in Zig |
 | `src/integration_tests_saves.zig` | What a real server keeps of what it answered as saved (in `test-integration`): killed with SIGKILL right after its answers and on its way through others, and a COMMIT the disk refuses (a limit on the size of its files); each save is three writes, so half of one is seen |
 | `src/integration_tests_data.zig` | In its binary: a start and the files of its database, the harm done to a real server (its disk filled, on a tmpfs in a user's own mount namespace; its files damaged, locked). After each: every answered save is there, and a refused start changed no file |
 | `src/integration_tests_keep.zig` | In its binary too: the files of a running server deleted, renamed, replaced and cut, the rescue killed and out of room, a backup under saves, a restore stopped at each step. After each, every answered save is in the file the text or the next start names |

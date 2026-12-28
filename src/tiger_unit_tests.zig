@@ -86,6 +86,7 @@ comptime {
     _ = @import("dev_machine.zig");
     _ = @import("project_tools.zig");
     _ = @import("start_refusal.zig");
+    _ = @import("pack_start.zig");
     _ = @import("write_ledger.zig");
     _ = @import("css_tokenizer.zig");
     _ = @import("build_diagnostic.zig");
@@ -359,6 +360,7 @@ const excluded_files = [_][]const u8{
     // does not have (the path of the built server; the scaffold).
     "src/integration_tests.zig",
     // Imported by integration_tests.zig, in its binary.
+    "src/integration_packs_tests.zig",
     "src/integration_tests_data.zig",
     "src/integration_tests_keep.zig",
     "src/integration_tests_saves.zig",

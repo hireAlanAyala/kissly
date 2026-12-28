@@ -35,6 +35,7 @@ const schema_command = @import("schema_command.zig");
 const rescue = @import("rescue.zig");
 const restore_command = @import("restore_command.zig");
 const start_refusal = @import("start_refusal.zig");
+const pack_start = @import("pack_start.zig");
 /// The commands and their flags (`server_arguments.zig`, which the
 /// reference page of the command line is written from).
 const arguments = @import("server_arguments.zig");
@@ -172,6 +173,7 @@ pub fn cmd_start(cli: StartArgs, args: *std.process.ArgIterator) void {
         .port = cli.port,
         .data = data,
         .development = cli.development,
+        .pack = cli.pack,
         .sidecar = cli.sidecar,
         .sidecar_argv = sidecar_argv,
         .log_debug = cli.log_debug,
@@ -209,6 +211,8 @@ pub const ServerOptions = struct {
     data: []const u8,
     /// `StartArgs.development`.
     development: bool = false,
+    /// `StartArgs.pack`.
+    pack: ?[]const u8 = null,
     sidecar: ?[]const u8 = null,
     sidecar_argv: ?[]const []const u8 = null,
     log_debug: bool = false,
@@ -275,6 +279,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     // against the database; the tables; then the statements and the
     // workers, which are the new schema's.
     const stderr = std.io.getStdErr().writer();
+    const pack_settings = try pack_settings_read(stderr, &opts);
     if (opts.development) try create_command.create_development(arena, stderr.any(), opts.data);
     const refused = if (opts.development)
         data_folder.start_refused_development(arena, stderr, opts.data)
@@ -309,6 +314,17 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         return err;
     };
     const actual_port = resolve_port(listen_fd, opts.port);
+
+    // Before anything of the database is changed: a bucket that cannot be
+    // used is one more reason not to start.
+    const pack_bucket: ?*pack_start.PackFiles = if (pack_settings) |settings| switch (settings) {
+        .folder => null,
+        .bucket => |account| try pack_start.PackFiles.bucket_open(
+            allocator,
+            stderr,
+            .{ .account = account },
+        ),
+    } else null;
 
     if (storage.settings_begin()) |refusal| return database_refused(&refusal, db);
     // Here, with SQLite's own files made and before the first request.
@@ -403,6 +419,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         pending_index,
     );
     server.wire_connections();
+    if (pack_settings != null) try packs_wire(allocator, &server, pack_bucket, db);
     if (failures) |*writer| server.failures = writer;
     if (opts.failures_on_page) server.failure_development = &failure_development;
 
@@ -491,6 +508,59 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     }
 }
 
+/// Where packed files go, and no core dump from here on when the key of a
+/// bucket was given. Null for an application that packs none.
+fn pack_settings_read(
+    stderr: std.fs.File.Writer,
+    opts: *const ServerOptions,
+) !?pack_start.Settings {
+    const secret = std.posix.getenv(pack_start.env_secret);
+    if (secret != null) pack_start.core_dumps_off();
+    return pack_start.settings_read(stderr, &.{
+        .used = App.uses_pack,
+        .address = opts.pack,
+        .key_id = std.posix.getenv(pack_start.env_key_id),
+        .secret = secret,
+        .development = opts.development,
+    });
+}
+
+/// Give the server its packed files: in the bucket that the start asked,
+/// or in the folder beside the database.
+fn packs_wire(
+    allocator: std.mem.Allocator,
+    server: *Server,
+    bucket: ?*pack_start.PackFiles,
+    db: [:0]const u8,
+) !void {
+    if (comptime !App.uses_pack) unreachable; // `pack_settings_read` gave none.
+    const stderr = std.io.getStdErr().writer();
+    var random: [32]u8 = undefined;
+    std.crypto.random.bytes(&random);
+    const key = server.state_machine.storage.packs_begin(&random) catch |err| switch (err) {
+        error.PackKeyMissing => {
+            try stderr.print("error: {s} has lost the key that its packed files are named " ++
+                "with\n" ++
+                "  = why: rows name files, and with a new key the server would take those " ++
+                "names for text, and delete the files\n" ++
+                "  = help: put back a backup: tiger-web restore\n", .{db});
+            return error.StartRefused;
+        },
+    };
+    const files = bucket orelse files: {
+        const path = try std.mem.concat(allocator, u8, &.{ db, pack_start.folder_suffix });
+        defer allocator.free(path);
+
+        break :files try pack_start.PackFiles.folder_open(allocator, stderr, path, &key);
+    };
+    if (bucket != null) {
+        try files.bucket_key(&key);
+    } else {
+        server.bounds.uploads = &files.uploads;
+    }
+    server.packs = &files.packs;
+}
+
 /// `start --trace`: the admin socket's `start_trace` (`tiger-web trace`)
 /// taken before the first tick, with no client to answer: one
 /// mechanism, one file rule, one bound (`trace_start`).
@@ -523,6 +593,9 @@ fn sidecar_env_init(
     assert(shm_bus.shm_name_len > 0);
     try env.put("SHM", shm_bus.shm_name[0..shm_bus.shm_name_len]);
     try env.put("SOCK", sock);
+    // The project's handlers never speak to the store.
+    env.remove(pack_start.env_key_id);
+    env.remove(pack_start.env_secret);
     try supervisor.env_role_put(&env, role);
     return env;
 }

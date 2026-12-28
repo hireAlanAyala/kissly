@@ -26,7 +26,7 @@
 262144 memset x1 replay_command.HandlersProcess.start  # command: `replay`, the frame the handlers answer into
 243134 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 243134 memset x1 framework.server.ServerType.init  # startup: the rows of the CALL being built, allocated once
-82848 memset x8 framework.server.ServerType.init  # startup: a connection, for each
+82848 memset x4 framework.server.ServerType.init  # startup: a connection, for each
 81921 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffers, for each
 76304 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 67504 memcpy x1 framework.server.ServerType.init  # startup: the crons' schedule

@@ -1160,7 +1160,7 @@ fn stream_ended(env: *const Env, index: u8) bool {
     return switch (connection.state) {
         .streaming => false,
         .ending, .closing => true,
-        .free, .receiving, .ready, .sending, .sending_file, .refusing => unreachable,
+        .free, .receiving, .ready, .sending, .sending_file, .refusing, .uploading => unreachable,
     };
 }
 

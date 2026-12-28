@@ -7,6 +7,7 @@ const sse = @import("sse.zig");
 const constants = @import("constants.zig");
 const ResponsePool = @import("response_pool.zig").ResponsePool;
 const Identity = @import("message.zig").Identity;
+const connection_upload = @import("connection_upload.zig");
 const connection_refusal = @import("connection_refusal.zig");
 const connection_bounds = @import("connection_bounds.zig");
 const marks = @import("marks.zig");
@@ -90,6 +91,10 @@ pub fn ConnectionType(
             engine_build,
         );
 
+        /// The upload of a packed file to a development server
+        /// (`.uploading`).
+        pub const upload_of = connection_upload.UploadType(Connection);
+
         pub const State = enum {
             /// Slot is not in use.
             free,
@@ -110,6 +115,10 @@ pub fn ConnectionType(
             /// (`connection_refusal.zig`, `refusal_of`). Never read as a
             /// request again. Ours, not TigerBeetle's.
             refusing,
+            /// A packed file is being taken in, by a development server
+            /// alone (`connection_upload.zig`, `upload_of`). It ends with
+            /// the connection. Ours, not TigerBeetle's.
+            uploading,
             /// A stream: the request's answer was the first event of a
             /// chunked response that stays open (`stream_open`). Its
             /// receive is always armed, into a buffer of its own, so
@@ -214,6 +223,9 @@ pub fn ConnectionType(
 
         /// The refusal in progress. Of no meaning outside `.refusing`.
         refusal: connection_refusal.Refusal,
+        /// The place of the file being taken in: exactly while
+        /// `.uploading`.
+        upload: ?*?connection_upload.Upload = null,
         /// What the server's connections share: its tick, and the count
         /// of the refusals in progress. Given at init, at a stable
         /// address.
@@ -374,6 +386,7 @@ pub fn ConnectionType(
                 },
                 .sending_file => file.invariants(conn),
                 .refusing => refusal_of.invariants(conn),
+                .uploading => upload_of.invariants(conn),
                 .streaming, .ending => conn.invariants_streaming(),
                 .closing => {
                     assert(conn.fd > 0);
@@ -442,8 +455,9 @@ pub fn ConnectionType(
                     conn.terminate();
                 },
                 .closing => conn.close_join(),
-                // A refusal's receive has its own callback.
-                .free, .ready, .sending, .sending_file, .refusing => unreachable,
+                // A refusal's receive has its own callback, and an
+                // upload's.
+                .free, .ready, .sending, .sending_file, .refusing, .uploading => unreachable,
             }
         }
 
@@ -482,6 +496,7 @@ pub fn ConnectionType(
             }
             // .free: the request was invalid, and it was closed.
             // .refusing: it is over a limit, and its refusal runs.
+            // .uploading: it is a packed file, being taken in.
         }
 
         /// Try to parse an HTTP request from the current recv buffer.
@@ -492,6 +507,13 @@ pub fn ConnectionType(
         /// buffered. on_ready_fn dispatches to the pipeline immediately.
         fn try_parse_request(conn: *Connection, told: Told) void {
             assert(conn.state == .receiving);
+            // Of a server started by `dev` or a test, whose application
+            // packs files: null for every other.
+            if (conn.bounds.uploads) |uploads| switch (upload_of.begin(conn, uploads)) {
+                .not_one => {},
+                .under_way => return,
+                .over => return conn.close(told),
+            };
             switch (http.parse_request(conn.recv_buf[0..conn.recv_pos], request_body_max)) {
                 .complete => |parsed| {
                     assert(parsed.total_len > 0);
@@ -671,9 +693,15 @@ pub fn ConnectionType(
                         conn.terminate();
                     }
                 },
-                .free, .receiving, .ready, .sending, .sending_file, .refusing, .closing => {
-                    unreachable;
-                },
+                .free,
+                .receiving,
+                .ready,
+                .sending,
+                .sending_file,
+                .refusing,
+                .uploading,
+                .closing,
+                => unreachable,
             }
         }
 
@@ -731,6 +759,8 @@ pub fn ConnectionType(
                 .free => return .closed,
                 // It is over a limit: its refusal ends by a callback.
                 .refusing => return .pending,
+                // A packed file: it ends by a callback too.
+                .uploading => return .pending,
                 .sending, .sending_file, .streaming, .ending, .closing => unreachable,
             }
         }
@@ -753,7 +783,7 @@ pub fn ConnectionType(
                 },
                 // A file's send has its own callback (`file`), and a
                 // refusal's (`refusal_of`).
-                .free, .receiving, .ready, .sending_file, .refusing => unreachable,
+                .free, .receiving, .ready, .sending_file, .refusing, .uploading => unreachable,
             }
 
             stdx.maybe(result <= 0);
@@ -1079,6 +1109,7 @@ pub fn ConnectionType(
             // answers it.
             assert(conn.waiting == .none);
             assert(conn.active_next == null);
+            assert(conn.upload == null);
             conn.send_buffer_release();
             if (conn.fd > 0) {
                 log.debug("closing connection fd={d}", .{conn.fd});

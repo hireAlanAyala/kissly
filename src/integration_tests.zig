@@ -24,6 +24,10 @@ const Shell = @import("shell.zig");
 const stdx = @import("stdx");
 const failure_page = @import("framework/failure_page.zig");
 
+comptime {
+    _ = @import("integration_packs_tests.zig");
+}
+
 const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
 
 // A start and the files of its database, and what a server keeps of its

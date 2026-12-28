@@ -12,6 +12,10 @@
 //! to its place when it is whole. A link never replaces, so of two puts
 //! one wins, and a server that dies leaves an unfinished file, never half
 //! a one. Those are removed at the next start.
+//!
+//! A browser sends a file here in parts, through the server's own
+//! connection (`connection_upload.zig`): `upload_begin`, `upload_write`
+//! for each part, `upload_end`. The store's own puts go the same way.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -110,34 +114,84 @@ pub const Folder = struct {
         return object.key_write(buffer)[pack_name.key_prefix.len..];
     }
 
-    fn do_put(store: *Folder, object: *const Object, bytes: []const u8) !Answer {
-        if (!pack_store.pass_holds(object, store.now_ms)) {
-            return .{ .cannot_tell = pack_store.Doubt.init(.pass_ended, 0, "") };
+    /// A file on its way in, whose name nobody can see yet.
+    pub const Upload = struct {
+        object: Object,
+        file: std.fs.File,
+        number: u64,
+        /// The bytes that are still to come.
+        left: u32,
+
+        const Name = [unfinished_prefix.len + 20]u8;
+
+        fn unfinished(upload: *const Upload, buffer: *Name) []const u8 {
+            return std.fmt.bufPrint(buffer, unfinished_prefix ++ "{d}", .{upload.number}) catch
+                unreachable;
         }
+    };
+
+    /// Null: the time to begin it is over.
+    pub fn upload_begin(store: *Folder, object: *const Object) !?Upload {
+        assert(object.size <= pack_store.size_max);
+        if (!pack_store.pass_holds(object, store.now_ms)) return null;
         store.puts += 1;
-        var unfinished_buffer: [unfinished_prefix.len + 20]u8 = undefined;
-        const unfinished = std.fmt.bufPrint(&unfinished_buffer, unfinished_prefix ++ "{d}", .{
-            store.puts,
-        }) catch unreachable;
-        {
-            const file = try store.directory.createFile(unfinished, .{ .exclusive = true });
-            defer file.close();
+        var upload: Upload = .{
+            .object = object.*,
+            .file = undefined,
+            .number = store.puts,
+            .left = object.size,
+        };
+        var buffer: Upload.Name = undefined;
+        const name = upload.unfinished(&buffer);
+        upload.file = try store.directory.createFile(name, .{ .exclusive = true });
+        return upload;
+    }
 
-            errdefer store.directory.deleteFile(unfinished) catch {};
-            try file.writeAll(bytes);
-        }
-        // Left behind, it is removed at the next start.
-        defer store.directory.deleteFile(unfinished) catch {};
+    pub fn upload_write(_: *Folder, upload: *Upload, bytes: []const u8) !void {
+        assert(bytes.len <= upload.left);
+        try upload.file.writeAll(bytes);
+        upload.left -= @intCast(bytes.len);
+    }
 
+    /// It will not be finished: nothing of it stays. A file that could not
+    /// be removed is removed at the next start.
+    pub fn upload_drop(store: *Folder, upload: *Upload) void {
+        upload.file.close();
+        var buffer: Upload.Name = undefined;
+        store.directory.deleteFile(upload.unfinished(&buffer)) catch {};
+        upload.* = undefined;
+    }
+
+    /// It is whole: given its place, if that is free.
+    pub fn upload_end(store: *Folder, upload: *Upload) !enum { saved, exists } {
+        assert(upload.left == 0);
+        defer store.upload_drop(upload);
+
+        var buffer: Upload.Name = undefined;
+        const unfinished = upload.unfinished(&buffer);
         var name_buffer: [pack_name.key_size_max]u8 = undefined;
+        const name = file_name(&upload.object, &name_buffer);
         const fd = store.directory.fd;
-        std.posix.linkat(fd, unfinished, fd, file_name(object, &name_buffer), 0) catch |err| {
+        std.posix.linkat(fd, unfinished, fd, name, 0) catch |err| {
             switch (err) {
                 error.PathAlreadyExists => return .exists,
                 else => return err,
             }
         };
         return .saved;
+    }
+
+    fn do_put(store: *Folder, object: *const Object, bytes: []const u8) !Answer {
+        var upload = try store.upload_begin(object) orelse
+            return .{ .cannot_tell = pack_store.Doubt.init(.pass_ended, 0, "") };
+        store.upload_write(&upload, bytes) catch |err| {
+            store.upload_drop(&upload);
+            return err;
+        };
+        return switch (try store.upload_end(&upload)) {
+            .saved => .saved,
+            .exists => .exists,
+        };
     }
 
     fn do_stat(store: *Folder, object: *const Object) !Answer {

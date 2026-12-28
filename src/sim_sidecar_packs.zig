@@ -14,6 +14,8 @@ const constants = @import("framework/constants.zig");
 const pack_name = @import("framework/pack_name.zig");
 const pack_pass = @import("framework/pack_pass.zig");
 const pack_store = @import("framework/pack_store.zig");
+const Folder = @import("framework/pack_folder.zig").Folder;
+const Uploads = @import("framework/connection_upload.zig").Uploads;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const sim_io = @import("sim_io.zig");
 const Object = pack_name.Object;
@@ -688,4 +690,213 @@ test "packs: whatever the store does, a name is only ever given to a file that i
         h.packs_store.server_died();
     }
     try std.testing.expect(named > 0);
+}
+
+// =====================================================================
+// The folder of a development server, which takes the files in itself.
+// =====================================================================
+
+/// A harness whose store is a folder, as `dev`'s is.
+const FolderHarness = struct {
+    h: TestHarness,
+    directory: std.testing.TmpDir,
+    folder: Folder,
+    uploads: Uploads,
+
+    fn init(f: *FolderHarness) !void {
+        try f.h.init();
+        f.directory = std.testing.tmpDir(.{ .iterate = true });
+        f.folder = try Folder.init(f.directory.dir, now_ms(&f.h), key.*);
+        f.uploads = .{ .folder = &f.folder, .key = key.* };
+        f.h.packs.store = .{ .folder = &f.folder };
+        f.h.server.bounds.uploads = &f.uploads;
+        f.h.io.recv_fault_probability = stdx.PRNG.Ratio.zero();
+    }
+
+    fn deinit(f: *FolderHarness) void {
+        f.h.deinit();
+        f.directory.cleanup();
+    }
+
+    /// No more than what was saved: no half of a file, no open one.
+    fn expect_files(f: *FolderHarness, count_expected: u32) !void {
+        try std.testing.expectEqual(0, f.uploads.open());
+        var count: u32 = 0;
+        var entries = f.directory.dir.iterate();
+        while (try entries.next()) |_| count += 1;
+        try std.testing.expectEqual(count_expected, count);
+    }
+};
+
+const slot_upload = TestHarness.http_slot_b;
+
+const PutForm = struct {
+    content_type: []const u8 = "image/jpeg",
+    encoding: []const u8 = "identity",
+    once: []const u8 = "if-none-match: *\r\n",
+    size: ?usize = null,
+    /// What is sent of the bytes.
+    sent: ?usize = null,
+};
+
+/// As a browser sends a file to the address it was given.
+fn put(f: *FolderHarness, address: []const u8, bytes: []const u8, form: PutForm) void {
+    const h = &f.h;
+    h.io.connect_client(slot_upload, h.server.listen_fd);
+    var head_buffer: [2048]u8 = undefined;
+    const head = std.fmt.bufPrint(&head_buffer, "PUT {s} HTTP/1.1\r\nHost: localhost\r\n" ++
+        "Content-Type: {s}\r\nContent-Encoding: {s}\r\n{s}Content-Length: {d}\r\n\r\n", .{
+        address, form.content_type, form.encoding, form.once, form.size orelse bytes.len,
+    }) catch unreachable;
+    h.io.inject_bytes(slot_upload, head);
+    h.io.inject_bytes(slot_upload, bytes[0 .. form.sent orelse bytes.len]);
+}
+
+/// The connection's end, and what it was sent.
+fn put_ended(f: *FolderHarness) ![]const u8 {
+    const client = &f.h.io.clients[slot_upload];
+    for (0..constants.request_arrival_max_ticks + 200) |_| {
+        if (client.server_closed) return client.recv_buf[0..client.recv_len];
+        f.h.tick_all();
+    }
+    return error.TestUnexpectedResult;
+}
+
+test "packs: a folder takes the file in itself, in whatever parts it comes" {
+    var f: FolderHarness = undefined;
+    try f.init();
+    defer f.deinit();
+
+    f.h.connect_http();
+    var page = Page.init(&f.h);
+    defer page.deinit();
+
+    // Smaller than a read, with its headers in the same one; larger than
+    // many; and none.
+    var bytes: [100_000]u8 = undefined;
+    f.h.io.prng.fill(&bytes);
+    for ([_]u32{ 9, bytes.len, 0, 8192 }, 1..) |size, files| {
+        var ask_buffer: [128]u8 = undefined;
+        const ask = try std.fmt.bufPrint(&ask_buffer, "{{\"size\":{d}," ++
+            "\"type\":\"image/jpeg\",\"public\":true}}", .{size});
+        const said = try page.post(pack_pass.path, ask);
+        try std.testing.expectEqualStrings("not_there", (try page.done(said.pass)).why);
+        put(&f, said.put, bytes[0..size], .{});
+        const told = try put_ended(&f);
+        try std.testing.expect(std.mem.startsWith(u8, told, "HTTP/1.1 200 OK\r\n"));
+
+        const done = try page.done(said.pass);
+        const object = pack_name.read(done.name, key).?;
+        try std.testing.expectEqual(size, object.size);
+        var into: [bytes.len]u8 = undefined;
+        var call: pack_store.Call = .{ .request = .{ .get = .{
+            .object = object,
+            .into = &into,
+        } } };
+        f.folder.submit(&call);
+        f.h.tick_all();
+        try std.testing.expectEqual(size, call.answer.?.there);
+        try std.testing.expectEqualSlices(u8, bytes[0..size], into[0..size]);
+
+        // Sent again, it changes nothing.
+        put(&f, said.put, bytes[bytes.len - size ..], .{});
+        _ = try put_ended(&f);
+        try f.expect_files(@intCast(files));
+    }
+}
+
+test "packs: a folder takes what a provider takes, and leaves nothing of the rest" {
+    var f: FolderHarness = undefined;
+    try f.init();
+    defer f.deinit();
+
+    f.h.connect_http();
+    var page = Page.init(&f.h);
+    defer page.deinit();
+
+    const said = try page.post(pack_pass.path, pass_ask);
+    const refused = [_]PutForm{
+        .{ .content_type = "image/png" },
+        .{ .encoding = "gzip" },
+        .{ .once = "" },
+        .{ .once = "if-none-match: x\r\n" },
+        .{ .size = 8 },
+        .{ .size = 10 },
+    };
+    for (refused) |form| {
+        const mark = marks.check("upload refused: {s} fd={d}");
+        put(&f, said.put, "the bytes", form);
+        try std.testing.expectEqualStrings("", try put_ended(&f));
+        try mark.expect_hit();
+    }
+    // Another file's address, and one after its pass.
+    var other_buffer: [256]u8 = undefined;
+    const other = try std.fmt.bufPrint(&other_buffer, "{s}", .{said.put});
+    other[other.len - 1] ^= 1;
+    put(&f, other, "the bytes", .{});
+    try std.testing.expectEqualStrings("", try put_ended(&f));
+    try std.testing.expectEqualStrings("not_there", (try page.done(said.pass)).why);
+    try f.expect_files(0);
+
+    // Cut in the middle, by the browser and by its silence.
+    for ([_]bool{ true, false }) |leaves| {
+        const mark = marks.check("upload: dropped with {d} bytes to come: {s} fd={d}");
+        put(&f, said.put, "the bytes", .{ .sent = 4 });
+        for (0..200) |_| f.h.tick_all();
+        try std.testing.expectEqual(1, f.uploads.open());
+        if (leaves) f.h.io.disconnect_client(slot_upload);
+        _ = if (leaves) {
+            for (0..200) |_| f.h.tick_all();
+        } else try put_ended(&f);
+        try mark.expect_hit();
+        try f.expect_files(0);
+    }
+    {
+        // Never silent, and begun ten minutes ago.
+        const mark = marks.check("upload: dropped with {d} bytes to come: {s} fd={d}");
+        put(&f, said.put, "the bytes", .{ .sent = 4 });
+        for (0..200) |_| f.h.tick_all();
+        const ten_minutes_ticks = 10 * std.time.ms_per_min / constants.tick_ms;
+        for (&f.uploads.places) |*place| {
+            if (place.*) |*under_way| under_way.begun_tick -%= ten_minutes_ticks;
+        }
+        for (0..200) |_| f.h.tick_all();
+        try mark.expect_hit();
+        try f.expect_files(0);
+    }
+    // And whole, it is taken all the same.
+    put(&f, said.put, "the bytes", .{});
+    _ = try put_ended(&f);
+    try std.testing.expect((try page.done(said.pass)).name.len > 0);
+    try f.expect_files(1);
+
+    const late = try page.post(pack_pass.path, pass_ask);
+    f.h.time_sim.advance(@divExact(pack_store.pass_ms, std.time.ms_per_s) + 1);
+    put(&f, late.put, "the bytes", .{});
+    try std.testing.expectEqualStrings("", try put_ended(&f));
+    try f.expect_files(1);
+}
+
+test "packs: a folder takes so many files at once, and no more" {
+    var f: FolderHarness = undefined;
+    try f.init();
+    defer f.deinit();
+
+    f.h.connect_http();
+    var page = Page.init(&f.h);
+    defer page.deinit();
+
+    const said = try page.post(pack_pass.path, pass_ask);
+    const object = pack_pass.put_address_read(said.put, key).?;
+    for (&f.uploads.places) |*place| place.* = .{
+        .file = (try f.folder.upload_begin(&object)).?,
+        .begun_tick = 0,
+    };
+    put(&f, said.put, "the bytes", .{});
+    try std.testing.expectEqualStrings("", try put_ended(&f));
+    for (&f.uploads.places) |*place| {
+        f.folder.upload_drop(&place.*.?.file);
+        place.* = null;
+    }
+    try f.expect_files(0);
 }

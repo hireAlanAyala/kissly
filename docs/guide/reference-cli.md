@@ -109,6 +109,10 @@ Usage:
     --development        The data is there to be thrown away: a database
                          is made when there is none, in any folder.
                          dev passes it: never on a server users reach
+    --pack=<address>     The bucket that the files people add are kept
+                         in, as https://<endpoint>/<bucket>, for an
+                         application that packs any. Its key is in
+                         the environment: PACK_KEY_ID, PACK_SECRET
     --sidecar=<path>     The Unix socket sidecars connect to, for a
                          sidecar started by something else
     --workers=<n>        Worker processes started with the command
@@ -214,6 +218,7 @@ Arguments, in order: `<data>`.
 | `--sidecar` | text | not set |
 | `--data` | text | not set |
 | `--development` | nothing | off |
+| `--pack` | text | not set |
 | `--failures` | a number | 256 |
 | `--failures-inputs` | nothing | off |
 | `--failures-calls` | nothing | off |

@@ -81,6 +81,11 @@ pub const Cloud = struct {
     work: std.Thread.Condition = .{},
     places: [pack_store.calls_max]Place = @splat(.{}),
     now_ms: i64,
+    /// How far this server's clock is ahead of the provider's, in seconds,
+    /// by the last answer that said its time. A call may take some seconds,
+    /// so it is known no better than that. For the start, which refuses a
+    /// clock that no upload would hold with.
+    clock_ahead_s: ?i64 = null,
     stopping: bool = false,
     /// Numbers the calls, so that they are begun in their order.
     submitted: u64 = 0,
@@ -284,6 +289,7 @@ pub const Cloud = struct {
             // The call's request is not written to until it is answered.
             const request = &place.call.request;
             var answer: Answer = undefined;
+            worker.caller.date_s = null;
             {
                 store.mutex.unlock();
                 defer store.mutex.lock();
@@ -293,7 +299,17 @@ pub const Cloud = struct {
             assert(place.state == .under_way);
             place.answer = answer;
             place.state = .answered;
+            if (worker.caller.date_s) |date_s| {
+                store.clock_ahead_s = @divFloor(now_ms, std.time.ms_per_s) - date_s;
+            }
         }
+    }
+
+    pub fn clock_ahead(store: *Cloud) ?i64 {
+        store.mutex.lock();
+        defer store.mutex.unlock();
+
+        return store.clock_ahead_s;
     }
 
     fn place_next(store: *Cloud) ?*Place {
