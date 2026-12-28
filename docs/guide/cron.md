@@ -62,10 +62,10 @@ Arithmetic on the time goes in the SQL, not in the parameter:
 
 ```ts
 // Refused for a cron: the server cannot compute ctx.now - 86400000.
-db.queryAll("SELECT id FROM orders WHERE created_at < ?1", [ctx.now - 86_400_000])
+db.queryAll("SELECT id FROM orders WHERE created_at < ?1 LIMIT 100", [ctx.now - 86_400_000])
 
 // Accepted: the same, with the subtraction done by SQLite.
-db.queryAll("SELECT id FROM orders WHERE created_at < ?1 - 86400000", [ctx.now])
+db.queryAll("SELECT id FROM orders WHERE created_at < ?1 - 86400000 LIMIT 100", [ctx.now])
 ```
 
 The prefetch's `ctx` has the action, an id of zeros, empty `data`

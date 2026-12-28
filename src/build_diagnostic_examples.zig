@@ -1049,6 +1049,22 @@ fn example_code_b(kind: Kind) ?Example {
             .at = "REPLACE INTO stock (id, n) VALUES (?1, ?2)",
             .in = "[handle] .place_order",
         },
+        .query_all_without_limit => .{
+            .path = ts,
+            .source = prefetch ++
+                "  return { lines: db.queryAll(\"SELECT id FROM lines WHERE order_id = ?1\", " ++
+                "[ctx.id]) };\n",
+            .at = "db.queryAll",
+            .in = "[prefetch] .get_order",
+        },
+        .query_all_limit_not_number => .{
+            .path = ts,
+            .source = prefetch ++
+                "  return { lines: db.queryAll(\"SELECT id FROM lines ORDER BY id LIMIT ?1\", " ++
+                "[50]) };\n",
+            .at = "?1",
+            .in = "[prefetch] .get_order",
+        },
         else => null,
     };
 }
@@ -1092,7 +1108,7 @@ fn example_queries(kind: Kind) ?Example {
         .sql_clock_read => .{
             .path = ts,
             .source = prefetch ++ "  return { late: db.queryAll(\"SELECT id FROM orders " ++
-                "WHERE state < CURRENT_TIMESTAMP\", []) };\n",
+                "WHERE state < CURRENT_TIMESTAMP LIMIT 5\", []) };\n",
             .at = "CURRENT_TIMESTAMP",
             .in = in,
             .name = "`CURRENT_TIMESTAMP` reads the clock",

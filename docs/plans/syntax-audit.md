@@ -728,9 +728,10 @@ survey's sources were not opened by the session.
 
 ### Owed
 
-- The build requires a limit on every `db.queryAll`; today nothing in
-  the TypeScript path does, and the Zig path looks only for the text
-  `LIMIT`.
+- **Built 2026-12-27:** the build requires a limit on every
+  `db.queryAll`, a number written out, in a prefetch and in a worker
+  (`annotation_query_limit.zig`). No exception for a `GROUP BY` or a
+  `json_each`. The Zig path still looks only for the text `LIMIT`.
 - **Built 2026-12-25:** a `db.query` that finds a second row fails, on
   one trip and on two, in a cron's prefetch and a live page's render,
   cause `query_several_rows`, naming the query's key and its SQL

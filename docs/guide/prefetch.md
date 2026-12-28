@@ -281,6 +281,15 @@ A query's SQL is written out where it is run: the first argument of
 `${...}` are refused by the build (`sql_not_literal`); a value goes in
 a parameter (`?1`).
 
+A `db.queryAll` ends with a `LIMIT` whose number is written out, here and
+in a worker, or the build refuses it (`query_all_without_limit`,
+`query_all_limit_not_number`). A list that is short for another reason
+says so too: the lines of an order that holds at most ten end with
+`LIMIT 10`, and so does a `json_each` of at most ten ids. A row past the
+number is not read, and nothing says so: where there may be more, ask for
+one more than is shown ([pagination](pagination.md)). A count is one row,
+`db.query`.
+
 The parameters are the second argument, one list written in the call,
 `?1` its first value. It is always given, `[]` when the query takes
 none, and a list made before is spread into it:
@@ -288,7 +297,7 @@ none, and a list made before is spread into it:
 ```ts
 db.query("SELECT name FROM items WHERE id = ?1", [ctx.id])
 db.queryAll("SELECT id, name FROM items ORDER BY id LIMIT 50", [])
-db.queryAll("SELECT id FROM items WHERE id IN (?1, ?2)", [...ctx.data.pair])
+db.queryAll("SELECT id FROM items WHERE id IN (?1, ?2) LIMIT 2", [...ctx.data.pair])
 ```
 
 `db.execute` in a handle and a worker's reads take theirs the same way.
@@ -427,7 +436,7 @@ A `prefetch` may pass `ctx.now` to a query as it is, and the query still
 runs in one round trip:
 
 ```ts
-return { due: db.queryAll("SELECT id FROM reminders WHERE send_at <= ?1", [ctx.now]) };
+return { due: db.queryAll("SELECT id FROM reminders WHERE send_at <= ?1 LIMIT 50", [ctx.now]) };
 ```
 
 Arithmetic on it (`ctx.now - 86_400_000`) and `ctx.now_us` give the
@@ -507,7 +516,7 @@ A date function that is given a time is allowed, and `ctx.now` is one,
 in milliseconds:
 
 ```ts
-db.queryAll("SELECT id FROM reminders WHERE send_at <= datetime(?1 / 1000, 'unixepoch')", [ctx.now])
+db.queryAll("SELECT id FROM reminders WHERE send_at <= datetime(?1 / 1000, 'unixepoch') LIMIT 50", [ctx.now])
 ```
 
 A date a client sends may be the word `now`: check it in `route`, or the

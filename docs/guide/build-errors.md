@@ -2320,7 +2320,7 @@ error[prefetch_name_twice]: a prefetch gives two queries the same name
  --> src/orders.ts:4:5
   |
 3 |     order: db.query("SELECT id FROM orders WHERE id = ?1", [ctx.id]),
-4 |     order: db.queryAll("SELECT id FROM lines"),
+4 |     order: db.queryAll("SELECT id FROM lines LIMIT 50"),
   |     ^^^^^^^^^^^^^^^^^^ this name is taken
   |
   = why: the handler reads a query's rows by its name, so the rows of one would be lost
@@ -2526,6 +2526,40 @@ error[write_replace]: a write replaces rows (REPLACE)
   = help: write an upsert, which changes the one row it names, and say its row: `db.execute("INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET n = excluded.n", [ctx.id, n]).expectRows(1);`
 ```
 
+## `query_all_without_limit`
+
+a `db.queryAll` has no `LIMIT`.
+
+```
+error[query_all_without_limit]: a `db.queryAll` has no `LIMIT`
+ --> src/orders.ts:3:19
+  |
+2 | export function prefetch(ctx, db) {
+3 |   return { lines: db.queryAll("SELECT id FROM lines WHERE order_id = ?1", [ctx.id]) };
+  |                   ^^^^^^^^^^^ nothing says how long this list may be
+  |
+  = in: [prefetch] .get_order
+  = why: a table grows, and a list with no fixed length grows with it until its rows are more than an action may read: it works for a year, and then fails for everybody
+  = help: end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. Rows past it are not read, so where they are to be seen the page asks for the next ones: `docs/guide/pagination.md`. One row, a COUNT among them, is `db.query`
+```
+
+## `query_all_limit_not_number`
+
+a `LIMIT` is not a number written out.
+
+```
+error[query_all_limit_not_number]: a `LIMIT` is not a number written out
+ --> src/orders.ts:3:71
+  |
+2 | export function prefetch(ctx, db) {
+3 |   return { lines: db.queryAll("SELECT id FROM lines ORDER BY id LIMIT ?1", [50]) };
+  |                                                                       ^^ worked out when it runs
+  |
+  = in: [prefetch] .get_order
+  = why: a table grows, and a list with no fixed length grows with it until its rows are more than an action may read: it works for a year, and then fails for everybody
+  = help: write the number in the SQL: `LIMIT 50`. When a page asks for more or fewer, write the most it may ask for, and leave out in the [handle] or the [render] what it did not
+```
+
 ## `sql_column_unknown`
 
 SQL names a column that is not there.
@@ -2589,7 +2623,7 @@ error[sql_clock_read]: a handler's SQL reads the clock
  --> src/orders.ts:3:67
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { late: db.queryAll("SELECT id FROM orders WHERE state < CURRENT_TIMESTAMP", []) };
+3 |   return { late: db.queryAll("SELECT id FROM orders WHERE state < CURRENT_TIMESTAMP LIMIT 5", []) };
   |                                                                   ^^^^^^^^^^^^^^^^^ `CURRENT_TIMESTAMP` reads the clock
   |
   = in: [prefetch] .get_order

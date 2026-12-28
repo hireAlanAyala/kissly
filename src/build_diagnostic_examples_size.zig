@@ -92,7 +92,7 @@ pub fn example(kind: Kind) ?Example {
         .prefetch_name_too_long => .{
             .path = ts,
             .source = "export function prefetch(ctx, db) {\n  return {\n    " ++ key_long ++
-                ": db.queryAll(\"SELECT id FROM orders\"),\n",
+                ": db.queryAll(\"SELECT id FROM orders LIMIT 50\"),\n",
             .at = key_long,
             .in = "",
         },
@@ -100,7 +100,7 @@ pub fn example(kind: Kind) ?Example {
             .path = ts,
             .source = "export function prefetch(ctx, db) {\n  return {\n" ++
                 "    order: db.query(\"SELECT id FROM orders WHERE id = ?1\", [ctx.id]),\n" ++
-                "    order: db.queryAll(\"SELECT id FROM lines\"),\n",
+                "    order: db.queryAll(\"SELECT id FROM lines LIMIT 50\"),\n",
             .at = "order: db.queryAll",
             .in = "",
         },

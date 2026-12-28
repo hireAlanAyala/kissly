@@ -261,7 +261,7 @@ From `syntax-audit.md` unless said otherwise.
 
 - [ ] Webhooks, `// signed`, and an HTTP code chosen now and then,
   `// http` (`webhooks.md`), after the syntax items here.
-- [ ] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
+- [x] Every `db.queryAll` has a `LIMIT` with a fixed number, or the
   build refuses it.
 - [ ] Two routes that match one address: fixed text wins over a
   parameter; where that does not decide, a build error.

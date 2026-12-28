@@ -440,7 +440,7 @@ const list_kept =
     \\
     \\// [prefetch] .list_kept
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
-    \\  return { kept: db.queryAll("SELECT id FROM items WHERE name = ?1", [ctx.visitor]) };
+    \\  return { kept: db.queryAll("SELECT id FROM items WHERE name = ?1 LIMIT 5", [ctx.visitor]) };
     \\}
     \\
     \\// [handle] .list_kept

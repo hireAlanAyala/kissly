@@ -10,8 +10,8 @@ first, with what to do until it does.
 
 | | Held | In part | Open |
 |---|---|---|---|
-| The 35 promises | 12 | 19 | 4 |
-| Their claims | 57 | 4 | 25 |
+| The 35 promises | 13 | 18 | 4 |
+| Their claims | 58 | 4 | 24 |
 | The nine nobody can do without | 5 | 3 | 1 |
 | Their claims | 23 | 1 | 5 |
 
@@ -74,14 +74,6 @@ The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 - Today: It can, as promise 2 says. The action's save then goes over the other program's.
 - Until then: Do not write to the database with another program while the server runs.
 - Waits for: promise 2.
-
-### 11. A list has a limit, a fixed number in the SQL
-
-**The build refuses a list without a fixed LIMIT.**
-
-- Today: It is not refused: `db.queryAll` with no LIMIT works while the table is small, and every request of it fails on the day its rows no longer fit.
-- Until then: Write `LIMIT` with a number into every `db.queryAll`.
-- Waits for: the check in the build, which is decided and not built.
 
 ### 12. `db.query` that finds a second row fails
 
@@ -418,10 +410,15 @@ not here yet.
   - correct code: "query_raw: single row round trip" in `src/framework/storage.zig`
   - break: in `src/framework/storage.zig`, caught by "guarantees: a query that writes is refused by the server, in every form, a worker's too"
 
-### 11. A list has a limit, a fixed number in the SQL: in part
+### 11. A list has a limit, a fixed number in the SQL: held
 
-- **open.** The build refuses a list without a fixed LIMIT.
-  - as it is today: "queries: SQL the server runs is not refused" in `src/annotation_queries_test.zig`
+- **held.** The build refuses a list without a fixed LIMIT.
+  - the mistake: "limit: a list without one is refused in a prefetch, a cron's and a worker" in `src/annotation_query_limit.zig`
+  - the mistake: "limit: none of the statement's own" in `src/annotation_query_limit.zig`
+  - the mistake: "limit: not a number, and which part" in `src/annotation_query_limit.zig`
+  - correct code: "limit: the statement's own, a number" in `src/annotation_query_limit.zig`
+  - break: in `src/annotation_query_limit.zig`, caught by "limit: a list without one is refused in a prefetch, a cron's and a worker"
+  - break: in `src/annotation_query_limit.zig`, caught by "limit: none of the statement's own"
 - **held.** A list that does not fit fails. It is never cut short in silence.
   - the mistake: "query_raw: mode all returns every row, bounded by the buffer" in `src/framework/storage.zig`
   - the mistake: "values: rows that do not fit the CALL fail a two-trip prefetch whole" in `src/sim_sidecar_sql_values.zig`

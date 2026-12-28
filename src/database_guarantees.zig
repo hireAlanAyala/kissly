@@ -193,6 +193,7 @@ const build_database_use = "src/annotation_database_use_test.zig";
 const build_workers = "src/annotation_scanner_worker_test.zig";
 const build_queries = "src/annotation_queries_test.zig";
 const build_queries_inner = "src/annotation_queries.zig";
+const build_limits = "src/annotation_query_limit.zig";
 const build_tables = "src/annotation_migrations_test.zig";
 const check_before = "src/check_before.zig";
 const package_rows = "packages/ts/test/rows_test.ts";
@@ -1219,17 +1220,37 @@ pub const guarantees = [_]Guarantee{
         .claims = &.{
             .{
                 .says = "The build refuses a list without a fixed LIMIT.",
-                .missing = .{
-                    .kind = .not_so,
-                    .happens = "It is not refused: `db.queryAll` with no LIMIT works while the " ++
-                        "table is small, and every request of it fails on the day its rows no " ++
-                        "longer fit.",
-                    .meanwhile = "Write `LIMIT` with a number into every `db.queryAll`.",
-                    .waits = "the check in the build, which is decided and not built",
-                    .today = &.{
-                        .{
-                            .file = build_queries,
-                            .name = "queries: SQL the server runs is not refused",
+                .mistakes = &.{
+                    .{
+                        .file = build_limits,
+                        .name = "limit: a list without one is refused in a prefetch, a cron's " ++
+                            "and a worker",
+                    },
+                    .{ .file = build_limits, .name = "limit: none of the statement's own" },
+                    .{ .file = build_limits, .name = "limit: not a number, and which part" },
+                },
+                .correct = &.{
+                    .{ .file = build_limits, .name = "limit: the statement's own, a number" },
+                },
+                .breaks = &.{
+                    .{
+                        .file = build_limits,
+                        .text = "if (ann.phase != .prefetch and ann.phase != .worker) continue;",
+                        .wrong = "if (ann.phase != .prefetch) continue;",
+                        .fails = .{
+                            .file = build_limits,
+                            .name = "limit: a list without one is refused in a prefetch, a " ++
+                                "cron's and a worker",
+                        },
+                    },
+                    .{
+                        .file = build_limits,
+                        .text = "if (token.kind == .open and !tokens.close_skip()) " ++
+                            "return .missing;",
+                        .wrong = "",
+                        .fails = .{
+                            .file = build_limits,
+                            .name = "limit: none of the statement's own",
                         },
                     },
                 },

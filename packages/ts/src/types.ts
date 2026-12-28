@@ -189,7 +189,8 @@ export interface PrefetchDb {
    *  `parameters` is one list, always given: `?1` is its first value,
    *  and `[]` is a query that takes none. */
   query(sql: string, parameters: readonly unknown[]): PrefetchQuery;
-  /** Declare a query for an array of rows. */
+  /** Declare a query for an array of rows. Its SQL ends with `LIMIT` and
+   *  a number: the build refuses one that does not. */
   queryAll(sql: string, parameters: readonly unknown[]): PrefetchQuery;
 }
 
@@ -323,7 +324,7 @@ export interface ReadDb {
    *  a query that finds at most one (`queryAll` for more), as in a
    *  prefetch. */
   query(sql: string, parameters: readonly unknown[]): Promise<any | null>;
-  /** Every row. */
+  /** Every row, up to the `LIMIT` its SQL ends with, a number. */
   queryAll(sql: string, parameters: readonly unknown[]): Promise<any[]>;
 }
 

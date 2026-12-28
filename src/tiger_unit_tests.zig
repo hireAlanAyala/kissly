@@ -56,6 +56,7 @@ comptime {
     _ = @import("annotation_render_checks_test.zig");
     _ = @import("annotation_handle_end.zig");
     _ = @import("annotation_get_writes.zig");
+    _ = @import("annotation_query_limit.zig");
     _ = @import("annotation_statuses.zig");
     _ = @import("annotation_audit.zig");
     _ = @import("audit_facts.zig");

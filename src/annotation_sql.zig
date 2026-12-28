@@ -860,12 +860,12 @@ fn upsert_find(tokens: *SqlTokens) bool {
     return false;
 }
 
-const SqlToken = struct {
+pub const SqlToken = struct {
     kind: enum { word, quoted, string, open, close, comma, dot, semicolon, other },
     start: usize,
     end: usize,
 
-    fn word_is(token: SqlToken, sql: []const u8, word: []const u8) bool {
+    pub fn word_is(token: SqlToken, sql: []const u8, word: []const u8) bool {
         if (token.kind != .word) return false;
         return std.ascii.eqlIgnoreCase(sql[token.start..token.end], word);
     }
@@ -874,11 +874,11 @@ const SqlToken = struct {
 /// The tokens of SQL as SQLite reads them, for the words above: white
 /// space and comments (`--`, `/* */`) skipped, a '...' string, a quoted
 /// name ("...", `...`, [...]) and a word each one token.
-const SqlTokens = struct {
+pub const SqlTokens = struct {
     sql: []const u8,
     pos: usize = 0,
 
-    fn next(tokens: *SqlTokens) ?SqlToken {
+    pub fn next(tokens: *SqlTokens) ?SqlToken {
         const sql = tokens.sql;
         while (tokens.pos < sql.len) {
             const start = tokens.pos;
@@ -932,7 +932,7 @@ const SqlTokens = struct {
 
     /// Past the bracket that closes the one just read. False when none
     /// closes it.
-    fn close_skip(tokens: *SqlTokens) bool {
+    pub fn close_skip(tokens: *SqlTokens) bool {
         var depth: u32 = 1;
         while (tokens.next()) |token| {
             if (token.kind == .open) depth += 1;

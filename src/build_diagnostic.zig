@@ -830,6 +830,8 @@ pub const Kind = enum(u16) {
     sql_not_literal,
     sql_too_long,
     write_replace,
+    query_all_without_limit,
+    query_all_limit_not_number,
     // SQL against the project's tables (`annotation_queries.zig`).
     sql_column_unknown,
     sql_table_unknown,
@@ -2140,7 +2142,26 @@ const texts_sql = .{
             "`db.execute(\"INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) " ++
             "DO UPDATE SET n = excluded.n\", [ctx.id, n]).expectRows(1);`",
     ),
+    .query_all_without_limit = error_text(
+        "a `db.queryAll` has no `LIMIT`",
+        "nothing says how long this list may be",
+        query_limit_why,
+        "end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. " ++
+            "Rows past it are not read, so where they are to be seen the page asks for the " ++
+            "next ones: `docs/guide/pagination.md`. One row, a COUNT among them, is `db.query`",
+    ),
+    .query_all_limit_not_number = error_text(
+        "a `LIMIT` is not a number written out",
+        "worked out when it runs",
+        query_limit_why,
+        "write the number in the SQL: `LIMIT 50`. When a page asks for more or fewer, write " ++
+            "the most it may ask for, and leave out in the [handle] or the [render] what it " ++
+            "did not",
+    ),
 };
+
+const query_limit_why = "a table grows, and a list with no fixed length grows with it until its " ++
+    "rows are more than an action may read: it works for a year, and then fails for everybody";
 
 const queries_why = "the server runs this SQL on the tables `schema.sql` makes, where SQLite " ++
     "refuses it: whatever runs it would fail, each time";

@@ -172,7 +172,7 @@ const count_items_source =
     \\ORDER BY name LIMIT ?1', [1]);
     \\  const names = db.queryAll(`SELECT name
     \\    FROM items -- every one
-    \\    ORDER BY name LIMIT ?1`, [50]);
+    \\    ORDER BY name LIMIT 50`, []);
     \\  return { first, names };
     \\}
     \\
@@ -258,7 +258,7 @@ const clock_item_source =
     \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
     \\  const clock = db.query("SELECT ?1 AS now", [ctx.now]);
     \\  const due = db.queryAll(
-    \\    "SELECT name FROM items WHERE CAST(name AS INTEGER) BETWEEN 1 AND ?1 ORDER BY name",
+    \\    "SELECT name FROM items WHERE CAST(name AS INTEGER) BETWEEN 1 AND ?1 ORDER BY name LIMIT 9",
     \\    [ctx.now],
     \\  );
     \\  return { clock, due };
@@ -1848,7 +1848,7 @@ test "scaffolded project: a prefetch's queries are read by name, one trip or two
     try std.testing.expect(std.mem.indexOf(
         u8,
         generated,
-        "\"SELECT name\\n    FROM items -- every one\\n    ORDER BY name LIMIT ?1\"",
+        "\"SELECT name\\n    FROM items -- every one\\n    ORDER BY name LIMIT 50\"",
     ) != null);
     try std.testing.expect(std.mem.indexOf(u8, generated, "null, // .count_named") != null);
     const all = try dev.request(.GET, "/count", null);

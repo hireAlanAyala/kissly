@@ -6,6 +6,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#TBD](https://github.com/hireAlanAyala/tiger_web/pulls)
+
+  Rules of the handlers' syntax that were decided and not yet held to.
+
+  - Breaking: every `db.queryAll` ends with `LIMIT` and a number written in the SQL, in a prefetch
+    and in a worker, or the build refuses it. `LIMIT ?1` with `[50]` becomes `LIMIT 50` with `[]`.
+    A list that is short for another reason says its number too.
+
 - [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
 
   `tiger-web check` writes down your application's rules, for the person who has to audit them.
