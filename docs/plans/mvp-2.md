@@ -574,6 +574,14 @@ one source is read by several readers.
 - [ ] **A small set of projects with planted mistakes** through the real
   build, correct code beside each, the whole output kept in golden files.
   Proof: take each check's call away in turn; a golden file must change.
+- [ ] **Ordinary code, and a planted mistake behind it** (2026-12-28), in the
+  same set. Each form of JavaScript that text readers get wrong (a regular
+  expression with a quote, a brace or a backtick, a template in a template, a
+  comment in a template's hole, division) stands twice: alone, where the
+  build must accept it, and before a forbidden call on the same line, where
+  the build must still refuse the call. The regular expression failed both
+  ways, and `todo.md` had said so without either being tried. A language
+  adapter brings the same two lists for its own language.
 - [ ] **Two holes**: a file that does not parse is passed over by one check
   (`annotation_database_use.zig`), and two readers can disagree on where a
   function ends. Both become errors.
