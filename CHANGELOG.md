@@ -28,6 +28,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     the second, a mistake; a visitor can send the other two without end, so there they are only
     logged: in a minute, the first of each action and a count of the rest. The browser is told what
     it was.
+  - Asking for addresses that do not exist does not fill the log: in a minute, the first has its
+    line and the rest are counted. There was a line for each.
   - Breaking: a `route` in TypeScript that returns `0`, `""` or `false` fails. It was read as
     `null`.
   - Breaking: protocol 28. A failure carries its place beside its text, `route_declined` says how

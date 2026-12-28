@@ -171,6 +171,9 @@ ref=5be1...: .create_order: turned away: its route returned null: the page sent 
 .create_order: turned away 41 more in a minute: its route returned null: the page sent the wrong shape, or a rule about typed input belongs in the handle
 ```
 
+Requests to addresses that are no route's are said the same way: the
+first in a minute with its address, then how many more there were.
+
 A `db.query` that finds a second row is `query_several_rows`, the
 application's too: its record names the query and its SQL
 ([Prefetch](prefetch.md)). SQL that asks for the current time is

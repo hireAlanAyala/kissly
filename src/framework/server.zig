@@ -1187,10 +1187,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
             // The project's route table is the source of truth and
             // didn't match. The URL is genuinely unmapped.
-            log.mark.warn(
-                "unmapped request: {s} {s} fd={d}",
-                .{ @tagName(request.method), request.path, conn.fd },
-            );
+            Failures.request_unmapped(server, conn, .root);
             server.unmapped_respond(conn, null);
         }
 
@@ -2840,10 +2837,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 request.body,
             ) orelse {
                 if (handler.is_handler_pending()) return false;
-                log.mark.warn(
-                    "unmapped request: {s} {s} fd={d}",
-                    .{ @tagName(request.method), request.path, conn.fd },
-                );
+                // `try_dispatch` found the action by the same table.
+                const route = native_route(request.method, request.path).?;
+                Failures.request_unmapped(server, conn, route.operation);
                 // The slot is let go before its answer is sent, at every
                 // site (`encode_and_respond`).
                 server.dispatch_complete(slot);

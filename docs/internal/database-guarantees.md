@@ -10,8 +10,8 @@ first, with what to do until it does.
 
 | | Held | In part | Open |
 |---|---|---|---|
-| The 35 promises | 12 | 19 | 4 |
-| Their claims | 57 | 4 | 25 |
+| The 35 promises | 13 | 18 | 4 |
+| Their claims | 58 | 4 | 24 |
 | The nine nobody can do without | 5 | 3 | 1 |
 | Their claims | 23 | 1 | 5 |
 
@@ -58,14 +58,6 @@ The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 - Today: The last time is read from the server's own log at a start (promise 3 says what that means).
 - Until then: Keep the files beside the database with it.
 - Waits for: the time as a row of the database, when the log is removed.
-
-### 7. A failure is given its true cause
-
-**While it serves, a full disk, a lock and a damaged file are reported as what they are.**
-
-- Today: They are reported as a write of your application that failed. SQLite's own words are in the failure's record (`tiger-web failures`), the kind beside them is wrong.
-- Until then: When a failure's text says that the database or disk is full, locked or malformed, look at the machine and not at your code.
-- Waits for: the causes while serving, which the work on starts and backups makes.
 
 ### 9. What an action read is still true when it saves
 
@@ -367,7 +359,7 @@ not here yet.
 - **open.** That holds over a restart.
   - as it is today: "mutation time: after a restart the first write's is after every one the log holds" in `src/sim_sidecar_mutation_time.zig`
 
-### 7. A failure is given its true cause: in part
+### 7. A failure is given its true cause: held
 
 - **held.** A start that cannot use its database says why: a full disk, a lock, a file it may not write, a file that is no database, rows a migration does not allow.
   - the mistake: "sqlite: each fault of the disk is told apart, and none is made of the SQL's" in `src/framework/sqlite.zig`
@@ -386,8 +378,16 @@ not here yet.
   - the mistake: "execute_raw: a refused write says what SQLite said, which write, and its SQL" in `src/framework/storage.zig`
   - correct code: "failures: a request that succeeds is not recorded, and has no reference" in `src/sim_sidecar_failures.zig`
   - break: in `src/framework/storage.zig`, caught by "failures: a request whose write breaks a CHECK: nothing applied, the constraint named"
-- **open.** While it serves, a full disk, a lock and a damaged file are reported as what they are.
-  - as it is today: "guarantees: a write the full disk refuses is told apart by its words alone" in `src/database_guarantees_test.zig`
+- **held.** While it serves, a query or a write that met a full disk, another program's lock, or a damaged file or failing disk is reported as that, with SQLite's words, and not as your application's mistake.
+  - the mistake: "failures: a save that cannot be made is told by SQLite's own code, and nothing remains" in `src/sim_sidecar_failures.zig`
+  - the mistake: "guarantees: a write the full disk refuses is the disk's, not the application's" in `src/database_guarantees_test.zig`
+  - the mistake: "guarantees: a damaged file is the database's fault, in a query and in a write" in `src/database_guarantees_test.zig`
+  - correct code: "failures: a request whose write breaks a CHECK: nothing applied, the constraint named" in `src/sim_sidecar_failures.zig`
+  - correct code: "failures: a named operation that meets a locked database is sent again, and commits" in `src/sim_sidecar_failures.zig`
+  - break: in `src/framework/sqlite.zig`, caught by "guarantees: a write the full disk refuses is the disk's, not the application's"
+  - break: in `src/framework/sqlite.zig`, caught by "failures: a save that cannot be made is told by SQLite's own code, and nothing remains"
+  - break: in `src/framework/sqlite.zig`, caught by "guarantees: a damaged file is the database's fault, in a query and in a write"
+  - break: in `src/framework/failure_record.zig`, caught by "failures: a save that cannot be made is told by SQLite's own code, and nothing remains"
 
 ### 8. All the rows given to one handler are of one moment: open (one of the nine)
 

@@ -269,7 +269,9 @@ and 256 of them pushed every real failure out of the ring. `route_nothing`
 is recorded everywhere: a path with no `return` is a mistake whoever
 finds it. The log says them all, bounded for the same reason
 (`declines.zig`): in a minute, a line for the first of each action and
-way, and one with the count of the rest.
+way, and one with the count of the rest. The server's own `unmapped
+request` lines are in the same count: an address its table does not hold,
+a HEAD of what is no file, and a Zig action's route that returned null.
 
 A RESULT that names an operation that does not exist, or one the
 worker's source does not name, is `answer_violation`, the run's

@@ -255,6 +255,32 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             return .{ .cause = cause, .text = text, .operation = operation };
         }
 
+        /// The line of a request the server itself turned away: its
+        /// address is no route's (the root's operation), or the route of
+        /// a Zig action, `operation`, returned null. Any visitor can ask
+        /// for either without end, so it is bounded as `route_declined`'s
+        /// lines are, and counted with them. No record.
+        pub fn request_unmapped(
+            server: *Server,
+            conn: *const Connection,
+            operation: App.Operation,
+        ) void {
+            assert(conn.state == .ready);
+            const decline: protocol.RouteDecline =
+                if (operation == .root) .no_match else .returned_null;
+            if (!calls_kept(server) and
+                !server.declines.line_wanted(operation, decline, server.tick_count)) return;
+            const request = &conn.request.?;
+            log.mark.warn("unmapped request: {s} {s} fd={d}{s}{s}: {s}", .{
+                if (request.head) "HEAD" else @tagName(request.method),
+                request.path,
+                conn.fd,
+                if (operation == .root) "" else ": .",
+                if (operation == .root) "" else @tagName(operation),
+                failure_page.declined_words(decline),
+            });
+        }
+
         /// What waits for a server started with `--failures-on-page`
         /// (`Server.failure_development`) to stop, after an assertion
         /// (class `assertion`, cause `sidecar_assertion`; piece 9.5):

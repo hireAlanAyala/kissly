@@ -371,6 +371,8 @@ test "ids: a path whose :id is not an id is unmapped, and the sidecar is not ask
     const failures_before = sidecar_harness.failures_counted(&h);
     for (paths, 0..) |path, index| {
         if (index > 0) h.prepare_next_request();
+        // Its own line, as the first of a minute has (`declines.zig`).
+        h.server.declines = .{};
         const mark = marks.check("unmapped request");
         h.io.inject_get(TestHarness.http_slot, path);
         const resp = h.wait_response() orelse return error.TestUnexpectedResult;

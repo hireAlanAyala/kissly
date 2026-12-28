@@ -51,7 +51,7 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
         /// `Connection.set_response` says it: the server acts on it
         /// when this returns (`Server.request_take`), and is never
         /// called back from inside.
-        pub fn respond(server: *const Server, conn: *Connection) ?Connection.Responded {
+        pub fn respond(server: *Server, conn: *Connection) ?Connection.Responded {
             assert(conn.state == .ready);
             // Before the request is anyone's.
             assert(conn.identity == null);
@@ -70,7 +70,7 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
                 plain_path_report(server, request.path);
             }
             if (!request.head) return null;
-            log.mark.warn("unmapped request: HEAD {s} fd={d}", .{ request.path, conn.fd });
+            Server.Failures.request_unmapped(server, conn, .root);
             const response = unmapped_head;
             stdx.copy_disjoint(.exact, u8, conn.send_buf[0..response.len], response);
             return conn.set_response(0, response.len, .close);

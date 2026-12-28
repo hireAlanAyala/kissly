@@ -4,10 +4,11 @@
 //! wrote in the address or the body.
 //!
 //! In a minute, the first request that an action turned away in one way
-//! has its own line, with its reference, and the rest are counted and
-//! said in one line at the minute's end. An address no route takes is
-//! counted as the root's. A minute begins at a request turned away: one
-//! that comes after a quiet time is said at once.
+//! has its own line, and the rest are counted and said in one line at the
+//! minute's end. An address no route takes is counted as the root's,
+//! whoever finds that it is none: the server's table or a handlers'
+//! process. A minute begins at a request turned away: one that comes
+//! after a quiet time is said at once.
 //!
 //! A route that returned nothing is not here: it is a mistake in the
 //! route, with a line and a record each time, as a handler's that throws.
@@ -105,7 +106,9 @@ pub fn DeclinesType(comptime Operation: type) type {
             assert(more > 0);
             // The words of an id that is none end where the id follows.
             const words = std.mem.trimRight(u8, failure_page.declined_words(decline), ": ");
-            log.mark.warn(".{s}: turned away {d} more in a minute: {s}", .{
+            if (operation == .root) {
+                log.mark.warn("turned away {d} more in a minute: {s}", .{ more, words });
+            } else log.mark.warn(".{s}: turned away {d} more in a minute: {s}", .{
                 @tagName(operation), more, words,
             });
         }
