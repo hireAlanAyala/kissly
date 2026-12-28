@@ -101,13 +101,16 @@ Usage:
              The folder is made when the one it is in is there. Never
              in the place of a database
   start      Run the server. The command after -- is the sidecar's: the
-             server starts it, supervises it and starts it again
+             server starts it, supervises it and starts it again.
+             Without --development the server needs a key of 32 bytes
+             in SECRET_KEY: openssl rand -hex 16 makes one
     --port=<n>           The port to listen on (3000)
     --data=<folder>      The folder the site's data is in, made once with
                          create. Always given: a start makes no
                          database
     --development        The data is there to be thrown away: a database
-                         is made when there is none, in any folder.
+                         is made when there is none, in any folder,
+                         and SECRET_KEY may be left out.
                          dev passes it: never on a server users reach
     --sidecar=<path>     The Unix socket sidecars connect to, for a
                          sidecar started by something else

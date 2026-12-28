@@ -34,6 +34,7 @@ const Shell = @import("shell.zig");
 const EntryHeader = @import("framework/wal.zig").EntryHeader;
 const project_tests_items = @import("project_tests_items.zig");
 const project_tests_secrets = @import("project_tests_secrets.zig");
+const project_tests_start = @import("project_tests_start.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const failure_page = @import("framework/failure_page.zig");
 const failure_record = @import("framework/failure_record.zig");
@@ -4095,6 +4096,7 @@ test "scaffolded project: a start line with a process around the sidecar stops t
 
         try shell.exec("{cli} build src/", .{ .cli = cli_exe });
     }
+    try project_tests_start.check(shell, project);
 
     const lines = [_][]const u8{
         "exec npx tigerweb-sidecar \"$SHM\" \"$SOCK\"",

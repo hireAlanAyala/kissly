@@ -6,6 +6,22 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NEXT](https://github.com/hireAlanAyala/tiger_web/pull/NEXT)
+
+  A site's first start is safe, and what goes wrong in it is said once.
+
+  - Breaking: `start` refuses to run without `SECRET_KEY`, and with the key that is in our source.
+    It ran on that one with a warning, and anybody could sign in as anybody. Make a key once with
+    `openssl rand -hex 16`, and give it to the server as `SECRET_KEY`, the same at every start.
+    `tiger-web dev`, and a start with `--development`, need none.
+  - `create` and `restore` say the whole command that runs the site. It was said without the part
+    that runs your handlers, and every page failed.
+  - A server started outside the project's folder, or without the framework's package in
+    `node_modules`, says so and does not start. It ran, every page failed, and Node's own error
+    came again at each retry.
+  - `tiger-web trace` says which folder the server could not write in, as which user, and why. It
+    said "Unexpected".
+
 - [#168](https://github.com/hireAlanAyala/tiger_web/pull/168)
 
   A server that cannot save goes on answering pages, says what is wrong once, and saves again by

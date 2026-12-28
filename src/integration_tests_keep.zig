@@ -494,8 +494,10 @@ test "backup: under saves without pause it holds every one answered before it be
         try testing.expectEqualStrings(try std.fmt.allocPrint(other.arena(), "{s}/tiger_web.db: " ++
             "put in its place from {s}\n" ++
             "every worker had finished when the copy was made\n" ++
-            "To run the site on it: tiger-web start --data={s}\n", .{
-            other.folder, file, other.folder,
+            "To run the site on it, in the project's folder, with the site's key in SECRET_KEY " ++
+            "(with another, everyone is signed out):\n" ++
+            "  {s} start --port=3000 --data={s}\n", .{
+            other.folder, file, data.tiger_web, other.folder,
         }), said);
         try other.start(&.{});
         other.saved_count = saved_before;

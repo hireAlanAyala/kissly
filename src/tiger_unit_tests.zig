@@ -86,6 +86,8 @@ comptime {
     _ = @import("dev_machine.zig");
     _ = @import("project_tools.zig");
     _ = @import("start_refusal.zig");
+    _ = @import("start_command.zig");
+    _ = @import("trace_file.zig");
     _ = @import("write_ledger.zig");
     _ = @import("css_tokenizer.zig");
     _ = @import("build_diagnostic.zig");

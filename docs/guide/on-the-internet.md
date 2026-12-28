@@ -90,9 +90,8 @@ sudo install -m 600 /dev/null /etc/shop.conf
 echo "SECRET_KEY=$(openssl rand -hex 16)" | sudo tee /etc/shop.conf > /dev/null
 ```
 
-- **Look that it is there.** Without a key the server starts all the same,
-  with one that everybody can read in our source, and only a warning in
-  its log says so.
+- Without a key the server does not start, nor with the one of
+  `tiger-web dev`, which everybody can read in our source.
 - Keep a copy where you keep your passwords, not in the project. A server
   with another key signs everyone out.
 - What your workers need, such as the key of a payment service, goes in
@@ -143,7 +142,7 @@ What is not obvious in it:
 
 | Line | Why |
 |---|---|
-| `WorkingDirectory` | The command after `--` is run here. In another folder Node finds nothing, and every page fails |
+| `WorkingDirectory` | The command after `--` is run here. In another folder the server refuses to start |
 | All that follows `--` | It runs your handlers. Without it the server starts, and every page fails |
 | `$$SHM`, `$$SOCK` | The server gives your handlers' process these two. systemd has a use of its own for `$`, and hands one on for `$$` |
 | `Restart=always`, `StartLimitIntervalSec=0` | A server that ended is started again, however often. By default systemd gives up after a few quick tries |
@@ -405,8 +404,8 @@ try: [When it refuses to start](build-dev-deploy.md#when-it-refuses-to-start).
 for the code 200. A failure page is answered with 200 too.
 
 **`tiger-web trace`** ([When a page is slow](build-dev-deploy.md#when-a-page-is-slow))
-writes its file into the version's folder, which `shop` may not do here.
-For the time of the trace: `sudo chown shop /srv/shop/releases/1`.
+writes its file into the version's folder, which `shop` may not do here,
+and says so. For the time of the trace: `sudo chown shop /srv/shop/releases/1`.
 
 ## When the disk fills up
 

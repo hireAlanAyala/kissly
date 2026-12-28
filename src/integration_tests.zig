@@ -984,6 +984,7 @@ test "start: a log that is not this database's is refused, and both files are ke
     // in the log. Neither a start nor a `create` begins a new one there.
     try cwd.makePath(data_new);
     try cwd.copyFile(data_a ++ log, cwd, data_new ++ log, .{});
+    try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
     const commands = [_][]const []const u8{
         &.{ "start", "--port=0", "--data=" ++ data_new },
         &.{ "create", data_new },

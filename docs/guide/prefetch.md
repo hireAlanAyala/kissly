@@ -466,8 +466,8 @@ page. A name is 1 to 64 characters' worth of UTF-8 bytes; `int` takes
 an `n` from 1 to 2^32, `bytes` from 1 to 256. Anything else throws, and
 the request fails with the reason.
 
-Two things it is not. With the development key (`SECRET_KEY` unset) the
-values can be worked out from what a failure page shows, as cookies can
+Two things it is not. With the development key (`--development`, and no
+`SECRET_KEY`) the values can be worked out from what a failure page shows, as cookies can
 be forged. And a kept input (`--failures-inputs`) holds the seed, so it
 reproduces every value the action drew: a code drawn this way is as
 secret as those files. A value passed to a prefetch query makes the

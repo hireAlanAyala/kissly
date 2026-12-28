@@ -95,7 +95,7 @@ pub const Site = struct {
         errdefer site.arena_state.deinit();
 
         site.env = try std.process.getEnvMap(site.arena());
-        // Without one a start warns, before anything else it says.
+        // Without one a start refuses, before it looks at anything else.
         try site.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
 
         site.folder = try site.tmp.dir.realpathAlloc(site.arena(), ".");
@@ -581,7 +581,13 @@ test "create: once, and a start opens that database and makes none" {
     try testing.expectError(error.FileNotFound, std.fs.cwd().access(site.folder, .{}));
 
     const made = try site.expect_run(&.{ "create", site.folder }, 0);
-    try testing.expect(std.mem.indexOf(u8, made, "tiger-web start --data=") != null);
+    // The whole command, and the last thing said. The shop's handlers are
+    // Zig, and need none after `--`; a TypeScript project's do, and what is
+    // said there is run (`project_tests_start.zig`).
+    const command = try std.fmt.allocPrint(site.arena(), "SECRET_KEY (once: " ++
+        "`openssl rand -hex 16` makes one, to keep):\n" ++
+        "  {s} start --port=3000 --data={s}\n", .{ tiger_web, site.folder });
+    try testing.expect(std.mem.endsWith(u8, made, command));
     const folder_stat = try std.fs.cwd().statFile(site.folder);
     try testing.expectEqual(@as(u32, 0o700), folder_stat.mode & 0o777);
     // One file, whole: nothing is left of the making.
@@ -595,8 +601,8 @@ test "create: once, and a start opens that database and makes none" {
     try site.expect_refused(&.{ "create", site.folder }, "error: $DATA holds a database " ++
         "already\n" ++
         "  = why: create makes a new one, once, and never in the place of another\n" ++
-        "  = help: to run the site on it: `tiger-web start --data=$DATA`. For another site, " ++
-        "take another folder. Nothing was changed\n");
+        "  = help: to run the site on it, give `start` this folder, with --data=$DATA. For " ++
+        "another site, take another folder. Nothing was changed\n");
     try site.start(&.{});
     try site.saved_check();
 }
@@ -960,4 +966,84 @@ test "start: one server on a database, by whatever name it is reached" {
     try std.posix.unlink(hard_db);
     try site.start(&.{});
     try site.saved_check();
+}
+
+test "start: no key, a key everybody can read and a short one are refused, but for dev's" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init(null);
+    defer site.deinit();
+
+    const why = "  = why: the server signs with it who is signed in, so whoever knows it can " ++
+        "sign in as anyone";
+    const help = "  = help: `openssl rand -hex 16` makes one, of 32 bytes. Give it to the " ++
+        "server as SECRET_KEY, in its environment, and keep it: with another key everyone is " ++
+        "signed out";
+    const Case = struct { key: ?[]const u8, words: []const u8 };
+    const cases = [_]Case{
+        .{
+            .key = null,
+            .words = "error: the server has no secret key: SECRET_KEY is not set\n" ++ why ++
+                ", and without one it would use a key that is in our source\n" ++ help ++
+                ". To try the server on data to be thrown away, start it with --development, " ++
+                "which needs none. Nothing was changed\n",
+        },
+        .{
+            .key = "tiger-web-dev-default-key-0!!!!!",
+            .words = "error: SECRET_KEY is the key of `tiger-web dev`, which is no secret\n" ++
+                why ++ ", and this one is in our source\n" ++ help ++ ". Nothing was changed\n",
+        },
+        .{
+            .key = "too-short",
+            .words = "error: SECRET_KEY has 9 bytes, and has to have 32\n" ++
+                why ++ ", and a short one can be guessed\n" ++ help ++ ". Nothing was changed\n",
+        },
+    };
+    for (cases) |case| {
+        site.env.remove("SECRET_KEY");
+        if (case.key) |key| try site.env.put("SECRET_KEY", key);
+        try site.refused(&.{}, case.words);
+    }
+    // On data to be thrown away, as before: a warning.
+    site.env.remove("SECRET_KEY");
+    try site.start(&.{"--development"});
+    const said = try site.kill_said();
+    try testing.expect(std.mem.startsWith(u8, said, "warning(main): SECRET_KEY not set"));
+}
+
+test "trace: a server that cannot write in its folder says which, and why" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init(null);
+    defer site.deinit();
+
+    // Mounted read-only, as systemd's ProtectSystem= does: it was said to
+    // be "Unexpected".
+    const script =
+        \\cd "$1" && mkdir version && mount --bind version version || exit 9
+        \\mount -o remount,bind,ro version || { echo denied; exit; }
+        \\cd version && timeout 20 "$0" start --port=0 --data="$1" --trace --trace-max=1mb \
+        \\  2>"$1/log" >"$1/port"; echo "exit $?"; grep -A9 "^error: " "$1/log"
+        \\timeout 20 "$0" start --port=0 --data="$1" >"$1/port" 2>"$1/log" & server=$!
+        \\for i in $(seq 200); do [ -s "$1/port" ] && break; sleep 0.05; done
+        \\timeout 10 "$0" trace --max=1mb ":$(cat "$1/port")" 2>&1; echo "exit $?"
+        \\kill $server
+    ;
+    const result = try run_namespaced(&site, &.{"-Urm"}, script);
+    errdefer std.debug.print("{s}{s}\n", .{ result.stdout, result.stderr });
+    if (std.mem.eql(u8, result.stdout, "denied\n")) return error.SkipZigTest;
+    const words = "error: the server could not make the trace's file in $DATA/version\n" ++
+        "  = cause: Read-only file system (EROFS)\n" ++
+        "  = why: the server writes it in the folder it was started in, and that folder can " ++
+        "only be read by it\n" ++
+        "  = help: let the server write there, and start it again. The disk may be mounted " ++
+        "read-only (`findmnt -T $DATA/version`), or, under systemd, the service's file may say " ++
+        "so (ReadWritePaths= lets it write in a folder)\n";
+    const said = try std.mem.replaceOwned(u8, site.arena(), words, "$DATA", site.folder);
+    const once = try std.mem.concat(site.arena(), u8, &.{ "exit 1\n", said });
+    try testing.expect(std.mem.startsWith(u8, result.stdout, once));
+    const asked = try std.mem.concat(site.arena(), u8, &.{ "...\n", said, "exit 1\n" });
+    try testing.expect(std.mem.endsWith(u8, result.stdout, asked));
 }

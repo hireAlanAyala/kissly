@@ -35,7 +35,9 @@ const call_text = @import("call_text.zig");
 const schema_command = @import("schema_command.zig");
 const rescue = @import("rescue.zig");
 const restore_command = @import("restore_command.zig");
+const start_command = @import("start_command.zig");
 const start_refusal = @import("start_refusal.zig");
+const trace_file = @import("trace_file.zig");
 /// The commands and their flags (`server_arguments.zig`, which the
 /// reference page of the command line is written from).
 const arguments = @import("server_arguments.zig");
@@ -200,8 +202,8 @@ pub fn cmd_start(cli: StartArgs, args: *std.process.ArgIterator) void {
 /// silently wrong in a container, where it goes with the container.
 const data_missing = "error: start needs --data=<folder>, the folder the site's data is in\n" ++
     "  = why: which disk it is on, and what is backed up, is yours to say\n" ++
-    "  = help: a new site, once: `tiger-web create /var/lib/shop`. Then " ++
-    "`tiger-web start --data=/var/lib/shop`\n";
+    "  = help: a new site, once: `tiger-web create /var/lib/shop`, which says the command " ++
+    "that runs it\n";
 
 /// Server configuration.
 /// No process args, no global state, no exit calls.
@@ -241,6 +243,11 @@ pub const ServerOptions = struct {
 /// Blocks indefinitely in the event loop until the process is killed.
 pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     const secret_key = auth.Key.init(try validate_config_opts(opts));
+    if (opts.sidecar_argv) |argv| {
+        // Before anything is opened: it changes nothing, and is said once.
+        const stderr = std.io.getStdErr().writer();
+        if (start_refusal.handlers_write(stderr, argv) catch true) return error.StartRefused;
+    }
     const trace_max_bytes: ?u64 = if (opts.trace)
         trace_size_parse("--trace-max", opts.trace_max.?) orelse return error.InvalidConfig
     else
@@ -492,8 +499,9 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         log_startup_opts(opts, actual_port);
         if (sidecar_path == null and App.handler_dispatch.has_sidecar_handlers) {
             log.warn("no command was given to run the project's handlers, so every page of " ++
-                "theirs fails: give the `start` line of .tigerweb after --, as in " ++
-                "tiger-web start --port=3000 --data={s} -- sh -c '...'", .{opts.data});
+                "theirs fails: start it with one after --, as in {}", .{
+                start_command.StartCommand.init(opts.data, true),
+            });
         }
         emit_readiness_signal(actual_port);
         run_loop(&state);
@@ -527,10 +535,8 @@ fn clock_said_right(wal: *App.Wal, day: saves.Day, now_ms: i64) void {
 fn trace_from_start(state: *RunState, trace_max_bytes: ?u64) !void {
     assert(state.tracer.options.writer == null);
     const max_bytes = trace_max_bytes orelse return;
-    _ = trace_start(state, null, max_bytes) catch |err| {
-        log.err("--trace: the trace file could not be made in the working directory: {}", .{err});
-        return error.InvalidConfig;
-    };
+    const stderr = std.io.getStdErr().writer();
+    _ = trace_start(state, null, max_bytes, stderr.any()) catch return error.StartRefused;
     assert(state.tracer.options.writer != null);
 }
 
@@ -1564,20 +1570,18 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
     }
     log_level_runtime = if (opts.log_debug) .debug else if (opts.log_quiet) .warn else .info;
 
-    const dev_default_key = "tiger-web-dev-default-key-0!!!!!";
-    const secret_env = secrets.read(.SECRET_KEY) orelse blk: {
+    const secret = secrets.read(.SECRET_KEY);
+    if (start_refusal.key_refused(secret, opts.development)) |refusal| {
+        start_refusal.key_write(std.io.getStdErr().writer(), refusal) catch {};
+        return error.InvalidConfig;
+    }
+    const secret_env = secret orelse blk: {
+        assert(opts.development);
         log.warn("SECRET_KEY not set — using development default (not safe for production: " ++
             "cookies can be forged, and handlers' random values follow from a failure's " ++
             "reference)", .{});
-        break :blk dev_default_key;
+        break :blk start_refusal.key_development;
     };
-    if (secret_env.len != auth.key_length) {
-        log.err(
-            "SECRET_KEY must be exactly {d} bytes, got {d}. Make one with: openssl rand -hex {d}",
-            .{ auth.key_length, secret_env.len, @divExact(auth.key_length, 2) },
-        );
-        return error.InvalidConfig;
-    }
     return secret_env[0..auth.key_length];
 }
 
@@ -1647,25 +1651,47 @@ const TracePath = [trace_path_len:0]u8;
 /// at most `max_bytes`: what `start --trace` does before the first tick
 /// and the admin socket's `start_trace` (`tiger-web trace`) does on a
 /// running server, for `client`. A file of that name is not written
-/// over: of two traces begun in one second, the second is refused.
-fn trace_start(state: *RunState, client: ?admin.Client, max_bytes: u64) !TracePath {
+/// over: of two traces begun in one second, the second is refused. Why
+/// there is none is said on `words` (`trace_file.zig`).
+fn trace_start(
+    state: *RunState,
+    client: ?admin.Client,
+    max_bytes: u64,
+    words: std.io.AnyWriter,
+) error{Refused}!TracePath {
     assert(state.tracer.options.writer == null);
     assert(state.trace_file == null);
     assert(state.trace_writer == null);
     assert(max_bytes >= trace_size_min);
 
     const path = generate_trace_path();
-    state.trace_file = try std.fs.cwd().createFile(&path, .{ .exclusive = true });
+    state.trace_file = switch (trace_file.make(&path)) {
+        .file => |file| file,
+        .refused => |errno| return trace_refused(words, errno),
+    };
     state.trace_writer = TraceWriter.init(state.trace_file.?, max_bytes);
     const writer = state.trace_writer.?.any();
     writer.writeAll("[\n") catch |err| {
         state.trace_close();
-        return err;
+        std.fs.cwd().deleteFile(&path) catch {};
+        return trace_refused(words, switch (err) {
+            error.NoSpaceLeft => .NOSPC,
+            else => .IO,
+        });
     };
     state.trace_client = client;
     state.tracer.options.writer = writer;
     log.info("tracing started: {s}, at most {d} bytes", .{ @as([]const u8, &path), max_bytes });
     return path;
+}
+
+fn trace_refused(words: std.io.AnyWriter, errno: std.posix.E) error{Refused} {
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder: ?[]const u8 = std.posix.getcwd(&folder_buffer) catch null;
+    const named = if (folder) |path| path.len <= trace_file.folder_size_max else false;
+    const user = trace_file.geteuid();
+    trace_file.refusal_write(words, errno, if (named) folder else null, user) catch {};
+    return error.Refused;
 }
 
 fn run_loop(state: *RunState) void {
@@ -1760,11 +1786,10 @@ fn runtime_trace_start(state: *RunState, client: admin.Client, max_bytes: u64) v
         return;
     }
     var resp_buf: [admin.answer_size_max]u8 = undefined;
-    const path = trace_start(state, client, max_bytes) catch |err| {
-        const resp = std.fmt.bufPrint(&resp_buf, "error: the server could not make the trace's " ++
-            "file in its working directory: {s}\n", .{@errorName(err)}) catch unreachable;
-        state.admin.respond(client, resp);
-        return;
+    var words = std.io.fixedBufferStream(&resp_buf);
+    const path = trace_start(state, client, max_bytes, words.writer().any()) catch {
+        // It has room for the longest (`trace_file.zig`, its test).
+        return state.admin.respond(client, words.getWritten());
     };
     // The whole path: the client reads the file, from a directory of its
     // own. One too long for the answer is given by its name.

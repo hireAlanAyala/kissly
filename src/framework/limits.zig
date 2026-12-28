@@ -476,8 +476,8 @@ pub const met = [_]Limit{
     }),
     of(.sessions, constants, "auth_key_length", .bytes, .{
         .what = "The key in `SECRET_KEY`, which signs cookies and seeds handlers' randomness",
-        .why = "The server refuses to start with a key of any other length. Handlers and " ++
-            "workers are not given it.",
+        .why = "The server refuses to start with a key of any other length, and, unless it is " ++
+            "given `--development`, without one. Handlers and workers are not given it.",
     }),
 
     // The failure record.

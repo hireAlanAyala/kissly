@@ -161,7 +161,7 @@ tiger-web create /var/lib/shop
 
 That makes the folder, when the one it is in is there, and a database in
 it from `schema.sql`. Only the user who ran the command can read them.
-Then, each time:
+Then, each time, with the site's key in `SECRET_KEY` ([how to make one](on-the-internet.md#3-the-secret-key)):
 
 ```
 tiger-web start --port=3000 --data=/var/lib/shop -- sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts "$SHM" "$SOCK"'
@@ -171,7 +171,8 @@ A start never makes a database. A disk that is not mounted, a name typed
 wrong and a deleted file are each a refusal, and not a new, empty site.
 It gives an older database the migrations it lacks, each said as it is
 applied ([Changing the tables](where-a-rule-goes.md#changing-the-tables)).
-Both, and `schema.sql`, are compiled into the server.
+Both, and `schema.sql`, are compiled into the server. `create` says the
+start command for your folder when it is done.
 
 `create` and `start` refuse a folder where the data would be lost, and
 say why:
@@ -225,6 +226,10 @@ a server that is not of the files beside it.
   `TIGERWEB_START_FAILURE`, names a file beside the socket where a
   sidecar that cannot start leaves why, for the server to say once;
   without it the sidecar prints it, at each start.
+- It is run in the folder you start the server in, and the one above
+  names a file there: start the server in the project's folder. In
+  another, or without the framework's package in `node_modules`, the
+  server says so and does not start.
 - The command must become the process that runs your handlers: the
   server pairs only the process it started itself, so that when that
   process ends it knows nothing of the handlers runs any more. Start
@@ -254,8 +259,10 @@ a server that is not of the files beside it.
 - A sidecar that exits before it has connected (a start command that
   does not run, handlers that do not load) is started again after a
   wait that doubles each time, up to 5 seconds.
-- Set `SECRET_KEY` to 32 bytes. Without it the server signs session
-  cookies with a development key and says so.
+- `SECRET_KEY` is 32 bytes of your own. The server does not start
+  without it, nor with the key of `tiger-web dev`, which is in our
+  source. With `--development`, for data to be thrown away, none is
+  needed.
 - Your handlers and workers do not get `SECRET_KEY`: in them
   `process.env.SECRET_KEY` is `undefined`, under `dev` and `replay`
   too, and the build hook is not given it either. It is the server's
@@ -405,6 +412,8 @@ to it is to delete a file.
 
 | It says | What it is |
 |---|---|
+| there is no secret key, it is the one of `tiger-web dev`, or it has not 32 bytes | [The secret key](on-the-internet.md#3-the-secret-key) |
+| the folder the server was started in is not a built project's, or the framework's package is not installed in it | The command after `--` runs there. `cd` to the project first, or give it `WorkingDirectory=` |
 | the folder is not there, or there is no database in it | The disk is not mounted, or `--data` is wrong. For a new site: `tiger-web create` |
 | the database is gone, and files of it are still there | Something deleted or moved `tiger_web.db` alone. [Restore](#backups) your last backup |
 | what was saved is in another file | The database was taken away under a running server, which wrote every save to that file. Restore it: the message has the command |
