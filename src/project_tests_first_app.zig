@@ -88,12 +88,10 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
     // Its rule, as `docs/guide/testing.md` tests it.
     try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
-    try project_tests_check.check_expect(
-        shell,
-        project,
-        0,
-        .{ .stdout = "1 test passed, 5 steps\n" },
-    );
+    try project_tests_check.check_expect(shell, project, 0, .{
+        .stdout = "1 test passed, 5 steps\n" ++
+            "6400 random requests in 32 runs: nothing went wrong\n",
+    });
     try rule_broken(shell, project, dir);
 
     var dev = try ProjectServer.start(shell, project);

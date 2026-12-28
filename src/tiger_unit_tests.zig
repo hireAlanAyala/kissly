@@ -189,6 +189,11 @@ comptime {
     _ = @import("check_notes.zig");
     _ = @import("check_audit.zig");
     _ = @import("check_audit_list.zig");
+    _ = @import("check_random.zig");
+    _ = @import("check_random_less.zig");
+    _ = @import("check_random_tables.zig");
+    _ = @import("check_random_inputs.zig");
+    _ = @import("check_random_steps.zig");
     _ = @import("replay_command.zig");
 
     // NOTE: framework/stdx/* files are intentionally NOT imported

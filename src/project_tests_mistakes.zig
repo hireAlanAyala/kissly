@@ -163,7 +163,7 @@ const mistakes_route = [_]Mistake{
     .{
         .kind = .route_return_key_unknown,
         .path = create,
-        .from = "data: { name: String(name ?? \"\").trim() }",
+        .from = "data: { name: text }",
         .to = "name: \"x\"",
         .at = "name",
     },

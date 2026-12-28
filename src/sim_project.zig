@@ -149,8 +149,8 @@ pub const Options = struct {
 ///   - `tick_give(*Driver, *Simulation) void`, called before each time
 ///     the server or its IO runs: the clock and the random source;
 ///   - `crons_give(*Driver, *Simulation) void`, once a tick, before it;
-///   - `answer_given(*Driver, []u8) void`: a handler's answer, before
-///     the server is given it;
+///   - `answer_given(*Driver, call: []const u8, answer: []u8) !void`: a
+///     CALL and the handlers' answer, before the server is given it;
 ///   - `run_end(*Driver, *const Simulation, index: usize) !?RunEnd`: how
 ///     the run in this entry of the server's dispatch ends, or null
 ///     while it goes on.
@@ -178,6 +178,13 @@ pub fn SimulationType(comptime Driver: type) type {
         /// null, and the start makes its own.
         handlers_started: ?replay.HandlersProcess,
         handlers_fingerprint: u128,
+        /// Where the process of one run is kept for the next, when it is:
+        /// the start takes the one there, and the stop puts it back. A run
+        /// that needs a new process is given none.
+        handlers_kept: ?*?HandlersKept,
+        /// A CALL is with the handlers: left so by a run that ended
+        /// between it and its answer, whose process is then not kept.
+        handlers_asked: bool,
         running: bool,
 
         requests: Process,
@@ -193,6 +200,12 @@ pub fn SimulationType(comptime Driver: type) type {
         call_operation: ?App.Operation,
 
         const Run = struct { assignment: u64, request_id: u64 };
+
+        /// A handlers' process that has loaded the project and said READY.
+        pub const HandlersKept = struct {
+            process: replay.HandlersProcess,
+            fingerprint: u128,
+        };
 
         /// Where it is: megabytes, too large for the stack.
         pub fn init(
@@ -214,6 +227,8 @@ pub fn SimulationType(comptime Driver: type) type {
             sim.running = false;
             sim.processes_started = 0;
             sim.handlers_started = null;
+            sim.handlers_kept = null;
+            sim.handlers_asked = false;
             sim.call_operation = null;
         }
 
@@ -293,6 +308,13 @@ pub fn SimulationType(comptime Driver: type) type {
 
         fn handlers_start(sim: *Simulation) !void {
             const Handlers = replay.HandlersProcess;
+            if (sim.handlers_kept) |kept| if (kept.*) |ready| {
+                assert(sim.handlers_started == null);
+                sim.handlers = ready.process;
+                sim.handlers_fingerprint = ready.fingerprint;
+                kept.* = null;
+                return;
+            };
             sim.handlers = sim.handlers_started orelse
                 try Handlers.start(sim.allocator, sim.options.handlers, .held_back);
             sim.handlers_started = null;
@@ -397,7 +419,23 @@ pub fn SimulationType(comptime Driver: type) type {
             sim.failures.deinit();
             sim.wal.deinit();
             sim.storage.deinit();
-            _ = sim.handlers.end() catch {};
+            sim.handlers_stop();
+        }
+
+        fn handlers_stop(sim: *Simulation) void {
+            const kept = sim.handlers_kept orelse {
+                _ = sim.handlers.end() catch {};
+                return;
+            };
+            assert(kept.* == null);
+            if (sim.handlers_asked) {
+                _ = sim.handlers.end() catch {};
+            } else {
+                kept.* = .{
+                    .process = sim.handlers,
+                    .fingerprint = sim.handlers_fingerprint,
+                };
+            }
         }
 
         // ----- one step -----
@@ -555,6 +593,7 @@ pub fn SimulationType(comptime Driver: type) type {
                     .none, .other, .finished => continue,
                 };
                 sim.call_operation = operation_of(call.frame);
+                sim.handlers_asked = true;
                 var deadline = try replay.Deadline.start(call_timeout_ms);
                 const sent = try sim.handlers.call_send(call.frame, &deadline);
                 if (sent == .late) return error.HandlersNeverAnswered;
@@ -563,8 +602,9 @@ pub fn SimulationType(comptime Driver: type) type {
                     .ended => return error.HandlersEnded,
                     .late => return error.HandlersNeverAnswered,
                 };
+                sim.handlers_asked = false;
                 stdx.copy_disjoint(.exact, u8, slot.response[0..answer.len], answer);
-                sim.driver.answer_given(slot.response[0..answer.len]);
+                try sim.driver.answer_given(call.frame, slot.response[0..answer.len]);
                 const process = sim.requests.id;
                 shm_process.call_answer(slot, call.assignment, process, @intCast(answer.len));
             }

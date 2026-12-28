@@ -14,6 +14,9 @@
 //!            UPDATE orders SET status = 'cancelled' WHERE id = $order
 //!        = again: tiger-web replay tigerweb/check/runs/cancel 3f9a0c51d2aa
 //!
+//! One that `check` made itself (`check_random.zig`) ends with how it is
+//! kept: `= keep: mv ...`.
+//!
 //! It looks as the build's errors do (`build_diagnostic.zig`), in plain
 //! text, and says one thing for each test. The same failure is the same
 //! text, whenever and wherever the test runs.
@@ -40,6 +43,10 @@ const words_size_max = 2_000;
 /// after these would be the developer's to scroll past.
 const lines_shown_max = 12;
 const line_size_max = 400;
+
+/// The lines of a test `check` made that are shown whole: a screen. Of a
+/// longer one, the step that failed.
+const lines_found_max = 40;
 
 /// The most writes shown of one step, the last ones: they are what the
 /// database holds. A handle makes at most 21, and a cron of every minute
@@ -188,6 +195,8 @@ pub const Context = struct {
     log: []const u8,
     /// The folder of the run's data, as a command names it.
     data: []const u8,
+    /// For a test `check` made: the command that keeps it.
+    keep: ?[]const u8 = null,
 };
 
 pub fn write(writer: anytype, context: *const Context, failure: *const Failure) !void {
@@ -200,7 +209,10 @@ pub fn write(writer: anytype, context: *const Context, failure: *const Failure) 
     try writer.writeAll("failed: ");
     try build_diagnostic.printable_write(writer, context.written.name.text, words_size_max);
     try writer.writeAll("\n");
-    try build_diagnostic.place_caret_from_write(writer, gutter, file, step.line.at, .{
+    // Of a test that `check` made, every step: nobody has read it.
+    const whole = context.keep != null and line <= lines_found_max;
+    const from = if (whole) context.written.steps[0].line.at else step.line.at;
+    try build_diagnostic.place_caret_from_write(writer, gutter, file, from, .{
         .start = failure.at.at,
         .end = failure.at.at + @as(u32, @intCast(failure.at.text.len)),
     });
@@ -228,6 +240,10 @@ pub fn write(writer: anytype, context: *const Context, failure: *const Failure) 
     try wrote_write(writer, gutter, context, failure);
     try ran_write(writer, gutter, context.steps[failure.wrote orelse failure.step].operations);
     try again_write(writer, gutter, context, failure);
+    if (context.keep) |command| {
+        try build_diagnostic.gutter_note(writer, gutter, "keep");
+        try writer.print("{s}\n", .{command});
+    }
     try writer.writeAll("\n");
 }
 

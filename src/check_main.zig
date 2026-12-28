@@ -25,12 +25,15 @@
 //! does not have yet, or what it says was reached and no test reaches now,
 //! fails the run until a person has accepted the new one.
 //!
+//! Then it sends requests of its own (`check_random.zig`), and says what
+//! went wrong and what was never reached.
+//!
 //! The same tests and the same code give the same output: no time taken
 //! is in it, and no path of the machine.
 //!
-//! Exit code: 0 when every test passed, 1 when one failed or the list
-//! waits for a person, 2 when a test was refused or none could be run, or
-//! there is none.
+//! Exit code: 0 when every test passed, 1 when one failed, the list waits
+//! for a person or a request of its own found a mistake, 2 when a test was
+//! refused or none could be run, or there is none.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -39,16 +42,20 @@ const stdx = @import("stdx");
 const App = @import("app.zig");
 const audit_facts = @import("audit_facts.zig");
 const build_diagnostic = @import("build_diagnostic.zig");
+const check_again = @import("check_again.zig");
 const check_audit = @import("check_audit.zig");
 const check_audit_list = @import("check_audit_list.zig");
 const check_before = @import("check_before.zig");
-const check_failure = @import("check_failure.zig");
 const check_notes = @import("check_notes.zig");
+const check_play = @import("check_play.zig");
+const check_random = @import("check_random.zig");
+const check_random_inputs = @import("check_random_inputs.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
 const data_folder = @import("data_folder.zig");
 const failure_record = @import("framework/failure_record.zig");
+const checksum = @import("framework/checksum.zig").checksum;
 const replay = @import("replay_command.zig");
 
 /// Where the project compiled into this binary finds the framework
@@ -87,12 +94,6 @@ const Exit = enum(u8) { passed = 0, failed = 1, refused = 2 };
 /// Where a project's written tests are, from its directory: the files
 /// of it, and of no directory in it, that end in `.test`.
 const tests_path = "tests";
-
-/// The most handlers' processes started before their test is played:
-/// each takes the tenths of a second of a Node start, on a core of its
-/// own. More than the cores would start no sooner, and past 8 they are
-/// ready sooner than the tests before them are played.
-const processes_ahead_max = 8;
 
 /// Before the command that starts the handlers: the same time zone and
 /// language on every machine, so that a page with a date on it is the
@@ -179,6 +180,10 @@ fn error_text(err: anyerror) []const u8 {
         error.HandlersNeverReady => "the handlers' process ended or said nothing: a handler " ++
             "file throws as it is loaded, or the SDK is not installed (npm install). " ++
             "`tiger-web dev` shows what it prints",
+        error.RandomRunsEnded => "a process that sent random requests ended before it said what " ++
+            "it found: is the machine out of memory? Run `check` again",
+        error.FoundTestRefused => "a test made of a random run was refused: that is Kissly's " ++
+            "mistake, and not yours",
         error.TestsTooMany => std.fmt.comptimePrint(
             "tests/ holds more than {d} tests",
             .{check_steps.tests_max},
@@ -221,34 +226,68 @@ fn run(
     try std.fs.cwd().deleteTree(arguments.runs);
     try std.fs.cwd().makePath(arguments.runs);
     const facts = try audit_facts.read(arena, arguments.facts);
+    // Whose asserts are not a test's.
+    const handlers_unseen = try std.mem.concat(arena, u8, &.{
+        handlers_environment, arguments.handlers,
+    });
     var suite: Suite = .{
         .allocator = allocator,
         .runs = arguments.runs,
-        .handlers = try std.mem.concat(arena, u8, &.{
-            handlers_environment,
-            // Of its own for each process: the shell becomes it.
-            "export TIGERWEB_ASSERTS_SEEN=",
-            arguments.runs,
-            "/" ++ check_audit.asserts_seen_prefix ++ "$$; ",
-            arguments.handlers,
-        }),
+        .handlers = try handlers_seen(arena, arguments),
         .audit = try check_audit.Audit.init(arena, &facts),
         .notes = .{ .arena = arena },
+        .again = .{
+            .allocator = allocator,
+            .handlers = handlers_unseen,
+        },
+        .inputs = .{ .arena = arena },
         .ahead = .{ .tests_left = @intCast(files.len) },
         // Megabytes: too large for the stack.
         .sim = try arena.create(check_run.Simulation),
         .frames = try arena.create([failure_record.frames_size]u8),
     };
     defer suite.ahead.deinit();
+    defer suite.again.deinit();
 
+    // It loads the project while the first test is played.
+    try suite.again.restart();
     for (files) |*file| try suite.notes.file_add(file);
     for (files) |*file| try suite.play(file);
+    try count_write(&suite, files, refused);
+    if (refused > 0) return .refused;
+    if (suite.failed > 0) return .failed;
+    // Of some of the tests it would say of the others' rules that nothing
+    // tests them.
+    if (!named.all) return .passed;
+    const accepted = try audit_keep(arena, &facts, &suite.audit.seen);
+    const right = try suite.random_check(arena, &facts, files);
+    return if (accepted and right) .passed else .failed;
+}
+
+/// The handlers' command for the tests, which says which asserts held.
+fn handlers_seen(arena: std.mem.Allocator, arguments: *const Arguments) ![]const u8 {
+    assert(arguments.runs.len > 0);
+    assert(arguments.handlers.len > 0);
+    return try std.mem.concat(arena, u8, &.{
+        handlers_environment,
+        // Of its own for each process: the shell becomes it.
+        "export TIGERWEB_ASSERTS_SEEN=",
+        arguments.runs,
+        "/" ++ check_audit.asserts_seen_prefix ++ "$$; ",
+        arguments.handlers,
+    });
+}
+
+/// How many passed; and when all did, the notes on what may prove
+/// nothing.
+fn count_write(suite: *Suite, files: []const check_notes.File, refused: u32) !void {
+    const total = files.len + refused;
     assert(suite.passed + suite.failed == files.len);
     var stdout = std.io.bufferedWriter(std.io.getStdOut().writer());
     if (refused > 0) {
         // The refusals are above, on standard error.
         try stdout.writer().print("{d} of {d} {s} refused, ", .{
-            refused, paths.len, tests_word(paths.len),
+            refused, total, tests_word(total),
         });
         if (suite.failed > 0) try stdout.writer().print("{d} failed, ", .{suite.failed});
         try stdout.writer().print("{d} passed\n", .{suite.passed});
@@ -264,12 +303,6 @@ fn run(
         });
     }
     try stdout.flush();
-    if (refused > 0) return .refused;
-    if (suite.failed > 0) return .failed;
-    // Of some of the tests it would say of the others' rules that nothing
-    // tests them.
-    if (!named.all) return .passed;
-    return if (try audit_keep(arena, &facts, &suite.audit.seen)) .passed else .failed;
 }
 
 /// Write the list, or compare it with the one a person accepted. False
@@ -327,7 +360,12 @@ const Suite = struct {
     handlers: []const u8,
     notes: check_notes.Notes,
     audit: check_audit.Audit,
-    ahead: Ahead,
+    ahead: check_play.Ahead,
+    /// Every CALL of the tests is given again to this process, the same
+    /// for them all.
+    again: check_again.Again,
+    /// What the tests teach the requests `check` makes up.
+    inputs: check_random_inputs.Inputs,
     sim: *check_run.Simulation,
     frames: *[failure_record.frames_size]u8,
     passed: u32 = 0,
@@ -345,6 +383,7 @@ const Suite = struct {
         const data = try std.fs.path.join(arena, &.{ suite.runs, name });
         try std.fs.cwd().makePath(data);
         const db = try data_folder.database_path(arena, data);
+        var calls: check_run.Calls = .{ .arena = arena };
         const result = try check_run.run(arena, &.{
             .allocator = suite.allocator,
             .db = db,
@@ -352,6 +391,8 @@ const Suite = struct {
             .handlers_started = try suite.ahead.take(suite.allocator, suite.handlers),
             .sim = suite.sim,
             .frames = suite.frames,
+            .calls = &calls,
+            .learn = &suite.inputs,
         }, &file.written);
         // Of a test that failed too, or the next would be given them.
         try suite.audit.asserts_take(
@@ -360,93 +401,55 @@ const Suite = struct {
             suite.runs,
             try suite.ahead.numbers(arena),
         );
-        if (result.failure) |*failure| {
+        const failure_found = result.failure orelse failure: {
+            const step = try suite.again.step_differing(&calls) orelse break :failure null;
+            break :failure check_again.failure_of(&file.written, step, result.names);
+        };
+        if (failure_found) |*failure| {
             suite.failed += 1;
             // Its files stay, for `replay` and `failures`.
-            return failure_write(arena, file, data, &result, failure);
+            return check_play.failure_write(arena, file, data, &result, failure, null);
         }
         suite.passed += 1;
         suite.steps += @intCast(result.steps.len);
         try suite.notes.test_passed(arena, file, result.steps);
         try suite.audit.test_passed(arena, file, db, &result);
+        try suite.inputs.test_add(&file.written);
         try std.fs.cwd().deleteTree(data);
     }
-};
 
-fn failure_write(
-    arena: std.mem.Allocator,
-    file: *const check_notes.File,
-    data: []const u8,
-    result: *const check_run.Result,
-    failure: *const check_failure.Failure,
-) !void {
-    const db = try data_folder.database_path(arena, data);
-    const log_path = try std.mem.concat(arena, u8, &.{ db, ".wal" });
-    const log_size = result.steps[result.steps.len - 1].log_end;
-    // To where the last step left it: a server that stops writes what
-    // its workers came to.
-    const log = try arena.alloc(u8, log_size);
-    const log_file = try std.fs.cwd().openFile(log_path, .{});
-    defer log_file.close();
+    /// The requests of its own. False when they found a mistake.
+    fn random_check(
+        suite: *Suite,
+        arena: std.mem.Allocator,
+        facts: *const audit_facts.Facts,
+        files: []const check_notes.File,
+    ) !bool {
+        assert(suite.failed == 0);
+        // Of the code and the tests: a change to either is worth other
+        // requests, and the same ones give the same.
+        var seed: u128 = suite.sim.handlers_fingerprint;
+        for (files) |*file| seed = checksum(std.mem.asBytes(&[_]u128{
+            seed,
+            checksum(file.content),
+        }));
+        var random: check_random.Random = .{
+            .allocator = suite.allocator,
+            .arena = arena,
+            .runs = suite.runs,
+            .handlers = suite.again.handlers,
+            .inputs = &suite.inputs,
+            .facts = facts,
+            .sim = suite.sim,
+            .frames = suite.frames,
+            .again = &suite.again,
+            .seed = @truncate(seed),
+        };
+        defer random.deinit();
 
-    if (try log_file.readAll(log) != log_size) return error.LogCutShort;
-    // Written at once: seen as its test ends, whatever comes after.
-    var stdout = std.io.bufferedWriter(std.io.getStdOut().writer());
-    try check_failure.write(stdout.writer(), &.{
-        .file = .{ .path = file.path, .content = file.content },
-        .written = &file.written,
-        .steps = result.steps,
-        .log_start = result.log_start,
-        .log = log,
-        .data = data,
-    }, failure);
-    try stdout.flush();
-}
-
-/// The handlers' processes started before they are needed: a test is
-/// given one that has loaded the project, and no test waits for the one
-/// of the test before it.
-const Ahead = struct {
-    /// The tests with no process yet.
-    tests_left: u32,
-    /// A ring: the oldest is the next taken.
-    processes: [processes_ahead_max]replay.HandlersProcess = undefined,
-    first: u32 = 0,
-    count: u32 = 0,
-
-    fn take(ahead: *Ahead, allocator: std.mem.Allocator, handlers: []const u8) !replay
-        .HandlersProcess {
-        const cores: u32 = @intCast(@min(std.Thread.getCpuCount() catch 1, processes_ahead_max));
-        // One more than are kept: the one this test takes.
-        while (ahead.count < cores and ahead.tests_left > 0) {
-            const place = (ahead.first + ahead.count) % processes_ahead_max;
-            ahead.processes[place] =
-                try replay.HandlersProcess.start(allocator, handlers, .held_back);
-            ahead.count += 1;
-            ahead.tests_left -= 1;
-        }
-        assert(ahead.count > 0);
-        const process = ahead.processes[ahead.first];
-        ahead.first = (ahead.first + 1) % processes_ahead_max;
-        ahead.count -= 1;
-        return process;
-    }
-
-    /// The numbers of those kept.
-    fn numbers(ahead: *const Ahead, arena: std.mem.Allocator) ![]const std.posix.pid_t {
-        const found = try arena.alloc(std.posix.pid_t, ahead.count);
-        for (found, ahead.first..) |*number, place| {
-            number.* = ahead.processes[place % processes_ahead_max].child.id;
-        }
-        return found;
-    }
-
-    /// Those no test took: the run stopped before it.
-    fn deinit(ahead: *Ahead) void {
-        while (ahead.count > 0) : (ahead.count -= 1) {
-            _ = ahead.processes[ahead.first].end() catch {};
-            ahead.first = (ahead.first + 1) % processes_ahead_max;
-        }
+        var statuses = suite.audit.seen.statuses.keyIterator();
+        while (statuses.next()) |key| try random.reached.put(arena, key.*, {});
+        return random.check();
     }
 };
 

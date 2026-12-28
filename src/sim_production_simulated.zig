@@ -211,7 +211,7 @@ pub const Simulated = struct {
         if (driver.plant == .commit_clock) driver.commit_us.? -= std.time.us_per_ms;
     }
 
-    pub fn answer_given(driver: *Simulated, answer: []u8) void {
+    pub fn answer_given(driver: *Simulated, _: []const u8, answer: []u8) !void {
         driver.commit_give();
         if (driver.plant != .answer) return;
         const from = driver.plant.answer.from;

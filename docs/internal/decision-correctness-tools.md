@@ -18,7 +18,7 @@ operation, status and table.
 | Refusals at compile time | the build's errors (`docs/guide/build-errors.md`) |
 | A recorded failure, run again | `failures` and `replay` (`docs/guide/failures.md`) |
 | The same input gives the same bytes | `replay --all`, for the calls that were recorded |
-| Random sequences found by a seed (`src/*_fuzz.zig`) | **none: the next gap** |
+| Random sequences found by a seed (`src/*_fuzz.zig`) | the requests `check` makes up (`docs/guide/testing.md`, "Requests you did not write") |
 | Simulation: faults, crashes, time (`src/sim*.zig`) | **none: the next gap** |
 | A simple model checked against the real thing | **none: the next gap** |
 | Every check in one command (`src/scripts/gates.sh`) | none |

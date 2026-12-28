@@ -6,6 +6,22 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#TBD](https://github.com/hireAlanAyala/tiger_web/pull/TBD)
+
+  `tiger-web check` tries what you did not think of.
+
+  - When all the tests pass, it sends 6,400 requests of its own to your handlers, made of what your
+    tests send and of the rows there are: in other orders, twice, as someone else, with other
+    amounts and longer lists. Nothing is declared for it, and the same code and tests give the same
+    requests. It adds 4 seconds to the example shop's check.
+  - An error thrown, an `assert` that did not hold, a write the database refused, a limit passed and
+    a handler that ended its process are each shown with the shortest steps that bring them,
+    written as a test in `tigerweb/check/found/`. `mv` it to `tests/` to keep it.
+  - It says which statuses nothing reached, and which actions no test sends.
+  - Breaking: `check` exits with 1 when one of these requests goes wrong, and when a handler
+    answers a call of your own tests otherwise when it is asked the same again: it keeps something
+    in a variable from one request to the next.
+
 - [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
 
   `tiger-web check` writes down your application's rules, for the person who has to audit them.

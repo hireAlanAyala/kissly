@@ -109,6 +109,7 @@ const Fuzzer = enum {
     prefetch_params,
     migrations,
     check_steps,
+    check_random,
     sidecar_answer,
     mutation_turn,
     streams,
@@ -203,6 +204,10 @@ const Fuzzer = enum {
         // A written test printed and parsed, and damaged texts: cheap per
         // event, and the one test of its parser against any bytes.
         .check_steps = 1,
+        // Runs of the requests `check` makes up, against a stand-in for a
+        // project: some milliseconds per event, and the one test that
+        // every run it makes can be kept as a written test.
+        .check_random = 1,
         // Every request through the whole server, with SQLite: the
         // slowest per event, and the boundary every sidecar answer
         // crosses.
