@@ -95,6 +95,8 @@ const wal_mod = @import("framework/wal.zig");
 const revocations = @import("framework/revocations.zig");
 pub const App = @import("app.zig");
 const sim_io = @import("sim_io.zig");
+const Packs = @import("framework/server_packs.zig").Packs;
+const PacksMemory = @import("framework/pack_memory.zig").Memory;
 const failure_page = @import("framework/failure_page.zig");
 const FailureOutcome = failure_page.Outcome;
 const checksum = @import("framework/checksum.zig").checksum;
@@ -1281,6 +1283,8 @@ pub const Env = struct {
     tracer: Trace.Tracer,
     wal: App.Wal,
     server: Server,
+    packs: Packs,
+    packs_store: PacksMemory,
     /// The log, opened to read what the server appends (the server's
     /// descriptor is write-only).
     wal_read_fd: std.posix.fd_t,
@@ -1767,6 +1771,11 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
         pending_index,
     );
     env.server.wire_connections();
+    env.packs_store = try PacksMemory.init(allocator, 1, .{ .seed = 0 });
+    assert(env.storage.packs_create(&sim_io.test_pack_key) == null);
+    const packs_key = try env.storage.packs_begin();
+    env.packs = try Packs.init(allocator, &packs_key, .{ .memory = &env.packs_store });
+    env.server.packs = &env.packs;
     try env.server.wire_sidecar_test(allocator);
     env.server.sidecar_bus.listen_fd = sidecar_listen_fd;
     // The fuzzer is the server's owner: it tells the server of each
@@ -1818,6 +1827,8 @@ fn env_deinit(env: *Env) void {
         tick(env);
     } else @panic("sidecar answer fuzz: the sidecar's connection did not close");
     env.server.deinit(env.allocator);
+    env.packs.deinit(env.allocator);
+    env.packs_store.deinit(env.allocator);
     env.tracer.deinit(env.allocator);
     std.posix.close(env.wal_read_fd);
     env.wal.deinit();
@@ -4770,7 +4781,7 @@ pub fn failure_check(
         assert(!env.request.stream_held);
     }
     if (env.request.form == .engine) {
-        notice_check(response, failure_page.Notice.of(outcome));
+        notice_check(response, failure_page.Notice.of(outcome, .outcome));
     } else {
         assert(failure_page.notice_of(response.body) == null);
     }
@@ -4953,6 +4964,8 @@ pub fn items_parse(list: []const u8, out: *[protocol.items_max]ModelItem) ?[]con
         if (list.len - pos < len) return null;
         const bytes = list[pos..][0..len];
         if (!std.unicode.utf8ValidateSlice(bytes)) return null;
+        // A file: to no engine, and no name here is one of this server's.
+        if (kind == .pack) return null;
         const markup_start = if (kind.targets()) selector_model(kind, bytes) orelse
             return null else 0;
         for (bytes[markup_start..]) |byte| {
@@ -4961,7 +4974,7 @@ pub fn items_parse(list: []const u8, out: *[protocol.items_max]ModelItem) ?[]con
                 .html, .append, .prepend, .before, .after => !control or
                     byte == '\t' or byte == '\n' or byte == '\r',
                 .js, .signals => !control and byte != '<',
-                .remove => unreachable,
+                .remove, .pack => unreachable,
             };
             if (!allowed) return null;
         }
@@ -5049,6 +5062,7 @@ pub fn engine_event_model(out: *ModelOut, sum: u128, items: []const ModelItem) v
                 out.raw(item.bytes);
                 out.raw("\n");
             },
+            .pack => unreachable, // `items_parse`.
         }
     }
     out.raw("\n");

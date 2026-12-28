@@ -810,6 +810,7 @@ comptime {
     _ = @import("project_tests_size.zig");
     _ = @import("project_tests_check.zig");
     _ = @import("project_tests_check_beside_dev.zig");
+    _ = @import("project_tests_check_random.zig");
     _ = @import("project_tests_assets.zig");
     _ = @import("project_tests_fingerprint.zig");
     _ = @import("project_tests_call_text.zig");
@@ -827,6 +828,7 @@ comptime {
     _ = @import("project_tests_accounts.zig");
     _ = @import("project_tests_handle_answers.zig");
     _ = @import("project_tests_first_app.zig");
+    _ = @import("project_tests_files.zig");
     _ = @import("project_tests_recipe_chaining_actions.zig");
     _ = @import("project_tests_recipe_one_source_of_truth.zig");
     _ = @import("project_tests_recipe_ask_dont_trust.zig");
@@ -4631,6 +4633,30 @@ pub const ProjectServer = struct {
         project: []const u8,
         port: u16,
     ) !ProjectServer {
+        return start_built_with(shell, project, port, "--development", "built");
+    }
+
+    /// The same as a site that people reach is started: `SECRET_KEY` is in
+    /// the environment, and nothing is shown that is for a developer. `data`
+    /// is a folder outside the project that `tiger-web create` made.
+    pub fn start_built_site(
+        shell: *Shell,
+        project: []const u8,
+        data: []const u8,
+    ) !ProjectServer {
+        try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
+        defer shell.env.remove("SECRET_KEY");
+
+        return start_built_with(shell, project, 0, "--address=127.0.0.1", data);
+    }
+
+    fn start_built_with(
+        shell: *Shell,
+        project: []const u8,
+        port: u16,
+        option: []const u8,
+        data: []const u8,
+    ) !ProjectServer {
         const arena = shell.arena.allocator();
         // A second start in the same project: not the first one's port.
         std.fs.cwd().deleteFile(try shell.fmt("{s}/port.txt", .{project})) catch {};
@@ -4639,9 +4665,11 @@ pub const ProjectServer = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --port=\"$1\" --development --data=built >port.txt 2>>dev.log",
+            "exec \"$0\" start --port=\"$1\" \"$2\" --data=\"$3\" >port.txt 2>>dev.log",
             cli_exe,
             try shell.fmt("{d}", .{port}),
+            option,
+            data,
         }, arena);
         child.cwd = project;
         child.env_map = &shell.env;

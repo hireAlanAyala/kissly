@@ -2,8 +2,10 @@
 //! (`Finder` of `framework/pack_name.zig`): every answer of a project that
 //! uses `pack` is searched, inside the one thread of the server.
 //!
-//! Three texts:
+//! Four texts:
 //!
+//! - **small**, 256 bytes of prose, a thousand times: the save of a form
+//!   with no name in it, which is nearly every save.
 //! - **ordinary**, 60 KiB: JSON of prose with a real name every 4 KiB, a
 //!   large page's worth of rows.
 //! - **lookalikes**, 256 KiB: nothing but names whose mac does not hold,
@@ -28,11 +30,14 @@ const pack_name = @import("framework/pack_name.zig");
 
 const repetitions = 35;
 
+const small_size = 256;
+const small_count = 1_000;
 const ordinary_size = 60 * 1024;
 const worst_size = 256 * 1024;
 const name_every = 4 * 1024;
 
 // Budgets: see docs/internal/benchmark-budgets.md.
+const budget_ns_small_max: stdx.Duration = .{ .ns = 10_000_000 };
 const budget_ns_ordinary_max: stdx.Duration = .{ .ns = 600_000 };
 const budget_ns_lookalikes_max: stdx.Duration = .{ .ns = 100_000_000 };
 const budget_ns_near_max: stdx.Duration = .{ .ns = 8_000_000 };
@@ -66,6 +71,9 @@ test "benchmark: pack_name" {
     const text = try std.testing.allocator.alloc(u8, worst_size);
     defer std.testing.allocator.free(text);
 
+    fill(text[0..small_size], prose);
+    const small_took = measure_small(&bench, text[0..small_size], &key);
+
     const ordinary = text[0..ordinary_size];
     fill(ordinary, prose);
     var names: u32 = 0;
@@ -83,12 +91,29 @@ test "benchmark: pack_name" {
     fill(text, "kissly-pack");
     const near_took = measure(&bench, text, &key, 0, 0);
 
+    bench.report("pack_name small, {d} times = {d} ns", .{ small_count, small_took.ns });
     bench.report("pack_name ordinary = {d} ns", .{ordinary_took.ns});
     bench.report("pack_name lookalikes = {d} ns", .{lookalikes_took.ns});
     bench.report("pack_name near = {d} ns", .{near_took.ns});
+    bench.assert_budget(small_took, budget_ns_small_max, "pack_name small");
     bench.assert_budget(ordinary_took, budget_ns_ordinary_max, "pack_name ordinary");
     bench.assert_budget(lookalikes_took, budget_ns_lookalikes_max, "pack_name lookalikes");
     bench.assert_budget(near_took, budget_ns_near_max, "pack_name near");
+}
+
+fn measure_small(bench: *Bench, text: []const u8, key: *const auth.Key) stdx.Duration {
+    var samples: [repetitions]stdx.Duration = undefined;
+    for (&samples) |*sample| {
+        bench.start();
+        for (0..small_count) |_| {
+            var finder: pack_name.Finder = .{ .text = text };
+            // Not worked out once for all of them.
+            std.mem.doNotOptimizeAway(&finder);
+            assert(finder.next(key) == null);
+        }
+        sample.* = bench.stop();
+    }
+    return bench.estimate(&samples);
 }
 
 fn measure(

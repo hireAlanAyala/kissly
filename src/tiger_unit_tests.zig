@@ -92,6 +92,7 @@ comptime {
     _ = @import("project_tools.zig");
     _ = @import("start_address.zig");
     _ = @import("start_refusal.zig");
+    _ = @import("pack_start.zig");
     _ = @import("start_command.zig");
     _ = @import("trace_file.zig");
     _ = @import("write_ledger.zig");
@@ -187,6 +188,8 @@ comptime {
     _ = @import("framework/pack_sign.zig");
     _ = @import("framework/pack_call.zig");
     _ = @import("framework/pack_cloud.zig");
+    _ = @import("framework/pack_admission.zig");
+    _ = @import("framework/pack_pass.zig");
     _ = @import("framework/time.zig");
     _ = @import("framework/auth.zig");
     _ = @import("framework/secrets.zig");
@@ -340,6 +343,7 @@ const excluded_files = [_][]const u8{
     "src/sim_sidecar_engine.zig",
     "src/sim_sidecar_failures.zig",
     "src/sim_sidecar_files.zig",
+    "src/sim_sidecar_packs.zig",
     "src/sim_sidecar_guarantees.zig",
     "src/sim_sidecar_lifecycle.zig",
     "src/sim_sidecar_native.zig",
@@ -378,6 +382,7 @@ const excluded_files = [_][]const u8{
     // does not have (the path of the built server; the scaffold).
     "src/integration_tests.zig",
     // Imported by integration_tests.zig, in its binary.
+    "src/integration_packs_tests.zig",
     "src/integration_tests_data.zig",
     "src/integration_tests_commands.zig",
     "src/integration_tests_keep.zig",
@@ -390,6 +395,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_call_text.zig",
     "src/project_tests_check.zig",
     "src/project_tests_check_beside_dev.zig",
+    "src/project_tests_check_random.zig",
     "src/project_tests_failure_page.zig",
     "src/project_tests_mistakes.zig",
     "src/project_tests_shape.zig",
@@ -409,6 +415,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_reasons.zig",
     "src/project_tests_places.zig",
     "src/project_tests_first_app.zig",
+    "src/project_tests_files.zig",
     "src/project_tests_recipe_chaining_actions.zig",
     "src/project_tests_recipe_one_source_of_truth.zig",
     "src/project_tests_recipe_ask_dont_trust.zig",

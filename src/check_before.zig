@@ -34,8 +34,8 @@ const Word = check_steps.Word;
 const paths_shown_max = 12;
 
 /// `Project` gives `Operation` (with `is_worker`), `routes`,
-/// `operation_statuses`, `worker_failures`, `worker_operations` and
-/// `request_body_max`, as `app.zig` does.
+/// `operation_statuses`, `worker_failures`, `worker_operations`,
+/// `request_body_max` and `uses_pack`, as `app.zig` does.
 pub fn BeforeType(comptime Project: type) type {
     return struct {
         const Before = @This();
@@ -113,6 +113,7 @@ pub fn BeforeType(comptime Project: type) type {
                     .let => |*let| try before.let_check(let),
                     .at => |at| before.at_check(at, step.line, index == 0),
                     .after => |after| before.now_seconds += after.seconds(),
+                    .packs => |*packs| try before.packs_check(packs),
                     .plays => |*plays| try before.plays_check(plays, step.line, index == 0),
                 }
             }
@@ -245,7 +246,7 @@ pub fn BeforeType(comptime Project: type) type {
             if (check_steps.name_valid(field.name.text) and list.value_own(field.name.text)) {
                 return before.refuse(.list_value_unused, field.name, "`{s}` finds it itself", .{
                     list.name,
-                }, "leave it out: a `let` of the list gives `${s}`", .{field.name.text});
+                }, "leave it out: a step of the list gives `${s}`", .{field.name.text});
             }
             var names: std.ArrayListUnmanaged(u8) = .empty;
             for (list.values, 0..) |*value, index| {
@@ -255,6 +256,18 @@ pub fn BeforeType(comptime Project: type) type {
             try before.refuse(.list_value_unused, field.name, "no step of `{s}` uses it", .{
                 list.name,
             }, "the values it uses: {s}", .{if (names.items.len == 0) "none" else names.items});
+        }
+
+        // --- Files ---
+
+        fn packs_check(before: *Before, packs: *const check_steps.Packs) Error!void {
+            try before.person_note(packs.who);
+            if (!Project.uses_pack) {
+                try before.refuse(.packs_unused, packs.name, "no file is taken here", .{}, "a " ++
+                    "page adds one with `pack(input.files[0], {{ public: false }})` in the data " ++
+                    "of an action's call: docs/guide/files.md", .{});
+            }
+            try before.name_give(packs.name);
         }
 
         // --- Requests ---
@@ -617,20 +630,25 @@ pub fn BeforeType(comptime Project: type) type {
                     }, "a `let` keeps one value: select one column", .{});
                 }
             }
-            if (before.name_known(let.name.text)) {
-                return before.refuse(.value_known, let.name, "`${s}` has a value already", .{
-                    let.name.text,
+            try before.name_give(let.name);
+        }
+
+        /// The name a `let` or a `packs` gives a value: a new one.
+        fn name_give(before: *Before, name: Word) Error!void {
+            if (before.name_known(name.text)) {
+                return before.refuse(.value_known, name, "`${s}` has a value already", .{
+                    name.text,
                 }, "give this one another name", .{});
             }
             if (before.names.full()) return before.refuse(
                 .limit,
-                let.name,
+                name,
                 "one `$name` too many",
                 .{},
                 "a test has at most {d}",
                 .{check_steps.names_max},
             );
-            before.names.push(let.name.text);
+            before.names.push(name.text);
         }
 
         const Statement = struct { columns: u32, ordered: bool };
@@ -849,6 +867,7 @@ const TestProject = struct {
         &.{}, &.{}, &.{}, &.{}, &.{.lamp_shipped}, &.{}, &.{},
     };
     const request_body_max = 64;
+    const uses_pack = true;
 };
 
 const test_tables = "CREATE TABLE lamps (id TEXT PRIMARY KEY, name TEXT NOT NULL, stock INTEGER)";
@@ -900,6 +919,8 @@ test "check: a test of what the project has is let through" {
             "    hides \"$5\"",
         "expect SELECT count(*) FROM lamps WHERE name = '$5' -- (\n    -> 0",
         "at 2000-01-01 00:00\nafter 1h\nat 2000-01-01 01:00",
+        "ann packs $photo jpg 48213 public\nann POST /lamps {\"name\": \"$photo\"}\n" ++
+            "    -> make_lamp ok\nexpect SELECT id FROM lamps WHERE name = $photo\n    -> a",
     }) |steps| {
         var refusals: Refusals = .{};
         const text = try test_check(arena, steps, &refusals);
@@ -1000,6 +1021,7 @@ test "check: what the project does not have is refused, at its place" {
             "ship_lamp $lamp ends threw\n  given {\"a\": \"id-$lamp\"}\n  -> ship_failed ok",
         },
         .{ .value_known, "lamp", "another name", "let lamp = SELECT 1" },
+        .{ .value_known, "lamp", "another name", "ann packs $lamp jpg 1 public" },
         .{
             .value_inside_text,
             "id-$lamp",
@@ -1071,6 +1093,34 @@ test "check: what the project does not have is refused, at its place" {
         try testing.expectEqualStrings(case[1], refusal.span.text(text));
         try testing.expect(std.mem.indexOf(u8, refusal.help, case[2]) != null);
     }
+}
+
+test "check: a file is added only where the project takes them" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const Without = struct {
+        const Operation = TestProject.Operation;
+        const Status = TestProject.Status;
+        const routes = TestProject.routes;
+        const operation_statuses = TestProject.operation_statuses;
+        const worker_failures = TestProject.worker_failures;
+        const worker_operations = TestProject.worker_operations;
+        const request_body_max = TestProject.request_body_max;
+        const uses_pack = false;
+    };
+    var storage = try SqliteStorageType(null).init(":memory:");
+    defer storage.deinit();
+
+    var refusals: Refusals = .{};
+    const text = "test: a\nann packs $photo jpg 1 private";
+    const written = (try check_steps.parse(arena, text, &refusals)).?;
+    try BeforeType(TestProject).check(arena, storage.db, &.{}, &written, &refusals);
+    try testing.expectEqual(0, refusals.total);
+    try BeforeType(Without).check(arena, storage.db, &.{}, &written, &refusals);
+    try testing.expectEqual(1, refusals.total);
+    try testing.expectEqual(.packs_unused, refusals.items.get(0).kind);
 }
 
 test "check: at a limit of names, and one over it" {
@@ -1169,7 +1219,7 @@ test "check: what a line gives a list is what the list uses" {
         .{
             .list_value_unused,
             "name",
-            "a `let` of the list gives `$name`",
+            "a step of the list gives `$name`",
             "ann plays make {\"lamp\": \"$lamp\", \"count\": 2, \"least\": 1, \"name\": \"red\"}",
         },
         .{ .list_unknown, "mkae", "did you mean `make`?", "ann plays mkae {}" },

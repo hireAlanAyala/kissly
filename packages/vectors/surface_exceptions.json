@@ -74,6 +74,26 @@
       "reason": "Reached through `page.items`: what the framework reads of a page. A developer calls none of them; they go with it."
     },
     {
+      "kind": "missing",
+      "calls": ["page.pack(name, shown)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): answering with a packed file. The word for empty options is the owner's to approve."
+    },
+    {
+      "kind": "differs",
+      "calls": ["shown: none"],
+      "reason": "The options of `page.pack`, which is owed (above)."
+    },
+    {
+      "kind": "missing",
+      "calls": ["pack(bytes, packed)", "unpack(name, options)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): a worker's files. The word for empty options is the owner's to approve."
+    },
+    {
+      "kind": "differs",
+      "calls": ["packed: none"],
+      "reason": "The options of `pack`, which is owed (above)."
+    },
+    {
       "kind": "extra",
       "calls": ["write_db.dispatch(worker, id, data)"],
       "reason": "Owed (docs/plans/multi-language-adapters.md): `worker.<name>(id, data)`, with the worker as an argument."

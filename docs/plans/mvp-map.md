@@ -94,7 +94,7 @@ opens.
 
 | Name | What it gives | State |
 |---|---|---|
-| Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built, tried on a real bucket; waits its turn |
+| Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built, tried on a real bucket |
 | Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | built |
 | Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built |
 

@@ -8,6 +8,7 @@
 //!
 //! - The requests they send, as templates: an action's fields, their
 //!   types and usual values.
+//! - The files they add, by the names their requests give them.
 //! - The ways they end each worker, the times they let pass, and the
 //!   tests whole, as stories a run begins with (`stories`).
 //!
@@ -28,6 +29,7 @@ const http = @import("framework/http.zig");
 const stdx = @import("stdx");
 
 const json = std.json;
+const Packs = check_steps.Packs;
 const KeySet = check_random_tables.KeySet;
 const Tables = check_random_tables.Tables;
 
@@ -41,6 +43,8 @@ pub const Template = struct {
     method: http.Method,
     path: []const u8,
     body: ?json.Value,
+    /// The files its test adds, whichever of them it names.
+    packs: []const Packs = &.{},
 };
 
 /// How often each key held the values of a place.
@@ -91,6 +95,8 @@ pub const WorkerEnd = struct {
     id: []const u8,
     ending: check_steps.Ending,
     data: ?json.Value,
+    /// As a template's.
+    packs: []const Packs = &.{},
 };
 
 pub const Inputs = struct {
@@ -110,8 +116,12 @@ pub const Inputs = struct {
         const arena = inputs.arena;
         assert(written.steps.len > 0);
         try inputs.stories.append(arena, written.steps);
+        var packs: std.ArrayListUnmanaged(Packs) = .empty;
+        for (written.steps) |*step| {
+            if (step.action == .packs) try packs.append(arena, step.action.packs);
+        }
         for (written.steps) |*step| switch (step.action) {
-            .request => |*request| try inputs.request_add(request),
+            .request => |*request| try inputs.request_add(request, packs.items),
             .worker_end => |*end| {
                 const data: ?json.Value = switch (end.ending) {
                     .named => |named| if (named.data) |data|
@@ -125,22 +135,29 @@ pub const Inputs = struct {
                     .id = end.id.text,
                     .ending = end.ending,
                     .data = data,
+                    .packs = packs.items,
                 });
             },
             .after => |after| try inputs.afters.append(arena, after),
+            .packs => |*packs_one| try inputs.people.put(arena, packs_one.who.text, {}),
             .expect, .let, .at => {},
             // Its list's steps are in its place.
             .plays => unreachable,
         };
     }
 
-    fn request_add(inputs: *Inputs, request: *const check_steps.Request) !void {
+    fn request_add(
+        inputs: *Inputs,
+        request: *const check_steps.Request,
+        packs: []const Packs,
+    ) !void {
         const arena = inputs.arena;
         const template: Template = .{
             .who = request.who.text,
             .method = request.method,
             .path = request.path.text,
             .body = if (request.body) |body| try json_read(arena, body.text) else null,
+            .packs = packs,
         };
         try inputs.people.put(arena, template.who, {});
         const action = try inputs.action_of(request.expected.action.text);

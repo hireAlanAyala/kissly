@@ -118,6 +118,10 @@ Usage:
                          a failure's page shows its record, and
                          SECRET_KEY and --address may be left out.
                          dev passes it: never on a server users reach
+    --pack=<address>     The bucket that the files people add are kept
+                         in, as https://<endpoint>/<bucket>, for an
+                         application that packs any. Its key is in
+                         the environment: PACK_KEY_ID, PACK_SECRET
     --sidecar=<path>     The processes that run the handlers are
                          started by something else, and connect to
                          this Unix socket
@@ -235,6 +239,7 @@ Arguments, in order: `<data>`.
 | `--sidecar` | text | not set |
 | `--data` | text | not set |
 | `--development` | nothing | off |
+| `--pack` | text | not set |
 | `--clock-is-right` | text | not set |
 | `--failures` | `failures` or `inputs` or `calls` | `failures` |
 | `--workers` | a number | 6 |

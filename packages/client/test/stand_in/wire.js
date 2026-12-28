@@ -150,13 +150,16 @@ export const streamOpenOf = (event) => streamHead + chunkOf(event)
 export const streamRefusalOf = (retryMs) => streamHead + chunkOf(`retry: ${retryMs}\n\n`) + streamEndChunk
 
 // The framework's own words (src/framework/failure_page.zig, `wording` and
-// `notice_wording`): a failure's three outcomes and the engine's own two.
+// `notice_wording`): a failure's three outcomes, the engine's own two, and
+// the two of a failure that packed files caused.
 export const noticeWording = {
   nothing_applied: { heading: 'Something went wrong', paragraph: 'Nothing was changed. Please try again.', marker: 'nothing-applied' },
   failed: { heading: 'This could not be done', paragraph: 'Nothing was changed. Trying again will not help.', marker: 'failed' },
   saved_not_shown: { heading: 'Your changes were saved', paragraph: 'This page could not be shown. Your changes were saved.', marker: 'saved-not-shown' },
   out_of_date: { heading: 'This page is out of date.', paragraph: 'Nothing was changed. Reload to continue.', marker: 'out-of-date' },
   not_done: { heading: 'This could not be done', paragraph: 'Nothing was changed.', marker: 'not-done' },
+  file_expired: { heading: 'A file was added too long ago', paragraph: 'Nothing was changed. Please add the file again.', marker: 'failed' },
+  file_private: { heading: 'This is the address of a private file', paragraph: 'Nothing was changed. Add the file itself.', marker: 'failed' },
   // The engine's own two, which no server gives: a write's, and a read's.
   no_answer: { heading: 'No answer came.', paragraph: 'It is not known whether this was saved.', marker: 'no-answer' },
   no_answer_read: { heading: 'No answer came.', paragraph: 'Please try again.', marker: 'no-answer' },

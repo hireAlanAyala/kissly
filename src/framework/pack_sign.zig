@@ -238,10 +238,12 @@ pub fn address_put(
     });
 }
 
-/// The address the file can be read at (`pack_store.link_window`).
+/// The address the file can be read at (`pack_store.link_window`), and
+/// the name it is saved under, or empty.
 pub fn address_get(
     account: *const Account,
     object: *const Object,
+    download: []const u8,
     now_ms: i64,
     buffer: *[pack_store.link_size_max]u8,
 ) []const u8 {
@@ -252,6 +254,7 @@ pub fn address_get(
         .from_s = window.from_s,
         .for_s = window.for_s,
         .headers = &.{.{ .name = "host", .value = account.host }},
+        .download = download,
     });
 }
 
@@ -261,6 +264,7 @@ fn address_write(account: *const Account, buffer: *[pack_store.link_size_max]u8,
     from_s: i64,
     for_s: u32,
     headers: []const Pair,
+    download: []const u8 = "",
 }) []const u8 {
     var key_buffer: [pack_name.key_size_max]u8 = undefined;
     var stream = std.io.fixedBufferStream(buffer);
@@ -275,6 +279,11 @@ fn address_write(account: *const Account, buffer: *[pack_store.link_size_max]u8,
     const query_start = stream.pos;
     const date = date_write(what.from_s);
     query_write(writer, account, &date, what.for_s, what.headers) catch unreachable;
+    if (what.download.len > 0) {
+        // Last: the parts are sorted by name, and `X` is before `r`.
+        writer.writeAll("&response-content-disposition=") catch unreachable;
+        pack_store.disposition_write(writer, what.download, .query) catch unreachable;
+    }
     const signed = signature(account, &date, &.{
         .method = what.method,
         .path = path,
@@ -505,7 +514,9 @@ test "pack sign: the longest account has room" {
     var buffer: [pack_store.link_size_max]u8 = undefined;
     const now_ms = example_s * 1000;
     try testing.expect(address_put(&account, &test_object, &buffer).len > 700);
-    try testing.expect(address_get(&account, &test_object, now_ms, &buffer).len > 600);
+    const download = "é" ** @divExact(pack_store.download_size_max, 2);
+    const address = address_get(&account, &test_object, download, now_ms, &buffer);
+    try testing.expect(address.len > 1200);
     var headers: Headers = .{};
     try testing.expect(headers.sign(&account, "GET", "/", "", now_ms).len > 300);
 }
@@ -519,8 +530,8 @@ test "pack sign: a public address is one all day" {
     var buffers: [2][pack_store.link_size_max]u8 = undefined;
     for ([_]pack_name.Kind{ .public, .private }) |kind| {
         object.kind = kind;
-        const early = address_get(&account, &object, example_s * 1000, &buffers[0]);
-        const late = address_get(&account, &object, (example_s + 80_000) * 1000, &buffers[1]);
+        const early = address_get(&account, &object, "", example_s * 1000, &buffers[0]);
+        const late = address_get(&account, &object, "", (example_s + 80_000) * 1000, &buffers[1]);
         try testing.expectEqual(kind == .public, std.mem.eql(u8, early, late));
     }
 }

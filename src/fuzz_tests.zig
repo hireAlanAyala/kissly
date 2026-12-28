@@ -62,6 +62,7 @@ const Fuzzers = if (sidecar) .{
     .streams = @import("streams_fuzz.zig"),
     .worker_lifecycle = @import("worker_lifecycle_fuzz.zig"),
     .files = @import("files_fuzz.zig"),
+    .packs = @import("packs_fuzz.zig"),
     .supervisor = @import("supervisor_fuzz.zig"),
     // Quickly run all fuzzers as a smoke test
     .smoke = {},
@@ -125,6 +126,7 @@ const smoke_events_max = .{
     .worker_lifecycle = 10_000,
     // Its default, the least at which its coverage asserts hold.
     .files = 20_000,
+    .packs = 2_000, // The least at which its coverage asserts hold: 8 s.
     .supervisor = 3_000,
 };
 

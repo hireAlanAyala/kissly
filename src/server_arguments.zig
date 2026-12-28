@@ -107,6 +107,10 @@ pub const StartArgs = struct {
         \\                         a failure's page shows its record, and
         \\                         SECRET_KEY and --address may be left out.
         \\                         dev passes it: never on a server users reach
+        \\    --pack=<address>     The bucket that the files people add are kept
+        \\                         in, as https://<endpoint>/<bucket>, for an
+        \\                         application that packs any. Its key is in
+        \\                         the environment: PACK_KEY_ID, PACK_SECRET
         \\    --sidecar=<path>     The processes that run the handlers are
         \\                         started by something else, and connect to
         \\                         this Unix socket
@@ -159,6 +163,8 @@ pub const StartArgs = struct {
     /// it. Without it a page says only what is known and the reference
     /// (`docs/internal/decision-teapot.md`).
     development: bool = false,
+    /// The bucket that packed files are kept in (`pack_start.zig`).
+    pack: ?[]const u8 = null,
     /// Today, in UTC, said by a person who has looked at the clock: the
     /// last save is ahead of it and is what is wrong
     /// (`main.clock_said_right`). A day and not a switch: left in a

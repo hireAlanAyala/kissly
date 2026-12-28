@@ -216,6 +216,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                         assert(selector.len <= protocol.selector_max);
                         assert(std.mem.indexOfAny(u8, selector, "\r\n") == null);
                     },
+                    .pack => unreachable, // Not written here (`server_packs.zig`).
                 }
             }
         }

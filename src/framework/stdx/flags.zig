@@ -209,7 +209,8 @@ fn parse_flags(args: *std.process.ArgIterator, comptime Flags: type) Flags {
 
     var counts: std.enums.EnumFieldStruct(std.meta.FieldEnum(Flags), u32, 0) = .{};
     var result: Flags = undefined;
-    var parsed_positional = false;
+    // The first one, once there is one.
+    var parsed_positional: ?[]const u8 = null;
     next_arg: while (args.next()) |arg| {
         // Ours: a command says how it is used too, when it has the text
         // (docs/internal/decision-plain-text.md).
@@ -227,10 +228,11 @@ fn parse_flags(args: *std.process.ArgIterator, comptime Flags: type) Flags {
             comptime assert(field_len_prev >= field.name.len);
             field_len_prev = field.name.len;
             if (std.mem.startsWith(u8, arg, flag)) {
-                if (parsed_positional) {
-                    // Ours: the order, which "trailing" alone does not say.
-                    fatal("unexpected trailing option: '{s}'; options come before the other " ++
-                        "arguments", .{arg});
+                if (parsed_positional) |positional| {
+                    // Ours: what to write, which "trailing" alone does not say.
+                    fatal("unexpected trailing option: '{s}'; options come first: write {s} {s}", .{
+                        arg, arg, positional,
+                    });
                 }
 
                 @field(counts, field.name) += 1;
@@ -253,7 +255,7 @@ fn parse_flags(args: *std.process.ArgIterator, comptime Flags: type) Flags {
                     // support for bare ` -- ` as a disambiguation mechanism once we have a real
                     // use-case.
                     if (arg[0] == '-') fatal("unexpected argument: '{s}'", .{arg});
-                    parsed_positional = true;
+                    if (parsed_positional == null) parsed_positional = arg;
 
                     @field(result, field.name) =
                         parse_value(field.type, flag, arg);
@@ -1023,14 +1025,14 @@ test "flags" {
     try t.check(&.{ "positional", "x", "--flag" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected trailing option: '--flag'; options come before the other arguments
+        \\error: unexpected trailing option: '--flag'; options come first: write --flag x
         \\
     ));
 
     try t.check(&.{ "positional", "x", "--flag", "y" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected trailing option: '--flag'; options come before the other arguments
+        \\error: unexpected trailing option: '--flag'; options come first: write --flag x
         \\
     ));
 

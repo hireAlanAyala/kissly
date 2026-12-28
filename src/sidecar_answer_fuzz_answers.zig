@@ -861,7 +861,7 @@ pub fn scripts_check() void {
 
 pub fn script_shape(kind: protocol.ItemKind) json_validate.Shape {
     return switch (kind) {
-        .html, .append, .prepend, .before, .after, .remove => unreachable,
+        .html, .append, .prepend, .before, .after, .remove, .pack => unreachable,
         .js => .js,
         .signals => .signals,
     };
@@ -1254,9 +1254,10 @@ pub fn handle_field_mutate(
 /// Its count changed, the list is refused: fewer items leave bytes after
 /// the last, more are cut short. An item's kind changed to any other is
 /// refused: none of `ItemKind`, js or signals that are letters, not
-/// JSON, or a placement of letters with no line feed after its
-/// selector. A removal of letters may be a valid one, its verdict the
-/// server's to choose, as its length or any byte changed.
+/// JSON, a placement of letters with no line feed after its selector,
+/// or a file, for no name here is one of this server's. A removal of
+/// letters may be a valid one, its verdict the server's to choose, as its
+/// length or any byte changed.
 pub fn handle_items_mutate(
     env: *Env,
     encoder: *Encoder,

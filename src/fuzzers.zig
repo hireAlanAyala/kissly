@@ -54,5 +54,6 @@ pub const names_sidecar = [_][]const u8{
     "streams",
     "worker_lifecycle",
     "files",
+    "packs",
     "supervisor",
 };

@@ -19,9 +19,14 @@
 //! that leaves is found by the send, and one that stops reading, or
 //! reads too slowly, by its bound (`connection_bounds.zig`).
 //!
+//! A development server sends a visitor's packed file in the same way, from
+//! a mapping of it (`server_packs_files.zig`): the connection has the
+//! mapping from `respond` until its last byte is sent or it closes.
+//!
 //! The functions of `Connection.file`, in their own file so that the
 //! connection's holds only the state: `ConnectionType` declares the
-//! state, the two fields (`file_body`, `file_pos`) and this.
+//! state, the three fields (`file_body`, `file_pos`, `file_memory`) and
+//! this.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -30,6 +35,7 @@ const constants = @import("constants.zig");
 const files = @import("files.zig");
 const http = @import("http.zig");
 const marks = @import("marks.zig");
+const pack_store = @import("pack_store.zig");
 const log = marks.wrap_log(std.log.scoped(.connection));
 
 /// The most bytes of a file given to the kernel in one send, and the
@@ -42,24 +48,34 @@ const log = marks.wrap_log(std.log.scoped(.connection));
 /// file over it is simply sent in more turns.
 pub const piece_max = http.send_buf_max;
 
+/// Whose the bytes of a body are: the binary's, there for good, or a
+/// mapping's, which its connection lets go (`release`).
+pub const Memory = enum { binary, mapped };
+
+/// The most bytes of a body.
+const body_size_max = @max(files.file_size_max, pack_store.size_max);
+
 pub fn FileSendType(comptime Connection: type) type {
     return struct {
         /// Answer the ready request with a file: its headers,
         /// `header_len` bytes the server wrote at the start of
         /// `send_buf` (`files.header_write`), then `body`, static
-        /// memory (empty for a HEAD). The headers say what the request
+        /// memory or a mapping, the connection's from here (empty for a
+        /// HEAD and for a redirect). The headers say what the request
         /// asked of its connection (`http.Request.close`): the response
         /// itself asks nothing, so the connection does what they say.
         pub fn respond(
             conn: *Connection,
             header_len: u32,
             body: []const u8,
+            memory: Memory,
         ) Connection.Responded {
             assert(conn.state == .ready);
             assert(conn.request != null);
             assert(header_len > 0);
-            assert(header_len <= files.header_size_max);
-            assert(body.len <= files.file_size_max);
+            assert(header_len <= http.send_buf_max);
+            assert(body.len <= body_size_max);
+            if (memory == .mapped) assert(body.len > 0);
             assert(conn.send_buf_large == null);
             assert(conn.file_body.len == 0);
             assert(conn.file_pos == 0);
@@ -68,6 +84,7 @@ pub fn FileSendType(comptime Connection: type) type {
             conn.send_len = header_len;
             conn.send_pos = 0;
             conn.file_body = body;
+            conn.file_memory = memory;
             conn.response_after = .keep;
             return send(conn, .caller) orelse .pending;
         }
@@ -152,9 +169,21 @@ pub fn FileSendType(comptime Connection: type) type {
             assert(conn.send_pos == conn.send_len);
             assert(conn.file_pos == conn.file_body.len);
             assert(conn.send_completion.operation == .none);
+            release(conn);
+            return conn.send_complete(told);
+        }
+
+        /// The connection is done with the body: no send of it is with
+        /// the kernel. Nothing to do for a connection that sends none.
+        pub fn release(conn: *Connection) void {
+            assert(conn.send_completion.operation == .none);
+            switch (conn.file_memory) {
+                .binary => {},
+                .mapped => std.posix.munmap(@alignCast(conn.file_body)),
+            }
             conn.file_body = &.{};
             conn.file_pos = 0;
-            return conn.send_complete(told);
+            conn.file_memory = .binary;
         }
 
         /// `Connection.invariants`, for `.sending_file`.
@@ -163,9 +192,9 @@ pub fn FileSendType(comptime Connection: type) type {
             assert(conn.fd > 0);
             assert(conn.send_start == 0);
             assert(conn.send_len > 0);
-            assert(conn.send_len <= files.header_size_max);
+            assert(conn.send_len <= http.send_buf_max);
             assert(conn.send_pos <= conn.send_len);
-            assert(conn.file_body.len <= files.file_size_max);
+            assert(conn.file_body.len <= body_size_max);
             assert(conn.file_pos <= conn.file_body.len);
             // The body begins when the headers are sent.
             if (conn.file_pos > 0) assert(conn.send_pos == conn.send_len);

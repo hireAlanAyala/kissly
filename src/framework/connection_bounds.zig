@@ -45,6 +45,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
+const connection_upload = @import("connection_upload.zig");
 const connection_refusal = @import("connection_refusal.zig");
 const marks = @import("marks.zig");
 const log = marks.wrap_log(std.log.scoped(.connection));
@@ -92,6 +93,9 @@ pub const Bounds = struct {
     /// Requests over a limit, being refused.
     refusals: connection_refusal.Refusals = .{},
     ended: Ended = .{},
+    /// Where packed files are taken in: a development server's
+    /// (`connection_upload.zig`). Null: nowhere.
+    uploads: ?*connection_upload.Uploads = null,
 
     /// A tick of the server's passed.
     pub fn advance(bounds: *Bounds, connections: anytype) void {
@@ -151,6 +155,7 @@ pub const Bounds = struct {
             },
             // The handler's time is not its client's.
             .ready => conn.bound.window = null,
+            .uploading => @TypeOf(conn.*).upload_of.sweep(conn),
             // Bounded where they are kept, or in no client's hands.
             .free, .refusing, .streaming, .ending, .closing => {},
         }

@@ -312,6 +312,8 @@ pub const Reply = struct {
     plain: bool,
     /// In `into` or `into_refusal`.
     body: []const u8,
+    /// The provider's clock when it answered, in seconds, if it said it.
+    date_s: ?i64,
 };
 
 pub const Result = union(enum) { reply: Reply, doubt: Doubt };
@@ -329,6 +331,8 @@ pub const Caller = struct {
     headers_buffer: [headers_size_max]u8 = undefined,
     /// For tests: connections made.
     connections: u32 = 0,
+    /// The provider's clock at the last answer that said it.
+    date_s: ?i64 = null,
 
     pub fn init(options: struct {
         gpa: std.mem.Allocator,
@@ -369,6 +373,7 @@ pub const Caller = struct {
                 result = .{ .doubt = doubt_of(err) };
                 continue;
             } };
+            caller.date_s = result.reply.date_s;
             if (!worth_another(result.reply.status)) break;
         }
         return result;
@@ -457,7 +462,16 @@ pub const Caller = struct {
             .length = length,
             .plain = response.transfer_compression == .identity,
             .body = into[0..size],
+            .date_s = date_of(response),
         };
+    }
+
+    fn date_of(response: *const http.Client.Response) ?i64 {
+        var headers = response.iterateHeaders();
+        while (headers.next()) |header| { // Bounded by `headers_size_max`.
+            if (std.ascii.eqlIgnoreCase(header.name, "date")) return date_read(header.value);
+        }
+        return null;
     }
 
     /// The kept connection, or a new one, watched until `deadline`.
@@ -567,6 +581,44 @@ fn waits_limit(socket: posix.socket_t, limit_ms: u32) !void {
     try posix.setsockopt(socket, posix.SOL.SOCKET, posix.SO.SNDTIMEO, &limit);
 }
 
+/// The seconds of `Sun, 06 Nov 1994 08:49:37 GMT`, the one form that a
+/// server may send (RFC 9110, 5.6.7). Null for anything else.
+fn date_read(text: []const u8) ?i64 {
+    const form = "Sun, 06 Nov 1994 08:49:37 GMT";
+    if (text.len != form.len) return null;
+    for (text, form) |byte, expected| {
+        if (std.ascii.isAlphabetic(expected)) continue;
+        if (std.ascii.isDigit(expected)) {
+            if (!std.ascii.isDigit(byte)) return null;
+        } else if (byte != expected) return null;
+    }
+    const epoch = std.time.epoch;
+    const months = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    const month_index = std.mem.indexOf(u8, months, text[8..11]) orelse return null;
+    if (month_index % 3 != 0) return null;
+    const month: epoch.Month = @enumFromInt(month_index / 3 + 1);
+    const year = date_number(text[12..16]);
+    if (year < epoch.epoch_year) return null;
+
+    var days: i64 = date_number(text[5..7]);
+    if (days == 0) return null;
+    for (epoch.epoch_year..year) |before| days += epoch.getDaysInYear(@intCast(before));
+    const leap: epoch.YearLeapKind = if (epoch.isLeapYear(year)) .leap else .not_leap;
+    if (date_number(text[5..7]) > epoch.getDaysInMonth(leap, month)) return null;
+    for (1..@intFromEnum(month)) |before| {
+        days += epoch.getDaysInMonth(leap, @enumFromInt(before));
+    }
+    return (days - 1) * std.time.s_per_day +
+        @as(i64, date_number(text[17..19])) * std.time.s_per_hour +
+        @as(i64, date_number(text[20..22])) * std.time.s_per_min + date_number(text[23..25]);
+}
+
+/// Digits alone, at most four.
+fn date_number(digits: []const u8) u16 {
+    assert(digits.len <= 4);
+    return std.fmt.parseInt(u16, digits, 10) catch unreachable;
+}
+
 fn doubt_of(err: anyerror) Doubt {
     const cause: Doubt.Cause = switch (err) {
         error.LookupFailed => .lookup,
@@ -617,6 +669,28 @@ const TestResolver = struct {
         }
     }
 };
+
+test "pack call: the provider's clock" {
+    const good = [_]struct { []const u8, i64 }{
+        .{ "Sun, 06 Nov 1994 08:49:37 GMT", 784_111_777 },
+        .{ "Thu, 01 Jan 1970 00:00:00 GMT", 0 },
+        .{ "Thu, 29 Feb 2024 23:59:59 GMT", 1_709_251_199 },
+    };
+    for (good) |row| try testing.expectEqual(row[1], date_read(row[0]).?);
+    for ([_][]const u8{
+        "",
+        "Sun, 06 Nov 1994 08:49:37 UTC ",
+        "Sun, 06 Nov 1994 08:49:3x GMT",
+        "Sun, 06 Nav 1994 08:49:37 GMT",
+        "Sun, 06 anF 1994 08:49:37 GMT",
+        "Sun, 00 Nov 1994 08:49:37 GMT",
+        "Sun, 31 Nov 1994 08:49:37 GMT",
+        "Thu, 29 Feb 2023 23:59:59 GMT",
+        "Sun, 06 Nov 1969 08:49:37 GMT",
+        "Sunday, 06-Nov-94 08:49:37 GMT",
+        "Sun Nov  6 08:49:37 1994",
+    }) |text| try testing.expectEqual(null, date_read(text));
+}
 
 test "pack call: a lookup that is silent or fails, and what was found before" {
     TestResolver.stuck.reset();

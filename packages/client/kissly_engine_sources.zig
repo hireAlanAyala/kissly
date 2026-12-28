@@ -9,4 +9,5 @@ pub const dom = @embedFile("src/dom.js");
 pub const vendor_morph = @embedFile("src/vendor/morph.js");
 pub const wire = @embedFile("src/wire.js");
 pub const arrival = @embedFile("src/arrival.js");
+pub const pack = @embedFile("src/pack.js");
 pub const engine = @embedFile("src/engine.js");

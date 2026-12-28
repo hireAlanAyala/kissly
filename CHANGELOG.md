@@ -6,6 +6,38 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#179](https://github.com/hireAlanAyala/tiger_web/pull/179)
+
+  Files too large for a request: a photo, a contract (docs/guide/files.md).
+
+  - A page sends one with `pack(input.files[0], { public: false })` in an action's data, and the
+    action is given its name, which it saves in a row. When the file cannot be sent the action is
+    not called.
+  - It always says who may see the file, and the build refuses it otherwise. `{ public: true }` is
+    for what anybody with the address may see: its name is its address. A `{ public: false }` file
+    is shown by an action of yours, whose render answers with `page.pack(name, {})`.
+  - A worker reads it with `await unpack(name, {})` and makes another with
+    `await pack(bytes, { type: "image/jpeg", public: false })`, where it says who may see it too.
+  - A file that no action saves within an hour is deleted.
+  - `tiger-web dev` keeps files in a folder beside the database. A real site keeps them in a
+    bucket: give `start` also `--pack=https://<endpoint>/<bucket>`, with `PACK_KEY_ID` and
+    `PACK_SECRET` in the environment. It refuses to start without one when your project has files.
+  - A project with no files is compiled without any of this.
+  - A test adds a file with a step: `ann packs $photo jpg 48213 private`, or `public`, which is
+    always said too. `tiger-web check` adds files in its own requests. `packs` can no longer be a
+    person's name in a test.
+  - An option after a command's other words, as in `tiger-web failures 3f9a0c51 --data=.`, is
+    refused with what to write.
+
+- [#179](https://github.com/hireAlanAyala/tiger_web/pull/179)
+
+  `tiger-web check` says "Keep it as a test" only of a test that passes.
+
+  - Once you mended what a test in `tigerweb/check/found/` showed, `check` told you to keep it,
+    and the test could fail in `tests/`: a worker it asked for still ran at its end, or a route
+    refuses now what it sends. It is played as your own tests are first, and what it still needs
+    is said, with the ways to write a worker's end. Which end is right is yours to say.
+
 - [#178](https://github.com/hireAlanAyala/tiger_web/pull/178)
 
   Kissly's own gaps are cases that run. Each fault of ours that an experiment showed is a small

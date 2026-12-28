@@ -416,7 +416,7 @@ const ConnectionOptions = struct {
         assert(value.len < max_header_size);
         var tokens = std.mem.splitScalar(u8, value, ',');
         while (tokens.next()) |token_untrimmed| {
-            const token = std.mem.trim(u8, token_untrimmed, " \t");
+            const token = blanks_trim(token_untrimmed);
             if (ascii_eql_ignore_case(token, "close")) options.close = true;
             if (ascii_eql_ignore_case(token, "keep-alive")) options.keep_alive = true;
         }
@@ -638,7 +638,7 @@ pub fn parse_request(buf: []const u8, request_body_max: u32) ParseResult {
             switch (hdr_name.len) {
                 4 => {
                     if (ascii_eql_ignore_case(hdr_name, "Host")) {
-                        cross_site.host.add(std.mem.trim(u8, val, " \t"));
+                        cross_site.host.add(blanks_trim(val));
                     }
                 },
                 10 => {
@@ -650,32 +650,32 @@ pub fn parse_request(buf: []const u8, request_body_max: u32) ParseResult {
                     if (ascii_eql_ignore_case(hdr_name, "Cookie")) {
                         cookie_pairs_scan(val, &identity_cookie_found);
                     } else if (ascii_eql_ignore_case(hdr_name, "Origin")) {
-                        cross_site.origin.add(std.mem.trim(u8, val, " \t"));
+                        cross_site.origin.add(blanks_trim(val));
                     }
                 },
                 14 => {
                     if (ascii_eql_ignore_case(hdr_name, "Content-Length")) {
                         // Sent twice it must say the same both times,
                         // or which one is the body's length is a guess.
-                        const stated = std.mem.trim(u8, val, " \t");
+                        const stated = blanks_trim(val);
                         if (content_length_value) |first| {
                             if (!std.mem.eql(u8, first, stated)) return .invalid;
                         }
                         content_length_value = stated;
                     } else if (ascii_eql_ignore_case(hdr_name, "Sec-Fetch-Site")) {
-                        cross_site.sec_fetch_site.add(std.mem.trim(u8, val, " \t"));
+                        cross_site.sec_fetch_site.add(blanks_trim(val));
                     } else if (ascii_eql_ignore_case(hdr_name, dispatch_header_name)) {
-                        dispatch_value.add(std.mem.trim(u8, val, " \t"));
+                        dispatch_value.add(blanks_trim(val));
                     }
                 },
                 12 => {
                     if (ascii_eql_ignore_case(hdr_name, build_header_name)) {
-                        build_value.add(std.mem.trim(u8, val, " \t"));
+                        build_value.add(blanks_trim(val));
                     }
                 },
                 13 => {
                     if (ascii_eql_ignore_case(hdr_name, stream_header_name)) {
-                        stream_value.add(std.mem.trim(u8, val, " \t"));
+                        stream_value.add(blanks_trim(val));
                     }
                 },
                 17 => {
@@ -777,6 +777,104 @@ pub fn parse_request(buf: []const u8, request_body_max: u32) ParseResult {
     } };
 }
 
+/// Without the spaces and tabs around it. Ours and not `std.mem.trim`,
+/// because every request's headers pass here: a second caller of that one
+/// with other characters (the certificates' reader has one) makes the
+/// compiler share its body and look the characters up in a slice, 270
+/// instructions a request.
+fn blanks_trim(text: []const u8) []const u8 {
+    var begin: usize = 0;
+    var end: usize = text.len;
+    while (begin < end and (text[begin] == ' ' or text[begin] == '\t')) begin += 1;
+    while (end > begin and (text[end - 1] == ' ' or text[end - 1] == '\t')) end -= 1;
+    return text[begin..end];
+}
+
+test blanks_trim {
+    for ([_][2][]const u8{
+        .{ "", "" },
+        .{ " ", "" },
+        .{ "\t", "" },
+        .{ " \t \t ", "" },
+        .{ "a", "a" },
+        .{ " a", "a" },
+        .{ "a\t", "a" },
+        .{ "\t a b\tc \t", "a b\tc" },
+        // Only those two: a control byte is the parser's to refuse.
+        .{ " \r\n ", "\r\n" },
+        .{ "\x00", "\x00" },
+    }) |case| {
+        const trimmed = blanks_trim(case[0]);
+        try std.testing.expectEqualStrings(case[1], trimmed);
+        try std.testing.expectEqualStrings(std.mem.trim(u8, case[0], " \t"), trimmed);
+    }
+}
+
+/// A PUT whose body is not read with it: a packed file on its way to the
+/// folder of a development server (`connection_upload.zig`).
+pub const Head = struct {
+    path: []const u8,
+    /// The header lines, each with its end.
+    lines: []const u8,
+    /// Of the line, the headers and the blank line: the body follows.
+    size: u32,
+
+    /// The value of the first header of this name, or null.
+    pub fn header(head: *const Head, name: []const u8) ?[]const u8 {
+        var rest = head.lines;
+        while (crlf_find(rest)) |end| { // Bounded: each pass takes a line.
+            const line = rest[0..end];
+            rest = rest[end + 2 ..];
+            const colon = std.mem.indexOfScalar(u8, line, ':').?;
+            if (!ascii_eql_ignore_case(line[0..colon], name)) continue;
+            return blanks_trim(line[colon + 1 ..]);
+        }
+        return null;
+    }
+};
+
+/// The head of the PUT that `buf` begins with. Null: not whole yet, or not
+/// one that `parse_request` would read, which then says what it is.
+pub fn head_read(buf: []const u8) ?Head {
+    const end = find_header_end(buf[0..@min(buf.len, max_header_size)]) orelse return null;
+    const line_end = crlf_find(buf[0 .. end + 2]).?;
+    const line = buf[0..line_end];
+    const after_method = stdx.cut_prefix(line, "PUT ") orelse return null;
+    const path = stdx.cut_suffix(after_method, " HTTP/1.1") orelse return null;
+    if (path.len == 0 or path[0] != '/') return null;
+    if (!target_bytes_valid(path)) return null;
+    const lines = buf[line_end + 2 .. end + 2];
+    var rest = lines;
+    while (crlf_find(rest)) |header_end| {
+        if (!header_line_valid(rest[0..header_end])) return null;
+        rest = rest[header_end + 2 ..];
+    }
+    assert(rest.len == 0);
+    const head: Head = .{ .path = path, .lines = lines, .size = @intCast(end + 4) };
+    return if (head.header("Transfer-Encoding") == null) head else null;
+}
+
+test "http: the head of an upload" {
+    const text = "PUT /kissly-pack/v?put=1 HTTP/1.1\r\nHost: a\r\ncontent-LENGTH:  7 \r\n\r\nbody";
+    const head = head_read(text).?;
+    try std.testing.expectEqualStrings("/kissly-pack/v?put=1", head.path);
+    try std.testing.expectEqualStrings("body", text[head.size..]);
+    try std.testing.expectEqualStrings("7", head.header("Content-Length").?);
+    try std.testing.expectEqual(null, head.header("Cookie"));
+    for (0..text.len - "body".len) |size| {
+        try std.testing.expectEqual(null, head_read(text[0..size]));
+    }
+    try std.testing.expectEqualStrings("/a", head_read("PUT /a HTTP/1.1\r\n\r\n").?.path);
+    for ([_][]const u8{
+        "POST /a HTTP/1.1\r\n\r\n",
+        "PUT a HTTP/1.1\r\n\r\n",
+        "PUT /a b HTTP/1.1\r\n\r\n",
+        "PUT /a HTTP/1.0\r\n\r\n",
+        "PUT /a HTTP/1.1\r\nHost : a\r\n\r\n",
+        "PUT /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+    }) |other| try std.testing.expectEqual(null, head_read(other));
+}
+
 fn body_too_large(content_length: u32, engine: ?EngineRequest) ParseResult {
     assert(content_length > body_max_floor);
     return .{ .too_large = .{
@@ -867,11 +965,11 @@ fn cookie_pairs_scan(header_value: []const u8, found: *HeaderValue) void {
     assert(header_value.len < max_header_size);
     var pairs = std.mem.splitScalar(u8, header_value, ';');
     while (pairs.next()) |pair| {
-        const pair_trimmed = std.mem.trim(u8, pair, " \t");
+        const pair_trimmed = blanks_trim(pair);
         const equals = std.mem.indexOfScalar(u8, pair_trimmed, '=') orelse continue;
-        const name = std.mem.trim(u8, pair_trimmed[0..equals], " \t");
+        const name = blanks_trim(pair_trimmed[0..equals]);
         if (!std.mem.eql(u8, name, auth.cookie_name)) continue;
-        found.add(std.mem.trim(u8, pair_trimmed[equals + 1 ..], " \t"));
+        found.add(blanks_trim(pair_trimmed[equals + 1 ..]));
     }
 }
 

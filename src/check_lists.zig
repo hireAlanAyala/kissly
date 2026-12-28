@@ -58,8 +58,8 @@ pub const List = struct {
     /// Whether a `let` of the list gives the name.
     pub fn value_own(list: *const List, name: []const u8) bool {
         for (list.written.?.steps) |*step| {
-            if (step.action != .let) continue;
-            if (std.mem.eql(u8, step.action.let.name.text, name)) return true;
+            const given = step.action.name_given() orelse continue;
+            if (std.mem.eql(u8, given.text, name)) return true;
         }
         return false;
     }
@@ -142,12 +142,12 @@ pub fn values_used(arena: Allocator, steps: []const Step) ![]const ValueUsed {
         },
         .expect => |*expect| try sql_values_add(arena, &values, expect.sql.text),
         .let => |*let| try sql_values_add(arena, &values, let.sql.text),
-        .at, .after => {},
+        .at, .after, .packs => {},
         // Refused by the parser.
         .plays => unreachable,
     };
     for (steps) |*step| {
-        if (step.action == .let) _ = values.orderedRemove(step.action.let.name.text);
+        if (step.action.name_given()) |given| _ = values.orderedRemove(given.text);
     }
     return values.values();
 }
@@ -237,7 +237,7 @@ pub fn expand(
 const Expander = struct {
     arena: Allocator,
     /// The test's own `$names`, wherever they stand in it, and those
-    /// given to the lists' `let`s.
+    /// that the lists' own steps gave.
     names: std.StringHashMapUnmanaged(void) = .empty,
     /// The bytes of the lists' texts with their values in them so far.
     /// Past a file's size nothing more is written: `expand` refuses it.
@@ -280,8 +280,7 @@ const Expander = struct {
         for (plays.values) |*field| try values.put(arena, field.name.text, field.value);
         assert(values.count() == list.values.len);
         for (list.written.?.steps) |*step| {
-            if (step.action != .let) continue;
-            const name = step.action.let.name.text;
+            const name = (step.action.name_given() orelse continue).text;
             assert(!values.contains(name));
             try values.put(arena, name, .{ .name = try expander.name_new(name) });
         }
@@ -356,6 +355,14 @@ const Expander = struct {
                 .sql = try expander.sql_filled(let.sql, values),
                 .shown = let.name.text,
             } },
+            .packs => |*packs| {
+                assert(std.mem.eql(u8, packs.who.text, check_steps.they));
+                var filled = packs.*;
+                filled.who = word_with(packs.who, who);
+                filled.name = word_with(packs.name, values.get(packs.name.text).?.name);
+                filled.shown = packs.name.text;
+                return .{ .packs = filled };
+            },
             .at, .after => return action.*,
             .plays => unreachable,
         }

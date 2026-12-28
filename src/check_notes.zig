@@ -209,8 +209,8 @@ fn names_note(out: anytype, file: *const File) !void {
     var names: stdx.BoundedArrayType(Used, check_steps.names_max) = .{};
     for (file.written.steps) |*step| {
         // A list's own are not written in the file read below.
-        if (step.action != .let or step.played != null) continue;
-        const name = step.action.let.name;
+        if (step.played != null) continue;
+        const name = step.action.name_given() orelse continue;
         names.push(.{ .text = name.text, .at = name.at, .slip = false });
     }
     var pos: usize = file.written.name.at + file.written.name.text.len;

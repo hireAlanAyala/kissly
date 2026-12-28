@@ -533,7 +533,7 @@ pub fn ServerStreamsType(comptime Connection: type, comptime operations_count: u
                 .closing => place.* = .none,
                 .ready, .sending => place.* = .ended,
                 // A connection ending holds no place (`ending_hold`).
-                .free, .receiving, .sending_file, .refusing, .ending => unreachable,
+                .free, .receiving, .sending_file, .refusing, .uploading, .ending => unreachable,
             }
         }
 
@@ -661,6 +661,7 @@ pub fn ServerStreamsType(comptime Connection: type, comptime operations_count: u
                     .sending,
                     .sending_file,
                     .refusing,
+                    .uploading,
                     .streaming,
                     => unreachable,
                 }

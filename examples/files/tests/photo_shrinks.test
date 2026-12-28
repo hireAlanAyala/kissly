@@ -1,0 +1,15 @@
+test: a photo is on the page, and its smaller one once the worker made it
+
+ann packs $cat_photo jpg 482130 public
+ann POST /photos/$cat {"photo": "$cat_photo"}
+    -> add_photo ok
+    shows "Photo added."
+ann packs $cat_small jpg 8213 public
+shrink_photo $cat ends photo_ready {"small": "$cat_small"}
+    given {"photo": "$cat_photo"}
+    -> ok
+bob GET /
+    -> show_files ok
+    shows "A photo that somebody added"
+expect SELECT count(*) FROM photos WHERE photo = $cat_photo AND small = $cat_small
+    -> 1

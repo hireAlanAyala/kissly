@@ -73,6 +73,8 @@ const App = struct {
         table[@intFromEnum(Operation.create_order)] = &.{ .insufficient_inventory, .ok };
         break :statuses table;
     };
+    /// The vectors have a packed file among a handle's items.
+    pub const uses_pack = true;
     pub const SessionChange = @import("message.zig").SessionChange;
     pub const route_body_max = http.body_max;
     pub fn is_cron(_: Operation) bool {
@@ -1267,7 +1269,25 @@ const handle_answers = [_]HandleAnswer{
             .{ .kind = .html, .bytes = "" },
         },
     },
+    .{
+        .name = "handle_render's answer: a file, saved under a name",
+        .operation = .get_product,
+        .status = "ok",
+        .session = .none,
+        .items = &.{.{ .kind = .pack, .bytes = pack_name_example ++ "\npay \u{2713}.pdf" }},
+    },
+    .{
+        .name = "handle_render's answer: a file, shown",
+        .operation = .get_product,
+        .status = "ok",
+        .session = .none,
+        .items = &.{.{ .kind = .pack, .bytes = pack_name_example ++ "\n" }},
+    },
 };
+
+/// Of a name's shape; whose it is, the frames do not say.
+const pack_name_example = "/kissly-pack/v019b5f0a7c00-00112233445566778899aabbccddeeff-" ++
+    "0000bc55-0123456789abcdef0123456789abcdef.pdf";
 
 fn json_write(arena: std.mem.Allocator, frames: []const Frame) ![]const u8 {
     var out = std.ArrayList(u8).init(arena);

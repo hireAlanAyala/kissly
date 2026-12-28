@@ -81,7 +81,7 @@ function rustdoc(crate: string, root: string, target: string): any {
 }
 
 class Reader {
-  readonly surface: Surface = { calls: [], options: { place: null }, refused: [] };
+  readonly surface: Surface = { calls: [], options: { packed: null, place: null, shown: null }, refused: [] };
   private readonly seen = new Set<number>();
 
   constructor(readonly doc: any, readonly crate: string, readonly root: string) {}

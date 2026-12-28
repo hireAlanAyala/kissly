@@ -104,7 +104,6 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/live-partial-updates.md", .text = "70 seconds", .why = derived },
     .{ .path = "docs/guide/on-the-internet.md", .text = "130 MB", .why = derived },
     .{ .path = "docs/guide/on-the-internet.md", .text = "55 MB", .why = measurement },
-    .{ .path = "docs/guide/on-the-internet.md", .text = "1 GB", .why = example },
     .{ .path = "docs/guide/scaling.md", .text = "50MB", .why = example },
     .{ .path = "docs/guide/scaling.md", .text = "5KB", .why = example },
     .{ .path = "docs/guide/where-a-rule-goes.md", .text = "10 ms", .why = tick },
@@ -136,6 +135,14 @@ const code_files = [_][]const u8{
     "examples/first-app/src/add_vote.ts",
     "examples/first-app/src/browse_items.ts",
     "examples/first-app/tests/one_vote.test",
+    "examples/files/schema.sql",
+    "examples/files/src/show_files.ts",
+    "examples/files/src/add_photo.ts",
+    "examples/files/src/shrink_photo.ts",
+    "examples/files/src/add_contract.ts",
+    "examples/files/src/get_contract.ts",
+    "examples/files/tests/contract_is_private.test",
+    "examples/files/tests/photo_shrinks.test",
     "examples/ecommerce-ts/tests/cancel_charged.test",
     "examples/ecommerce-ts/tests/cancel_returns_stock.test",
     "examples/ecommerce-ts/tests/code_expires.test",
@@ -153,6 +160,7 @@ const code_pages = [_][]const u8{
     "docs/guide/your-first-app.md",
     "docs/guide/pagination.md",
     "docs/guide/testing.md",
+    "docs/guide/files.md",
 };
 /// The website's recipes, each page's code taken from the app of its own
 /// that a test runs (`project_tests_recipe_*.zig`): a file of `schema.sql`

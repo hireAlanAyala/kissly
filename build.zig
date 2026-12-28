@@ -2040,6 +2040,13 @@ fn build_integration_tests(
 ) void {
     const integration_tests_options = b.addOptions();
     integration_tests_options.addOptionPath("tiger_web_exe", options.exe.getEmittedBin());
+    const packs_exe = integration_packs_exe(b, .{
+        .target = options.target,
+        .optimize = options.optimize,
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+    });
+    integration_tests_options.addOptionPath("tiger_web_packs_exe", packs_exe.getEmittedBin());
     // The TypeScript example's: a server that starts processes for its
     // handlers, which the shop's, all in Zig, does not.
     const handlers_exe = build_project.server_add(b, .{
@@ -2068,6 +2075,30 @@ fn build_integration_tests(
     if (options.test_filter == null) run_integration_tests.step.dependOn(steps.install);
 
     steps.test_integration.dependOn(&run_integration_tests.step);
+}
+
+/// The shop's server as one of an application that packs files
+/// (`src/integration_packs_project.zig`), for the tests that upload some.
+fn integration_packs_exe(b: *std.Build, options: struct {
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    stdx_module: *std.Build.Module,
+    build_options: *std.Build.Step.Options,
+}) *std.Build.Step.Compile {
+    const exe = build_project.server_add(b, .{
+        .name = "tiger-web-packs",
+        .target = options.target,
+        .optimize = options.optimize,
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project_root = b.path("src/integration_packs_project.zig"),
+    });
+    // The shop's files are its own, beside its root: a named import.
+    const shop = b.createModule(.{ .root_source_file = b.path(project_reference) });
+    shop.addImport("stdx", options.stdx_module);
+    shop.addImport("host", exe.root_module);
+    exe.root_module.import_table.get("project").?.addImport("shop", shop);
+    return exe;
 }
 
 /// Cross-language adapter tests. Protocol vectors + round-trip tests

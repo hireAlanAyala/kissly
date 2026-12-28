@@ -15,8 +15,8 @@
 807952 memset x1 backup_command.workers_beside  # command: `backup` and `restore`, the index the log is read into
 807952 memset x1 framework.pending_dispatch.PendingIndexType.create  # startup: the index of dispatches, allocated once: 32 a worker
 807952 memset x1 framework.server.ServerType.init  # startup: the same, for a server given no index that the log was read into
-637472 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
-637472 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
+637520 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
+637520 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
 524288 memset x1 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 262144 memset x1 framework.server.ServerType.wire_sidecar  # startup: the server's copy of a worker's answer, allocated once
@@ -25,23 +25,25 @@
 262144 memset x1 replay_command.HandlersProcess.start  # command: `replay`, the frame the handlers answer into
 243134 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 243134 memset x1 framework.server.ServerType.init  # startup: the rows of the CALL being built, allocated once
-82848 memset x8 framework.server.ServerType.init  # startup: a connection, for each
-81921 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffers, for each
+82848 memset x4 framework.server.ServerType.init  # startup: a connection, for each
 76304 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
-67504 memcpy x1 framework.server.ServerType.init  # startup: the crons' schedule
+67536 memcpy x1 framework.server.ServerType.init  # startup: the crons' schedule
 65552 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
+65536 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffer it sends from, for each
 65536 memset x1 trace_command.read  # command: `trace`, the piece of the file it reads into
 47724 memset x1 framework.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
 47247 memset x1 framework.server.ServerType.failure_respond  # failure: the record on a failure page, with --development only
 30240 memset x2 trace_command.read  # command: `trace`, the durations of a kind of span, none counted yet
-24968 memcpy x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
-24960 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
-24960 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
-24960 memcpy x2 main.server_run  # startup: the storage, returned by `open`
-24960 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
+25016 memcpy x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
+25008 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
+25008 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
+25008 memcpy x2 main.server_run  # startup: the storage, returned by `open`
+25008 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
-15264 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
+16384 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
+16096 memset x1 fs.Dir.deleteTree  # command: `schema reset`, the folders it is in while it deletes the packed files
+15272 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 13707 memset x1 framework.server.ServerType.init  # startup: the live streams' places, all free
 12288 memset x1 sort.block.block  # command: `trace` sorts the kinds of span it found
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
@@ -64,7 +66,7 @@
 8192 memset x1 main.cmd_copy  # command: `restore`, the note that a stopped one left
 8192 memset x3 sort.block.block  # command: `failures` and `replay` sort the records they found, and a refused start the rescued files
 8192 memset x2 state_machine.StateMachineType.init  # startup: the revoked sessions, read from the database and kept
-8128 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
+8133 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 6400 memset x3 main.trace_summary  # command: `trace`, what is kept of the file, empty
 6400 memset x1 trace_command.Summary.deinit  # command: `trace`, what was kept of the file, let go
 6288 memcpy x1 main.server_run  # startup: the tracer, returned by `init`

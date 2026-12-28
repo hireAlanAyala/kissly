@@ -41,6 +41,7 @@ const secrets = @import("src/framework/secrets.zig");
 const start_address = @import("src/start_address.zig");
 const toolchain = @import("src/toolchain.zig");
 const data_folder = @import("src/data_folder.zig");
+const pack_start = @import("src/pack_start.zig");
 const dev_machine = @import("src/dev_machine.zig");
 const build_lock = @import("src/build_lock.zig");
 const BuildLock = build_lock.BuildLock;
@@ -803,6 +804,9 @@ fn packages_ready(gpa: std.mem.Allocator) !void {
     // the server's secrets, as the project's own.
     stdout_say("[npm]     installing the project's packages...\n", .{}) catch {};
     var environment = try secrets.project_environment(arena);
+    // The bucket's key is the server's.
+    environment.remove(pack_start.env_key_id);
+    environment.remove(pack_start.env_secret);
     if (try project_tools.install(arena, &environment)) |missing| return tools_refused(missing);
 }
 
@@ -817,6 +821,10 @@ fn tools_refused(missing: project_tools.Missing) error{ProjectRefused} {
 fn codegen_run(allocator: std.mem.Allocator) !void {
     var environment = try secrets.project_environment(allocator);
     defer environment.deinit();
+
+    // The bucket's key is the server's.
+    environment.remove(pack_start.env_key_id);
+    environment.remove(pack_start.env_secret);
 
     var child = std.process.Child.init(&.{
         "node",        "--import",
@@ -1860,6 +1868,7 @@ const package_files = .{
     .{ package_dir ++ "/src/failure.ts", @embedFile("packages/ts/src/failure.ts") },
     .{ package_dir ++ "/src/left.ts", @embedFile("packages/ts/src/left.ts") },
     .{ package_dir ++ "/src/place.ts", @embedFile("packages/ts/src/place.ts") },
+    .{ package_dir ++ "/src/pack.ts", @embedFile("packages/ts/src/pack.ts") },
     .{ package_dir ++ "/src/items.ts", @embedFile("packages/ts/src/items.ts") },
     .{ package_dir ++ "/src/random.ts", @embedFile("packages/ts/src/random.ts") },
     .{ package_dir ++ "/src/ambient.ts", @embedFile("packages/ts/src/ambient.ts") },

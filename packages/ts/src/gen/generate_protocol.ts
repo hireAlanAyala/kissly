@@ -83,6 +83,13 @@ for (const [name, value] of Object.entries(primitives.query_modes)) {
 }
 out += `} as const;\n\n`;
 
+// What a worker's QUERY asks for (protocol 29).
+out += `export const WorkerQueryMode = {\n`;
+for (const [name, value] of Object.entries(primitives.worker_query_modes)) {
+  out += `  ${name}: ${value},\n`;
+}
+out += `} as const;\n\n`;
+
 // How a worker's run failed, by the name its failure operation is
 // given (\`ended\`), and the byte of a process's role in READY.
 out += `export const WorkerEnded = {\n`;

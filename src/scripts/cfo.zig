@@ -117,6 +117,7 @@ const Fuzzer = enum {
     streams,
     worker_lifecycle,
     files,
+    packs,
     supervisor,
 
     /// Every fuzzer of both binaries (`fuzzers.zig`).
@@ -244,6 +245,10 @@ const Fuzzer = enum {
         // randomized test of the file send path and what is pipelined
         // behind it.
         .files = 2,
+        // Uploads and saves of packed files through the whole server with
+        // the unsure store, against a model of what may be saved: as slow
+        // per event as a request, and the one randomized test of the claim.
+        .packs = 2,
         // The sidecar processes' lives against a machine that reuses
         // pids at once, through the server, its supervisor and the
         // wiring between them: whether a kill can reach a process
