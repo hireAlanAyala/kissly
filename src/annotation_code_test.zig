@@ -128,6 +128,24 @@ test "code: what follows a regular expression on its line is read, in every phas
     }
 }
 
+test "code: a worker's files beside a regular expression" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+
+    // Its calls of `pack` and `unpack` refuse nothing, and what follows
+    // one, with a regular expression in it, is read.
+    inline for (regexes) |regex| {
+        errdefer std.debug.print("{s}\n", .{regex});
+        const refusals = try test_refusals(arena.allocator(), "import { pack, unpack } from " ++
+            "\"tigerweb-node\";\n// [worker] .w\n// timeout 5s\n// failed .t\n" ++
+            "export async function w(ctx, db) {\n" ++
+            "  const photo = await unpack(ctx.data.url.replace(" ++ regex ++ ", \"\"), {});\n" ++
+            "  await pack(photo, { type: ctx.s.replace(" ++ regex ++ ", \"\"), public: true }); " ++
+            "await db.query(ctx.sql, []);\n}\n");
+        try testing.expectEqualStrings("worker_sql_not_literal ctx.sql\n", refusals);
+    }
+}
+
 /// `line` in a handle, whose `Date.now()` after it must be seen, and
 /// nothing else refused.
 fn test_line(comptime line: []const u8) !void {

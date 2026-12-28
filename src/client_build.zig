@@ -3067,6 +3067,7 @@ test "client build: which pages pack files, and each pack says who may see its f
         .{ .code = "go(pack(f, { 'public': true }))", .packs = true },
         .{ .code = "go(pack(f, { public: false, public: true }))", .packs = true },
         .{ .code = "go(pack(f, { /* a photo */ public: true, }))", .packs = true },
+        .{ .code = "/[{}']/.test(n) && go(pack(f, { public: true }))", .packs = true },
         .{ .code = "other.pack(1)", .packs = false },
         .{ .code = "say('pack(x)')", .packs = false },
     };
@@ -3089,6 +3090,7 @@ test "client build: a pack that does not say who may see its file is refused" {
     const cases = [_]struct { code: []const u8, kind: Kind, at: []const u8, first: []const u8 }{
         .{ .code = "pack(this.files[0])", .kind = missing, .at = "pack", .first = "this.files[0]" },
         .{ .code = "pack(f, {})", .kind = missing, .at = "pack", .first = "f" },
+        .{ .code = "/[{'}]/.test(n) && pack(f, {})", .kind = missing, .at = "pack", .first = "f" },
         .{ .code = "kissly.pack(f, {})", .kind = missing, .at = "kissly.pack", .first = "f" },
         .{ .code = "pack(f, { /* public: true */ })", .kind = missing, .at = "pack", .first = "f" },
         .{ .code = "pack(f, { private: true })", .kind = missing, .at = "pack", .first = "f" },

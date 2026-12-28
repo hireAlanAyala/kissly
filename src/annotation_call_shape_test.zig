@@ -5,6 +5,7 @@
 //! every refusal in it.
 
 const std = @import("std");
+const annotation_code = @import("annotation_code.zig");
 const call_shape = @import("annotation_call_shape.zig");
 const scanner = @import("annotation_scanner.zig");
 const build_diagnostic = @import("build_diagnostic.zig");
@@ -25,7 +26,8 @@ fn test_check(content: []const u8, expected: []const Refusal) !void {
     var annotations = std.ArrayList(Annotation).init(arena);
     var diagnostics: Diagnostics = .{};
     const files = [_]scanner.FileRecord{.{ .path = path, .content = content }};
-    _ = try scanner.scan_file_content(arena, &diagnostics, 0, content, "//", path, &annotations);
+    const code = (try annotation_code.code_read(arena, path, content)).code;
+    _ = try scanner.scan_file_content(arena, &diagnostics, 0, code, "//", path, &annotations);
     try build_diagnostic.expect_errors(&files, &diagnostics, &.{});
 
     var said: Diagnostics = .{};
@@ -289,6 +291,40 @@ test "call shape: a worker says who may see a file it packs" {
         \\import { pack } from "tigerweb-node";
         \\await pack(a, options, 1);
     , &.{.{ .kind = .call_argument_extra, .at = "1", .write = "pack(bytes, options)" }});
+}
+
+test "call shape: a pack beside a regular expression, and with one in it" {
+    // The tree is of the file: the call is shown as it was written, with
+    // what its regular expression holds.
+    try test_check(
+        \\import { pack, unpack } from "tigerweb-node";
+        \\// [worker] .shrink
+        \\// timeout 5s
+        \\// failed .t
+        \\export async function shrink(ctx, db) {
+        \\  if (/[{"'`]/.test(ctx.data.name)) await pack(photo, { type: "image/png" });
+        \\  await pack(text.replace(/["`}]/g, ""), { type: "text/plain" });
+        \\  await pack(text.replace(/["`}]/g, ""), { type: "text/plain", public: false });
+        \\  await pack(photo, { type: name.replace(/[}`]/g, ""), public: true });
+        \\  await unpack(ctx.data.url.replace(/`/, ""));
+        \\}
+    , &.{
+        .{
+            .kind = .worker_pack_access_missing,
+            .at = "pack",
+            .write = "pack(photo, { type: \"image/png\", public: false })",
+        },
+        .{
+            .kind = .worker_pack_access_missing,
+            .at = "pack",
+            .write = "pack(text.replace(/[\"`}]/g, \"\"), { type: \"text/plain\", public: false })",
+        },
+        .{
+            .kind = .call_argument_left_out,
+            .at = "unpack",
+            .write = "unpack(ctx.data.url.replace(/`/, \"\"), {})",
+        },
+    });
 }
 
 fn uses_pack(content: []const u8) !bool {
