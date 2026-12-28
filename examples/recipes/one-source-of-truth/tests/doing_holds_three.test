@@ -1,0 +1,24 @@
+test: Doing holds three tasks, and a fourth stays where it was
+
+ann POST /tasks/$tea {"name": "Tea"}
+    -> add_task ok
+ann POST /tasks/$milk {"name": "Milk"}
+    -> add_task ok
+ann POST /tasks/$bread {"name": "Bread"}
+    -> add_task ok
+ann POST /tasks/$jam {"name": "Jam"}
+    -> add_task ok
+ann PUT /tasks/$tea {"to": "doing"}
+    -> move_task ok
+ann PUT /tasks/$milk {"to": "doing"}
+    -> move_task ok
+ann PUT /tasks/$bread {"to": "doing"}
+    -> move_task ok
+ann PUT /tasks/$jam {"to": "doing"}
+    -> move_task full
+    shows "Doing holds three tasks."
+expect SELECT name, col FROM tasks ORDER BY place
+    -> Jam, todo
+    -> Tea, doing
+    -> Milk, doing
+    -> Bread, doing

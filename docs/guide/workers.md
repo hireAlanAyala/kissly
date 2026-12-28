@@ -9,6 +9,11 @@ answered, and the worker runs afterwards.
 Charging a card, sending an email and resizing an image are the usual
 cases.
 
+**A worker carries, an action decides.** Settle the amount and the key in
+the action that asks for the work. Hand the answer on as it came, and read
+it in the action that comes after. `tiger-web check` tests every decision
+in an action, and none in a worker.
+
 ## The parts
 
 ```ts

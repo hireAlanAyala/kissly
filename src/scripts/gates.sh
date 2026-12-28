@@ -236,25 +236,31 @@ flock -s 9
 # of which test-project 680 s). So a full run first takes one of gates_slots_max slots
 # (a file lock each, held for the run; the gates' children do not
 # inherit it, so an orphaned child cannot keep a slot) and waits, saying
-# so, while all are taken. 2: with three and four, a test's two minutes
-# for its server to be compiled were not enough (2026-12-27).
+# so, while all are taken. 4: with two, 40% of the 28 cores and half of
+# the 94 GB were idle (2026-12-27). A test's two minutes for its server to
+# be compiled were not enough with three then; they are five now
+# (`compile_poll_count_max`).
 #
-# A slot is also a share of the cores: slot k of n has every n-th core
-# from the k-th, and the run keeps to them (taskset; what it starts
-# inherits it, the compiler, servers and browsers too). So whatever its
-# gates start, a run has its share and no more, and the runs in the
-# other slots have theirs. `nproc` and Zig count the cores a process
-# may use, so everything below that counts cores counts the share. What
-# is started outside the gates is in no slot.
+# A slot is also a share of the cores, half of them: the odd slots have the
+# even cores and the even slots the odd ones, and the run keeps to them
+# (taskset; what it starts inherits it, the compiler, servers and browsers
+# too). So whatever its gates start, a run leaves half of the machine to
+# others. Why not a share of its own for each: most of a run is one gate
+# after another, and a share nobody else may use is idle meanwhile. `nproc`
+# and Zig count the cores a process may use, so everything below that
+# counts cores counts the share. What is started outside the gates is in
+# no slot.
 # TIGER_GATES_SLOTS changes the number for one run: 1, on a machine where
 # nothing else runs, gives it every core. The docs mode takes no slot: it
 # runs for seconds.
 gates_queue=${XDG_RUNTIME_DIR:-/tmp}/tiger-gates-queue
-gates_slots_max=${TIGER_GATES_SLOTS:-2}
+gates_slots_max=${TIGER_GATES_SLOTS:-4}
 gates_cores_keep() {
     local slot=$1 cores
-    cores=$(seq -s, $((slot - 1)) "$gates_slots_max" $(($(nproc --all) - 1)))
-    # Fewer cores than slots: no share to keep to.
+    # One slot has every core.
+    [ "$gates_slots_max" -gt 1 ] || return 0
+    cores=$(seq -s, $(((slot - 1) % 2)) 2 $(($(nproc --all) - 1)))
+    # A machine of one core: no share to keep to.
     [ -n "$cores" ] || return 0
     taskset -cp "$cores" $$ >/dev/null || {
         echo "gates.sh: the run could not be kept to its cores ($cores)"

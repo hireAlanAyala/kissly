@@ -607,14 +607,8 @@ The `finally` ends the wait when the call fails too
 It holds for one tab. Another tab, or another device, is another page:
 only the first two designs hold across them.
 
-Where the order of one page's calls is itself the rule (a draft saved
-as it is typed: an older save must not replace a newer one), each call
-states its place: `ctx.dispatch` is `{ page, order }`, the page that
-made the call and the call's number among that page's, or `null` for a
-request no page's call started. Keep the last `order` you applied
-beside the row and refuse a lower one for the same `page`. It is what
-the page claims, for one tab: use it to drop a stale save, never to
-decide what someone may do.
+When an older save must not replace a newer one, see
+[action order](action-order.md).
 
 ## A rule over time
 

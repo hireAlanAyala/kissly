@@ -1,0 +1,24 @@
+test: of five lost messages four are asked about, and the fifth a minute later
+
+ann POST /orders/$order_1 {"charge": "ch_1"}
+    -> start_payment ok
+ann POST /orders/$order_2 {"charge": "ch_2"}
+    -> start_payment ok
+ann POST /orders/$order_3 {"charge": "ch_3"}
+    -> start_payment ok
+ann POST /orders/$order_4 {"charge": "ch_4"}
+    -> start_payment ok
+ann POST /orders/$order_5 {"charge": "ch_5"}
+    -> start_payment ok
+after 2m
+ask_bank $order_1 ends payment_answered {"status": "succeeded"}
+    -> ok
+ask_bank $order_2 ends payment_answered {"status": "succeeded"}
+    -> ok
+ask_bank $order_3 ends payment_answered {"status": "succeeded"}
+    -> ok
+ask_bank $order_4 ends payment_answered {"status": "succeeded"}
+    -> ok
+after 1m
+ask_bank $order_5 ends payment_answered {"status": "succeeded"}
+    -> ok

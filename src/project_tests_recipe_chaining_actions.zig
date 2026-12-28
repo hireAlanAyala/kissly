@@ -13,6 +13,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
+const project_tests_check = @import("project_tests_check.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const Shell = @import("shell.zig");
 
@@ -33,6 +34,16 @@ test "recipe: a note, and its summary by a worker, in a browser" {
     // The recipe's actions and tables in place of the scaffold's.
     try dir.deleteTree("src");
     try shell.exec("cp -R {example}/. {project}", .{ .example = example, .project = project });
+
+    // Its own tests, and what `check` makes up from them: nobody has to
+    // find a mistake in code they copied.
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try project_tests_check.check_expect(shell, project, 0, .{
+        .stdout = "1 test passed, 4 steps\n" ++
+            "never reached  summary_failed ok\n" ++
+            "6400 random requests in 32 runs: nothing went wrong\n",
+    });
 
     var dev = try project_tests.ProjectServer.start(shell, project);
     defer dev.stop();

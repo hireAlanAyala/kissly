@@ -242,8 +242,8 @@ Keep them: they are what a report needs. It ends within 5 seconds, by
 SIGABRT, even when nobody reads what it writes; on a slow machine the end
 of the lines may be cut, and the addresses after `stack:` never are. Until
 then it holds its port and its database, so run it under something that
-starts it again when it has ended (systemd's `Restart=always`, a
-container's restart policy).
+starts it again when it has ended ([systemd](on-the-internet.md#4-run-it-with-systemd)'s
+`Restart=always`, a container's restart policy).
 
 ## The failure record: `tiger-web failures`
 

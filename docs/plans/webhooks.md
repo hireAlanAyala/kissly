@@ -7,6 +7,12 @@ and `paddle` are the first schemes; both formats are checked against the
 providers' own documents before anything is built. It comes after the
 syntax already ruled and waiting (`mvp-2.md`).
 
+**Put off by the owner, 2026-12-27.** Most services that send a message
+can also be asked, and then no signature is needed: the message is a
+reason to ask, a worker asks, an action decides, and a cron asks about
+what no message came for (the recipe "Ask, don't trust"). This design
+waits for a service that cannot be asked.
+
 What follows is the design as approved.
 
 2026-12-26. Nothing built. **[R]** read in the code or documents; **[S]** supposed.
