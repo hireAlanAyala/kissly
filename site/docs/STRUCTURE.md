@@ -13,8 +13,18 @@ Pages: Don't fail, Testing, Workers, Crons, Limits, Dev tools, Credits.
 Later: a page on what goes back to the user (live pages, sessions), under a less web-centric name.
 
 ## Recipes
-One task a page, read in a minute: only the lines that matter, in the order you write them. Files live in recipes/.
-Pages: Show that a worker is running.
+One pattern a page: a shape a reader will build again and again, said first in plain words, then shown once in code. The example is only an example: say what changes when it is something else. A small handful of recipes, not many: before a new one, see whether it belongs in one that is here. Read in a minute, only the lines that matter. Files live in recipes/.
+Every recipe has the same parts, in this order, so a reader who knows one can scan the next:
+1. Name: what the reader does, in two to four words.
+2. The problem, in the reader's words: "Sometimes…", with real cases. Kissly's words come after.
+3. "So:" and the whole answer, one bold sentence.
+4. The whole code, at the top: one example a reader has met in real work, each action with its phases, one line above each saying what it does. Types and imports are left out.
+5. Why each part is there, one line each. Where people will try the wrong way, name it once.
+6. When it fails, and when not to use it, a sentence each.
+7. Use it anywhere: the same shape in other features, a table.
+8. A link to the whole app.
+Cut every line that is not one of these.
+Pages: Chaining actions.
 The code is from a whole app, `examples/recipes/<name>`, that a test runs in a browser (`src/project_tests_recipe_<name>.zig`). A new recipe is the page, its app, its test, a line in `recipes` of `src/docs_check.zig` and a name in GROUPS.
 
 ## Essays
