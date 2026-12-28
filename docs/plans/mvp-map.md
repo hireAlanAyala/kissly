@@ -136,6 +136,9 @@ Two things come before the first real server (owner, 2026-12-28):
   package, a project's folder, the tables, the cookie, the documents. One
   script does it, run while the experiment works on a Kissly that no longer
   changes and few branches are open. After it `tidy` refuses the old name.
+  The core gets a name of its own, as TigerBeetle's `vsr` has: **DTR**, the
+  Deterministic Transactional Runtime. The rest of the inside carries plain
+  words and never the product's name, so that another rename is one run.
 - **Fresh machines.** Someone who has only the guide installs Kissly on a
   machine that never saw it, and puts a site live on another: small memory, a
   second version with a changed table, a bad version and the way back, a
@@ -172,6 +175,13 @@ syntax, and each change would have to be made in every language.
 An experiment that shows one of these is needed moves it to stage 4.
 
 ## Without a place in the order
+
+- **The DTR paper** (owner, 2026-12-28): the runtime published under its own
+  name: what it is, what it guarantees, what it does not, who came before
+  and what is different, with the experiments' numbers. Written after the
+  experiments. First the others are read properly (Convex, SpacetimeDB,
+  Temporal, Restate, DBOS, VoltDB), as the claim is "our runtime, this
+  combination" and never "the first deterministic runtime".
 
 - Two more recipes: forms, lists.
 - Live on an element in place of a whole page (`live-element.md`): parked;
