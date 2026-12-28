@@ -1,10 +1,10 @@
-//! Project tests: the recipe "Show that a worker is running".
+//! Project tests: the recipe "Chaining actions".
 //!
-//! `examples/recipes/worker-progress`, the app the code of
-//! `site/docs/recipes/show-a-worker-is-running.md` is from
+//! `examples/recipes/chaining-actions`, the app the code of
+//! `site/docs/recipes/chaining-actions.md` is from
 //! (`docs_check.zig` holds the two together), in a scaffolded project
 //! under `dev`, used in a real browser
-//! (`packages/client/test/recipe_worker_progress.js`): as it is, then
+//! (`packages/client/test/recipe_chaining_actions.js`): as it is, then
 //! with a worker that throws.
 //!
 //! A recipe has a test of its own, written out: copy this file and that
@@ -16,9 +16,9 @@ const project_tests = @import("project_tests.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const Shell = @import("shell.zig");
 
-const example = "examples/recipes/worker-progress";
+const example = "examples/recipes/chaining-actions";
 
-test "recipe: a page shows that a worker is running, in a browser" {
+test "recipe: a note, and its summary by a worker, in a browser" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);
@@ -40,8 +40,8 @@ test "recipe: a page shows that a worker is running, in a browser" {
     try browse(shell, dev.port, "ready");
     try project_tests_types.check(shell, project);
 
-    // Two reports were made with three clicks, two of them at once: two
-    // runs of the worker, each of which submits `report_ready` once.
+    // Two notes, three calls of `save_note`: one came for a note already
+    // saved, and the row stopped it. Two started the worker.
     {
         try shell.pushd(project);
         defer shell.popd();
@@ -51,28 +51,28 @@ test "recipe: a page shows that a worker is running, in a browser" {
             .{ .cli = project_tests.cli_exe },
         );
         errdefer std.debug.print("{s}\n", .{calls});
-        const made = std.mem.count(u8, calls, "  handle_pending  .make_report(");
-        const ready = std.mem.count(u8, calls, "  handle_pending  .report_ready(");
-        try std.testing.expectEqual(@as(usize, 3), made);
+        const saved = std.mem.count(u8, calls, "  handle_pending  .save_note(");
+        const ready = std.mem.count(u8, calls, "  handle_pending  .summary_ready(");
+        try std.testing.expectEqual(@as(usize, 3), saved);
         try std.testing.expectEqual(@as(usize, 2), ready);
     }
 
-    // The slow work throws at its end.
-    const slow = "// the slow work\n";
+    // The AI service is down.
+    const call = "  const summary = await ai.summarize(ctx.data.text);\n";
     try project_tests.handler_edit(
         shell,
         dir,
-        "src/build_report.ts",
-        slow,
-        slow ++ "  throw new Error(\"the report service is down\");\n",
+        "src/summarize.ts",
+        call,
+        call ++ "  throw new Error(\"the AI is down\");\n",
     );
     try dev.wait_until_log_count("sidecar and worker processes restarted", 1);
     try browse(shell, dev.port, "failed");
-    try dev.wait_until_log_count("it threw: the report service is down", 2);
+    try dev.wait_until_log_count("it threw: the AI is down", 2);
 }
 
 fn browse(shell: *Shell, port: u16, page: []const u8) !void {
-    try shell.exec("node packages/client/test/recipe_worker_progress.js {page} {base}", .{
+    try shell.exec("node packages/client/test/recipe_chaining_actions.js {page} {base}", .{
         .page = page,
         .base = try shell.fmt("http://localhost:{d}", .{port}),
     });

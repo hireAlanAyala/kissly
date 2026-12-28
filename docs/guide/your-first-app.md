@@ -427,6 +427,8 @@ and the handler makes it polite. Put `[ctx.id, ctx.visitor]` back.
 
 - [Test your rules](testing.md): the rule above as a test, which you run
   each time you change something.
+- [What you do not have to think about](what-is-taken-care-of.md): races,
+  crashes, architecture, and where each of those ends.
 - [Where a rule goes](where-a-rule-goes.md): the schema, a handler, or
   the page.
 - [After a write](after-a-write.md): everything `page` can do, and how
