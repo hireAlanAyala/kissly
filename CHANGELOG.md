@@ -6,6 +6,15 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#169](https://github.com/hireAlanAyala/tiger_web/pull/169)
+
+  The second recipe is "One source of truth": the server owns the data and draws the page, and the
+  browser draws first only when a hand is on it.
+
+  - An action with `// match DELETE` can be called from a page. The page sends its data as a body,
+    as with every write, and the server closed the connection of a DELETE that had one, with no
+    answer.
+
 - [#167](https://github.com/hireAlanAyala/tiger_web/pull/167)
 
   An error says nothing false, and its reason is where the error is.

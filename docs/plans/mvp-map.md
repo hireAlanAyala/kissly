@@ -86,7 +86,8 @@ What it finds may change the order of 4 and 5.
 
 ## Without a place in the order
 
-- Three more recipes: where to keep state, forms, lists.
+- Two more recipes: forms, lists. ("One source of truth" is written: who
+  draws first, and what a signal is for.)
 - Audit trail: who changed what. To be designed.
 - Live on an element in place of a whole page (`live-element.md`): parked;
   to be settled before anyone outside starts.

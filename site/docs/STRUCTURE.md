@@ -14,7 +14,8 @@ Later: a page on what goes back to the user (live pages, sessions), under a less
 
 ## Recipes
 One pattern a page: a shape a reader will build again and again, said first in plain words, then shown once in code. The example is only an example: say what changes when it is something else. A small handful of recipes, not many: before a new one, see whether it belongs in one that is here. Read in a minute, only the lines that matter. Files live in recipes/.
-Every recipe has the same parts, in this order, so a reader who knows one can scan the next:
+A recipe is one of two kinds: a chain of steps (Chaining actions), or a choice (One source of truth). Both are written in the voice below. Each kind has the same parts, in this order, so a reader who knows one can scan the next.
+A chain:
 1. Name: what the reader does, in two to four words.
 2. The problem, in the reader's words: "Sometimes…", with real cases. Kissly's words come after.
 3. "So:" and the whole answer, one bold sentence.
@@ -23,9 +24,33 @@ Every recipe has the same parts, in this order, so a reader who knows one can sc
 6. When it fails, and when not to use it, a sentence each.
 7. Use it anywhere: the same shape in other features, a table.
 8. A link to the whole app.
+A choice:
+1. Name: the principle, in two to four words.
+2. The rule, one bold sentence. Then the harm it ends, in two short ones.
+3. The default: its code, what it saves the reader, and "This is your default."
+4. The other way: when to take it, its code, and every way it can end, one line each.
+5. Pick one: the one question that decides, and what each answer means.
+6. What the rule does not cover, so that nobody carries it too far.
+7. The code: the whole of each action, with its phases.
+8. A link to the whole app.
 Cut every line that is not one of these.
-Pages: Chaining actions.
+Pages: One source of truth, Chaining actions.
 The code is from a whole app, `examples/recipes/<name>`, that a test runs in a browser (`src/project_tests_recipe_<name>.zig`). A new recipe is the page, its app, its test, a line in `recipes` of `src/docs_check.zig` and a name in GROUPS.
+
+### The voice of a recipe
+Short, plain, certain. A reader should never read a sentence twice, and never wonder what we recommend.
+- State the rule, then show the code. The code is the argument.
+- One idea a sentence. If it has a comma and a "because", see whether it is two sentences, or whether the second half can go.
+- Order the reader: "Put the card back.", not "you may want to put the card back".
+- Name the default, and call it the default. Never lay out options and leave.
+- One question decides. If it takes two, the choice is not clear yet.
+- Say it in things, not in kinds: "The half-typed word", not "transient input state".
+- Say the wrong way in the words the reader would have used: "Never say 'Cleared'."
+- No hedges, no asides, no selling. Kissly is named only where the reader needs the name.
+- Authority is being right in few words. A flat sentence has to be true: if it needs "usually", find the case it is always true of, and say that.
+
+Before: "If the wait is noticeable, you can add a temporary sign, though it should only ever indicate that work is in progress."
+After: "Slow action? Say 'Clearing…'. Never say 'Cleared'."
 
 ## Essays
 Beliefs and concepts that don't fit into the docs: the ideas behind Kissly, written out at length. Files live in essays/.
