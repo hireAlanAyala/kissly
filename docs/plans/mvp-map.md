@@ -78,6 +78,11 @@ own gaps"):
 | Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending, and TigerBeetle's practices for application code. A copy of the guide in `tigerweb/guide/` | accepted by the owner, 2026-12-28; building |
 | A cron that runs late | `end_overdue runs 20s late`: a test can stand between two crons; random requests make crons late by themselves | accepted by the owner, 2026-12-28; building |
 
+After the first four requests, two are done again with a **correctness
+agent** beside the main one (`specialist-agents.md`; owner, 2026-12-28): does
+an agent that knows only tests, `check` and `replay` leave fewer rules
+untested, while the main agent reads less?
+
 Then **clear errors** (`errors.md`, step 1 of 6 built), the ones that cost
 that agent the most first.
 
