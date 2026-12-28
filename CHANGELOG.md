@@ -17,6 +17,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     fixed text wins over a parameter (`/items/new` over `/items/:name`), and the build refuses two
     of which neither wins. A `route` that returns `null` has refused the request: no other route is
     tried.
+  - Breaking: handlers and workers run in American English (`en-US`), whatever the machine's
+    language is, as they run in UTC. A page that relied on the machine's names its locale:
+    `toLocaleString("de-DE")`.
 
 - [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
 

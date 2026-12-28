@@ -1692,6 +1692,7 @@ const package_files = .{
     .{ "node_modules/tigerweb-node/src/items.ts", @embedFile("packages/ts/src/items.ts") },
     .{ "node_modules/tigerweb-node/src/random.ts", @embedFile("packages/ts/src/random.ts") },
     .{ "node_modules/tigerweb-node/src/ambient.ts", @embedFile("packages/ts/src/ambient.ts") },
+    .{ "node_modules/tigerweb-node/src/locale.ts", @embedFile("packages/ts/src/locale.ts") },
     .{
         "node_modules/tigerweb-node/src/arguments.ts",
         @embedFile("packages/ts/src/arguments.ts"),

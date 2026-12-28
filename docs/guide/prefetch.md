@@ -365,6 +365,9 @@ number of milliseconds since 1970 (Unix time), what `Date.now()`
 returns, so `new Date(ctx.now)` works. Your code runs in UTC, whatever
 the machine's time zone or `TZ` is, workers and replay too:
 `getHours()`, `new Date(2026, 0, 1)` and `toLocaleString()` mean UTC.
+It runs in American English (`en-US`) too, whatever the machine's
+language is: `(1234.5).toLocaleString()` is `1,234.5` everywhere. For
+another, name it: `toLocaleString("de-DE")`.
 For another zone, name it:
 `toLocaleString("en-US", { timeZone: "Europe/Berlin" })`.
 

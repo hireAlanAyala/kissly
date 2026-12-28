@@ -1358,8 +1358,9 @@ goes forward, nor the development key.
 
 ### Owed
 
-- Rulings 3 and 5; and of ruling 4 the locale: **`en_US`, whatever
-  the machine has** (owner, 2026-12-26). **UTC built 2026-12-25** (`ambientInstall`, `ambient.ts`):
+- Rulings 3 and 5. Ruling 4 is built: **UTC 2026-12-25**
+  (`ambientInstall`, `ambient.ts`), and the locale, **`en_US`, whatever
+  the machine has** (owner, 2026-12-26), **2026-12-27** (`locale.ts`):
   the sidecar, the worker processes and replay.
 - Ruling 2 is built (2026-12-25): `docs/internal/decision-operation-time.md`,
   "How a mutation's time is taken".
