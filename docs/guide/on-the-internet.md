@@ -150,8 +150,9 @@ What is not obvious in it:
 ### Which options to give
 
 `--address`, `--data` and the key are always yours to say: a start without
-one of them is refused. The rest has a value when you leave it out, and the
-server says each as it starts:
+one of them is refused. So is a start without `--pack` of a project with
+files. The rest has a value when you leave it out, and the server says each
+as it starts:
 
 | Left out | It is | For a real site |
 |---|---|---|
@@ -160,6 +161,7 @@ server says each as it starts:
 | `failures_max`, in `.tigerweb` | 256 failures, which take 130 MB of the disk from the first start | Keep it. Each more takes half a megabyte. Raise it when a failure is written over before you have looked at it |
 | `--failures` | `failures`: why each failed, and not what the user sent | Keep it, unless you may store that. With `inputs` you can [replay](failures.md#replay-run-your-handlers-again-on-a-recorded-request) a failure on your own machine, which finds most bugs at once. But whatever people typed is then in one more file, passwords too |
 | `--workers` | 6 processes, of about 55 MB each, in a project that has [workers](workers.md) | Keep it. Fewer on a machine with 1 GB. More, up to 16, when the log says that a worker's runs have to wait |
+| `--pack`, in a project with [files](files.md) | Refused: where people's files go is yours to say. In a project without files, nothing | Give a bucket, private and of this site alone: [Where files are kept](files.md#where-files-are-kept). With `--development` files go in a folder beside the database, which no backup has |
 | `--trace` | Nothing is traced | Keep it. When a page is slow, [trace the running server](build-dev-deploy.md#when-a-page-is-slow) |
 | The two sockets in `/tmp` | `tiger_web_sidecar_3000.sock` for your handlers' processes, `tiger_web_admin_3000.sock` for `tiger-web trace` | Nothing to do. They are named by the port, and only the user who runs the site can use them. With `PrivateTmp=yes` in the unit, `trace` does not find its own |
 

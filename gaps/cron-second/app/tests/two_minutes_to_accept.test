@@ -1,0 +1,9 @@
+test: an offer can be accepted for two minutes
+
+ann POST /waits/$wait
+    -> ask ok
+after 30s
+after 119s
+ann POST /waits/$wait/accept
+    -> accept ok
+    shows "The time is yours."

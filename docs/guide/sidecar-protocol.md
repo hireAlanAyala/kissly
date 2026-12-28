@@ -54,7 +54,7 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
 [handlers_fingerprint: u128 BE][build_digest: u128 BE][role: u8]
 ```
 
-- `version` is `protocol_version` (28: a failure's place, why a
+- `version` is `protocol_version` (29: a render that answers with a file; 28: a failure's place, why a
   worker's query did not run, and how a route declined; since 27, the
   operation's time in microseconds; since 26, a failure's class, the first byte of a
   failure's data; since 25, rule H, the hand-off, in both
@@ -433,7 +433,8 @@ killed.
 
 ### QUERY (0x12) — sidecar → server (worker SHM only)
 
-Sent during worker execution when the worker calls `db.query()`.
+Sent during worker execution when the worker calls `db.query()`,
+`db.queryAll()`, `pack()` or `unpack()`.
 
 ```
 [tag: u8 = 0x12]
@@ -441,10 +442,32 @@ Sent during worker execution when the worker calls `db.query()`.
 [query_id: u16 BE]            — per-worker query counter
 [sql_len: u16 BE]
 [sql: sql_len bytes]
-[mode: u8]                    — 0x00 = single row, 0x01 = all rows
+[mode: u8]                    — 0x00 = single row, 0x01 = all rows,
+                                0x02 = pack, 0x03 = unpack
 [param_count: u8]
 [params: type-tagged values]
 ```
+
+**Files** (protocol 29). The bytes of a packed file never pass this
+region: the server answers with an address, and the adapter sends the
+file there, or fetches it, over HTTP. `sql_len` is 0. The answer is a
+row set of one row.
+
+| Mode | Parameters | The row |
+|---|---|---|
+| `pack` | size (integer), content type (text), public (integer, 0 or 1) | `address`, `type`, `name` |
+| `unpack` | the name (text) | `address`, `type`, `size` |
+
+To `pack`: `PUT` the bytes to `address` with the headers `Content-Type:
+<type>`, `Content-Encoding: identity`, `If-None-Match: *` and the exact
+length. 200, or 412 (an earlier try saved it: nothing else can have this
+name), is done, and only then is `name` given to the worker. To
+`unpack`: `GET` the address, and hold the answer to `size`. No answer,
+or 408, 409, 429 or 5xx, is worth a second and a third try, as every
+call here can be made twice; any other status is the store's last word.
+Follow no redirect, and put the address in no message: it opens the file
+to whoever has it. A mode is refused, as a query is, with a reason (a
+type that is not taken, a size over 16 MiB, a name of another server's).
 
 ### QUERY_RESULT (0x13) — server → sidecar (worker SHM only)
 
@@ -694,7 +717,8 @@ The route section says whether the handler's `route` still has to run.
 [item_count: u8]              — 0 to items_max (16)
 [items: ...]                  — item_count × { u8 kind, u32 BE len, len bytes }
                                 kind: 1 html, 2 js, 3 signals, 4 append, 5 prepend, 6 before,
-                                7 after (each: selector, LF, markup), 8 remove (selector)
+                                7 after (each: selector, LF, markup), 8 remove (selector),
+                                9 pack (name, LF, the name it is saved under or nothing)
 ```
 
 Nothing follows the last item. The items are what `render` wrote on
@@ -702,7 +726,7 @@ Nothing follows the last item. The items are what `render` wrote on
 item, `page.html(markup, { append: selector })` and its kin
 `prepend`, `before` and `after` a placement of that kind,
 `page.remove(selector)` a remove item, `page.run` a js item,
-`page.sig` a signals item; protocol 23). A `render`
+`page.sig` a signals item, `page.pack` a pack item; protocol 29). A `render`
 that writes nothing, or that returns a value (a string, a list, an
 object, null, a number), fails its request, as a promise does: answer
 `failure`. Never make a page of it (`[object Object]`, an empty
@@ -720,7 +744,13 @@ without escapes; a signals item is an object of names to `true`,
 is the only html item of its list. A placement is its selector, one
 line feed, then its markup, held to html's rules; a remove item is its
 selector alone. A selector is 1 to `selector_max` (256) bytes with no
-control byte; what it says is the browser's to read. The markup of
+control byte; what it says is the browser's to read. A pack item is
+the only item of its list: the name of a packed file
+(`/kissly-pack/...`, written by `src/framework/pack_name.zig`, whose
+vectors are `packages/vectors/pack_name_vectors.json`), one line feed,
+then the name to save the file under, or nothing for a file that is
+shown: a file's name in UTF-8, at most `pack_download_max` (100) bytes,
+with no control byte, `/` or `\`. The markup of
 html items and placements together is held to `page_max`. The server checks all of this
 before any write is applied and refuses the answer whole, as a broken
 protocol, when an item is not what it says.
@@ -745,6 +775,11 @@ What the server sends depends on who asked
   signals, placement or remove item: an answer with one fails before
   the commit, nothing applied (the failure page, which says the page
   needs its script; cause `items_undeliverable`), and the sidecar is
+  kept.
+- **A file** (a pack item), to either kind of navigation: `302 Found`
+  to the file's own address, good for five minutes. To the engine, or
+  when the name is none of the server's, the answer fails before the
+  commit, nothing applied (cause `pack_not_shown`), and the sidecar is
   kept.
 
 The engine's answer is measured on the items before any write is
@@ -1175,6 +1210,7 @@ A column has no type of its own: read each value by its own tag.
 | `items_max` | 16 | Max items of a render's list in one handle answer |
 | `json_depth_max` | 16 | Max nesting of a js or signals item, its own object counted |
 | `selector_max` | 256 | Max selector of a placement or a remove item, in bytes |
+| `pack_download_max` | 100 | Max name a packed file is saved under, in bytes |
 | `page_max` | 130320 | Max page of a response: the page of one line every form of answer carries from a large buffer (a full page 130,560, the engine's event 130,618, its live document 130,320); over a connection's own buffer it borrows a large one, refused when none is free. A page of many lines, or a live page's over a stream's event, can still be refused as the render's failure |
 
 These limits come from `packages/vectors` (the TypeScript SDK reads

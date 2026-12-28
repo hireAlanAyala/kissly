@@ -22,6 +22,40 @@ Before work on another language starts again, these are done:
 This is the separation, not a second database: no interface for one, and
 none is waited for.
 
+## Who starts the language's process (owner's question, 2026-12-28)
+
+**The adapter says how; the server does it, and holds it to the rules.** An
+adapter that started its own process would bring a second supervisor, and
+every rule below would be kept once for each language.
+
+| The adapter gives, as data and small checks | The server owns |
+|---|---|
+| The program and its arguments: to serve, to replay, to run under `check` | Starting it as its own child, ending it, starting it again and how soon |
+| What it needs on the machine: the runtime and its oldest version, packages, a compile step | Refusing to start without it, in the same words for each language |
+| How its own errors name a file and a line | Saying them, once |
+| | READY: which process, which protocol, which code, and the time it is given |
+| | Which request goes to which process, and what becomes of a request whose process died |
+
+The rules for a process of any language, to be tried on each adapter by one
+test program and not by its author's word:
+
+- It is the process the server started, with nothing around it (no `npx`, no
+  shell that stays).
+- It says READY only when its handlers can answer, and never when they did not
+  load. It then ends, and says why.
+- It ends when the server closes its socket, also in the middle of a call.
+- What it leaves behind (a child, a file, a cache) does not outlive it, or is
+  named and bounded. A cache of the TypeScript loader grew to 285,000 files
+  on the build machine and made each start 2 seconds longer.
+- Killed at any moment, it leaves the shared memory such that the next one
+  starts.
+
+Today these are TypeScript's, written into the framework: the command
+(`server_processes.zig`, `command_typescript`), the replay command (`cli.zig`),
+what must be installed and the check of node's version (`project_tools.zig`,
+`start_refusal.zig`). They move behind one table for each language when a
+second one is started again, not before.
+
 ---
 
 ## Phase 1 — Wire-format unification (BE everywhere + UUID type tag)
@@ -153,6 +187,12 @@ Rust against TypeScript, read on main at `ae01978b`:
 - [ ] A worker's dispatch: `worker.refund_payment(id, data)` in
   TypeScript, `db.dispatch(worker::refund_payment, id, &data)` in Rust.
   How near Rust can come is the Rust work's to say.
+- [ ] Files too large for a request (`docs/plans/pack.md`):
+  `page.pack(name, { download })` in a render, and a worker's
+  `unpack(name, {})` and `pack(bytes, { type, public })`. In TypeScript
+  they are there; Rust has none of the three. The server's side is the
+  same for every language: a render's item, and two modes of a worker's
+  QUERY (`docs/guide/sidecar-protocol.md`).
 - Text in markup: written as it is in TypeScript, escaped by `html!` in
   Rust. The owner deferred escaping in TypeScript again (2026-12-26),
   so the two differ until it is built (`todo.md`, "Escaping in a

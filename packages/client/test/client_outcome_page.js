@@ -107,8 +107,16 @@ try {
   check('one that was refused, by a page that does not catch it: the server\'s notice', await call('leave', 'a', 'plum'), ['ended', 'Nothing yet.', 'failed', 0, 1])
   check('... and the console says it once, naming the action', logs.slice(from).filter((line) => line.includes('action.add_row')).map((line) => line.includes('nothing was changed')), [true])
 
+  // A page of a real site, where the engine says nothing of its own: the
+  // visitor is told, with the reference the log has, and a developer who
+  // looks at the console finds the call.
+  const fromBroken = logs.length
+  check('one whose handler throws, by a page that does not catch it: the server\'s notice', await call('leave', 'f', 'broken'), ['ended', 'Nothing yet.', 'failed', 0, 1])
+  check('... with its reference', await js(`/ Reference: [0-9a-f]{32}$/.test(document.getElementById('kissly-failure').textContent)`), true)
+  check('... and the console has one line, of the call', logs.slice(fromBroken).map((line) => /^EXCEPTION NotConfirmed: action\.add_row: .*nothing was changed\n/.test(line)), [true])
+
   await open()
-  await press('keep', 'f', 'slow')
+  await press('keep', '9', 'slow')
   await sleep(500)
   check('one that is not answered yet: the page waits', (await shown())[0], 'saving')
   process.kill(serverPid, 'SIGKILL')

@@ -31,6 +31,7 @@ const modules = [
   { name: './vendor/morph.js', file: path.join(source, 'vendor', 'morph.js') },
   { name: './wire.js', file: path.join(source, 'wire.js') },
   { name: './arrival.js', file: path.join(source, 'arrival.js') },
+  { name: './pack.js', file: path.join(source, 'pack.js') },
   { name: './project.generated.js', file: null },
   { name: './engine.js', file: path.join(source, 'engine.js') },
 ]

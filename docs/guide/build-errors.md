@@ -1997,6 +1997,24 @@ error[sql_parameters_not_list]: a statement's parameters are not one list
           db.query("SELECT * FROM orders WHERE id = ?1", [ctx.id])
 ```
 
+## `worker_pack_access_missing`
+
+a worker packs a file and does not say who may see it.
+
+```
+error[worker_pack_access_missing]: a worker packs a file and does not say who may see it
+ --> src/orders.ts:3:23
+  |
+2 | export async function shrink_photo(ctx, db) {
+3 |   const small = await pack(photo, { type: "image/jpeg" });
+  |                       ^^^^ neither `public: true` nor `public: false`
+  |
+  = in: [worker] .shrink_photo
+  = why: a public file is shown to anybody who has its address, with nothing asked. A private one is shown only by an action of yours (`page.pack`), which decides who sees it. A file kept as one never becomes the other, so there is no default
+  = help: write `public: false`. Write `public: true` only where anybody with the address may see the file, as for a product's photo:
+          pack(photo, { type: "image/jpeg", public: false })
+```
+
 ## `worker_db_not_named`
 
 a worker's second parameter is not named `db`.
@@ -4002,6 +4020,40 @@ error[client_operation_renamed]: `operation` is now called `action`
   |
   = why: a page calls the server's actions through `action`; `operation` was its name before, and a page has no global of that name now
   = help: write `action.save_note(...)` instead of `operation.save_note(...)`
+```
+
+## `client_pack_access_missing`
+
+a page packs a file and does not say who may see it.
+
+```
+error[client_pack_access_missing]: a page packs a file and does not say who may see it
+ --> src/notes.ts:2:74
+  |
+1 | export function render(ctx, page) {
+2 |   page.html(`<input type="file" onchange="action.save_note(null, { file: pack(this.files[0], {}) })">`, {});
+  |                                                                          ^^^^ neither `public: true` nor `public: false`
+  |
+  = why: a public file is shown to anybody who has its address, with nothing asked. A private one is shown only by an action of yours (`page.pack`), which decides who sees it. A file sent as one never becomes the other, so there is no default
+  = help: write `{ public: false }`. Write `{ public: true }` only where anybody with the address may see the file, as for a product's photo:
+          pack(this.files[0], { public: false })
+```
+
+## `client_pack_access_unread`
+
+the build cannot read who may see a packed file.
+
+```
+error[client_pack_access_unread]: the build cannot read who may see a packed file
+ --> src/notes.ts:2:104
+  |
+1 | export function render(ctx, page) {
+2 |   page.html(`<input type="file" onchange="action.save_note(null, { file: pack(this.files[0], { public: shared }) })">`, {});
+  |                                                                                                        ^^^^^^ not the word `true` or `false`
+  |
+  = why: a public file is shown to anybody who has its address, so the build reads at each `pack` which it is, and what is made elsewhere can be either
+  = help: write the word in the call, `{ public: true }` or `{ public: false }`. For a page with both, ask first and write two calls. Unless anybody with the address may see the file, it is private:
+          pack(this.files[0], { public: false })
 ```
 
 ## `client_document_write`

@@ -361,7 +361,11 @@ not write"). What the rulings left open, the owner's to change:
   `src/check_random_inputs.zig` is the one place that knows where they
   come from. An action no test sends is sent without data, and named.
 - **A found run is a test already.** It waits in `tigerweb/check/found/`,
-  is played first at the next check, and `mv` keeps it. No flag.
+  is played first at the next check, and `mv` keeps it. No flag. Once its
+  mistake is mended it is played as a kept test too, before "keep it" is
+  said: it may still need how a worker it asked for ends, or have a request
+  that a route refuses now. That is said, in the words a failing test has,
+  and no ending is written for the person (2026-12-28).
 - **A call answered otherwise when it is asked again** is a mistake in a
   written test too.
 - **Not mistakes**: what the framework had no room or time for.

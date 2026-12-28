@@ -60,6 +60,13 @@ export const QueryMode = {
   query_all: 1,
 } as const;
 
+export const WorkerQueryMode = {
+  query: 0,
+  query_all: 1,
+  pack: 2,
+  unpack: 3,
+} as const;
+
 export const WorkerEnded = {
   threw: 1,
   no_answer: 2,
@@ -80,6 +87,7 @@ export const ItemKind = {
   before: 6,
   after: 7,
   remove: 8,
+  pack: 9,
 } as const;
 
 // === Protocol Constants ===
@@ -89,7 +97,7 @@ export const column_name_max = 128;
 export const cell_value_max = 65535;
 export const sql_max = 4096;
 export const writes_max = 21;
-export const protocol_version = 28;
+export const protocol_version = 29;
 export const ready_frame_size = 48;
 export const dispatches_per_handle_max = 4;
 export const submitted_dispatches_max = 1;
@@ -111,6 +119,7 @@ export const worker_failure_body_max = 9652;
 export const items_max = 16;
 export const json_depth_max = 16;
 export const selector_max = 256;
+export const pack_download_max = 100;
 export const response_large_max = 131072;
 
 // === SHM Region Header (64 bytes) ===

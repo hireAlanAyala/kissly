@@ -104,6 +104,8 @@ pub fn ServerSavingType(comptime Server: type) type {
                 .cause = cause,
                 .text = if (cause.of_statement())
                     server.state_machine.storage.write_failure()
+                else if (cause.of_pack())
+                    server.packs.?.refused_text
                 else
                     "",
                 .counted = waits(server, cause) and !server.saves.refused_first(),

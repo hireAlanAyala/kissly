@@ -111,6 +111,8 @@ pub const Output = struct {
     /// a place a JavaScript parser names in the client file is a place
     /// in a handler file (`module_check`). In the table's order.
     pieces: []const TablePiece = &.{},
+    /// A page's code packs files (`pack(file, options)`).
+    packs: bool = false,
 };
 
 /// A compiled piece in the client file: `table[start..end]`, its
@@ -205,6 +207,7 @@ pub fn build(arena: std.mem.Allocator, list: *diagnostic.List, input: Input) !Ou
         .digest = digest,
         .copies = copies,
         .pieces = project.pieces.items,
+        .packs = project.packs,
     };
 }
 
@@ -357,6 +360,8 @@ const Project = struct {
     assigned: std.StringHashMapUnmanaged(void) = .{},
     /// The compiled pieces as the table holds them (`table_write_of`).
     pieces: std.ArrayListUnmanaged(TablePiece) = .{},
+    /// A piece calls the engine's `pack`.
+    packs: bool = false,
 
     fn refuse(project: *Project, kind: Kind, file: u16, span: Span, options: struct {
         name: []const u8 = "",
@@ -1512,7 +1517,10 @@ const FileBuild = struct {
                     );
                 },
                 .member_expression => try file.member_check(tree, at, position),
-                .call_expression => try file.call_check(tree, at, position, where),
+                .call_expression => {
+                    try file.call_check(tree, at, position, where);
+                    try file.pack_check(tree, at, references, position);
+                },
                 else => {},
             }
         }
@@ -1579,6 +1587,115 @@ const FileBuild = struct {
                 .help_code = try std.fmt.allocPrint(arena, "{s}({s}, {{}})", .{ name, first }),
             },
         );
+    }
+
+    /// A call of the engine's `pack(file, options)`: the project's server
+    /// is one that takes files (`uses_pack`), and the call says whether
+    /// anybody may see this one. A `pack` of a signals script is the
+    /// page's own.
+    fn pack_check(
+        file: *FileBuild,
+        tree: *const js.Tree,
+        at: u32,
+        references: []const js.Reference,
+        position: Position,
+    ) Errors!void {
+        const function = tree.field_child(at, .function) orelse return;
+        const name = tree.text(function);
+        const called = tree.node(function);
+        switch (called.kind) {
+            .identifier => {
+                if (!std.mem.eql(u8, name, "pack")) return;
+                for (references) |reference| if (reference.node == function) return;
+            },
+            .member_expression => {
+                if (!object_named(tree, function, "kissly")) return;
+                const property = tree.field_child(function, .property) orelse return;
+                if (!std.mem.eql(u8, tree.text(property), "pack")) return;
+            },
+            else => return,
+        }
+        file.project.packs = true;
+        const arguments = tree.field_child(at, .arguments) orelse return;
+        var given: [2]?u32 = .{ null, null };
+        var count: u32 = 0;
+        for (tree.children_of(arguments)) |child| {
+            if (tree.node(child).kind == .token) continue;
+            if (comment_is(tree, child)) continue;
+            // One too many does nothing, and the engine refuses it.
+            if (count == given.len) break;
+            given[count] = child;
+            count += 1;
+        }
+        const kind: Kind, const place = switch (pack_access(tree, given)) {
+            .said => return,
+            .missing => .{ .client_pack_access_missing, called },
+            .unread => |node| .{ .client_pack_access_unread, tree.node(node) },
+        };
+        const first = if (given[0]) |node|
+            call_shape.shown_text(tree.text(node), "input.files[0]")
+        else
+            "input.files[0]";
+        const arena = file.project.arena;
+        return file.project.refuse(
+            kind,
+            file.file,
+            position.span_of(place.start, place.end),
+            .{
+                .help_code = try std.fmt.allocPrint(arena, "{s}({s}, {{ public: false }})", .{
+                    name,
+                    if (std.mem.startsWith(u8, first, "...")) "input.files[0]" else first,
+                }),
+            },
+        );
+    }
+
+    /// Whether the options of a `pack` say `public: true` or `public:
+    /// false`, in one of these two words. A value from elsewhere may be
+    /// either, or nothing, which only the call would find.
+    fn pack_access(
+        tree: *const js.Tree,
+        given: [2]?u32,
+    ) union(enum) { said, missing, unread: u32 } {
+        for (given) |argument| {
+            const node = argument orelse return .missing;
+            if (std.mem.startsWith(u8, tree.text(node), "...")) return .{ .unread = node };
+        }
+        const options = given[1].?;
+        if (!std.mem.startsWith(u8, tree.text(options), "{")) return .{ .unread = options };
+        // Of two with one name the last counts.
+        var value: ?u32 = null;
+        for (tree.children_of(options)) |child| {
+            switch (tree.node(child).kind) {
+                .token => continue,
+                .pair => {
+                    const key = tree.field_child(child, .key) orelse return .{ .unread = child };
+                    // `[name]: true` may be any option.
+                    if (tree.node(key).kind == .computed_property_name) {
+                        return .{ .unread = child };
+                    }
+                    const text = std.mem.trim(u8, tree.text(key), "'\"");
+                    if (!std.mem.eql(u8, text, "public")) continue;
+                    value = tree.field_child(child, .value) orelse return .{ .unread = child };
+                },
+                else => {
+                    if (comment_is(tree, child)) continue;
+                    // `{ public }`, `{ ...options }`, or a method: its value
+                    // is made somewhere else.
+                    return .{ .unread = child };
+                },
+            }
+        }
+        const said = value orelse return .missing;
+        return switch (tree.node(said).kind) {
+            .true, .false => .said,
+            else => .{ .unread = said },
+        };
+    }
+
+    fn comment_is(tree: *const js.Tree, node: u32) bool {
+        const text = tree.text(node);
+        return std.mem.startsWith(u8, text, "//") or std.mem.startsWith(u8, text, "/*");
     }
 
     fn member_check(
@@ -2856,4 +2973,87 @@ fn module_refused(source: []const u8, at: []const u8) !void {
         std.debug.print("  {s} at {d}\n", .{ @tagName(found.kind), found.span.start });
     }
     return error.TestNotRefused;
+}
+
+test "client build: which pages pack files, and each pack says who may see its file" {
+    const cases = [_]struct { code: []const u8, packs: bool }{
+        .{ .code = "action.a(null, { f: pack(this.files[0], { public: false }) })", .packs = true },
+        .{ .code = "kissly.pack(this.files[0], { public: true })", .packs = true },
+        .{ .code = "go(pack(f, { 'public': true }))", .packs = true },
+        .{ .code = "go(pack(f, { public: false, public: true }))", .packs = true },
+        .{ .code = "go(pack(f, { /* a photo */ public: true, }))", .packs = true },
+        .{ .code = "other.pack(1)", .packs = false },
+        .{ .code = "say('pack(x)')", .packs = false },
+    };
+    for (cases) |case| {
+        const result = try pack_build(case.code);
+        defer {
+            result.deinit();
+            testing.allocator.destroy(result);
+        }
+
+        errdefer std.debug.print("{s}\n", .{case.code});
+        try testing.expectEqual(0, result.list.errors_total);
+        try testing.expectEqual(case.packs, result.output.packs);
+    }
+}
+
+test "client build: a pack that does not say who may see its file is refused" {
+    const missing = Kind.client_pack_access_missing;
+    const unread = Kind.client_pack_access_unread;
+    const cases = [_]struct { code: []const u8, kind: Kind, at: []const u8, first: []const u8 }{
+        .{ .code = "pack(this.files[0])", .kind = missing, .at = "pack", .first = "this.files[0]" },
+        .{ .code = "pack(f, {})", .kind = missing, .at = "pack", .first = "f" },
+        .{ .code = "kissly.pack(f, {})", .kind = missing, .at = "kissly.pack", .first = "f" },
+        .{ .code = "pack(f, { /* public: true */ })", .kind = missing, .at = "pack", .first = "f" },
+        .{ .code = "pack(f, { private: true })", .kind = missing, .at = "pack", .first = "f" },
+        .{ .code = "pack()", .kind = missing, .at = "pack", .first = "input.files[0]" },
+        .{ .code = "pack(f, options)", .kind = unread, .at = "options", .first = "f" },
+        .{ .code = "pack(f, { public })", .kind = unread, .at = "public", .first = "f" },
+        .{ .code = "pack(f, { public: open })", .kind = unread, .at = "open", .first = "f" },
+        .{ .code = "pack(f, { public: !0 })", .kind = unread, .at = "!0", .first = "f" },
+        .{ .code = "pack(f, { public: 'true' })", .kind = unread, .at = "'true'", .first = "f" },
+        .{ .code = "pack(f, { public: null })", .kind = unread, .at = "null", .first = "f" },
+        .{ .code = "pack(f, {public: true, public: b})", .kind = unread, .at = "b", .first = "f" },
+        .{ .code = "pack(f, { public: true, ...o })", .kind = unread, .at = "...o", .first = "f" },
+        .{ .code = "pack(f, { [key]: true })", .kind = unread, .at = "[key]: true", .first = "f" },
+        .{ .code = "pack(f, { public() {} })", .kind = unread, .at = "public() {}", .first = "f" },
+        .{ .code = "pack(...both)", .kind = unread, .at = "...both", .first = "input.files[0]" },
+        .{ .code = "pack(f, ...both)", .kind = unread, .at = "...both", .first = "f" },
+    };
+    for (cases) |case| {
+        const result = try pack_build(case.code);
+        defer {
+            result.deinit();
+            testing.allocator.destroy(result);
+        }
+
+        errdefer std.debug.print("{s}\n", .{case.code});
+        try testing.expectEqual(1, result.list.errors_total);
+        const found = result.list.errors_slice()[0];
+        try testing.expectEqual(case.kind, found.kind);
+        const start = std.mem.lastIndexOf(u8, case.code, case.at).?;
+        const code_start = std.mem.indexOf(u8, pack_page, "{s}").?;
+        try testing.expectEqual(code_start + start, found.span.start);
+        try testing.expectEqual(code_start + start + case.at.len, found.span.end);
+        const help = found.help_code.?;
+        try testing.expect(std.mem.endsWith(u8, help, ", { public: false })"));
+        try testing.expect(std.mem.indexOf(u8, help, case.first) != null);
+    }
+}
+
+const pack_page = "const a = `<input type=\"file\" onchange=\"{s}\">`;";
+
+fn pack_build(code: []const u8) !*TestBuild {
+    const source = try std.fmt.allocPrint(testing.allocator, pack_page, .{code});
+    defer testing.allocator.free(source);
+
+    return test_build(&.{.{ .path = "handlers/page.ts", .content = source }}, &.{.{
+        .name = "a",
+        .method = "POST",
+        .path = "/a",
+        .params = &.{},
+        .live = false,
+        .read = false,
+    }});
 }

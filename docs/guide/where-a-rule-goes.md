@@ -293,6 +293,34 @@ it holds is a comment above it. To know which part failed, write two:
 What it can see: the rows as `prefetch` read them, before this
 handler's writes. They are current, as one change runs at a time.
 
+**Assert every rule that must always hold**, not only those you doubt. Most
+will never fail, and that is the good outcome. Each one still does three
+things:
+
+- It says the rule, in the code, where the next person will change it.
+- It stops a wrong save on the live site, whether or not a test thought of it.
+- It gives `tiger-web check` something to notice. It cannot know that a
+  refund above the price is wrong until you say so.
+
+```ts
+// A refund is never more than what was paid.
+assert(refund_cents >= 0);
+assert(refund_cents <= booking.paid_cents);
+```
+
+Write it in every action that relies on the rule, and once more where the row
+is read next: before the write, assert the value you are about to save; in the
+action that reads it later, assert it again. The second one finds a row that
+another action spoiled.
+
+Two things are not such a rule. What a person can cause
+[gets a status](#what-a-user-can-cause-gets-a-status). And what is true now but
+stops being true as time passes, "an offered room is free", fails for somebody
+who did nothing wrong: assert it only where the action has just made sure.
+
+An `assert` is not a test. It speaks only when a request gets there, so the
+rule has a test as well.
+
 What it cannot see: what its own writes do (`db.execute` runs after the
 handler returns, and tells it nothing; the writes run in order, and the SQL
 of each sees those before it), rows its `prefetch` did not

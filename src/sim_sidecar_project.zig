@@ -132,6 +132,11 @@ pub const engine_pages = pages: {
     break :pages pages;
 };
 
+/// The project packs files (`src/app.zig`), as the build is to declare it
+/// of one whose handlers do: every test of the simulation runs with a
+/// server that looks for their names in what is saved.
+pub const uses_pack = true;
+
 /// The files the server of the simulation serves
 /// (`framework/files.zig`; `sim_sidecar_files.zig` asks for them), as a
 /// build writes them into a project file: the engine's file, at the
@@ -312,6 +317,8 @@ pub const native_script = struct {
     /// a mutation whose handle returns and changes nothing, as a
     /// refusal does: its commit keeps no write.
     pub var write_row: bool = true;
+    /// The text its row holds.
+    pub var insert_name: []const u8 = native_insert_name;
     /// The session change the handle answers.
     pub var session: tiger_web.message.SessionChange = .none;
     /// Who the last run of the handle was told is asking.
@@ -339,6 +346,7 @@ pub const native_script = struct {
         render_len = 0;
         render_page = null;
         write_row = true;
+        insert_name = native_insert_name;
         session = .none;
         identity_seen = null;
         now_handle = 0;
@@ -483,7 +491,7 @@ const native_handler = struct {
             assert(native_script.update_text_lens.len == 0);
             return .{ .session = native_script.session };
         }
-        db.execute(native_insert_sql, .{ @as(u128, native_run), native_insert_name });
+        db.execute(native_insert_sql, .{ @as(u128, native_run), native_script.insert_name });
         native_changes += 1;
         for (native_script.update_text_lens) |text_len| {
             db.execute(native_update_sql, .{

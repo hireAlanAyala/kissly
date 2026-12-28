@@ -24,7 +24,8 @@
       "html": ["markup", "place"],
       "remove": ["selector"],
       "sig": ["values"],
-      "run": ["code", "values"]
+      "run": ["code", "values"],
+      "pack": ["name", "shown"]
     },
     "prefetch_db": {
       "query": ["sql", "parameters"],
@@ -53,10 +54,14 @@
     },
     "functions": {
       "assert": ["condition"],
+      "pack": ["bytes", "packed"],
+      "unpack": ["name", "options"],
       "value": ["given"]
     }
   },
   "options": {
-    "place": ["append", "prepend", "before", "after"]
+    "packed": ["type", "public"],
+    "place": ["append", "prepend", "before", "after"],
+    "shown": ["download"]
   }
 }

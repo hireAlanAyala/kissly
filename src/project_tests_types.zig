@@ -33,7 +33,8 @@ pub fn check(shell: *Shell, project: []const u8) !void {
     return error.ProjectHasTypeErrors;
 }
 
-/// A handler with a mistake of type in it: that error, at its line, and
+/// A handler with two mistakes of type in it, one a worker's `pack` that
+/// does not say who may see the file: those errors, at their lines, and
 /// nothing else. So a file imported by its name with `.ts`, from an action
 /// and from a test as the guide writes them, is no error.
 pub fn mistake_check(shell: *Shell, project: []const u8) !void {
@@ -65,12 +66,14 @@ pub fn mistake_check(shell: *Shell, project: []const u8) !void {
     try dir.writeFile(.{
         .sub_path = path,
         .data =
-        \\import type { RouteRequest } from "tigerweb-node";
+        \\import { pack, type RouteRequest } from "tigerweb-node";
         \\import { cents } from "./mistaken_amount.ts";
         \\
         \\export function id_of(req: RouteRequest): number {
         \\  return cents > 0 ? req.params.id : 0;
         \\}
+        \\
+        \\export const kept = (bytes: Uint8Array) => pack(bytes, { type: "image/jpeg" });
         \\
         ,
     });
@@ -79,7 +82,11 @@ pub fn mistake_check(shell: *Shell, project: []const u8) !void {
     const result = try tsc(shell, project);
     try std.testing.expectEqualStrings(
         "src/mistaken.ts(5,22): error TS2322: " ++
-            "Type 'string' is not assignable to type 'number'.\n",
+            "Type 'string' is not assignable to type 'number'.\n" ++
+            "src/mistaken.ts(8,56): error TS2345: Argument of type '{ type: string; }' " ++
+            "is not assignable to parameter of type 'Packed'.\n" ++
+            "  Property 'public' is missing in type '{ type: string; }' " ++
+            "but required in type 'Packed'.\n",
         result.stdout,
     );
     try std.testing.expect(result.term.Exited != 0);

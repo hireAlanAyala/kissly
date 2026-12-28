@@ -189,7 +189,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
             const cookie = if (cookie_header.len > 0) cookie_header.slice() else null;
             const event_len = failure_page.write_engine_event(
                 conn.send_buf[sse.stream_event_offset..],
-                failure_page.Notice.of(outcome),
+                failure_page.Notice.of(outcome, .outcome),
                 App.engine_build,
                 reference,
                 server.failure_development,
@@ -226,6 +226,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
                 .sending,
                 .sending_file,
                 .refusing,
+                .uploading,
                 .streaming,
                 => unreachable,
             }

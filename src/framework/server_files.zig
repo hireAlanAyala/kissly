@@ -63,7 +63,7 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
                 if (files.find(App.files, request.path)) |file| {
                     const header_len = files.header_write(&conn.send_buf, file, !request.close);
                     const body: []const u8 = if (request.head) &.{} else file.bytes;
-                    return Connection.file.respond(conn, header_len, body);
+                    return Connection.file.respond(conn, header_len, body, .binary);
                 }
             }
             if (std.mem.startsWith(u8, request.path, files.assets_prefix)) {

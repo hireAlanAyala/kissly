@@ -46,6 +46,7 @@ const protocol = @import("framework/protocol.zig");
 const secrets = @import("framework/secrets.zig");
 const command = @import("failures_command.zig");
 const call_text = @import("call_text.zig");
+const pack_start = @import("pack_start.zig");
 
 const SlotHeader = failure_record.SlotHeader;
 const Target = failure_record.Target;
@@ -1104,6 +1105,9 @@ pub const HandlersProcess = struct {
         var environment = try secrets.project_environment(allocator);
         defer environment.deinit();
 
+        // The bucket's key is the server's.
+        environment.remove(pack_start.env_key_id);
+        environment.remove(pack_start.env_secret);
         var fd_text: [16]u8 = undefined;
         try environment.put(fd_variable, try std.fmt.bufPrint(&fd_text, "{d}", .{fds[1]}));
 

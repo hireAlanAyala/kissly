@@ -1,0 +1,9 @@
+test: a booking is cancelled once
+
+ann POST /bookings/$booking {"minutes_ahead": 5}
+    -> book ok
+ann POST /bookings/$booking/cancel
+    -> cancel ok
+    shows "Cancelled."
+ann POST /bookings/$booking/cancel
+    -> cancel cancelled_before

@@ -6,7 +6,8 @@
 //! (`framework/migrations.zig`).
 //!
 //! What goes, in this order: what the database holds (it is cut to
-//! nothing), the write-ahead log, SQLite's own two files, the database.
+//! nothing), the folder of packed files, the write-ahead log, SQLite's
+//! own two files, the database.
 //! Cut first, so that one stopped after any of the steps leaves no
 //! database that half works: an empty one is refused by a start, and the
 //! command can be given again.
@@ -24,6 +25,7 @@ const assert = std.debug.assert;
 
 const data_folder = @import("data_folder.zig");
 const database_lock = @import("framework/database_lock.zig");
+const pack_start = @import("pack_start.zig");
 const wal_suffix = @import("framework/wal.zig").file_suffix;
 
 pub const Error = error{ Refused, OutOfMemory } || std.io.AnyWriter.Error;
@@ -83,6 +85,16 @@ pub fn reset(
         try errors.print("error: {s} could not be cut: {}. Nothing was deleted\n", .{ db, err });
         return error.Refused;
     };
+    // The files people added in development. The key that signed their names
+    // is in the database, so without it none of them has a name.
+    const packs = try std.mem.concat(arena, u8, &.{ db, pack_start.folder_suffix });
+    if (std.fs.cwd().statFile(packs)) |_| {
+        std.fs.cwd().deleteTree(packs) catch |err| {
+            try half_done_write(errors, data, db, packs, err);
+            return error.Refused;
+        };
+        try out.print("deleted {s}\n", .{packs});
+    } else |_| {} // There is none, or the database's own turn says why.
     for ([_][]const u8{ wal_suffix, "-wal", "-shm", "" }) |suffix| {
         const path = try std.mem.concat(arena, u8, &.{ db, suffix });
         std.fs.cwd().deleteFile(path) catch |err| switch (err) {
@@ -109,7 +121,7 @@ fn half_done_write(
     data: []const u8,
     db: []const u8,
     path: []const u8,
-    err: std.fs.Dir.DeleteFileError,
+    err: anyerror,
 ) Error!void {
     assert(path.len > db.len or std.mem.eql(u8, path, db));
     try errors.print(
@@ -152,6 +164,8 @@ test "schema reset: refused while a server holds the lock, then deletes" {
     };
     const database = sqlite_header ++ "the pages";
     for (files ++ kept) |name| try tmp.dir.writeFile(.{ .sub_path = name, .data = database });
+    try tmp.dir.makeDir("tiger_web.db.packs");
+    try tmp.dir.writeFile(.{ .sub_path = "tiger_web.db.packs/photo", .data = "a picture" });
 
     var said = std.ArrayList(u8).init(arena);
     const server = try database_lock.acquire(try arena.dupeZ(u8, db), .existing);
@@ -166,12 +180,13 @@ test "schema reset: refused while a server holds the lock, then deletes" {
     for (files ++ kept) |name| {
         try std.testing.expectEqualStrings(database, try tmp.dir.readFileAlloc(arena, name, 64));
     }
+    _ = try tmp.dir.statFile("tiger_web.db.packs/photo");
     std.posix.close(server);
 
     refused.clearRetainingCapacity();
     try reset(arena, said.writer().any(), refused.writer().any(), dir);
     try std.testing.expectEqualStrings("", refused.items);
-    for (files) |name| {
+    for (files ++ [_][]const u8{"tiger_web.db.packs"}) |name| {
         try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(name));
     }
     for (kept) |name| _ = try tmp.dir.statFile(name);

@@ -83,6 +83,41 @@ export function streamRefusalSend(res, retryMs) {
   res.socket.end(streamRefusalOf(retryMs))
 }
 
+// The pass a page is given, the bytes, and the name when the store has them
+// (src/framework/pack_pass.zig, which writes these texts).
+const packsNone = () => ({ stored: new Map(), cut: 0, lost: 0, late: 0, status: 200, refused: null })
+async function packAnswer(req, res, pathname, ctl) {
+  const parts = []
+  for await (const part of req) parts.push(part)
+  const bytes = Buffer.concat(parts)
+  const { packs, log } = ctl
+  const say = (said) => {
+    res.writeHead(200, { 'content-type': 'application/json', connection: 'close' })
+    res.end(JSON.stringify(said))
+  }
+  if (req.method === 'PUT') {
+    log.push({ kind: 'pack-put', headers: req.headers })
+    if (packs.status !== 200) { res.writeHead(packs.status); return res.end() }
+    if (packs.cut > 0) { packs.cut--; return req.socket.destroy() }
+    packs.stored.set(pathname, bytes.toString())
+    if (packs.lost > 0) { packs.lost--; return req.socket.destroy() }
+    res.writeHead(200, { 'content-length': 0, connection: 'close' })
+    return res.end()
+  }
+  const body = JSON.parse(bytes.toString())
+  if (pathname === '/kissly-pack') {
+    log.push({ kind: 'pack-ask', body })
+    if (packs.refused !== null) return say({ refused: 'too_large', words: packs.refused, after_s: 0 })
+    const pass = `kissly-pack/${++ctl.references}.jpg`
+    return say({ put: `/${pass}`, headers: { 'content-encoding': 'identity',
+      'content-type': 'image/jpeg', 'if-none-match': '*' }, pass })
+  }
+  log.push({ kind: 'pack-done' })
+  if (packs.late > 0) { packs.late--; return say({ again_ms: 20, why: 'not_there' }) }
+  if (!packs.stored.has(`/${body.pass}`)) return say({ again_ms: 20, why: 'not_there' })
+  return say({ name: `/kissly-pack/name-of-${packs.stored.get(`/${body.pass}`)}` })
+}
+
 function database() {
   return {
     things: [],
@@ -122,6 +157,12 @@ export function standIn(engineFile) {
     // noticeFor: an action -> the framework's notice its calls are answered
     // with, the action run first only for `saved_not_shown`.
     throwIn: new Set(), noticeFor: new Map(), pollRetryMs: null,
+    // Packed files (`packAnswer`): what the store has, and what goes wrong
+    // for the next so many uploads. `cut`: the connection closed, nothing
+    // kept; `lost`: kept, and the answer lost; `late`: kept, and not there
+    // for so many questions; `status`: every upload refused with it;
+    // `refused`: the answer to every request for a pass.
+    packs: packsNone(),
   }
   const db = () => ctl.db
   const routes = routesOf(db)
@@ -390,6 +431,7 @@ export function standIn(engineFile) {
       res.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'public, max-age=31536000, immutable' })
       return res.end(`body { --style-version: ${version}; } #title { color: rgb(${(version * 40) % 256}, 0, 0); }`)
     }
+    if (pathname.startsWith('/kissly-pack')) return packAnswer(req, res, pathname, ctl)
     if (pathname === '/favicon.ico') { res.writeHead(204); return res.end() }
     const request = req.headers['kissly-request']
     const visitor = cookies(req).kv ?? 'anonymous'
@@ -427,7 +469,7 @@ export function standIn(engineFile) {
     const info = {
       kind: 'call', op: found?.route.op ?? null, id: found?.id ?? null, order, query: Object.fromEntries(url.searchParams), url: req.url, stream: wantsStream,
     }
-    ctl.log.push({ kind: wantsStream ? 'stream-request' : 'call', url: req.url, order, op: info.op, build: req.headers['kissly-build'] })
+    ctl.log.push({ kind: wantsStream ? 'stream-request' : 'call', url: req.url, order, op: info.op, body, build: req.headers['kissly-build'] })
     if (req.headers['kissly-build'] !== ctl.build) {
       return callSend(res, { ...info, notice: 'out-of-date' }, eventFor(noticeItems('out_of_date', null)))
     }
@@ -451,6 +493,7 @@ export function standIn(engineFile) {
       ctl.throwIn.clear()
       ctl.noticeFor.clear()
       ctl.pollRetryMs = null
+      ctl.packs = packsNone()
       gate.rules.length = 0
       for (const entry of gate.held.splice(0)) if (entry.kind === 'call') entry.deliver()
       for (const stream of [...streams.values()]) streamClose(stream, 'reset')

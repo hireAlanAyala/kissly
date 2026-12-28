@@ -339,6 +339,21 @@ pub const Cause = enum(u8) {
     /// (`saves.clock_ahead_max_ms`): one of the two times is wrong, and
     /// the save was not tried.
     clock_behind = 42,
+    /// What a handle saves, or gives a worker, names a packed file that
+    /// was added longer ago than `pack_store.claim_ms` and that no save
+    /// named: it may be deleted any moment. The transaction was rolled
+    /// back. Its text says which write, and which file by the name its
+    /// store has for it, which opens nothing.
+    pack_expired = 43,
+    /// The same of a private file that a save did name, by a handle none
+    /// of whose rows held the name: whoever sent it may be someone who
+    /// may not see the file. As for `pack_expired`.
+    pack_private = 44,
+    /// A render answered with a packed file (`page.pack`) that cannot be
+    /// shown: its name is none of this server's, or the page's script
+    /// asked, which can be given no file. Nothing of the answer was
+    /// applied. Its text says which.
+    pack_not_shown = 45,
 
     /// The cause of a route that turned a request away, or null when no
     /// action's did: nothing is recorded of an address no route takes.
@@ -430,6 +445,15 @@ pub const Cause = enum(u8) {
         };
     }
 
+    /// The text of these is the server's, about the packed file that a
+    /// save may not name (`server_packs.zig`). Always there.
+    pub fn of_pack(cause: Cause) bool {
+        return switch (cause) {
+            .pack_expired, .pack_private => true,
+            else => false,
+        };
+    }
+
     /// The cause of a failure the sidecar answered, by its class
     /// (`protocol.FailureClass`): a worker's run's (`worker`) or a
     /// phase's. A throw keeps the cause it had before protocol 26.
@@ -489,6 +513,9 @@ pub fn kind_of(cause: Cause) Kind {
         .route_null,
         .route_nothing,
         .route_id_malformed,
+        .pack_expired,
+        .pack_private,
+        .pack_not_shown,
         => .application,
         .answer_over_limit,
         .handle_refused,

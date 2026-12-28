@@ -66,6 +66,9 @@ pub const Oddity = enum {
     /// Does what it is asked, and says 500 every time.
     failing,
     bucket_gone,
+    /// The key may not.
+    put_denied,
+    delete_denied,
 };
 
 pub const BucketServer = struct {
@@ -86,6 +89,8 @@ pub const BucketServer = struct {
     manner: Manner,
     manner_left: u32,
     oddity: Oddity,
+    /// How far its clock is ahead of this machine's.
+    clock_ahead_s: i64,
     counts: Counts,
 
     pub const Counts = struct {
@@ -115,6 +120,7 @@ pub const BucketServer = struct {
             .manner = .good,
             .manner_left = 0,
             .oddity = .none,
+            .clock_ahead_s = 0,
             .counts = .{},
         };
         errdefer server.listener.deinit();
@@ -168,6 +174,13 @@ pub const BucketServer = struct {
         defer server.mutex.unlock();
 
         server.oddity = oddity;
+    }
+
+    pub fn clock_set(server: *BucketServer, ahead_s: i64) void {
+        server.mutex.lock();
+        defer server.mutex.unlock();
+
+        server.clock_ahead_s = ahead_s;
     }
 
     pub fn counted(server: *BucketServer) Counts {
@@ -309,25 +322,29 @@ pub const BucketServer = struct {
         var fault: ?Fault = null;
         var reply: Reply = undefined;
         var oddity: Oddity = undefined;
+        var now_s = std.time.timestamp();
         {
             server.mutex.lock();
             defer server.mutex.unlock();
 
             server.counts.requests += 1;
             oddity = server.oddity;
+            now_s += server.clock_ahead_s;
             var done = true;
             if (server.prng.chance(server.faults)) {
                 server.counts.faults += 1;
                 fault = server.prng.enum_uniform(Fault);
                 done = server.prng.boolean();
             }
-            if (done) reply = try server.perform(arena.allocator(), request, body);
+            if (done) {
+                reply = try server.perform(arena.allocator(), request, body, now_s);
+            }
         }
         if (fault) |f| switch (f) {
             .lost => return error.Closed,
             .failed => reply = .{ .status = 500, .code = "InternalError" },
         };
-        try reply_write(session, request, &reply, oddity, arena.allocator());
+        try reply_write(session, request, &reply, oddity, now_s, arena.allocator());
     }
 
     fn perform(
@@ -335,9 +352,10 @@ pub const BucketServer = struct {
         arena: std.mem.Allocator,
         request: *Request,
         body: []const u8,
+        now_s: i64,
     ) !Reply {
         const mine = server.account();
-        if (try request.refusal(&mine, arena)) |code| {
+        if (try request.refusal(&mine, now_s, arena)) |code| {
             server.counts.forbidden += 1;
             return .{ .status = 403, .code = code };
         }
@@ -348,6 +366,7 @@ pub const BucketServer = struct {
         const key = place[1..];
 
         if (std.mem.eql(u8, request.method(), "PUT")) {
+            if (server.oddity == .put_denied) return .{ .status = 403, .code = "AccessDenied" };
             // The real one holds to it although it is only a header.
             const once = std.mem.eql(u8, request.header("if-none-match") orelse "", "*");
             if (server.objects.contains(key)) {
@@ -365,6 +384,7 @@ pub const BucketServer = struct {
             return .{ .status = 200 };
         }
         if (std.mem.eql(u8, request.method(), "DELETE")) {
+            if (server.oddity == .delete_denied) return .{ .status = 403, .code = "AccessDenied" };
             if (server.objects.fetchSwapRemove(key)) |removed| {
                 server.gpa.free(removed.key);
                 server.gpa.free(removed.value);
@@ -419,6 +439,7 @@ fn reply_write(
     request: *const Request,
     reply: *const BucketServer.Reply,
     oddity: Oddity,
+    now_s: i64,
     arena: std.mem.Allocator,
 ) !void {
     const head_only = std.mem.eql(u8, request.method(), "HEAD");
@@ -435,7 +456,7 @@ fn reply_write(
         if (head_only and !std.mem.eql(u8, accepted, "identity")) length_said = false;
     }
     switch (oddity) {
-        .none, .list_out_of_order, .bucket_gone => {},
+        .none, .list_out_of_order, .bucket_gone, .put_denied, .delete_denied => {},
         .head_without_length => if (head_only) {
             length_said = false;
         },
@@ -457,7 +478,9 @@ fn reply_write(
     if (length_said and status != 204) {
         try writer.print("content-length: {d}\r\n", .{body.len});
     }
-    try writer.writeAll("\r\n");
+    try writer.writeAll("Date: ");
+    try date_write(writer, now_s);
+    try writer.writeAll("\r\n\r\n");
     try session.write(head.items);
     if (!head_only and status != 204) try session.write(body);
 }
@@ -537,11 +560,11 @@ const Request = struct {
     fn refusal(
         request: *const Request,
         account: *const pack_sign.Account,
+        now_s: i64,
         arena: std.mem.Allocator,
     ) !?[]const u8 {
         const denied = "AccessDenied";
         const wrong = "SignatureDoesNotMatch";
-        const now_s = std.time.timestamp();
         var signed_query = request.query_text();
         var names: []const u8 = undefined;
         var given: []const u8 = undefined;
@@ -583,6 +606,26 @@ const Request = struct {
     }
 };
 
+/// `Fri, 24 May 2013 00:00:00 GMT`.
+fn date_write(writer: anytype, seconds: i64) !void {
+    const epoch: std.time.epoch.EpochSeconds = .{ .secs = @intCast(seconds) };
+    const year_day = epoch.getEpochDay().calculateYearDay();
+    const month_day = year_day.calculateMonthDay();
+    const time = epoch.getDaySeconds();
+    // 1970 began on a Thursday.
+    const weekday = 3 * ((@as(usize, epoch.getEpochDay().day) + 3) % 7);
+    const month = 3 * (@as(usize, month_day.month.numeric()) - 1);
+    try writer.print("{s}, {d:0>2} {s} {d:0>4} {d:0>2}:{d:0>2}:{d:0>2} GMT", .{
+        "MonTueWedThuFriSatSun"[weekday..][0..3],
+        month_day.day_index + 1,
+        "JanFebMarAprMayJunJulAugSepOctNovDec"[month..][0..3],
+        year_day.year,
+        time.getHoursIntoDay(),
+        time.getMinutesIntoHour(),
+        time.getSecondsIntoMinute(),
+    });
+}
+
 /// The seconds of `20130524T000000Z`, which the client wrote.
 fn date_read(date: []const u8) i64 {
     assert(date.len == 16);
@@ -605,6 +648,10 @@ fn date_read(date: []const u8) i64 {
 }
 
 test "bucket server: a date read back" {
+    var buffer: [40]u8 = undefined;
+    var stream = std.io.fixedBufferStream(&buffer);
+    try date_write(stream.writer(), 1_369_353_600);
+    try std.testing.expectEqualStrings("Fri, 24 May 2013 00:00:00 GMT", stream.getWritten());
     try std.testing.expectEqual(1_369_353_600, date_read("20130524T000000Z"));
     try std.testing.expectEqual(1_709_251_199, date_read("20240229T235959Z"));
 }

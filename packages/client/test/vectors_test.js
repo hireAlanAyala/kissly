@@ -128,7 +128,7 @@ assert.equal(await bytesOf('/refusal', { kind: 'refusal', retryMs: vectors.strea
 http_checks += 1
 // The notices: the stand-in's element in an event under the vector's stamp
 // (its sum is the Zig server's checksum), no cookie, no reference.
-assert.equal(vectors.notices.length, 5)
+assert.equal(vectors.notices.length, 7)
 for (const { notice, response } of vectors.notices) {
   const stamp = /\ndata: at ([0-9a-f]{32} [0-9a-f]{32})\n/.exec(response)[1]
   assert.equal(stamp.split(' ')[0], vectors.build, `${notice}: the server's build`)

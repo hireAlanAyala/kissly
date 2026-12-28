@@ -88,6 +88,7 @@ const Project = struct {
         &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{.charged}, &.{}, &.{},
     };
     pub const request_body_max = 4096;
+    pub const uses_pack = true;
 };
 
 /// `receipts` are the server's: an id, and a code, that no step names.
@@ -95,7 +96,7 @@ const Project = struct {
 const tables_sql =
     \\PRAGMA journal_mode = OFF;
     \\PRAGMA synchronous = OFF;
-    \\CREATE TABLE lamps (id TEXT PRIMARY KEY, name TEXT NOT NULL,
+    \\CREATE TABLE lamps (id TEXT PRIMARY KEY, name TEXT NOT NULL, photo TEXT,
     \\  stock INTEGER CHECK (stock BETWEEN 0 AND 100));
     \\CREATE TABLE orders (id TEXT PRIMARY KEY, state TEXT CHECK (state IN ('open', 'paid')),
     \\  note TEXT, charge TEXT NOT NULL DEFAULT '');
@@ -104,7 +105,7 @@ const tables_sql =
     \\  PRIMARY KEY (order_id, lamp_id));
     \\CREATE TABLE receipts (id TEXT PRIMARY KEY, shop TEXT NOT NULL, order_id TEXT NOT NULL UNIQUE,
     \\  code TEXT NOT NULL);
-    \\INSERT INTO lamps VALUES ('00000000000000000000000000000001', 'First', 3);
+    \\INSERT INTO lamps VALUES ('00000000000000000000000000000001', 'First', NULL, 3);
 ;
 
 const stories = [_][]const u8{
@@ -126,7 +127,8 @@ const stories = [_][]const u8{
     \\at 2026-01-05 09:00
     \\zoe GET /lamps?q=red%20one
     \\    -> search_lamps ok
-    \\zoe POST /lamps {"id": "$red", "name": "Red one", "stock": 1, "gift": true}
+    \\zoe packs $photo jpg 4821 public
+    \\zoe POST /lamps {"id": "$red", "name": "Red one", "photo": "$photo", "gift": true}
     \\    -> make_lamp ok
     \\after 10m
     \\zoe POST /orders {"id": "$mine", "lines": [{"lamp": "$red", "quantity": 1}]}
@@ -153,6 +155,9 @@ const Stats = struct {
     lists_long: u64 = 0,
     names_most: u64 = 0,
     ids_shared: u64 = 0,
+    /// Files added, and the lamps that were given one.
+    packs: u64 = 0,
+    photos: u64 = 0,
 };
 
 pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
@@ -186,10 +191,10 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         try event_run(arena_state.allocator(), &prng, dir, &inputs, &endings, &stats);
     }
     log.info("check_random fuzz: runs={d} steps={d} requests={d} ends={d} lets={d} afters={d} " ++
-        "orders={d} lists_long={d} names_most={d} ids_shared={d}", .{
+        "orders={d} lists_long={d} names_most={d} ids_shared={d} packs={d} photos={d}", .{
         stats.runs,       stats.steps,      stats.requests, stats.ends,
         stats.lets,       stats.afters,     stats.orders,   stats.lists_long,
-        stats.names_most, stats.ids_shared,
+        stats.names_most, stats.ids_shared, stats.packs,    stats.photos,
     });
     if (events_max >= 500) coverage_check(&stats);
 }
@@ -206,6 +211,10 @@ fn coverage_check(stats: *const Stats) void {
     assert(stats.orders > 0);
     assert(stats.lists_long > 0);
     assert(stats.ids_shared > 0);
+    // More than the one that the story adds, once a run at most: the
+    // requests that are made up add theirs.
+    assert(stats.packs > stats.runs);
+    assert(stats.photos > 0);
 }
 
 /// What the tests teach, as `check_main.zig` has it taught.
@@ -285,6 +294,7 @@ const Made = struct {
     outcomes: []const Outcome,
     names: usize,
     orders: u32,
+    photos: u32,
     /// The ends the run itself made, by how: threw, no answer, timed out,
     /// named.
     ends_how: [4]u64,
@@ -405,6 +415,7 @@ fn steps_make(
         .outcomes = outcomes.items,
         .names = stand.values.names.count(),
         .orders = try stand.count("SELECT count(*) FROM orders"),
+        .photos = try stand.count("SELECT count(*) FROM lamps WHERE photo LIKE '/kissly-pack/%'"),
         .ends_how = ends_how,
         .quiet_ends = quiet_ends,
     };
@@ -414,6 +425,7 @@ fn stats_add(arena: std.mem.Allocator, stats: *Stats, made: *const Made) !void {
     stats.runs += 1;
     stats.steps += made.steps.len;
     stats.orders += made.orders;
+    stats.photos += made.photos;
     stats.names_most = @max(stats.names_most, made.names);
     for (&stats.ends_how, made.ends_how) |*count, more| count.* += more;
     stats.quiet_ends += made.quiet_ends;
@@ -435,6 +447,7 @@ fn stats_add(arena: std.mem.Allocator, stats: *Stats, made: *const Made) !void {
         .worker_end => stats.ends += 1,
         .let => stats.lets += 1,
         .after => stats.afters += 1,
+        .packs => stats.packs += 1,
         .at, .expect => {},
         // The random requests write none.
         .plays => unreachable,
@@ -557,6 +570,15 @@ const Stand = struct {
                 stand.values.give(let.name.text, let.name.text, .{ .text = text });
                 return .read;
             },
+            .packs => |*packs| {
+                // Another name each run, as the server's.
+                const text = try std.fmt.allocPrint(stand.arena, "/kissly-pack/{x:0>32}.{s}", .{
+                    stand.random.int(u128),
+                    @tagName(packs.extension),
+                });
+                stand.values.give(packs.name.text, packs.name.text, .{ .text = text });
+                return .read;
+            },
             .at, .after => return .read,
             .expect, .plays => unreachable,
         }
@@ -641,7 +663,9 @@ const Stand = struct {
             .make_lamp => {
                 const name = text_field(&body, "name") orelse return;
                 if (stdx.parse_uuid(own) == null) return;
-                try stand.write("INSERT OR IGNORE INTO lamps VALUES (?1, ?2, 1)", &.{ own, name });
+                try stand.write("INSERT OR IGNORE INTO lamps VALUES (?1, ?2, ?3, 1)", &.{
+                    own, name, text_field(&body, "photo") orelse "",
+                });
             },
             .drop_lamp => try stand.write("DELETE FROM lamps WHERE id = ?1", &.{id}),
             .place_order => try stand.order_place(own, &body),

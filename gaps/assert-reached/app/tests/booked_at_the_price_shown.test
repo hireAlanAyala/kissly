@@ -1,0 +1,15 @@
+test: an hour is booked once, at the price the page showed
+
+ann POST /rooms/$room {"name": "Room 1", "hour_cents": 1200, "capacity": 4}
+    -> add_room ok
+ann POST /bookings/$first {"room": "$room", "day": 3, "hour": 18, "people": 4, "total_cents": 1200}
+    -> book ok
+bob POST /bookings/$second {"room": "$room", "day": 3, "hour": 18, "people": 2, "total_cents": 1200}
+    -> book taken
+    shows "That hour is taken."
+bob POST /bookings/$second {"room": "$room", "day": 3, "hour": 19, "people": 2, "total_cents": 1000}
+    -> book price_changed
+bob POST /bookings/$second {"room": "$room", "day": 3, "hour": 19, "people": 5, "total_cents": 1200}
+    -> book too_many
+bob POST /bookings/$second {"room": "$room", "day": 3, "hour": 19, "people": 2, "total_cents": 1200}
+    -> book ok

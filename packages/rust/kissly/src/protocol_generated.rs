@@ -29,7 +29,7 @@ pub const SQL_MAX: usize = 4096;
 /// The most writes of one handle.
 pub const WRITES_MAX: usize = 21;
 /// The protocol's version, sent in READY.
-pub const PROTOCOL_VERSION: u16 = 28;
+pub const PROTOCOL_VERSION: u16 = 29;
 /// The bytes of a READY frame.
 pub const READY_FRAME_SIZE: usize = 48;
 /// The most worker dispatches of one handle.
@@ -72,6 +72,8 @@ pub const ITEMS_MAX: usize = 16;
 pub const JSON_DEPTH_MAX: usize = 16;
 /// The most bytes of a selector.
 pub const SELECTOR_MAX: usize = 256;
+/// The most bytes of the name a packed file is saved under.
+pub const PACK_DOWNLOAD_MAX: usize = 100;
 /// The largest buffer the server writes an answer from.
 pub const RESPONSE_LARGE_MAX: usize = 131072;
 
@@ -519,11 +521,13 @@ pub enum ItemKind {
     After = 7,
     /// `remove`
     Remove = 8,
+    /// `pack`
+    Pack = 9,
 }
 
 impl ItemKind {
     /// Every one, in the order the server declares them.
-    pub const ALL: [ItemKind; 8] = [
+    pub const ALL: [ItemKind; 9] = [
         ItemKind::Html,
         ItemKind::Js,
         ItemKind::Signals,
@@ -532,6 +536,7 @@ impl ItemKind {
         ItemKind::Before,
         ItemKind::After,
         ItemKind::Remove,
+        ItemKind::Pack,
     ];
 
     /// The one whose value is `value`.
@@ -545,6 +550,7 @@ impl ItemKind {
             6 => Some(ItemKind::Before),
             7 => Some(ItemKind::After),
             8 => Some(ItemKind::Remove),
+            9 => Some(ItemKind::Pack),
             _ => None,
         }
     }
@@ -560,6 +566,7 @@ impl ItemKind {
             ItemKind::Before => "before",
             ItemKind::After => "after",
             ItemKind::Remove => "remove",
+            ItemKind::Pack => "pack",
         }
     }
 }

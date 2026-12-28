@@ -117,6 +117,7 @@ pub const Extension = enum {
 };
 
 pub const extension_size_max = 4;
+const extension_size_min = 3;
 
 const mac_size = 16;
 const time_digits = 12;
@@ -129,6 +130,8 @@ const mac_digits = mac_size * 2;
 const stem_size = 1 + time_digits + 1 + random_digits + 1 + size_digits;
 
 pub const name_size_max = prefix.len + stem_size + 1 + mac_digits + 1 + extension_size_max;
+/// No text shorter than this has a name in it, whatever it was made of.
+pub const name_size_min = word.len + 1 + stem_size + 1 + mac_digits + 1 + extension_size_min;
 pub const key_size_max = key_prefix.len + stem_size + 1 + extension_size_max;
 
 /// The latest time the digits hold: the year 10889.
@@ -140,12 +143,14 @@ comptime {
     @setEvalBranchQuota(10_000);
     assert(name_size_max == 106);
     assert(key_size_max == 72);
+    assert(name_size_min == 104);
     assert(std.mem.indexOfScalar(u8, mac_label, 0) == null);
     // The mac's message is one block of SHA-256: with its end (one byte)
     // and its length (eight).
     assert(mac_label.len + 1 + 1 + 6 + 16 + 4 + extension_size_max + 1 + 8 <= 64);
     for (std.enums.values(Extension)) |a| {
         assert(@tagName(a).len <= extension_size_max);
+        assert(@tagName(a).len >= extension_size_min);
         for (std.enums.values(Extension)) |b| {
             if (a != b) assert(!std.mem.startsWith(u8, @tagName(a), @tagName(b)));
         }

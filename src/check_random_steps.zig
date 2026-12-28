@@ -34,6 +34,7 @@ const check_random_inputs = @import("check_random_inputs.zig");
 const check_random_tables = @import("check_random_tables.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
+const pack_name = @import("framework/pack_name.zig");
 const sqlite = @import("framework/sqlite.zig");
 const stdx = @import("stdx");
 
@@ -88,6 +89,11 @@ const quiet_cron_runs_max = 64;
 const words = [_][]const u8{
     "alder", "birch", "cedar", "elm", "fir", "hazel", "maple", "oak", "pine", "willow",
 };
+
+/// Of a hundred requests with a file in them, those whose file is added
+/// first. The others say another text in its place, as somebody who writes
+/// the request by hand does: the action has to take both.
+const packs_first = 80;
 
 /// The ways a value is chosen. Each run weighs them anew.
 const Way = enum {
@@ -174,6 +180,10 @@ const Context = struct {
     worker: bool = false,
     /// The worker's id, as its step says it.
     worker_id: []const u8 = "",
+    /// Who sends it, and so who adds its files.
+    who: []const u8,
+    /// The files its test adds.
+    packs: []const check_steps.Packs = &.{},
 };
 
 /// A worker that runs, as the server has it.
@@ -375,9 +385,12 @@ pub const Generator = struct {
                 }
                 try generator.names_rename(&step.action, &taken, &renamed);
                 if (taken.count() + renamed.count() > names_max) break;
-                if (step.action == .request) {
-                    if (!try generator.person_add(step.action.request.who.text)) break;
-                }
+                const who: ?check_steps.Word = switch (step.action) {
+                    .request => |*request| request.who,
+                    .packs => |*packs| packs.who,
+                    else => null,
+                };
+                if (who) |known| if (!try generator.person_add(known.text)) break;
                 try steps.append(arena, .{
                     .line = .{ .text = "" },
                     .action = try story_action(arena, &step.action, &renamed),
@@ -412,6 +425,9 @@ pub const Generator = struct {
             .worker_end => |*end| if (end.ending == .named) {
                 if (end.ending.named.data) |data| texts.push(data.text);
             },
+            .packs => |*packs| texts.push(
+                try std.mem.concat(arena, u8, &.{ "$", packs.name.text }),
+            ),
             .expect, .at, .after => {},
             .plays => unreachable,
         }
@@ -722,13 +738,14 @@ pub const Generator = struct {
             generator.pursuit = null;
             return false;
         };
+        const who = if (generator.chance(80)) pursuit.row.who else generator.person();
         var context: Context = .{
             .action = choice.action,
             .vary = generator.vary,
             .junk = 0,
             .focus = pursuit.row,
+            .who = who,
         };
-        const who = if (generator.chance(80)) pursuit.row.who else generator.person();
         const request = try generator.request_make(&context, who);
         generator.request_last = @intCast(generator.sent.items.len);
         try generator.sent.append(generator.arena, request);
@@ -871,7 +888,13 @@ pub const Generator = struct {
         const data = template.data orelse return ending;
         // What the test calls the worker's id is this one's.
         const own = try name_replaced(arena, data, template.id, id);
-        ending.named.data = .{ .text = try generator.worker_data(action_name, own, id, digits) };
+        ending.named.data = .{ .text = try generator.worker_data(
+            action_name,
+            own,
+            id,
+            digits,
+            template.packs,
+        ) };
         return ending;
     }
 
@@ -879,13 +902,14 @@ pub const Generator = struct {
     /// rows it names are this run's, and what it makes (a charge's id,
     /// which the table lets one order have) is made anew, so that no two
     /// ends of a run say the same. `id` is the worker's, as the data
-    /// names it.
+    /// names it, and `packs` the files that the test it is from adds.
     fn worker_data(
         generator: *Generator,
         action_name: []const u8,
         data: json.Value,
         id: []const u8,
         digits: []const u8,
+        packs: []const check_steps.Packs,
     ) ![]const u8 {
         const arena = generator.arena;
         // Nothing was learned of an action whose data names no row: its
@@ -901,6 +925,8 @@ pub const Generator = struct {
             .junk = 0,
             .worker = true,
             .worker_id = try std.mem.concat(arena, u8, &.{ "$", id }),
+            .who = generator.person(),
+            .packs = packs,
         };
         try context.used.put(arena, digits, {});
         return data_text(arena, try generator.value_make(&context, "body", data));
@@ -928,12 +954,16 @@ pub const Generator = struct {
             if (name.value == .text) break name.value.text;
         } else null;
         if (digits != null and end.ending == .named) if (end.ending.named.data) |data| {
-            copy.ending.named.data = .{ .text = try generator.worker_data(
-                end.ending.named.action.text,
-                try check_random_inputs.json_read(generator.arena, data.text),
-                end.id.text,
-                digits.?,
-            ) };
+            copy.ending.named.data = .{
+                .text = try generator.worker_data(
+                    end.ending.named.action.text,
+                    try check_random_inputs.json_read(generator.arena, data.text),
+                    end.id.text,
+                    digits.?,
+                    // The run has added them already, by names of its own.
+                    &.{},
+                ),
+            };
         };
         try generator.step_add(.{ .worker_end = copy });
         return generator.made.items;
@@ -969,6 +999,7 @@ pub const Generator = struct {
             .vary = generator.vary,
             .junk = generator.junk,
             .focus = focus,
+            .who = who,
         };
         if (generator.plan) |*plan| {
             who = plan.who;
@@ -996,6 +1027,7 @@ pub const Generator = struct {
             if (generator.plan != null) return null;
         }
         context.action = chosen.action;
+        context.who = who;
         return try generator.request_make(&context, who);
     }
 
@@ -1145,6 +1177,7 @@ pub const Generator = struct {
         const action = context.action;
         const templates = action.templates.items;
         const template = &templates[generator.prng.index(templates)];
+        context.packs = template.packs;
         const path = try generator.path_make(context, template.path);
         var body: ?[]const u8 = null;
         if (template.body) |recorded| {
@@ -1218,6 +1251,7 @@ pub const Generator = struct {
         recorded: []const u8,
     ) !?[]const u8 {
         if (context.worker and std.mem.eql(u8, recorded, context.worker_id)) return recorded;
+        if (try generator.pack_text(context, recorded)) |text| return text;
         const found = context.action.names(place) orelse {
             if (!check_random_inputs.id_or_name(recorded)) return null;
             // A code or a token that its test read back: the one of the
@@ -1255,6 +1289,60 @@ pub const Generator = struct {
             else => unreachable,
         };
         return text orelse try generator.invented(recorded, key);
+    }
+
+    /// The name of a file like the one this place names in its test, which
+    /// a step before this one adds; null when it names none, or this one is
+    /// to have another text.
+    fn pack_text(
+        generator: *Generator,
+        context: *const Context,
+        recorded: []const u8,
+    ) !?[]const u8 {
+        const arena = generator.arena;
+        if (context.worker and generator.pack_known(recorded)) return recorded;
+        const packs = packs_find(context, recorded) orelse return null;
+        // What a worker made is there: it is the project's own code.
+        if (!context.worker and !generator.chance(packs_first)) return null;
+        const name = try generator.name_new(packs.name.text) orelse return null;
+        const text = try std.mem.concat(arena, u8, &.{ "$", name });
+        var step = packs.*;
+        step.who = .{ .text = context.who };
+        step.name = .{ .text = name };
+        try generator.step_add(.{ .packs = step });
+        // What it is called is known once it is there. Until then nothing in
+        // a row is equal to it.
+        try generator.names.append(arena, .{
+            .name = name,
+            .shown = name,
+            .value = .{ .text = text },
+        });
+        return text;
+    }
+
+    /// Whether this is the `$name` of a file that this run has added: a
+    /// story's, whose own steps came before its worker's end.
+    fn pack_known(generator: *const Generator, recorded: []const u8) bool {
+        if (recorded.len < 2 or recorded[0] != '$') return false;
+        for (generator.names.items) |*name| {
+            if (!std.mem.eql(u8, name.name, recorded[1..])) continue;
+            return name.value == .text and
+                std.mem.startsWith(u8, name.value.text, pack_name.prefix);
+        }
+        return false;
+    }
+
+    /// The file a test adds under this `$name`: its own test's first, then
+    /// one of another test that sends this action.
+    fn packs_find(context: *const Context, recorded: []const u8) ?*const check_steps.Packs {
+        if (recorded.len < 2 or recorded[0] != '$') return null;
+        for (context.packs) |*packs| {
+            if (std.mem.eql(u8, packs.name.text, recorded[1..])) return packs;
+        }
+        for (context.action.templates.items) |*template| for (template.packs) |*packs| {
+            if (std.mem.eql(u8, packs.name.text, recorded[1..])) return packs;
+        };
+        return null;
     }
 
     /// Whether an id is sent as its test has it: half the time, when it
@@ -1965,6 +2053,11 @@ fn story_action(
             };
             return .{ .worker_end = copy };
         },
+        .packs => |*packs| {
+            var copy = packs.*;
+            copy.name = .{ .text = names.get(packs.name.text).? };
+            return .{ .packs = copy };
+        },
         .at, .after => return action.*,
         .expect, .plays => unreachable,
     }
@@ -2360,6 +2453,7 @@ test "random steps: a request is sent again where a repeat matters" {
         .action = inputs.actions.getPtr("light_lamp").?,
         .vary = 0,
         .junk = 0,
+        .who = "p0",
     };
     var request = try generator.request_make(&context, "p0");
     const people = [_][]const u8{ "p0", "p1", "p2", "p3", "p4", "p5" };

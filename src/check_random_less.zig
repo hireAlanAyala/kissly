@@ -12,16 +12,16 @@ const json = std.json;
 const Step = check_steps.Step;
 
 /// Those of `steps` that still mean what they did in `whole`: a step
-/// that uses what a `let` gave stands on it, and a `let` or a worker's
+/// that uses what a `let` or a `packs` gave stands on it, and a `let` or a worker's
 /// end on the names in it.
 pub fn steps_standing(
     arena: std.mem.Allocator,
     whole: []const Step,
     steps: []const Step,
 ) ![]const Step {
-    var lets: std.StringHashMapUnmanaged(void) = .empty;
+    var given: std.StringHashMapUnmanaged(void) = .empty;
     for (whole) |*step| {
-        if (step.action == .let) try lets.put(arena, step.action.let.name.text, {});
+        if (step.action.name_given()) |name| try given.put(arena, name.text, {});
     }
     var known: std.StringHashMapUnmanaged(void) = .empty;
     var standing: std.ArrayListUnmanaged(Step) = .empty;
@@ -32,12 +32,13 @@ pub fn steps_standing(
         const stands = while (keys.next()) |name| {
             if (known.contains(name.*)) continue;
             // Any name a request or a worker's data says first is a new
-            // id, but one that a `let` gives.
+            // id, but one that a step gives itself.
             const new = switch (step.action) {
-                .request => !lets.contains(name.*),
+                .request => !given.contains(name.*),
                 .let => |*let| std.mem.eql(u8, let.name.text, name.*),
                 .worker_end => |*end| !std.mem.eql(u8, end.id.text, name.*) and
-                    !lets.contains(name.*),
+                    !given.contains(name.*),
+                .packs => true, // Its own, and it has no other.
                 .at, .after, .expect, .plays => unreachable,
             };
             if (!new) break false;
@@ -108,6 +109,7 @@ pub fn step_names_add(
             try names.put(arena, end.id.text, {});
             if (end.ending == .named) if (end.ending.named.data) |data| texts.push(data.text);
         },
+        .packs => |*packs| try names.put(arena, packs.name.text, {}),
         .at, .after, .expect => {},
         .plays => unreachable,
     }
@@ -226,6 +228,23 @@ test "random less: a step stands on the names it uses" {
     // Without the `let`, what it gave is no new id.
     const fewer = [_]Step{ whole[0], whole[2] };
     try testing.expectEqual(@as(usize, 1), (try steps_standing(arena, whole, &fewer)).len);
+}
+
+test "random less: without its file, a request that names it is not sent" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const whole = try test_steps(arena,
+        \\ann packs $photo jpg 48213 public
+        \\ann POST /photos/$cat {"photo": "$photo"}
+        \\    -> add_photo ok
+        \\ann packs $other pdf 1 private
+    );
+    try testing.expectEqual(whole.len, (try steps_standing(arena, whole, whole)).len);
+    // `$photo` would be a new id there, and the request another.
+    try testing.expectEqual(@as(usize, 1), (try steps_standing(arena, whole, whole[1..])).len);
+    try testing.expectEqual(@as(usize, 2), (try steps_sharing(arena, whole[0..2], 1)).len);
 }
 
 test "random less: a step left out gives no name a value" {

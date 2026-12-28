@@ -1,12 +1,33 @@
 # `pack` and `unpack`: files too large for a request
 
 **Approved by the owner, 2026-12-26**: the five choices below, each as
-recommended. Files are private unless `{ public: true }`; a commit that
+recommended. Files are private unless `{ public: true }` (changed, below:
+it is always said); a commit that
 names an unfinished upload is refused whole; only uploads no commit named
 are deleted, after two hours; one address; both stores in MVP 2.0, the
 folder first and the cloud last (the last two changed: 4, 6 and 7 below).
 
-**Changed by the owner, later the same day** (from the review in
+**Changed by the owner, 2026-12-28: who may see a file is always said.**
+There is no default, in a page, a worker or a test:
+
+- In a page the build refuses `pack(file)` and `pack(file, {})`, and a
+  value that it cannot read as one of the two words, until the call says
+  `{ public: true }` or `{ public: false }`. It recommends private, unless
+  anybody with the address may see the file.
+- In a test the step says it too: `ann packs $photo jpg 48213 private`, or
+  `public`. A line without it is refused.
+- In a worker, the same ruling applied to its own `pack`, the same day:
+  `pack(bytes, { type: "image/jpeg", public: false })`. Without `public`
+  it is a type error, the build refuses it where the options are written
+  in the call (`worker_pack_access_missing`), and the call throws before
+  the server or the store is asked. A value that is worked out is allowed,
+  as a worker may be told by its data. No worker's own code runs in
+  `check`, so nothing there reaches the call.
+
+The reason: no hidden defaults. A choice with consequences is said, and
+the recommendation is documented. Where the text below has `pack(file, {})` in a page, this holds.
+
+**Changed by the owner, later on 2026-12-26** (from the review in
 `pack-text-review.md`; where the design below says otherwise, this holds):
 
 1. **The mac decides what is a file's name.** Text whose mac does not
@@ -116,8 +137,71 @@ is not seen.
 - [ ] Still silent here: a worker's `pack` makes "a name of its own kind"
   (section 2), and the ruled form has two letters, `p` and `v`. Another
   letter is text today, so one can be added.
-- [ ] What the server's start owes: the clock's check, core dumps off, the
-  random key's table, and a refusal without a bucket.
+- [x] What the server's start owes: the clock's check, core dumps off, the
+  random key's table, and a refusal without a bucket (second part).
+
+**Built, second part** (2026-12-27):
+
+- [x] The key, random and once, in the database (`tiger_web_pack_key`).
+- [x] The claim (`framework/server_packs.zig`), in the save's transaction and
+  before the log's entry. By ruling 1 it asks the mac and the table, never the
+  store: an upload that is not finished has no name to save. A save without a
+  name pays 31 nanoseconds; an application without `pack` has no search at all.
+- [x] Two causes, `pack_expired` and `pack_private`, each with its record, its
+  line and its words for the person.
+- [x] The pass, "done", and the limits of an hour (`pack_pass.zig`,
+  `pack_admission.zig`). "Done" is where the store is asked: a store that
+  cannot tell gets the page told to ask again, and the server waits for none.
+- [x] The folder takes the files in itself, in development
+  (`connection_upload.zig`), whatever their size.
+- [x] The start (`pack_start.zig`): the bucket is asked one question first. A
+  provider that cannot be reached is a warning, not a refusal.
+
+**Built, third part** (2026-12-28): an application takes a file end to end.
+
+- [x] The build writes `uses_pack` when a page's `pack`, a worker's `pack` or
+  `unpack`, or a render's `page.pack` is there, and an application without
+  them is compiled without any of this. A route under `/kissly-` was refused
+  already.
+- [x] The engine's `pack` (`packages/client/src/pack.js`): the files first,
+  then the action. A file that cannot be sent is the one error of any call,
+  `NotConfirmed` with `nothingChanged`, and a notice of its own words.
+- [x] A worker's `unpack` and `pack` (`packages/ts/src/pack.ts`,
+  `server_packs_workers.zig`), by a short-lived address.
+- [x] `page.pack`, and public files by their names (`server_packs_files.zig`).
+- [x] `dev` with the folder; `schema reset` deletes it with the database,
+  whose key its names were signed with.
+- [x] Expiry (`server_packs_expiry.zig`). Found while building it: a bucket
+  shared by two databases, or a site restored from a backup, would have had
+  files deleted that somebody's rows name. So each hour's files begin with a
+  random number that the database keeps, a server deletes only files that
+  begin with one of its own, and `restore` forgets those of the backup.
+- [x] The start asks the bucket to take a small file and to delete it: a key
+  that may only read is refused there, and not at a visitor's first upload.
+- [x] The hour's limits begin again with the server, and it is safe: nobody
+  outside can start one, and what was let in before is still deleted
+  (`pack_admission.zig` says it).
+- [x] The guide (`docs/guide/files.md`), whose app a test runs in a browser
+  (`examples/files`, `project_tests_files.zig`).
+
+- [x] `packs` in the tests of `check`, and in its own requests
+  (`check_steps.zig`, `check_run.zig`, `check_random_steps.zig`). The file
+  is in the memory store, of any size, without its bytes. An action that
+  answers with `page.pack` is asked for as a navigation.
+- [x] The build refuses a page's `pack` that does not say who may see the
+  file (`pack_check` in `client_build.zig`). It reads the page's markup and
+  signals scripts; a `.js` file of the project's assets is not read for its
+  calls, and there the engine's `pack` throws.
+
+Not built, and known:
+
+- [ ] A handle written in Zig cannot save an old private name again: it is
+  sent no CALL whose rows could show it.
+- [ ] `tiger-web pack list`, `copy` and `test`, to move a site between
+  buckets and to look at one.
+- [ ] The three words in Rust (`multi-language-adapters.md`).
+- [ ] A bucket's CORS rule is the operator's to set, from the guide, and
+  nothing checks it before a visitor's first upload fails.
 
 What follows is the design as approved. Two reviews of its first version,
 one in TigerBeetle's manner and one by GPT, are answered in section 9.
@@ -132,8 +216,8 @@ two reviews. Design only: nothing built, nothing run. **Read** is in the reposit
 ```ts
 // In the page. A photo anyone may see:
 await action.set_product_photo(productId, { image: pack(input.files[0], { public: true }) });
-// A document only some may see: empty options, so it is private.
-await action.add_payslip(id, { file: pack(input.files[0], {}) });
+// A document only some may see:
+await action.add_payslip(id, { file: pack(input.files[0], { public: false }) });
 ```
 
 ```ts
@@ -196,7 +280,8 @@ is one string, `/kissly-pack/<name>`, about 110 bytes, the same in a row whichev
 
 ## Five choices that are the owner's
 
-1. **`pack(file, {})` is private, `{ public: true }` is not; a private file is shown by `page.pack(name, {})` in a render.**
+1. (Changed by the owner, 2026-12-28: `pack` always says `{ public: true }` or `{ public: false }`, and `{}` is refused.)
+   **`pack(file, {})` is private, `{ public: true }` is not; a private file is shown by `page.pack(name, {})` in a render.**
    Recommended. It makes "who may see it" an ordinary action, needs no key in a handler, and is also how an application sends a CSV
    or a PDF. Otherwise: public files only in MVP 2.0, and the guide's first line says so.
 2. **A handle that writes or dispatches a name whose upload did not finish is refused whole**, found by the server looking for
@@ -206,7 +291,7 @@ is one string, `/kissly-pack/<name>`, about 110 bytes, the same in a row whichev
 4. **One address.** With the folder the server admits a request and hands the connection to the store process; there is no second
    port. Recommended, if the measurement holds; otherwise eight bounded upload states in the server's own loop.
 5. **Both stores in MVP 2.0, the folder first.** Recommended: the contract, the name and the pass are built for both from the first
-   commit, and the cloud side lands last because it rests on a measurement (below). One test word, `packs`, is also the owner's.
+   commit, and the cloud side lands last because it rests on a measurement (below). One test word, `packs`, is also the owner's (approved, 2026-12-28).
 
 ## The detail
 
@@ -332,9 +417,9 @@ logs the name it redirected, never the address.
   operator's own bucket, and prints the CORS rule the bucket needs: a correctness tool handed to the user.
 - **The simulator**: the server with the memory store. Three properties: an answered upload survives a crash; nothing claimed is
   ever deleted; no commit names an upload that did not finish.
-- **Written tests**: one step, `ann packs $photo jpg 48213`, makes a finished upload in the memory store; `$photo` is then its
+- **Written tests**: one step, `ann packs $photo jpg 48213 private` (or `public`, always said), makes a finished upload in the memory store; `$photo` is then its
   name in a body or a worker's end. A name written out by hand never finished, so its commit is refused: that case needs no word.
-  The format "does not grow" (read: `action-tests.md`), so this word is the owner's to approve.
+  The format "does not grow" (read: `action-tests.md`), so this word was the owner's to approve, and was (2026-12-28).
 - **`check`**: where a recorded body holds a name, it sometimes packs one first and sometimes does not. Workers are still not run.
 - **Replay**: unchanged. The claim is the server's act after the handle answered; a CALL and its answer hold strings.
 
