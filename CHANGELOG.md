@@ -17,6 +17,20 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A file that does not parse is refused with that one error, in a project with more than 64
     errors too.
 
+- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+
+  `tiger-web dev` says when a page shows an old value of the server's.
+
+  - `sig back = ${value(order.back_cents)};` takes the server's value once, when the page is
+    loaded. When an update of a live page brings another and the page shows the signal, the page
+    and the terminal of `dev` name the signal, its file and line, and what to write instead.
+  - It is silent for a signal that the page's code or an answer sets, that nothing on the page
+    shows, or whose value is another at every render (a random one, the time).
+  - Only in `dev`. A real site checks nothing and says nothing.
+
+  A save under `dev` that changes only a page's markup is shown at once in the tabs that have a
+  live page open. They showed the old page until something was written.
+
 - [#179](https://github.com/hireAlanAyala/tiger_web/pull/179)
 
   Files too large for a request: a photo, a contract (docs/guide/files.md).

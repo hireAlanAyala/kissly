@@ -25,6 +25,11 @@
 //! code in the browser. It gets the unmapped answer, and in development
 //! (`Server.failure_development`) the log says what to do.
 //!
+//! What a page of a project under `dev` reports of itself
+//! (`staleSay` in `packages/client/src/engine.js`) arrives here too, at
+//! `report_path`, and is a line of the development server's log: the
+//! terminal is where a developer, or an agent with no browser open, looks.
+//!
 //! It owns every answer at a file's address, and every answer to a HEAD.
 //! Functions that take the server (`Server.Files`), as
 //! `server_answers.zig`'s do.
@@ -33,9 +38,26 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const files = @import("files.zig");
+const http = @import("http.zig");
 const marks = @import("marks.zig");
 // The server's scope: these lines are the server's, wherever they are.
 const log = marks.wrap_log(std.log.scoped(.server));
+
+/// Where the engine posts what a page in development has to say. Under the
+/// prefix no route may begin with (`files.engine_prefix`). A server not
+/// started with `--development` answers it as any unmapped address.
+const report_path = files.engine_prefix ++ "report";
+
+/// The most of a report that is logged. The engine's own is under 500
+/// bytes with a file's path and a signal's name of a common length; the
+/// smallest body limit a project can set (`http.body_max_floor`) takes it
+/// whole. A longer one is cut.
+const report_size_max = 1000;
+const ReportText = stdx.BoundedArrayType(u8, report_size_max);
+
+comptime {
+    assert(report_size_max <= http.body_max_floor);
+}
 
 pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
     return struct {
@@ -58,6 +80,14 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
             assert(conn.waiting == .none);
             const request = &conn.request.?;
             if (request.head) assert(request.method == .get);
+            if (server.failure_development != null) {
+                if (page_report(request)) |text| {
+                    log.mark.warn("a page reports: {s}", .{text.const_slice()});
+                    const response = report_taken;
+                    stdx.copy_disjoint(.exact, u8, conn.send_buf[0..response.len], response);
+                    return conn.set_response(0, response.len, .close);
+                }
+            }
             if (request.method != .get) return null;
             if (App.files.len > 0) {
                 if (files.find(App.files, request.path)) |file| {
@@ -75,6 +105,29 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
             stdx.copy_disjoint(.exact, u8, conn.send_buf[0..response.len], response);
             return conn.set_response(0, response.len, .close);
         }
+
+        /// The text a page reports of itself, or null for any other
+        /// request. Only the engine's own request is one: it carries
+        /// `Kissly-Request`, which a browser lets no page of another site
+        /// send. The text is the page's word and goes to a terminal, so
+        /// it is cut to `report_size_max`, and every byte but printable
+        /// ASCII is a `?`: no line of its own, no colour, no escape.
+        fn page_report(request: *const http.Request) ?ReportText {
+            if (request.method != .post) return null;
+            if (!std.mem.eql(u8, request.path, report_path)) return null;
+            if (request.client != .engine_call) return null;
+            var text: ReportText = .{};
+            for (request.body[0..@min(request.body.len, report_size_max)]) |byte| {
+                text.push(if (std.ascii.isPrint(byte)) byte else '?');
+            }
+            return text;
+        }
+
+        const report_taken = "HTTP/1.1 200 OK\r\n" ++
+            "Content-Type: text/plain\r\n" ++
+            "Content-Length: 0\r\n" ++
+            "Connection: close\r\n" ++
+            "\r\n";
 
         /// What a GET of an unmapped address is answered with
         /// (`Server.unmapped_response`), without its body: its headers

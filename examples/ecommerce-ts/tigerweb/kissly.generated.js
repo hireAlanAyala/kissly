@@ -1631,8 +1631,11 @@ const module6 = (() => {
 // the element and for the event of its entry, an attribute's on the
 // element of its entry, a text's as the kind of its entry. Anywhere else
 // it runs and binds nothing, in every mode (`placeOf`).
-//   scripts      id -> { names: the script's signals, first: each one's
-//                first value (null: the page's list brings it),
+//   scripts      id -> { s: in development, the signals whose first value
+//                the server sends and that no code of the pages assigns,
+//                each with its place, names: the script's signals,
+//                first: each one's first value (null: the page's list
+//                brings it),
 //                functions: its functions' names, make:
 //                function ($ks, $kf, action) -> its functions }
 //   codes        a js item's code -> function (values)
@@ -1839,12 +1842,13 @@ function noticeShow({ marker, heading, paragraph }) {
 
 // --- signals ---------------------------------------------------------------
 
-const store = new Map() // name -> { value }
+const store = new Map() // name -> { value, own: an answer set it, drawn: the last redraw that read it }
 let functions = Object.create(null)
 let instances = new Map() // a script's id -> { functions }
 let ready = false
 let inStep = false
 let redrawing = false
+let redraws = 0
 
 function primitive(value) {
   const type = typeof value
@@ -1860,7 +1864,9 @@ const signalsByName = new Proxy(Object.create(null), {
     if (typeof name !== 'string') return undefined
     const entry = store.get(name)
     // A name nothing declares reads as undefined, as a bare name would.
-    return entry === undefined ? undefined : entry.value
+    if (entry === undefined) return undefined
+    if (redrawing) entry.drawn = redraws
+    return entry.value
   },
   set(_, name, value) {
     if (!primitive(value)) {
@@ -2320,6 +2326,7 @@ function attributeValue(binding) {
 // attributes: the attribute is the server's, the property the person's.
 function redraw() {
   redrawing = true
+  redraws += 1
   try {
     for (const binding of textBindings) {
       const text = shown(evaluate(binding.part, binding.element))
@@ -2350,6 +2357,54 @@ function redraw() {
     }
   } finally {
     redrawing = false
+  }
+  if (development && !inStep) staleSay()
+}
+
+// --- development: a server's value that a signal keeps ----------------------
+
+// A signal takes the server's value once. Where an update of a live page
+// brings another, and the page shows the signal, it shows an old value: said
+// once a page, on the page and in the terminal of `tiger-web dev`. Read after
+// every answer; the signal's entry keeps
+//   sent    the first value the page's markup holds now
+//   newer   an update of a stream changed it
+//   moves   it changed though nothing was written (below)
+// Silent, as the page may be right: a signal that some code of the pages
+// assigns (the build's word: `s`), or that an answer set (`own`); one no
+// `{{ }}` on the page shows; and one that differs already in the first event
+// of a stream, which draws again what the page has: a value made of chance or
+// of the time does, at every render. A row written in that moment is taken
+// for one. Words made of the time that change by the minute are not told from
+// a row's, and are said: the page does show the old ones. What a call's answer
+// brings is its own, and is no update.
+function sentRead(stream) {
+  for (const [name, value] of declarations(scriptElements(document)).values) {
+    const entry = store.get(name)
+    if (entry.sent !== undefined && !Object.is(entry.sent, value)) {
+      entry.newer = stream !== null
+      if (stream !== null && stream.first) entry.moves = true
+    }
+    entry.sent = value
+  }
+  staleSay()
+}
+
+function staleSay() {
+  for (const [name, entry] of store) {
+    if (!entry.newer || entry.moves || entry.own || entry.said) continue
+    if (entry.drawn !== redraws || Object.is(entry.sent, entry.value)) continue
+    const at = [...instances.keys()].map((id) => scripts[id].s?.[name]).find((w) => w !== undefined)
+    if (at === undefined) continue
+    entry.said = true
+    const kind = 'the page shows an old value'
+    const detail = `the signal \`${name}\` (${at}) took its value from the server when the page ` +
+      'was loaded, and an update has brought another. A signal takes the server\'s value once. ' +
+      'Write the value itself in the markup instead of {{ }}, and let code that needs it read ' +
+      'it from an attribute, as this.dataset.value of data-value="${...}"'
+    report(kind, detail)
+    fetch('/kissly-report', { method: 'POST', credentials: 'omit', body: `${kind}: ${detail}`,
+      headers: { 'Kissly-Request': `${pageId} 0` } }).catch(() => {})
   }
 }
 
@@ -2555,6 +2610,7 @@ function signalsSet(value) {
     const entry = store.get(name)
     if (entry === undefined) { report('a signal no script on the page declares (not set)', name); continue }
     entry.value = next
+    entry.own = true
   }
   remember(record.effects, ['signals', value])
 }
@@ -2721,7 +2777,10 @@ function received(answer, notice, via, call, stream) {
   if ((stopped !== null || partial) && stream !== null) state = arrival.unshown(state, stream.key)
   liveNotice()
   remember(record.applyMs, performance.now() - started)
-  if (development) unmarkedBraces(dom.body(document))
+  if (development) {
+    unmarkedBraces(dom.body(document))
+    if (stopped === null) sentRead(stream)
+  }
   keptRun()
   return decision
 }
@@ -3248,6 +3307,8 @@ function streamEvent(stream, instance, event) {
     report('an event that does not parse', String(error)); return
   }
   stream.delivered = true
+  const first = !stream.drew
+  stream.drew = true
   if (!stream.silentBefore) streamHeard(stream)
   // The call riding on the stream is taken off it while its answer is
   // applied: the answer's own js may replace the stream, and the call is
@@ -3256,7 +3317,7 @@ function streamEvent(stream, instance, event) {
   stream.riding = null
   if (entry !== null) entry.stream = null
   const decision = receive(answer, 'stream', entry === null ? null : entry.call,
-    { key: stream.key, instance })
+    { key: stream.key, instance, first })
   if (entry === null) return
   settle(entry, confirmation(entry.call.op, decision))
   // A live call answered with the failure notice failed as any call
@@ -3447,7 +3508,7 @@ function init() {
     keptRun()
     remember(record.applyMs, performance.now() - started)
     dom.style(dom.documentElement(document)).visibility = ''
-    if (development) unmarkedBraces(dom.body(document))
+    if (development) { unmarkedBraces(dom.body(document)); sentRead(null) }
     if (answer !== null && answer.live) {
       const key = documentAction()
       const request = { url: location.pathname + location.search,
