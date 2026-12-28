@@ -52,14 +52,20 @@ agent. Is Kissly under 10% of the effort now? Run on 2026-12-28, at #174.
 Not under 10%, and one run: the gain is about the size of the method's
 error. The faults were business rules; none was a double booking, a double
 charge or a lost save. Turn 1 mended all ten. The second attacker found
-ten more, three of them made by the mending. Turn 2 is being mended.
+ten more, three of them made by the mending; the third nine, six of them so
+made. For the third mending the part most complained of was written again as a
+whole, and the fourth attack found six, and two choices that do harm. Five of
+those eight came with that mending. The loop stops here.
 
 **Experiment 1b: a year of changes** (owner, 2026-12-28: the first build is
 the easiest part; our tools are for the time after). The same application,
 finished, gets one wanted change after another: a new rule, a rule changed, a
 table changed with data in it, a new Kissly. Each is made by a new agent that
 has never seen it. What is counted: `../internal/decision-grading-tools.md`,
-"Grade the years". Being designed.
+"Grade the years". Designed: nine requests in the owner's words, each judged
+by a sealed copy of the application's own 127 tests. Its faults are left in, to
+see who finds them. The first four requests are run once the gaps below have
+landed, as the first request is the move to that Kissly.
 
 **Kissly's own gaps it showed**, mended now (owner, 2026-12-28: "Fix our
 own gaps"):
@@ -68,7 +74,7 @@ own gaps"):
 |---|---|---|
 | Page tests | A page's own code runs in `check`, without a browser; it presses the buttons a page offers (`page-tests.md`) | building |
 | Honest `audit.txt` | A rule tested in one way only does not read as tested; a test ends without a wait tuned by hand | building |
-| Guide's gaps | Sign-in by mail, forms, never charging twice, limits that lock somebody out | writing |
+| Guide's gaps | Sign-in by mail, forms, never charging twice, limits that lock somebody out | built |
 | Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending | drafted, with the owner |
 
 Then **clear errors** (`errors.md`, step 1 of 6 built), the ones that cost
@@ -95,7 +101,7 @@ application without us?
 | Name | What it gives | State |
 |---|---|---|
 | Crashes | A crash, and the same request sent again | next |
-| Worker endings | `check` tries each way a worker can end | built, waits its turn |
+| Worker endings | `check` tries each way a worker can end | built |
 | Rule breaker | Leaves out each condition and names those no test noticed. Measured on the booking application: it would name 12 of the 36 faults that got through, 6 with a test one can write today, on a list of 139 lines | after the gaps above; its cheapest part only |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 
