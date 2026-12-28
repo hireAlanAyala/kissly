@@ -45,7 +45,7 @@ Kept as "operation", because a tool or the user's own code parses it:
 - The SDK's internal names (`OperationKind`, `OperationValues`,
   `OperationCall`, parameters and locals), which are not exported.
 - `docs/internal/`, `docs/plans/` and `HANDOFF.md`: history.
-- `docs/guide/sidecar-protocol.md`, for adapter authors: the wire's
+- `docs/internal/sidecar-protocol.md`, for adapter authors: the wire's
   words, with one note at its top that an operation is an action.
 
 Changed, though read back by tests: the failure page's and `failures`'

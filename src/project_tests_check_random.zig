@@ -1,9 +1,11 @@
 //! Project tests: the requests `tiger-web check` makes up
 //! (`check_random.zig`), end to end, on a project with a mistake of each
 //! kind it can know: found, shortened, written as a test, shown again
-//! until it is mended, and then said to be.
+//! until it is mended, and then said to be. And on a project with a
+//! mistake that only a late cron shows: found by the runs that make crons
+//! late, and stood at by a written test with `runs late`.
 //!
-//! Two tests, each with a project of its own: they run in different
+//! Three tests, each with a project of its own: they run in different
 //! processes, and each has the time one test may take
 //! (`test_runner.zig`). The second begins with a `check` that finds the
 //! mistakes, as the first does: some eight seconds more.
@@ -376,6 +378,81 @@ test "scaffolded project: check says what a test it made needs, once its mistake
     try mended_expect(shell, dir);
 }
 
+test "scaffolded project: a test check made that a person changed is kept, and refused" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try mistakes_write(dir);
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const arena = shell.arena.allocator();
+    _ = try check_run(shell, 1);
+    try std.testing.expectEqual(@as(u32, mistakes.len), try files_count(dir));
+
+    // A person mends the first into a test to keep, and their hand slips:
+    // a status its action does not have. Their work is not deleted.
+    const path = try shell.fmt("{s}/{s}", .{ found_path, mistakes[0].file });
+    const written = try dir.readFileAlloc(arena, path, 1 << 20);
+    try std.testing.expect(std.mem.endsWith(u8, written, " ok\n"));
+    const slipped = try std.mem.concat(arena, u8, &.{
+        written[0 .. written.len - " ok\n".len], " okk\n",
+    });
+    try dir.writeFile(.{ .sub_path = path, .data = slipped });
+    for (0..2) |_| {
+        const refused = try check_run(shell, 1);
+        errdefer std.debug.print("{s}\n{s}\n", .{ refused.stdout, refused.stderr });
+        try std.testing.expectEqualStrings(slipped, try dir.readFileAlloc(arena, path, 1 << 20));
+        for ([_][]const u8{
+            try shell.fmt(" --> {s}:", .{path}),
+            try shell.fmt("error: {s} is not as `check` wrote it, and cannot be read as a " ++
+                "test: it is kept as it is, and was not played\n", .{path}),
+        }) |said| try std.testing.expectEqual(@as(usize, 1), std.mem.count(
+            u8,
+            refused.stderr,
+            said,
+        ));
+        try std.testing.expect(std.mem.indexOf(u8, refused.stderr, "is removed") == null);
+    }
+
+    // One they changed that reads, and whose mistake is then mended, is
+    // not written over either: not a byte of it.
+    const theirs = try std.mem.concat(arena, u8, &.{ written, "\n\n" });
+    try dir.writeFile(.{ .sub_path = path, .data = theirs });
+    for (&mistakes) |*mistake| {
+        const mended = try std.mem.replaceOwned(
+            u8,
+            arena,
+            mistake.source,
+            mistake.from,
+            mistake.to,
+        );
+        try dir.writeFile(.{ .sub_path = mistake.path, .data = mended });
+    }
+    _ = try check_run(shell, 0);
+    try std.testing.expectEqualStrings(theirs, try dir.readFileAlloc(arena, path, 1 << 20));
+
+    // What `check` wrote and nobody touched is its own to remove, when the
+    // project is no longer what it was made for.
+    const own = try shell.fmt("{s}/{s}", .{ found_path, mistakes[1].file });
+    try dir.deleteFile(mistakes[1].path);
+    const gone = try check_run_any(shell);
+    errdefer std.debug.print("{s}\n{s}\n", .{ gone.stdout, gone.stderr });
+    const removed = try shell.fmt("note: {s} no longer fits the project, and is removed\n", .{own});
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, gone.stderr, removed));
+    try std.testing.expectError(error.FileNotFound, dir.access(own, .{}));
+}
+
 /// Two tests such as `check` writes, whose mistake is gone, and that do
 /// not pass as they are: what the first asks a worker for is never ended,
 /// and the route refuses what the second sends. Written here, since which
@@ -495,6 +572,321 @@ fn note_running(text: []const u8) ?[]const u8 {
 
 /// It is shown as a test that failed, and its file is the least that
 /// shows it.
+/// Two crons of one interval: one holds what was asked for, for a minute,
+/// and the other ends the holds that are over. `take` trusts the second:
+/// its `assert` says that a hold still `held` is not over. In a written
+/// test that is so, since both crons run in one instant. On a server the
+/// second comes some seconds after the first, and somebody takes in
+/// between.
+const hold_source =
+    \\import type {
+    \\  RouteRequest, HandleContext, PrefetchContext, PrefetchDb, WriteDb, RenderContext, Page,
+    \\} from "tigerweb-node";
+    \\import { assert } from "tigerweb-node";
+    \\
+    \\// [route] .hold
+    \\// match POST /holds/:id
+    \\export function route(req: RouteRequest) {
+    \\  return { id: req.params.id, data: {} };
+    \\}
+    \\
+    \\// [prefetch] .hold
+    \\export function prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .hold
+    \\export function handle(ctx: HandleContext, db: WriteDb): string {
+    \\  db.execute(
+    \\    "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, 'asked', ?2)",
+    \\    [ctx.id, ctx.now],
+    \\  ).expectRows("any");
+    \\  return "ok";
+    \\}
+    \\
+    \\// [render] .hold
+    \\export function render(_ctx: RenderContext, page: Page): void {
+    \\  page.html("<p>Asked</p>", {});
+    \\}
+    \\
+    \\// [route] .take
+    \\// match POST /holds/:id/take
+    \\export function take_route(req: RouteRequest) {
+    \\  return { id: req.params.id, data: {} };
+    \\}
+    \\
+    \\// [prefetch] .take
+    \\export function take_prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+    \\  return { item: db.query("SELECT name, created_at FROM items WHERE id = ?1", [ctx.id]) };
+    \\}
+    \\
+    \\// [handle] .take
+    \\export function take(ctx: HandleContext, db: WriteDb): string {
+    \\  const item = ctx.prefetched.item;
+    \\  if (!item) return "not_found";
+    \\  assert(item.name !== "held" || ctx.now < item.created_at);
+    \\  if (item.name !== "held" || ctx.now >= item.created_at) return "over";
+    \\  db.execute("UPDATE items SET name = 'taken' WHERE id = ?1", [ctx.id]).expectRows(1);
+    \\  return "ok";
+    \\}
+    \\
+    \\// [render] .take
+    \\export function take_render(ctx: RenderContext, page: Page): void {
+    \\  switch (ctx.status) {
+    \\    case "ok": page.html("<p>Yours</p>", {}); return;
+    \\    case "over": page.html("<p>Not held</p>", {}); return;
+    \\    case "not_found": page.html("<p>Not asked for</p>", {}); return;
+    \\  }
+    \\  throw new Error("unreachable: " + ctx.status);
+    \\}
+    \\
+;
+const hold_trusting = "  assert(item.name !== \"held\" || ctx.now < item.created_at);\n";
+const hold_crons =
+    \\import type { HandleContext, WriteDb } from "tigerweb-node";
+    \\
+    \\// What is asked for is held for a minute, and `created_at` says until when.
+    \\
+    \\// [cron] .give_holds
+    \\// every 30s
+    \\
+    \\// [prefetch] .give_holds
+    \\export function give_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .give_holds
+    \\export function give_holds(ctx: HandleContext, db: WriteDb): string {
+    \\  db.execute(
+    \\    "UPDATE items SET name = 'held', created_at = ?1 WHERE name = 'asked'",
+    \\    [ctx.now + 60_000],
+    \\  ).expectRows("any");
+    \\  return "ok";
+    \\}
+    \\
+    \\// [cron] .end_holds
+    \\// every 30s
+    \\
+    \\// [prefetch] .end_holds
+    \\export function end_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .end_holds
+    \\export function end_holds(ctx: HandleContext, db: WriteDb): string {
+    \\  db.execute(
+    \\    "UPDATE items SET name = 'over' WHERE name = 'held' AND created_at <= ?1",
+    \\    [ctx.now],
+    \\  ).expectRows("any");
+    \\  return "ok";
+    \\}
+    \\
+;
+const hold_test =
+    \\test: what is asked for is held for a minute, and taken in it or not at all
+    \\
+    \\ann POST /holds/$a
+    \\    -> hold ok
+    \\ann POST /holds/$b
+    \\    -> hold ok
+    \\after 30s
+    \\ann POST /holds/$a/take
+    \\    -> take ok
+    \\after 1m
+    \\ann POST /holds/$b/take
+    \\    -> take over
+    \\expect SELECT name FROM items ORDER BY name
+    \\    -> over
+    \\    -> taken
+    \\
+;
+const hold_once_test =
+    \\test: what was taken is not taken again, and what was never asked for is not there
+    \\
+    \\ann POST /holds/$a
+    \\    -> hold ok
+    \\ann POST /holds/$c/take
+    \\    -> take not_found
+    \\after 30s
+    \\ann POST /holds/$a/take
+    \\    -> take ok
+    \\ann POST /holds/$a/take
+    \\    -> take over
+    \\after 1m
+    \\ann POST /holds/$a/take
+    \\    -> take over
+    \\
+;
+
+// A fault that only a late cron shows is found by the runs that make
+// crons late, and by none before: kept as a test with the `runs late`
+// line that makes it fail, which fails again when it is run.
+test "scaffolded project: check finds what only a late cron shows, and a test stands there" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try dir.makeDir("tests");
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const arena = shell.arena.allocator();
+    const files = [_][2][]const u8{
+        .{ "src/hold.ts", hold_source },
+        .{ "src/hold_crons.ts", hold_crons },
+        .{ "tests/hold.test", hold_test },
+        .{ "tests/hold_once.test", hold_once_test },
+    };
+    for (files) |file| try dir.writeFile(.{ .sub_path = file[0], .data = file[1] });
+
+    const found = found_path ++ "/take_assert.test";
+
+    const first = try check_run(shell, 1);
+    errdefer std.debug.print("{s}\n{s}\n", .{ first.stdout, first.stderr });
+    try std.testing.expect(std.mem.endsWith(u8, first.stdout, ": 1 mistake found\n"));
+    for ([_][]const u8{
+        "failed: take: an `assert` in it did not hold\n",
+        " --> " ++ found ++ ":",
+    }) |text| try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, first.stdout, text));
+
+    // The cron that ends the holds is late in it, and it is what a
+    // developer may write: played by itself, it fails again.
+    const text = try dir.readFileAlloc(arena, found, 1 << 20);
+    errdefer std.debug.print("{s}\n", .{text});
+    try std.testing.expect(std.mem.indexOf(u8, text, "\nend_holds runs ") != null);
+    const again = try shell.exec_raw("{cli} check {test}", .{
+        .cli = project_tests.cli_exe,
+        .@"test" = found,
+    });
+    errdefer std.debug.print("{s}\n{s}\n", .{ again.stdout, again.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, again.term);
+    try std.testing.expect(std.mem.endsWith(u8, again.stdout, "\n1 of 1 test failed\n"));
+
+    // With every cron on time the hold is ended before anybody takes: the
+    // lateness is the fault's cause.
+    var on_time: std.ArrayListUnmanaged(u8) = .empty;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.endsWith(u8, line, " late")) continue;
+        try on_time.appendSlice(arena, line);
+        if (lines.index != null) try on_time.append(arena, '\n');
+    }
+    assert(on_time.items.len < text.len);
+    try dir.writeFile(.{ .sub_path = "tests/hold_on_time.test", .data = on_time.items });
+    const passed = try shell.exec_raw("{cli} check tests/hold_on_time.test", .{
+        .cli = project_tests.cli_exe,
+    });
+    errdefer std.debug.print("{s}\n{s}\n", .{ passed.stdout, passed.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, passed.term);
+    try std.testing.expect(std.mem.indexOf(u8, passed.stdout, "it answered `over`") != null);
+    try dir.deleteFile("tests/hold_on_time.test");
+
+    // Mended, nothing is found.
+    assert(std.mem.count(u8, hold_source, hold_trusting) == 1);
+    const right = try std.mem.replaceOwned(u8, arena, hold_source, hold_trusting, "");
+    try dir.writeFile(.{ .sub_path = "src/hold.ts", .data = right });
+    const mended = try check_run(shell, 0);
+    try std.testing.expect(std.mem.endsWith(u8, mended.stdout, ": nothing went wrong\n"));
+
+    // A written test stands where a hold is over and not yet ended, by
+    // making the cron that ends it late. It passes on the right code and
+    // fails on each wrong one. Without its line it fails on all of them,
+    // at the step that says the hold is not ended yet: no test could
+    // stand there.
+    const on_grid = try std.mem.replaceOwned(u8, arena, hold_late_test, hold_late_line, "");
+    assert(on_grid.len < hold_late_test.len);
+    try written_expect(shell, dir, hold_late_test, 0, "1 test passed, 12 steps\n");
+    try written_expect(shell, dir, on_grid, 1, "the row holds over\n");
+    for (hold_wrong) |wrong| {
+        assert(std.mem.count(u8, right, wrong[0]) == 1);
+        try dir.writeFile(.{ .sub_path = "src/hold.ts", .data = try std.mem.replaceOwned(
+            u8,
+            arena,
+            right,
+            wrong[0],
+            wrong[1],
+        ) });
+        try written_expect(shell, dir, hold_late_test, 1, "it answered `ok`\n");
+        try written_expect(shell, dir, on_grid, 1, "the row holds over\n");
+    }
+
+    // A found test that a person changed and that cannot be read fails
+    // the check, and the last line says so: with nothing else wrong it
+    // does not read as all being well.
+    try dir.writeFile(.{ .sub_path = "src/hold.ts", .data = right });
+    try dir.deleteFile("tests/hold_late.test");
+    assert(std.mem.endsWith(u8, text, " ok\n"));
+    try dir.writeFile(.{ .sub_path = found, .data = try std.mem.concat(arena, u8, &.{
+        text[0 .. text.len - " ok\n".len], " okk\n",
+    }) });
+    const refused = try check_run(shell, 1);
+    try std.testing.expect(std.mem.endsWith(
+        u8,
+        refused.stdout,
+        ": nothing went wrong; 1 test in " ++ found_path ++ "/ refused, see above\n",
+    ));
+    try std.testing.expect(std.mem.indexOf(u8, refused.stderr, "error[status_never]") != null);
+}
+
+/// The hold is given at 00:00:30 and is over at 00:01:30. The cron that
+/// ends holds, 20 seconds late, comes at 00:00:50, 00:01:20 and 00:01:50.
+const hold_late_line = "end_holds runs 20s late\n";
+const hold_late_test =
+    \\test: a hold is over in the second it ends, whether the cron has ended it or not
+    \\
+    \\end_holds runs 20s late
+    \\ann POST /holds/$a
+    \\    -> hold ok
+    \\after 30s
+    \\after 59s
+    \\expect SELECT name FROM items WHERE id = $a
+    \\    -> held
+    \\after 1s
+    \\ann POST /holds/$a/take
+    \\    -> take over
+    \\after 10s
+    \\expect SELECT name FROM items WHERE id = $a
+    \\    -> held
+    \\ann POST /holds/$a/take
+    \\    -> take over
+    \\after 10s
+    \\expect SELECT name FROM items WHERE id = $a
+    \\    -> over
+    \\
+;
+
+/// The two shapes the booking applications got wrong: the second a hold
+/// ends counted as still in it, and the cron's word taken for the time.
+const hold_wrong = [_][2][]const u8{
+    .{ "ctx.now >= item.created_at", "ctx.now > item.created_at" },
+    .{ " || ctx.now >= item.created_at", "" },
+};
+
+fn written_expect(
+    shell: *Shell,
+    dir: std.fs.Dir,
+    text: []const u8,
+    exit: u8,
+    said: []const u8,
+) !void {
+    try dir.writeFile(.{ .sub_path = "tests/hold_late.test", .data = text });
+    const result = try shell.exec_raw("{cli} check tests/hold_late.test", .{
+        .cli = project_tests.cli_exe,
+    });
+    errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
+    try std.testing.expect(std.mem.indexOf(u8, result.stdout, said) != null);
+}
+
 fn mistake_expect(
     arena: std.mem.Allocator,
     dir: std.fs.Dir,
@@ -524,6 +916,11 @@ fn files_count(dir: std.fs.Dir) !u32 {
     var entries = found.iterate();
     while (try entries.next()) |_| count += 1;
     return count;
+}
+
+/// `check`, whatever it comes to: what is asked of it is in its output.
+fn check_run_any(shell: *Shell) !std.process.Child.RunResult {
+    return shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
 }
 
 fn check_run(shell: *Shell, exit: u8) !std.process.Child.RunResult {

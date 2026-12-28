@@ -53,6 +53,7 @@ const check_play = @import("check_play.zig");
 const check_random = @import("check_random.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
 const check_refusal = @import("check_refusal.zig");
+const check_pages = @import("check_pages.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
 const data_folder = @import("data_folder.zig");
@@ -89,13 +90,16 @@ const Arguments = struct {
     runs: []const u8,
     /// What the build read of the project (`audit_facts.zig`).
     facts: []const u8,
+    /// How the process of the pages is started, for the tests that open
+    /// one (`check_pages.zig`): the CLI gives it when a test does.
+    pages: ?[]const u8 = null,
     /// The tests to play follow; none, and all of the project's are.
     @"--": void,
 
     pub const help =
         \\Usage:
         \\  tiger-web-check --handlers=<command> --runs=<directory> --facts=<file>
-        \\      [-- <test> ...]
+        \\      [--pages=<command>] [-- <test> ...]
         \\
         \\  Started by `tiger-web check`.
         \\
@@ -265,7 +269,12 @@ fn run(
         // Megabytes: too large for the stack.
         .sim = try arena.create(check_run.Simulation),
         .frames = try arena.create([failure_record.frames_size]u8),
+        .pages = if (arguments.pages) |command| .{
+            .allocator = allocator,
+            .command = try std.mem.concat(arena, u8, &.{ handlers_environment, command }),
+        } else null,
     };
+    defer if (suite.pages) |*pages| pages.end();
     defer suite.ahead.deinit();
     defer suite.again.deinit();
 
@@ -279,6 +288,7 @@ fn run(
     // Of some of the tests it would say of the others' rules that nothing
     // tests them.
     if (!named.all) return .passed;
+    try suite.audit.finish();
     const accepted = try audit_keep(arena, &facts, &suite.audit.seen);
     const right = try suite.random_check(arena, &facts, files);
     return if (accepted and right) .passed else .failed;
@@ -327,7 +337,9 @@ fn count_write(suite: *Suite, read: *const Read, refused: u32) !void {
 }
 
 /// Write the list, or compare it with the one a person accepted. False
-/// when it waits for a person: the accepted one is then left as it is.
+/// when it waits for a person: the list then says what the tests reach
+/// now, with each line that waits marked, and the next run finds the same
+/// waiting.
 fn audit_keep(
     arena: std.mem.Allocator,
     facts: *const audit_facts.Facts,
@@ -349,6 +361,13 @@ fn audit_keep(
     const difference = try check_audit_list.compare(arena, facts, accepted, lines);
     if (!difference.none()) {
         try cwd.writeFile(.{ .sub_path = audit_waiting_path, .data = text });
+        // What the tests reach now, with what waits marked: left as it was
+        // accepted, it says that nothing tests a rule whose test has just
+        // passed.
+        const waiting = try check_audit_list.text_waiting(arena, lines, &difference);
+        if (!std.mem.eql(u8, accepted, waiting)) {
+            try cwd.writeFile(.{ .sub_path = audit_path, .data = waiting });
+        }
         var buffered = std.io.bufferedWriter(stderr);
         try check_audit_list.difference_write(
             buffered.writer(),
@@ -390,6 +409,8 @@ const Suite = struct {
     lists: []const check_lists.List,
     sim: *check_run.Simulation,
     frames: *[failure_record.frames_size]u8,
+    /// The process of the pages, started by the first test that opens one.
+    pages: ?check_pages.Process,
     passed: u32 = 0,
     failed: u32 = 0,
     steps: u32 = 0,
@@ -415,6 +436,7 @@ const Suite = struct {
             .frames = suite.frames,
             .calls = &calls,
             .learn = &suite.inputs,
+            .pages = if (suite.pages) |*pages| pages else null,
         }, &file.written);
         // Of a test that failed too, or the next would be given them.
         try suite.audit.asserts_take(

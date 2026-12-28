@@ -39,6 +39,10 @@ const routes = {
   clobber_document: {"method":"GET","path":"/clobber/document","params":[],"live":false,"read":true},
   get_clobber_live: {"method":"GET","path":"/clobber/live","params":["shape"],"live":true,"read":true},
   clobber_write: {"method":"POST","path":"/clobber/write","params":[],"live":false,"read":false},
+  get_stale: {"method":"GET","path":"/stale","params":[],"live":true,"read":true},
+  get_stale_still: {"method":"GET","path":"/stale/still","params":[],"live":false,"read":true},
+  get_stale_part: {"method":"GET","path":"/stale/part","params":[],"live":true,"read":true},
+  tell: {"method":"POST","path":"/stale/tell","params":[],"live":false,"read":false},
 }
 const codes = {
   "window.__liveRuns = (window.__liveRuns || []).concat([v])": function (values) { const { v } = values;
@@ -144,6 +148,12 @@ action.arrivals_bring(null, {})
   44: { e: "load", t: "img", f: function ($ks, $kf, action, event) {
 $ks.seen += 'load:' + this.id + ' '
 } },
+  50: { e: "input", t: "input", f: function ($ks, $kf, action, event) {
+$ks.name = this.value
+} },
+  51: { e: "click", t: "button", f: function ($ks, $kf, action, event) {
+$ks.open = !$ks.open
+} },
 }
 const texts = {
   0: { k: "a", f: function ($ks, $kf) { return ($ks.draft) } },
@@ -163,6 +173,14 @@ const texts = {
   31: { k: "t", f: function ($ks, $kf) { return ($ks.extra) } },
   32: { k: "a", f: function ($ks, $kf) { return ($ks.message) } },
   33: { k: "t", f: function ($ks, $kf) { return ($ks.q) } },
+  40: { k: "t", f: function ($ks, $kf) { return ($ks.back) } },
+  41: { k: "t", f: function ($ks, $kf) { return ($ks.same) } },
+  42: { k: "a", f: function ($ks, $kf) { return ($ks.name) } },
+  43: { k: "t", f: function ($ks, $kf) { return ($ks.told) } },
+  44: { k: "t", f: function ($ks, $kf) { return ($ks.chance) } },
+  45: { k: "t", f: function ($ks, $kf) { return ($ks.open ? $ks.panel : '') } },
+  46: { k: "t", f: function ($ks, $kf) { return ($kf.extraText()) } },
+  47: { k: "t", f: function ($ks, $kf) { return ($ks.part) } },
 }
 const attrs = {
   0: { n: "value", t: "input", b: false, p: [0] },
@@ -173,6 +191,7 @@ const attrs = {
   15: { n: "href", t: "a", b: false, p: ["/other/",14] },
   16: { n: "title", t: "p", b: false, p: ["seen: ",21] },
   20: { n: "class", t: "form", b: false, p: ["m-",32] },
+  30: { n: "value", t: "input", b: false, p: [42] },
 }
 const scripts = {
   0: { names: ["note", "draft"], first: ["", ""], functions: [], make: function ($ks, $kf, action) {
@@ -205,6 +224,16 @@ return { left, save }
 return {  }
 } },
   7: { names: ["extra"], first: ["e"], functions: [], make: function ($ks, $kf, action) {
+return {  }
+} },
+  8: { s: {"back": "pages/stale.js:18:5", "same": "pages/stale.js:18:12", "told": "pages/stale.js:18:26", "chance": "pages/stale.js:18:33", "hidden": "pages/stale.js:18:42", "panel": "pages/stale.js:18:51"}, names: ["back", "same", "name", "told", "chance", "hidden", "panel", "open"], first: [null, null, null, null, null, null, null, false], functions: [], make: function ($ks, $kf, action) {
+return {  }
+} },
+  9: { s: {"extraSeen": "pages/stale.js:27:5"}, names: ["extraSeen"], first: [null], functions: ["extraText"], make: function ($ks, $kf, action) {
+function extraText() { return 'extra ' + $ks.extraSeen }
+return { extraText }
+} },
+  10: { s: {"part": "pages/stale.js:36:5"}, names: ["part"], first: [null], functions: [], make: function ($ks, $kf, action) {
 return {  }
 } },
 }

@@ -182,7 +182,12 @@ pub const FuzzIO = struct {
         if (self.prng.chance(self.send_error_probability)) return @as(i32, -1);
 
         const space = send_buf_max - local.sending_len;
-        if (space == 0) return null; // buffer full — leave pending
+        if (space == 0) {
+            // Full, and nobody left to read it: an error, not a wait.
+            const peer = self.get_conn(local.remote_fd.?) orelse return @as(i32, -1);
+            if (peer.closed) return @as(i32, -1);
+            return null; // buffer full — leave pending
+        }
 
         const max_send = @min(@as(u32, @intCast(buffer.len)), @as(u32, @intCast(space)));
         const n: u32 = if (self.prng.chance(self.send_partial_probability))

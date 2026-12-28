@@ -144,6 +144,12 @@ Code that needs it reads it from an attribute when it runs:
 A signal is for what only the page knows: what is typed, what is open. Give
 it a server's value only as the start of something the person then edits.
 
+`tiger-web dev` tells you when a page shows an old value this way: on the
+page, in the browser's console and in its own terminal, with the signal's
+file and line. It says nothing about a signal your page's code or an
+action's answer sets, nor about one nothing on the page shows. A real site
+says nothing.
+
 **A call cannot draw inside what a stream draws.** The order page's
 stream draws its whole body, so markup in the answer of an action called
 from it is not applied there; the stream's next page shows the change.
@@ -209,10 +215,15 @@ the page is told to ask again, as for any first render that fails.
 - After a deploy, or a save under `tiger-web dev`, that changed the
   scripts of your pages, or moved them to other lines of their files, or
   changed an action's address, an open page is out of date. At its next
-  request it says, across its top, "This page is out of date. Nothing was
-  changed. Reload to continue.", and it opens no stream again until it is
-  reloaded. A live page asks by itself, so it says so within seconds. After any other deploy open pages go on
-  working, and a live one shows what the new version renders.
+  request it says "This page is out of date. Nothing was changed. Reload
+  to continue.", and it opens no stream again until it is reloaded. A
+  live page asks by itself, so it says so within seconds.
+- After any other deploy open pages go on working, and a live one shows
+  what the new version renders: its stream ended with the old server, and
+  the page asks again after about a second. Under `tiger-web dev` a save
+  that changes only markup keeps the server and the stream, and the open
+  page is sent the new version as soon as the handlers run again. Pages
+  are rendered one at a time, as after a write.
 - A page left by a link closes its streams, and one that comes back
   from the browser's back/forward cache opens them again.
 

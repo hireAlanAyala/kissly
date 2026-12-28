@@ -19,6 +19,7 @@ const cfo = @import("./scripts/cfo.zig");
 const changelog = @import("./scripts/changelog.zig");
 const ci = @import("./scripts/ci.zig");
 const compare = @import("./scripts/compare.zig");
+const coverage = @import("./scripts/coverage.zig");
 const devhub = @import("./scripts/devhub.zig");
 const guarantees = @import("./scripts/guarantees.zig");
 const pack_bucket = @import("./scripts/pack_bucket.zig");
@@ -44,6 +45,7 @@ const CLIArgs = union(enum) {
     changelog: void,
     ci: ci.CLIArgs,
     compare: compare.CLIArgs,
+    coverage: coverage.CLIArgs,
     devhub: devhub.CLIArgs,
     guarantees: guarantees.CLIArgs,
     @"pack-bucket": void,
@@ -65,6 +67,8 @@ const CLIArgs = union(enum) {
         \\  zig build scripts -- ci
         \\
         \\  zig build scripts -- compare [--base=<commit>]
+        \\
+        \\  zig build scripts -- coverage [--skip-kcov] [--concurrency=<n>]
         \\
         \\  zig build scripts -- devhub --sha=<sha> [--dry-run]
         \\
@@ -111,6 +115,7 @@ pub fn main() !void {
         .changelog => try changelog.main(shell, gpa),
         .ci => |args_ci| try ci.main(shell, gpa, args_ci),
         .compare => |args_compare| try compare.main(shell, gpa, args_compare),
+        .coverage => |args_coverage| try coverage.main(shell, gpa, args_coverage),
         .devhub => |args_devhub| try devhub.main(shell, gpa, args_devhub),
         .guarantees => |args_guarantees| try guarantees.main(shell, gpa, args_guarantees),
         .@"pack-bucket" => try pack_bucket.main(shell, gpa),

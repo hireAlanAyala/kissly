@@ -83,6 +83,7 @@ const sdks: Record<string, (root: string) => Promise<Surface> | Surface> = {
 /** Each that is not, and what it is. */
 const not_sdks: Record<string, string> = {
   client: "the browser's engine and the build of a page's scripts",
+  pages: "the pages of `tiger-web check`, which run a page's own code in node; no handler calls it",
   vectors: "the values every language is checked against",
 };
 

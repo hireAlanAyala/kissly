@@ -31,6 +31,12 @@
 #                         of the Rust SDK's generated constants
 #   build unit-test, build bench, build test, build test-sidecar,
 #   build fuzz -- smoke, build test-adapter: the rest of CI's test job
+#   build scripts -- coverage --skip-kcov
+#                         what CI's coverage job runs under kcov, without
+#                         it: each fuzzer with that job's events and its
+#                         fixed seed, from the one list of them
+#                         (src/scripts/coverage.zig). The job's unit tests
+#                         are the unit-test gate's
 #   build test-surface    CI's rust job: each SDK's calls held to the one
 #                         list of them, packages/vectors/surface.json,
 #                         both ways (src/scripts/surface_check.ts), and
@@ -49,7 +55,7 @@
 #                         TypeScript example's production build
 #                         (`npm run build`), and the freshness of its
 #                         committed tigerweb/ (example_gate, below)
-#   build test-project    CI's clients job
+#   build test-project    CI's test-project job, all of its parts
 #   build test-client     the end of CI's clients job: the browser
 #                         engine's model and its tests in a headless
 #                         Chromium (fails where no browser is found)
@@ -131,6 +137,7 @@ gates_together=(
     "build unit-test"
     "build test"
     "build ledger"
+    "build scripts -- coverage --skip-kcov --concurrency=2"
     "build fuzz -- smoke"
     "build test-sidecar"
     "build test-adapter"

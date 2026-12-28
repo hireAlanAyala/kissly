@@ -433,10 +433,79 @@ a reference number.
 This is how a rule is divided: the schema makes it impossible to break,
 and the handler makes it polite. Put `[ctx.id, ctx.visitor]` back.
 
+## Write the rule as a test
+
+You tried the rule by hand. Write it down, and it is tried each time you
+change something.
+
+Make a folder `tests`, beside `src`, and in it `one_vote.test`:
+
+```test
+test: a person votes for an item once
+
+ann POST /items/$milk {"name": "Milk"}
+    -> create_item ok
+ann POST /items/$milk/votes
+    -> add_vote ok
+    shows "You voted for Milk."
+ann POST /items/$milk/votes
+    -> add_vote already_voted
+    shows "You have already voted for Milk."
+
+bob POST /items/$milk/votes
+    -> add_vote ok
+expect SELECT count(*) FROM votes WHERE item_id = $milk
+    -> 2
+```
+
+A line at the margin is what a person does. Under it is what you expect:
+the action that answers, its status, and what the page says. `$milk` is an
+id the test makes. The last step reads the database.
+
+Run it, in the project's folder:
+
+```
+tiger-web check
+```
+
+```output
+1 test passed, 5 steps
+6400 random requests in 32 runs: nothing went wrong
+```
+
+Your own `route`, `prefetch`, `handle` and `render` ran, on a database
+made from your migrations. The one `dev` uses was not touched. Then
+`check` sent requests of its own, to find mistakes you did not think of.
+
+Now make a mistake that the build accepts, and that you would not notice
+alone in your browser. In `prefetch`, the query forgets to ask whose vote:
+
+```
+    vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1", [ctx.id]),
+```
+
+Run `tiger-web check`:
+
+```output
+failed: a person votes for an item once
+  --> tests/one_vote.test:13:17
+   |
+12 | bob POST /items/$milk/votes
+13 |     -> add_vote ok
+   |                 ^^ it answered `already_voted`
+   |
+   = page: { message : You have already voted for Milk. }
+   = again: tiger-web replay --data=tigerweb/check/runs/one_vote 10ea073de9aa
+```
+
+It names the line, says what happened instead, and shows the page Bob
+got. That is why the test has a Bob: a rule about a person needs a second
+person. Put the query back, and run `check` again.
+
 ## Where to go next
 
-- [Test your rules](testing.md): the rule above as a test, which you run
-  each time you change something.
+- [Test your rules](testing.md): every step a test can take, in one
+  table, and how to find the tests a rule needs.
 - [What you do not have to think about](what-is-taken-care-of.md): races,
   crashes, architecture, and where each of those ends.
 - [An application in parts](an-application-in-parts.md): how a larger one

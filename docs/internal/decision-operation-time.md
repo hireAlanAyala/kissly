@@ -175,7 +175,7 @@ works `now` out from it, so that the two cannot disagree. Since version
 11 the visitor and user follow it, 40 bytes in all (`protocol.operation_context_size`;
 `docs/internal/decision-sessions.md`); since version 13 the
 operation's random seed, 72 (`decision-handler-random.md`).
-`docs/guide/sidecar-protocol.md` has the layouts.
+`docs/internal/sidecar-protocol.md` has the layouts.
 
 A prefetch may pass `ctx.now` to a query. The scanner maps exactly
 `ctx.now` to a parameter source of its own, `.now`, which the server

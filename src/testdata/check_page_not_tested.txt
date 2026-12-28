@@ -1,0 +1,7 @@
+failed: what the page of check does not have
+ --> tests/f13.test:5:1
+  |
+5 | ann clicks "Keep"
+  | ^^^ not tested here: ann's page uses what the page of `check` does not have
+  |
+  = note: the size or place of an element (`offsetWidth`)

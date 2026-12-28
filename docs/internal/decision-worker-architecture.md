@@ -78,7 +78,7 @@ The slot header is memory a sidecar can write, so the server asserts
 nothing of it; what it gave out is its own (`Entry.owner`,
 `assignments`). Since protocol 25 the worker region follows rule H, the
 hand-off, as the request region does since 24 (`shm_layout.zig`,
-`docs/guide/sidecar-protocol.md`): a run is published under a number
+`docs/internal/sidecar-protocol.md`): a run is published under a number
 never used twice (`assignment = g`), its queries take turns under
 `turn = g + k` and `reply = g + k`, and its process gives the slot back
 with `done = g`, its last store. Every word is compared for equality

@@ -147,8 +147,8 @@ is not seen.
   before the log's entry. By ruling 1 it asks the mac and the table, never the
   store: an upload that is not finished has no name to save. A save without a
   name pays 31 nanoseconds; an application without `pack` has no search at all.
-- [x] Two causes, `pack_expired` and `pack_private`, each with its record, its
-  line and its words for the person.
+- [x] Two causes, `pack_expired` and `pack_private` (`pack_not_read` since
+  2026-12-28), each with its record, its line and its words for the person.
 - [x] The pass, "done", and the limits of an hour (`pack_pass.zig`,
   `pack_admission.zig`). "Done" is where the store is asked: a store that
   cannot tell gets the page told to ask again, and the server waits for none.
@@ -193,10 +193,21 @@ is not seen.
   signals scripts; a `.js` file of the project's assets is not read for its
   calls, and there the engine's `pack` throws.
 
+**Changed, 2026-12-28.** The claim's rule holds for public files too, and
+from the first save on, not after an hour: a visitor could save the address of
+another person's public photo as their own, and once a save can delete a file,
+have it deleted. A name that a save has named is written by a request only when a
+row its handle was given holds it, a public one as the whole of a column: a
+person can paste an address into a row of their own. A public name inside a longer text, as an
+address pasted into a comment, is let through and changes nothing about the file.
+
 Not built, and known:
 
-- [ ] A handle written in Zig cannot save an old private name again: it is
-  sent no CALL whose rows could show it.
+- [ ] A handle written in Zig cannot save a kept name again, unless its SQL
+  copies it (`INSERT INTO ... SELECT`): it is sent no CALL whose rows could
+  show it.
+- [ ] `check` says nothing of an action that refuses its own second arrival
+  (`pack_not_read`): it cannot tell it from a visitor's stolen name yet.
 - [ ] `tiger-web pack list`, `copy` and `test`, to move a site between
   buckets and to look at one.
 - [ ] The three words in Rust (`multi-language-adapters.md`).

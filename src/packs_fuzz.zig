@@ -14,7 +14,8 @@
 //!   that is in the store whole, and never after the hour;
 //! - a save commits exactly when every name in it may be saved, and fails
 //!   for the first that may not, with that one's cause; the model says which
-//!   from the ages, the claims, the rows and the kind alone;
+//!   from the ages, the claims, the rows, and, for a public file, whether
+//!   the name is the whole of what is written;
 //! - the files claimed in the database are those of the saves that
 //!   committed, all of them, and none that only a failed save named;
 //! - a visitor's passes are refused exactly from its limit on;
@@ -97,7 +98,9 @@ const Stats = struct {
     saved: u32 = 0,
     saved_old: u32 = 0,
     expired: u32 = 0,
-    private: u32 = 0,
+    not_read_public: u32 = 0,
+    pasted: u32 = 0,
+    not_read_private: u32 = 0,
     failed_otherwise: u32 = 0,
     restarts: u32 = 0,
     ended: u32 = 0,
@@ -116,6 +119,8 @@ const Env = struct {
     /// The latest time an action that writes was given: such times never go
     /// back, though the clock does.
     write_ms: i64,
+    /// The same, of the saves that committed: what a restart knows.
+    write_saved_ms: i64 = 0,
     /// The latest time there was.
     time_ms: i64,
     rows_saved: u32,
@@ -166,6 +171,7 @@ fn round(env: *Env, allocator: std.mem.Allocator, wal_path: [:0]const u8) !void 
     env.visitor_passes = @splat(0);
     env.clock_s = 0;
     env.write_ms = 0;
+    env.write_saved_ms = 0;
     env.time_ms = 0;
     env.rows_saved = 0;
     try h.init_with(allocator, .{ .wal = true, .wal_path = wal_path, .seed = env.prng.int(u64) });
@@ -397,43 +403,101 @@ fn names_text(env: *Env, names: *stdx.BoundedArrayType(*File, names_max)) ![]con
 
 const Expected = union(enum) { saved, cause: FailureCause, undecided };
 
+/// The row a save is given.
+const Rows = struct {
+    names: stdx.BoundedArrayType(*File, names_max) = .{},
+    text: []const u8,
+    /// Each name in a column of its own, or the text in one.
+    columns: bool,
+
+    /// A public file's name counts as the whole of a column alone.
+    fn hold(rows: *const Rows, file: *File) bool {
+        if (std.mem.indexOfScalar(*File, rows.names.const_slice(), file) == null) return false;
+        if (rows.columns or file.object.kind == .private) return true;
+        var buffer: [pack_name.name_size_max]u8 = undefined;
+        return std.mem.eql(u8, rows.text, file.name(&buffer));
+    }
+
+    fn query(rows: *const Rows, arena: std.mem.Allocator) ![]const u8 {
+        if (!rows.columns) {
+            return std.fmt.allocPrint(arena, "SELECT '{s}' AS image", .{rows.text});
+        }
+        var text: std.ArrayListUnmanaged(u8) = .empty;
+        try text.appendSlice(arena, "SELECT 1 AS one");
+        for (rows.names.const_slice(), 0..) |file, index| {
+            var buffer: [pack_name.name_size_max]u8 = undefined;
+            try text.writer(arena).print(", '{s}' AS image_{d}", .{ file.name(&buffer), index });
+        }
+        return text.items;
+    }
+};
+
 /// The rules, from the model alone.
-fn save_expected(env: *Env, names: []const *File, rows: []const *File) Expected {
+fn save_expected(
+    env: *Env,
+    names: []const *File,
+    rows: *const Rows,
+    pasted: bool,
+) Expected {
     for (names) |file| {
         const age_ms = @max(now_ms(env), env.write_ms) - file.object.time_ms;
-        if (age_undecided(age_ms)) return .undecided;
-        if (age_ms < pack_store.claim_ms) continue;
-        if (!file.claimed) return .{ .cause = .pack_expired };
-        if (file.object.kind == .public) continue;
-        if (std.mem.indexOfScalar(*File, rows, file) == null) {
-            return .{ .cause = .pack_private };
+        if (file.claimed) {
+            if (pasted and file.object.kind == .public) continue;
+            if (!rows.hold(file)) return .{ .cause = .pack_not_read };
+            continue;
         }
+        if (age_undecided(age_ms)) return .undecided;
+        if (age_ms > pack_store.claim_ms) return .{ .cause = .pack_expired };
     }
     return .saved;
+}
+
+/// Of the first kept file that no row holds.
+fn not_read_kind(names: []const *File, rows: *const Rows, pasted: bool) pack_name.Kind {
+    for (names) |file| {
+        if (!file.claimed) continue;
+        if (pasted and file.object.kind == .public) continue;
+        if (!rows.hold(file)) return file.object.kind;
+    }
+    unreachable;
 }
 
 fn save_event(env: *Env) !void {
     const h = &env.h;
     const arena = env.arena.allocator();
     var names: stdx.BoundedArrayType(*File, names_max) = .{};
-    var rows: stdx.BoundedArrayType(*File, names_max) = .{};
     const text = try names_text(env, &names);
-    var row = try names_text(env, &rows);
+    var rows: Rows = .{ .text = "", .columns = env.prng.boolean() };
+    rows.text = try names_text(env, &rows.names);
     if (env.prng.boolean()) {
-        rows = names;
-        row = text;
+        rows.names = names;
+        rows.text = text;
     }
-    const expected = save_expected(env, names.const_slice(), rows.const_slice());
+    // In a parameter, a public name in a longer text is a pasted address.
+    const param = env.prng.boolean();
+    var name_buffer: [pack_name.name_size_max]u8 = undefined;
+    const pasted = param and !(names.count() == 1 and
+        std.mem.eql(u8, text, names.get(0).name(&name_buffer)));
+    const expected = save_expected(env, names.const_slice(), &rows, pasted);
     // The model says nothing of the last seconds of the hour.
     if (expected == .undecided) return;
 
     env.save_sequence +%= 1;
     const insert = "INSERT INTO login_codes (email, code, expires_at) VALUES ('{d}', '{s}', 1);";
-    h.sidecar.write_sql = try std.fmt.allocPrint(arena, insert, .{ env.save_sequence, text });
+    const insert_param = "INSERT INTO login_codes (email, code, expires_at) VALUES ('{d}', ?1, 1);";
+    h.sidecar.write_sql = if (param)
+        try std.fmt.allocPrint(arena, insert_param, .{env.save_sequence})
+    else
+        try std.fmt.allocPrint(arena, insert, .{ env.save_sequence, text });
+    h.sidecar.write_param = if (param) text else null;
     // Its second write breaks a rule of the table: nothing is claimed.
     const fails = env.prng.chance(PRNG.ratio(1, 5));
-    h.sidecar.write_sql_second = if (fails) h.sidecar.write_sql else null;
-    h.sidecar.route_query_sql = try std.fmt.allocPrint(arena, "SELECT '{s}' AS image", .{row});
+    h.sidecar.write_sql_second = if (!fails) null else try std.fmt.allocPrint(
+        arena,
+        insert,
+        .{ env.save_sequence, "" },
+    );
+    h.sidecar.route_query_sql = try rows.query(arena);
 
     h.prepare_next_request();
     cookie_set(env, 0);
@@ -453,10 +517,19 @@ fn save_event(env: *Env) !void {
         .undecided => unreachable,
         .saved => {
             try response.expect_ok();
+            // Before the claims: one save may name a new file twice.
+            for (names.const_slice()) |file| {
+                if (!file.claimed) continue;
+                if (rows.hold(file)) continue;
+                assert(pasted);
+                assert(file.object.kind == .public);
+                env.stats.pasted += 1;
+            }
             for (names.const_slice()) |file| {
                 if (file.claimed) env.stats.saved_old += 1;
                 file.claimed = true;
             }
+            env.write_saved_ms = env.write_ms;
             env.rows_saved += 1;
             env.stats.saved += 1;
         },
@@ -467,7 +540,14 @@ fn save_event(env: *Env) !void {
             assert(record.cause == @intFromEnum(cause));
             switch (cause) {
                 .pack_expired => env.stats.expired += 1,
-                .pack_private => env.stats.private += 1,
+                .pack_not_read => switch (not_read_kind(
+                    names.const_slice(),
+                    &rows,
+                    pasted,
+                )) {
+                    .public => env.stats.not_read_public += 1,
+                    .private => env.stats.not_read_private += 1,
+                },
                 else => unreachable,
             }
         },
@@ -489,6 +569,10 @@ fn restart_event(env: *Env) !void {
     const h = &env.h;
     // A restarted clock is the simulated one's start again.
     try h.restart();
+    // A server knows of the writes before it what its log holds: a save that
+    // failed left nothing there (`docs/internal/decision-operation-time.md`,
+    // "After a restart"). With the clock set back, time is earlier again.
+    env.write_ms = env.write_saved_ms;
     // A server draws from another seed each time it starts; the harness
     // gives it the same.
     h.sm.prng = PRNG.from_seed(env.prng.int(u64));

@@ -4,6 +4,7 @@
 //! is given to, and beside them the code that is no way out.
 
 const std = @import("std");
+const annotation_code = @import("annotation_code.zig");
 const database_use = @import("annotation_database_use.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const get_writes = @import("annotation_get_writes.zig");
@@ -24,14 +25,16 @@ const Refusal = struct { kind: Kind, name: []const u8 = "", at: []const u8 };
 /// `content` with its SQL, its GET and its `db` checked, as the scan
 /// checks them, after the errors in `before` were said of its first
 /// phase.
-fn test_check(content: []const u8, before: []const Kind, expected: []const Refusal) !void {
+fn test_check(source: []const u8, before: []const Kind, expected: []const Refusal) !void {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
     var annotations = std.ArrayList(Annotation).init(arena);
     var diagnostics: Diagnostics = .{};
-    const files = [_]scanner.FileRecord{.{ .path = path, .content = content }};
+    const files = [_]scanner.FileRecord{.{ .path = path, .content = source }};
+    const code = try annotation_code.code_read(arena, path, source);
+    const content = code.code;
     _ = try scanner.scan_file_content(arena, &diagnostics, 0, content, "//", path, &annotations);
     try diagnostic.expect_errors(&files, &diagnostics, &.{});
     for (before) |kind| diagnostics.add(diagnostic.make(kind, 0, annotations.items[0].span, .{
@@ -41,10 +44,10 @@ fn test_check(content: []const u8, before: []const Kind, expected: []const Refus
         if (ann.phase != .prefetch and ann.phase != .execute) continue;
         sql_calls.calls_check(&diagnostics, ann, content, "//");
         if (ann.phase != .execute) continue;
-        const code = try handle_checks.handle_read(arena, content, ann.binding.function, "//");
-        get_writes.check(&diagnostics, annotations.items, ann, content, &code, "//");
+        const read = try handle_checks.handle_read(arena, content, ann.binding.function, "//");
+        get_writes.check(&diagnostics, annotations.items, ann, content, &read, "//");
     }
-    try database_use.check(arena, &diagnostics, annotations.items, &files);
+    try database_use.check(arena, &diagnostics, annotations.items, &.{code}, &files);
     errdefer {
         std.debug.print("{s}\n", .{content});
         for (diagnostics.errors_slice()) |*said| std.debug.print("said: {s} ({s}) at {s}\n", .{
@@ -136,10 +139,10 @@ test "db use: a call whose SQL is not found" {
     inline for (cases) |case| {
         try test_body(case, &.{.{ .kind = .db_call_not_read, .at = "db" }});
     }
-    // A quote in a regular expression hides the rest of its line.
+    // A quote in a regular expression hides nothing: the call is read.
     try test_body(
         "const a = ctx.s.replace(/'/g, \"\"); db.execute(ctx.sql, []);",
-        &.{.{ .kind = .db_call_not_read, .at = "db.execute(" }},
+        &.{.{ .kind = .sql_not_literal, .at = "ctx.sql" }},
     );
     try test_check(
         "// [handle] .t\nexport function handle(ctx, db, n = db.query(ctx.sql, [])) {}\n",

@@ -53,10 +53,11 @@
 //!   of the sidecar's time. Measured on the monotonic clock in
 //!   nanoseconds, which never wraps.
 //! - A stream is due when a table it read was written after the counter
-//!   it holds. The machine sees that a stream is due when it is asked
-//!   (`next`, which the server calls every tick), and counts how long it
-//!   has been due from then: the commit path scans no streams, and the
-//!   storage keeps no time of a commit.
+//!   it holds, or the handlers' code is not the one its page was made
+//!   with (`handlers_paired`). The machine sees that a stream is due
+//!   when it is asked (`next`, which the server calls every tick), and
+//!   counts how long it has been due from then: the commit path scans no
+//!   streams, and the storage keeps no time of a commit.
 //! - Not while its own send is in progress, nor within
 //!   `live_render_gap_ms` of its last render's end, nor within its
 //!   backoff after failures, nor while its operation is paused.
@@ -103,6 +104,12 @@ pub fn StreamsType(comptime operations_count: u16) type {
         /// Where the next search for a stream to re-render starts: the
         /// place after the stream re-rendered last (round robin).
         cursor: u8,
+        /// The code of the handlers that run now, as the last request
+        /// process that paired stated it (its fingerprint, zero before
+        /// one did), and how many times it became another. Only counts
+        /// up: a stream due stays due until it has its page.
+        handlers: u128,
+        handlers_changes: u64,
         refusals: Refusals,
         /// Per operation: its pause after a time limit.
         pauses: [operations_count]Pause,
@@ -133,6 +140,11 @@ pub fn StreamsType(comptime operations_count: u16) type {
             /// While `rendering`: the commit counter when this render was
             /// dispatched, kept as `counter` if it ends with a page.
             counter_dispatched: u64,
+            /// `handlers_changes` when the last render that ended with a
+            /// page was dispatched, and, while `rendering`, when this one
+            /// was: as `counter` and `counter_dispatched`.
+            handlers: u64,
+            handlers_dispatched: u64,
             /// The checksum of the last page sent, as the server computed
             /// it. Holds once `rendered`.
             checksum: u128,
@@ -275,6 +287,8 @@ pub fn StreamsType(comptime operations_count: u16) type {
             .reads = 0,
             .counter = 0,
             .counter_dispatched = 0,
+            .handlers = 0,
+            .handlers_dispatched = 0,
             .checksum = 0,
             .rendered = false,
             .rendering = false,
@@ -300,6 +314,8 @@ pub fn StreamsType(comptime operations_count: u16) type {
                 .rerender_dispatched_ns = 0,
                 .rerender_after_ns = 0,
                 .cursor = 0,
+                .handlers = 0,
+                .handlers_changes = 0,
                 .refusals = .{
                     .buckets = .{0} ** Refusals.bucket_count,
                     .newest = 0,
@@ -661,7 +677,7 @@ pub fn StreamsType(comptime operations_count: u16) type {
                 assert(entry.wait_ticks == 0);
                 assert(streams.pauses[entry.operation].ticks == 0);
                 assert(now_ns >= streams.rerender_after_ns);
-                if (constants.verify) assert(due_check(entry, commits));
+                if (constants.verify) assert(streams.due_check(entry, commits));
                 streams.rerender = stream;
                 streams.rerender_dispatched_ns = now_ns;
                 streams.cursor = @intCast((@as(u32, stream) + 1) % streams_max);
@@ -673,7 +689,22 @@ pub fn StreamsType(comptime operations_count: u16) type {
             }
             entry.rendering = true;
             entry.counter_dispatched = commits.counter;
+            entry.handlers_dispatched = streams.handlers_changes;
             if (constants.verify) streams.invariants();
+        }
+
+        /// A request process paired, whose handlers' code is
+        /// `fingerprint`. Another code than before draws other pages of
+        /// the same rows, so every open stream is due: under `dev` a save
+        /// is seen on the pages that are open. They are rendered as after
+        /// a write, one at a time and with the same waits (`next`), so
+        /// that a new version never costs a server more than a busy table
+        /// does. The same code again (a process that died and was started
+        /// anew) changes nothing.
+        pub fn handlers_paired(streams: *Streams, fingerprint: u128) void {
+            if (streams.handlers == fingerprint) return;
+            streams.handlers = fingerprint;
+            streams.handlers_changes += 1;
         }
 
         /// The render of `stream` in flight passed the request time limit;
@@ -775,6 +806,7 @@ pub fn StreamsType(comptime operations_count: u16) type {
                     const unchanged = rerender and entry.checksum == page.checksum;
                     entry.reads = page.reads;
                     entry.counter = entry.counter_dispatched;
+                    entry.handlers = entry.handlers_dispatched;
                     entry.checksum = page.checksum;
                     entry.rendered = true;
                     entry.due = false;
@@ -828,8 +860,8 @@ pub fn StreamsType(comptime operations_count: u16) type {
                 if (entry.due) {
                     // Due stays due until a render ends with a page: the
                     // counters only grow.
-                    if (constants.verify) assert(due_check(entry, commits));
-                } else if (due_check(entry, commits)) {
+                    if (constants.verify) assert(streams.due_check(entry, commits));
+                } else if (streams.due_check(entry, commits)) {
                     entry.due = true;
                     entry.due_ticks = 0;
                 }
@@ -951,6 +983,8 @@ pub fn StreamsType(comptime operations_count: u16) type {
                 if (entry.time_limited) assert(entry.rendering);
                 if (entry.state == .ending) assert(entry.rendering);
                 if (entry.rendering) assert(entry.counter_dispatched >= entry.counter);
+                if (entry.rendering) assert(entry.handlers_dispatched >= entry.handlers);
+                assert(entry.handlers <= streams.handlers_changes);
                 if (!entry.due) assert(entry.due_ticks == 0);
                 if (entry.due) assert(entry.rendered);
                 if (entry.failures > 0) assert(entry.rendered);
@@ -992,10 +1026,13 @@ pub fn StreamsType(comptime operations_count: u16) type {
             assert((rerender_count == 1) == (streams.rerender != null));
         }
 
-        /// A table the stream read was written after the counter it holds.
-        fn due_check(entry: *const Entry, commits: *const Commits) bool {
+        /// A table the stream read was written after the counter it holds,
+        /// or the handlers changed after the page it holds.
+        fn due_check(streams: *const Streams, entry: *const Entry, commits: *const Commits) bool {
             assert(entry.rendered);
             assert(commits.counter >= entry.counter);
+            assert(streams.handlers_changes >= entry.handlers);
+            if (streams.handlers_changes > entry.handlers) return true;
             var rest = entry.reads;
             while (rest != 0) : (rest &= rest - 1) {
                 if (commits.written_at[@ctz(rest)] > entry.counter) return true;

@@ -45,7 +45,9 @@ fn eql(a: []const u8, b: []const u8) bool {
 }
 
 /// Every [prefetch] and [handle] of a sidecar's language, held to it.
-/// `files` are the handler files, which the annotations are of.
+/// `files` are the handler files, which the annotations are of, and
+/// `codes` their code: the tree is of the file, and `annotation_sql.zig`
+/// finds the calls it read in the code (`annotation_code.zig`).
 ///
 /// A project has thousands of phases, and any number of them in one
 /// file: a file is parsed once and gone through once, its annotations in
@@ -54,6 +56,7 @@ pub fn check(
     allocator: std.mem.Allocator,
     diagnostics: *diagnostic.List,
     annotations: []const Annotation,
+    codes: []const scanner.CodeRecord,
     files: []const FileRecord,
 ) error{OutOfMemory}!void {
     var frames = std.ArrayList(Frame).init(allocator);
@@ -66,7 +69,8 @@ pub fn check(
         const count = for (annotations[start..], 0..) |*annotation, count| {
             if (annotation.file_index != index) break count;
         } else annotations.len - start;
-        try file_check(&frames, diagnostics, annotations[start..][0..count], &files[index]);
+        const of_file = annotations[start..][0..count];
+        try file_check(&frames, diagnostics, of_file, &codes[index], &files[index]);
         start += count;
     }
     assert(start == annotations.len);
@@ -76,6 +80,7 @@ fn file_check(
     frames: *std.ArrayList(Frame),
     diagnostics: *diagnostic.List,
     annotations: []const Annotation,
+    code: *const scanner.CodeRecord,
     file: *const FileRecord,
 ) error{OutOfMemory}!void {
     const language = client_closure.grammar_of(file.path) orelse return;
@@ -102,6 +107,7 @@ fn file_check(
             .frames = frames,
             .diagnostics = diagnostics,
             .annotation = annotation,
+            .code = code.code,
             .content = file.content,
             .function = function_find(statements.current(), header) orelse unreachable,
         });
@@ -117,6 +123,7 @@ const Phase = struct {
     frames: *std.ArrayList(Frame),
     diagnostics: *diagnostic.List,
     annotation: *const Annotation,
+    code: []const u8,
     content: []const u8,
     /// The function under the annotation, with its parameters.
     function: ts.Node,
@@ -166,7 +173,8 @@ fn phase_check(phase: *const Phase) error{OutOfMemory}!void {
 }
 
 /// The first function with a body that begins in a header. Its end is the
-/// tree's word: the binding's can be cut short by a regular expression.
+/// tree's word: the binding's can be cut short by a template in another's
+/// `${}`.
 fn function_find(statement: ts.Node, header: Span) ?ts.Node {
     var cursor = ts.Cursor.init(statement);
     defer cursor.deinit();
@@ -333,7 +341,7 @@ const Words = struct {
 /// Each use of the parameter: a call that was read, or refused.
 fn uses_check(phase: *const Phase, parameter: ?ts.Node) error{OutOfMemory}!void {
     const body = phase.annotation.binding.function.body;
-    var read = sql_calls.CallIterator.init(phase.content, body, line_comment);
+    var read = sql_calls.CallIterator.init(phase.code, body, line_comment);
     var read_last: ?u32 = null;
     var refused_last: ?ts.Node = null;
     var words = Words.init(phase, db_name);

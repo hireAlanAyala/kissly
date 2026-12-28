@@ -959,6 +959,46 @@ test "streams: a write to a table its page read sends it again, one to another t
     try std.testing.expectEqual(@as(u32, 1), streams_open(&h));
 }
 
+test "streams: a process of other code sends an open page again, one of the same code does not" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    try stream_open(&h, client_first, order_path);
+    run_server_and_sidecar(&h, constants.live_render_gap_ticks + 1);
+
+    // The process died and is started again: nothing to draw anew.
+    h.sidecar.disconnect();
+    h.run_server_until(TestHarness.sidecar_disconnected);
+    h.sidecar_restart_as_new_process(&h.sidecar);
+    h.connect_sidecar();
+    const calls = h.sidecar.calls_processed;
+    run_server_and_sidecar(&h, 2 * constants.live_render_gap_ticks);
+    try std.testing.expectEqual(calls, h.sidecar.calls_processed);
+    try expect_pages(&h, client_first, &.{sim_page});
+
+    // A save under `dev`: the same server, handlers of another code, and
+    // no write.
+    h.sidecar.disconnect();
+    h.run_server_until(TestHarness.sidecar_disconnected);
+    h.sidecar_restart_as_new_process(&h.sidecar);
+    h.sidecar.handlers_fingerprint += 1;
+    h.sidecar.page = "<div>two</div>";
+    h.connect_sidecar();
+    _ = try run_until_counted(&h, .stream_rerenders_sent, 1);
+    for (0..ticks_max) |_| {
+        if (stream_settled(&h, client_first)) break;
+        h.tick_all();
+    }
+    try expect_pages(&h, client_first, &.{ sim_page, "<div>two</div>" });
+    // Once.
+    run_server_and_sidecar(&h, 2 * constants.live_render_gap_ticks);
+    try std.testing.expectEqual(@as(u64, 1), metric(&h, .stream_rerenders_sent));
+    try std.testing.expectEqual(@as(u64, 0), metric(&h, .stream_rerenders_unchanged));
+}
+
 test "streams: a re-render states no order of dispatch; the first render, its request's" {
     var h: TestHarness = undefined;
     try h.init();

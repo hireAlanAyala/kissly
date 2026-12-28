@@ -167,7 +167,17 @@ test "packs: the largest file, into a development server's folder, saved, and af
     try server.start("--development");
     const again = try server.ask_json("/kissly-pack/done", cookie, done_body);
     try std.testing.expectEqualStrings(done.name, again.name);
-    try save(&server, cookie, "11112222333344445555666677779999", done.name);
+
+    // That a row has it is known still too: a second save, which copies the
+    // name from no row that was read, is refused.
+    const refused = try save_ask(
+        &server,
+        cookie,
+        "11112222333344445555666677779999",
+        done.name,
+    );
+    try std.testing.expect(std.mem.indexOf(u8, refused, "data-tiger-web-failure") != null);
+    try std.testing.expect(std.mem.indexOf(u8, refused, "pack_not_read") != null);
     try expect_seen(&server, done.name, bytes);
     try expect_claims(&server, 1);
     try std.testing.expect(std.mem.indexOf(u8, try server.said(), "error") == null);
@@ -278,18 +288,28 @@ test "packs: a private file is seen by nobody who has its name, and dev says why
     try std.testing.expectEqual(1, std.mem.count(u8, all, "302 Found"));
 }
 
-/// The shop's own action, with the name in a text of it.
 fn save(server: *Server, cookie: []const u8, id: []const u8, name: []const u8) !void {
+    const page = try save_ask(server, cookie, id, name);
+    if (std.mem.indexOf(u8, page, "data-tiger-web-failure") != null) {
+        std.debug.print("\nnot saved:\n{s}\n{s}\n", .{ page, try server.said() });
+        return error.NotSaved;
+    }
+}
+
+/// The shop's own action, with the name in a text of it. The page it answers.
+fn save_ask(
+    server: *Server,
+    cookie: []const u8,
+    id: []const u8,
+    name: []const u8,
+) ![]const u8 {
     const body = try server.shell.fmt("{{\"id\":\"{s}\",\"name\":\"a poster\"," ++
         "\"description\":\"{s}\",\"price_cents\":100,\"inventory\":1,\"active\":true}}", .{
         id, name,
     });
     const headers = try server.shell.fmt("{s}Content-Type: application/json\r\n", .{cookie});
     const reply = try server.ask("POST", "/products", headers, body);
-    if (std.mem.indexOf(u8, reply.body, "data-tiger-web-failure") != null) {
-        std.debug.print("\nnot saved:\n{s}\n{s}\n", .{ reply.body, try server.said() });
-        return error.NotSaved;
-    }
+    return reply.body;
 }
 
 /// The files that the server's own table says are saved: read by a copy,

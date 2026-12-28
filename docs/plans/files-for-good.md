@@ -12,48 +12,44 @@ It holds already (`pack.md`): a file is kept for good from the moment an action
 saves its name; an upload that nobody saved is cleaned up; a name means the same
 bytes for ever; private or public is always said.
 
-## What is missing, in order
+**One idea** (the owner's worry was that `pack` becomes two): a pack is a large
+thing that travels beside a call and not through it, and **a row decides whether
+it stays**. A row keeps it; a worker only holds it until it is done; anything
+else is thrown away.
 
-- [ ] **1. A file can be deleted.** Today nothing deletes a named file, also
-  when its row is deleted, and only the site's owner can, by hand, in the bucket.
-  A person who asks to be forgotten leaves their documents behind. Built first.
+**Keep by default** (owner): "if teams can afford it they should delete as little
+as possible"; old data is worth its storage, to derive from and to debug with.
+The guide advises a row of its own for the old name before a deletion, and
+`check` offers both when a file is left with no row.
 
-  It has to hold:
-  - The application says so, in the action that decides it. Deleting a row
-    never deletes a file by itself: another row may name it, and a file deleted
-    by mistake does not come back.
-  - It goes with the commit. An action that fails deletes nothing; one that
-    committed has its file gone in the end, also when the server dies or the
-    bucket does not answer in between. So it is written with the rows and
-    tried again until it is done.
-  - A name still in a row the action read is refused, or said: to be settled,
-    with what can really be known. Kissly does not know every column that
-    holds a name.
-  - After it, the file is not shown, also not by an address given out before.
-    A public file may stay in a browser's or a proxy's cache: the guide says
-    how long.
-  - A test can say it, and `audit.txt` lists which actions delete files.
+## What is built, in order
 
-  The form is new syntax: one proposal goes to the owner before any code.
+The design, with three features written out: `files-for-good-design.md`.
 
-- [ ] **2. The rows and the files can be compared.** `tiger-web pack list` and
-  `pack verify` were designed and are not built: which names have no file, which
-  files no name, how much is stored. Only reads.
-
-- [ ] **3. A backup that means both.** A backup holds the database. Files
-  deleted after it are missing when it is restored. To settle: a deleted file
-  stays in the bucket for as long as backups are kept (against being forgotten,
-  so the time is said by the site's owner, with no default assumed), and
-  `restore` runs the comparison of step 2 and says what is missing.
-
-- [ ] **4. Files over 16 MiB**, video first. A worker that reads a file in
-  pieces, an upload that goes on where it broke off, playing from the middle.
-  Only when an application asks for it.
+- [ ] **1. A saved name is saved again only from a row the action read.** Today a
+  visitor can save the address of another person's public photo as their own.
+  Nothing is lost by it yet, as nothing can be deleted; with step 3 the other
+  person's photo would be.
+- [ ] **2. `ctx.packs`**, in the handle alone: what the server knows of a pack
+  that came with this call, `{ name, size, kind, public }`, by its field. No
+  lists: several are numbered fields (`photo_0`), 8 in a call at most. A pile
+  of things (an album) is a call for each.
+- [ ] **3. `pack.delete(name, {})`**, in the handle alone, with the save or not at
+  all; the days the bytes are kept, said by the site's owner at the start. And
+  what only a worker was given ends with the worker.
+- [ ] **4. `tiger-web pack verify`**, and what `restore` says of files that are gone.
+- [ ] **5. How much may be added.** The hour's limits (256 MiB a visitor, 1 GiB a
+  site) can be set by the site's owner. Today ten guests of a wedding fill the
+  site's hour, and one stranger with new cookies can take it from everybody:
+  people who are signed in get a share of their own that strangers cannot use up.
+- [ ] **6. Recipes:** replacing a file, forgetting a person.
+- [ ] **7. Files over 16 MiB**, video first. Only when an application asks for it.
 
 ## When
 
-Steps 1 and 2 before the owner's own application is on a real server
-(experiment 4); step 3 with them if it stays small. Step 4 waits.
+Step 1 now. Steps 2, 3 and 5 before experiment 2, whose application is about
+photos that people send. Step 4 before the owner's own application is on a real
+server (experiment 4). Step 7 waits.
 
 Not planned: folders, renaming, a file changed in place, a search of files.
 A name in a row does all of it. Moving a site from one bucket to another is a

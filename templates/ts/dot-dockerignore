@@ -3,3 +3,5 @@
 **/tiger_web.db*
 # The server `tiger-web dev` runs: every check on, not what ships.
 tigerweb/dev
+# The guide, for whoever builds the project.
+tigerweb/guide

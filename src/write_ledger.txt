@@ -15,8 +15,8 @@
 807952 memset x1 backup_command.workers_beside  # command: `backup` and `restore`, the index the log is read into
 807952 memset x1 framework.pending_dispatch.PendingIndexType.create  # startup: the index of dispatches, allocated once: 32 a worker
 807952 memset x1 framework.server.ServerType.init  # startup: the same, for a server given no index that the log was read into
-637520 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
-637520 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
+638576 memcpy x1 framework.server.ServerType.init  # startup: the server's struct, returned by `init`
+638576 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
 524288 memset x1 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 262144 memset x1 framework.server.ServerType.wire_sidecar  # startup: the server's copy of a worker's answer, allocated once
@@ -44,7 +44,7 @@
 16384 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
 16096 memset x1 fs.Dir.deleteTree  # command: `schema reset`, the folders it is in while it deletes the packed files
 15272 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
-13707 memset x1 framework.server.ServerType.init  # startup: the live streams' places, all free
+14755 memset x1 framework.server.ServerType.init  # startup: the live streams' places, all free
 12288 memset x1 sort.block.block  # command: `trace` sorts the kinds of span it found
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 9764 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text

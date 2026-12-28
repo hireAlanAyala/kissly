@@ -1,4 +1,4 @@
-import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
 
 // [route] .add_contract
 // match POST /contracts/:id
@@ -7,15 +7,16 @@ export function route(req: RouteRequest) {
 }
 
 // [prefetch] .add_contract
-export function prefetch() {
-  return {};
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return { before: db.query("SELECT id FROM contracts WHERE id = ?1", [ctx.id]) };
 }
 
 // [handle] .add_contract
 export function handle(ctx: HandleContext, db: WriteDb) {
   const { file } = ctx.data;
   if (!/^\/kissly-pack\/v[0-9a-f-]+\.pdf$/.test(file)) return "not_a_pdf";
-  db.execute("INSERT OR IGNORE INTO contracts (id, visitor, file) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, file]).expectRows("any");
+  if (ctx.prefetched.before) return "ok"; // The same call, arriving twice.
+  db.execute("INSERT INTO contracts (id, visitor, file) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, file]).expectRows(1);
   return "ok";
 }
 

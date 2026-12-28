@@ -1,0 +1,14 @@
+{
+  "name": "tigerweb-pages",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The pages of `tiger-web check`: a project's pages run in node on jsdom. Used by `check` alone; never part of a running site",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node test/pages_test.mjs"
+  },
+  "dependencies": {
+    "jsdom": "31.3.0"
+  }
+}

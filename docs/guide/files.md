@@ -118,7 +118,8 @@ await action.add_contract(genId(), { file: pack(input.files[0], { public: false 
 The row says whose it is:
 
 ```ts
-db.execute("INSERT OR IGNORE INTO contracts (id, visitor, file) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, file]).expectRows("any");
+if (ctx.prefetched.before) return "ok"; // The same call, arriving twice.
+db.execute("INSERT INTO contracts (id, visitor, file) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, file]).expectRows(1);
 ```
 
 And an action answers with the file, to those you say:
@@ -161,12 +162,26 @@ Nothing deletes it for you, also when you delete the row.
 - **Save the name within an hour** of the upload. After that the action
   is refused, and the visitor is told to add the file again. A file that
   no action saved is deleted a few hours after its upload.
-- **A private name is saved again only from a row.** An hour after the
-  upload, an action may write a private file's name only when one of the
-  rows its `prefetch` read holds it. So nobody who has seen the address of
-  another person's file can put it into a row of their own. If an action
-  moves a file from one row to another, read the first row in its
-  `prefetch`.
+- **A saved name is saved again only from a row.** Once an action has
+  saved a file's name, an action may write that name only when one of the
+  rows its `prefetch` read holds it, whether the file is public or
+  private. So nobody who has seen another person's photo can put it into
+  a row of their own.
+  - An action that may arrive twice reads its row first, as `add_photo`
+    does.
+  - An action that moves a file from one row to another, or whose form
+    sends the photo's name back with the rest, reads the first row and
+    the column the name is in.
+  - A public file's name must be the whole of a column of that row. Give
+    each photo a column or a row of its own: a name read out of JSON in a
+    column cannot be saved again by itself. A name that your own SQL or a
+    worker cuts out of a longer text is not checked, so do not cut one
+    out of what a person wrote.
+  - Look for that row by its id and its owner, never by the name that was
+    sent: a search for the name finds anybody's row.
+  - The address of a public photo, pasted into a comment, is only text:
+    the comment is saved. The rule is for a value that is the name and
+    nothing else. A private file's name is refused inside a text too.
 - A name means the same bytes for ever. To change a file, pack the new
   one and save its name.
 

@@ -49,6 +49,14 @@ Usage:
 
 ### `tiger-web new`
 
+```text
+Usage:
+  tiger-web new --ts <name>                      Scaffold a TypeScript project
+
+  <name> is the folder to make, and the project's name. The files are the
+  project's own from then on: nothing writes them again.
+```
+
 | Flag | Takes | When not given |
 |---|---|---|
 | `--ts` | nothing | off |
@@ -57,12 +65,41 @@ Arguments, in order: `<name>`.
 
 ### `tiger-web build`
 
+```text
+Usage:
+  tiger-web build [--check] [--cpu=native]
+                                                 Scan, generate, compile the server
+
+    --check              Fail if the build would add an action to
+                         operations.json, whose numbers are kept in the
+                         data: for CI, so that they are reviewed
+    --cpu=native         Compile for this machine's processor, for a server
+                         that is built where it runs. Otherwise, for
+                         every machine of its kind (baseline)
+
+  The server is tigerweb/bin/tiger-web. Exit 0: built; 1: refused, and why
+  is said.
+```
+
 | Flag | Takes | When not given |
 |---|---|---|
 | `--check` | nothing | off |
 | `--cpu` | `baseline` or `native` | `baseline` |
 
 ### `tiger-web dev`
+
+```text
+Usage:
+  tiger-web dev [--address=<ip>] [--port=N] [--timeout=N]
+                                                 Build + server + sidecar + watch + reload
+
+    --address=<ip>       The address to listen on. Otherwise 127.0.0.1, which
+                         only this machine reaches. 0.0.0.0: every address,
+                         for a phone on your network, or in a container
+    --port=N             The port to listen on. Otherwise a free one is
+                         picked, and the address is printed
+    --timeout=N          Stop after N seconds
+```
 
 | Flag | Takes | When not given |
 |---|---|---|
@@ -71,6 +108,37 @@ Arguments, in order: `<name>`.
 | `--timeout` | a number | 0 |
 
 ### `tiger-web check`
+
+```text
+Usage:
+  tiger-web check [tests/<name>.test ...]
+
+  Plays the project's tests against its handlers and a database of
+  their own, in a simulated server.
+
+  With no test named, in this order:
+    every test of tests/*.test
+    audit.txt: the project's rules, and what reached each. Commit it
+    the tests it found before, that you have not kept
+        (tigerweb/check/found/: keep one with mv to tests/)
+    6,400 requests of its own. A mistake is kept as a test
+  All but the first only when every test passed.
+  With tests named, only those are played, and audit.txt is left alone.
+
+  Results, failures and the notes on tests: standard output. A refused
+  test, and what is said of audit.txt: standard error. A refused test
+  does not stop the others.
+  The same code and tests give the same output. What your handlers
+  print is not shown: tiger-web dev shows it.
+
+  Exit 0  every test passed, and no request of its own went wrong
+       1  a test or a request of its own failed, the build refused
+          the project, or audit.txt waits for you:
+          grep "NOT ACCEPTED" audit.txt
+       2  a test was refused (error[...]), or there is none
+
+  In CI:  tiger-web check && git diff --exit-code audit.txt
+```
 
 No flags.
 

@@ -18,12 +18,13 @@
 //! `Status` enum, which the Zig compiler holds it to; the scanner reads
 //! its statuses by its adapter's patterns (`extract_statuses_from_body`).
 //!
-//! What this reads is code: comments, strings, template literals and
-//! regular expressions are skipped whole, so a brace or a `return` in
-//! one is text. A `return` inside a template's `${...}` is in a function
-//! written there, so skipping the template loses none of the handle's. A
-//! render's test may be in one (`${ctx.status === "ok" ? a : b}`), so its
-//! walk skips the template's text and reads that code.
+//! What this reads is code: comments, strings and template literals are
+//! skipped whole, and what a regular expression holds is blanked before
+//! (`annotation_code.zig`), so a brace or a `return` in one is text. A
+//! `return` inside a template's `${...}` is in a function written there,
+//! so skipping the template loses none of the handle's. A render's test
+//! may be in one (`${ctx.status === "ok" ? a : b}`), so its walk skips
+//! the template's text and reads that code.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -230,8 +231,7 @@ const Open = struct {
     status_switch: bool = false,
 };
 
-/// The last thing of code the walk passed, which says what a `{` opens
-/// and whether a `/` begins a regular expression.
+/// The last thing of code the walk passed, which says what a `{` opens.
 const Previous = union(enum) {
     none,
     word: Span,
@@ -321,11 +321,6 @@ const Walk = struct {
             walk.previous = .{ .other = '"' };
             try walk.token(.other, pos);
             return @min(skip_string_literal(content, pos), end);
-        }
-        if (char == '/' and walk.regex_may_begin()) {
-            walk.previous = .{ .other = '"' };
-            try walk.token(.other, pos);
-            return regex_skip(content, pos, end);
         }
         if (is_identifier_char(char)) return walk.word(pos, end);
         if (std.mem.startsWith(u8, content[pos..end], "=>")) {
@@ -740,17 +735,6 @@ const Walk = struct {
         }
         return 0;
     }
-
-    /// A `/` here begins a regular expression, not a division: what came
-    /// before it is not a value.
-    fn regex_may_begin(walk: *const Walk) bool {
-        return switch (walk.previous) {
-            .none, .arrow => true,
-            .word => |before| std.mem.eql(u8, before.text(walk.content), "return"),
-            .close_paren, .close_brace => false,
-            .other => |other| std.mem.indexOfScalar(u8, "(,=:[!&|?{};+-*%<>~^", other) != null,
-        };
-    }
 };
 
 /// Whether the word at `span` is one of `words`; no word is none.
@@ -797,30 +781,6 @@ fn code_skip(content: []const u8, pos: usize, end: usize, line_comment: []const 
         return close + 2;
     }
     return null;
-}
-
-/// Past a regular expression literal at `pos`, its `/`: to the `/` that
-/// closes it, not one escaped or in a class (`[/]`), and its flags; or
-/// to the end of its line, when it does not close there.
-fn regex_skip(content: []const u8, pos: usize, end: usize) usize {
-    assert(content[pos] == '/');
-    var at = pos + 1;
-    var class = false;
-    while (at < end) : (at += 1) {
-        switch (content[at]) {
-            '\\' => at += 1,
-            '[' => class = true,
-            ']' => class = false,
-            '\n' => return at,
-            '/' => if (!class) {
-                at += 1;
-                while (at < end and is_identifier_char(content[at])) at += 1;
-                return at;
-            },
-            else => {},
-        }
-    }
-    return end;
 }
 
 /// `db.execute` or `worker.<name>` for the word `db` or `worker` at
@@ -903,7 +863,12 @@ fn line_goes_on(
     if (code_start == null) return false;
     assert(code_end > 0);
     const operators = "?:.&|+-*/%=<>,!^(";
-    if (std.mem.indexOfScalar(u8, operators, content[code_end - 1]) != null) return true;
+    // The `/` that closes a regular expression, whose inside is blank
+    // (`annotation_code.zig`), is no operator.
+    const before = std.mem.trimRight(u8, content[0 .. code_end - 1], " ");
+    const closes = content[code_end - 1] == '/' and std.mem.endsWith(u8, before, "/");
+    const last = std.mem.indexOfScalar(u8, operators, content[code_end - 1]);
+    if (!closes and last != null) return true;
     var next = newline + 1;
     while (next < end and std.ascii.isWhitespace(content[next])) next += 1;
     if (next == end) return false;
