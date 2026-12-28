@@ -27,8 +27,8 @@ tool find it. It also fails when a line here and its case say another state.
 |---|---|---|---|---|---|
 | A test could not see what a worker is given | first building | four hours for the price of one | finds | closed: `given` in a test | `gaps/worker-told` |
 | A page's script runs in no test | second building, and an attack | pounds sent for pence; a cancel button that never works | finds | open: page tests, being built | `gaps/page-script` |
-| `audit.txt` says "tested" of a rule tested one way only | second building | half refunds that no test saw | says | open, being mended | `gaps/tested-one-way` |
-| A test must end at a second counted by hand | every mending | nothing; it cost the most repeated edits | finds | open, being mended | `gaps/test-ending` |
+| `audit.txt` says "tested" of a rule tested one way only | second building | half refunds that no test saw | says | closed: `NOT TOLD APART` names the columns that held one number in every test; the list says `reached by`, and `, once` | `gaps/tested-one-way` |
+| A test must end at a second counted by hand | every mending | nothing; it cost the most repeated edits | finds | closed: a worker the clock asked for may run at a test's end, and is listed as `left running` | `gaps/test-ending` |
 | Random requests go little further than the tests showed them | second building, tests taken away | none of 16 planted faults found; an `assert` a fault made false was reached in none of 4 cases | finds | open, no design. Worker endings, new, found 1 of 5 where the older tool found none. No small case is missed: see `gap.txt` of the line below; its case is an application of that width | none yet |
 | The same, in a small application: a rule written as an `assert`, broken after five requests by one person | made for the line above | nothing: it is found | finds, what an `assert` stops | closed: found by the requests `check` makes up | `gaps/assert-reached` |
 | A test cannot lose a worker without its end | both buildings | work that is never asked for again | finds | open: stage 3, crashes | `gaps/lost-worker` |

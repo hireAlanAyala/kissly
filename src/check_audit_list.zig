@@ -1,18 +1,18 @@
 //! The list an auditor reads (`audit.txt`), as text: the project's rules
-//! and what tested each, who writes each column, and the steps the rows
+//! and what reached each, who writes each column, and the steps the rows
 //! took. What the code says is given (`audit_facts.zig`), and what the
 //! tests reached (`Seen`, collected by `check_audit.zig`).
 //!
 //! One fact is one line, whole by itself, so that `grep` is the search
 //! and `git diff` the review (`docs/internal/decision-plain-text.md`):
 //!
-//!     rule     cancel_order order_paid  src/cancel_order.ts   tested by paid.test
-//!     rule     cancel_order not_found  src/cancel_order.ts    NOT TESTED
+//!     rule     cancel_order order_paid  src/cancel_order.ts   reached by paid.test
+//!     rule     cancel_order not_found  src/cancel_order.ts    NOT REACHED
 //!     writes   orders.status cancel_order  src/cancel_order.ts   a change
 //!     step     orders.status pending -> cancelled cancel_order   seen in paid.test
 //!
 //! It states what is known and no more, in words that cannot be read as
-//! more. `tested by` is that a test got there, and `once` that one step of
+//! more. `reached by` is that a test got there, and `once` that one step of
 //! all the tests did. An `assert` `ran`: no test can see one fail. A step
 //! is one that was seen, and what no test reached is said. Of a worker's
 //! data, the fields whose value no test could tell from another column of
@@ -24,7 +24,7 @@
 //! (`compare`): a step it does not have, and anything it has as reached
 //! that no test reaches now, wait for a person. While they wait the file
 //! still says what the tests reach now (`text_waiting`), with those lines
-//! marked `NOT ACCEPTED`: left as it was accepted, it said `NOT TESTED` of
+//! marked `NOT ACCEPTED`: left as it was accepted, it said `NOT REACHED` of
 //! rules whose tests had just passed.
 
 const std = @import("std");
@@ -175,6 +175,9 @@ pub const Seen = struct {
     /// The fields of that data which no test tells from another column,
     /// in the order they are written.
     alike: []const Alike = &.{},
+    /// The workers that still ran when a test ended, which the clock had
+    /// asked for, by the worker's name.
+    left: std.StringHashMapUnmanaged(Tests) = .empty,
     /// Not seen, and here because the list knows no project: the actions
     /// each worker names, which the program that plays the tests is
     /// compiled with.
@@ -214,7 +217,10 @@ const Line = struct {
 };
 
 /// The words after which a line names the tests that got there.
-const marks = [_][]const u8{ " tested by ", " seen in ", " ran in " };
+/// ` tested by ` is what a list written before 2026-12-28 says for
+/// ` reached by `: it is read, so that such a list is compared and not
+/// taken for one in which nothing was reached, and never written.
+const marks = [_][]const u8{ " reached by ", " tested by ", " seen in ", " ran in " };
 
 /// What a line that waits for a person says before its tests
 /// (`text_waiting`), and by which the next run knows that nobody accepted
@@ -247,7 +253,7 @@ const Maker = struct {
 
     fn rule_add(maker: *Maker, subject: []const u8, tests: Tests, unreached: []const u8) !void {
         if (tests.count == 0) return maker.add(.rule, subject, unreached);
-        try maker.reached_add(.rule, subject, "tested by", &tests);
+        try maker.reached_add(.rule, subject, "reached by", &tests);
     }
 
     fn reached_add(
@@ -281,14 +287,16 @@ pub fn lines_make(arena: std.mem.Allocator, facts: *const Facts, seen: *const Se
 fn notes_make(maker: *Maker) !void {
     for ([_][]const u8{
         "`tiger-web check` writes this file, from the code and from what the tests did",
-        "`tested by`: a test got there. Not that the rule is right, or that none is missing",
+        "`reached by`: a test got there. Not that it would fail if the rule were broken",
         "`once`: one step of all the tests got there, so with one set of values",
-        "`ran in`: the assert ran there, and held. No test sees one fail: none notices it gone",
+        "`ran in`: the assert ran, and held. No test met what it refuses; none notices it gone",
         "`given`: a test states what the worker was told. Not each time it was asked for",
         "`NOT TOLD APART`: each time a test states it, the worker's row held it in each of " ++
             "these columns. Taken from the wrong one, no test fails",
         "`NOT ACCEPTED`: a new step, or what no test reaches any more. `check` fails until " ++
             "a person accepts it",
+        "`left running`: the clock asked for the worker and the test ended first. What it " ++
+            "was told there, and what its end does, that test does not say",
         "`ends`: a worker's end after which nothing happens, as the code says it. The work " ++
             "it was asked for is left as it was, in silence",
         "`held by the database`: SQLite refuses every write that breaks it. No test is asked for",
@@ -311,17 +319,25 @@ fn rules_make(maker: *Maker) !void {
     for (maker.facts.statuses) |*status| {
         const key = try maker.print("{s} {s}", .{ status.action, status.status });
         const subject = try maker.print("{s}  {s}", .{ key, status.file });
-        try maker.rule_add(subject, seen.statuses.get(key) orelse .{}, "NOT TESTED");
+        try maker.rule_add(subject, seen.statuses.get(key) orelse .{}, "NOT REACHED");
     }
     for (maker.facts.workers) |*worker| {
         const subject = try maker.print("{s} given  {s}", .{ worker.name, worker.file });
-        try maker.rule_add(subject, seen.given.get(worker.name) orelse .{}, "NOT TESTED");
+        try maker.rule_add(subject, seen.given.get(worker.name) orelse .{}, "NOT REACHED");
         for (seen.alike) |*alike| {
             if (!std.mem.eql(u8, alike.worker, worker.name)) continue;
             assert(seen.given.contains(worker.name));
             try maker.add(.rule, try maker.print("{s} given {s}  {s}", .{
                 worker.name, alike.field, worker.file,
             }), try maker.print("NOT TOLD APART: {s}", .{alike.columns}));
+        }
+        if (seen.left.get(worker.name)) |*tests| {
+            var outcome: std.ArrayListUnmanaged(u8) = .empty;
+            try outcome.appendSlice(maker.arena, "at the end of ");
+            try tests.write(outcome.writer(maker.arena));
+            try maker.add(.rule, try maker.print("{s} left running  {s}", .{
+                worker.name, worker.file,
+            }), outcome.items);
         }
         try ends_silent_make(maker, worker);
     }
@@ -528,7 +544,7 @@ pub const Lost = struct {
     key: []const u8,
     /// The line up to its outcome, as the accepted list has it.
     head: []const u8,
-    /// `tested by a.test`.
+    /// `reached by a.test`.
     outcome: []const u8,
 };
 
@@ -799,6 +815,9 @@ fn test_seen(arena: std.mem.Allocator, steps: []const Step) !Seen {
         "a.test", "a.test", "b.test", "c.test", "d.test",
     }));
     try seen.steps.appendSlice(arena, steps);
+    var left: Tests = .{};
+    for ([_][]const u8{ "a.test", "b.test" }) |name| left.add(name, null);
+    try seen.left.put(arena, "charge", left);
     return seen;
 }
 
@@ -836,10 +855,11 @@ test "audit list: every line there is" {
     }
     try testing.expectEqualStrings(
         \\note search is no plain table
-        \\rule buy ok src/buy.ts tested by a.test, b.test, c.test and more
-        \\rule buy sold_out src/buy.ts NOT TESTED
-        \\rule buy odd src/buy.ts NOT TESTED
-        \\rule charge given src/charge.ts NOT TESTED
+        \\rule buy ok src/buy.ts reached by a.test, b.test, c.test and more
+        \\rule buy sold_out src/buy.ts NOT REACHED
+        \\rule buy odd src/buy.ts NOT REACHED
+        \\rule charge given src/charge.ts NOT REACHED
+        \\rule charge left running src/charge.ts at the end of a.test, b.test
         \\rule charge ends buy sold_out src/buy.ts nothing saved, and `charge_failed` did not run
         \\rule src/buy.ts assert(n > 0) NOT RUN in a test
         \\rule src/buy.ts assert(n > 0) #2 ran in b.test
@@ -932,7 +952,7 @@ test "audit list: what is said of a difference" {
         .lost = &[_]Lost{.{
             .key = "rule buy ok",
             .head = "rule buy ok",
-            .outcome = "tested by a.test",
+            .outcome = "reached by a.test",
         }} ** (differences_shown_max + 1),
     };
     var text: std.ArrayListUnmanaged(u8) = .empty;
@@ -944,7 +964,7 @@ test "audit list: what is said of a difference" {
         \\  = help: if they may: `mv a b`; if not, correct the action
         \\error[reach_lost]: no test reaches 21 lines of audit.txt that one reached
         \\
-    ++ ("  rule buy ok" ++ " " ** 61 ++ "tested by a.test\n") ** differences_shown_max ++
+    ++ ("  rule buy ok" ++ " " ** 61 ++ "reached by a.test\n") ** differences_shown_max ++
         \\  and 1 more: `grep "NOT ACCEPTED" audit.txt` shows every one
         \\  = why: a test is gone or does something else, or an action changed
         \\  = help: write a test that gets there, or, if none is to: `mv a b`
@@ -995,7 +1015,7 @@ test "audit list: a field of a worker's data that no test tells from another col
     const start = std.mem.indexOf(u8, text, "rule     charge given").?;
     var lines = std.mem.tokenizeScalar(u8, text[start..], '\n');
     try testing.expectEqualStrings(
-        "rule charge given src/charge.ts tested by a.test, once",
+        "rule charge given src/charge.ts reached by a.test, once",
         try spaces_one(arena, lines.next().?),
     );
     try testing.expectEqualStrings(
@@ -1004,13 +1024,35 @@ test "audit list: a field of a worker's data that no test tells from another col
     );
 }
 
+test "audit list: a list in the words of before is compared, and not taken for an empty one" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const seen = try test_seen(arena, &test_steps);
+    const lines = try lines_make(arena, &test_facts, &seen);
+    const now = try text_of(arena, lines);
+    const middle = try std.mem.replaceOwned(u8, arena, now, " reached by ", " tested by ");
+    const before = try std.mem.replaceOwned(u8, arena, middle, "NOT REACHED", "NOT TESTED");
+    try testing.expect(!std.mem.eql(u8, now, before));
+    // The same tests: nothing waits, and the file is written anew.
+    try testing.expect((try compare(arena, &test_facts, before, lines)).none());
+    // And what it had as tested, which no test reaches now, is lost.
+    var fewer = try test_seen(arena, &test_steps);
+    _ = fewer.statuses.remove("buy ok");
+    const fewer_lines = try lines_make(arena, &test_facts, &fewer);
+    const lost = try compare(arena, &test_facts, before, fewer_lines);
+    try testing.expectEqual(@as(usize, 1), lost.lost.len);
+    try testing.expectEqualStrings("rule buy ok src/buy.ts", lost.lost[0].key);
+}
+
 test "audit list: while it waits it says what is reached now, and waits the same" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
-    // Accepted: `buy ok` tested and both steps seen. Now: `buy sold_out`
-    // is tested, which it was not; `buy ok` and the step of `buy` are lost,
+    // Accepted: `buy ok` reached and both steps seen. Now: `buy sold_out`
+    // is reached, which it was not; `buy ok` and the step of `buy` are lost,
     // as is the step of `pay`, which `fix` now takes in its place.
     const accepted_seen = try test_seen(arena, &test_steps);
     const accepted = try text_of(arena, try lines_make(arena, &test_facts, &accepted_seen));
@@ -1041,9 +1083,9 @@ test "audit list: while it waits it says what is reached now, and waits the same
         try found.append(arena, '\n');
     }
     try testing.expectEqualStrings(
-        \\rule buy ok src/buy.ts LOST tested by a.test, b.test, c.test and more
-        \\rule buy sold_out src/buy.ts tested by c.test, once
-        \\rule buy odd src/buy.ts NOT TESTED
+        \\rule buy ok src/buy.ts LOST reached by a.test, b.test, c.test and more
+        \\rule buy sold_out src/buy.ts reached by c.test, once
+        \\rule buy odd src/buy.ts NOT REACHED
         \\step orders.state "" -> paid fix NOT ACCEPTED: seen in c.test, once
         \\step orders.state (new) -> "" buy LOST seen in a.test, b.test
         \\step orders.state "" -> paid pay LOST seen in b.test, once

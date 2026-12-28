@@ -337,10 +337,31 @@ A worker that a [cron](cron.md) asked for is ended in the same way, by
 the id the cron gave it, after the `after` in which the cron ran.
 
 Until you end it, the worker is running, and you can test what may be
-done meanwhile. A test that ends with a worker still running fails, and
-shows the lines that would end it. When the same worker is asked for
-again with the same id, end the first run before that step: two at once
-cannot be told apart in a test.
+done meanwhile. When the same worker is asked for again with the same id,
+end the first run before that step: two at once cannot be told apart in a
+test.
+
+**A worker that a step of your test asked for must be ended** before the
+test is over: by its request, or by the action that an end you gave a
+worker ran. A test that leaves one running fails, and shows the lines
+that would end it. So a request that asks for a worker it should not is
+found by every test that sends it.
+
+**A worker that the clock asked for need not be.** While time passes, a
+cron's run may ask for one, and so may the failure action of a worker
+that timed out then. The mail of a paid booking is no part of a test
+about cancelling, and the test may end while it runs. You do not end a
+test in a wait counted to the second between a timeout and the next cron.
+
+Nothing of such a run is tested there: neither what the worker was told,
+nor what its end does. `audit.txt` names each worker that tests left
+running, and where:
+
+```
+rule  send_order_email left running  src/send_order_email.ts  at the end of late_order.test, paid_twice.test
+```
+
+Its `given` line beside it says which tests do state what it was told.
 
 A worker has 16 places here as on a server ([workers](workers.md)): the
 action that asks for a seventeenth is refused, and the step that failed
@@ -412,6 +433,11 @@ bob POST /login/verify {"email": "bob@example.com", "code": "$code_bob"}
 [Crons](cron.md) that fall due while time passes run then, each at its
 time. The first run of one is a whole interval after the test begins. A
 worker you have not ended is timed out when its timeout passes.
+
+`ends timed out` lets time pass too: what is left of that worker's
+timeout. A worker of 30 seconds, ended so, moves the clock by up to 30
+seconds. Crons that fall due in them run, and any other worker whose
+timeout passes in them ends as well.
 
 What is due comes a moment before the cron that acts on it, and people act
 in that moment too. To stand in it, begin with `after 5s`. With a cron of
@@ -502,6 +528,13 @@ for ends, that is said too: only you know which end is right.
 Then run the `mv`, and it is a test like your own. Read its last `->`
 line first: it is what your action answers now, and you know whether that
 is right. Change its first line to the rule it now holds.
+
+You may edit one where it lies, before the `mv`. From then on it is
+yours: `check` does not delete it and does not write over it. If your
+edit cannot be read as a test, `check` fails and shows the line, as it
+does for a test in `tests/`, and the file stays as you left it. One you
+have not touched is `check`'s own: it fills in the last answer when the
+mistake is mended, and removes the file when its action is gone.
 
 **What it can find** is what your code itself says is wrong, in an
 action a request runs and in one a worker's end runs:
@@ -626,9 +659,9 @@ answers questions. These lines are the shop's (`tiger-web check` pads
 them into columns):
 
 ```
-rule  cancel_order order_paid  src/cancel_order.ts  tested by cancel_charged.test, once
-rule  complete_order invalid  src/complete_order.ts  NOT TESTED
-rule  send_order_email given  src/send_order_email.ts  tested by confirmation_email.test, once
+rule  cancel_order order_paid  src/cancel_order.ts  reached by cancel_charged.test, once
+rule  complete_order invalid  src/complete_order.ts  NOT REACHED
+rule  send_order_email given  src/send_order_email.ts  reached by confirmation_email.test, once
 rule  charge_payment ends payment_charged ignored  src/payment_charged.ts  nothing saved, and `payment_failed` did not run
 rule  src/money.ts assert(cents >= 0)  ran in confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
 rule  orders order_total_not_negative CHECK (total_cents >= 0)  schema.sql  held by the database
@@ -639,7 +672,7 @@ step  orders.email_status order_email_sent  NOT SEEN: it writes this column, and
 
 | Question | Command |
 |---|---|
-| Which rules has no test reached? | `grep "NOT TESTED" audit.txt` |
+| Which rules has no test reached? | `grep "NOT REACHED" audit.txt` |
 | Which has one request ever reached? | `grep ", once" audit.txt` |
 | Where could a worker be told the wrong amount, and no test fail? | `grep "NOT TOLD APART" audit.txt` |
 | Where does a worker's answer end in silence? | `grep " ends " audit.txt` |
@@ -652,19 +685,22 @@ notice.
 
 - **`rule`**: each status an action answers, each `assert`, each
   constraint of your schema, and for each worker whether a test says what
-  it was `given`. What a list of steps reached is "tested by
+  it was `given`. What a list of steps reached is "reached by
   sign_in.steps", once, and not by each test that plays it.
-- **`tested by`** means that a test got there and expected that answer.
-  It does not mean that the rule is right, or that every way to it was
-  tried. **`, once`** says how little it can be: one step of all your
+- **`reached by`** means that a test got there and expected that answer.
+  It does not mean that the rule is tested: that a test would fail if the
+  rule were wrong, or that every way to it was tried. In an application
+  with 22 mistakes that no test found, the action of 21 had every one of
+  its statuses reached. **`, once`** says how little it can be: one step of all your
   tests got there, so the rule has been seen with one set of values. A
-  limit tested once has not been tested on both sides.
-- **An `assert` `ran in`** a test: it ran there, and held. A test cannot
-  expect one to fail, so no test would notice it gone. It is there for
+  limit reached once has not been tested on both sides.
+- **An `assert` `ran in`** a test: it ran there, and held. That is all:
+  none of those tests met the case it refuses, however many they are, and
+  a test cannot expect one to fail, so no test would notice it gone. It is there for
   what you did not think of, and for the [requests you did not
   write](#requests-you-did-not-write).
 - **A constraint** has no test, because SQLite refuses whatever breaks it.
-- **`given`** is tested by the tests that state what the worker was told.
+- **`given`** is reached by the tests that state what the worker was told.
   A worker that ends without a `given` in some other test was told
   something there that nobody looked at.
 - **`NOT TOLD APART`** names a field of that data, and columns of the
@@ -716,7 +752,7 @@ that is new, such as a status nobody has tested yet, changes the file and
 fails nothing. A run of tests you name leaves the file alone.
 
 While either waits, `audit.txt` still says what your tests reach now, so
-a rule you have just written a test for is not listed as `NOT TESTED`.
+a rule you have just written a test for is not listed as `NOT REACHED`.
 The lines that wait are in it, each marked, and you need not compare two
 files to find them:
 
@@ -726,7 +762,7 @@ grep "NOT ACCEPTED" audit.txt
 
 ```
 step  orders.payment_status paid -> charging retry_payment  NOT ACCEPTED: seen in pay_twice.test, once
-rule  image_failed ok  src/image_failed.ts  NOT ACCEPTED: no test gets there now. It was tested by image_lost.test, once
+rule  image_failed ok  src/image_failed.ts  NOT ACCEPTED: no test gets there now. It was reached by image_lost.test, once
 ```
 
 Running `check` again accepts nothing. The `mv` does, or a change that

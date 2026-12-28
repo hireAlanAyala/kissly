@@ -139,11 +139,11 @@ orders.payment_status             steps seen; 5 handlers write it
 **It is a text file, committed, one fact on a line** (2026-12-27,
 `../internal/decision-plain-text.md`), not the headings sketched above:
 each line has its action or column in it, so that `grep cancel_order` and
-`grep "NOT TESTED"` give whole answers and git shows what changed.
+`grep "NOT REACHED"` give whole answers and git shows what changed.
 
 ```
-rule   cancel_order order_paid              tested by cancel_charged.test
-rule   cancel_order not_found               NOT TESTED
+rule   cancel_order order_paid              reached by cancel_charged.test
+rule   cancel_order not_found               NOT REACHED
 writes orders.payment_status cancel_order   src/cancel_order.ts
 step   orders.payment_status charging -> paid   payment_charged   order_paid.test
 ```
@@ -211,10 +211,19 @@ things in it misled. One principle mends them: a line says what was seen,
 in words that cannot be read as more, and where `check` knows that a test
 would not notice, the line says so.
 
-- **`tested by` read as "well tested".** A line now ends `, once` when one
+- **`tested by` claimed more than was looked at** (owner, 2026-12-28). The
+  list says `reached by`, and `NOT REACHED` for `NOT TESTED`. Measured on
+  the second booking application: of 22 planted faults that no test
+  found, the action of 21 had every status "tested by" a test. That a
+  test got there is all `check` knows, and the word now says that. A list
+  committed in the old words is read as it was meant (`marks`), so the
+  next run changes the words and nothing waits.
+- **`reached by` read as "well reached".** A line now ends `, once` when one
   step of all the tests got there: a word, not a count, that changes only
-  when a second step does. An `assert` is `ran in`: it held there, and no
-  test can expect one to fail.
+  when a second step does. An `assert` is `ran in`: it held there. However
+  many tests are named, none met the case it refuses, and no test can
+  expect one to fail; one fault was an `assert` that many tests ran and
+  none had ever met.
 - **`refund_card given` was tested, and a half refund sent as the whole
   charge got through.** Every test that stated the refund's data gave the
   whole charge back, so the amount owed and the amount paid were the same

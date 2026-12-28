@@ -125,12 +125,18 @@ pub const Audit = struct {
             if (end.given == null) continue;
             try audit.reached(&audit.seen.given, name, step, &.{end.worker.text});
         }
+        for (result.left) |worker| {
+            const entry = try audit.seen.left.getOrPut(audit.arena, worker);
+            if (!entry.found_existing) entry.value_ptr.* = .{};
+            // The end of the test is no step.
+            entry.value_ptr.add(std.fs.path.basename(file.path), null);
+        }
         try audit.steps_replay(scratch, file, db, result);
     }
 
     /// Who is named for what a step reached: its test, or the list it is
     /// a step of. A rule that every test passes on its way in is then
-    /// said to be tested by the list, once, beside the tests that wrote
+    /// said to be reached by the list, once, beside the tests that wrote
     /// its steps out; and one that only a list reaches is seen to be.
     fn name_of(file: *const check_notes.File, step: *const check_steps.Step) []const u8 {
         const played = step.played orelse return std.fs.path.basename(file.path);

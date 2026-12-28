@@ -1,9 +1,9 @@
-open
+closed
 A test must end at a second counted by hand.
 Seen in: every mending of the booking application. It let nothing through; it cost the most repeated edits.
 A test fails when a worker still runs at its end. Here a cron sends mails every 30 seconds, so a test about anything that takes time ends with a mail's worker running, unless its last line is a wait worked out from the cron and the worker's timeout (here `after 25s`). That work belongs to no rule under test.
 Right: a booking is held for fifteen minutes. The test of that rule says nothing of mails.
 Wrong: it is held for twenty.
 Found when: the test passes on the right one as it is written, and fails on the wrong one at the line about the hold.
-Today the right one fails for the worker that still runs.
+Closed 2026-12-28 (#181): a worker that the clock asked for, here the cron's mail, may run when the test ends, and `audit.txt` names it as `left running`. One that a step of the test asked for must still be ended.
 The wrong one is known to be wrong: with `after 25s` as its last line the test passes on the right one, and it fails on the wrong one at line 12 either way.

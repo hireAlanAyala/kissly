@@ -376,6 +376,81 @@ test "scaffolded project: check says what a test it made needs, once its mistake
     try mended_expect(shell, dir);
 }
 
+test "scaffolded project: a test check made that a person changed is kept, and refused" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try mistakes_write(dir);
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const arena = shell.arena.allocator();
+    _ = try check_run(shell, 1);
+    try std.testing.expectEqual(@as(u32, mistakes.len), try files_count(dir));
+
+    // A person mends the first into a test to keep, and their hand slips:
+    // a status its action does not have. Their work is not deleted.
+    const path = try shell.fmt("{s}/{s}", .{ found_path, mistakes[0].file });
+    const written = try dir.readFileAlloc(arena, path, 1 << 20);
+    try std.testing.expect(std.mem.endsWith(u8, written, " ok\n"));
+    const slipped = try std.mem.concat(arena, u8, &.{
+        written[0 .. written.len - " ok\n".len], " okk\n",
+    });
+    try dir.writeFile(.{ .sub_path = path, .data = slipped });
+    for (0..2) |_| {
+        const refused = try check_run(shell, 1);
+        errdefer std.debug.print("{s}\n{s}\n", .{ refused.stdout, refused.stderr });
+        try std.testing.expectEqualStrings(slipped, try dir.readFileAlloc(arena, path, 1 << 20));
+        for ([_][]const u8{
+            try shell.fmt(" --> {s}:", .{path}),
+            try shell.fmt("error: {s} is not as `check` wrote it, and cannot be read as a " ++
+                "test: it is kept as it is, and was not played\n", .{path}),
+        }) |said| try std.testing.expectEqual(@as(usize, 1), std.mem.count(
+            u8,
+            refused.stderr,
+            said,
+        ));
+        try std.testing.expect(std.mem.indexOf(u8, refused.stderr, "is removed") == null);
+    }
+
+    // One they changed that reads, and whose mistake is then mended, is
+    // not written over either: not a byte of it.
+    const theirs = try std.mem.concat(arena, u8, &.{ written, "\n\n" });
+    try dir.writeFile(.{ .sub_path = path, .data = theirs });
+    for (&mistakes) |*mistake| {
+        const mended = try std.mem.replaceOwned(
+            u8,
+            arena,
+            mistake.source,
+            mistake.from,
+            mistake.to,
+        );
+        try dir.writeFile(.{ .sub_path = mistake.path, .data = mended });
+    }
+    _ = try check_run(shell, 0);
+    try std.testing.expectEqualStrings(theirs, try dir.readFileAlloc(arena, path, 1 << 20));
+
+    // What `check` wrote and nobody touched is its own to remove, when the
+    // project is no longer what it was made for.
+    const own = try shell.fmt("{s}/{s}", .{ found_path, mistakes[1].file });
+    try dir.deleteFile(mistakes[1].path);
+    const gone = try check_run_any(shell);
+    errdefer std.debug.print("{s}\n{s}\n", .{ gone.stdout, gone.stderr });
+    const removed = try shell.fmt("note: {s} no longer fits the project, and is removed\n", .{own});
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, gone.stderr, removed));
+    try std.testing.expectError(error.FileNotFound, dir.access(own, .{}));
+}
+
 /// Two tests such as `check` writes, whose mistake is gone, and that do
 /// not pass as they are: what the first asks a worker for is never ended,
 /// and the route refuses what the second sends. Written here, since which
@@ -524,6 +599,11 @@ fn files_count(dir: std.fs.Dir) !u32 {
     var entries = found.iterate();
     while (try entries.next()) |_| count += 1;
     return count;
+}
+
+/// `check`, whatever it comes to: what is asked of it is in its output.
+fn check_run_any(shell: *Shell) !std.process.Child.RunResult {
+    return shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
 }
 
 fn check_run(shell: *Shell, exit: u8) !std.process.Child.RunResult {

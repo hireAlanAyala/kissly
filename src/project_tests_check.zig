@@ -71,7 +71,7 @@ fn cores_few_expect(shell: *Shell, project: []const u8, expected: Expected) !voi
 /// each kind, which says how many more.
 pub fn missed_left_out(arena: std.mem.Allocator, stdout: []const u8) ![]const u8 {
     const shown_max = 20;
-    const more_audit = " more: grep \"NOT TESTED\" audit.txt\n";
+    const more_audit = " more: grep \"NOT REACHED\" audit.txt\n";
     const at = missed_find(stdout) orelse return stdout;
     var rest = stdout[at..];
     for (missed_kinds) |kind| {
@@ -222,6 +222,24 @@ test "scaffolded project: check plays a worker's ends, the clock and crons" {
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
     try items_write(dir);
     try tests_workers(shell, project, dir);
+}
+
+test "scaffolded project: a test may end while the clock's workers run, and the list names them" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try items_write(dir);
+    try tests_left(shell, project, dir);
 }
 
 test "scaffolded project: check refuses a wrong test, and runs the handlers as they are now" {
@@ -478,11 +496,11 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
     // step, that nobody has accepted it. Somebody looked for tests that
     // were there.
     const status = "rule     image_failed ok  src/image_failed.ts";
-    const untested = status ++ " " ** 27 ++ "NOT TESTED\n";
+    const untested = status ++ " " ** 27 ++ "NOT REACHED\n";
     try std.testing.expect(std.mem.indexOf(u8, first, untested) != null);
     const waits = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
     try std.testing.expect(std.mem.indexOf(u8, waits, status ++ " " ** 27 ++
-        "tested by image_lost.test, once\n") != null);
+        "reached by image_lost.test, once\n") != null);
     try std.testing.expect(std.mem.indexOf(u8, waits, step ++ " " ** 8 ++
         "NOT ACCEPTED: seen in image_lost.test, once\n") != null);
     // Nobody accepted it by running `check` again.
@@ -503,7 +521,7 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
     const gone = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
     const was = "NOT ACCEPTED: no test gets there now. It was ";
     try std.testing.expect(std.mem.indexOf(u8, gone, status ++ " " ** 27 ++ was ++
-        "tested by image_lost.test, once\n") != null);
+        "reached by image_lost.test, once\n") != null);
     try std.testing.expect(std.mem.indexOf(u8, gone, step ++ " " ** 8 ++ was ++
         "seen in image_lost.test, once\n") != null);
     try std.testing.expectEqualStrings(lost, try audit_run(shell, 1, &.{}));
@@ -886,8 +904,8 @@ fn lists_audit(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     var lines = std.mem.splitScalar(u8, audit, '\n');
     while (lines.next()) |line| {
         const tested = for ([_][2][]const u8{
-            .{ " create_item name_missing ", "tested by slip.steps, once" },
-            .{ " create_item ok ", "tested by items.test, slip.steps" },
+            .{ " create_item name_missing ", "reached by slip.steps, once" },
+            .{ " create_item ok ", "reached by items.test, slip.steps" },
         }) |rule| {
             if (std.mem.indexOf(u8, line, rule[0]) != null) break rule[1];
         } else continue;
@@ -1510,6 +1528,133 @@ fn tests_workers(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     try tests_failing(shell, project, dir, &failing_workers);
 }
 
+/// The end of a test, and the workers that still run then. One that the
+/// clock asked for, by a cron's run or by the action of a worker that
+/// timed out while time passed, fails nothing and is in the list of the
+/// rules. One that a step asked for, by the action its end of a worker
+/// ran too, fails the test.
+fn tests_left(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const arena = shell.arena.allocator();
+    for ([_][2][]const u8{
+        .{ "src/ask.ts", ask_handlers },
+        .{ "src/answer.ts", answer_handlers },
+        .{ "src/sweep.ts", sweep_handlers },
+    }) |file| try dir.writeFile(.{ .sub_path = file[0], .data = file[1] });
+
+    try dir.writeFile(.{ .sub_path = "tests/left_step.test", .data = left_step_test });
+    try check_tests_expect(shell, project, &.{"tests/left_step.test"}, 1, .{
+        .stdout = left_step_shown,
+    });
+    try dir.deleteFile("tests/left_step.test");
+
+    const tests = [_][2][]const u8{
+        .{ "tests/left_cron.test", left_cron_test },
+        .{ "tests/left_again.test", left_again_test },
+    };
+    for (tests) |file| try dir.writeFile(.{ .sub_path = file[0], .data = file[1] });
+    defer for (tests) |file| dir.deleteFile(file[0]) catch {};
+
+    try check_tests_expect(shell, project, &.{ tests[0][0], tests[1][0] }, 0, .{
+        .stdout = "2 tests passed, 8 steps\n",
+    });
+
+    try shell.pushd(project);
+    defer shell.popd();
+
+    shell.cwd.deleteFile("audit.txt") catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    };
+    _ = try audit_run(shell, 0, &.{});
+    const audit = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    var found: u32 = 0;
+    var lines = std.mem.splitScalar(u8, audit, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.indexOf(u8, line, " left running ") == null) continue;
+        try std.testing.expect(std.mem.startsWith(u8, line, "rule "));
+        try std.testing.expect(std.mem.indexOf(u8, line, " answer left running  src/") != null);
+        const tested = "at the end of left_again.test, left_cron.test";
+        try std.testing.expect(std.mem.endsWith(u8, line, tested));
+        found += 1;
+    }
+    try std.testing.expectEqual(@as(u32, 1), found);
+}
+
+/// A cron that asks for a worker, whose failure action asks once more.
+const sweep_handlers =
+    \\import type { HandleContext, WriteDb } from "tigerweb-node";
+    \\import { worker } from "tigerweb-node";
+    \\
+    \\// [cron] .sweep
+    \\// every 1m
+    \\
+    \\// [prefetch] .sweep
+    \\export function sweep_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .sweep
+    \\export function sweep(ctx: HandleContext, db: WriteDb): string {
+    \\  const id = ctx.random.id("swept");
+    \\  db.execute(
+    \\    "INSERT INTO items (id, name, created_at) VALUES (?1, 'swept', ?2)",
+    \\    [id, ctx.now],
+    \\  ).expectRows(1);
+    \\  worker.answer(id, { again: true });
+    \\  return "ok";
+    \\}
+    \\
+;
+const left_cron_test =
+    \\test: a cron's worker runs at the end
+    \\
+    \\at 2026-12-26 10:00
+    \\ann POST /asks/$mine {}
+    \\    -> ask ok
+    \\answer $mine ends threw
+    \\    -> answer_failed ok
+    \\after 1m
+    \\expect SELECT count(*) FROM items WHERE name = 'swept'
+    \\    -> 1
+    \\
+;
+const left_again_test =
+    \\test: what a worker that timed out asked for runs at the end
+    \\
+    \\at 2026-12-26 10:00
+    \\after 91s
+    \\expect SELECT name FROM items
+    \\    -> no_answer
+    \\
+;
+const left_step_test =
+    \\test: what the end a step gave asked for is the step's
+    \\
+    \\at 2026-12-26 10:00
+    \\after 1m
+    \\ann POST /asks/$one {"again": true}
+    \\    -> ask ok
+    \\answer $one ends threw
+    \\    -> answer_failed ok
+    \\
+;
+const left_step_shown =
+    \\failed: what the end a step gave asked for is the step's
+    \\ --> tests/left_step.test:7:1
+    \\  |
+    \\7 | answer $one ends threw
+    \\  | ^^^^^^^^^^^^^^^^^^^^^^ `answer $one` still runs at the end of the test
+    \\  |
+    \\  = note:
+    \\      say how it ends, one of:
+    \\      answer $one ends answered {...}
+    \\      answer $one ends threw   (or: timed out, no answer), which runs answer_failed
+    \\      running here: answer fd9feeffb644f6ff2d19a8714752019b, answer $one
+    \\
+    \\1 of 1 test failed
+    \\
+;
+
 /// A worker, the action that asks for it and those it runs, and a cron.
 const ask_handlers =
     \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
@@ -1546,7 +1691,7 @@ const ask_handlers =
 ;
 const answer_handlers =
     \\import type { WorkerContext, HandleContext, WriteDb, WorkerFailure } from "tigerweb-node";
-    \\import { action } from "tigerweb-node";
+    \\import { action, worker } from "tigerweb-node";
     \\
     \\// [worker] .answer
     \\// timeout 30s
@@ -1577,6 +1722,7 @@ const answer_handlers =
     \\export function answer_failed(ctx: HandleContext, db: WriteDb): string {
     \\  const failure = ctx.data as WorkerFailure<{}, {}>;
     \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", [ctx.id, failure.ended]).expectRows(1);
+    \\  if (failure.data.again) worker.answer(ctx.id, {});
     \\  return "ok";
     \\}
     \\

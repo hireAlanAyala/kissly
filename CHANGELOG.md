@@ -6,7 +6,50 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#000](https://github.com/hireAlanAyala/tiger_web/pull/000)
+- [#181](https://github.com/hireAlanAyala/tiger_web/pull/181)
+
+  A test `check` made that you have edited is yours: it is never deleted, nor written over.
+
+  - A test in `tigerweb/check/found/` with a slip of the hand in it was said to "no longer fit
+    the project", and deleted. It is now refused as a test in `tests/` is, with the line that is
+    wrong, and stays as you left it. `check` fails until it is mended, or you delete it.
+  - One you edited whose mistake is then mended is not written over with the last answer.
+  - `check` knows its own by a copy of what it wrote (`tigerweb/check/found_written/`): a file
+    that is not that copy, byte for byte, is yours. In doubt it is kept. One nobody touched is
+    still filled in when it holds, and removed when its action is gone.
+
+- [#181](https://github.com/hireAlanAyala/tiger_web/pull/181)
+
+  `audit.txt` says `reached by`, not `tested by`.
+
+  - A rule's line said `tested by` when a test had got there, which is all `check` knows. In
+    an application with 22 mistakes that no test found, the action of 21 had every status
+    "tested by" a test. The line now says `reached by`, and `NOT REACHED` where it said `NOT
+    TESTED`: `grep "NOT REACHED" audit.txt`.
+  - An `assert` that `ran in` many tests held in each: none of them met the case it refuses.
+    The note at the top of the file and the guide say so.
+  - Your committed `audit.txt` is written anew by the next `tiger-web check`. The diff is these
+    words on every `rule` line and in the notes at the top, and the new lines of the entries
+    below. No step is new by it and none is lost, so nothing waits to be accepted: commit the
+    file.
+
+- [#181](https://github.com/hireAlanAyala/tiger_web/pull/181)
+
+  A test may end while a worker the clock asked for still runs.
+
+  - A worker that a cron's run asked for while time passed, or the failure action of a worker
+    that timed out then, no longer fails the test that ends before it does. Such tests ended in
+    a wait counted by hand to the second between a timeout and the next cron, and a change of
+    a retry time broke tests about something else. Those last lines can go.
+  - A worker that a step of the test asked for must still be ended: by its request, or by the
+    action that an end the test gave a worker ran. A request that asks for a worker it should
+    not is found as before.
+  - `audit.txt` names each worker that tests left running, and the tests: `left running ... at
+    the end of ...`. Nothing of those runs is tested there.
+  - The guide says what `ends timed out` does to the clock: it moves on by what was left of the
+    worker's timeout, and what falls due in that time runs.
+
+- [#181](https://github.com/hireAlanAyala/tiger_web/pull/181)
 
   `audit.txt` says no more than the tests saw.
 
@@ -30,6 +73,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     message shows twenty. Accepting is still the `mv`.
 
   Your `audit.txt` changes once, in these words. No step is new by it and none is lost.
+  (`tested by` and `NOT TESTED` in this entry are `reached by` and `NOT REACHED` since the
+  entry above.)
 
 - [#179](https://github.com/hireAlanAyala/tiger_web/pull/179)
 

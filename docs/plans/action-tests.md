@@ -70,8 +70,10 @@ runner; the format does not grow.
   worker or an ending it does not have, SQL that does not prepare, more
   than one row with no `ORDER BY`. The body is not checked.
 - **A worker still running when the test ends fails it**, unless the test
-  ends it. Two running for the same worker and id are refused as
-  ambiguous until a test needs to tell them apart.
+  ends it, when a step of the test asked for it. One the clock asked for
+  may run on (2026-12-28: "The end of a test", below). Two running for
+  the same worker and id are refused as ambiguous until a test needs to
+  tell them apart.
 - **Time runs what falls due, in order**: crons at each of their times,
   as in production and with no catch-up it does not have; a worker past
   its timeout ends. The runs of one step are bounded, and printed when
@@ -124,7 +126,9 @@ each can be widened later without breaking a test.
   already. It states what the application asked for, not what the worker
   then did with it: a worker's own code does not run in a test.
 - A worker still running after the last step fails its test at the step
-  that asked for it, with the lines that would end it.
+  that asked for it, with the lines that would end it. Not one the clock
+  asked for: a cron's run, or the action of a worker that timed out while
+  time passed.
 - `shows` and `hides` take their text as it is: one with a known `$name`
   in it is refused, since its `hides` could never fail.
 - What they look at is the text a person reads: of the page, or of every
@@ -156,7 +160,7 @@ each can be widened later without breaking a test.
   SQL or a path writes it, and its `let`s under names of their own. So the
   runner, the requests `check` makes up and the count of steps have only
   steps, and know no lists.
-- `audit.txt` names the list, once, for what its steps reached: `tested by
+- `audit.txt` names the list, once, for what its steps reached: `reached by
   sign_in.steps`. Twenty tests that sign in are not twenty tests of it,
   and a rule that only a list reaches is found by its name.
 - Each test has a new database and a handlers' process of its own, in UTC
@@ -169,6 +173,90 @@ for it before any of this was built ("which worker was started, and with
 what data"); the first half was built and the second left out. It is
 optional, and the auditor's page says "not tested" of a worker that no
 test gives one for.
+
+## The end of a test
+
+2026-12-28, after three applications. Every test that let time pass ended
+in `after 50s` or `after 20s`, found by counting the second in which every
+worker had timed out and no cron had yet asked for the next: 55 of the
+booking application's 100 tests. A change of a retry time broke tests
+about something else, and most of one agent's repeated edits were these
+lines.
+
+**Why the rule is there.** A worker is work the application asked for, and
+a test that says nothing of its outcome tells half of what happened. And
+what makes it worth its trouble: a request that asks for a worker it
+should not (a second charge, a mail to somebody who declined) fails every
+test that sends it, though none was written about workers.
+
+**What it never caught.** A worker a cron asked for. The wait at the end
+did not test it: it let the worker time out, in silence, and stopped
+before the next. A cron that asked for a worker it should not passed
+every such test.
+
+**Built, with no new word.** The end of a test asks of each worker that
+still runs who asked for it: the log entry that recorded it says whose
+commit it was.
+
+- A step of the test: its request, or the action that an end it gave a
+  worker ran (the named action, or the failure action of `ends threw`,
+  `no answer`, `timed out`). The rule stands, and the failure says so as
+  before.
+- The clock: a cron's run, or the action of a worker that timed out while
+  time passed. The test passes.
+
+So that nothing passes in silence, `audit.txt` has a line for each worker
+left so: `rule send_mail left running src/send_mail.ts at the end of
+cancel_late.test, close_room.test and more`. It is in the committed list,
+beside the worker's `given` line, which names the tests that do state what
+it was told. A worker newly left running is a new line in review.
+
+Considered, and not built:
+
+- **The end of a test ends what still runs, and lets the crons run once**,
+  as a run of `check`'s own does. It would test the failure actions on
+  every test's last rows. But the random runs do exactly that already, in
+  every ending, and a written test would then fail for a reason that is
+  not in it.
+- **A note after each run.** The same lines every time are not read.
+- **No rule at all.** Loses the second charge above.
+
+**For the owner: two things need a word.** Neither is built.
+
+1. *A worker that names no action cannot end well.* Its good end runs
+   nothing of the application's, so there is nothing to expect, and no
+   line says it. Left alone it times out in the next `after`, and its
+   failure action runs. Developers gave such workers an action for the
+   test's sake.
+
+   ```
+   send_code $mail ends returned
+   ```
+   ```
+   send_code $mail ends
+   ```
+   ```
+   send_code $mail ends well
+   ```
+
+   Recommended: `ends returned`. It is what the function did, as `threw`
+   is, and reads beside it. It takes no `->`, since no action runs, and
+   may have a `given`. A bare `ends` looks unfinished, and `well` is a
+   judgement where the others are facts. Once there is a word, a worker
+   with no action that a step asked for is held to the rule like any
+   other; until then it fails its test at the end, as today.
+2. *An action that a worker's end runs, and that fails an `assert`,
+   cannot be a step*: the `->` wants a status. "The company confirms
+   another amount" as an `assert` is untestable. Developers made it a
+   status with `keep: true`, which is better, so this may need nothing:
+
+   ```
+   charge_card $a ends charge_paid {"amount": 1}
+       -> charge_paid failed
+   ```
+
+   Recommended: do not add it. A step that expects a failure would make
+   an `assert` a second kind of status.
 
 ## Order
 
