@@ -734,3 +734,19 @@ SQL.
   the build to hold SQL to it, and live pages.
 - Try it on a Windows computer with WSL 2 and on a Mac with Apple
   Silicon (`HANDOFF.md`). Nobody has yet.
+
+**From the fourth attack on the booking application** (2026-12-28). All its
+faults were business rules. What could have pointed at them:
+
+- [ ] `audit.txt`: for each column, the actions that write it beside those
+      that decide by it. A tick that once only said "they came" began to
+      decide about money, and nobody went back to the actions that write it.
+- [ ] `audit.txt`: which side of an `OR` in SQL, or of a `?:` in a handle, no
+      test reached. Two faults sat on such a side.
+- [ ] A check that repeated texts marked as kept the same are the same.
+      One condition stood in eight places. We repeat on purpose, so a slip
+      between copies is worth showing.
+- [ ] Guide, workers: a mail sent is not a mail in time; and decide by the
+      other service's clock where it gives one.
+- [ ] Guide, crons: when a cron leaves people until midnight, ask which other
+      actions can end the same row sooner.
