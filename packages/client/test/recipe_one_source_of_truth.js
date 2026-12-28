@@ -1,0 +1,140 @@
+// The recipe "One source of truth", in a real browser: headless
+// Chromium (chromium.js) against `tiger-web dev` with its real sidecar.
+//
+//   node packages/client/test/recipe_one_source_of_truth.js <base url>
+//
+// The app of site/docs/recipes/one-source-of-truth.md as it is
+// (examples/recipes/one-source-of-truth): the board as the server draws
+// it, a card shown in its new list before the answer, a move the server
+// refuses and draws back, and a move with no answer. After each, a page
+// loaded anew says what was saved.
+//
+// Run by `zig build test-project`
+// (src/project_tests_recipe_one_source_of_truth.zig). No browser: the run
+// fails, naming where it looked.
+import { launch } from './chromium.js'
+
+const [base] = process.argv.slice(2)
+if (process.argv.length !== 3) {
+  console.error('usage: node packages/client/test/recipe_one_source_of_truth.js <base url>')
+  process.exit(2)
+}
+const { browser, cdp, js, logs, newPage, close } = await launch()
+console.log(`browser: ${browser}`)
+
+const results = []
+function check(name, actual, expected) {
+  const pass = JSON.stringify(actual) === JSON.stringify(expected)
+  results.push({ name, pass })
+  const said = `\n      expected ${JSON.stringify(expected)}\n      actual   ${JSON.stringify(actual)}`
+  console.log(`${pass ? 'pass' : 'FAIL'}  ${name}${pass ? '' : said}`)
+}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+// `check`, once the page shows it or the time is up.
+async function shows(name, expression, expected, on = js) {
+  let actual
+  for (let t = 0; t < 12000; t += 25) {
+    try { actual = await on(expression) } catch {}
+    if (JSON.stringify(actual) === JSON.stringify(expected)) break
+    await sleep(25)
+  }
+  check(name, actual, expected)
+}
+
+const board = `['todo', 'doing', 'done'].map((col) =>
+  [...document.querySelectorAll('#' + col + ' li')].map((li) => li.innerText).join(' '))`
+const message = `document.getElementById('message').innerText`
+const add = (name) => `{
+  const input = document.querySelector('input')
+  input.value = ${JSON.stringify(name)}
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  document.querySelector('form button').click()
+}`
+// What a hand does: take the card, let it go over the list. The board is
+// read in the same turn, before any answer can have come.
+const drag = (name, col) => `(() => {
+  const card = [...document.querySelectorAll('li')].find((li) => li.innerText === ${JSON.stringify(name)})
+  card.dispatchEvent(new DragEvent('dragstart', { bubbles: true }))
+  document.getElementById(${JSON.stringify(col)}).dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true }))
+  return ${board}
+})()`
+// The requests this page has open, so that "saved" is not said too soon.
+const settled = () => sleep(300)
+
+async function open(page) {
+  await page.cdp('Page.navigate', { url: base + '/board' })
+  await shows('/board is loaded', `location.pathname + ' ' + document.readyState`, '/board complete', page.js)
+}
+
+// What a page loaded anew shows is what the database has.
+async function saved(name, expected) {
+  const other = await newPage()
+  await open(other)
+  await shows(name, board, expected, other.js)
+}
+
+try {
+  await open({ cdp, js })
+  await shows('an empty board', board, ['', '', ''])
+  await js('window.not_reloaded = true')
+  let todo = ''
+  for (const name of ['Tea', 'Milk', 'Bread', 'Jam', 'Salt']) {
+    todo = `${todo} ${name}`.trim()
+    await js(add(name))
+    await shows(`${name} is drawn by the server`, board, [todo, '', ''])
+  }
+
+  check('a dragged card is in its new list at once', await js(drag('Tea', 'done')),
+    ['Milk Bread Jam Salt', '', 'Tea'])
+  await settled()
+  check('and stays there', await js(board), ['Milk Bread Jam Salt', '', 'Tea'])
+  await saved('and is saved', ['Milk Bread Jam Salt', '', 'Tea'])
+
+  const button = `(() => {
+    const one = document.querySelector('form + button')
+    return [one.innerText, one.disabled]
+  })()`
+  check('the first press disables the button, and it says why', await js(`(() => {
+    document.querySelector('form + button').click()
+    return new Promise((resolve) => queueMicrotask(() => resolve(${button})))
+  })()`), ['Clearing…', true])
+  await shows('Clear done: the server draws the board', board, ['Milk Bread Jam Salt', '', ''])
+  await shows('and the button can be pressed again', button, ['Clear done', false])
+  await saved('and it is saved', ['Milk Bread Jam Salt', '', ''])
+
+  let doing = ''
+  for (const name of ['Bread', 'Milk', 'Jam']) {
+    doing = `${doing} ${name}`.trim()
+    await js(drag(name, 'doing'))
+    await settled()
+  }
+  check('three in Doing, in the order they came', await js(board), ['Salt', doing, ''])
+  await saved('saved in that order', ['Salt', doing, ''])
+
+  check('a fourth is shown there at once', await js(drag('Salt', 'doing')), ['', `${doing} Salt`, ''])
+  await shows('the server says no: it says why', message, 'Doing holds three tasks.')
+  check('and the card is back', await js(board), ['Salt', doing, ''])
+  await saved('and was never saved', ['Salt', doing, ''])
+
+  await cdp('Network.enable')
+  const network = (offline) => cdp('Network.emulateNetworkConditions',
+    { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  await network(true)
+  await js(drag('Salt', 'done'))
+  await shows('no answer: the page says so', message, 'No answer came. Reload to see where it is.')
+  check('and does not guess where the card is', await js(board), ['', doing, 'Salt'])
+  await network(false)
+  await saved('here it was not saved', ['Salt', doing, ''])
+
+  check('the page was not loaded again', await js('window.not_reloaded === true'), true)
+  // Chromium's own line of the connection that was cut.
+  check('nothing else in the console',
+    logs.filter((line) => !JSON.stringify(line).includes('ERR_INTERNET_DISCONNECTED')), [])
+} catch (error) {
+  results.push({ name: 'the run', pass: false })
+  console.log(`FAIL  the run stopped: ${error.stack ?? error}`)
+}
+await close()
+const failed = results.filter((r) => !r.pass)
+console.log(`${results.length} checks: ${results.length - failed.length} passed, ${failed.length} failed`)
+process.exit(failed.length === 0 && results.length > 0 ? 0 : 1)

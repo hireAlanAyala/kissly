@@ -32,7 +32,7 @@ through, and the turns until none did.
 | Fair workers | One slow service does not stop the others (`workers-places-and-lost-work.md`) | building |
 | Shared steps | A test signs a person in with one line, `ann plays sign_in {...}`, through the real actions (`mvp-2.md`) | building |
 | Safe start | A real site does not start with a missing or weak key | building |
-| Recipes | One source of truth; Ask, don't trust | being checked |
+| Recipes | One source of truth; Ask, don't trust | built |
 
 **Experiment 1: the booking application again**, the same brief, a new
 agent. Is Kissly under 10% of the effort now?
@@ -45,7 +45,7 @@ that agent the most first.
 | Name | What it gives | State |
 |---|---|---|
 | Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | building |
-| Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | with the recipe |
+| Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | built |
 | Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | next |
 
 **Experiment 2: a new application that needs all of it**, repair jobs with
@@ -100,7 +100,7 @@ An experiment that shows one of these is needed moves it to stage 4.
 
 ## Without a place in the order
 
-- Three more recipes: where to keep state, forms, lists.
+- Two more recipes: forms, lists.
 - Live on an element in place of a whole page (`live-element.md`): parked;
   to be settled, or said to be unsettled, before anyone outside starts.
 - A promise for speed: each merge that touches the server is measured.
