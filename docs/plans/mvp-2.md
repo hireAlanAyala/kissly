@@ -257,7 +257,7 @@ effort, by the agent's estimate. What it asks of Kissly beside turn 1's:
 - [ ] The note "written once, a letter from" was shown 18 times and was
   never right.
 
-**The interface trial** (asked for by the owner, 2026-12-27, running): the
+**The interface trial** (asked for by the owner, 2026-12-27, done): the
 browser's side was tried with drag and drop once, before its engine was
 built, and never with a table or a drawing. Three pages in a real browser,
 on the default primitives and without live pages, which are for later.
@@ -270,6 +270,32 @@ The owner's rules for them:
   browser sets a signal and the server's answer resets it.
 
 It goes before the comparison with Next.js.
+
+What came of it: all three pages work with the primitives as they are, and
+no new one is needed. A key or a pointer reached the screen in 4 to 17 ms
+(median), 38 ms at worst, on a busy machine. A signal carried what was
+typed, dragged and drawn. Plain JavaScript did the rest: focus, measuring,
+and putting a dropped card in its new column. What the pages had to find
+out for themselves, worst first:
+
+- [ ] A write that failed looks saved. The call's promise resolves on the
+  framework's failure page too, so a page that shows a change at once and
+  clears its mark after the `await` keeps showing what the database does
+  not have. It was designed so (`client-light-state.md`); whether it
+  should stay is with the advisers.
+- [ ] A call can reject, after 30 s with no answer, and the guide does not
+  say so. Without a `catch` the page says "Saving" for good.
+- [ ] Two answers that cross, each drawing the whole table, leave the
+  older value on the page. The guide is to teach the two ways out: answer
+  with only what was written, or keep one call away at a time.
+- [ ] A value typed again while its first save is away is lost, with no
+  word, when every cell holds an input the answer draws.
+- [ ] One `saving` signal is right for one save. For several, a signal
+  holds the list of those not answered.
+- [ ] A card that changes list keeps the focus only when the answer sends
+  the element round both lists.
+- [ ] The build's help says a list "is one parameter"; an array throws,
+  and `JSON.stringify` is meant.
 
 **The planted faults are the measure of `check`.** The 88 edits are kept,
 with the application, its tests and the 14 failing ones. After each new
