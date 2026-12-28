@@ -179,8 +179,8 @@ fn folder_new_refused(
 pub fn database_there_write(w: anytype, folder: []const u8) !void {
     try w.print("error: {s} holds a database already\n" ++
         "  = why: create makes a new one, once, and never in the place of another\n" ++
-        "  = help: to run the site on it: `tiger-web start --data={s}`. For another " ++
-        "site, take another folder. Nothing was changed\n", .{ folder, folder });
+        "  = help: to run the site on it, give `start` this folder, with --data={s}. For " ++
+        "another site, take another folder. Nothing was changed\n", .{ folder, folder });
 }
 
 fn kind_of(path: []const u8) !std.fs.File.Kind {
@@ -851,8 +851,8 @@ test "data folder: create makes the last folder of a path, and never a second da
     try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "pages" });
     try env.refuses(create_refused, "shop/", "error: $/shop holds a database already\n" ++
         "  = why: create makes a new one, once, and never in the place of another\n" ++
-        "  = help: to run the site on it: `tiger-web start --data=$/shop`. For another site, " ++
-        "take another folder. Nothing was changed\n");
+        "  = help: to run the site on it, give `start` this folder, with --data=$/shop. For " ++
+        "another site, take another folder. Nothing was changed\n");
 }
 
 test "data folder: a path inside a project, and one beside it" {

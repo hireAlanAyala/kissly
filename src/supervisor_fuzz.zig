@@ -371,7 +371,7 @@ const request_ticks_max = 4_000;
 /// The worker that runs `process`, if it is one of the harness's and
 /// its process runs.
 fn worker_of(env: *Env, process: u64) ?usize {
-    for (&env.h.workers, 0..) |*worker, index| {
+    for (env.h.workers, 0..) |*worker, index| {
         if (worker.process != process) continue;
         if (env.h.worker_os_process(index) == null) return null;
         return index;

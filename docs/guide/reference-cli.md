@@ -82,7 +82,7 @@ Arguments, in order: `<path>` (optional) `<tests>` (optional).
 ```text
 Usage:
   tiger-web create    <folder>
-  tiger-web start     --data=<folder> [options] [-- sidecar-command...]
+  tiger-web start     --address=<ip> --data=<folder> [options] [-- sidecar-command...]
   tiger-web trace     --max=<size> :<port>
   tiger-web trace     <file>.json
   tiger-web schema    --data=<folder> reset
@@ -101,13 +101,21 @@ Usage:
              The folder is made when the one it is in is there. Never
              in the place of a database
   start      Run the server. The command after -- is the sidecar's: the
-             server starts it, supervises it and starts it again
+             server starts it, supervises it and starts it again.
+             Without --development the server needs a key of 32 bytes
+             in SECRET_KEY: openssl rand -hex 16 makes one
+    --address=<ip>       The address to listen on. Always given, but with
+                         --development, whose own is 127.0.0.1.
+                         127.0.0.1: this machine only, for a proxy on
+                         it (recommended). 0.0.0.0: every address, in a
+                         container. Or one address of the machine
     --port=<n>           The port to listen on (3000)
     --data=<folder>      The folder the site's data is in, made once with
                          create. Always given: a start makes no
                          database
     --development        The data is there to be thrown away: a database
-                         is made when there is none, in any folder.
+                         is made when there is none, in any folder,
+                         and SECRET_KEY and --address may be left out.
                          dev passes it: never on a server users reach
     --sidecar=<path>     The Unix socket sidecars connect to, for a
                          sidecar started by something else
@@ -209,6 +217,7 @@ Arguments, in order: `<data>`.
 
 | Flag | Takes | When not given |
 |---|---|---|
+| `--address` | text | not set |
 | `--port` | a number | 3000 |
 | `--log-debug` | nothing | off |
 | `--log-trace` | nothing | off |
@@ -223,7 +232,7 @@ Arguments, in order: `<data>`.
 | `--failures-inputs` | nothing | off |
 | `--failures-calls` | nothing | off |
 | `--failures-on-page` | nothing | off |
-| `--workers` | a number | 4 |
+| `--workers` | a number | 6 |
 
 Everything after `--` is the command that runs the sidecar.
 

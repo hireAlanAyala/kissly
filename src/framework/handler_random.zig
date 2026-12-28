@@ -22,7 +22,7 @@
 //! value the operation's handlers drew (a login code, a token). The
 //! server's secret key (the one cookies are signed with) is what keeps
 //! the seed from following from the reference. With the development key
-//! (`SECRET_KEY` unset) it does follow, as cookies can be forged.
+//! (`--development`, no `SECRET_KEY`) it does follow, as cookies can be forged.
 //!
 //! The derivation. A value is named, and has a kind:
 //!

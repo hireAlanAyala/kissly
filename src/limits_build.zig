@@ -69,6 +69,14 @@ const met = [_]Limit{
         .what = "The time one `after` lets pass",
         .why = "Longer than anything the framework keeps.",
     },
+    framework.of(.tests, check_steps, "lists_max", .count, .{
+        .what = "Lists of steps of a project, the files `tests/*.steps`",
+        .why = "Past that, tests are read by looking lists up.",
+    }),
+    framework.of(.tests, check_steps, "play_values_size_max", .bytes, .{
+        .what = "The values one `plays` gives a list of steps",
+        .why = "Each is written wherever the list uses it.",
+    }),
     framework.of(.tests, check_steps, "people_max", .count, .{
         .what = "People in one test",
         .why = "Each is a browser of its own; a story with more is not one a person follows.",

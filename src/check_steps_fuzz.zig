@@ -1,13 +1,18 @@
 //! Written test fuzzer: a test printed and parsed is the same test, and
 //! nothing read from outside crashes the parser (`check_steps.zig`).
 //!
-//! Two kinds of event:
+//! Three kinds of event:
 //!
 //! - A random test of every step, with names and texts of every length
 //!   the limits allow, JSON and SQL, page texts of any character, and
 //!   values of every type (reals by their bits). Printed, then parsed:
 //!   the same test, which prints the same bytes. What a worker was given
 //!   differs from itself in nothing.
+//! - A list of steps and a test that plays it, several times and with
+//!   values of each kind (`check_lists.zig`): the list is read as it was
+//!   printed, and the test with the list's steps in it is a test like any
+//!   other, which prints as a text that parses to itself. Every place of
+//!   it is within its own file.
 //! - Such a text damaged (bytes changed, removed, repeated, lines
 //!   exchanged): refused, each mistake within the file, and written; or
 //!   parsed to a test that prints as a text that parses to itself.
@@ -16,6 +21,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const check_lists = @import("check_lists.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_steps = @import("check_steps.zig");
 const http = @import("framework/http.zig");
@@ -42,6 +48,10 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
     for (0..events_max) |_| {
         _ = arena_instance.reset(.retain_capacity);
         const arena = arena_instance.allocator();
+        if (prng.chance(PRNG.ratio(1, 4))) {
+            try list_event(arena, &prng, &stats);
+            continue;
+        }
         const written = try test_random(arena, &prng);
         const text = try print(arena, &written);
         if (prng.chance(PRNG.ratio(1, 2))) {
@@ -64,11 +74,17 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         assert(stats.accepted > 0);
         assert(stats.refused > 0);
         for (stats.actions) |count| assert(count > 0);
+        assert(stats.lists_played > 0);
+        assert(stats.lists_over_limit < stats.lists_played);
+        assert(stats.lists_refused > 0);
         assert(stats.given > 0);
         assert(stats.given < stats.actions[@intFromEnum(check_steps.Action.worker_end)]);
     }
     log.info("check_steps_fuzz: {} events: {} printed and parsed, {} damaged and refused, {} " ++
-        "damaged and taken", .{ events_max, stats.printed, stats.refused, stats.accepted });
+        "damaged and taken, {} with a list played", .{
+        events_max,     stats.printed,      stats.refused,
+        stats.accepted, stats.lists_played,
+    });
 }
 
 const Stats = struct {
@@ -79,7 +95,141 @@ const Stats = struct {
         .{0} ** std.meta.fields(check_steps.Action).len,
     /// The workers' ends that say what the worker was given.
     given: u32 = 0,
+    /// The tests with a list in them, those of them that went over a limit
+    /// with it, and the lists damaged and refused.
+    lists_played: u32 = 0,
+    lists_over_limit: u32 = 0,
+    lists_refused: u32 = 0,
 };
+
+fn list_event(arena: std.mem.Allocator, prng: *PRNG, stats: *Stats) !void {
+    const list = try list_random(arena, prng);
+    if (prng.chance(PRNG.ratio(1, 4))) {
+        const damaged = try damage(arena, prng, list.content);
+        var refusals: check_refusal.Refusals = .{};
+        if (try check_steps.parse_list(arena, damaged, &refusals)) |read| {
+            assert(refusals.total == 0);
+            for (try check_lists.values_used(arena, read.steps)) |value| {
+                assert(check_steps.name_valid(value.name));
+            }
+            return;
+        }
+        assert(refusals.total > 0);
+        for (refusals.items.const_slice()) |refusal| assert(refusal.span.end <= damaged.len);
+        stats.lists_refused += 1;
+        return;
+    }
+    const steps = try arena.alloc(check_steps.Step, prng.range_inclusive(u32, 1, 6));
+    var plays: u32 = 0;
+    for (steps, 0..) |*step, index| {
+        const play = index == 0 or prng.boolean();
+        plays += @intFromBool(play);
+        step.* = .{ .line = .{ .text = "" }, .action = if (play)
+            .{ .plays = try plays_random(arena, prng, &list) }
+        else
+            try action_random(arena, prng, .written) };
+        if (play or step.action != .plays) continue;
+        // Another list's line, and there is none here.
+        step.action = .{ .after = .{ .count = 1, .unit = .s } };
+    }
+    const written: check_steps.Test = .{ .name = .{ .text = "plays" }, .steps = steps };
+    const text = try print(arena, &written);
+    try same_expect(arena, &written, text);
+
+    var refusals: check_refusal.Refusals = .{};
+    const read = (try check_steps.parse(arena, text, &refusals)).?;
+    stats.lists_played += 1;
+    const expanded = try check_lists.expand(arena, &.{list}, &read, &refusals) orelse {
+        // Its values are written many times over.
+        assert(refusals.total == 1);
+        assert(refusals.items.get(0).kind == .limit);
+        stats.lists_over_limit += 1;
+        return;
+    };
+    assert(refusals.total == 0);
+    assert(expanded.steps.len == read.steps.len - plays + plays * list.written.?.steps.len);
+    for (expanded.steps) |*step| {
+        assert(step.action != .plays);
+        const played = step.played orelse continue;
+        assert(std.mem.eql(u8, played.content, list.content));
+        assert(played.line.end() <= text.len);
+        assert(step.line.end() <= list.content.len);
+        if (step.action == .request) assert(step.action.request.path.end() <= list.content.len);
+        if (step.action == .let) assert(step.action.let.sql.end() <= list.content.len);
+    }
+    try same_expect(arena, &expanded, try print(arena, &expanded));
+}
+
+/// A list as a project's is read, whose `let`s each have a name of their
+/// own: another is refused before it is played.
+fn list_random(arena: std.mem.Allocator, prng: *PRNG) !check_lists.List {
+    const steps = try arena.alloc(check_steps.Step, prng.range_inclusive(u32, 1, 8));
+    var own: std.StringHashMapUnmanaged(void) = .empty;
+    for (steps) |*step| {
+        step.* = .{ .line = .{ .text = "" }, .action = try action_random(arena, prng, .list) };
+        if (step.action != .let) continue;
+        const entry = try own.getOrPut(arena, step.action.let.name.text);
+        if (entry.found_existing) step.action = .{ .after = .{ .count = 1, .unit = .s } };
+    }
+    const list: check_steps.Test = .{ .name = .{ .text = "a list" }, .steps = steps };
+    var content: Text = .empty;
+    try check_steps.write_list(content.writer(arena), &list);
+    var refusals: check_refusal.Refusals = .{};
+    const read = try check_steps.parse_list(arena, content.items, &refusals) orelse {
+        const stderr = std.io.getStdErr().writer();
+        try refusals.write(stderr, .{ .path = "printed", .content = content.items });
+        std.debug.panic("check_steps_fuzz: a printed list is refused:\n{s}", .{content.items});
+    };
+    assert(check_steps.equal(&list, &read));
+    return .{
+        .name = "played",
+        .path = "tests/played.steps",
+        .content = content.items,
+        .written = read,
+        .values = try check_lists.values_used(arena, read.steps),
+        .refusals = .{},
+    };
+}
+
+/// A line that plays a list, which need not be there.
+fn plays_any_random(arena: std.mem.Allocator, prng: *PRNG) !check_steps.Plays {
+    return .{
+        .who = try person_random(arena, prng),
+        .list = try name_random(arena, prng),
+        .data = if (prng.boolean()) .{ .text = "{\"a\": \"$b\", \"c\" : -5}" } else null,
+        .values = &.{},
+    };
+}
+
+/// A line that plays `list`, with a value for each it uses.
+fn plays_random(
+    arena: std.mem.Allocator,
+    prng: *PRNG,
+    list: *const check_lists.List,
+) !check_steps.Plays {
+    var data: Text = .empty;
+    const writer = data.writer(arena);
+    try writer.writeAll("{");
+    for (list.values, 0..) |*value, index| {
+        try writer.print("{s}\"{s}\": ", .{ if (index > 0) ", " else "", value.name });
+        const kind = if (value.of_worker) 0 else prng.range_inclusive(u32, 0, 3);
+        switch (kind) {
+            0 => try writer.print("\"${s}\"", .{(try name_random(arena, prng)).text}),
+            1 => try std.json.stringify(try page_text_random(arena, prng), .{}, writer),
+            2 => try writer.print("{d}", .{@as(i64, @bitCast(prng.int(u64)))}),
+            3 => try writer.writeAll("-1.5e+3"),
+            else => unreachable,
+        }
+    }
+    try writer.writeAll("}");
+    return .{
+        .who = try person_random(arena, prng),
+        .list = .{ .text = list.name },
+        .data = .{ .text = data.items },
+        // Not printed: read from the data.
+        .values = &.{},
+    };
+}
 
 fn print(arena: std.mem.Allocator, written: *const check_steps.Test) ![]const u8 {
     var text: Text = .empty;
@@ -163,6 +313,14 @@ fn places_verify(read: *const check_steps.Test, text: []const u8) void {
                 place_verify(let.sql, text);
             },
             .at, .after => {},
+            .plays => |plays| {
+                place_verify(plays.who, text);
+                place_verify(plays.list, text);
+                for (plays.values) |field| {
+                    place_verify(field.name, text);
+                    place_verify(field.source, text);
+                }
+            },
         }
     }
 }
@@ -180,12 +338,16 @@ fn test_random(arena: std.mem.Allocator, prng: *PRNG) !check_steps.Test {
     for (steps) |*step| step.* = .{
         // Not printed.
         .line = .{ .text = "" },
-        .action = try action_random(arena, prng),
+        .action = try action_random(arena, prng, .written),
     };
     return .{ .name = try line_random(arena, prng, "the ", 24), .steps = steps };
 }
 
-fn action_random(arena: std.mem.Allocator, prng: *PRNG) !check_steps.Action {
+fn action_random(
+    arena: std.mem.Allocator,
+    prng: *PRNG,
+    file: enum { written, list },
+) !check_steps.Action {
     return switch (prng.enum_uniform(std.meta.Tag(check_steps.Action))) {
         .request => request: {
             const method = prng.enum_uniform(http.Method);
@@ -196,7 +358,10 @@ fn action_random(arena: std.mem.Allocator, prng: *PRNG) !check_steps.Action {
                 .source = .{ .text = "" },
             };
             break :request .{ .request = .{
-                .who = try person_random(arena, prng),
+                .who = if (file == .list)
+                    .{ .text = check_steps.they }
+                else
+                    try person_random(arena, prng),
                 .method = method,
                 .path = try path_random(arena, prng),
                 .body = if (method != .get and prng.boolean())
@@ -249,6 +414,11 @@ fn action_random(arena: std.mem.Allocator, prng: *PRNG) !check_steps.Action {
             const count = prng.range_inclusive(u32, 1, if (prng.boolean()) 100 else most);
             break :after .{ .after = .{ .count = count, .unit = unit } };
         },
+        // A list plays none.
+        .plays => if (file == .list)
+            .{ .after = .{ .count = 1, .unit = .m } }
+        else
+            .{ .plays = try plays_any_random(arena, prng) },
     };
 }
 

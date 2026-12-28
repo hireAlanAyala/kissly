@@ -1,0 +1,7 @@
+steps: ask for a code by email, and give it back
+
+they POST /login/request {"email": "$email"}
+    -> request_login_code ok
+let code = SELECT code FROM login_codes WHERE email = $email
+they POST /login/verify {"email": "$email", "code": "$code"}
+    -> verify_login_code ok

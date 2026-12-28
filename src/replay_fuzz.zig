@@ -22,7 +22,8 @@ const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 
-const DispatchId = @import("framework/pending_dispatch.zig").DispatchId;
+const pd = @import("framework/pending_dispatch.zig");
+const DispatchId = pd.DispatchId;
 
 const Wal = wal_mod.WalType(Operation);
 
@@ -88,7 +89,7 @@ const EntryRecord = struct {
 /// held to. Sized as the index recovery fills, so the two are full at
 /// the same moment.
 const Model = struct {
-    ids: [constants.pending_dispatches_max]DispatchId = undefined,
+    ids: [pd.entries_max(Operation)]DispatchId = undefined,
     len: u8 = 0,
 
     fn room(model: *const Model) u8 {
@@ -246,7 +247,7 @@ const Phase2Result = struct { file_size: u64, entries_replayed: u64 };
 /// model drifts from the actual append calls.
 ///
 /// Capacity-matched to recovery: `Wal.PendingIndex` is bounded by
-/// `constants.pending_dispatches_max`, and `pending.add()` returns
+/// `pending_dispatch.entries_max`, and `pending.add()` returns
 /// false once at cap. An entry is only given dispatches the model has
 /// room for, as a server only logs dispatches its index took.
 fn phase_1_write_entries(
@@ -390,7 +391,7 @@ const Dispatches = struct {
 
 /// Past the id every dispatch's args begin with.
 const dispatch_body_max = 32;
-const dispatch_args_id_size = @import("framework/pending_dispatch.zig").dispatch_args_id_size;
+const dispatch_args_id_size = pd.dispatch_args_id_size;
 const dispatch_args_max = dispatch_args_id_size + dispatch_body_max;
 /// name_len, name, args_len, args.
 const dispatch_payload_max = 1 + @as(usize, constants.worker_name_max) + 2 + dispatch_args_max;
@@ -496,7 +497,7 @@ fn phase_3_verify_pending_index(wal_path: [:0]const u8, expected_pending_count: 
     var wal2 = wal_open(wal_path, &pending);
     defer wal2.deinit();
 
-    assert(pending.pending_count() == @as(u8, @intCast(expected_pending_count)));
+    assert(pending.pending_count() == expected_pending_count);
     pending.invariants();
 }
 

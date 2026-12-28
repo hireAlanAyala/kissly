@@ -135,7 +135,8 @@ starts (`start`) and how it ended (`finish`).
   off nor counts as a failure; it is refused again at each interval
   until the server is restarted with a log it can write.
 - **The answer** is read and checked as any handle answer, with the
-  same limits (21 writes, 4 dispatches, 16 workers out).
+  same limits (21 writes, 4 dispatches, 16 out of each worker). A cron
+  may ask for two workers, and is refused when either has no place.
 - **No sidecar.** A server started without one runs no cron, and warns
   once at start with how many it has.
 - **Logging.** Debug per run (cron, status, ticks it took); a warning

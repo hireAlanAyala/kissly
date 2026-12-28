@@ -86,13 +86,18 @@ in milliseconds, the same in both.
   a table with a time column (`send_at`), and the cron queries it.
   Write the handle so that running it again does no harm: mark what it
   did in the same transaction.
+- **What is due stays as it was until a run.** An action that asks whether
+  a hold is over compares its time with `ctx.now`, and does not trust the
+  status that the cron will write.
 
 ## The batch pattern
 
 A run takes a few rows that are due, marks them, and dispatches their
 workers, all in one transaction. A handle has room for 21 writes and 4
-worker dispatches, and at most 16 workers are out at once for the whole
-server; a dispatch past either limit is refused with the whole run.
+worker dispatches, and at most 16 dispatches of one worker are out at
+once; a dispatch past either limit is refused with the whole run. So
+write one cron for each kind of owed work: one that asks for two workers
+is refused when either has no place ([workers](workers.md)).
 Take few rows and run often instead of many rows seldom:
 
 ```ts

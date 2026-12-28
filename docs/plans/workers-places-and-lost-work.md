@@ -1,12 +1,13 @@
 # Plan: a worker's places, and work whose answer was lost
 
 One slow service must not stop the others, and an application must not
-have to guess what became of work it asked for. Not built. Both came from
+have to guess what became of work it asked for. The places are built
+(2026-12-27); lost work is not. Both came from
 the booking application (`mvp-2.md`). Designed on 2026-12-27; TigerBeetle's
 reader and the architecture chat were given the same brief, without the
 design's answer.
 
-## Places: decided
+## Places: built
 
 The owner, 2026-12-27: as recommended.
 
@@ -21,19 +22,44 @@ The owner, 2026-12-27: as recommended.
   it there has no bound, since it could not be refused. The guide says
   what it costs: a chain shares its first worker's fate, and slow work
   that follows belongs in a row that a cron reads.
-- **No worker runs in more than (processes - 1) / 2 at once**, at least
-  one, and the processes are 5 by default. The design had kept one
-  process free; both advisers showed that a second slow service takes it.
-  Two slow services leave one of 5 free. Three still fill them all: a
-  stated limit, and `--workers` is the operator's.
+- **A worker uses the processes no other needs, and leaves some free.**
+  Its first run takes any free one; its second leaves one free, and each
+  after that two. The processes are 6 by default, so one busy worker runs
+  in 4, as before. The design had kept one process free, and both advisers
+  showed that a second slow service takes it; a cap of (processes - 1) / 2
+  was built next, and halved what one busy worker does, which the owner
+  did not accept. Two silent services cannot hold every process, three
+  can: a stated limit.
 - **A cron may ask for two kinds**, and is refused when either is full.
   TigerBeetle's reader would have the build refuse it. Not now: one
   decision may need both, and a refusal can be added later. The guide
   says one cron for each kind of owed work.
 
-What to measure: `compare` unchanged; a tick with every place full; the
-memory of a fifth process; runs a second with one busy worker, which goes
-from 4 processes to 2 and may not be accepted.
+Built on 2026-12-27 (`../internal/decision-worker-architecture.md`, "One
+worker does not stop the others"). Measured on a rented machine with
+four cores and nothing else on it, before against now in turn (4 processes
+before, 6 now); each figure is a median and each change the median
+pair's, with the least and the most:
+
+| | Before | Now | Change |
+|---|---|---|---|
+| One busy worker, a service of 10 ms: runs a second | 340.5 | 339.3 | -0.4% (-1.3 to +0.7) |
+| Two such workers together | 348.6 | 348.9 | 0.0% (-1.1 to +1.0) |
+| One busy worker, runs of 200 ms | 20.0 | 20.0 | 0.0% (-0.3 to 0.0) |
+| Two such workers together | 19.9 | 20.2 | +1.5% (+0.7 to +2.8) |
+| Page reads a second, no worker busy | 43,594 (42,310 to 44,745) | 44,448 (43,217 to 45,771) | +2.3% |
+| Transfers a second, no worker busy | 17,180 (16,808 to 17,454) | 17,756 (17,404 to 17,887) | +3.5% |
+| Page reads while one worker's service is silent | 8,782 (8,409 to 8,857) | 41,019 (39,154 to 42,441) | 4.7 times |
+| Transfers while one worker's service is silent | 3,231 (3,219 to 3,369) | 15,883 (15,594 to 16,095) | 4.9 times |
+
+- **Two busy workers now share equally**: 174 runs each, where one had 151
+  and the other 199.
+- **The last two lines are not the rule**: a worker process looked for work
+  without a pause while its run waited, a core for each
+  (`../internal/concurrency-findings.md`, 2026-12-28).
+- **A process**: 55 to 60 MB idle, 80 to 85 MB at work. The dispatches kept
+  in the server's memory: 270 KB a worker, 270 KB in all before; so 0.27 MB
+  with one worker, 1.35 with five, 69 with the 256 a project may have.
 
 ## Lost work: decided, 2026-12-27
 

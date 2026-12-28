@@ -2391,6 +2391,7 @@ test "tidy extensions" {
         .{".bin"}, // packages/vectors/*.bin (cross-language test vectors)
         .{".litmus"}, // docs/internal/models/handoff/*.litmus (herd7's tests of rule H)
         .{".lock"}, // packages/rust/kissly/Cargo.lock (the Rust SDK's committed lockfile)
+        .{".steps"}, // examples/*/tests/*.steps (lists of steps that written tests play)
         .{".test"}, // examples/*/tests/*.test (written tests that `tiger-web check` plays)
         // .dockerignore is a dotfile, not an extension — handled in exceptions below.
     });

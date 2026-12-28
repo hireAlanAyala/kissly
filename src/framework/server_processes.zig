@@ -135,7 +135,7 @@ pub const SidecarChannel = struct {
     handlers_fingerprint: u128 = 0,
     /// What the process runs, as its READY said: requests (handlers,
     /// in a pipeline slot: `ready_channel`), or one worker's run at a
-    /// time (`Workers.worker_channel_idle`). Never both: killing a
+    /// time (`Workers.worker_channels_idle`). Never both: killing a
     /// worker process to stop its run must stop nothing else.
     role: @import("protocol.zig").ProcessRole = .requests,
     /// This connection's process was asked killed (`sidecar_kill_record`),
@@ -155,7 +155,11 @@ pub const SidecarChannel = struct {
 /// processes with (`templates/ts/dot-tigerweb`): `node` itself,
 /// with the TypeScript loader in it, and no process around it.
 pub const start_line_typescript = "exec node --import tsx " ++
-    "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts $SHM $SOCK";
+    sidecar_script_typescript ++ " $SHM $SOCK";
+
+/// The program it names, from the project's folder: where the SDK's
+/// package is installed.
+pub const sidecar_script_typescript = "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts";
 
 /// What the kernel says of a connection's peer, read at accept: the
 /// process that connected (`IO.peer_pid`) and its group
