@@ -167,6 +167,24 @@ last two are to be taken out again when 3 and `check`'s crashes are done.
    test, since no tool knows what a refund should be.
 6. The remeasurement. The loop's first three turns come before 5.
 
+**The first run, counted** (2026-12-27) from the session's record, by a
+written method: 23% of the effort went to Kissly, not the 30% its agent
+guessed (learning 7%, fighting 12%, architecture 5%), and 9, 13 and 6% in
+the three turns of mending. A third of the 23% was two faults mended since
+(an application that stopped compiling at 47 actions, a crash at 17
+statuses). Labelled twice, 92% of the steps agreed: under five points
+between two runs means nothing. The costliest left, in this order:
+
+- [ ] Signing a person in, written out in every test: all four agents wrote
+  a script to write it. The idea to come back to is in
+  `../internal/decision-repeat-checks.md`: actions that live in `tests/`.
+- [ ] The 16 places all workers share: fair workers, being built.
+- [ ] What the guide does not say, found by experiment: that no page shows
+  an application of some size and how it is cut into actions, crons and
+  workers; `at` takes no seconds; `expectRows` takes a written number only.
+- [ ] The first build's refusals: `ctx` and `db` must have those names also
+  when unused; a new project refuses an import that ends in `.ts`.
+
 **The remeasurement.** What it asks: does the agent spend its effort on
 the business? The first run, by the agent's own estimate: rules and tests
 35%, business code 20%, pages 15%, how Kissly wants things done 30%, over
