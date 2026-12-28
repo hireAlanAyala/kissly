@@ -29,7 +29,15 @@ The code is from a whole app, `examples/recipes/<name>`, that a test runs in a b
 
 ## Essays
 Beliefs and concepts that don't fit into the docs: the ideas behind Kissly, written out at length. Files live in essays/.
-Pages: Determinism (philosophy, not SDK detail).
+An essay is made in this order, and the first two steps come before any prose:
+1. The belief, in one sentence, and the few statements that carry it. Leave out a point another essay already makes.
+2. Refine each statement until it stands alone. They become the headings: a reader who sees only the headings gets the whole argument.
+3. One story, a moment and not a category, that eases the reader in and shows the harm. The rest of the essay keeps coming back to it.
+4. State things. Cut the asides and the arguing. A question is only for what the reader has to decide.
+5. Answer the reply every reader will have ("a better model fixes this", "let it write tests").
+6. End on the reader, not on Kissly. Claim nothing for Kissly that it does not do yet.
+Short: read in two minutes. Plain words.
+Pages: Does it work?, Determinism (philosophy, not SDK detail), Hidden control flow, Two copies of the truth, Agents should decide less, Check it again.
 
 ## Reference
 Looked up, not read: every command and flag, every limit. Nobody writes these pages. `./zig/zig build reference` writes them into `docs/guide/` from the code (the argument structs and their help, the limits' table beside the constants), CI fails when they are stale, and the site's build includes them.
