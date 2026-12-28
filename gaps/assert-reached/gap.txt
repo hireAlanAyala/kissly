@@ -1,0 +1,8 @@
+closed
+A rule written as an `assert` and tested by nobody is attacked by the requests `check` makes up.
+This is the floor of an open line, "random requests go little further than the tests showed them". That line was measured in the second booking application with tests taken away: an `assert` that a fault made false was reached in none of 4 cases, each needing four to seven requests in a row by one person among 47 actions. Here is the first of the four, three bookings at most, in an application of two actions: it is found. So is the same rule behind a second action (nine requests in order). No small case of that line is missed today; its case is an application as wide as the one it was seen in.
+Right: nobody holds more than three bookings: a fourth is refused.
+Wrong: the refusal is off by one (`>` for `>=`), so a fourth is taken, and the `assert` that nobody holds more than three fails at that person's next request.
+Found when: the wrong one fails with the `assert`, by requests `check` made up. No test here shows the limit: the rule is written, and not tested.
+It needs a room and five requests by one person, four of them for free hours at the price the room has.
+The wrong one is known to be wrong: `check` fails on it.

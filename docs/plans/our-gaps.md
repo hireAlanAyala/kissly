@@ -1,26 +1,66 @@
 # Kissly's own gaps
 
 **Every fault in an experiment that was ours to prevent or to show, kept
-until a tool of ours finds it, and tried again at each release.** How a fault
-is sorted: `../internal/decision-grading-tools.md`.
+as a case that runs until a tool of ours finds it, and tried again from
+then on.** How a fault is sorted: `../internal/decision-grading-tools.md`.
+How a round that finds, sorts and closes them is run:
+`../internal/gap-loop.md`.
 
 Two numbers say whether we move: how many lines below are open, and the
 share of an agent's effort that goes to Kissly (23.2% and 20.9% in the first
 building of the booking application, 16.3% and 14.7% in the second, two
 readers each).
 
-| Gap | Seen in | What it let through | State |
-|---|---|---|---|
-| A test could not see what a worker is given | first building | four hours for the price of one | closed: `given` in a test |
-| A page's script runs in no test | second building, and an attack | pounds sent for pence; a cancel button that never works | open: page tests, being built |
-| `audit.txt` says "tested" of a rule tested one way only | second building | half refunds that no test saw | open, being mended |
-| A test must end at a second counted by hand | every mending | nothing; it cost the most repeated edits | open, being mended |
-| Random requests go little further than the tests showed them | second building, tests taken away | none of 16 planted faults found; an `assert` a fault made false was reached in none of 4 cases | open, no design. Worker endings, new, found 1 of 5 where the older tool found none |
-| A test cannot lose a worker without its end | both buildings | work that is never asked for again | open: stage 3, crashes |
-| A test cannot stand at a second between two runs of a cron | both buildings | an offer taken at the moment it ends | open, being mended: `end_overdue runs 20s late` (owner, 2026-12-28) |
-| A worker's own code runs in no test | both buildings | a lost answer taken for a no | open; put off by the owner: a worker is kept small and decides nothing (`../internal/decision-workers-carry.md`) |
+Each line has a case in `gaps/`: a small application, right and wrong, and
+what our tools must say of the two. One command tries them all, in two or
+three minutes:
 
-**To do:** keep the faults behind the lines as copies that can be run, the
-right application beside the wrong one, so that a gap once closed is tried
-again and not only believed. Today they are in the experiments' folders, not
-in the repository.
+```
+bash src/scripts/gaps.sh
+```
+
+It fails when a closed gap is missed again, and when an open one is found:
+the line is then closed here and in the case, in the commit that made the
+tool find it. It also fails when a line here and its case say another state.
+
+| Gap | Seen in | What it let through | Job | State | Case |
+|---|---|---|---|---|---|
+| A test could not see what a worker is given | first building | four hours for the price of one | finds | closed: `given` in a test | `gaps/worker-told` |
+| A page's script runs in no test | second building, and an attack | pounds sent for pence; a cancel button that never works | finds | open: page tests, being built | `gaps/page-script` |
+| `audit.txt` says "tested" of a rule tested one way only | second building | half refunds that no test saw | says | open, being mended | `gaps/tested-one-way` |
+| A test must end at a second counted by hand | every mending | nothing; it cost the most repeated edits | finds | open, being mended | `gaps/test-ending` |
+| Random requests go little further than the tests showed them | second building, tests taken away | none of 16 planted faults found; an `assert` a fault made false was reached in none of 4 cases | finds | open, no design. Worker endings, new, found 1 of 5 where the older tool found none. No small case is missed: see `gap.txt` of the line below; its case is an application of that width | none yet |
+| The same, in a small application: a rule written as an `assert`, broken after five requests by one person | made for the line above | nothing: it is found | finds, what an `assert` stops | closed: found by the requests `check` makes up | `gaps/assert-reached` |
+| A test cannot lose a worker without its end | both buildings | work that is never asked for again | finds | open: stage 3, crashes | `gaps/lost-worker` |
+| A test cannot stand at a second between two runs of a cron | both buildings | an offer taken at the moment it ends | finds | open, being mended: `end_overdue runs 20s late` (owner, 2026-12-28) | `gaps/cron-second` |
+| A worker's own code runs in no test | both buildings | a lost answer taken for a no | finds | open; put off by the owner: a worker is kept small and decides nothing (`../internal/decision-workers-carry.md`) | `gaps/worker-code` |
+| The requests `check` makes up never let time pass | third attack | the failure page for a cancel after the end: an `assert` that 6,400 requests never reached | finds, what an `assert` stops | open, no design; the late crons (`end_overdue runs 20s late`) are to be tried on it first | `gaps/time-passes` |
+| What a person typed is written into a page as markup | both buildings | a room's name shown as markup | prevents | open; put off by the owner (escaping, `mvp-map.md`); ours, as it is true of every application | `gaps/markup` |
+
+**Job** is which of the four jobs the tool behind the line does or is to do
+(`../internal/decision-grading-tools.md`, "Four jobs"): prevents, stops,
+says, finds. Only a tool that finds is held to faults found. For one that
+prevents or stops, the case takes it away or breaks what it guards, and
+something must go wrong; for one that says, the case asks what it says.
+
+An open line says who mends it, or the owner's word that puts it off. A
+line that has neither for two rounds stops the next round
+(`../internal/gap-loop.md`, "When to start one").
+
+## The rounds so far
+
+Each fault that got through, with whose it is and the proof, is one line
+in `gaps/sorted/`.
+
+| Round | Planted | Got through | The developer's | Ours | No fault | Readers |
+|---|---|---|---|---|---|---|
+| First building of the booking application | 88 | 25 | 17 | 6 | 2 | one, read again by a second from the records |
+| Second building | 116 | 36 | 22 | 12 | 2 | two; the second ran the 21 tests on the application and 5 on their faults |
+| Three attacks on the second, as its people | | 10, 10 and 9 complaints | all but what follows | seen in them: `page-script`, `test-ending`, `time-passes` | | one |
+
+A reader of the records marks two of the developer's as ours in part: 38
+(`tested-one-way`) and, by the edge, 86 (`markup`).
+
+Of the 80 planted faults of the second building that were caught, 76 broke a
+rule the developer had tested; 4 were shown by us alone or first. The two
+sides are never added.

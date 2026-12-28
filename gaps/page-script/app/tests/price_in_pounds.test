@@ -1,0 +1,8 @@
+test: a room costs what the owner typed
+
+ann POST /rooms/$room {"name": "Room 1", "hour_cents": 1250}
+    -> save_room ok
+    shows "Saved Room 1."
+ann GET /
+    -> list_rooms ok
+    shows "Room 1: £12.50 an hour"

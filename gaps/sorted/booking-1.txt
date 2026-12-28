@@ -1,0 +1,34 @@
+# The first building of the booking application: 88 faults planted, 25 got through.
+# One line for each planted fault that got through, ` | ` between the fields:
+# id, set (planted or real), whose (ours, theirs, none), why, proof, reader, case.
+# why is one of: no-test (a test could show it and none did), page-script,
+# worker-code, cannot-stage, tool-silent, tool-untrue, guide, no-harm.
+# proof: for theirs, the test of the round's folder that passes on the
+# application and fails on the fault; for ours, what a test cannot do.
+# reader: who sorted it, and whether somebody else ran the proof.
+# case: the folder in gaps/, or -. A second reader's other view follows it.
+3 | planted | ours | cannot-stage | what a worker is given was not visible to a test | attacker | worker-told | closed since: `given`
+6 | planted | theirs | no-test | missing_tests/k06_a_part_nobody_can_be_offered.test | attacker | -
+12 | planted | theirs | no-test | missing_tests/k12_an_unpaid_hold_counts_when_accepting.test | attacker | -
+13 | planted | theirs | no-test | missing_tests/k113_an_offer_for_too_many_people.test | attacker | - | as planted the build caught it; got through with the refusal left written
+14 | planted | ours | cannot-stage | offers are made and ended on the cron's grid: no test stands at that second | attacker | cron-second
+16 | planted | theirs | no-test | missing_tests/k16_a_two_hour_offer.test | attacker | -
+21 | planted | theirs | no-test | missing_tests/k21_second_try_keeps_the_price.test | attacker | -
+27 | planted | ours | cannot-stage | a test cannot lose a worker without its failure action | attacker | lost-worker
+29 | planted | ours | worker-code | a worker's own code is not run | attacker | worker-code
+37 | planted | theirs | no-test | missing_tests/k37_staff_cancel_frees_the_room.test | attacker | -
+38 | planted | theirs | no-test | missing_tests/k38_staff_cancel_of_a_refused_card.test | attacker | -
+39 | planted | theirs | no-test | missing_tests/k39_staff_cancel_of_a_hold_that_is_over.test | attacker | -
+41 | planted | ours | cannot-stage | as 27 | attacker | lost-worker
+42 | planted | ours | worker-code | a worker's own code is not run | attacker | worker-code
+43 | planted | theirs | no-test | missing_tests/k43_staff_do_not_ask_a_refund_again.test | attacker | -
+44 | planted | theirs | no-test | missing_tests/k44_refund_month_is_the_companys.test | attacker | -
+45 | planted | theirs | no-test | missing_tests/k45_one_hanging_job_does_not_stop_refunds.test | attacker | -
+48 | planted | none | no-harm | no lasting change: the next run of the cron comes to the same offers | attacker | -
+54 | planted | theirs | no-test | missing_tests/k54_an_offer_counts_towards_three_requests.test | attacker | -
+61 | planted | theirs | no-test | missing_tests/k61_a_hold_that_is_over_is_not_on_the_day.test | attacker | -
+62 | planted | theirs | no-test | missing_tests/k62_a_closure_ended_early_is_gone.test | attacker | -
+75 | planted | theirs | no-test | missing_tests/k75_a_refused_refund_keeps_the_month_open.test | attacker | -
+76 | planted | theirs | no-test | missing_tests/k76_late_money_is_in_the_month.test | attacker | -
+78 | planted | theirs | no-test | missing_tests/k78_agrees_means_both_sums.test | attacker | -
+87 | planted | none | no-harm | the developer's own test of the function catches it (node --test), which `check` does not run and says so | attacker | markup | second reader: what it shows is ours by the edge, a value written as markup
