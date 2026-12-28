@@ -605,10 +605,19 @@ Where the order of one page's calls is itself the rule (a draft saved
 as it is typed: an older save must not replace a newer one), each call
 states its place: `ctx.dispatch` is `{ page, order }`, the page that
 made the call and the call's number among that page's, or `null` for a
-request no page's call started. Keep the last `order` you applied
-beside the row and refuse a lower one for the same `page`. It is what
-the page claims, for one tab: use it to drop a stale save, never to
-decide what someone may do.
+request no page's call started. Keep the last one you applied beside
+the row, and refuse a lower one of the same `page`:
+
+```ts
+// `moved_page` and `moved_order` are columns of the card.
+const { card } = ctx.prefetched;
+const call = ctx.dispatch;
+if (call && call.page === card.moved_page && call.order < card.moved_order) return "outdated";
+```
+
+A card dragged to Review and at once to Done stays in Done, also when
+the first save arrives last. It is what the page claims, for one tab:
+use it to drop a stale save, never to decide what someone may do.
 
 ## A rule over time
 
