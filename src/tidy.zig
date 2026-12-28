@@ -2087,6 +2087,7 @@ const DeadFilesDetector = struct {
             "aegis_checksum_benchmark.zig",
             "crc_frame_benchmark.zig",
             "hmac_session_benchmark.zig",
+            "pack_name_benchmark.zig",
             "route_match_benchmark.zig",
             "state_machine_benchmark.zig",
             "wal_parse_benchmark.zig",

@@ -21,6 +21,7 @@ const ci = @import("./scripts/ci.zig");
 const compare = @import("./scripts/compare.zig");
 const devhub = @import("./scripts/devhub.zig");
 const guarantees = @import("./scripts/guarantees.zig");
+const pack_bucket = @import("./scripts/pack_bucket.zig");
 const perf_script = @import("./scripts/perf.zig");
 const release = @import("./scripts/release.zig");
 const seeds = @import("./scripts/seeds.zig");
@@ -45,6 +46,7 @@ const CLIArgs = union(enum) {
     compare: compare.CLIArgs,
     devhub: devhub.CLIArgs,
     guarantees: guarantees.CLIArgs,
+    @"pack-bucket": void,
     perf: perf_script.CLIArgs,
     release: release.CLIArgs,
     seeds: seeds.CLIArgs,
@@ -67,6 +69,8 @@ const CLIArgs = union(enum) {
         \\  zig build scripts -- devhub --sha=<sha> [--dry-run]
         \\
         \\  zig build scripts -- guarantees [--only=<text>] [--page]
+        \\
+        \\  zig build scripts -- pack-bucket
         \\
         \\  zig build scripts -- perf [--connections=<n>] [--requests=<n>]
         \\
@@ -109,6 +113,7 @@ pub fn main() !void {
         .compare => |args_compare| try compare.main(shell, gpa, args_compare),
         .devhub => |args_devhub| try devhub.main(shell, gpa, args_devhub),
         .guarantees => |args_guarantees| try guarantees.main(shell, gpa, args_guarantees),
+        .@"pack-bucket" => try pack_bucket.main(shell, gpa),
         .perf => |args_perf| try perf_script.main(shell, gpa, args_perf),
         .release => |args_release| try release.main(shell, gpa, args_release),
         .seeds => |args_seeds| try seeds.main(shell, gpa, args_seeds),
