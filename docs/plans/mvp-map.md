@@ -94,7 +94,8 @@ opens.
 
 | Name | What it gives | State |
 |---|---|---|
-| Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built, tried on a real bucket |
+| Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built (#179) |
+| Files kept for good | A row decides whether a file stays: `ctx.packs` tells an action what came with the call, `pack.delete` ends a file, limits the site's owner sets (`files-for-good.md`, steps 1 to 3 and 5) | the words accepted by the owner, 2026-12-28; step 1 building, the rest next. Before experiment 2 |
 | Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | built |
 | Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built |
 
@@ -126,9 +127,9 @@ agents read both: is an application in our parts easier to judge
 
 Only what the first three experiments showed.
 
-And one thing known already: **files kept for good** (`files-for-good.md`; owner,
-2026-12-28). A file can be deleted, as a person may ask to be forgotten, and the
-rows and the files can be compared. The owner sees the form of it first.
+And one thing known already: **the rows and the files compared**
+(`files-for-good.md`, step 4): `tiger-web pack verify` says which rows name a file
+that is gone, and which files no row names. Before experiment 4.
 
 Two things come before the first real server (owner, 2026-12-28):
 
