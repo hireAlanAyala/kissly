@@ -21,7 +21,8 @@ spent on Kissly and not on the business, the broken rules that got
 through, and the turns until none did. **Before reading them, sort each
 fault into ours and the developer's**
 (`../internal/decision-grading-tools.md`): only the first kind says anything
-about Kissly.
+about Kissly. Ours go on the list in `our-gaps.md`, and stay there until
+a tool finds them.
 
 ## Stage 1. Land what is written
 
