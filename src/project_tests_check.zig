@@ -411,7 +411,7 @@ fn handlers_changed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         \\6 |     -> list_items ok
         \\  |                   ^^ `list_items` gave no status: it threw
         \\  |
-        \\  = list_items: [handle] .list_items: planted (at src/list_items.ts:23:27)
+        \\  = list_items: [handle] .list_items: planted (at src/list_items.ts:20:27)
         \\
         \\1 of 1 test failed
         \\
@@ -437,7 +437,7 @@ fn handlers_changed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
             "  |\n" ++
             "  = create_item: [route] .create_item: id is undefined: this path's parameters are " ++
             "`id`, and a field the body does not have is undefined; the action did not run. " ++
-            "Leave id out if the action has none (at src/create_item.ts:12:12)\n" ++
+            "Leave id out if the action has none (at src/create_item.ts:13:12)\n" ++
             "\n" ++
             "1 of 1 test failed\n",
     });

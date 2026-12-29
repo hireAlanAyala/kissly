@@ -36,6 +36,9 @@
 //!   examples is one the parser takes (`steps_table_check`);
 //! - a page has at most the words of its budget (`word_budgets`).
 //!
+//! And `docs/guide/start.md`, the page read before any other, names every
+//! other page of the guide, with how many words it has (`start_check`).
+//!
 //! What is checked is only that the thing exists, not that the sentence
 //! around it is true: `5 seconds` passes wherever it is written. What
 //! is not checked at all: a count with no unit ("up to 16"), a
@@ -122,7 +125,7 @@ const agents_words = [_]struct { text: []const u8, file: []const u8, code: []con
     .{ .text = "`render`", .file = action_example, .code = "function render(" },
     .{ .text = "`assert`", .file = "packages/ts/src/index.ts", .code = "export { assert }" },
     .{ .text = "`LIMIT`", .file = "src/build_diagnostic.zig", .code = "a `LIMIT` is not a number" },
-    .{ .text = "`CHECK`", .file = guide_root ++ "/where-a-rule-goes.md", .code = "`CHECK`" },
+    .{ .text = "`CHECK`", .file = guide_root ++ "/rules.md", .code = "`CHECK`" },
 };
 
 /// What `AGENTS.md` names that is not the tool's: the files it has the
@@ -214,9 +217,8 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/on-the-internet.md", .text = "55 MB", .why = measurement },
     .{ .path = "docs/guide/scaling.md", .text = "50MB", .why = example },
     .{ .path = "docs/guide/scaling.md", .text = "5KB", .why = example },
-    .{ .path = "docs/guide/where-a-rule-goes.md", .text = "10 ms", .why = tick },
-    .{ .path = "docs/guide/where-a-rule-goes.md", .text = "1.4 seconds", .why = measurement },
-    .{ .path = "docs/guide/where-a-rule-goes.md", .text = "1 ms", .why = example },
+    .{ .path = "docs/guide/start.md", .text = "2 GB", .why = measurement },
+    .{ .path = "docs/guide/start.md", .text = "7 minutes", .why = measurement },
     .{ .path = "docs/guide/workers.md", .text = "4,080 bytes", .why = derived },
     .{ .path = "docs/guide/testing-pages.md", .text = "23 MB", .why = measurement },
     .{
@@ -246,10 +248,15 @@ const code_files = [_][]const u8{
     "gaps/old-rows/app/tests/old_terms.test",
     "templates/ts/src/list_items.ts",
     "templates/ts/src/create_item.ts",
+    "examples/first-feature/schema.sql",
+    "examples/first-feature/src/show_item.ts",
+    "examples/first-feature/src/add_vote.ts",
+    "examples/first-feature/tests/one_vote.test",
     "examples/first-app/schema.sql",
     "examples/first-app/migrations/0002_add_votes.sql",
     "examples/first-app/migrations/0003_add_items_by_age.sql",
     "examples/first-app/src/list_items.ts",
+    "examples/first-app/src/create_item.ts",
     "examples/first-app/src/add_vote.ts",
     "examples/first-app/src/browse_items.ts",
     "examples/first-app/tests/one_vote.test",
@@ -272,9 +279,13 @@ const code_files = [_][]const u8{
     "examples/ecommerce-ts/tests/sign_in.steps",
 };
 
+/// The page read before any other.
+const start_page = "docs/guide/start.md";
+
 /// Pages whose blocks of `code_languages` are taken from `code_files`.
 /// A block of no language is a command or what one prints.
 const code_pages = [_][]const u8{
+    start_page,
     "docs/guide/your-first-app.md",
     "docs/guide/pagination.md",
     "docs/guide/testing.md",
@@ -333,14 +344,27 @@ var outputs_unheld_met = [_]u32{0} ** outputs_unheld.len;
 /// `check`: a command to type.
 const commands = [_][]const u8{ "tiger-web ", "grep ", "git ", "mv ", "node " };
 
-/// The most words of a page about `check`, as `wc -w` counts them, code
-/// and tables too. The pages were one of 6,141 words: what the tool says
-/// itself (its output, `--help`, the first lines of `audit.txt`) is not
-/// said again, and a page that grows past its budget is cut
-/// or divided, not let through. One named here has its own; any other
-/// page about `check` has `words_max`.
+/// The most words of a page, as `wc -w` counts them, code and tables too.
+/// Agents read a short page whole and cut a part out of a long one
+/// (`docs/plans/guide-sections.md`), so a page that grows past its budget
+/// is cut, or divided where its question changes, not let through. What a
+/// tool says itself (its output, `--help`, a refusal) is not said again.
+/// A page about `check` that is not named here has `words_max`; any other
+/// has no budget yet (step 8 of that plan).
 const words_max = 1300;
 const word_budgets = [_]struct { path: []const u8, words: u32 }{
+    // Read by everybody, before the first line of code.
+    .{ .path = start_page, .words = 1200 },
+    // One question each, read alone: 1,500 words is one sitting.
+    .{ .path = "docs/guide/actions.md", .words = 1500 },
+    .{ .path = "docs/guide/rules.md", .words = 1500 },
+    .{ .path = "docs/guide/workers.md", .words = 1500 },
+    .{ .path = "docs/guide/cron.md", .words = 1500 },
+    .{ .path = "docs/guide/forms.md", .words = 1400 },
+    // Read beside `actions.md` or `rules.md`, never alone.
+    .{ .path = "docs/guide/time.md", .words = 600 },
+    // Read before each change of a site in use.
+    .{ .path = "docs/guide/changing-a-live-site.md", .words = 1200 },
     // Where both kinds of test go, and the words of `.test`.
     .{ .path = "docs/guide/testing.md", .words = 1350 },
     // Each end of a worker in its examples says what it was told.
@@ -876,14 +900,58 @@ fn words_count(text: []const u8) u32 {
 }
 
 fn words_check(path: []const u8, text: []const u8) void {
-    assert(std.mem.startsWith(u8, path, testing_prefix));
+    assert(std.mem.startsWith(u8, path, guide_root ++ "/"));
     const budget: u32 = for (word_budgets) |entry| {
         if (std.mem.eql(u8, entry.path, path)) break entry.words;
-    } else words_max;
+    } else if (std.mem.startsWith(u8, path, testing_prefix)) words_max else return;
     const count = words_count(text);
-    if (count > budget) fail(path, 1, "{d} words, and a page about `check` has at most {d} " ++
+    if (count > budget) fail(path, 1, "{d} words, and this page has at most {d} " ++
         "(`word_budgets`, src/docs_check.zig): cut what the tool says itself, or divide " ++
         "the page", .{ count, budget });
+}
+
+/// How far the words `start.md` gives for a page may be from the page's:
+/// it is there to choose by, and a small edit need not change two files.
+const start_words_off_max = 100;
+
+/// What `start.md` says of a page's length: the number after its name in
+/// backticks, "`rules.md` 1,100". A page named with none is not `sized`.
+const StartMention = struct { named: bool = false, words: ?u32 = null };
+
+fn start_mention(text: []const u8, name: []const u8) StartMention {
+    assert(name.len > 0);
+    var mention: StartMention = .{};
+    var rest = text;
+    while (std.mem.indexOf(u8, rest, name)) |at| {
+        const before = if (at == 0) ' ' else rest[at - 1];
+        rest = rest[at + name.len ..];
+        if (before != '`' or !std.mem.startsWith(u8, rest, "`")) continue;
+        mention.named = true;
+        if (!std.mem.startsWith(u8, rest, "` ")) continue;
+        var words: ?u32 = null;
+        for (rest["` ".len..]) |char| {
+            if (std.ascii.isDigit(char)) {
+                words = (words orelse 0) *| 10 +| (char - '0');
+            } else if (char != ',') break;
+        }
+        mention.words = mention.words orelse words;
+    }
+    return mention;
+}
+
+/// `start.md` names a page of the guide, and says how long it is: one that
+/// it does not name is a page nobody finds. A page written from the code
+/// is searched and not read, and has no length to say (`count` is null).
+fn start_check(text: []const u8, name: []const u8, count: ?u32) void {
+    const mention = start_mention(text, name);
+    if (!mention.named) return fail(start_page, 1, "it does not name `{s}`: add the page to " ++
+        "its last table, with the moment to open it", .{name});
+    const words = count orelse return;
+    const said = mention.words orelse return fail(start_page, 1, "it does not say how many " ++
+        "words `{s}` has: write {d} after the name", .{ name, words });
+    const off = if (said > words) said - words else words - said;
+    if (off > start_words_off_max) fail(start_page, 1, "it says {d} words of `{s}`, which " ++
+        "has {d}", .{ said, name, words });
 }
 
 /// The table of every step, in `docs/guide/testing.md`: the rows of the
@@ -1186,8 +1254,16 @@ pub fn main() !void {
         } else false;
         if (!read) fail(path, 1, "a page about `check` that `output_pages` does not name " ++
             "(src/docs_check.zig)", .{});
-        words_check(path, try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024));
     }
+    const start = try std.fs.cwd().readFileAlloc(arena, start_page, 1024 * 1024);
+    for (paths.items) |path| {
+        if (!std.mem.startsWith(u8, path, guide_root ++ "/")) continue;
+        const text = try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024);
+        words_check(path, text);
+        if (std.mem.eql(u8, path, start_page)) continue;
+        start_check(start, path[guide_root.len + 1 ..], words_count(text));
+    }
+    for (generated) |path| start_check(start, path[guide_root.len + 1 ..], null);
     for (output_pages) |path| {
         const text = try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024);
         try outputs_check(arena, path, text, &outputs, audit);
@@ -1325,6 +1401,28 @@ test "docs_check: what a page shows `check` printing is what a test holds" {
     try std.testing.expectEqual(1, try outputs_errors(arena, other, "```output\n2 tests\n```\n"));
 }
 
+test "docs_check: the first page names every other, and its length" {
+    const text = "| Write a rule | `rules.md` 1,100 |\n| Search | `errors.md`, `old-rules.md` |\n";
+    const cases = [_]struct { u32, []const u8, ?u32 }{
+        .{ 0, "rules.md", 1100 },
+        .{ 0, "rules.md", 1000 },
+        .{ 0, "rules.md", 1200 },
+        .{ 1, "rules.md", 999 },
+        .{ 1, "rules.md", 1201 },
+        // One that is searched has no length, and one that is read has.
+        .{ 0, "errors.md", null },
+        .{ 1, "errors.md", 300 },
+        // The end of another's name is not its name.
+        .{ 1, "les.md", null },
+        .{ 1, "new.md", 300 },
+    };
+    for (cases) |case| {
+        const before = errors_count;
+        start_check(text, case[1], case[2]);
+        try std.testing.expectEqual(before + case[0], errors_count);
+    }
+}
+
 test "docs_check: a page about `check` is counted as `wc -w` counts" {
     try std.testing.expectEqual(0, words_count(""));
     try std.testing.expectEqual(7, words_count("# One\n\n| `a b` |\n\ttwo\n"));
@@ -1334,11 +1432,15 @@ test "docs_check: a page about `check` is counted as `wc -w` counts" {
     words_check("docs/guide/testing-check.md", word ** 800);
     words_check("docs/guide/testing-pages.md", word ** words_max);
     words_check("docs/guide/testing-new.md", word ** words_max);
+    words_check(start_page, word ** 1200);
+    // Another page has no budget yet.
+    words_check("docs/guide/assets.md", word ** (words_max + 1));
     try std.testing.expectEqual(before, errors_count);
     words_check("docs/guide/testing-check.md", word ** 801);
     words_check("docs/guide/testing-pages.md", word ** (words_max + 1));
     words_check("docs/guide/testing-new.md", word ** (words_max + 1));
-    try std.testing.expectEqual(before + 3, errors_count);
+    words_check(start_page, word ** 1201);
+    try std.testing.expectEqual(before + 4, errors_count);
 }
 
 const steps_table_test =

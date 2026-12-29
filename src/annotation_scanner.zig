@@ -2760,7 +2760,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     });
     if (annotations.items.len == 0) {
         try stdout.writeAll("note: no action is written there yet: " ++
-            "tigerweb/guide/your-first-app.md\n");
+            "tigerweb/guide/start.md\n");
     }
     try two_trips_report(allocator, stdout, annotations.items);
 

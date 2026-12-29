@@ -20,6 +20,7 @@ const saves = @import("framework/saves.zig");
 const Folder = @import("framework/pack_folder.zig").Folder;
 const Uploads = @import("framework/connection_upload.zig").Uploads;
 const storage_packs = @import("framework/storage_packs.zig");
+const server_packs_erase = @import("framework/server_packs_erase.zig");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const sim_io = @import("sim_io.zig");
 const pack_admission = @import("framework/pack_admission.zig");
@@ -2246,6 +2247,161 @@ test "packs: a start lets go what a worker held that the log no longer has" {
     try std.testing.expect(deleted_state(&h, &file).? != .deleted);
     try std.testing.expect(deleted_state(&h, &saved) == null);
     try std.testing.expect(h.storage.pack_claimed(saved.store_key()));
+}
+
+/// The start of a server on a database that was put back from a copy at
+/// this moment: the restore's row, a server that knows nothing of the one
+/// before it, and a clock that is past the restore.
+fn start_put_back(h: *TestHarness, days: ?u32) !i64 {
+    const restored_ms = now_ms(h);
+    assert(storage_packs.restored_write(&h.storage, restored_ms));
+    try h.restart();
+    // A restarted clock is the simulated one's start again.
+    h.time_sim.advance(std.time.s_per_hour);
+    assert(now_ms(h) > restored_ms);
+    assert(!h.packs.holds_swept);
+    h.packs.erase.days = days;
+    return restored_ms;
+}
+
+/// A round of the eraser from its beginning to its end, after whichever
+/// was under way: a start begins one.
+fn erase_run_whole(h: *TestHarness) !void {
+    if (h.packs.erase.round != null) try erase_run(h);
+    try erase_run(h);
+}
+
+const restored_wait_hours = @divExact(server_packs_erase.restored_wait_ms, std.time.ms_per_hour);
+
+test "packs: put back, a database keeps for a week the files its unfinished workers held" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    // As the copy has them: of a dispatch that the log beside it never
+    // had, for no worker of a copy is run. One was given to the worker
+    // alone; a row names the other too.
+    const given = File.init_stored(&h, .private, 7);
+    const saved = File.init_stored(&h, .private, 8);
+    h.storage.begin();
+    assert(storage_packs.hold(&h.storage, given.store_key(), 999, 0));
+    assert(storage_packs.hold(&h.storage, saved.store_key(), 999, 1));
+    assert(h.storage.pack_claim(saved.store_key()));
+    h.storage.commit();
+
+    // Whatever the owner's days: of an application that deletes none, too.
+    const mark = marks.check("pack: this database was put back from a backup");
+    _ = try start_put_back(&h, null);
+    for (0..8) |_| h.tick_all();
+    try mark.expect_hit();
+    try std.testing.expect(h.packs.holds_swept);
+    try std.testing.expect(!held(&h, &given));
+    try std.testing.expectEqual(.unheld, deleted_state(&h, &given).?);
+    try erase_run_whole(&h);
+    // The owner is told to look at what each worker was for, and the
+    // database that this one replaced may have a row that names it.
+    try std.testing.expect(h.packs_store.has(&given.object));
+    try std.testing.expectEqual(.unheld, deleted_state(&h, &given).?);
+    try std.testing.expectEqual(1, h.packs.erase.waiting);
+
+    // An hour before the week is over, and an hour after.
+    hours_pass(&h, restored_wait_hours - 2);
+    try erase_run_whole(&h);
+    try std.testing.expect(h.packs_store.has(&given.object));
+    hours_pass(&h, 2);
+    try erase_run_whole(&h);
+    try std.testing.expect(!h.packs_store.has(&given.object));
+    try std.testing.expectEqual(.erased, deleted_state(&h, &given).?);
+    try std.testing.expectEqual(0, h.packs.erase.waiting);
+    try std.testing.expect(h.packs_store.has(&saved.object));
+    try std.testing.expect(h.storage.pack_claimed(saved.store_key()));
+}
+
+test "packs: put back, a database erases for a week no file older than that, at any days" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    // The site's files, as its copy has them: one kept, and one that was
+    // deleted long before, whose days are over.
+    const kept = File.init_stored(&h, .public, 7);
+    const deleted = File.init_stored(&h, .private, 8);
+    h.storage.begin();
+    assert(h.storage.pack_claim(kept.store_key()));
+    assert(h.storage.pack_claim(deleted.store_key()));
+    assert(storage_packs.delete(&h.storage, deleted.store_key(), 1) == .deleted);
+    h.storage.commit();
+
+    // A trial of the site, started on its copy with the site's own bucket
+    // and no days at all: it deletes a file of the site's, and one that
+    // was added to it.
+    const restored_ms = try start_put_back(&h, 0);
+    const added = File.init_stored(&h, .private, 9);
+    try std.testing.expect(added.object.time_ms > restored_ms);
+    try std.testing.expect(kept.object.time_ms <= restored_ms);
+    h.storage.begin();
+    assert(h.storage.pack_claim(added.store_key()));
+    assert(storage_packs.delete(&h.storage, kept.store_key(), now_ms(&h)) == .deleted);
+    assert(storage_packs.delete(&h.storage, added.store_key(), now_ms(&h)) == .deleted);
+    h.storage.commit();
+
+    try erase_run_whole(&h);
+    // The site shows its files still. What is the trial's alone is gone.
+    try std.testing.expect(h.packs_store.has(&kept.object));
+    try std.testing.expect(h.packs_store.has(&deleted.object));
+    try std.testing.expect(!h.packs_store.has(&added.object));
+    try std.testing.expectEqual(.deleted, deleted_state(&h, &kept).?);
+    try std.testing.expectEqual(.erased, deleted_state(&h, &added).?);
+    try std.testing.expectEqual(2, h.packs.erase.waiting);
+
+    // A start in that week changes nothing, and says it again.
+    const mark = marks.check("pack: this database was put back from a backup");
+    try h.restart();
+    h.time_sim.advance(2 * std.time.s_per_hour);
+    h.packs.erase.days = 0;
+    try erase_run_whole(&h);
+    try mark.expect_hit();
+    try std.testing.expect(h.packs_store.has(&kept.object));
+    try std.testing.expect(h.packs_store.has(&deleted.object));
+
+    // The wait has an end: the days are a promise to the people whose
+    // files they are, and a week after a restore they hold again.
+    hours_pass(&h, restored_wait_hours - 3);
+    try erase_run_whole(&h);
+    try std.testing.expect(h.packs_store.has(&kept.object));
+    hours_pass(&h, 2);
+    const mark_over = marks.check("pack: this database was put back from a backup");
+    try erase_run_whole(&h);
+    try mark_over.expect_not_hit();
+    try std.testing.expect(!h.packs_store.has(&kept.object));
+    try std.testing.expect(!h.packs_store.has(&deleted.object));
+    try std.testing.expectEqual(.erased, deleted_state(&h, &kept).?);
+    try std.testing.expectEqual(.erased, deleted_state(&h, &deleted).?);
+}
+
+test "packs: a database that never was put back waits for nothing" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    try std.testing.expectEqual(null, storage_packs.restored_read(&h.storage));
+    const file = File.init_stored(&h, .private, 7);
+    h.storage.begin();
+    assert(storage_packs.hold(&h.storage, file.store_key(), 999, 0));
+    h.storage.commit();
+    assert(storage_packs.holds_end(&h.storage, 999, 0, now_ms(&h)) == .let_go);
+    const mark = marks.check("pack: this database was put back from a backup");
+    try erase_run(&h);
+    try mark.expect_not_hit();
+    try std.testing.expect(!h.packs_store.has(&file.object));
+    try std.testing.expectEqual(0, h.packs.erase.waiting);
+    // Put back twice, a database has the time of the last.
+    assert(storage_packs.restored_write(&h.storage, 5));
+    assert(storage_packs.restored_write(&h.storage, 9));
+    try std.testing.expectEqual(9, storage_packs.restored_read(&h.storage).?);
 }
 
 test "packs: a file saved and deleted within the hour keeps its bytes the owner's days" {

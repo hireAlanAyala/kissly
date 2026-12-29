@@ -1,7 +1,8 @@
 //! Project tests: the pages of `tiger-web check` (`check_pages.zig`), end
-//! to end, on a project as `tiger-web new` writes it. Its page is live
-//! and has a form, so the tests here open it, type in it and press its
-//! button, with a second person's page open beside it; a page of odd
+//! to end, on a project as `tiger-web new` writes it. Its page
+//! has a form, so the tests here open it, type in it and press its
+//! button, with a second person's live page open beside it (the
+//! scaffold's list, on a page these tests add); a page of odd
 //! things is added for what the scaffold's page does not do, and a page
 //! of hard things for what a page of `check` must not get wrong: a
 //! script that never ends, a program that ends, a live page left open for
@@ -39,6 +40,7 @@ test "scaffolded project: check runs a page's own code" {
     try dir.makeDir("tests");
     try dir.writeFile(.{ .sub_path = "src/odd.ts", .data = odd_page });
     try dir.writeFile(.{ .sub_path = "src/hard.ts", .data = hard_page });
+    try dir.writeFile(.{ .sub_path = "src/watch.ts", .data = watch_page });
 
     // A project with no test that opens a page is given nothing for one.
     try dir.writeFile(.{ .sub_path = "tests/plain.test", .data = plain_test });
@@ -108,13 +110,14 @@ const plain_test =
     \\
 ;
 
-/// Two people on the scaffold's page: what one adds, the other's page
-/// shows with nothing asked of it.
+/// One person on the scaffold's page, whose action sends back the list, and
+/// one on a live page: what the first adds, the other's page shows with
+/// nothing asked of it.
 const form_test =
-    \\test: the form adds an item, on every page that is open
+    \\test: the form adds an item, on its page and on a live one
     \\
-    \\bob opens /
-    \\    -> list_items ok
+    \\bob opens /watch
+    \\    -> watch ok
     \\    shows "No items yet."
     \\ann opens /
     \\    -> list_items ok
@@ -123,6 +126,7 @@ const form_test =
     \\    -> create_item ok
     \\    shows "Added Lamp."
     \\    shows "Lamp"
+    \\    hides "No items yet."
     \\bob sees
     \\    shows "Lamp"
     \\    hides "No items yet."
@@ -205,8 +209,8 @@ const hard_test =
 const live_test =
     \\test: a live page left open hears from the server while time passes
     \\
-    \\bob opens /
-    \\    -> list_items ok
+    \\bob opens /watch
+    \\    -> watch ok
     \\after 15m
     \\after 24h
     \\ann POST /items/$item {"name": "Lamp"}
@@ -220,8 +224,8 @@ const live_test =
 /// beside one that stays: each takes a connection that is free.
 const many_test =
     "test: a live page opened more often than the server has places\n\n" ++
-    "bob opens /\n    -> list_items ok\n" ++
-    "ann opens /\n    -> list_items ok\n" ** 70;
+    "bob opens /watch\n    -> watch ok\n" ++
+    "ann opens /watch\n    -> watch ok\n" ** 70;
 
 const gone_test =
     \\test: a program of the pages that ends
@@ -263,6 +267,40 @@ const stopped =
     "in what a press runs\n" ++
     "\n" ++
     "2 of 3 tests failed\n";
+
+/// The scaffold's list on a live page: the scaffold's own is not.
+const watch_page =
+    \\import type { RouteRequest, RouteResult, HandleContext } from "tigerweb-node";
+    \\import type { PrefetchContext, PrefetchDb } from "tigerweb-node";
+    \\import type { RenderContext, Page } from "tigerweb-node";
+    \\import { item_list } from "./list_items.js";
+    \\
+    \\// [route] .watch
+    \\// match GET /watch
+    \\// live
+    \\export function route(_req: RouteRequest): RouteResult | null {
+    \\  return {};
+    \\}
+    \\
+    \\// [prefetch] .watch
+    \\export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+    \\  return { items: db.queryAll("SELECT id, name FROM items ORDER BY id LIMIT 50", []) };
+    \\}
+    \\
+    \\// [handle] .watch
+    \\export function handle(_ctx: HandleContext): string {
+    \\  return "ok";
+    \\}
+    \\
+    \\// [render] .watch
+    \\export function render(ctx: RenderContext, page: Page): void {
+    \\  page.html(`<!DOCTYPE html>
+    \\<html lang="en">
+    \\<head><meta charset="utf-8"><title>Watch</title></head>
+    \\<body>${item_list(ctx.prefetched.items)}</body>
+    \\</html>`, {});
+    \\}
+;
 
 const hard_page =
     \\import type { RouteRequest, RouteResult, HandleContext } from "tigerweb-node";
@@ -375,6 +413,7 @@ const odd_page =
     \\<button onclick="wait()">Wait</button>
     \\<button onclick="twice()">Two</button>
     \\<button disabled>Off</button>
+    \\<ul id="items"></ul>
     \\<a href="/">Home</a>
     \\<div id="one"><button onclick="more()">Same</button></div>
     \\<div id="two"><button onclick="more()">Same</button></div>
@@ -565,8 +604,8 @@ const failing = [_]Failing{
         .written =
         \\test: another person's page is not redrawn so
         \\
-        \\bob opens /
-        \\    -> list_items ok
+        \\bob opens /watch
+        \\    -> watch ok
         \\ann POST /items/$item {"name": "Lamp"}
         \\    -> create_item ok
         \\bob sees
@@ -583,11 +622,7 @@ const failing = [_]Failing{
         \\9 |     shows "No items yet."
         \\  |           ^^^^^^^^^^^^^^^ the page does not say it
         \\  |
-        \\  = page:
-        \\      Items
-        \\      Name
-        \\      Add
-        \\      Lamp
+        \\  = page: Lamp
         \\
         ,
     },
@@ -954,8 +989,8 @@ const failing = [_]Failing{
         .written =
         \\test: a live page left open hears from the server while time passes
         \\
-        \\bob opens /
-        \\    -> list_items ok
+        \\bob opens /watch
+        \\    -> watch ok
         \\after 15m
         \\after 24h
         \\bob sees
@@ -970,11 +1005,7 @@ const failing = [_]Failing{
         \\8 |     shows "Lamp"
         \\  |           ^^^^^^ the page does not say it
         \\  |
-        \\  = page:
-        \\      Items
-        \\      Name
-        \\      Add
-        \\      No items yet.
+        \\  = page: No items yet.
         \\
         ,
     },

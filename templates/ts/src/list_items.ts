@@ -1,12 +1,9 @@
 import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page } from "tigerweb-node";
 
-// The page: a form that adds an item, and the items. `// live` keeps it
-// current: when anyone adds an item, every browser that has the page open
-// is sent the new list.
+// The page: a form that adds an item, and the items.
 
 // [route] .list_items
 // match GET /
-// live
 export function route(_req: RouteRequest): RouteResult | null {
   return {};
 }
@@ -23,10 +20,14 @@ export function handle(_ctx: HandleContext): string {
   return "ok";
 }
 
+/** The items as the page shows them. `create_item` sends them back so too. */
+export function item_list(items: { id: string; name: string }[]): string {
+  const rows = items.map((item) => `<li id="item-${item.id}">${item.name}</li>`);
+  return `<ul id="items">${rows.join("") || `<li id="empty">No items yet.</li>`}</ul>`;
+}
+
 // [render] .list_items
 export function render(ctx: RenderContext, page: Page): void {
-  const items = ctx.prefetched.items as { id: string; name: string }[];
-  const rows = items.map((item) => `<li id="item-${item.id}">${item.name}</li>`);
   page.html(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -53,8 +54,7 @@ async function add() {
   <button>Add</button>
 </form>
 <p id="message" role="status">{{message}}</p>
-<ul id="items">${rows.join("")}</ul>
-${items.length === 0 ? `<p id="empty">No items yet.</p>` : ``}
+${item_list(ctx.prefetched.items)}
 </body>
 </html>`, {});
 }

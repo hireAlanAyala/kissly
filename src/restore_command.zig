@@ -18,6 +18,11 @@
 //! No worker that had not finished in the copy is run. It may have done
 //! its work after the copy was made, and a card would be charged twice.
 //! Which they were is said, for a person to look at.
+//!
+//! The copy is told when it was put back (`storage_packs.restored_write`):
+//! for a while it erases no file older than that, since the site it was
+//! made of, or the database it replaces, may name it still
+//! (`server_packs_erase.zig`).
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -31,7 +36,9 @@ const database_copy = @import("framework/database_copy.zig");
 const database_lock = @import("framework/database_lock.zig");
 const disk = @import("framework/disk.zig");
 const migrations = @import("framework/migrations.zig");
+const server_packs_erase = @import("framework/server_packs_erase.zig");
 const start_command = @import("start_command.zig");
+const storage_packs = @import("framework/storage_packs.zig");
 const c = @import("framework/sqlite.zig").c;
 
 pub const Error = error{ Refused, OutOfMemory } || std.io.AnyWriter.Error;
@@ -192,7 +199,21 @@ fn put_in_place(work: *const Restore, out: std.io.AnyWriter, note_lock: posix.fd
         try out.writeAll("Which workers had not finished when the copy was made is not known. " ++
             "None is run\n");
     }
+    if (App.uses_pack) try files_write(out);
     try start_command.after_write(out, work.folder, .kept, App.uses_pack, App.uses_pack_delete);
+}
+
+/// What the copy does not do to files for a while, and why: the two
+/// mistakes it is for are said, since only the operator knows which of
+/// them could be theirs.
+fn files_write(out: std.io.AnyWriter) Error!void {
+    const days = @divExact(server_packs_erase.restored_wait_ms, std.time.ms_per_day);
+    try out.print("For {d} days from now this database erases no file that was added before " ++
+        "now: neither one that is deleted, nor one that a worker which had not finished " ++
+        "was given. After that they are erased when they are due.\n" ++
+        "If this is a trial of a site that runs, start it with a bucket of its own " ++
+        "(--pack), never the site's: after the {d} days, a file that the trial deletes is " ++
+        "erased in the site's bucket too.\n", .{ days, days });
 }
 
 /// The file, whole and checked, under the name `.restored`. The workers
@@ -270,6 +291,12 @@ fn copy_settle(
     }
     if (!storage.pack_hours_forget()) {
         return failure.set(work.restoring, "could not be written", "its rows about files");
+    }
+    // The site it was made of may run still on the same bucket, and what
+    // is replaced here can be put back: for a while the copy erases no
+    // file that either may name (`server_packs_erase.zig`).
+    if (!storage_packs.restored_write(&storage, @max(1, std.time.milliTimestamp()))) {
+        return failure.set(work.restoring, "could not be written", "its row about files");
     }
     return workers;
 }
@@ -607,6 +634,23 @@ test "restore: the workers that had not finished are said by name, and the site 
 
     try testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(count));
     try testing.expectEqual(0, c.sqlite3_column_int(count, 0));
+    // Nor are the files that the copy names its own alone: it knows when
+    // it was put back, and erases none of them for a while.
+    var restored: ?*c.sqlite3_stmt = null;
+    const restored_sql = "SELECT at_ms FROM tiger_web_pack_restored;";
+    try testing.expectEqual(
+        c.SQLITE_OK,
+        c.sqlite3_prepare_v2(raw, restored_sql, -1, &restored, null),
+    );
+    defer _ = c.sqlite3_finalize(restored);
+
+    try testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(restored));
+    const restored_ms = c.sqlite3_column_int64(restored, 0);
+    // This machine's clock, which may be set while the test runs.
+    try testing.expect(@abs(restored_ms - std.time.milliTimestamp()) < std.time.ms_per_day);
+    try testing.expectEqual(c.SQLITE_DONE, c.sqlite3_step(restored));
+    if (App.uses_pack) try env.expect_said("\nFor 7 days from now this database erases no " ++
+        "file that was added before now: ");
 
     // SQLite's own copy, whose log is not beside it.
     env.said = .empty;

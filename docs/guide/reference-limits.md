@@ -299,6 +299,10 @@ whole reasoning is written beside it.
 - **Days the bytes of a deleted file may be kept (`--pack-delete-days`):**
   3,650. Ten years, past any backup's age; more is never, which is said by not
   deleting. `server_packs_erase.days_max`
+- **How long after `restore` a database erases no file that was added before
+  it:** 7 days. The database it replaced, or the site it is a trial of, may
+  name the file still; a week is when a wrong restore or a trial on the site's
+  bucket is seen. `server_packs_erase.restored_wait_ms`
 - **Files one visitor adds in an hour:** 128. Many more than anyone adds by
   hand; the next is refused, and the page is told how long to wait.
   `visitor_passes_max`

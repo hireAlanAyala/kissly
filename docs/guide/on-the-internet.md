@@ -369,28 +369,13 @@ sudo journalctl -u shop -n 40
 ```
 
 The running site does not notice the new folder or the changed link. Only
-the restart takes the new version. It loads your handlers, then applies the [migrations](where-a-rule-goes.md#changing-the-tables)
+the restart takes the new version. It loads your handlers, then applies the [migrations](changing-a-live-site.md#change-a-table)
 the database lacks before it answers anybody, and says each in the log. A
 long migration is a long wait: try it on last night's backup first, in a
 folder of its own.
 
-**What people notice:**
-
-- **A second or two of waiting**, longer if there is a migration. A request
-  that comes while your handlers load is held, and gets its page.
-- **What was saved stays saved, and who was signed in stays signed in.** A
-  request that was being answered in that moment gets its answer: the
-  old server finishes what it holds, for at most 5 seconds, while Caddy
-  holds whoever comes next for the new one. Only a request whose handler
-  takes longer than that is cut off, and may or may not have been saved.
-- **Live pages come back by themselves**, with the new version's content.
-- **Some open pages say "This page is out of date. Nothing was changed.
-  Reload to continue."** at the next press of a button: those from before
-  a change to the scripts in your pages. After a change to anything else,
-  open pages go on working.
-- **A worker that was running is not run again.** Its failure action runs,
-  with `"no_answer"` ([why](workers.md#no-automatic-retries-and-what-a-restart-does)).
-  If your workers take payments, update in a quiet hour.
+What people notice, and what to do first when you changed a table:
+[changing a live site](changing-a-live-site.md).
 
 ### Go back
 
@@ -497,7 +482,7 @@ What it does not give you:
   so the old one stops before the new one starts.
 - **A power cut can take the last seconds** of what was saved. A server
   that is killed or crashes loses nothing
-  ([Crashes](what-is-taken-care-of.md#crashes)).
+  ([backups](build-dev-deploy.md#backups)).
 - **128 connections at once, 64 of them live pages.** The proxy holds the
   visitors who only wait. Live pages past the 64 show the page as it was,
   and ask again until there is a place.

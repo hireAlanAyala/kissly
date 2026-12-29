@@ -32,7 +32,7 @@ going up, with a `.tigerweb` file in it.
 |---|---|
 | `src/*.ts` | Your actions: `route`, `prefetch`, `handle`, `render` each. The build looks for them here and nowhere else |
 | `schema.sql` | Your tables, as they are now. It makes a new database |
-| `migrations/0001_initial.sql` | How a database gets there: the same first tables. Every later change is a new file ([Changing the tables](where-a-rule-goes.md#changing-the-tables)) |
+| `migrations/0001_initial.sql` | How a database gets there: the same first tables. Every later change is a new file ([Change a table](changing-a-live-site.md#change-a-table)) |
 | `.tigerweb` | Five settings, one `key = value` a line. `version` is the version of `tiger-web` the project is built with: another one refuses to build it, and says both, so two people on one project never build it differently without knowing. To move to a newer one, write its version here. `data` is the folder of the development database, the project's own if absent: `dev` runs on it, `failures` and `replay` read it, and `reset` deletes what is in it. `failures_max` is how many failures a server keeps ([When something fails](failures.md#what-is-kept-and-how-much)); it is read at each start. `body_max` is the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). `unit_tests` is the command that `tiger-web check` runs for the tests of your functions ([Where a test goes](testing.md#where-a-test-goes)); without the line, `check` says that none is named. A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
 | `AGENTS.md` | How to work on the project, for an agent that writes it with you: which tool when, and the loop from a rule to a tested feature. It is yours to change; no later `tiger-web` touches it |
 | `tigerweb/guide/` | This guide, as it is for the version you run. Every build brings it up to date, and git and the container's image leave it out. Keep no notes of your own there: the next build deletes any `.md` file in it that is not a page of the guide |
@@ -219,7 +219,7 @@ them it says which are missing, and does not start.
 A start never makes a database. A disk that is not mounted, a name typed
 wrong and a deleted file are each a refusal, and not a new, empty site.
 It gives an older database the migrations it lacks, each said as it is
-applied ([Changing the tables](where-a-rule-goes.md#changing-the-tables)).
+applied ([Change a table](changing-a-live-site.md#change-a-table)).
 Both, and `schema.sql`, are compiled into the server. `create` says the
 start command for your folder when it is done.
 
@@ -274,8 +274,7 @@ a server that is not of the files beside it.
   in the framework's source, in `docs/internal/sidecar-protocol.md`.
 - In a project with workers the server also starts worker processes,
   6 unless `--workers=<n>` (1 to 16) says otherwise; 2 under `dev`. A worker process runs one
-  worker at a time and no request handler ([workers](workers.md),
-  "Worker processes, and what waits when they are busy").
+  worker at a time and no request handler ([below](#worker-processes)).
 - A handler that never returns (a loop that does not end) is given 5
   seconds. Then the server kills that sidecar, with everything it
   started, and starts another. The request, and any other
@@ -342,7 +341,7 @@ close and exit, all but one stuck in a handler that never returns.
 | A request that has arrived, or is arriving | Its answer, if it is done within the 5 seconds |
 | A connection kept open with no request | Closed after 100 ms. A request that comes on it before then is answered |
 | A live page | Ended. The browser opens it again, on the next server |
-| A worker that is running | Cut off, as at any stop: it ends `"no_answer"` ([why](workers.md#no-automatic-retries-and-what-a-restart-does)) |
+| A worker that is running | Cut off, as at any stop: it ends `"no_answer"` ([why](workers.md#how-a-run-ends)) |
 | Someone who calls after the stop was asked | Refused at once. A proxy tries again until the next server is there ([On the internet](on-the-internet.md)) |
 
 Whatever stops it must wait longer than 5 seconds before it kills:
@@ -371,6 +370,28 @@ until you restart it.
 **No file of these is yours to delete, move or copy.** A saved row may
 be in any of the database's files and in no other, and SQLite reads
 whatever file it finds beside a database, another database's too.
+
+### Worker processes
+
+`--workers=<n>` takes 1 to 16; more of them run more workers at once, and take
+more memory. One worker's first run needs a free process, its second leaves one
+free, and each after that two. So one busy worker runs 4 times at once in the 6,
+and another worker still finds a process:
+
+| `--workers` | One worker alone runs |
+|---|---|
+| 1 or 2 (`dev` has 2) | once at a time |
+| 3 or 4 | 2 at once |
+| 5 | 3 at once |
+| 6, the default | 4 at once |
+| more | all but two |
+
+When no process is free a run waits, the oldest first, and its `// timeout` does
+not count yet. Three services that do not answer can hold every process at once.
+More processes do not change that; a short `// timeout` does.
+
+A run that fails keeps its process. One that the server stopped is replaced with
+a fresh one.
 
 ### Backups
 
@@ -418,13 +439,26 @@ Know this of the site that comes back:
   that they had not finished then. One may have done its work a minute
   later, and running it again would charge a card twice. The restore says
   how many there were and of which kind, as `2 workers had not finished:
-  charge_card 2`; look at each. No failure action runs for them.
+  charge_card 2`; look at each. No failure action runs for them. The files
+  they were given are still in the bucket, for 7 days.
+- **For 7 days it erases no file that was added before the restore**,
+  deleted or not: the database that was replaced may name it, and you may
+  put that one back. After the 7 days they are erased when they are due
+  ([Files](files.md), "Deleting a file").
 - Somebody whose sessions you ended since the backup is signed in again.
   Start with another `SECRET_KEY` to sign everybody out.
 - Crons run, as in any start.
 
 To try a new version on real data, restore a backup into a folder of its
-own (`--data=/var/lib/shop-try`), and start on that.
+own (`--data=/var/lib/shop-try`), and start on that. **Give the trial a
+bucket of its own** (`--pack=`), never the site's: do not copy the site's
+start line whole. The trial's rows name the site's files, and a file that
+the trial deletes is erased from the bucket it was started with. For 7
+days after the restore it erases none that was added before it, and
+`restore` and every start say so, so that this mistake costs nothing
+while it can still be seen. After that it does. With a bucket of its own
+the trial shows no file of the site's: its pages are tried with files
+that are added to it.
 
 SQLite's own copy (`sqlite3 ... ".backup ..."`) can be restored too. It
 does not say which workers had not finished.
@@ -504,6 +538,23 @@ A worker's result, and a cron's run, that could not be saved are kept,
 and saved when it can. If the server is stopped before that, the
 worker's failure action runs with `"no_answer"`.
 
+### When it cannot write its log
+
+`tiger_web.db.wal` holds what every worker was asked and how it ended. When a
+write to it fails for another reason than a full disk, the site goes on, and
+**no worker's work does until you restart the server**: an action or a cron that
+asks for a worker is refused, no worker starts, and no result is saved. None is
+lost: the restart ends each once. A worker that ended meanwhile counts as cut
+off, and its failure action runs.
+
+Watch the server's output for `write failed`, `handle refused: no log` and
+`running without the log since op ...`. Mend the disk and restart. Every later
+start says `log gap`: entries of that time are missing, none of them a worker's.
+
+After a power cut the last seconds of what was saved may be gone, and of the
+workers asked for in them nothing runs, not even their failure actions. A
+[cron that looks for rows that hang](workers.md#who-tries-again) finds them.
+
 ### When the clock is wrong
 
 The time of a save never goes back. So when the last save is more than
@@ -524,8 +575,8 @@ A clock that goes forward by more than an hour is not stopped: a machine
 that was paused does that, and is right. The log says it.
 
 It starts only on a database that has the tables it was built for
-([Changing the
-tables](where-a-rule-goes.md#when-the-server-refuses-a-database)), and
+([When the server refuses a
+database](changing-a-live-site.md#when-the-server-refuses-a-database)), and
 on a database and a log it can show to belong together. It refuses
 when:
 
@@ -549,7 +600,7 @@ runs for them.
 It does start, and says so in its log output, when the log is only
 short: missing its end after a machine failure, or missing what it
 could not write while the disk was full
-([workers](workers.md), "What the server checks when it starts").
+([When it cannot write its log](#when-it-cannot-write-its-log)).
 
 ### When the sidecar cannot load your handlers
 

@@ -63,7 +63,7 @@ and the build says when it is not followed (`decision-opt-out.md` is how
 to depart from it).
 
 For the developer, in the guide: "With Kissly you do not design around
-races, crashes or architecture" (`../guide/what-is-taken-care-of.md`; the
+races, crashes or architecture" (`../guide/start.md`; the
 owner, 2026-12-27).
 
 See also: `decision-grading-tools.md` (how our tools are graded: only on

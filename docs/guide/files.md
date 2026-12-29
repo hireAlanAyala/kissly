@@ -285,6 +285,18 @@ say "no longer shown, and erased within 30 days", and "deleted" only
 with `0`. `tiger-web dev` needs no days: its files are there to be
 thrown away.
 
+**After a backup is put back, files that were there before wait 7 days.**
+A database that `restore` put in place does not know whether it is the
+only one that names those files. The database it replaced is kept, and
+you may put it back; the site may run still, if this one is a trial of
+it. So for 7 days it erases no file that was added before the restore:
+not one that is deleted, and not one that a worker which had not
+finished was given. After the 7 days they are erased when they are due.
+A file added after the restore never waits. `restore` says this, and so
+does every start in those days. So after a restore, the bytes of a
+deleted file stay your days, or until 7 days after the restore,
+whichever is later.
+
 **What only a worker was given ends with the worker.** A name in a
 worker's data, as the photo `shrink_photo` is given, is held while that
 worker runs. A name that a row has is kept, as always. One that no row
@@ -350,7 +362,10 @@ files. Your code is the same. You need:
 1. **A bucket**, of any provider that speaks S3's protocol and can
    refuse to replace a file: Cloudflare R2 and AWS S3 do. It stays
    private; public files are shown through your site. Use one bucket for
-   one site, and another for a trial of it.
+   one site, and another for a trial of it: a trial that is given the
+   site's bucket erases the site's files when it deletes them. (For 7
+   days after its `restore` it does not, so that the mistake can be
+   seen: [Deleting a file](#deleting-a-file).)
 2. **A key** that may read, write, list and delete in that bucket, and
    nothing else.
 3. **A rule that lets your pages send files to it** (its CORS policy),

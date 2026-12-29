@@ -34,11 +34,11 @@
 47724 memset x1 framework.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
 47247 memset x1 framework.server.ServerType.failure_respond  # failure: the record on a failure page, with --development only
 30240 memset x2 trace_command.read  # command: `trace`, the durations of a kind of span, none counted yet
-25104 memcpy x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
-25096 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
-25096 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
-25096 memcpy x2 main.server_run  # startup: the storage, returned by `open`
-25096 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
+25112 memcpy x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
+25104 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
+25104 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
+25104 memcpy x2 main.server_run  # startup: the storage, returned by `open`
+25104 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 16384 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each

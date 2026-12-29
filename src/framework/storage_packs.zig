@@ -26,6 +26,15 @@
 //!
 //! A file is in `tiger_web_packs` (kept), in `tiger_web_packs_deleted`, or
 //! in neither (an upload nobody saved yet, which a hold keeps from ending).
+//!
+//! `tiger_web_pack_restored`: one row at most, the time at which this
+//! database was put back from a copy (`restore`); none in a database that
+//! never was. A copy does not know whether it is alone: the site it was
+//! made of may run still, on the same bucket, and the database that it
+//! replaced is kept and can be put back. So for a while after that time it
+//! erases no file that is older than it (`server_packs_erase.zig`,
+//! `restored_wait_ms`). The row is never taken away: the next restore
+//! writes its own time over it.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -44,7 +53,14 @@ pub const create_sql =
     "CREATE TABLE IF NOT EXISTS tiger_web_pack_holds (" ++
     "op INTEGER NOT NULL, dispatch INTEGER NOT NULL, file TEXT NOT NULL, " ++
     "PRIMARY KEY (op, dispatch, file)) WITHOUT ROWID;" ++
-    "CREATE INDEX IF NOT EXISTS tiger_web_pack_holds_file ON tiger_web_pack_holds (file);";
+    "CREATE INDEX IF NOT EXISTS tiger_web_pack_holds_file ON tiger_web_pack_holds (file);" ++
+    restored_create_sql;
+
+// On its own too: a copy that `restore` settles may be older than the
+// table, and is given it there.
+const restored_create_sql =
+    "CREATE TABLE IF NOT EXISTS tiger_web_pack_restored (" ++
+    "id INTEGER PRIMARY KEY CHECK (id = 1), at_ms INTEGER NOT NULL CHECK (at_ms > 0));";
 
 /// How a file left: `tiger_web_packs_deleted.state`.
 pub const State = enum(u8) { deleted = 0, unheld = 1, erased = 2 };
@@ -61,6 +77,7 @@ pub const Statements = struct {
     holds_next: ?*c.sqlite3_stmt = null,
     erase_next: ?*c.sqlite3_stmt = null,
     erased: ?*c.sqlite3_stmt = null,
+    restored_read: ?*c.sqlite3_stmt = null,
 };
 
 const unkeep_sql = "DELETE FROM tiger_web_packs WHERE file = ?1;";
@@ -95,6 +112,10 @@ const erase_next_sql =
     "WHERE h.file = tiger_web_packs_deleted.file) " ++
     "ORDER BY file LIMIT 1;";
 const erased_sql = "UPDATE tiger_web_packs_deleted SET state = 2 WHERE file = ?1;";
+const restored_read_sql = "SELECT at_ms FROM tiger_web_pack_restored WHERE id = 1;";
+const restored_write_sql =
+    "INSERT INTO tiger_web_pack_restored (id, at_ms) VALUES (1, ?1) " ++
+    "ON CONFLICT (id) DO UPDATE SET at_ms = excluded.at_ms;";
 
 /// After the tables are there (`Storage.packs_create`), with the storage's
 /// other statements of packed files (`Storage.packs_begin`).
@@ -113,6 +134,7 @@ pub fn prepare(storage: anytype) void {
         .holds_next = storage.pack_statement(holds_next_sql),
         .erase_next = storage.pack_statement(erase_next_sql),
         .erased = storage.pack_statement(erased_sql),
+        .restored_read = storage.pack_statement(restored_read_sql),
     };
 }
 
@@ -358,4 +380,45 @@ pub fn sync(storage: anytype) bool {
     // has no journal of this kind (in memory) has nothing to give.
     const rc = c.sqlite3_wal_checkpoint_v2(storage.db, null, c.SQLITE_CHECKPOINT_FULL, null, null);
     return rc == c.SQLITE_OK;
+}
+
+/// For a copy of the database that becomes a site's (`restore`), before it
+/// has the database's name: it was put back at `at_ms`. Of an application
+/// that packs files or not, of a build that had the table or not: the
+/// table is made when it is not there. False when SQLite refused a write;
+/// the copy is then not used.
+pub fn restored_write(storage: anytype, at_ms: i64) bool {
+    assert(!storage.in_transaction());
+    assert(at_ms > 0);
+    storage_file.framework_statement_begin();
+    defer storage_file.framework_statement_end();
+
+    if (c.sqlite3_exec(storage.db, restored_create_sql, null, null, null) != c.SQLITE_OK) {
+        return false;
+    }
+    const stmt = storage.pack_statement(restored_write_sql);
+    defer _ = c.sqlite3_finalize(stmt);
+
+    bind_ok(c.sqlite3_bind_int64(stmt, 1, at_ms));
+    return c.sqlite3_step(stmt) == c.SQLITE_DONE;
+}
+
+/// When this database was put back from a copy; null for one that never
+/// was. Stops the server when it cannot be read: without it, files that
+/// another database names could be erased.
+pub fn restored_read(storage: anytype) ?i64 {
+    storage_file.framework_statement_begin();
+    defer storage_file.framework_statement_end();
+
+    const stmt = storage.pack_kept.restored_read.?;
+    defer _ = c.sqlite3_reset(stmt);
+
+    switch (c.sqlite3_step(stmt)) {
+        c.SQLITE_ROW => {},
+        c.SQLITE_DONE => return null,
+        else => @panic("storage: cannot read tiger_web_pack_restored"),
+    }
+    const at_ms = c.sqlite3_column_int64(stmt, 0);
+    assert(at_ms > 0); // Its table's CHECK.
+    return at_ms;
 }

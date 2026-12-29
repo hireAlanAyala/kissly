@@ -1,15 +1,9 @@
-# Crons: work on a schedule
+# Crons: how is owed work done on time?
 
-A cron is an action the server runs on its own, every so often,
-instead of for a request. It reads with a `prefetch`, writes with a
-`handle`, and may dispatch workers; its writes are saved and logged
-like any request's. It has no route and no render: nobody asked for it,
-and nobody is waiting for a page.
-
-Use it to find work that is due and act on it: emails to send, orders
-left unpaid, expired codes to delete.
-
-## Writing one
+A cron is an action that the server runs by itself, every so often. It reads
+with `prefetch`, writes with `handle`, and may ask for workers. Nobody asked for
+it, so it has no route and no render, and its `id`, `visitor` and `user` are
+`null`.
 
 ```ts
 // purge_login_codes.ts
@@ -37,66 +31,28 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 }
 ```
 
-- `// [cron] .name` and, directly under it, `// every <number><unit>`.
-  The unit is `s`, `m` or `h`, with no space: `30s`, `5m`, `1h`. From
-  one second to 24 hours. It says how often the cron looks, not a
-  schedule kept across a restart. Nothing else goes between them, or under
-  `// every` before the next annotation or code: a comment there is
-  refused (write it above `// [cron]`).
-- The `[prefetch]` and `[handle]` of the action, in the same file,
-  each with its function under it: a cron's `[handle]` is what the cron
-  does, so it cannot be skipped as a request's can.
-  A cron has no `[route]`, no `[render]`, and is not a `[worker]`.
-- At most 16 crons in a project. One cron can serve several kinds of
-  work, each with its own query.
-- TypeScript only, for now.
+`// every` is a number and `s`, `m` or `h`: from `1s` to `24h`. A project has at
+most 16 crons.
 
-The build stops and says what is wrong for each of these.
+## What it promises
 
-## What a cron's prefetch may read
-
-What any prefetch may, by the same rules: `ctx.now`, a number, or a
-value it computes.
-
-```ts
-db.queryAll("SELECT id FROM orders WHERE created_at < ?1 LIMIT 100", [ctx.now - 86_400_000])
-```
-
-What only a request has is not there: nobody asked, so there is no
-address, no data, no visitor and no user. The build refuses a query that
-is given one of them (`cron_prefetch_needs_request`).
-
-The prefetch's `ctx` has the action, no `id` (it is null), empty
-`data` and `now`. The handle's `ctx` is the same, with `prefetched`. `now` is the run's time
-in milliseconds, the same in both.
-
-## What it promises, and what it does not
-
-- **A run gets its chance at least an interval after the last one
-  ended.** The interval counts from the end of a run, not its start,
-  so a cron slower than its interval does not run back to back. Under
-  load a run can be later; never earlier.
-- **Every cron runs shortly after every start** of the server. The
-  schedule is not saved: a restart starts it again.
-- **Missed runs are not made up.** A cron that could not start for a
-  while runs once when it can, then waits its interval again.
-- **It is not exactly once, and not a timer.** A run can fail and be
-  tried again; a run that happened just before a restart happens again
-  just after it. Something that must happen at a given time belongs in
-  a table with a time column (`send_at`), and the cron queries it.
-  Write the handle so that running it again does no harm: mark what it
-  did in the same transaction.
-- **What is due stays as it was until a run.** An action that asks whether
-  a hold is over compares its time with `ctx.now`, and does not trust the
-  status that the cron will write.
-- **People act before the cron does.** What comes free may be owed to
-  somebody (below).
+- **It looks every so often. It is no timer.** What must happen at a time is a
+  row with that time, and the cron asks for rows that are due.
+- **A run comes an interval after the last one ended**, or later under load. It
+  comes shortly after every start of the server too. Missed runs are not made up.
+- **It may do the same work twice.** Mark each row in the same `handle`, so that
+  a second run finds nothing.
+- **What is due stays as it was until the run.** An action that asks whether a
+  hold is over compares its time with `ctx.now`, and does not trust a status the
+  cron will write.
+- **One cron runs at a time**, the one that waited longest first, and it takes its
+  turn with the requests that write.
 
 ## What comes free, and is owed to somebody
 
-A bicycle is held for an hour. Bob waits for it. When the hour is over a
-cron gives it to him, within a minute. A stranger who presses "Take it" in
-that minute gets there first, unless the action asks who waits:
+Bob waits for a bicycle that is held for an hour. When the hour is over a cron
+gives it to him, within a minute. A stranger who presses "Take it" in that
+minute gets there first, unless the action asks who waits:
 
 ```ts
 // [prefetch] .take_bike
@@ -120,11 +76,9 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 }
 ```
 
-So the order of the line is held by the action, and the cron only tells who
-is next. A page that says "free" asks the same question.
-
-The test stands in that minute. It begins five seconds past, a time the
-cron does not share:
+The action keeps the order of the line, and the cron only tells who is next. A
+page that says "free" asks the same question. The test stands in that minute: it
+begins five seconds past, a time the cron does not share.
 
 ```test
 test: who waited for a bicycle has it before a stranger
@@ -141,86 +95,104 @@ bob POST /bikes/$bike/take
     -> take_bike ok
 ```
 
-That works for a time a person's action sets. A time that one cron sets
-and another cron acts on has no such minute in a test: all your crons run
-together there, which they never do on a server. A step makes one of
-them late, `end_holds runs 20s late`, and the test stands in between
-([a cron that comes late](testing-workers-and-time.md#a-cron-that-comes-late)).
+For a time that one cron sets and another acts on, make one of them
+[late](testing-workers-and-time.md#a-cron-that-comes-late).
 
-## The batch pattern
+## A few rows each run
 
-A run takes a few rows that are due, marks them, and dispatches their
-workers, all in one transaction. A handle has room for 21 writes and 4
-worker dispatches, and at most 16 dispatches of one worker are out at
-once; a dispatch past either limit is refused with the whole run. So
-write one cron for each kind of owed work: one that asks for two workers
-is refused when either has no place ([workers](workers.md)).
-Take few rows and run often instead of many rows seldom:
+Take a few, mark them, and ask for their workers, all in one save. A handle has
+room for 21 writes and 4 workers, and a run that asks for more is refused whole.
+**So take few rows and run often, and write one cron for each kind of work.** One
+that asks for two workers does neither while one has no place
+([workers](workers.md#when-there-is-no-room)).
 
 ```ts
-// [cron] .send_due_emails
+// [cron] .send_mails
 // every 15s
 
-// [prefetch] .send_due_emails
+// [prefetch] .send_mails
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return {
-    due: db.queryAll(
-      "SELECT id FROM emails WHERE status = 'due' AND send_at <= ?1 ORDER BY send_at LIMIT 4",
-      [ctx.now],
-    ),
+    due: db.queryAll("SELECT id FROM mails WHERE state = 'due' AND send_at <= ?1 ORDER BY send_at, id LIMIT 4",
+      [ctx.now]),
   };
 }
 
-// [handle] .send_due_emails
+// [handle] .send_mails
 export function handle(ctx: HandleContext, db: WriteDb): string {
-  for (const email of ctx.prefetched.due) {
-    db.execute("UPDATE emails SET status = 'sending' WHERE id = ?1", [email.id]).expectRows(1);
-    worker.send_email(email.id, {});
+  for (const mail of ctx.prefetched.due) {
+    db.execute("UPDATE mails SET state = 'sending', tries = tries + 1 WHERE id = ?1", [mail.id]).expectRows(1);
+    worker.send_mail(mail.id, {});
   }
   return "ok";
 }
 ```
 
-Most a cron can hand to workers, at 4 a run, if its workers keep up:
+Four a run is 16 a minute at `15s`, and 48 at `5s`. The rest stay due.
 
-| every | runs a minute | dispatches a minute |
-|---|---|---|
-| 5s  | 12 | 48 |
-| 15s | 4  | 16 |
-| 1m  | 1  | 4  |
-| 5m  | 0.2 | 0.8 |
+## Ask again when no answer came
 
-Rows the run did not take stay due, and the next run takes them.
+A worker that failed leaves its row `unknown` ([workers](workers.md#how-a-run-ends)).
+A cron puts it right.
 
-## When a run fails, or there is no room
+- **Still wanted: ask again with the same key.** If the first charge went through,
+  the service answers with that one.
+- **Not wanted any more: look, and do not charge.** For an order that was
+  cancelled, ask for a worker that only finds the charge by its key. One that is
+  found is owed back. "Not found" may mean "not arrived yet": believe it only long
+  after the charge was sent, an hour, say.
+- **Call work lost only long after its worker's `// timeout`**, or it is asked for
+  twice.
 
-- **It fails** when the handle throws, a query or a write fails, or the
-  sidecar does not answer or goes away. Nothing it wrote is saved. The
-  server logs a warning, and the next run waits the interval, then
-  twice that after a second failure in a row, and so on, up to five
-  minutes (or the interval, if that is longer). The first run that
-  succeeds brings the wait back to the interval.
-- **It is refused for room** when the server has no place for the
-  workers it dispatched. Nothing is saved, a warning is logged, and the
-  next run comes after the interval. This is not counted as a failure:
-  the cron did nothing wrong.
+```ts
+// [cron] .ask_again
+// every 1m
 
-- **The server takes no save now**: the disk is full, another program has
-  the database locked, or the clock is wrong. The run is not started, or
-  nothing of it is saved, and it comes as soon as saves are taken again.
-  This is not a failure either.
+// [prefetch] .ask_again
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return {
+    unknown: db.queryAll(`SELECT id, total_cents, charge_key FROM orders
+      WHERE status = 'pending' AND payment_status = 'unknown' ORDER BY asked_at, id LIMIT 4`, []),
+  };
+}
 
-The status a handle returns is only logged: there is no page to show
-it on.
+// [handle] .ask_again
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  for (const order of ctx.prefetched.unknown) {
+    db.execute("UPDATE orders SET payment_status = 'charging', asked_at = ?2 WHERE id = ?1",
+      [order.id, ctx.now]).expectRows(1);
+    worker.charge_payment(order.id, { amount: order.total_cents, key: order.charge_key });
+  }
+  return "ok";
+}
+```
 
-## One at a time
+For days, with longer and longer pauses, let each failure move the row's time:
 
-The server runs one cron at a time. When several are due, the one that
-has waited longest goes first. A cron that writes waits its turn with
-requests that write, and goes before the requests that wait. A run
-takes one of the server's request slots while it runs.
+```ts
+const minute = 60_000, hour = 60 * minute, day = 24 * hour;
 
-## It needs a sidecar
+// [handle] .mail_failed
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  const mail = ctx.prefetched.mail;
+  if (mail?.state !== "sending") return "ignored";
+  // After one minute, then two, four, eight, and from then on every hour.
+  const pause = Math.min(minute * 2 ** (mail.tries - 1), hour);
+  const state = ctx.now + pause < mail.written_at + 3 * day ? "due" : "given_up";
+  db.execute("UPDATE mails SET state = ?2, send_at = ?3 WHERE id = ?1", [ctx.id, state, ctx.now + pause]).expectRows(1);
+  return "ok";
+}
+```
 
-Crons run in the sidecar. A server started without one runs none, and
-says so once when it starts.
+Show what was `given_up` on a page that somebody reads. The action that makes a
+mail untrue sets it to `dropped`, also while it is `sending`.
+
+## When a run does not happen
+
+- **It failed**: something threw, or a write was refused. Nothing is saved, the
+  log has a warning, and the next run waits twice as long, up to five minutes
+  (or its interval, if that is longer).
+  One bad row would stop every run: set that row aside, where staff see it, and
+  go on.
+- **There was no room for its workers, or the server takes no save now** (a full
+  disk). Nothing is saved, and it comes again. That is no failure.

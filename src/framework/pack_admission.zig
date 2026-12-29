@@ -184,23 +184,30 @@ pub const Admission = struct {
     }
 
     /// Count a pass for a file of `size` bytes, or say whose limit refuses
-    /// it, with nothing counted.
+    /// it, with nothing counted and no place taken: a place is taken only
+    /// with a pass that is given. Were it taken before, strangers that
+    /// their part refuses, a request without a cookie each, would use up
+    /// the places, and nobody else could add a file for the hour.
     pub fn pass(admission: *Admission, tick: u32, who: Who, size: u32) ?Refused {
         assert(size <= pack_store.size_max);
         admission.window_check(tick);
         const limits = &admission.limits;
         if (admission.passes == passes_max) return .site;
         if (admission.bytes + size > limits.site_bytes) return .site;
-        const place = admission.visitor_place(who) orelse return .site;
+        const place = admission.visitor_find(who);
+        const known = place.id != 0;
         if (place.passes == visitor_passes_max) return .visitor;
         if (place.bytes + size > limits.person_bytes) return .visitor;
         if (!who.signed_in) {
             if (admission.strangers_passes == limits.strangers_passes()) return .strangers;
             if (admission.strangers_bytes + size > limits.strangers_bytes) return .strangers;
+        }
+        if (!known and !admission.visitor_take(place, who)) return .site;
+
+        if (!who.signed_in) {
             admission.strangers_passes += 1;
             admission.strangers_bytes += size;
         }
-
         place.passes += 1;
         place.bytes += size;
         admission.passes += 1;
@@ -212,10 +219,13 @@ pub const Admission = struct {
         return null;
     }
 
-    /// Count a "done" that the store will be asked about.
+    /// Count a "done" that the store will be asked about. The server asks
+    /// only for a pass it signed for this visitor, so a place taken here
+    /// cost a pass that was given.
     pub fn done(admission: *Admission, tick: u32, who: Who) ?Refused {
         admission.window_check(tick);
-        const place = admission.visitor_place(who) orelse return .site;
+        const place = admission.visitor_find(who);
+        if (place.id == 0 and !admission.visitor_take(place, who)) return .site;
         if (place.dones == visitor_dones_max) return .visitor;
         place.dones += 1;
         return null;
@@ -240,9 +250,9 @@ pub const Admission = struct {
         };
     }
 
-    /// The place of `who`, taken for them when they have none. Null: every
-    /// place that may be taken is.
-    fn visitor_place(admission: *Admission, who: Who) ?*Visitor {
+    /// The place of `who`, or the free one that would be theirs (its `id`
+    /// zero, and nothing counted in it). Takes nothing.
+    fn visitor_find(admission: *Admission, who: Who) *Visitor {
         assert(who.id != 0);
         assert(admission.visitors <= visitors_max);
         // A visitor is drawn at random by the server, and signed: nobody
@@ -255,13 +265,24 @@ pub const Admission = struct {
             const place = &admission.places[index];
             if (place.id == who.id and place.signed_in == signed_in) return place;
             if (place.id == 0) {
-                if (admission.visitors == visitors_max) return null;
-                admission.visitors += 1;
-                place.* = .{ .id = who.id, .signed_in = signed_in };
+                assert(place.passes == 0);
+                assert(place.bytes == 0);
+                assert(place.dones == 0);
                 return place;
             }
             index = (index + 1) % places_count;
         } else unreachable; // Half of the places are free.
+    }
+
+    /// Take the free place `visitor_find` gave for `who`. False: every
+    /// place that may be taken is.
+    fn visitor_take(admission: *Admission, place: *Visitor, who: Who) bool {
+        assert(place.id == 0);
+        assert(who.id != 0);
+        if (admission.visitors == visitors_max) return false;
+        admission.visitors += 1;
+        place.* = .{ .id = who.id, .signed_in = @intFromBool(who.signed_in) };
+        return true;
     }
 };
 
@@ -353,10 +374,12 @@ test "pack admission: strangers fill their part, and a signed-in person still ad
         try testing.expectEqual(null, admission.pass(0, stranger(1 + index), largest));
     }
     try testing.expectEqual(.strangers, admission.pass(0, stranger(9000), 1).?);
-    try testing.expectEqual(1 + limits.strangers_bytes / largest, admission.visitors);
+    // Refused, the stranger took no place.
+    try testing.expectEqual(limits.strangers_bytes / largest, admission.visitors);
     try testing.expectEqual(limits.strangers_bytes, admission.bytes);
     // No bytes, and a place in the hour all the same.
     try testing.expectEqual(null, admission.pass(0, stranger(9000), 0));
+    try testing.expectEqual(1 + limits.strangers_bytes / largest, admission.visitors);
 
     // What is left is theirs who are signed in, each up to a person's.
     const left = limits.site_bytes - limits.strangers_bytes;
@@ -374,6 +397,47 @@ test "pack admission: strangers fill their part, and a signed-in person still ad
     try testing.expectEqual(limits.site_bytes, admission.bytes);
     try testing.expectEqual(limits.strangers_bytes, admission.strangers_bytes);
     try testing.expectEqual(.site, admission.pass(0, person(77), 1).?);
+}
+
+test "pack admission: strangers who are refused take no place" {
+    const limits = Limits.recommended;
+    var admission = try Admission.init(testing.allocator, limits);
+    defer admission.deinit(testing.allocator);
+
+    // Strangers fill their part of the bytes, a new cookie each.
+    const filling = limits.strangers_bytes / largest;
+    for (0..filling) |index| {
+        try testing.expectEqual(null, admission.pass(0, stranger(1 + index), largest));
+    }
+    try testing.expectEqual(filling, admission.visitors);
+    // Then many more than there are places, each a request with no cookie.
+    for (0..3 * visitors_max) |index| {
+        try testing.expectEqual(.strangers, admission.pass(0, stranger(100_000 + index), 1).?);
+    }
+    try testing.expectEqual(filling, admission.visitors);
+    try testing.expectEqual(filling, admission.passes);
+    try testing.expectEqual(limits.strangers_bytes, admission.bytes);
+    // A signed-in person who has added nothing adds a file, and says so.
+    try testing.expectEqual(null, admission.pass(0, person(1), 1000));
+    try testing.expectEqual(null, admission.done(0, person(1)));
+    try testing.expectEqual(filling + 1, admission.visitors);
+
+    // The same when it is their files that are used up, not their bytes.
+    var files = try Admission.init(testing.allocator, limits);
+    defer files.deinit(testing.allocator);
+
+    for (0..limits.strangers_passes()) |index| {
+        try testing.expectEqual(null, files.pass(0, stranger(1 + index), 0));
+    }
+    for (0..3 * visitors_max) |index| {
+        try testing.expectEqual(.strangers, files.pass(0, stranger(100_000 + index), 0).?);
+    }
+    try testing.expectEqual(limits.strangers_passes(), files.visitors);
+    try testing.expectEqual(null, files.pass(0, person(1), 1000));
+
+    // Every place passes can take leaves the half for those who say
+    // "done" to a pass of the window before.
+    try testing.expect(files.visitors <= passes_max);
 }
 
 test "pack admission: strangers' files of no size do not use up the hour's files" {

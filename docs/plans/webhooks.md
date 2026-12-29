@@ -140,7 +140,7 @@ text with the outcome and the reference):
 | Malformed HTTP | closed, as today [R] |
 
 A status other than `ok` writes nothing unless `keep` [R:
-`where-a-rule-goes.md`], so a mapped error and "send again" agree.
+`rules.md`], so a mapped error and "send again" agree.
 
 **Sent twice.** Later: the developer's own table of event ids, as above;
 which field is the id is theirs, so the framework does not dedupe. At

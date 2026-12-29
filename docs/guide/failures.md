@@ -116,7 +116,7 @@ four it is; `tiger-web failures` shows it as `class`:
 |---|---|---|
 | `sidecar_failed` (a worker's run: `worker_failed`) | `threw` | Your code threw, whatever it threw |
 | `sidecar_assertion` | `assertion` | An `assert` in your code was not given `true`, caught or not. Its text says where |
-| `sidecar_limit` | `limit` | Your code passed a limit at the call that passed it: a 22nd write, a page too large, data past what a worker may name. Its text names the limit (`reference-limits.md`). Or a query read, or SQL was given, a whole number past what JavaScript holds exactly ([Prefetch](prefetch.md)) |
+| `sidecar_limit` | `limit` | Your code passed a limit at the call that passed it: a 22nd write, a page too large, data past what a worker may name. Its text names the limit (`reference-limits.md`). Or a query read, or SQL was given, a whole number past what JavaScript holds exactly ([Values](actions.md#values)) |
 | `sidecar_call_unreadable` | `call_unreadable` | The SDK could not read what the server sent it, and ran none of your code: a bug in the SDK or the server |
 
 None of them costs your handlers' process: it takes the next request
@@ -136,7 +136,7 @@ it is:
 
 | Cause | What the database said | What to do |
 |---|---|---|
-| `write_constraint` | a rule of the table refused the row (`CHECK`, `UNIQUE`, `NOT NULL`, a foreign key) | refuse it in the handle first ([Where a rule goes](where-a-rule-goes.md)), or change the rule in a migration |
+| `write_constraint` | a rule of the table refused the row (`CHECK`, `UNIQUE`, `NOT NULL`, a foreign key) | refuse it in the handle first ([rules](rules.md)), or change the rule in a migration |
 | `write_refused` | it cannot run this SQL: a table or column it does not have, a mistake in it | compare the names with your migrations |
 | `write_rows_unexpected` | it changed another number of rows than `.expectRows` said | read the rows first, and refuse |
 | `database_locked` | another program held the database for longer than the server waits (1 second) | end what that program does there. The browser is told that trying again can work |
@@ -186,7 +186,7 @@ first in a minute with its address, then how many more there were.
 
 A `db.query` that finds a second row is `query_several_rows`, the
 application's too: its record names the query and its SQL
-([Prefetch](prefetch.md)). SQL that asks for the current time is
+([the rows](actions.md#prefetch-the-rows)). SQL that asks for the current time is
 `query_failed` or `write_refused`, and its record says to pass `ctx.now`.
 
 So are the answers a handle may not give. The build refuses each where
@@ -200,7 +200,7 @@ the same, nothing of it saved:
 | Wrote, dispatched a worker or changed the session for a GET | `get_writes` | `get_writes`; use POST |
 
 Nothing of the request was saved. Which rules belong in your schema,
-and which in your handlers: [Where a rule goes](where-a-rule-goes.md).
+and which in your handlers: [rules](rules.md).
 
 ### A request that is too large
 

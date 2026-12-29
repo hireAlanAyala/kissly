@@ -122,7 +122,7 @@ Never edit `site/` for accuracy: it states the owner's target.
   don't need to manage the data store primitives." Markup the server
   draws is the truth.
 - **Calls that cross are designed out by the developer**, not ordered
-  by the framework (`docs/guide/where-a-rule-goes.md`).
+  by the framework (`docs/guide/rules.md`).
 - **One clear, powerful primitive** over many ways to do a thing; order
   is never given up for flexibility.
 - **Ask what a thing should feel like before asking whether it is
@@ -270,7 +270,7 @@ any recorded call should be runnable again.
 | Production reserves the record file's space at start | `30be21e` | `failure_record.zig` `space_reserve` |
 | npm dependencies pinned, lockfiles committed, `npm ci` everywhere | `f38eb55` | `src/scripts/gates.sh` |
 | The scanner's body checks moved to their own file (the scanner was near the 256 KiB blob limit) | `9ef06b2` | `src/annotation_body_checks.zig` |
-| Application rules: go in the schema (CHECK, UNIQUE) and in `assert`; nothing new built | `f0758a6` | `decision-application-rules.md`, `docs/guide/where-a-rule-goes.md` |
+| Application rules: go in the schema (CHECK, UNIQUE) and in `assert`; nothing new built | `f0758a6` | `decision-application-rules.md`, `docs/guide/rules.md` |
 
 For users: `docs/guide/failures.md`.
 

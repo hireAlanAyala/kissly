@@ -18,7 +18,7 @@ fn error_text(title: []const u8, label: []const u8, why: []const u8, help: []con
 const agreement_why = "`schema.sql` makes a new database, and a database that exists is " ++
     "changed by the migrations only: after all of them it must be what `schema.sql` makes, " ++
     "or a new database and an old one would differ";
-const guide = "`tigerweb/guide/where-a-rule-goes.md`, \"Changing the tables\"";
+const guide = "`tigerweb/guide/changing-a-live-site.md`, \"Change a table\"";
 
 pub const texts = .{
     .schema_not_migrated = error_text(

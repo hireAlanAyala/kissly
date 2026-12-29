@@ -477,7 +477,10 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// dispatch the log no longer has is held no more. A dispatch ends
         /// with its holds in one transaction, so there is such a one only
         /// when the log was set aside past it, or the database is a copy
-        /// put back. A site whose workers are given no files reads once.
+        /// put back. The bytes of a copy's are not erased for a while
+        /// (`server_packs_erase.zig`, `restored_wait_ms`): the database
+        /// it replaced may have a row that names them. A site whose
+        /// workers are given no files reads once.
         fn holds_sweep(server: *Server) void {
             const packs = server.packs.?;
             if (packs.holds_swept) return;

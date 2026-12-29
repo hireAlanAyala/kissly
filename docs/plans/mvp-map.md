@@ -100,17 +100,17 @@ then what stops others from landing, then what the experiment asks for.
 
 | | Name | What it gives | State |
 |---|---|---|---|
-| 1 | Land what is written | Page tests, the agent file, a file that nobody else can claim, GitHub's checks in parts | in the gates |
-| 2 | Safe updates | A start that fails changes no table; a stop finishes the requests it holds | the first built, the second building |
-| 3 | A reset that cannot reach a site | The database says whether it is a site's or for development | building |
+| 1 | Land what is written | Page tests, the agent file, a file that nobody else can claim, GitHub's checks in parts | done (by #185) |
+| 2 | Safe updates | A start that fails changes no table; a stop finishes the requests it holds | done (#185) |
+| 3 | A reset that cannot reach a site | The database says whether it is a site's or for development | done (#187) |
 | 5 | Fresh machines, the mends | What the first round found (`fresh-machines.md`) | building |
-| 6 | The name, then the command line's words | One run of the script, when few branches are open; the help after it or with it | the script is ready; the words building |
+| 6 | The name, then the command line's words | One run of the script, when few branches are open; the help after it or with it | the words: done (#187). The name: next, after #188 |
 | 7 | Experiment 1b, the rest | More time added to a booking; then two requests again with a **correctness agent** beside the main one (`specialist-agents.md`): does an agent that knows only tests, `check` and `replay` leave fewer rules untested, while the main agent reads less? | adding time: done, no hidden test shows a fault (162, two of them wrong themselves); a reader found three smaller ones. The repeats: done, once each. The agent helped where a rule changed and not with the large feature, so it is not made standard; more runs later (`specialist-agents.md`) |
 | 8 | Changing a rule, old promises kept | A recipe: the row remembers its terms, one function decides, both are tested | being written |
-| 9 | Clear errors | The ones that cost the experiment's agents the most first (`errors.md`, step 1 of 6 built) | after 7 |
-| 10 | The guide in sections | One page to begin with, then pages that are each read alone (`mvp-2.md`); the experiment shows which are opened | after 7 |
-| 11 | Tests say what they do not check | `given` required, a `hides` that some test shows, and `check` runs the calculations' tests too, with one result (`../internal/decision-test-format.md`) | accepted by the owner, 2026-12-28; building |
-| 12 | Tests from old rows | A test begins from rows kept before a rule changed (`tests-from-kept-rows.md`) | accepted, after 11 |
+| 9 | Clear errors | The ones that cost the experiment's agents the most first (`errors.md`) | steps 2 and 3 building |
+| 10 | The guide in sections | One page to begin with, then pages that are each read alone. What the experiment's agents opened decided the cut | first page and shorter pages behind it done (#189); a new agent tries it in experiment 2 |
+| 11 | Tests say what they do not check | `given` required, a `hides` that some test shows, and `check` runs the calculations' tests too, with one result (`../internal/decision-test-format.md`) | done (#186) |
+| 12 | Tests from old rows | A test begins from rows kept before a rule changed (`tests-from-kept-rows.md`) | done (#186) |
 
 1 to 6 change Kissly and go on beside 7, whose Kissly no longer changes.
 
@@ -124,7 +124,7 @@ internet.
 | Name | What it gives | State |
 |---|---|---|
 | Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built (#179) |
-| Files kept for good | A row decides whether a file stays: `ctx.packs` tells an action what came with the call, `pack.delete` ends a file, limits the site's owner sets (`files-for-good.md`, steps 1 to 3 and 5) | the words accepted by the owner, 2026-12-28; step 1 building, the rest next. Before experiment 2 |
+| Files kept for good | A row decides whether a file stays: `ctx.packs` tells an action what came with the call, `pack.delete` ends a file, limits the site's owner sets (`files-for-good.md`, steps 1 to 3 and 5) | done, #188; one question for the owner: `restore --as=` |
 | Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | built |
 | Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built |
 
@@ -143,7 +143,7 @@ application without us?
 | Rule breaker | Leaves out each condition and names those no test noticed. Measured on the booking application: it would name 12 of the 36 faults that got through, 6 with a test one can write today, on a list of 139 lines | after the gaps above; its cheapest part only |
 | Database's floor | The nine promises without which nothing else holds, each with its test and its break (`database-guarantees.md`, steps 1 to 3) | designed |
 | Ordinary JavaScript | The build accepts it, and refuses a mistake that stands behind it (`mvp-2.md`, "The build's structure") | regular expressions: building |
-| Slow queries named | `audit.txt` says how each query finds its rows: `reads all of orders`, `finds by products.id`. The same on every machine, and never a failure | built |
+| Slow queries named | `audit.txt` says how each query finds its rows: `reads all of orders`, `finds by products.id`. The same on every machine, and never a failure | done (#186) |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 
 **Experiment 3: the same repair application**, with the faults that
@@ -236,6 +236,9 @@ An experiment that shows one of these is needed moves it to stage 4.
 
 ## Without a place in the order
 
+- **Our own practice** (`our-own-practice.md`; owner, 2026-12-28): what we ask of
+  applications, asked of Kissly itself, and a short agent file in place of
+  34,000 words. Most of it just before the first outside person.
 - **The DTE paper** (owner, 2026-12-28): the engine published under its own
   name: what it is, what it guarantees, what it does not, who came before
   and what is different, with the experiments' numbers. Written after the
@@ -250,6 +253,7 @@ An experiment that shows one of these is needed moves it to stage 4.
   holds it: applications of each earlier version kept, built and checked
   with every new one. To be settled before that person starts: which parts
   are promised (handlers, tests, the command, the files on disk), and what is not.
+  The numbers that say it, 0.1.0 with that person and 1.0.0 later: `versions.md`.
 - Two more recipes: forms, lists.
 - Live on an element in place of a whole page (`live-element.md`): parked;
   to be settled, or said to be unsettled, before anyone outside starts.

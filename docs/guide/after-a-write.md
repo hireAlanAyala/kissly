@@ -5,12 +5,13 @@ A `render` never reads the database. It makes its page from the rows
 that is enough, with the cases where you might expect to need a read
 after the write.
 
-The rule in one line: **a write answers what happened; the state after
-it is shown by a read.**
+The rule in one line: **the action's own `render` sends back what it
+changed.** A word goes in a signal, `page.sig`, and a piece of the page
+in `page.html`, put in place by its `id`. Make the page
+[live](live-partial-updates.md) only when other people's changes, or a
+worker's, must appear by themselves.
 
-That is not a restriction to work around. It is the same split a bank
-ledger uses (TigerBeetle answers a transfer with a result code, and a
-balance is a separate lookup), and it is what keeps every `render` a
+That is not a restriction to work around. It keeps every `render` a
 plain function of its inputs: the same inputs give the same page, so a
 recorded request can be replayed and a live page can be rendered again
 exactly.
@@ -52,11 +53,12 @@ export function render(ctx, page) {
 No read is needed to know `left`: it is the row that was read, less
 what was written.
 
-## 2. Show the new state: a read action does it
+## 2. Changes that others make: a live page
 
-The page that shows an order is a read action of its own. Make it a
-[live page](live-partial-updates.md) and it shows every change to the
-order without any code in the actions that write:
+The answer of an action reaches the page that called it, and no other.
+An order changes when a worker says that it was paid, and no page called
+that. So its page is a [live page](live-partial-updates.md), and shows
+every change to the order without any code in the actions that write:
 
 ```ts
 // [route] .get_order
@@ -81,7 +83,7 @@ export function handle(ctx, db) {
 
 // [render] .complete_order
 export function render(ctx, page) {
-  page.html(`<div id="notice">Payment received.</div>`, {});
+  page.sig({ message: "Payment received." });
 }
 ```
 
@@ -97,9 +99,11 @@ did not have to know what the page shows, and the page is right even
 when the change came from somewhere else: a worker, a cron, another
 person.
 
-The same is true without a live page: after the write is answered, the
-browser asks for `GET /orders/:id`, and that read shows the state after
-the commit. Commit, tell the client, then read.
+**`page.html` cannot draw in a live page**, as its stream draws the whole
+of it: say what happened with `page.sig`.
+
+Without a live page, a person who is to see the whole of the new state is
+sent to its page: `page.run("location.assign(url)", { url: "/orders/..." })`.
 
 ## 3. A value the page must show: you supply it
 
@@ -161,7 +165,7 @@ page shows: nothing in your code would know it.
 
 Do not write blind and ask afterwards. Read the fact in `prefetch` and
 decide in `handle`; the UNIQUE index on `name` stays as the backstop
-([where a rule goes](where-a-rule-goes.md)), and keeps the read to the
+([rules](rules.md)), and keeps the read to the
 one row `db.query` allows.
 
 ```ts
@@ -328,7 +332,7 @@ again.
 The error has no status and no reason in it. What the visitor may do
 about an outcome is a status of the handler, which its `render` shows.
 An `assert`, and a rule of the table, are for mistakes in the code
-([where a rule goes](where-a-rule-goes.md)): if a visitor can cause
+([rules](rules.md)): if a visitor can cause
 it, return a status.
 
 ### Several saves at once
@@ -371,7 +375,8 @@ return { tasks: db.queryAll("SELECT id, name FROM tasks WHERE id IN (SELECT valu
 | You want | Do |
 |---|---|
 | to say what the write did | compute it in `render` from the rows read and the action's data (`ctx.data`) |
-| to show the record after the write | a read action, live or asked for after the answer |
+| to show the piece that changed | `page.html` with that piece, in the same `render` |
+| to show what others change | a live page |
 | to show a number or id made at the write | make it in the handler, not in the database |
 | to know whether a row was there | prefetch it and return a status |
 | to know whether a write was done | `await` the call; `catch` it for the rest |

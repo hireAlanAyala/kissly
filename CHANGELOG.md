@@ -22,6 +22,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - People who are not signed in share a part of the hour, of its bytes and of its files alike.
     They can fill it and refuse each other, never a signed-in person. A page is told
     `strangers_limit`, with words that say to sign in.
+  - A stranger who is refused takes no place in the hour's count of visitors. Before, 8,200
+    requests without a cookie used every place, and nobody could add a file until the hour ended.
   - Nothing changes in a handler, a page or `.tigerweb`.
   - A start refuses a person's size under 16 MiB, strangers' under a person's or over the
     site's, and a site's over 64 GiB.
@@ -45,8 +47,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - **Changed:** a file whose name stands only in a worker's data is no longer kept for good. It
     is held while that worker runs, and let go when the worker has ended and no row named it.
     A worker that makes a file for a row still has its action save the name, as before.
+  - **After `restore`, for 7 days, a database erases no file that was added before it:** not a
+    deleted one, at any `--pack-delete-days`, and not one that an unfinished worker was given.
+    The database that was replaced may name it still, and so may the site, when the copy is a
+    trial that was started with the site's bucket by mistake. After the 7 days they are erased
+    when they are due. `restore` and every start in those days say it. A trial must have a
+    bucket of its own: `docs/guide/build-dev-deploy.md`, "Backups". No new flag.
   - `check` fails a test that leaves a row naming a deleted file, or a kept file that no row
     names, and says both ways out: name it in a row to keep it, or delete it.
+  - `check`'s random requests no longer report a mistake that no application has: late in a long
+    run, a worker could be made to give the id of a row where it gives a file it made.
   - Protocol 31 (a handle's answer carries the names), log format 8 (an entry records them).
     The Rust SDK has no `pack.delete` yet.
   - Keep by default: `docs/guide/files.md`, "Deleting a file".
@@ -64,6 +74,24 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `Object.values(ctx.packs)`. A call with five to eight files was refused before and is taken.
   - A worker's `action` is held the same way for the files its run packed.
   - A CALL written as text has a `packs` field when its data has files. Sidecar protocol 30.
+
+- [#189](https://github.com/hireAlanAyala/tiger_web/pull/189)
+
+  The guide has a first page that is enough for a first feature, and shorter pages behind it.
+
+  - `tigerweb/guide/start.md`: a table, an action, a page and a test, in under 1,200 words. Its last
+    table names every other page, when to open it and how long it is. `AGENTS.md`, `new` and
+    `--help` point at it.
+  - It shows the recommended way for a page to show a change: the action's own `render` sends back
+    the piece it changed. `// live` is for changes that other people make.
+  - A new project follows it: its page is not live, and `create_item`'s own `render` sends back
+    the list. `your-first-app.md` makes the page live where people watch each other's votes.
+  - `actions.md` and `time.md` take the place of `prefetch.md` and `an-application-in-parts.md`,
+    `rules.md` and `changing-a-live-site.md` of `where-a-rule-goes.md`. `what-is-taken-care-of.md`
+    is gone. `workers.md` is 1,200 words, and was 7,400.
+  - `changing-a-live-site.md` answers in one place what an update does to rows, open pages and the
+    start. The build's errors about tables name it.
+  - A project you have keeps its own `AGENTS.md`: compare it with a new project's.
 
 - [#187](https://github.com/hireAlanAyala/tiger_web/pull/187)
 

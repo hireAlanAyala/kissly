@@ -271,7 +271,7 @@ signals it").
      the deadline the server withdraws the slot, the worker process
      aborts `ctx.signal`, and a process that has not answered within
      `worker_stop_grace_ms` (5 seconds) is killed with its process
-     group (`docs/guide/workers.md`, "How long a worker may run").
+     group (`docs/guide/workers.md`, "The worker's own rules").
    - [x] **A completion handler cannot tell a worker that threw from
      one that ran out of time** (found 2026-12-11, in the example's
      `charge_payment.ts`). Done (2026-12-12): `ctx.worker_failed` is
@@ -1477,7 +1477,7 @@ and `docs/internal/decision-runtime-topology.md`.
 **Prefetch: lifting the restrictions on its shape.** Today a
 TypeScript prefetch is one `return` of an object literal, the same
 queries on every request, and not an expression-bodied arrow
-(`docs/guide/prefetch.md`). The owner asked whether conditional
+(`docs/guide/actions.md`). The owner asked whether conditional
 declarations, several returns and expression bodies can be allowed,
 and whether a query can be tied to its name per request without more
 round trips or real overhead.
@@ -2756,3 +2756,11 @@ Bundle as one session: read TB's `src/state_machine.zig` and `src/vsr/`
 to calibrate where `maybe()` lives in their hottest files, walk our
 server.zig + connection.zig with the dual-of-assert lens, add `defer
 invariants()` to every `Server` mutator. Verify with `zig build ci -- smoke`.
+
+## A button that calls a function of another file's page (2026-12-28)
+
+Found while the guide's first page was written. A render in one file writes a
+button whose `onclick` calls a function that the page's `<script type="kissly">`
+defines in another file. The build accepts it, and pressing the button fails.
+The build knows both sides, so it should refuse it, naming the function and the
+file that has it. Until then `your-first-app.md` says to keep the two together.

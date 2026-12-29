@@ -16,7 +16,7 @@ where two cores answered 31,000. A third and more help only if you have
 On a fast desktop machine the example shop answered between 14,000 and
 84,000 requests a second: the most for a page of one row, the least for an
 order that is saved. A small rented server does less. Changes are made
-[one at a time](what-is-taken-care-of.md#races), so what limits a busy
+[one at a time](rules.md), so what limits a busy
 site first is how many it saves, not how many pages it shows.
 
 What a site needs is less than it seems. Pages of 5KB, sent at 50MB a

@@ -21,6 +21,30 @@ For handlers where SQL can't be extracted (loops, computed params),
 fall back to 2-RT: sidecar runs route + prefetch in RT1, framework
 executes SQL, sidecar runs handle + render in RT2.
 
+## Which actions take one trip (moved from the guide, 2026-12-28)
+
+An action takes one trip when the build can read each query's SQL and tell
+where its parameters come from. The rows and their names are the same either
+way, so the guide says one line of it (`docs/guide/actions.md`) and the build
+names the actions of two trips with the reason of each, as a note: there is
+nothing to correct.
+
+The reasons are: a `for` loop; SQL that is not a SELECT; more than four
+queries; a parameter that is not `ctx.id`, `ctx.data.<field>`, `ctx.now`,
+`ctx.visitor`, `ctx.user` or a number, as it is (arithmetic on `ctx.now`,
+`ctx.now_us` and a value drawn from `ctx.random` are such); a returned object
+the build cannot read; a parameter `route` makes in a way the build does not
+follow. Comments are not read.
+
+A value of the data that a query reads is followed through `route` when it is a
+path parameter (`req.params.id`), a field of the JSON body, or a `// query`
+parameter passed on as it is (`req.params.q`), or with `?? "none"`,
+`|| "none"` or `?? null`. One passed on as it is fails the action when the
+client leaves it out. The server reads the query as `route` is given it: `+` a
+space and `%20` alike, the first `q` of several. A query with characters that
+are not ASCII, or a value too long to send along, takes two trips; so does
+anything else made in `route` (a call, a join, a number).
+
 ## Key findings (with data)
 
 ### 1. The sidecar was not the bottleneck — the number of calls was

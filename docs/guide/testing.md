@@ -149,7 +149,7 @@ undo it and do it again.
   code is over. Ask for a new one." The test asks for a new one, at that
   moment, and expects `ok`.
 - **A rule the schema holds needs its words tested.** A
-  [`CHECK` or a `UNIQUE`](where-a-rule-goes.md) holds whatever a handler
+  [`CHECK` or a `UNIQUE`](rules.md#in-the-schema) holds whatever a handler
   does. Test that the person is told in words, and not with the failure
   page.
 
