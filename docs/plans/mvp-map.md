@@ -253,6 +253,7 @@ An experiment that shows one of these is needed moves it to stage 4.
   holds it: applications of each earlier version kept, built and checked
   with every new one. To be settled before that person starts: which parts
   are promised (handlers, tests, the command, the files on disk), and what is not.
+  The numbers that say it, 0.1.0 with that person and 1.0.0 later: `versions.md`.
 - Two more recipes: forms, lists.
 - Live on an element in place of a whole page (`live-element.md`): parked;
   to be settled, or said to be unsettled, before anyone outside starts.
