@@ -50,6 +50,9 @@ test program and not by its author's word:
 - Killed at any moment, it leaves the shared memory such that the next one
   starts.
 
+Which versions of its language an adapter works with, and what is tested:
+`../internal/decision-adapter-versions.md`.
+
 Today these are TypeScript's, written into the framework: the command
 (`server_processes.zig`, `command_typescript`), the replay command (`cli.zig`),
 what must be installed and the check of node's version (`project_tools.zig`,
