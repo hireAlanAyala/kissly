@@ -27,11 +27,11 @@ sidecar, and what the native path renders is dropped.
 
 | | Where | What it does |
 |---|---|---|
-| The response format | `src/framework/sse.zig`, `encode_response` in `src/app.zig` | A Datastar request gets its HTML as `datastar-patch-elements` events in one response; any other request gets a page. The connection closes after it |
-| Identity | `src/framework/auth.zig` | A signed cookie, `__Host-visit_id`: the browser's visitor id and the user signed in on it (0 for nobody), checked on every request. No session is kept on the server (`decision-sessions.md`) |
-| A request's connection | `PipelineSlot.connection` in `src/framework/server.zig` | Held while the request is in the pipeline, and no longer |
+| The response format | `src/dte/sse.zig`, `encode_response` in `src/app.zig` | A Datastar request gets its HTML as `datastar-patch-elements` events in one response; any other request gets a page. The connection closes after it |
+| Identity | `src/dte/auth.zig` | A signed cookie, `__Host-visit_id`: the browser's visitor id and the user signed in on it (0 for nobody), checked on every request. No session is kept on the server (`decision-sessions.md`) |
+| A request's connection | `PipelineSlot.connection` in `src/dte/server.zig` | Held while the request is in the pipeline, and no longer |
 | A completion | `commit_render_sidecar`, `handleRender(..., false, ...)` in `packages/ts/src/sidecar.ts` | The slot's connection is null. Nothing is sent |
-| A dispatch's record | `src/framework/pending_dispatch.zig`, the log | The worker's name, the id it was given, its body. Not who asked, and not a connection |
+| A dispatch's record | `src/dte/pending_dispatch.zig`, the log | The worker's name, the id it was given, its body. Not who asked, and not a connection |
 
 So a worker is already not tied to the connection that started it,
 and a browser that comes back already gets the current state by
@@ -74,7 +74,7 @@ of the owner's conditions hold today, because nothing else exists.
 - `framework-design.md` and `docs/plans/roadmap_v0.md` speak of a push
   to the browser as if it existed.
 - Design 001 relies on an idle timeout for connections. There was
-  none until 2026-12-26 (`src/framework/connection_bounds.zig`), and it
+  none until 2026-12-26 (`src/dte/connection_bounds.zig`), and it
   does not apply to a stream.
 
 (`CLAUDE.md` named a `FollowupState` and a mark, "SSE mutation:

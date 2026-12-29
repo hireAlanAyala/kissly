@@ -4,7 +4,7 @@
 //! The server reads two answers from bytes a sidecar controls: the
 //! handle answer (status, session change, writes, dispatches, the
 //! render's list of items whose html is joined into the page;
-//! `parse_handle_answer` in `framework/sidecar_answer.zig`) and a
+//! `parse_handle_answer` in `dte/sidecar_answer.zig`) and a
 //! two-trip prefetch's route result (operation, id, body, declarations;
 //! `parse_route_result`). Both are reached only through the server,
 //! so this fuzzer reaches them as a sidecar does: a whole server
@@ -58,7 +58,7 @@
 //! names its user in a CALL, and its response rewrites it; one issued
 //! after names it; a sign-in is stamped after every cutoff committed.
 //!
-//! The answer's form (`framework/server_answers.zig`). A call of the
+//! The answer's form (`dte/server_answers.zig`). A call of the
 //! engine (`Engine-Request` and the server's `Engine-Build`) is answered
 //! with one `answer` event; a navigation routed to a page of the engine
 //! (here, two trips to the login page or the collection's, a live page)
@@ -81,33 +81,33 @@
 //! client has it.
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 const fuzz = @import("fuzz_lib.zig");
-const protocol = @import("framework/protocol.zig");
-const constants = @import("framework/constants.zig");
-const shm_process = @import("framework/shm_process.zig");
-const auth = @import("framework/auth.zig");
-const time_mod = @import("framework/time.zig");
-const wal_mod = @import("framework/wal.zig");
-const revocations = @import("framework/revocations.zig");
+const protocol = @import("dte/protocol.zig");
+const constants = @import("dte/constants.zig");
+const shm_process = @import("dte/shm_process.zig");
+const auth = @import("dte/auth.zig");
+const time_mod = @import("dte/time.zig");
+const wal_mod = @import("dte/wal.zig");
+const revocations = @import("dte/revocations.zig");
 pub const App = @import("app.zig");
 const sim_io = @import("sim_io.zig");
-const pack_fields = @import("framework/pack_fields.zig");
-const Packs = @import("framework/server_packs.zig").Packs;
-const PacksMemory = @import("framework/pack_memory.zig").Memory;
-const failure_page = @import("framework/failure_page.zig");
+const pack_fields = @import("dte/pack_fields.zig");
+const Packs = @import("dte/server_packs.zig").Packs;
+const PacksMemory = @import("dte/pack_memory.zig").Memory;
+const failure_page = @import("dte/failure_page.zig");
 const FailureOutcome = failure_page.Outcome;
-const checksum = @import("framework/checksum.zig").checksum;
-const http_response = @import("framework/http_response.zig");
-const client_wire = @import("framework/client_wire.zig");
+const checksum = @import("dte/checksum.zig").checksum;
+const http_response = @import("dte/http_response.zig");
+const client_wire = @import("dte/client_wire.zig");
 const SimIO = sim_io.SimIO;
 const Trace = @import("trace.zig");
 
 const Storage = App.Storage;
-const Server = @import("framework/server.zig").ServerType(App, SimIO, Storage);
+const Server = @import("dte/server.zig").ServerType(App, SimIO, Storage);
 const StateMachine = App.StateMachineWithType(Storage);
 
 const log = std.log.scoped(.fuzz);
@@ -276,7 +276,7 @@ fn client_model(headers: Headers) RequestForm {
 /// The order of dispatch every CALL of the request must carry: the
 /// page and order `Engine-Request` states when its order is not 0,
 /// none otherwise.
-fn dispatch_model(headers: Headers) @import("framework/http.zig").Dispatch {
+fn dispatch_model(headers: Headers) @import("dte/http.zig").Dispatch {
     const stated = headers.client_wire orelse return .none;
     if (stated.order == 0) return .none;
     assert(stated.page != 0);
@@ -362,8 +362,8 @@ pub fn sdk_page_max() u32 {
     return @min(page_max(.large), @min(event, document));
 }
 
-pub const sse = @import("framework/sse.zig");
-pub const json_validate = @import("framework/json_validate.zig");
+pub const sse = @import("dte/sse.zig");
+pub const json_validate = @import("dte/json_validate.zig");
 const unmapped_body = "invalid request\n";
 
 /// The write every built answer makes: one row of `login_codes`, whose
@@ -1057,7 +1057,7 @@ pub const Request = struct {
     live: bool = false,
     /// The order of dispatch a call states (`Engine-Request`): every
     /// CALL of it carries it; none for any other request.
-    dispatch: @import("framework/http.zig").Dispatch = .none,
+    dispatch: @import("dte/http.zig").Dispatch = .none,
     ticks: u32 = 0,
     expect: Expect = .pending,
     /// The list of `.page`, or the answer of `.either_handle`, or the
@@ -1677,8 +1677,8 @@ fn comptime_check_budgets() void {
     assert(engine_document_headers == http_response.header_reserve);
     assert(engine_stream_event_max == http_response.stream_event_max);
     assert(page_budget(.stream_event, .connection, true) == http_response.stream_page_max);
-    assert(buffer_size(.connection) == @import("framework/http.zig").send_buf_max);
-    assert(buffer_size(.large) == @import("framework/http.zig").response_large_max);
+    assert(buffer_size(.connection) == @import("dte/http.zig").send_buf_max);
+    assert(buffer_size(.large) == @import("dte/http.zig").response_large_max);
 }
 
 /// The engine's budgets worked out here are the server's: for each form,
@@ -1805,7 +1805,7 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     env.packs_store = try PacksMemory.init(allocator, 1, .{ .seed = 0 });
     assert(env.storage.packs_create(&sim_io.test_pack_key) == null);
     const packs_key = try env.storage.packs_begin();
-    const store: @import("framework/server_packs.zig").Store = .{ .memory = &env.packs_store };
+    const store: @import("dte/server_packs.zig").Store = .{ .memory = &env.packs_store };
     env.packs = try Packs.init(allocator, &packs_key, store, .recommended);
     env.server.packs = &env.packs;
     try env.server.wire_sidecar_test(allocator);
@@ -3388,7 +3388,7 @@ fn worker_answer_run(env: *Env, index: u8, call: shm_process.Call) void {
 /// runs after the answers are taken), never by the run that answered.
 fn entry_released(
     entry: anytype,
-    answered: @import("framework/pending_dispatch.zig").DispatchId,
+    answered: @import("dte/pending_dispatch.zig").DispatchId,
 ) void {
     switch (entry.state) {
         .free => {},
@@ -3413,7 +3413,7 @@ const Answered = struct {
     /// For an operation a run submitted: the dispatch it resolves, and
     /// whether it is the worker's failure operation (and not the one
     /// the run named).
-    completes: ?@import("framework/pending_dispatch.zig").DispatchId = null,
+    completes: ?@import("dte/pending_dispatch.zig").DispatchId = null,
     failure: bool = false,
     /// A cron's run: no request, no page sent.
     cron: bool = false,
@@ -3710,7 +3710,7 @@ fn submitted_prefetch_answer(env: *Env, call: Call) void {
     assert(call.context.user == 0);
     const operation = std.mem.readInt(u16, call.args[0..2], .big);
     assert(App.is_submitted(@enumFromInt(operation)));
-    const completes: @import("framework/pending_dispatch.zig").DispatchId = .{
+    const completes: @import("dte/pending_dispatch.zig").DispatchId = .{
         .op = slot.sidecar.worker_completes_op,
         .index = slot.sidecar.worker_completes_index,
     };
@@ -3741,7 +3741,7 @@ fn submitted_prefetch_answer(env: *Env, call: Call) void {
 /// `snapshot_after`), and a failure operation is held.
 fn submitted_not_committed(
     env: *Env,
-    completes: @import("framework/pending_dispatch.zig").DispatchId,
+    completes: @import("dte/pending_dispatch.zig").DispatchId,
     failure: bool,
     before: Snapshot,
     after: Snapshot,

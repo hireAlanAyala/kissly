@@ -4,7 +4,7 @@
 //! (`shm_bus.get_slot_request_buf`): `HandleRenderType.build_frame`,
 //! `build_route_prefetch_frame` and `build_submitted_prefetch_frame`.
 //!
-//! The state machine and pipeline live in framework/server.zig
+//! The state machine and pipeline live in dte/server.zig
 //! (PipelineSlot.sidecar + commit_dispatch loop).
 
 const std = @import("std");

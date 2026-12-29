@@ -115,7 +115,7 @@ test "trace file: why there is none, and the longest of it is one answer" {
         if (errno == .SUCCESS) continue;
         text.clearRetainingCapacity();
         try refusal_write(text.writer(), errno, longest, std.math.maxInt(posix.uid_t));
-        try std.testing.expect(text.items.len < @import("framework/admin.zig").answer_size_max);
+        try std.testing.expect(text.items.len < @import("dte/admin.zig").answer_size_max);
         try std.testing.expect(std.mem.indexOf(u8, text.items, "\n  = help: ") != null);
     }
 }

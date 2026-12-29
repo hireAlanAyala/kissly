@@ -1,5 +1,5 @@
 //! The limits a developer can meet outside the framework, in the words
-//! and the shape of `framework/limits.zig`: what the build reads of a
+//! and the shape of `dte/limits.zig`: what the build reads of a
 //! project, and what `kissly check` runs of its tests. `all` is both
 //! tables in the page's order (docs/guide/reference-limits.md).
 //!
@@ -13,7 +13,7 @@ const check_kept = @import("check_kept.zig");
 const check_steps = @import("check_steps.zig");
 const check_units = @import("check_units.zig");
 const client_closure = @import("client_closure.zig");
-const framework = @import("framework/limits.zig");
+const framework = @import("dte/limits.zig");
 
 pub const Group = framework.Group;
 pub const Limit = framework.Limit;

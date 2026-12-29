@@ -9,11 +9,11 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
-const auth = @import("framework/auth.zig");
-const protocol = @import("framework/protocol.zig");
-const pack_fields = @import("framework/pack_fields.zig");
-const pack_name = @import("framework/pack_name.zig");
-const constants = @import("framework/constants.zig");
+const auth = @import("dte/auth.zig");
+const protocol = @import("dte/protocol.zig");
+const pack_fields = @import("dte/pack_fields.zig");
+const pack_name = @import("dte/pack_name.zig");
+const constants = @import("dte/constants.zig");
 const App = @import("app.zig");
 
 const answer_fuzz = @import("sidecar_answer_fuzz.zig");

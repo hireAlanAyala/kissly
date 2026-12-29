@@ -1,5 +1,5 @@
 // A failure's data read back, for the tests: as the server reads it
-// (src/framework/protocol.zig, `Failure`), and told on one line as its
+// (src/dte/protocol.zig, `Failure`), and told on one line as its
 // log and its record tell it.
 
 import {

@@ -1,5 +1,5 @@
 // Cross-language route matching test — verifies TypeScript matchRoute()
-// against shared test vectors from framework/parse.zig.
+// against shared test vectors from dte/parse.zig.
 //
 // Usage: npx tsx packages/ts/test/routing_test.ts
 //
@@ -59,7 +59,7 @@ for (const v of vectors.no_match) {
 }
 
 // A table of routes and the one each request is for, as the server
-// answers (src/framework/route_table.zig), and the build's order of the
+// answers (src/dte/route_table.zig), and the build's order of the
 // table, whatever order the routes come in.
 {
   const table = JSON.parse(

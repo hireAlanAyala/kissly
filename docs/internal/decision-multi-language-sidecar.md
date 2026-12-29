@@ -31,7 +31,7 @@ Kissly is one framework that ships in multiple languages — like Stripe's SDK o
 > little-endian, and a frame's CRC is taken over its length as u32 LE
 > and then its bytes. The byte order of every field is in
 > `packages/vectors/frames.json` (`byte_order`), generated from the
-> server's builders and readers (`src/framework/wire_vectors.zig`), and
+> server's builders and readers (`src/dte/wire_vectors.zig`), and
 > the shared memory's in `shm_layout.json`. What follows is kept as the
 > record of what was proposed.
 

@@ -1,4 +1,4 @@
-//! Project tests: the stop of a deployed server (`framework/stop_wait.zig`,
+//! Project tests: the stop of a deployed server (`dte/stop_wait.zig`,
 //! `docs/internal/decision-stop.md`).
 //!
 //! What only real processes show: an update, the server stopped by
@@ -18,7 +18,7 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
-const stop_wait = @import("framework/stop_wait.zig");
+const stop_wait = @import("dte/stop_wait.zig");
 
 const ProjectServer = project_tests.ProjectServer;
 const cli_exe = @import("test_options").cli_exe;

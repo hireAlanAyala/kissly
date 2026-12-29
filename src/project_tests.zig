@@ -24,20 +24,20 @@
 //! is over a size (`toolchain_cache_size_max`).
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
-const PortHeld = @import("framework/testing/port_held.zig").PortHeld;
+const paths = @import("dte/testing/paths.zig");
+const PortHeld = @import("dte/testing/port_held.zig").PortHeld;
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 
 const Shell = @import("shell.zig");
-const EntryHeader = @import("framework/wal.zig").EntryHeader;
+const EntryHeader = @import("dte/wal.zig").EntryHeader;
 const project_tests_items = @import("project_tests_items.zig");
 const project_tests_secrets = @import("project_tests_secrets.zig");
 const project_tests_start = @import("project_tests_start.zig");
 const project_tests_types = @import("project_tests_types.zig");
-const failure_page = @import("framework/failure_page.zig");
-const failure_record = @import("framework/failure_record.zig");
+const failure_page = @import("dte/failure_page.zig");
+const failure_record = @import("dte/failure_record.zig");
 
 pub const cli_exe: []const u8 = @import("test_options").cli_exe;
 pub const zig_exe: []const u8 = @import("test_options").zig_exe;
@@ -3296,7 +3296,7 @@ const LiveStream = struct {
 
 /// How long an event the test expects is waited for: a re-render is due
 /// at once, and sent within the 500 ms one stream waits between two
-/// (`live_render_gap_ms` in `src/framework/constants.zig`).
+/// (`live_render_gap_ms` in `src/dte/constants.zig`).
 const stream_wait_ms = 10_000;
 /// How long a stream is watched for nothing: four times that gap.
 const stream_quiet_ms = 2_000;
@@ -3307,7 +3307,7 @@ const stream_places_per_visitor = 4;
 /// (`live_spread_percent`).
 const stream_retry_first_min_ms = 4_000;
 const stream_retry_first_max_ms = 6_000;
-/// The first line of a page's event (`src/framework/client_wire.zig`).
+/// The first line of a page's event (`src/dte/client_wire.zig`).
 const patch_event_head = "event: answer\n";
 
 /// The engine's build of the project `dev` serves, read where a page

@@ -1,7 +1,7 @@
 // Route matching — shared across all sidecar language implementations.
-// `matchRoute` is framework/parse.zig's match_route(), held to it by
+// `matchRoute` is dte/parse.zig's match_route(), held to it by
 // route_match_vectors.json; `routeOrder` and `routeFind` are
-// framework/route_table.zig's `before` and `find`, held to them by
+// dte/route_table.zig's `before` and `find`, held to them by
 // route_table_vectors.json. The server decides with those which action
 // a request is for, and says so in a one-trip CALL: this must be the
 // same action.
@@ -56,7 +56,7 @@ export function matchRoute(
 }
 
 /**
- * The order of a project's routes (`before`, src/framework/
+ * The order of a project's routes (`before`, src/dte/
  * route_table.zig): of two that match one address, the one with more
  * fixed text comes first, and wins. The build has refused two of which
  * neither wins. Then by the action's name.
@@ -102,7 +102,7 @@ const idZero = "0".repeat(32);
 /**
  * An id as `route` returns it, as a handler sees it: 32 lowercase hex
  * digits once its dashes are removed. Lowercase only, as the server
- * reads a path's `:id` (`id_parse`, src/framework/parse.zig). Null for
+ * reads a path's `:id` (`id_parse`, src/dte/parse.zig). Null for
  * anything else, a value that is not a string included: no padding, no
  * digits dropped. 32 zeros are no id either: no id is written so on the
  * wire, and is null to a handler.

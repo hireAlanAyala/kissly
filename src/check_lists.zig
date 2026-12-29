@@ -29,7 +29,7 @@ const assert = std.debug.assert;
 const check_before = @import("check_before.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_steps = @import("check_steps.zig");
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 
 const Allocator = std.mem.Allocator;
 const Plays = check_steps.Plays;

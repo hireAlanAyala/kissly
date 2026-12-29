@@ -244,7 +244,7 @@ test "route table: a request is for one route, the vectors" {
 
     const w = out.writer();
     try w.writeAll("{\n  \"_comment\": \"Which route a request is for. Written by " ++
-        "src/framework/route_table.zig; the routes are in the order the build writes " ++
+        "src/dte/route_table.zig; the routes are in the order the build writes " ++
         "them.\",\n  \"routes\": [\n");
     for (vector_routes, 1..) |route, count| {
         try w.print("    {{\"action\": \"{s}\", ", .{route.action});

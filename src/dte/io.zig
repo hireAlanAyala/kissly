@@ -152,7 +152,7 @@ pub const IO = struct {
     /// Create a unix socket listener. **Principled addition to TB's
     /// IO surface:** TB has no unix-socket listener analog because
     /// their VSR cluster is TCP-only; our sidecar uses a unix socket
-    /// (`framework/message_bus.zig`) so this verb exists here to
+    /// (`dte/message_bus.zig`) so this verb exists here to
     /// keep the server-setup shape symmetric with `open_listener`.
     ///
     /// `backlog`: how many connections the kernel holds for it until

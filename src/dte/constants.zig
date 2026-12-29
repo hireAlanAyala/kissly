@@ -141,7 +141,7 @@ comptime {
     assert(frame_max <= 1024 * 1024); // 1 MB max
 }
 
-// HTTP buffer sizes live in framework/http.zig — the single source of truth
+// HTTP buffer sizes live in dte/http.zig — the single source of truth
 // for recv_buf_size, send_buf_max, max_header_size, body_max. Not duplicated
 // here because http.zig is imported by everything that needs buffer sizes.
 
@@ -972,7 +972,7 @@ comptime {
 // cp-discipline: from tigerbeetle@5d934474:src/config.zig:271-295. TB's parse
 // block lives inside Config.current; we expose the equivalent shape as
 // `config.process.{release, release_client_min}` to match the access pattern
-// used by framework/multiversion.zig (constants.config.process.release).
+// used by dte/multiversion.zig (constants.config.process.release).
 //
 // The dependency cycle (constants.zig → multiversion.zig → constants.zig) is
 // the same shape as TB's (config.zig → vsr.zig → constants.zig → config.zig);

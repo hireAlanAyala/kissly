@@ -15,19 +15,19 @@
 //! (`site_data_warn`).
 //!
 //! What it cannot tell apart it lets through: the server has its own
-//! words for a kernel that refuses it (`framework/io/linux.zig`).
+//! words for a kernel that refuses it (`dte/io/linux.zig`).
 
 const std = @import("std");
 const builtin = @import("builtin");
 const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
-const c = @import("framework/sqlite.zig").c;
+const c = @import("dte/sqlite.zig").c;
 const create_command = @import("create_command.zig");
 const data_folder = @import("data_folder.zig");
-const data_mark = @import("framework/data_mark.zig");
-const database_copy = @import("framework/database_copy.zig");
-const disk = @import("framework/disk.zig");
+const data_mark = @import("dte/data_mark.zig");
+const database_copy = @import("dte/database_copy.zig");
+const disk = @import("dte/disk.zig");
 const device_major = disk.device_major;
 const device_minor = disk.device_minor;
 
@@ -63,7 +63,7 @@ const shared_folder_types = [_][]const u8{
     "prl_fs", // Parallels
 };
 
-/// The oldest kernel the server runs on (`framework/io/linux.zig`).
+/// The oldest kernel the server runs on (`dte/io/linux.zig`).
 const kernel_min: std.SemanticVersion = .{ .major = 5, .minor = 5, .patch = 0 };
 
 /// The most of /proc/self/mountinfo that is read: a line is about 100

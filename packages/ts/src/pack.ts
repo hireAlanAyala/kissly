@@ -91,7 +91,7 @@ export interface Pack {
   delete(name: string, options: Record<string, never>): void;
 }
 
-/** A name's shape, as a row holds it (`src/framework/pack_name.zig`).
+/** A name's shape, as a row holds it (`src/dte/pack_name.zig`).
  *  Whether it is a name of this server only the server can tell. */
 const nameShape =
   /^\/engine-pack\/[pv][0-9a-f]{12}-[0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{32}\.[a-z0-9]{3,4}$/;

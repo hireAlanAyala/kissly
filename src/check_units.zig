@@ -22,7 +22,7 @@ const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 const pack_start = @import("pack_start.zig");
 const project_settings = @import("project_settings.zig");
-const secrets = @import("framework/secrets.zig");
+const secrets = @import("dte/secrets.zig");
 const HandlersProcess = @import("replay_command.zig").HandlersProcess;
 
 /// How long the command may take. What it bounds: a test in a loop that

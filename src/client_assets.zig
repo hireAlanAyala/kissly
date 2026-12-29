@@ -1,6 +1,6 @@
 //! A project's own files (`docs/plans/client-travel.md`, section 4): the
 //! files of its `assets/` directory, each served at an address that
-//! holds the digest of its bytes (`framework/files.zig`), and the build's
+//! holds the digest of its bytes (`dte/files.zig`), and the build's
 //! rewrite of the plain paths that name them. Pure: the files are given
 //! as bytes (`annotation_files.zig` reads them), and what is refused is
 //! returned for the caller to say in the build's words.
@@ -43,7 +43,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-const files = @import("framework/files.zig");
+const files = @import("dte/files.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const html = @import("client_html.zig");
 const literals_reader = @import("client_literals.zig");

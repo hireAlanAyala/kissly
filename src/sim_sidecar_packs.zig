@@ -1,4 +1,4 @@
-//! Sidecar simulation tests: packed files (`framework/server_packs.zig`,
+//! Sidecar simulation tests: packed files (`dte/server_packs.zig`,
 //! `docs/plans/pack.md`). What is a file's name, and which files a save may
 //! name: how old, claimed or not, and read from where.
 //!
@@ -7,23 +7,23 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
-const auth = @import("framework/auth.zig");
-const failure_record = @import("framework/failure_record.zig");
-const marks = @import("framework/marks.zig");
-const constants = @import("framework/constants.zig");
-const pack_fields = @import("framework/pack_fields.zig");
-const pack_name = @import("framework/pack_name.zig");
-const pack_pass = @import("framework/pack_pass.zig");
-const pack_store = @import("framework/pack_store.zig");
-const protocol = @import("framework/protocol.zig");
-const saves = @import("framework/saves.zig");
-const Folder = @import("framework/pack_folder.zig").Folder;
-const Uploads = @import("framework/connection_upload.zig").Uploads;
-const storage_packs = @import("framework/storage_packs.zig");
-const server_packs_erase = @import("framework/server_packs_erase.zig");
+const auth = @import("dte/auth.zig");
+const failure_record = @import("dte/failure_record.zig");
+const marks = @import("dte/marks.zig");
+const constants = @import("dte/constants.zig");
+const pack_fields = @import("dte/pack_fields.zig");
+const pack_name = @import("dte/pack_name.zig");
+const pack_pass = @import("dte/pack_pass.zig");
+const pack_store = @import("dte/pack_store.zig");
+const protocol = @import("dte/protocol.zig");
+const saves = @import("dte/saves.zig");
+const Folder = @import("dte/pack_folder.zig").Folder;
+const Uploads = @import("dte/connection_upload.zig").Uploads;
+const storage_packs = @import("dte/storage_packs.zig");
+const server_packs_erase = @import("dte/server_packs_erase.zig");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const sim_io = @import("sim_io.zig");
-const pack_admission = @import("framework/pack_admission.zig");
+const pack_admission = @import("dte/pack_admission.zig");
 const Object = pack_name.Object;
 const Value = protocol.Value;
 const TestHarness = sidecar_harness.TestHarness;
@@ -1110,7 +1110,7 @@ test "packs: whatever the store does, a name is only ever given to a file that i
 }
 
 // =====================================================================
-// What nobody saved ends (`framework/server_packs_expiry.zig`).
+// What nobody saved ends (`dte/server_packs_expiry.zig`).
 // =====================================================================
 
 /// Until every hour that is due has been gone through once more.

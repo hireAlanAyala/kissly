@@ -75,7 +75,7 @@ often as a person does.
 **The build and the run time agree.** A rule whose breach would do harm
 is held in both places: the build says it early and in the developer's
 words, the server or the SDK refuses it whatever the build missed. Both
-use one function or one table where they can (`framework/migrations.zig`
+use one function or one table where they can (`dte/migrations.zig`
 runs a migration in both, and the statuses are in the project file). Neither is an excuse to drop the
 other.
 
@@ -89,7 +89,7 @@ change.
 |---|---|---|
 | **Universal** | the lifecycle: actions, phases, routes, statuses, workers, crons, live pages | `annotation_scanner.zig`, `annotation_statuses.zig`, `annotation_get_writes.zig` |
 | **Language** | how a sidecar's language is written: a function, a literal, a `return`, an import, the clock | `LanguageAdapter` in `annotation_scanner.zig`; `annotation_binding.zig`, `annotation_body_checks.zig`, `annotation_handle_checks.zig`, `annotation_handle_end.zig`, `annotation_render_checks.zig`, `client_literals.zig` |
-| **Database** | the SQL dialect, and what the database can prove | `annotation_sql.zig`, `annotation_queries.zig`, `annotation_migrations.zig`, `framework/authorizer.zig`, `framework/migrations.zig` |
+| **Database** | the SQL dialect, and what the database can prove | `annotation_sql.zig`, `annotation_queries.zig`, `annotation_migrations.zig`, `dte/authorizer.zig`, `dte/migrations.zig` |
 | **Browser** | HTML, JavaScript in a page, assets, the engine | `client_*.zig`, `annotation_client.zig`, `annotation_files.zig` |
 
 Everywhere: a check returns a `Diagnostic` and prints nothing; its

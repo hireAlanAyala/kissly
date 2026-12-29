@@ -26,7 +26,7 @@ operation: copy, adjust imports, remove superblock check.
 
 ```bash
 # 1. Copy darwin.zig
-cp /path/to/tigerbeetle/src/io/darwin.zig framework/io/darwin.zig
+cp /path/to/tigerbeetle/src/io/darwin.zig dte/io/darwin.zig
 
 # 2. Adjust imports (same as linux.zig)
 # Change: const buffer_limit = @import("../io.zig").buffer_limit;
@@ -36,7 +36,7 @@ cp /path/to/tigerbeetle/src/io/darwin.zig framework/io/darwin.zig
 # 3. Remove superblock zone check in open_file (if present)
 # Same as linux.zig — comment with "not applicable to dte"
 
-# 4. Add platform switch to framework/io.zig
+# 4. Add platform switch to dte/io.zig
 # const InnerIO = switch (builtin.target.os.tag) {
 #     .linux => @import("io/linux.zig").IO,
 #     .macos => @import("io/darwin.zig").IO,
@@ -91,5 +91,5 @@ These stay regardless of the distribution mechanism.
 
 - TB io/darwin.zig: `/home/walker/Documents/personal/tigerbeetle/src/io/darwin.zig`
 - TB io/linux.zig: `/home/walker/Documents/personal/tigerbeetle/src/io/linux.zig`
-- Our linux.zig: `/home/walker/Documents/personal/tiger_web/framework/io/linux.zig`
+- Our linux.zig: `/home/walker/Documents/personal/tiger_web/dte/io/linux.zig`
 - Diff: 35 lines (import paths + superblock check removal)

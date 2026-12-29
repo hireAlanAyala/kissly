@@ -100,28 +100,28 @@
 //! read by `commits_take`) and the model (`Model`).
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 const fuzz = @import("fuzz_lib.zig");
-const protocol = @import("framework/protocol.zig");
-const constants = @import("framework/constants.zig");
-const shm_process = @import("framework/shm_process.zig");
-const sse = @import("framework/sse.zig");
-const time_mod = @import("framework/time.zig");
-const wal_mod = @import("framework/wal.zig");
+const protocol = @import("dte/protocol.zig");
+const constants = @import("dte/constants.zig");
+const shm_process = @import("dte/shm_process.zig");
+const sse = @import("dte/sse.zig");
+const time_mod = @import("dte/time.zig");
+const wal_mod = @import("dte/wal.zig");
 const App = @import("app.zig");
 const project = @import("project");
 const sim_io = @import("sim_io.zig");
-const Packs = @import("framework/server_packs.zig").Packs;
-const PacksMemory = @import("framework/pack_memory.zig").Memory;
+const Packs = @import("dte/server_packs.zig").Packs;
+const PacksMemory = @import("dte/pack_memory.zig").Memory;
 const SimIO = sim_io.SimIO;
 const Trace = @import("trace.zig");
 
 const Storage = App.Storage;
-const Server = @import("framework/server.zig").ServerType(App, SimIO, Storage);
-const stop_wait = @import("framework/stop_wait.zig");
+const Server = @import("dte/server.zig").ServerType(App, SimIO, Storage);
+const stop_wait = @import("dte/stop_wait.zig");
 const ServerStopWait = stop_wait.ServerStopWaitType(Server);
 const StateMachine = App.StateMachineWithType(Storage);
 const EntryHeader = wal_mod.EntryHeader;
@@ -264,7 +264,7 @@ const accounts_sql = "SELECT id, name, price_cents, inventory, version " ++
 const accounts_query = "a";
 /// A read of every account on two trips: `list_products` reads its `q`
 /// on one trip, but not from a query that is not ASCII
-/// (`framework/query_string.zig`), so a byte that is not keeps it on
+/// (`dte/query_string.zig`), so a byte that is not keeps it on
 /// two. The sidecar's `route` still finds `q=a` in it.
 const accounts_path = "/products?q=" ++ accounts_query ++ "&\xc3\xa9";
 /// A write the database refuses: `login_codes` holds this email from
@@ -834,7 +834,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
 }
 
 /// The run's end: a stop asked under load and faults
-/// (`framework/stop_wait.zig`, `docs/internal/decision-stop.md`), driven
+/// (`dte/stop_wait.zig`, `docs/internal/decision-stop.md`), driven
 /// as main.zig's loop drives it. From the stop on the server takes no
 /// caller and starts no cron, and the commits go on being the model's.
 /// When it stops with no connection left, every request a client still
@@ -996,7 +996,7 @@ fn server_init(env: *Env, seed: u64) !void {
     env.packs_store = try PacksMemory.init(env.allocator, 1, .{ .seed = 0 });
     assert(env.storage.packs_create(&sim_io.test_pack_key) == null);
     const packs_key = try env.storage.packs_begin();
-    const store: @import("framework/server_packs.zig").Store = .{ .memory = &env.packs_store };
+    const store: @import("dte/server_packs.zig").Store = .{ .memory = &env.packs_store };
     env.packs = try Packs.init(env.allocator, &packs_key, store, .recommended);
     env.server.packs = &env.packs;
     try env.server.wire_sidecar_test(env.allocator);

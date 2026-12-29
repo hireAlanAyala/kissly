@@ -140,7 +140,7 @@ pub const uses_pack = true;
 pub const uses_pack_delete = true;
 
 /// The files the server of the simulation serves
-/// (`framework/files.zig`; `sim_sidecar_files.zig` asks for them), as a
+/// (`dte/files.zig`; `sim_sidecar_files.zig` asks for them), as a
 /// build writes them into a project file: the engine's file, at the
 /// address of `engine_build`, and seven of a project's own. Their sizes
 /// are the cases: nothing, a few bytes, more than a connection's send

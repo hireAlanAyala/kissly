@@ -30,12 +30,12 @@ const assert = std.debug.assert;
 
 const stdx = @import("stdx");
 const App = @import("app.zig");
-const auth = @import("framework/auth.zig");
+const auth = @import("dte/auth.zig");
 const check_failure = @import("check_failure.zig");
 const check_page = @import("check_page.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
-const constants = @import("framework/constants.zig");
+const constants = @import("dte/constants.zig");
 const sim_project = @import("sim_project.zig");
 
 const Failure = check_failure.Failure;

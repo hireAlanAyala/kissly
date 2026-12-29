@@ -118,7 +118,7 @@ is not seen.
 **Built, first part** (2026-12-27; nothing of it is reached by a server yet):
 
 - [x] The name, its finder, and vectors for other languages
-  (`framework/pack_name.zig`, `packages/vectors/pack_name_vectors.json`). The
+  (`dte/pack_name.zig`, `packages/vectors/pack_name_vectors.json`). The
   search costs 11 microseconds for an ordinary 60 KiB, and 0.9 ms for 256 KiB
   of forged names, the dearest text there is.
 - [x] The contract and its limits (`pack_store.zig`), one test of it for
@@ -143,7 +143,7 @@ is not seen.
 **Built, second part** (2026-12-27):
 
 - [x] The key, random and once, in the database (`framework_pack_key`).
-- [x] The claim (`framework/server_packs.zig`), in the save's transaction and
+- [x] The claim (`dte/server_packs.zig`), in the save's transaction and
   before the log's entry. By ruling 1 it asks the mac and the table, never the
   store: an upload that is not finished has no name to save. A save without a
   name pays 31 nanoseconds; an application without `pack` has no search at all.

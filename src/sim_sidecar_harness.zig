@@ -3,45 +3,45 @@
 //! tests of more than one subject use.
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const App = @import("app.zig");
 const project = @import("project");
 const Storage = App.Storage;
-const ServerType = @import("framework/server.zig").ServerType;
+const ServerType = @import("dte/server.zig").ServerType;
 const PRNG = @import("stdx").PRNG;
-const time_mod = @import("framework/time.zig");
+const time_mod = @import("dte/time.zig");
 const init_time = time_mod.init_time;
-const auth = @import("framework/auth.zig");
+const auth = @import("dte/auth.zig");
 pub const SimIO = @import("sim_io.zig").SimIO;
 const SimOS = @import("sim_os.zig").SimOS;
-const supervisor_framework = @import("framework/supervisor.zig");
+const supervisor_framework = @import("dte/supervisor.zig");
 pub const Supervisor = supervisor_framework.SupervisorType(SimOS);
-pub const Supervision = @import("framework/supervision.zig").SupervisionType(Server, Supervisor);
-/// What a failure page says is known (`framework/failure_page.zig`):
+pub const Supervision = @import("dte/supervision.zig").SupervisionType(Server, Supervisor);
+/// What a failure page says is known (`dte/failure_page.zig`):
 /// the tests assert it from the response (`SimIO.HttpResponse.failure`).
-pub const FailureOutcome = @import("framework/failure_page.zig").Outcome;
+pub const FailureOutcome = @import("dte/failure_page.zig").Outcome;
 const build_wire_frame = @import("sim_io.zig").build_wire_frame;
-const shm_process = @import("framework/shm_process.zig");
-const shm_layout = @import("framework/shm_layout.zig");
-const marks = @import("framework/marks.zig");
-const http = @import("framework/http.zig");
-const client_wire = @import("framework/client_wire.zig");
-const wal_framework = @import("framework/wal.zig");
+const shm_process = @import("dte/shm_process.zig");
+const shm_layout = @import("dte/shm_layout.zig");
+const marks = @import("dte/marks.zig");
+const http = @import("dte/http.zig");
+const client_wire = @import("dte/client_wire.zig");
+const wal_framework = @import("dte/wal.zig");
 const EntryHeader = wal_framework.EntryHeader;
-const revocations = @import("framework/revocations.zig");
-const failure_record = @import("framework/failure_record.zig");
-const pack_fields = @import("framework/pack_fields.zig");
-const failure_page = @import("framework/failure_page.zig");
+const revocations = @import("dte/revocations.zig");
+const failure_record = @import("dte/failure_record.zig");
+const pack_fields = @import("dte/pack_fields.zig");
+const failure_page = @import("dte/failure_page.zig");
 const sim_io = @import("sim_io.zig");
-const Packs = @import("framework/server_packs.zig").Packs;
-const PacksMemory = @import("framework/pack_memory.zig").Memory;
+const Packs = @import("dte/server_packs.zig").Packs;
+const PacksMemory = @import("dte/pack_memory.zig").Memory;
 const call_text = @import("call_text.zig");
 const CallText = call_text.CallTextType(call_text.ProjectType(App));
-const checksum = @import("framework/checksum.zig").checksum;
-const pd = @import("framework/pending_dispatch.zig");
+const checksum = @import("dte/checksum.zig").checksum;
+const pd = @import("dte/pending_dispatch.zig");
 
 /// A request that takes two round trips: `POST /orders`, whose handler
 /// builds its queries from the request (the order's items), so the
@@ -80,7 +80,7 @@ pub const ReadyOptions = struct {
 };
 
 pub const Server = ServerType(App, SimIO, Storage);
-const constants = @import("framework/constants.zig");
+const constants = @import("dte/constants.zig");
 const StateMachine = App.StateMachineWithType(Storage);
 const Trace = @import("trace.zig");
 
@@ -90,7 +90,7 @@ const test_key: *const auth.Key = &auth.Key.init("framework-test-key-0123456789a
 // SimSidecar — deterministic sidecar process simulator
 // =====================================================================
 
-const ShmBus = @import("framework/shm_bus.zig").SharedMemoryBusType(.{
+const ShmBus = @import("dte/shm_bus.zig").SharedMemoryBusType(.{
     .slot_count = @import("build_options").pipeline_slots,
 });
 
@@ -1875,7 +1875,7 @@ pub const TestHarness = struct {
     /// server's restarts, as a machine is.
     os: SimOS,
     /// The server and the supervisor of its sidecar processes, wired as
-    /// main.zig wires them (`framework/supervision.zig`): the request
+    /// main.zig wires them (`dte/supervision.zig`): the request
     /// processes (`sidecar`, `sidecar_b`) and the worker processes
     /// (`workers`) are its children, each the place it starts again. One
     /// per server.
@@ -1976,7 +1976,7 @@ pub const TestHarness = struct {
     /// refused: a test of several has several.
     const killed_max = 64;
     const worker_calls_max = 64;
-    const worker_slots = @import("framework/constants.zig").worker_processes_max;
+    const worker_slots = @import("dte/constants.zig").worker_processes_max;
 
     const WorkerCall = struct {
         server_generation: u32,
@@ -2112,7 +2112,7 @@ pub const TestHarness = struct {
             pending_index,
         );
         h.server.wire_connections();
-        const store: @import("framework/server_packs.zig").Store = .{ .memory = &h.packs_store };
+        const store: @import("dte/server_packs.zig").Store = .{ .memory = &h.packs_store };
         h.packs = try Packs.init(h.allocator, &h.packs_key, store, .recommended);
         h.server.packs = &h.packs;
         if (h.failures) |*writer| h.server.failures = writer;
@@ -4005,7 +4005,7 @@ pub fn page_event(buf: []u8, page: []const u8) []const u8 {
 /// What the server gave up on, as its metrics count it
 /// (`trace_event.zig`, `requests_by_failure` and its two siblings).
 pub const FailureCounter = enum { requests, submitted, cron_runs };
-pub const CancelOutcome = @import("framework/server.zig").CancelOutcome;
+pub const CancelOutcome = @import("dte/server.zig").CancelOutcome;
 const outcome_count = std.meta.fields(CancelOutcome).len;
 
 /// Every failure counter's value now, to compare with after.

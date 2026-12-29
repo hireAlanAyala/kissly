@@ -72,7 +72,7 @@ states both.
 
 ## The derivation
 
-This is the specification. `src/framework/handler_random.zig` holds it
+This is the specification. `src/dte/handler_random.zig` holds it
 with its reasoning, and writes `packages/vectors/random_vectors.json`.
 
 ```

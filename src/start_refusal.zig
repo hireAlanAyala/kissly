@@ -5,14 +5,14 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const auth = @import("framework/auth.zig");
-const first_start_max_ms = @import("framework/first_start.zig").first_start_max_ms;
-const secrets = @import("framework/secrets.zig");
-const start_error = @import("framework/start_error.zig");
-const start_failure = @import("framework/start_failure.zig");
+const auth = @import("dte/auth.zig");
+const first_start_max_ms = @import("dte/first_start.zig").first_start_max_ms;
+const secrets = @import("dte/secrets.zig");
+const start_error = @import("dte/start_error.zig");
+const start_failure = @import("dte/start_failure.zig");
 const project_root = @import("project_root.zig");
 const project_tools = @import("project_tools.zig");
-const script = @import("framework/server_processes.zig").sidecar_script_typescript;
+const script = @import("dte/server_processes.zig").sidecar_script_typescript;
 
 /// The key of a development server that was given none. It is in our
 /// source, for everybody to read: whoever has the key of a server signs
@@ -274,7 +274,7 @@ test "start refusal: a node that is not there, or too old, names its version and
 test "start refusal: handlers that were not ready in time, their own error last" {
     const Kept = struct {
         said: ?[]const u8,
-        exit: @import("framework/supervisor.zig").Exit = .{ .exited = 7 },
+        exit: @import("dte/supervisor.zig").Exit = .{ .exited = 7 },
 
         fn reason(kept: @This()) ?[]const u8 {
             return kept.said;

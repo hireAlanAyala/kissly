@@ -1,5 +1,5 @@
 //! `kissly failures [<reference>] [--calls] [--call=<n>]`:
-//! reads the failure record (`framework/failure_record.zig`) and prints
+//! reads the failure record (`dte/failure_record.zig`) and prints
 //! it.
 //!
 //! With no reference: every failure, newest first, one line each; with
@@ -20,11 +20,11 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
-const failure_record = @import("framework/failure_record.zig");
-const failure_words = @import("framework/failure_words.zig");
-const protocol = @import("framework/protocol.zig");
-const http = @import("framework/http.zig");
-const pack_fields = @import("framework/pack_fields.zig");
+const failure_record = @import("dte/failure_record.zig");
+const failure_words = @import("dte/failure_words.zig");
+const protocol = @import("dte/protocol.zig");
+const http = @import("dte/http.zig");
+const pack_fields = @import("dte/pack_fields.zig");
 
 const SlotHeader = failure_record.SlotHeader;
 const Target = failure_record.Target;
@@ -1334,7 +1334,7 @@ test "failures command: a reference is found by its prefix, and only when it nam
 }
 
 test "failures command: a CALL is decoded, and one cut short is said" {
-    const sd = @import("framework/sidecar_dispatch.zig").HandleRenderType(1024);
+    const sd = @import("dte/sidecar_dispatch.zig").HandleRenderType(1024);
     var frame: [protocol.frame_max]u8 = undefined;
     const body = "{\"name\":\"a thing\"}";
     const len = sd.build_frame(&frame, 9, &.{
@@ -1375,7 +1375,7 @@ fn test_keys_of(operation: u16) []const []const u8 {
 }
 
 test "failures command: the rows a handler was given are shown, under their query's name" {
-    const sd = @import("framework/sidecar_dispatch.zig").HandleRenderType(1024);
+    const sd = @import("dte/sidecar_dispatch.zig").HandleRenderType(1024);
     var rows: [512]u8 = undefined;
     var pos: usize = 0;
     // `item` found nothing; `votes` found four rows.

@@ -60,10 +60,10 @@ Reference: `/home/walker/Documents/personal/tigerbeetle`
 
 ### Phase 1: IO layer + basic server (copy + compile)
 
-1. `cp` TB's `io/windows.zig` to `framework/io/windows.zig`
+1. `cp` TB's `io/windows.zig` to `dte/io/windows.zig`
 2. Surgical edits: import paths, remove VSR-specific code
-3. Add `x86_64-windows` to the `InnerIO` switch in `framework/io.zig`
-4. Add Windows time functions to `framework/time.zig` (copy from TB)
+3. Add `x86_64-windows` to the `InnerIO` switch in `dte/io.zig`
+4. Add Windows time functions to `dte/time.zig` (copy from TB)
 5. Cross-compile: `./zig/zig build -Dtarget=x86_64-windows`
 6. Add `windows-latest` to CI matrix — run unit tests + sim tests
 

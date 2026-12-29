@@ -21,7 +21,7 @@
 //!     `len ++ payload` specifically and both properties need
 //!     guarding.
 //!   - `bench.assert_budget` per size (flaw fix — documented in
-//!     `framework/bench.zig`).
+//!     `dte/bench.zig`).
 //!
 //! **External commitment:** cross-language wire contract
 //! (`packages/vectors/shm_layout.json`: crc_convention). Cannot
@@ -46,12 +46,12 @@ const std = @import("std");
 /// (it imports this file as `host`).
 pub const dte = @import("dte.zig");
 
-const cache_line_size = @import("framework/constants.zig").cache_line_size;
-const shm_layout = @import("framework/shm_layout.zig");
+const cache_line_size = @import("dte/constants.zig").cache_line_size;
+const shm_layout = @import("dte/shm_layout.zig");
 
 const stdx = @import("stdx");
 
-const Bench = @import("framework/bench.zig");
+const Bench = @import("dte/bench.zig");
 
 const repetitions = 35;
 

@@ -12,7 +12,7 @@ engine's notice: nothing was changed, what was sent is too large, and
 the limit. Not 413, 414 or 431, for the reasons below. The answer is
 sent at once and what the client still sends is read and dropped, within
 bounds, because a socket closed with unread bytes is reset and the page
-is lost (`src/framework/connection_refusal.zig`). The connection is never
+is lost (`src/dte/connection_refusal.zig`). The connection is never
 used for another request.
 
 A **malformed** request is still closed with no answer: when a server
@@ -199,7 +199,7 @@ response. If a caching layer is added, this decision should be revisited.
 
 **Removed from the code on 2026-12-10 (da17a4c).** No response is
 anything but 200 now. A request the framework cannot carry out gets
-200 and the framework's own page (`src/framework/failure_page.zig`): a
+200 and the framework's own page (`src/dte/failure_page.zig`): a
 whole document for a navigation, one Datastar event that appends a
 notice for a Datastar request. It says only what is known: nothing was
 changed and trying again can work; nothing was changed and trying

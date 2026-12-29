@@ -99,7 +99,7 @@ const emit_prefetch_keys_section = scanner.emit_prefetch_keys_section;
 const function_declared = scanner.function_declared;
 const duplicate_check = scanner.duplicate_check;
 const emit_manifest_function = scanner.emit_manifest_function;
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const build_diagnostic = @import("build_diagnostic.zig");
 const Diagnostics = build_diagnostic.List;
 const Expected = build_diagnostic.Expected;
@@ -2239,35 +2239,35 @@ test "registry_derive_mutations: root, body-less, worker, submitted and unscanne
     }
 }
 
-/// The binding fixture's files (`framework/testdata/binding/`), read
+/// The binding fixture's files (`dte/testdata/binding/`), read
 /// as the build reads a project's: `split` across four files under free
 /// names, and `pair_a` and `pair_b` in one, `pair_b`'s `[handle]` with
 /// no function under it and a decoy `handle` under no annotation.
-const test_binding_directory = "src/framework/testdata/binding";
+const test_binding_directory = "src/dte/testdata/binding";
 const test_binding_sources = [_]struct { path: []const u8, content: []const u8 }{
     .{
         .path = test_binding_directory ++ "/prelude.zig",
-        .content = @embedFile("framework/testdata/binding/prelude.zig"),
+        .content = @embedFile("dte/testdata/binding/prelude.zig"),
     },
     .{
         .path = test_binding_directory ++ "/split_route.zig",
-        .content = @embedFile("framework/testdata/binding/split_route.zig"),
+        .content = @embedFile("dte/testdata/binding/split_route.zig"),
     },
     .{
         .path = test_binding_directory ++ "/split_prefetch.zig",
-        .content = @embedFile("framework/testdata/binding/split_prefetch.zig"),
+        .content = @embedFile("dte/testdata/binding/split_prefetch.zig"),
     },
     .{
         .path = test_binding_directory ++ "/split_handle.zig",
-        .content = @embedFile("framework/testdata/binding/split_handle.zig"),
+        .content = @embedFile("dte/testdata/binding/split_handle.zig"),
     },
     .{
         .path = test_binding_directory ++ "/split_render.zig",
-        .content = @embedFile("framework/testdata/binding/split_render.zig"),
+        .content = @embedFile("dte/testdata/binding/split_render.zig"),
     },
     .{
         .path = test_binding_directory ++ "/pair.zig",
-        .content = @embedFile("framework/testdata/binding/pair.zig"),
+        .content = @embedFile("dte/testdata/binding/pair.zig"),
     },
 };
 
@@ -2316,7 +2316,7 @@ test "handlers table: what the scanner writes is the fixture's table" {
     var table = std.ArrayList(u8).init(arena);
     try emit_handlers(table.writer(), bindings);
     try std.testing.expectEqualStrings(
-        @embedFile("framework/testdata/binding/handlers.zig"),
+        @embedFile("dte/testdata/binding/handlers.zig"),
         table.items,
     );
 
@@ -5394,7 +5394,7 @@ test "routes: two patterns that match one address, and neither the closer, are a
 }
 
 test "routes: the table is written with the winner of one address first" {
-    const vectors = &@import("framework/route_table.zig").vector_routes;
+    const vectors = &@import("dte/route_table.zig").vector_routes;
     var annotations: [vectors.len]Annotation = undefined;
     // Backwards, so that the order is the build's own.
     for (vectors, 1..) |route, count| {

@@ -548,7 +548,7 @@ error[io_uring_blocked]: io_uring is blocked here
   = why: the server does its input and output with io_uring, and Docker and Podman do not let a container use it unless told to
   = help: run `dev` outside the container, or start the container with `--security-opt seccomp=unconfined`
 
-# src/framework/database_lock.zig
+# src/dte/database_lock.zig
 
 error[database_in_use]: {s} is in use by another server{}
   = saved: nothing was changed
@@ -565,7 +565,7 @@ error[database_unopened]: {s} could not be opened
   = cause: {s}
   = help: `ls -la {s}` says whose the files are
 
-# src/framework/migrations.zig
+# src/dte/migrations.zig
 
 error[database_newer]: {s} is newer than this server
   --> migration {d} ({s}), applied {}

@@ -131,7 +131,7 @@ gates_first=(
 # share is safe to share: the build cache is Zig's to lock, zig-out/ is
 # installed by a rename and only when it differs, a server's port is the
 # kernel's to give and names its shared memory, and what a test makes in
-# /tmp has its process's id in it (src/framework/testing/paths.zig).
+# /tmp has its process's id in it (src/dte/testing/paths.zig).
 gates_together=(
     "build test-project"
     "build unit-test"

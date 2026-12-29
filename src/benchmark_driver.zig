@@ -17,7 +17,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-const admin = @import("framework/admin.zig");
+const admin = @import("dte/admin.zig");
 const command_error = @import("command_error.zig");
 const project = @import("project");
 

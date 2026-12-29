@@ -45,7 +45,7 @@ export interface PrefetchKeyInfo {
 
 /// Queries one prefetch may declare: the protocol's `queries_max`,
 /// which the build (`prefetch_declared_max`) and the server hold too
-/// (src/framework/protocol.zig says why 16). The 17th `db.query` throws.
+/// (src/dte/protocol.zig says why 16). The 17th `db.query` throws.
 export const capture_queries_max = queries_max;
 
 export class PrefetchCaptureError extends Error {}

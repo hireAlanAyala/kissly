@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The checks of rule H, the shared-memory hand-off of both regions
-# (src/framework/shm_layout.zig), that are not Zig tests (the Zig sides
+# (src/dte/shm_layout.zig), that are not Zig tests (the Zig sides
 # on threads under ThreadSanitizer are one: src/handoff_tsan_test.zig,
 # in unit-test). CI's handoff job runs them, and test-arm64 runs
 # `ruleh native disasm` on aarch64.
@@ -320,7 +320,7 @@ pub const release: []const u8 = "0.0.1";
 pub const release_client_min: []const u8 = "0.0.1";
 OPTIONS
     ./zig/zig build-obj -target aarch64-linux-gnu -O ReleaseSafe --dep stdx --dep build_options \
-        -Mroot=src/handoff_disasm.zig -Mstdx=src/framework/stdx/stdx.zig \
+        -Mroot=src/handoff_disasm.zig -Mstdx=src/dte/stdx/stdx.zig \
         -Mbuild_options="$work/build_options.zig" -femit-bin="$work/zig.o"
     "$objdump" -d --no-show-raw-insn "$work/zig.o" > "$work/zig.dis"
     disasm_count "$work/zig.dis" probe_load 1 0
@@ -331,10 +331,10 @@ OPTIONS
     # stopped), assignment, owner, done, then done's store; as
     # call_finish_nothing and call_answer do.
     disasm_count "$work/zig.dis" process_take 4 0
-    disasm_count "$work/zig.dis" 'framework\.shm_process\.finished.*' 4 1 \
-        'framework\.shm_process\.call_finish_nothing.*' pattern
+    disasm_count "$work/zig.dis" 'dte\.shm_process\.finished.*' 4 1 \
+        'dte\.shm_process\.call_finish_nothing.*' pattern
     disasm_count "$work/zig.dis" process_finish 4 1 \
-        'framework\.shm_process\.call_finish_nothing.*' pattern
+        'dte\.shm_process\.call_finish_nothing.*' pattern
     disasm_count "$work/zig.dis" process_answer 4 1
     # publish: owner, then assignment, and no load (the server trusts
     # its own record of a free slot).
@@ -343,7 +343,7 @@ OPTIONS
     # own); release: cancel (a slot whose process ended is reclaimed,
     # by a jump to reclaim).
     disasm_count "$work/zig.dis" server_check 1 0
-    disasm_count "$work/zig.dis" 'framework\.shm_bus\..*\.reclaim' 0 1 "" pattern
+    disasm_count "$work/zig.dis" 'dte\.shm_bus\..*\.reclaim' 0 1 "" pattern
     disasm_count "$work/zig.dis" server_release 0 1
     # The worker region. The process's query: assignment, owner, cancel,
     # then turn's store; its look for the reply: cancel, reply. The
@@ -356,7 +356,7 @@ OPTIONS
     disasm_count "$work/zig.dis" server_worker_dispatch 0 2
     disasm_count "$work/zig.dis" server_worker_stop 0 1
     disasm_count "$work/zig.dis" server_worker_poll 2 2 \
-        'framework\.worker_dispatch\..*\.poll_completions.*' pattern
+        'dte\.worker_dispatch\..*\.poll_completions.*' pattern
     echo "--- C, aarch64"
     for optimize in -O2 -O3; do
         ./zig/zig cc -target aarch64-linux-gnu "$optimize" -c -I "$native" \

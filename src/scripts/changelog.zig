@@ -6,7 +6,7 @@
 //   keep TigerTracks verbatim (locked decision), keep
 //   origin/release..origin/main git command verbatim (two-branch model
 //   adopted at v0.1.0), wire into zig build scripts -- changelog. Adjust
-//   import paths for Kissly's framework/multiversion.zig location.
+//   import paths for Kissly's dte/multiversion.zig location.
 //   Content swap: TB's "Subscribe to tracking issue #2231" sentence in
 //   the auto-inserted boilerplate body becomes "see GitHub issues labeled
 //   `breaking-change`" (Principled — Kissly tracks breaking changes via
@@ -18,8 +18,8 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const Shell = @import("../shell.zig");
 
-const Release = @import("../framework/multiversion.zig").Release;
-const ReleaseTriple = @import("../framework/multiversion.zig").ReleaseTriple;
+const Release = @import("../dte/multiversion.zig").Release;
+const ReleaseTriple = @import("../dte/multiversion.zig").ReleaseTriple;
 
 const MiB = stdx.MiB;
 

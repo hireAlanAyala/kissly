@@ -1,7 +1,7 @@
 //! The table of each operation's statuses in the project file the build
 //! writes (`operation_statuses` in `project.generated.zig`): the literals
 //! its `[handle]`'s returns name, and `ok`. The server holds a sidecar's
-//! answer to it (`framework/sidecar_answer.zig`), and the manifest gives
+//! answer to it (`dte/sidecar_answer.zig`), and the manifest gives
 //! the sidecar the same lists (`statuses`). In a file of its own because
 //! the scanner is near the 256 KiB a file may have.
 

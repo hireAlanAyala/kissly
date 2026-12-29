@@ -5,7 +5,7 @@
 //!   passes on (`server_arguments.zig`), from the structs the command
 //!   line is parsed into and the text `--help` prints;
 //! - docs/guide/reference-limits.md: every limit a developer can meet,
-//!   from the table beside the constants (`framework/limits.zig`, `limits_build.zig`).
+//!   from the table beside the constants (`dte/limits.zig`, `limits_build.zig`).
 //!
 //! `./zig/zig build reference`, from the repository's root, writes
 //! both. `ci -- scan` runs it and fails when either differs from what
@@ -302,7 +302,7 @@ const limits_head =
     \\# Every limit
     \\
     \\<!-- Written by `./zig/zig build reference` from the table in
-    \\src/framework/limits.zig and src/limits_build.zig, whose values are the
+    \\src/dte/limits.zig and src/limits_build.zig, whose values are the
     \\constants themselves.
     \\Do not edit: change the constant or its words there, and build this
     \\page again. -->

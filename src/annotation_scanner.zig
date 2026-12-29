@@ -58,10 +58,10 @@ const std = @import("std");
 const product = @import("product.zig");
 const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
-const parse = @import("framework/parse.zig");
-const route_table = @import("framework/route_table.zig");
-const protocol = @import("framework/protocol.zig");
-const served_files = @import("framework/files.zig");
+const parse = @import("dte/parse.zig");
+const route_table = @import("dte/route_table.zig");
+const protocol = @import("dte/protocol.zig");
+const served_files = @import("dte/files.zig");
 
 // The checks that read a handler's body as code, and the token reader
 // they share, are in a file of their own (`annotation_body_checks.zig`
@@ -171,7 +171,7 @@ pub const RouteMatch = struct {
     }
 };
 
-const http = @import("framework/http.zig");
+const http = @import("dte/http.zig");
 comptime {
     // Every framework HTTP method must exist in RouteMatch.Method.
     // If the framework adds a method, the scanner must recognize it.
@@ -505,7 +505,7 @@ pub fn validate_route_pattern(pattern: []const u8) ?Kind {
     // No trailing slash.
     if (pattern[pattern.len - 1] == '/') return .route_pattern_trailing_slash;
 
-    // The server's own files (`framework/files.zig`, `prefixed`): a
+    // The server's own files (`dte/files.zig`, `prefixed`): a
     // request under either prefix is answered from them before any
     // route is matched.
     comptime assert(std.mem.eql(u8, served_files.assets_prefix, "/assets/"));
@@ -761,7 +761,7 @@ pub const PendingFailed = struct {
 // its unit, `s` (seconds), `m` (minutes) or `h` (hours), with no space
 // between them, from 1 second to 24 hours (`protocol.zig` says why
 // those). Exactly one per cron. The interval counts from the end of a
-// run to the start of the next (`framework/cron.zig`).
+// run to the start of the next (`dte/cron.zig`).
 // =====================================================================
 
 pub const EveryError = error{ NotADuration, Unit, Zero, OverMax };
@@ -3280,7 +3280,7 @@ pub const ServerParam = union(enum) {
     path_param: []const u8,
     body_field: struct { field: []const u8, absent: Absent },
     /// Read from the request's query as the sidecar reads it
-    /// (`framework/query_string.zig`).
+    /// (`dte/query_string.zig`).
     query_param: QueryValue,
     /// NULL: the action is given no id.
     no_id,
@@ -5443,7 +5443,7 @@ fn handler_phase_bound(
     return .{ .import_path = relative, .name = bound.name };
 }
 
-/// The table `framework/handler_dispatch.zig` derives dispatch from:
+/// The table `dte/handler_dispatch.zig` derives dispatch from:
 /// for each native operation, its four phases by the functions under
 /// their annotations. Zig requires string literals for `@import`, so
 /// this is the one part of dispatch that cannot be derived.
@@ -5489,7 +5489,7 @@ fn emit_handler_phase(w: anytype, phase: []const u8, bound: BoundPhase) !void {
 /// that is compiled into its server. It imports only `std` and the
 /// project's own native handlers, so it is the same text wherever the
 /// project lives; the framework supplies the types of its tables
-/// (`framework/project.zig`). The manifest is what the language adapters
+/// (`dte/project.zig`). The manifest is what the language adapters
 /// generate a sidecar's table from. One is never written without the
 /// other: a server and a sidecar's table are of one build, or say not.
 fn generated_write(

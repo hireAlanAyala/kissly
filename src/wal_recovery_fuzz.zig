@@ -44,14 +44,14 @@
 //! `sim_sidecar_workers.zig` tests.
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
-const wal_mod = @import("framework/wal.zig");
+const wal_mod = @import("dte/wal.zig");
 const wt = @import("wal_testing.zig");
-const pack_fields = @import("framework/pack_fields.zig");
-const pd = @import("framework/pending_dispatch.zig");
-const Storage = @import("framework/storage.zig").SqliteStorageType(null);
+const pack_fields = @import("dte/pack_fields.zig");
+const pd = @import("dte/pending_dispatch.zig");
+const Storage = @import("dte/storage.zig").SqliteStorageType(null);
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const PRNG = stdx.PRNG;
 

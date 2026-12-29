@@ -1,6 +1,6 @@
 //! The randomness a handler is given (`ctx.random`): values drawn by name
 //! from the operation's seed, which every CALL of the operation carries.
-//! The derivation is the server's (`src/framework/handler_random.zig`,
+//! The derivation is the server's (`src/dte/handler_random.zig`,
 //! `docs/internal/decision-handler-random.md`), the TypeScript SDK's
 //! (`packages/ts/src/random.ts`) and this; all three pass
 //! `packages/vectors/random_vectors.json`.

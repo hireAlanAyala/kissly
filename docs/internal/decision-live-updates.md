@@ -40,7 +40,7 @@ whose match is not a GET, or that has no `[render]`; also a second
 other annotation (`live_check` in `src/annotation_scanner.zig`). The
 project file carries `live_operations`, one bool per operation value,
 and the framework holds it to the same rules at compile time
-(`live_operations_check` in `src/framework/project.zig`). A live
+(`live_operations_check` in `src/dte/project.zig`). A live
 operation whose handler is written in Zig is refused at compile time
 (`src/app.zig`): only a sidecar's operation can be live for now.
 
@@ -55,7 +55,7 @@ writes were committed to a table it read, whoever committed them.
 ## The rules, as built
 
 **When a stream is due.** The storage counts the commits that wrote a
-table (`Commits` in `src/framework/storage.zig`: a u64 counter that
+table (`Commits` in `src/dte/storage.zig`: a u64 counter that
 never wraps, asserted) and keeps, for each table, the counter at the
 last commit that wrote it. Tables are marked only after COMMIT has
 returned; a rolled-back transaction marks nothing. Writes run outside a
@@ -90,7 +90,7 @@ fresh operation time. A page whose checksum equals the last one sent is
 not sent. A new event is never started while a send of the stream is in
 progress.
 
-**Admission** (`Streams.next` in `src/framework/live.zig`). Tried after
+**Admission** (`Streams.next` in `src/dte/live.zig`). Tried after
 operations submitted for workers and crons. One re-render in flight for the whole
 server: one sidecar runs handlers in turn, so each more would only
 delay requests. While a connection waits for a slot, only a stream due
@@ -217,13 +217,13 @@ revoke's cutoff, in the call that opens the stream. A session that
 expires while its stream is open keeps it until the stream's lifetime
 ends; it is read again then.
 
-**On the wire** (`src/framework/sse.zig`). `Transfer-Encoding:
+**On the wire** (`src/dte/sse.zig`). `Transfer-Encoding:
 chunked`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`; each
 event is one chunk. No part of a stream is ever the terminating chunk.
 A stream that has sent nothing for 30 s is sent an SSE comment (a
 proxy closes an idle connection; nginx's default is 60 s).
 
-**The connection** (`src/framework/connection.zig`). A state of its
+**The connection** (`src/dte/connection.zig`). A state of its
 own, `.streaming`. A receive stays armed into a one-byte buffer of its
 own so that a closed tab is seen; any byte received ends the stream,
 and so do bytes that came after the request. Ending a stream from either
@@ -412,7 +412,7 @@ sidecar held down, four answers "first page not given" were waited the
 same way, and the page was live once the sidecar was back, with no
 failure notice.
 
-**Real sockets** (tests in `src/framework/io.zig`, run on Linux only,
+**Real sockets** (tests in `src/dte/io.zig`, run on Linux only,
 on io_uring): after a shutdown a pending receive returns 0 and a
 pending send fails; a close with a receive pending cancels nothing. So
 a stream is ended by a shutdown, never a close. That kqueue behaves

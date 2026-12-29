@@ -44,15 +44,15 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 
-const auth = @import("framework/auth.zig");
-const failure_record = @import("framework/failure_record.zig");
-const handler_random = @import("framework/handler_random.zig");
-const http = @import("framework/http.zig");
-const pd = @import("framework/pending_dispatch.zig");
-const protocol = @import("framework/protocol.zig");
-const shm_process = @import("framework/shm_process.zig");
-const wal_format = @import("framework/wal.zig");
-const c = @import("framework/sqlite.zig").c;
+const auth = @import("dte/auth.zig");
+const failure_record = @import("dte/failure_record.zig");
+const handler_random = @import("dte/handler_random.zig");
+const http = @import("dte/http.zig");
+const pd = @import("dte/pending_dispatch.zig");
+const protocol = @import("dte/protocol.zig");
+const shm_process = @import("dte/shm_process.zig");
+const wal_format = @import("dte/wal.zig");
+const c = @import("dte/sqlite.zig").c;
 const Shell = @import("shell.zig");
 const sim_project = @import("sim_project.zig");
 const sim_records = @import("sim_records.zig");
@@ -76,7 +76,7 @@ pub const project_path = "examples/ecommerce-ts";
 /// The slots of both servers' failure records: more than a sequence
 /// has CALLs, so that none is written over before it is read
 /// (`sim_records.Reader`). The files are sparse.
-pub const record_slots = @import("framework/failure_record.zig").slots_development;
+pub const record_slots = @import("dte/failure_record.zig").slots_development;
 
 /// One item of a sequence, which is a JSON array of them.
 pub const Line = struct {

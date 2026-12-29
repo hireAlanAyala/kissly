@@ -62,7 +62,7 @@ pub mod id;
 pub mod items;
 pub mod json;
 pub mod outcome;
-// Written by src/framework/rust_constants.zig: its form is the generator's,
+// Written by src/dte/rust_constants.zig: its form is the generator's,
 // held to tidy's rules for every `.rs` file, and not rustfmt's.
 #[rustfmt::skip]
 pub mod protocol_generated;

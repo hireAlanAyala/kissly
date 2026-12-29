@@ -1,6 +1,6 @@
 //! Sidecar sim tests: the failure record. A request that fails gets a
 //! reference on its failure page; the line the server logs for it, and
-//! the record it keeps (`framework/failure_record.zig`, held in memory
+//! the record it keeps (`dte/failure_record.zig`, held in memory
 //! here), carry the same reference. A request that succeeds is not
 //! recorded. Every record says how long its CALL took, in ticks; and
 //! with failure pages showing their record (`--development`), the
@@ -12,14 +12,14 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
-const paths = @import("framework/testing/paths.zig");
-const sqlite = @import("framework/sqlite.zig").c;
-const marks = @import("framework/marks.zig");
-const failure_record = @import("framework/failure_record.zig");
-const failure_words = @import("framework/failure_words.zig");
-const failure_page = @import("framework/failure_page.zig");
-const declines = @import("framework/declines.zig");
-const checksum = @import("framework/checksum.zig").checksum;
+const paths = @import("dte/testing/paths.zig");
+const sqlite = @import("dte/sqlite.zig").c;
+const marks = @import("dte/marks.zig");
+const failure_record = @import("dte/failure_record.zig");
+const failure_words = @import("dte/failure_words.zig");
+const failure_page = @import("dte/failure_page.zig");
+const declines = @import("dte/declines.zig");
+const checksum = @import("dte/checksum.zig").checksum;
 const TestHarness = sidecar_harness.TestHarness;
 const Answer = sidecar_harness.Answer;
 const two_trips_path = sidecar_harness.two_trips_path;
@@ -620,7 +620,7 @@ const lamp_insert = sidecar_harness.lamp_insert;
 const lamp_version_bump = sidecar_harness.lamp_version_bump;
 const lamp_oversell = sidecar_harness.lamp_oversell;
 const lamp_read = sidecar_harness.lamp_read;
-const CookieIdentity = @import("framework/auth.zig").CookieIdentity;
+const CookieIdentity = @import("dte/auth.zig").CookieIdentity;
 
 /// The lamp as it was made: nothing of a refused operation remains.
 fn expect_lamp_untouched(h: *TestHarness) !void {
@@ -963,8 +963,8 @@ test "failures: a named operation whose write breaks a CHECK: nothing applied, n
 // Workers: a run that failed, an operation it named that did not commit.
 // =====================================================================
 
-const constants = @import("framework/constants.zig");
-const protocol = @import("framework/protocol.zig");
+const constants = @import("dte/constants.zig");
+const protocol = @import("dte/protocol.zig");
 const worker_operation = sidecar_harness.worker_operation;
 const worker_named = sidecar_harness.worker_named;
 

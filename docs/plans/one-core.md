@@ -4,7 +4,7 @@
 
 One small part does not wait: on a machine of one processor alone, each process
 gives it up after a look that found nothing (the "yield" row below). Built
-2026-12-28: `src/framework/processor.zig`. The rest of this page is for later.
+2026-12-28: `src/dte/processor.zig`. The rest of this page is for later.
 
 ## The cause
 

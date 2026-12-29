@@ -1,5 +1,5 @@
 //! What it costs to look for the names of files in a handler's answer
-//! (`Finder` of `framework/pack_name.zig`): every answer of a project that
+//! (`Finder` of `dte/pack_name.zig`): every answer of a project that
 //! uses `pack` is searched, inside the one thread of the server.
 //!
 //! Four texts:
@@ -24,9 +24,9 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 
-const Bench = @import("framework/bench.zig");
-const auth = @import("framework/auth.zig");
-const pack_name = @import("framework/pack_name.zig");
+const Bench = @import("dte/bench.zig");
+const auth = @import("dte/auth.zig");
+const pack_name = @import("dte/pack_name.zig");
 
 const repetitions = 35;
 

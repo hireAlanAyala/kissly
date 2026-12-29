@@ -30,7 +30,7 @@
 //!     Weighted PRNG pick per request; dispatch via comptime `switch`
 //!     on `Operation`.
 //!
-//! **Transport primitive — `framework/io.zig` (io_uring on Linux,
+//! **Transport primitive — `dte/io.zig` (io_uring on Linux,
 //! kqueue on macOS).** Single-threaded, async-completion-driven, the
 //! same IO layer the server uses. Per TIGER_STYLE "right primitive":
 //! the project owns one IO abstraction; the benchmark uses it too.
@@ -42,7 +42,7 @@
 //! thread-per-connection (the pre-H.4 shape) corrupted tail latencies
 //! with scheduler jitter. Raw epoll (a first-pass attempt at H.4,
 //! reverted) introduced a second IO primitive into a project that
-//! had one — direct violation of right-primitive. `framework/io.zig`
+//! had one — direct violation of right-primitive. `dte/io.zig`
 //! is the correct answer for both concerns.
 //!
 //! **Scope at ship time:** only `create_product` and `list_products`
@@ -236,7 +236,7 @@ pub fn run(gpa: std.mem.Allocator, cli: BenchmarkArgs) !void {
     assert(requests_per_client <= cli.requests);
 
     // Single IO instance drives every client. Same primitive as the
-    // server (`framework/io.zig`) — io_uring on Linux, kqueue on macOS.
+    // server (`dte/io.zig`) — io_uring on Linux, kqueue on macOS.
     // No epoll, no raw `posix.*` event loops anywhere in this file.
     var io = try IO.init();
     defer io.deinit();
@@ -407,7 +407,7 @@ fn op_mix_pick(prng: *PRNG, op_mix: *const OpMixArray) Operation {
 // --- Per-client state machine ---
 //
 // One IO instance drives all N clients. Each client is a little
-// state machine; `framework/io.zig` completion callbacks fire its
+// state machine; `dte/io.zig` completion callbacks fire its
 // transitions. No threads, no mutexes, no epoll.
 
 const State = enum {

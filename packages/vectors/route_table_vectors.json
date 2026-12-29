@@ -1,5 +1,5 @@
 {
-  "_comment": "Which route a request is for. Written by src/framework/route_table.zig; the routes are in the order the build writes them.",
+  "_comment": "Which route a request is for. Written by src/dte/route_table.zig; the routes are in the order the build writes them.",
   "routes": [
     {"action": "draft_lines", "method": "get", "pattern": "/orders/draft/lines"},
     {"action": "order_lines", "method": "get", "pattern": "/orders/:id/lines"},

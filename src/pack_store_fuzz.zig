@@ -1,6 +1,6 @@
 //! Packed files' store fuzzer: the simulator's store
-//! (`framework/pack_memory.zig`) against what the contract
-//! (`framework/pack_store.zig`) lets a caller conclude.
+//! (`dte/pack_memory.zig`) against what the contract
+//! (`dte/pack_store.zig`) lets a caller conclude.
 //!
 //! The model is a caller that keeps, for each of a few names, only what
 //! its answers have proved: the file is there (and which of a few contents
@@ -30,9 +30,9 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 
-const pack_memory = @import("framework/pack_memory.zig");
-const pack_name = @import("framework/pack_name.zig");
-const pack_store = @import("framework/pack_store.zig");
+const pack_memory = @import("dte/pack_memory.zig");
+const pack_name = @import("dte/pack_name.zig");
+const pack_store = @import("dte/pack_store.zig");
 const Object = pack_name.Object;
 const Call = pack_store.Call;
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;

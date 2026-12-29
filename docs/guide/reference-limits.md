@@ -1,7 +1,7 @@
 # Every limit
 
 <!-- Written by `./zig/zig build reference` from the table in
-src/framework/limits.zig and src/limits_build.zig, whose values are the
+src/dte/limits.zig and src/limits_build.zig, whose values are the
 constants themselves.
 Do not edit: change the constant or its words there, and build this
 page again. -->

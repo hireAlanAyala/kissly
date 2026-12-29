@@ -72,28 +72,28 @@
 //! (`server_streams.zig`, `live.zig`) as a browser sees it.
 
 const std = @import("std");
-const test_paths = @import("framework/testing/paths.zig");
+const test_paths = @import("dte/testing/paths.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 const fuzz = @import("fuzz_lib.zig");
-const protocol = @import("framework/protocol.zig");
-const constants = @import("framework/constants.zig");
-const shm_process = @import("framework/shm_process.zig");
-const sse = @import("framework/sse.zig");
-const time_mod = @import("framework/time.zig");
-const wal_mod = @import("framework/wal.zig");
+const protocol = @import("dte/protocol.zig");
+const constants = @import("dte/constants.zig");
+const shm_process = @import("dte/shm_process.zig");
+const sse = @import("dte/sse.zig");
+const time_mod = @import("dte/time.zig");
+const wal_mod = @import("dte/wal.zig");
 const App = @import("app.zig");
 const project = @import("project");
 const sim_io = @import("sim_io.zig");
-const auth = @import("framework/auth.zig");
-const Packs = @import("framework/server_packs.zig").Packs;
-const PacksMemory = @import("framework/pack_memory.zig").Memory;
+const auth = @import("dte/auth.zig");
+const Packs = @import("dte/server_packs.zig").Packs;
+const PacksMemory = @import("dte/pack_memory.zig").Memory;
 const SimIO = sim_io.SimIO;
 const Trace = @import("trace.zig");
 
 const Storage = App.Storage;
-const Server = @import("framework/server.zig").ServerType(App, SimIO, Storage);
+const Server = @import("dte/server.zig").ServerType(App, SimIO, Storage);
 const Connection = @typeInfo(@FieldType(Server, "connections")).pointer.child;
 const StateMachine = App.StateMachineWithType(Storage);
 const EntryHeader = wal_mod.EntryHeader;
@@ -846,7 +846,7 @@ fn server_init(env: *Env, seed: u64) !void {
     env.packs_store = try PacksMemory.init(env.allocator, 1, .{ .seed = 0 });
     assert(env.storage.packs_create(&sim_io.test_pack_key) == null);
     const packs_key = try env.storage.packs_begin();
-    const store: @import("framework/server_packs.zig").Store = .{ .memory = &env.packs_store };
+    const store: @import("dte/server_packs.zig").Store = .{ .memory = &env.packs_store };
     env.packs = try Packs.init(env.allocator, &packs_key, store, .recommended);
     env.server.packs = &env.packs;
     try env.server.wire_sidecar_test(env.allocator);
@@ -1300,7 +1300,7 @@ fn commit_apply(env: *Env, entry: []const u8) void {
 /// A revoke committed, in this tick: every stream whose page names its
 /// user is over (`stream_ended`) by now, and no event of it may
 /// show this version or later.
-fn revoke_apply(env: *Env, cutoff: @import("framework/revocations.zig").Cutoff, user: u128) void {
+fn revoke_apply(env: *Env, cutoff: @import("dte/revocations.zig").Cutoff, user: u128) void {
     assert(cutoff.user == user);
     assert(cutoff.before_ms >= revoke_newest_ms(env));
     assert(env.revokes_count < revokes_max);

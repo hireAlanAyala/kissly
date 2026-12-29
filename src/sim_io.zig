@@ -11,11 +11,11 @@
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
-const http = @import("framework/http.zig");
-const failure_page = @import("framework/failure_page.zig");
-const client_wire = @import("framework/client_wire.zig");
+const http = @import("dte/http.zig");
+const failure_page = @import("dte/failure_page.zig");
+const client_wire = @import("dte/client_wire.zig");
 const App = @import("app.zig");
-const auth = @import("framework/auth.zig");
+const auth = @import("dte/auth.zig");
 const PRNG = @import("stdx").PRNG;
 
 /// The most ticks one simulation runs (`run_for_ns`), and an assertion

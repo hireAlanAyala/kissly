@@ -1,7 +1,7 @@
 //! `kissly backup --data=<folder> <file>`: the site's database, as it is
 //! at one moment, in one new file; while a server runs on it, or not.
 //!
-//! The copy is SQLite's own (`framework/database_copy.zig`). It is made
+//! The copy is SQLite's own (`dte/database_copy.zig`). It is made
 //! under another name (`name_suffix`), read through, synced, and only then
 //! given `<file>`, never in the place of a file that is there: a name of a
 //! backup is never on a part of one. With it goes how many workers had not
@@ -14,11 +14,11 @@ const posix = std.posix;
 
 const App = @import("app.zig");
 const data_folder = @import("data_folder.zig");
-const database_copy = @import("framework/database_copy.zig");
-const disk = @import("framework/disk.zig");
-const migrations = @import("framework/migrations.zig");
-const wal_suffix = @import("framework/wal.zig").file_suffix;
-const c = @import("framework/sqlite.zig").c;
+const database_copy = @import("dte/database_copy.zig");
+const disk = @import("dte/disk.zig");
+const migrations = @import("dte/migrations.zig");
+const wal_suffix = @import("dte/wal.zig").file_suffix;
+const c = @import("dte/sqlite.zig").c;
 
 /// The unfinished backup's name is the backup's with this added. What a
 /// killed one leaves, the next to the same file takes and begins again.

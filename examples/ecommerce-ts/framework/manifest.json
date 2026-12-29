@@ -1,5 +1,5 @@
 {
-  "build_digest": "56d1453118e69c15e4d7b3323e4e2c12",
+  "build_digest": "7c578112319ff695461a478a24599c1a",
   "run": "framework/run",
   "body_max": 8192,
   "annotations": [

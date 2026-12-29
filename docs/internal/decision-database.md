@@ -13,7 +13,7 @@ A project says its tables twice, on purpose:
 
 The build proves that the two make the same database. The server is
 compiled with both, runs on exactly that schema, and brings an older
-database to it when it starts. The code: `src/framework/migrations.zig`
+database to it when it starts. The code: `src/dte/migrations.zig`
 (the record, the refusals, one transaction per migration),
 `src/annotation_migrations.zig` (the build's checks).
 
@@ -25,8 +25,8 @@ database to it when it starts. The code: `src/framework/migrations.zig`
 | Numbers run from 0001, none missing, none twice; nothing else is in `migrations/` | the build | as above |
 | A migration holds no BEGIN, COMMIT, SAVEPOINT, ATTACH, PRAGMA (but `quick_check`, which SQLite runs itself for some `ADD COLUMN`), temporary object or `framework_` name | SQLite's authorizer | the build, and again at the start |
 | No column that SQLite adds only to an empty table | the build, from SQLite's own program for the statement (`EXPLAIN`) | the build |
-| Every handler's SQL can be prepared on the tables `schema.sql` makes, and is given a value for each parameter where the call's text says how many it gives | the build: SQLite, never running it, with foreign keys on and the server's own refusals (`framework/authorizer.zig`) | the build (`src/annotation_queries.zig`) |
-| A handler's SQL reads no clock and draws no randomness: what it names (`random()`, `CURRENT_TIMESTAMP`), in a view or a trigger it uses too | SQLite's authorizer (`denied` in `framework/authorizer.zig`) | the build, and the prepare |
+| Every handler's SQL can be prepared on the tables `schema.sql` makes, and is given a value for each parameter where the call's text says how many it gives | the build: SQLite, never running it, with foreign keys on and the server's own refusals (`dte/authorizer.zig`) | the build (`src/annotation_queries.zig`) |
+| A handler's SQL reads no clock and draws no randomness: what it names (`random()`, `CURRENT_TIMESTAMP`), in a view or a trigger it uses too | SQLite's authorizer (`denied` in `dte/authorizer.zig`) | the build, and the prepare |
 | The same, for what only shows when it runs: `'now'` in any form, a column's default | the connection's clock and its own `random` and `randomblob` (`authorizer.zig`) | each step |
 | No column's `DEFAULT` reads the clock or draws randomness | the build, running it as the server would (`default_refused`) | the build |
 | The files compiled into the server are the ones the build checked | their SHA-256 (`digests_verify`) | every start |
@@ -86,7 +86,7 @@ deleted file into a new, empty site that answered every request
   `-wal` or a log beside a database that is not there, or is empty,
   both refuse: SQLite would delete that `-wal`.
 - **The database says whose it is** (`framework_data`, one row,
-  `src/framework/data_mark.zig`): a development's, made by `dev` or `start
+  `src/dte/data_mark.zig`): a development's, made by `dev` or `start
   --development`, or a site's, made by `create`. `reset` asks it, and
   deletes only the first (2026-12-28: a folder named wrong in `.framework`
   was enough to delete a site). No mark, or one that cannot be read, is
@@ -114,7 +114,7 @@ open: a server whose database was deleted answered every request as
 saved, and 150 of 150 saves were gone with it. So once a tick, before
 anything else, the server asks whether the three names (the database,
 `-wal`, `-shm`) still lead to the files it has open
-(`src/framework/database_files.zig`): three `stat` calls, one read of 32
+(`src/dte/database_files.zig`): three `stat` calls, one read of 32
 bytes, and what SQLite has in memory. A request pays nothing.
 
 - **Gone, or another file: the whole database is in the open files.**
@@ -218,7 +218,7 @@ who is signed out until the clock reaches the time of it.
 ## Backup and restore
 
 `src/backup_command.zig`, `src/restore_command.zig`, and what the two and
-the rescue share, `src/framework/database_copy.zig`.
+the rescue share, `src/dte/database_copy.zig`.
 
 - **SQLite's own backup, in one step.** It is one moment, and a reader in
   `-wal` mode stands in no writer's way: 864 MB took 0.43 s under saves
@@ -327,7 +327,7 @@ and has changed a table (`decision-start-order.md`, "What can still fail").
 
 Owner, 2026-12-16 (`docs/plans/syntax-audit.md`, section 8, ruling 1):
 the adapter takes SQL's side effects away from the handle it gives a
-phase. Built 2026-12-25, all of it in `src/framework/authorizer.zig`,
+phase. Built 2026-12-25, all of it in `src/dte/authorizer.zig`,
 which the server and the build both ask.
 
 **By name.** The authorizer denies `random`, `randomblob`,

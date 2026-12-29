@@ -11,8 +11,8 @@ const handle_checks = @import("annotation_handle_checks.zig");
 const annotation_size = @import("annotation_size.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const build_diagnostic = @import("build_diagnostic.zig");
-const parse = @import("framework/parse.zig");
-const protocol = @import("framework/protocol.zig");
+const parse = @import("dte/parse.zig");
+const protocol = @import("dte/protocol.zig");
 
 const Annotation = scanner.Annotation;
 const Diagnostics = build_diagnostic.List;

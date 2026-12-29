@@ -1,5 +1,5 @@
 //! Project tests: a project's tables, from the developer's save to the
-//! deployed server (`framework/migrations.zig`,
+//! deployed server (`dte/migrations.zig`,
 //! `docs/internal/decision-database.md`).
 //!
 //! What only real processes show: `dev` applying a migration when it is
@@ -15,7 +15,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
-const EntryHeader = @import("framework/wal.zig").EntryHeader;
+const EntryHeader = @import("dte/wal.zig").EntryHeader;
 
 const ProjectServer = project_tests.ProjectServer;
 const cli_exe = @import("test_options").cli_exe;

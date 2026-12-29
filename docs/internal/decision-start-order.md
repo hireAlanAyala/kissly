@@ -2,7 +2,7 @@
 
 2026-12-28. The code: `server_run`, `start_wait` and `tables_open` in
 `src/main.zig`, `Processes.start_tick` in
-`src/framework/server_processes.zig`. The test:
+`src/dte/server_processes.zig`. The test:
 "a new version whose handlers do not load applies no migration" in
 `src/project_tests_migrations.zig`. The reasoning it comes from is cause 2
 of the fresh-machine findings (2026-12-28).

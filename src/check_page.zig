@@ -31,7 +31,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
-const parse_bytes = @import("framework/parse.zig");
+const parse_bytes = @import("dte/parse.zig");
 const sim_project = @import("sim_project.zig");
 
 /// The text of the page `response` holds, head and body: its lines, each

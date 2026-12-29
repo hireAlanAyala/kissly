@@ -14,8 +14,8 @@ const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 
 const Site = @import("integration_tests_data.zig").Site;
-const failure_page = @import("framework/failure_page.zig");
-const failure_words = @import("framework/failure_words.zig");
+const failure_page = @import("dte/failure_page.zig");
+const failure_words = @import("dte/failure_words.zig");
 
 /// What the server has said, read as it says it.
 const Said = struct {

@@ -18,13 +18,13 @@ const PRNG = @import("stdx").PRNG;
 const App = @import("app.zig");
 const SimIO = @import("sim_io.zig").SimIO;
 const page_event = @import("sim_io.zig").page_event;
-const ConnectionType = @import("framework/connection.zig").ConnectionType;
-const Bounds = @import("framework/connection_bounds.zig").Bounds;
-const ResponsePool = @import("framework/response_pool.zig").ResponsePool;
-const http_response = @import("framework/http_response.zig");
-const client_wire = @import("framework/client_wire.zig");
-const sse = @import("framework/sse.zig");
-const marks = @import("framework/marks.zig");
+const ConnectionType = @import("dte/connection.zig").ConnectionType;
+const Bounds = @import("dte/connection_bounds.zig").Bounds;
+const ResponsePool = @import("dte/response_pool.zig").ResponsePool;
+const http_response = @import("dte/http_response.zig");
+const client_wire = @import("dte/client_wire.zig");
+const sse = @import("dte/sse.zig");
+const marks = @import("dte/marks.zig");
 
 const Connection = ConnectionType(SimIO, App.request_body_max, build);
 

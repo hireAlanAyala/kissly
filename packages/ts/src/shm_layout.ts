@@ -1,4 +1,4 @@
-// Shared memory layout primitives — the TS mirror of framework/shm_layout.zig.
+// Shared memory layout primitives — the TS mirror of dte/shm_layout.zig.
 //
 // One source of truth, referenced by name. Every CRC check TypeScript
 // makes routes through `crcFrame` here; the regions' words, lengths and
@@ -18,7 +18,7 @@ import { crc32 } from "node:zlib";
 /// Length-prefix CRC convention: CRC32(LE u32 len ++ payload[0..len]).
 ///
 /// A corrupted length produces a CRC mismatch rather than a garbage
-/// read. Matches Zig's `framework/shm_layout.zig:crc_frame` and C's
+/// read. Matches Zig's `dte/shm_layout.zig:crc_frame` and C's
 /// `packages/ts/native/shm.c:compute_crc`.
 export function crcFrame(len: number, payload: Uint8Array): number {
   if ((len >>> 0) !== len) {
@@ -46,7 +46,7 @@ export const REGION_OFFSETS = Object.freeze({
 /// Expected CRC32 = 0x5CAC007A.
 ///
 /// Identical vector is asserted in:
-///   - framework/worker_dispatch.zig : test "CRC32 cross-language test vector"
+///   - dte/worker_dispatch.zig : test "CRC32 cross-language test vector"
 ///   - packages/ts/native/shm.c      : verify_crc_table (init-time)
 ///
 /// If any language's implementation drifts, this three-way check fails.

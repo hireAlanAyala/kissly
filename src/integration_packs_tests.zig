@@ -1,4 +1,4 @@
-//! Packed files on a real server (`framework/server_packs.zig`,
+//! Packed files on a real server (`dte/server_packs.zig`,
 //! `pack_start.zig`): an upload over HTTP into the folder of a development
 //! server, a save that names it, the same after a restart; and what a start
 //! refuses. Part of `integration_tests.zig`, and run with it.
@@ -11,8 +11,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 const Shell = @import("shell.zig");
-const pack_name = @import("framework/pack_name.zig");
-const pack_store = @import("framework/pack_store.zig");
+const pack_name = @import("dte/pack_name.zig");
+const pack_store = @import("dte/pack_store.zig");
 
 const server_exe: []const u8 = @import("test_options").server_packs_exe;
 

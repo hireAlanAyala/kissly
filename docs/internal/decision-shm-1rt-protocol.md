@@ -115,7 +115,7 @@ Measured on one core of a rented AMD server, nine pages to one save: 657
 requests a second before, 13,400 after. With two or more processors
 nothing changed: an empty look is one branch longer. Why, and what it
 leaves out (a share of the time of several processors, processors changed
-after the start): `src/framework/processor.zig`.
+after the start): `src/dte/processor.zig`.
 
 ### 9. The theory was right
 
@@ -157,9 +157,9 @@ Fastify's 38K (+52%).
 | `annotation_scanner.zig` | SQL extraction, @param, @dynamic-prefetch, prefetch section of project.generated.zig |
 | `generated/project.generated.zig` (`prefetch_specs`) | Comptime specs: SQL, mode, params, keys per operation |
 | `sidecar_dispatch.zig` | 1-RT + 2-RT stage machines, direct SHM write, combined CALL/RESULT |
-| `framework/server.zig` | try_dispatch_1rt, process_route_prefetch_complete, adaptive polling |
-| `framework/shm_bus.zig` | get_slot_request_buf, finalize_slot_send, epoch counter, slot_delivered |
-| `framework/io.zig` | Adaptive epoll timeout, shm_poll_fn returns bool |
+| `dte/server.zig` | try_dispatch_1rt, process_route_prefetch_complete, adaptive polling |
+| `dte/shm_bus.zig` | get_slot_request_buf, finalize_slot_send, epoch counter, slot_delivered |
+| `dte/io.zig` | Adaptive epoll timeout, shm_poll_fn returns bool |
 | `statement_cache.zig` | The prepared statements of a sidecar's SQL, reads and writes, by their text |
 | `addons/shm/shm.c` | pollDispatch (C-side SHM I/O + CRC + frame parse), futexWait/spinWait |
 | `adapters/call_runtime_shm.ts` | dispatchHandleRender, pre-allocated buffers, prefetchKeyMap |

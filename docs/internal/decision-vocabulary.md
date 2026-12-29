@@ -25,5 +25,4 @@ What follows from it:
   needs it to build an application.
 - No other part gets an acronym.
 
-In the code the engine is still `src/framework`; the rename to Kissly
-(`../plans/mvp-map.md`) brings it to these words.
+In the code the engine is `src/dte`.

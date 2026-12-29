@@ -1,5 +1,5 @@
 //! Sidecar sim tests: a stop that answers what the server holds
-//! (`framework/stop_wait.zig`, `docs/internal/decision-stop.md`).
+//! (`dte/stop_wait.zig`, `docs/internal/decision-stop.md`).
 //!
 //! The stop is asked at every tick of a request's life, and the server
 //! killed at every tick of the wait: after the restart the log is read as
@@ -10,7 +10,7 @@
 const std = @import("std");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const sidecar_streams = @import("sim_sidecar_streams.zig");
-const stop_wait = @import("framework/stop_wait.zig");
+const stop_wait = @import("dte/stop_wait.zig");
 const StopWait = stop_wait.StopWait;
 const Server = sidecar_harness.Server;
 const TestHarness = sidecar_harness.TestHarness;

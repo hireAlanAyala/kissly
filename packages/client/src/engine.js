@@ -111,7 +111,7 @@ const reportLinesMax = 50
 const htmlNamespace = 'http://www.w3.org/1999/xhtml'
 const failureId = arrival.failureId
 // What a notice of the framework says was done, on its element
-// (src/framework/failure_page.zig, `marker_attribute`).
+// (src/dte/failure_page.zig, `marker_attribute`).
 const failureMarker = 'data-framework-failure'
 const handlerPrefix = 'data-k-h-'
 const attributePrefix = 'data-k-a-'
@@ -225,7 +225,7 @@ function promiseLeft(event) {
 
 // The notice of a call that the server said nothing of, in the element, the look and the
 // place of the server's (`engine_element_of` in
-// src/framework/failure_page.zig; browser_test.js holds the two alike). It
+// src/dte/failure_page.zig; browser_test.js holds the two alike). It
 // stays as those do, until another replaces it: a later call that succeeds
 // says nothing of whether this one was saved.
 function noticeShow({ marker, heading, paragraph }) {
@@ -1286,7 +1286,7 @@ const pageId = pageIdDraw()
 let order = 0
 let build = ''
 
-// An id as the server reads one in a path (src/framework/parse.zig,
+// An id as the server reads one in a path (src/dte/parse.zig,
 // id_parse; the SDK's idParse): 32 lowercase hexadecimal digits, dashes
 // anywhere among them. The server matches a route's `:id` against nothing
 // else, so nothing else is sent. Its alphabet has no dot, slash, percent or

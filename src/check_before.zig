@@ -13,16 +13,16 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const authorizer = @import("framework/authorizer.zig");
+const authorizer = @import("dte/authorizer.zig");
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_lists = @import("check_lists.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_steps = @import("check_steps.zig");
-const http = @import("framework/http.zig");
-const route_table = @import("framework/route_table.zig");
-const protocol = @import("framework/protocol.zig");
-const project_shapes = @import("framework/project.zig");
-const sqlite = @import("framework/sqlite.zig");
+const http = @import("dte/http.zig");
+const route_table = @import("dte/route_table.zig");
+const protocol = @import("dte/protocol.zig");
+const project_shapes = @import("dte/project.zig");
+const sqlite = @import("dte/sqlite.zig");
 const stdx = @import("stdx");
 const c = sqlite.c;
 
@@ -984,7 +984,7 @@ pub const SqlTokens = struct {
 // =====================================================================
 
 const testing = std.testing;
-const SqliteStorageType = @import("framework/storage.zig").SqliteStorageType;
+const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
 
 /// A project of each kind of action: two that share a path by another
 /// method, one with an id, a worker with one action it names and one it fails to,

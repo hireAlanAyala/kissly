@@ -1,4 +1,4 @@
-//! Failure record fuzzer: the file `framework/failure_record.zig` writes,
+//! Failure record fuzzer: the file `dte/failure_record.zig` writes,
 //! damaged, then opened and read.
 //!
 //! Each run writes random records into a file of a few slots (with and
@@ -29,12 +29,12 @@
 //!   it still find every record: the reservation keeps the file's bytes.
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const assert = std.debug.assert;
-const failure_record = @import("framework/failure_record.zig");
+const failure_record = @import("dte/failure_record.zig");
 const failures_command = @import("failures_command.zig");
-const checksum = @import("framework/checksum.zig").checksum;
-const protocol = @import("framework/protocol.zig");
+const checksum = @import("dte/checksum.zig").checksum;
+const protocol = @import("dte/protocol.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const PRNG = @import("stdx").PRNG;
 

@@ -10,11 +10,11 @@ const std = @import("std");
 const stdx = @import("stdx");
 const testing = std.testing;
 const assert = std.debug.assert;
-const wal_mod = @import("framework/wal.zig");
-const pd = @import("framework/pending_dispatch.zig");
+const wal_mod = @import("dte/wal.zig");
+const pd = @import("dte/pending_dispatch.zig");
 const wt = @import("wal_testing.zig");
-const marks = @import("framework/marks.zig");
-const storage_mod = @import("framework/storage.zig");
+const marks = @import("dte/marks.zig");
+const storage_mod = @import("dte/storage.zig");
 const Storage = storage_mod.SqliteStorageType(null);
 
 const Operation = enum(u16) {
@@ -1251,7 +1251,7 @@ test "open: a file that is not a log is refused before the database is touched" 
 /// is whole, and says format version `version`.
 fn log_of_version_write(path: []const u8, version: u8) !void {
     assert(!wal_mod.version_read(version));
-    const checksum = @import("framework/checksum.zig");
+    const checksum = @import("dte/checksum.zig");
     var root = std.mem.zeroes(wal_mod.EntryHeader);
     root.entry_len = @sizeOf(wal_mod.EntryHeader);
     root.operation = @intFromEnum(Operation.root);

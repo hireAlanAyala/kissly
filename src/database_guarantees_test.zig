@@ -9,10 +9,10 @@ const assert = std.debug.assert;
 const posix = std.posix;
 const testing = std.testing;
 
-const migrations = @import("framework/migrations.zig");
-const proto = @import("framework/protocol.zig");
-const storage_module = @import("framework/storage.zig");
-const c = @import("framework/sqlite.zig").c;
+const migrations = @import("dte/migrations.zig");
+const proto = @import("dte/protocol.zig");
+const storage_module = @import("dte/storage.zig");
+const c = @import("dte/sqlite.zig").c;
 
 const Storage = storage_module.SqliteStorageType(null);
 const Value = proto.Value;

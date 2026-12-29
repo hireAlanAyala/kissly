@@ -277,7 +277,7 @@ throws(() => one((page) => { page.pack(packed, {}); page.sig({ a: 1 }); }),
 throws(() => one((page) => { page.pack(packed, {}); page.pack(packed, {}); }),
   "this page has other pieces", "pack: twice");
 
-// json_vectors.json (src/framework/wire_vectors.zig): a string as an SDK
+// json_vectors.json (src/dte/wire_vectors.zig): a string as an SDK
 // writes it in an item, `JSON.stringify`'s escapes and then `<`, U+2028,
 // U+2029 and DEL (the Zig test reads each back, and puts it in a
 // signals item the server's reader takes).

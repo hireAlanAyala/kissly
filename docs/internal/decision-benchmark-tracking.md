@@ -67,7 +67,7 @@ violates a rule, stop and revise before proceeding.
 6. **File-level discipline.** Every new file: functions ≤70 lines,
    ≥2 assertions per function on average, header paragraph with
    purpose + port source (if any) + divergences with rationale,
-   `framework/bench.zig` harness, `stdx.PRNG` for randomness.
+   `dte/bench.zig` harness, `stdx.PRNG` for randomness.
 7. **Budgets are 10×-calibrated, not guessed.** Every `assert_budget`
    threshold follows the pattern already in `state_machine_benchmark.zig`:
    *"Set at ~10× expected value so they pass on slow CI runners but
@@ -90,11 +90,11 @@ violates a rule, stop and revise before proceeding.
 
 ## Why cp-first, trim-second
 
-Previous ports from TB (including the original `framework/bench.zig`)
+Previous ports from TB (including the original `dte/bench.zig`)
 were written "in the style of" the TB file — outer shape preserved,
 internals rewritten, simplifications introduced. The cost is not
 immediately visible: we lose specific TB decisions we didn't recognize
-as load-bearing. `framework/bench.zig` swapped `TimeOS` + `Duration`
+as load-bearing. `dte/bench.zig` swapped `TimeOS` + `Duration`
 for raw `std.time.Timer`. We didn't feel that loss at the time, but
 TB's choice presumably encoded something (determinism? monotonic-clock
 handling on specific platforms? a type-safety invariant?). Writing
@@ -353,8 +353,8 @@ observations; the work they triggered is already done.
 
 ### DR-1 — `cache_line_size` missing from constants
 
-Aegis bench imports `@import("framework/constants.zig").cache_line_size`.
-Our `framework/constants.zig` didn't export it. TB's value
+Aegis bench imports `@import("dte/constants.zig").cache_line_size`.
+Our `dte/constants.zig` didn't export it. TB's value
 (`src/constants.zig:480`) is `config.cluster.cache_line_size`. Phase
 C.2 gained a prerequisite step to add `cache_line_size: u16 = 64`
 with bounded-and-power-of-2 comptime asserts.
@@ -403,7 +403,7 @@ ping). What survived into our port:
 Total: ~70 of ~280 lines = ~25% survival. The `devhub_metrics` body
 (the actual orchestrator) is framework-specific and was written fresh.
 
-### DR on `framework/bench.zig` drift
+### DR on `dte/bench.zig` drift
 
 The pre-phase-0 harness used `std.time.Timer` and returned `u64`
 nanoseconds, TB used `TimeOS` + `Duration`. The outer shape matched

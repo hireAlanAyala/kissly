@@ -17,18 +17,18 @@
 //! and the connections' with them, are checked after every tick.
 
 const std = @import("std");
-const failure_record = @import("framework/failure_record.zig");
+const failure_record = @import("dte/failure_record.zig");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
-const auth = @import("framework/auth.zig");
-const constants = @import("framework/constants.zig");
-const http = @import("framework/http.zig");
-const http_response = @import("framework/http_response.zig");
-const sse = @import("framework/sse.zig");
-const marks = @import("framework/marks.zig");
+const auth = @import("dte/auth.zig");
+const constants = @import("dte/constants.zig");
+const http = @import("dte/http.zig");
+const http_response = @import("dte/http_response.zig");
+const sse = @import("dte/sse.zig");
+const marks = @import("dte/marks.zig");
 const stdx = @import("stdx");
-const storage = @import("framework/storage.zig");
+const storage = @import("dte/storage.zig");
 const Trace = @import("trace.zig");
 const SimIO = @import("sim_io.zig").SimIO;
 const test_key = @import("sim_io.zig").test_key;

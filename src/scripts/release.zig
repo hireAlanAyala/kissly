@@ -50,7 +50,7 @@ const log = std.log;
 const assert = std.debug.assert;
 
 const Shell = @import("../shell.zig");
-const multiversion = @import("../framework/multiversion.zig");
+const multiversion = @import("../dte/multiversion.zig");
 const changelog = @import("./changelog.zig");
 
 const MiB = stdx.MiB;

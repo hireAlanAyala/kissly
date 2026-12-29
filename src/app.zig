@@ -7,12 +7,12 @@
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const state_machine = @import("state_machine.zig");
-const http = @import("framework/http.zig");
-const auth = @import("framework/auth.zig");
-const constants = @import("framework/constants.zig");
-const marks = @import("framework/marks.zig");
+const http = @import("dte/http.zig");
+const auth = @import("dte/auth.zig");
+const constants = @import("dte/constants.zig");
+const marks = @import("dte/marks.zig");
 const PRNG = @import("stdx").PRNG;
 
 const log = marks.wrap_log(std.log.scoped(.app));
@@ -22,14 +22,14 @@ const log = marks.wrap_log(std.log.scoped(.app));
 // optionally, a body limit and a schema. Nothing here knows which
 // project it is.
 const project = @import("project");
-const project_shapes = @import("framework/project.zig");
-const route_table = @import("framework/route_table.zig");
-const framework_files = @import("framework/files.zig");
-const migrations = @import("framework/migrations.zig");
-const fw_message = @import("framework/message.zig");
-const SqliteStorageType = @import("framework/storage.zig").SqliteStorageType;
-const HandlerDispatchType = @import("framework/handler_dispatch.zig").HandlerDispatchType;
-const fw_worker = @import("framework/worker.zig");
+const project_shapes = @import("dte/project.zig");
+const route_table = @import("dte/route_table.zig");
+const framework_files = @import("dte/files.zig");
+const migrations = @import("dte/migrations.zig");
+const fw_message = @import("dte/message.zig");
+const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
+const HandlerDispatchType = @import("dte/handler_dispatch.zig").HandlerDispatchType;
+const fw_worker = @import("dte/worker.zig");
 
 pub const Operation = project.Operation;
 pub const Status = project.Status;
@@ -172,7 +172,7 @@ comptime {
 pub const build_digest: u128 = project.build_digest;
 
 /// The queries the server runs itself before a sidecar handler, by
-/// operation value (see `framework/project.zig`).
+/// operation value (see `dte/project.zig`).
 pub const prefetch_specs = project.prefetch_specs(project_shapes.PrefetchSpec);
 
 comptime {
@@ -180,7 +180,7 @@ comptime {
 }
 
 /// Each worker's timeout in milliseconds, by operation value: its
-/// `// timeout` directive's (see `framework/project.zig`).
+/// `// timeout` directive's (see `dte/project.zig`).
 pub const worker_timeouts_ms = project.worker_timeouts_ms;
 
 comptime {
@@ -198,12 +198,12 @@ pub fn worker_timeout_ticks(operation: Operation) u32 {
 
 /// Each worker's failure operation, by operation value: its `// failed`
 /// directive's, what the framework submits when a run of it fails; null
-/// for what is not a worker (see `framework/project.zig`).
+/// for what is not a worker (see `dte/project.zig`).
 pub const worker_failures = project.worker_failures;
 
 /// The operations each worker's body names, by operation value, in
 /// value order: what a run of it may submit; empty for what is not a
-/// worker (see `framework/project.zig`).
+/// worker (see `dte/project.zig`).
 pub const worker_operations = project.worker_operations;
 
 comptime {
@@ -348,7 +348,7 @@ comptime {
 
 /// Each cron's interval in milliseconds, by operation value: its
 /// `// every` directive's; null for what is not a cron (see
-/// `framework/project.zig`). The one record of which operations are
+/// `dte/project.zig`). The one record of which operations are
 /// crons: the server's schedule is built from it, and the order of the
 /// crons in it is the order ties are broken in (`cron.zig`).
 pub const cron_intervals_ms = project.cron_intervals_ms;
@@ -387,7 +387,7 @@ pub fn is_cron(operation: Operation) bool {
 }
 
 /// Whether each operation is live, by operation value: its route has
-/// `// live` (see `framework/project.zig`).
+/// `// live` (see `dte/project.zig`).
 pub const live_operations = project.live_operations;
 
 comptime {
@@ -396,7 +396,7 @@ comptime {
 
 /// The names each operation's prefetch returns its queries under, by
 /// operation value, in order: what the handlers call a CALL's row sets
-/// (see `framework/project.zig`). Read by the CALL text
+/// (see `dte/project.zig`). Read by the CALL text
 /// (`call_text.zig`), never by the server's pipeline.
 pub const prefetch_keys = project.prefetch_keys;
 
@@ -406,7 +406,7 @@ comptime {
 
 /// The statuses each operation's handle may return, by operation value:
 /// a sidecar's answer that names another fails
-/// (`framework/sidecar_answer.zig`).
+/// (`dte/sidecar_answer.zig`).
 pub const operation_statuses = project.operation_statuses;
 
 comptime {
@@ -436,7 +436,7 @@ comptime {
 }
 
 /// The browser engine of the project's pages (`docs/plans/client-travel.md`,
-/// `framework/server_answers.zig`). `engine_build`: the digest of the
+/// `dte/server_answers.zig`). `engine_build`: the digest of the
 /// engine's file the project was built with, the build every answer of
 /// the engine is stamped with and every call states (`Engine-Build`);
 /// the engine's file is served at `/engine-<build>.js`. `engine_pages`:
@@ -472,12 +472,12 @@ comptime {
 }
 
 /// The files the server serves from its own binary
-/// (`framework/files.zig`): the engine's one file and the files of the
+/// (`dte/files.zig`): the engine's one file and the files of the
 /// project's `assets/` directory, each at an address that holds its
 /// digest, sorted by address. The build writes the table into the
 /// project file with the files beside it; none when the project
 /// declares none. Checked where the server binds it
-/// (`framework/server_files.zig`).
+/// (`dte/server_files.zig`).
 pub const files: []const framework_files.File = if (@hasDecl(project, "files"))
     project.files(framework_files.File)
 else
@@ -514,7 +514,7 @@ comptime {
 /// The runtime `if (sidecar)` checks in handler_prefetch/execute/render
 /// are intentional. The sidecar decision is a framework orchestration
 /// concern (CALL/RESULT protocol, async epoll, state management), not
-/// a dispatch concern. The dispatch (framework/handler_dispatch.zig)
+/// a dispatch concern. The dispatch (dte/handler_dispatch.zig)
 /// is pure: handler module → function call. Moving the sidecar logic
 /// into it would couple it to the protocol layer.
 ///
@@ -554,7 +554,7 @@ pub var fault_busy_ratio: PRNG.Ratio = PRNG.Ratio.zero();
 pub fn HandlersType(comptime StorageParam: type) type {
     return struct {
         pub const Cache = PrefetchCache;
-        pub const FwCtx = @import("framework/handler.zig")
+        pub const FwCtx = @import("dte/handler.zig")
             .FrameworkCtxType(Identity);
 
         pub fn is_handler_pending(_: *const @This()) bool {
@@ -606,7 +606,7 @@ pub fn HandlersType(comptime StorageParam: type) type {
             raw_path: []const u8,
             body: []const u8,
         ) ?Message {
-            const parse = @import("framework/parse.zig");
+            const parse = @import("dte/parse.zig");
 
             const query_sep = std.mem.indexOfScalar(u8, raw_path, '?');
             const path = if (query_sep) |q| raw_path[0..q] else raw_path;
@@ -766,7 +766,7 @@ fn validateHandlersInterface(comptime H: type) void {
 // everyone else consumes. Same as TigerBeetle's vsr.zig.
 /// The project's tables, `schema.sql` and `migrations/` as the build
 /// read them; none when the project has neither, and its server then
-/// refuses a database that has tables (`framework/migrations.zig`).
+/// refuses a database that has tables (`dte/migrations.zig`).
 pub const schema: migrations.Schema = if (@hasDecl(project, "schema"))
     project.schema(migrations.Schema, migrations.Migration)
 else
@@ -778,7 +778,7 @@ pub const Storage = SqliteStorageType(schema);
 /// benchmarks). SM is handler-agnostic — pure framework services.
 pub const SM = state_machine.StateMachineType(Storage);
 
-pub const Wal = @import("framework/wal.zig").WalType(Operation);
+pub const Wal = @import("dte/wal.zig").WalType(Operation);
 
 /// Translate an HTTP request into a typed Message. Returns null if the
 /// request doesn't map to a valid operation.
@@ -832,7 +832,7 @@ pub fn render_buf_for_response(send_buf: []u8, client: http.Client) []u8 {
     };
 }
 
-const http_response = @import("framework/http_response.zig");
+const http_response = @import("dte/http_response.zig");
 
 /// The most bytes of page a navigation's answer can carry, for the
 /// buffer it is encoded into: a connection's own, or a large one
@@ -853,7 +853,7 @@ pub const CommitResult = struct {
 
 /// Encode a navigation's answer — shared by native and sidecar
 /// pipelines: the cookie header, and `html` behind its backfilled
-/// headers. The engine's answers are `framework/server_answers.zig`'s.
+/// headers. The engine's answers are `dte/server_answers.zig`'s.
 pub fn encode_response(
     status: Status,
     html: []const u8,

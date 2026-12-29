@@ -25,7 +25,7 @@
 //!     a path that should 404 is matching, that's a correctness
 //!     regression, not performance.
 //!   - `bench.assert_budget` call (flaw fix — documented in
-//!     `framework/bench.zig`).
+//!     `dte/bench.zig`).
 //!
 //! **External commitment:** scanner → generated-table contract.
 //! Matcher implementation is plastic; interface (method+path →
@@ -47,10 +47,10 @@ pub const dte = @import("dte.zig");
 
 const stdx = @import("stdx");
 
-const Bench = @import("framework/bench.zig");
+const Bench = @import("dte/bench.zig");
 
-const http = @import("framework/http.zig");
-const route_table = @import("framework/route_table.zig");
+const http = @import("dte/http.zig");
+const route_table = @import("dte/route_table.zig");
 const message = @import("project").message;
 const gen = @import("app.zig");
 

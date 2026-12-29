@@ -97,7 +97,7 @@
 export const failureId = 'engine-failure'
 
 // What a notice of the framework says was done, by its marker (the value of
-// `data-framework-failure`, src/framework/failure_page.zig), never by its
+// `data-framework-failure`, src/dte/failure_page.zig), never by its
 // words. The server gives the four of the second group only where the
 // action's transaction was never begun or was rolled back, and the first
 // only after its commit. A marker that is none of these says nothing.

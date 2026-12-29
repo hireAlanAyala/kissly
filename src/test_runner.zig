@@ -13,7 +13,7 @@
 //!   - A test has a time limit, kept by the kernel: a loop that never
 //!     ends and a wait that nothing answers fail like any other.
 //!   - The coverage mark a failed test left set is cleared, so that what
-//!     is read is that failure (`framework/marks.zig`).
+//!     is read is that failure (`dte/marks.zig`).
 //!   - One program can be run as several processes that share its tests
 //!     (`--shared=`): each takes the next one nobody has, and writes
 //!     down what it ran, for the build to check (`test_shared` in
@@ -63,7 +63,7 @@ var shared_record: std.fs.File = undefined;
 var part: stdx.Part = .whole;
 
 /// Set by what a test may leave behind when it fails and the next test
-/// is not to find: `framework/marks.zig` (ours).
+/// is not to find: `dte/marks.zig` (ours).
 pub var after_failure: ?*const fn () void = null;
 
 pub const std_options: std.Options = .{

@@ -20,8 +20,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 const project_tests = @import("project_tests.zig");
-const failure_record = @import("framework/failure_record.zig");
-const http = @import("framework/http.zig");
+const failure_record = @import("dte/failure_record.zig");
+const http = @import("dte/http.zig");
 const Shell = @import("shell.zig");
 
 const ProjectServer = project_tests.ProjectServer;

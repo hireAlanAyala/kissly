@@ -1,8 +1,8 @@
 const std = @import("std");
 const assert = std.debug.assert;
-const constants = @import("framework/constants.zig");
+const constants = @import("dte/constants.zig");
 const project = @import("project");
-const project_shapes = @import("framework/project.zig");
+const project_shapes = @import("dte/project.zig");
 
 /// Domain types — imported directly, same as TB's trace/event.zig
 /// imports from tigerbeetle.zig, vsr.zig, and state_machine.zig.
@@ -11,7 +11,7 @@ pub const Operation = project.Operation;
 pub const Status = project.Status;
 /// Ours: how a request, worker completion or cron run the server gave
 /// up on ended (the failure counters below).
-pub const CancelOutcome = @import("framework/server.zig").CancelOutcome;
+pub const CancelOutcome = @import("dte/server.zig").CancelOutcome;
 
 /// Maps an exhaustive enum value from an enum type that might potentially start with a non-zero
 /// value or be sparse to a continuous index that fits within enum_count().
@@ -48,12 +48,12 @@ fn enum_count(EnumOrUnion: type) u16 {
     return Enum.fields.len;
 }
 
-/// Pipeline stage identifier — re-export of `framework/server.zig`'s
+/// Pipeline stage identifier — re-export of `dte/server.zig`'s
 /// `CommitStage` so the dispatch state machine and the tracer share
 /// one source. Mirrors TB at `trace/event.zig:9` which imports
 /// `CommitStage` from `vsr/replica.zig`. Adding a stage to the server
 /// automatically extends the tracer.
-pub const Stage = @import("framework/server.zig").CommitStage;
+pub const Stage = @import("dte/server.zig").CommitStage;
 
 /// Sidecar CALL function — the 4 protocol round-trips.
 pub const CallFunction = enum {
@@ -402,7 +402,7 @@ pub const EventMetric = union(enum) {
     streams_ended_failing,
     streams_ended_send_overdue,
 
-    // Ours: connections the server ended (`framework/connection_bounds.zig`):
+    // Ours: connections the server ended (`dte/connection_bounds.zig`):
     // idle for their time, idle longest when a client waited for a place,
     // their request not whole in time, their answer read too slowly.
     connections_ended_idle,
@@ -410,7 +410,7 @@ pub const EventMetric = union(enum) {
     connections_ended_request_late,
     connections_ended_send_slow,
 
-    // Ours: the failure record (`framework/failure_record.zig`). The
+    // Ours: the failure record (`dte/failure_record.zig`). The
     // records written, those dropped past the bound of a tick
     // (`failure_records_per_tick_max`), and those whose write failed.
     failure_records_written,

@@ -32,7 +32,7 @@
 
 // Whether this process has one processor and no more, read once as the
 // addon is loaded, which is as the process starts. The server reads its
-// own, the same way (src/framework/processor.zig, which says why, and what
+// own, the same way (src/dte/processor.zig, which says why, and what
 // one reading at the start leaves out). When the kernel does not say (more
 // processors than a set holds), it is not one. macOS holds no process to a
 // processor.
@@ -711,7 +711,7 @@ static napi_value worker_finish_nothing(napi_env env, napi_callback_info info) {
 
 // Module init. The CRC's three-way pair assertion against Zig and TS
 // (`handoff_crc_self_test`): the same vector is asserted in
-// framework/worker_dispatch.zig ("CRC32 cross-language test vector")
+// dte/worker_dispatch.zig ("CRC32 cross-language test vector")
 // and packages/ts/src/shm_layout.ts (selfTest at module load).
 static napi_value init(napi_env env, napi_value exports) {
   handoff_crc_self_test();

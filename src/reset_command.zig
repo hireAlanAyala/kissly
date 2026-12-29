@@ -4,7 +4,7 @@
 //! The one command that deletes a database, and so the one that asks whose
 //! it is. The folder is the project's own, as `.framework` names it, which
 //! may be a site's: a developer had it name one to look into a fault. So
-//! the database itself is asked (`framework/data_mark.zig`). It deletes
+//! the database itself is asked (`dte/data_mark.zig`). It deletes
 //! what says that `dev`, or `start --development`, made it, and nothing
 //! else: not a site's, not one that says nothing (made before there was a
 //! mark, or by another program), and not one whose mark cannot be read.
@@ -31,14 +31,14 @@ const assert = std.debug.assert;
 const posix = std.posix;
 
 const data_folder = @import("data_folder.zig");
-const data_mark = @import("framework/data_mark.zig");
-const database_copy = @import("framework/database_copy.zig");
-const database_lock = @import("framework/database_lock.zig");
-const migrations = @import("framework/migrations.zig");
-const pack_folder = @import("framework/pack_folder.zig");
+const data_mark = @import("dte/data_mark.zig");
+const database_copy = @import("dte/database_copy.zig");
+const database_lock = @import("dte/database_lock.zig");
+const migrations = @import("dte/migrations.zig");
+const pack_folder = @import("dte/pack_folder.zig");
 const pack_start = @import("pack_start.zig");
-const wal_suffix = @import("framework/wal.zig").file_suffix;
-const c = @import("framework/sqlite.zig").c;
+const wal_suffix = @import("dte/wal.zig").file_suffix;
+const c = @import("dte/sqlite.zig").c;
 
 pub const Error = error{ Refused, OutOfMemory } || std.io.AnyWriter.Error;
 

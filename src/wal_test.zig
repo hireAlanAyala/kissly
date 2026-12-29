@@ -1,17 +1,17 @@
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const stdx = @import("stdx");
 const testing = std.testing;
 const assert = std.debug.assert;
-const wal_mod = @import("framework/wal.zig");
+const wal_mod = @import("dte/wal.zig");
 const Wal = wal_mod.WalType(Operation);
-const pd = @import("framework/pending_dispatch.zig");
+const pd = @import("dte/pending_dispatch.zig");
 const wt = @import("wal_testing.zig");
-const checksum = @import("framework/checksum.zig").checksum;
-const protocol = @import("framework/protocol.zig");
-const marks = @import("framework/marks.zig");
-const pack_fields = @import("framework/pack_fields.zig");
-const revocations = @import("framework/revocations.zig");
+const checksum = @import("dte/checksum.zig").checksum;
+const protocol = @import("dte/protocol.zig");
+const marks = @import("dte/marks.zig");
+const pack_fields = @import("dte/pack_fields.zig");
+const revocations = @import("dte/revocations.zig");
 
 /// The log and the pending index are the framework's and take any
 /// project's operations. These are this file's own: two that dispatch,

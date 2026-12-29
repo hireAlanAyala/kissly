@@ -1,5 +1,5 @@
 //! Files fuzzer: the files a server serves from its own binary
-//! (`framework/files.zig`, `server_files.zig`, `connection_files.zig`),
+//! (`dte/files.zig`, `server_files.zig`, `connection_files.zig`),
 //! asked for among other requests through the whole server, in
 //! `fuzz-sidecar` (the sidecar simulation's project declares eight
 //! files, from no bytes to 4 MiB, three of them one send's size and a
@@ -24,7 +24,7 @@
 //! second (its headers, or its body), or is answered and stays, or reads a
 //! few bytes a second of a file, or sends a write and waits for its
 //! answer; one ended comes back. Each but the last is ended within its
-//! bound (`framework/connection_bounds.zig`), no idle one keeps
+//! bound (`dte/connection_bounds.zig`), no idle one keeps
 //! a place that somebody waits for, and the clients above are still
 //! answered whole: one of theirs is ended only if it was idle for a second
 //! with every place taken, and a request that had reached the server by
@@ -58,11 +58,11 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const App = @import("app.zig");
-const constants = @import("framework/constants.zig");
-const failure_page = @import("framework/failure_page.zig");
-const files = @import("framework/files.zig");
+const constants = @import("dte/constants.zig");
+const failure_page = @import("dte/failure_page.zig");
+const files = @import("dte/files.zig");
 const fuzz = @import("fuzz_lib.zig");
-const http = @import("framework/http.zig");
+const http = @import("dte/http.zig");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const SimIO = @import("sim_io.zig").SimIO;
 const PRNG = stdx.PRNG;
@@ -694,7 +694,7 @@ fn request_send(env: *Env, client: *Client, io_index: usize, kind: Kind) void {
     if (file.bytes.len == files.file_size_max and !env.prng.chance(PRNG.ratio(1, 8))) {
         file = &App.files[0];
     }
-    const piece_max = @import("framework/connection_files.zig").piece_max;
+    const piece_max = @import("dte/connection_files.zig").piece_max;
     comptime assert(@import("project").file_piece_size == piece_max);
     const edge = file.bytes.len + 1 >= piece_max and file.bytes.len <= piece_max + 1;
     env.stats.piece_edges += @intFromBool(edge and kind == .file);

@@ -47,7 +47,7 @@ comptime {
 pub const sidecar_count_default: u8 = 1;
 pub const pipeline_slots_default: u8 = 4;
 /// Provisional: see `response_large_buffers_max` in
-/// `src/framework/constants.zig`, which says what is to be measured.
+/// `src/dte/constants.zig`, which says what is to be measured.
 pub const response_large_buffers_default: u8 = 8;
 pub const release_default = "65535.0.0";
 pub const release_client_min_default = "0.0.0";
@@ -79,7 +79,7 @@ pub fn sqlite_link(step: *std.Build.Step.Compile) void {
 
 pub fn stdx_module_add(b: *std.Build) *std.Build.Module {
     return b.addModule("stdx", .{
-        .root_source_file = b.path("src/framework/stdx/stdx.zig"),
+        .root_source_file = b.path("src/dte/stdx/stdx.zig"),
     });
 }
 

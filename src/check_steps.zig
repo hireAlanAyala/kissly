@@ -40,12 +40,12 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const http = @import("framework/http.zig");
-const json_check = @import("framework/json_check.zig");
-const pack_name = @import("framework/pack_name.zig");
-const pack_store = @import("framework/pack_store.zig");
-const parse_bytes = @import("framework/parse.zig");
-const protocol = @import("framework/protocol.zig");
+const http = @import("dte/http.zig");
+const json_check = @import("dte/json_check.zig");
+const pack_name = @import("dte/pack_name.zig");
+const pack_store = @import("dte/pack_store.zig");
+const parse_bytes = @import("dte/parse.zig");
+const protocol = @import("dte/protocol.zig");
 const check_refusal = @import("check_refusal.zig");
 
 const Refusals = check_refusal.Refusals;
@@ -457,7 +457,7 @@ pub const RunsLate = struct {
 pub const kept_folder = "kept/";
 
 /// The most bytes of a kept file's name between its number and `.sql`,
-/// as a migration's (`framework/migrations.zig`, `label_size_max`): a
+/// as a migration's (`dte/migrations.zig`, `label_size_max`): a
 /// kept file is named as the migration its rows are of is numbered.
 pub const kept_label_size_max = 64;
 

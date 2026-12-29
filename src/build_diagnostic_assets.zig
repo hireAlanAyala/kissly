@@ -2,11 +2,11 @@
 //! (`client_assets.zig`): the words of every `asset` kind of
 //! `build_diagnostic.zig`, gathered there with the others. The rules and
 //! why each exists: `docs/plans/client-travel.md`, section 4, and
-//! `framework/files.zig` for the limits.
+//! `dte/files.zig` for the limits.
 
 const std = @import("std");
 const diagnostic = @import("build_diagnostic.zig");
-const files = @import("framework/files.zig");
+const files = @import("dte/files.zig");
 
 const Text = diagnostic.Text;
 

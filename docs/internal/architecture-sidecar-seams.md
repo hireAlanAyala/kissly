@@ -101,8 +101,8 @@ where"). When a process ends:
 
 | File | Role |
 |---|---|
-| framework/message_bus.zig | Multi-connection bus, active routing, pool |
-| framework/server.zig | READY tracking, failover, timeout enforcement |
+| dte/message_bus.zig | Multi-connection bus, active routing, pool |
+| dte/server.zig | READY tracking, failover, timeout enforcement |
 | supervisor.zig | N processes, spawn/reap/respawn |
 | sidecar.zig | SidecarClientType(Bus) — protocol state machine |
 | sidecar_handlers.zig | SidecarHandlersType(Storage, Bus) |

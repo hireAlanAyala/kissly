@@ -211,6 +211,6 @@ body in the answer; a body limit per route; sending a signed call by hand.
 About 2,000 lines, over half tests. New: `framework/service_signature.zig`
 (schemes, generated vectors, a fuzzer also in `cfo.zig`),
 `sim_sidecar_services.zig`. Changed: the scanner and its diagnostics,
-`framework/project.zig`, `app.zig`, `http.zig`, `http_response.zig`,
+`dte/project.zig`, `app.zig`, `http.zig`, `http_response.zig`,
 `server.zig`, `server_answers.zig`, `server_failures.zig`, `main.zig`,
 `supervisor.zig`, `dispatch.ts`, `codegen.ts`, both 200 decisions, a guide.

@@ -25,7 +25,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const check_random_tables = @import("check_random_tables.zig");
 const check_steps = @import("check_steps.zig");
-const http = @import("framework/http.zig");
+const http = @import("dte/http.zig");
 const stdx = @import("stdx");
 
 const json = std.json;

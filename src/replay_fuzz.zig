@@ -10,22 +10,22 @@
 //! Follows TigerBeetle's fuzz pattern: library called by fuzz_tests.zig.
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const assert = std.debug.assert;
-const constants = @import("framework/constants.zig");
-const wal_mod = @import("framework/wal.zig");
+const constants = @import("dte/constants.zig");
+const wal_mod = @import("dte/wal.zig");
 const wt = @import("wal_testing.zig");
 const Storage = @import("app.zig").Storage;
 const replay = @import("replay.zig");
-const revocations = @import("framework/revocations.zig");
-const pack_fields = @import("framework/pack_fields.zig");
-const pack_name = @import("framework/pack_name.zig");
-const storage_packs = @import("framework/storage_packs.zig");
+const revocations = @import("dte/revocations.zig");
+const pack_fields = @import("dte/pack_fields.zig");
+const pack_name = @import("dte/pack_name.zig");
+const storage_packs = @import("dte/storage_packs.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 
-const pd = @import("framework/pending_dispatch.zig");
+const pd = @import("dte/pending_dispatch.zig");
 const DispatchId = pd.DispatchId;
 
 const Wal = wal_mod.WalType(Operation);

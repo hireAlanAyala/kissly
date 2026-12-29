@@ -1,6 +1,6 @@
 # Decision: a server that was just started holds its first visitors
 
-2026-12-28. The code: `src/framework/first_start.zig`, carried out by
+2026-12-28. The code: `src/dte/first_start.zig`, carried out by
 `first_start_check` in `src/main.zig`.
 
 ## What was wrong

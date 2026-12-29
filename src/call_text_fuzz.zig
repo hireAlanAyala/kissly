@@ -21,11 +21,11 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const protocol = @import("framework/protocol.zig");
-const http = @import("framework/http.zig");
-const pack_fields = @import("framework/pack_fields.zig");
-const pack_name = @import("framework/pack_name.zig");
-const handler_random = @import("framework/handler_random.zig");
+const protocol = @import("dte/protocol.zig");
+const http = @import("dte/http.zig");
+const pack_fields = @import("dte/pack_fields.zig");
+const pack_name = @import("dte/pack_name.zig");
+const handler_random = @import("dte/handler_random.zig");
 const call_text = @import("call_text.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");

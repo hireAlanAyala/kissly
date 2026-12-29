@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const stdx = @import("stdx");
-const start_error = @import("framework/start_error.zig");
+const start_error = @import("dte/start_error.zig");
 
 /// What can be searched for, and never changes its meaning. A name that is
 /// a start's too (`start_error.zig`), or the flags' (`stdx.FlagsError`),

@@ -2,7 +2,7 @@
 // route). Values are drawn by name from the
 // operation's seed, which every CALL of the operation carries
 // (answer.ts, operationContextRead). The derivation is the framework's,
-// specified in src/framework/handler_random.zig and
+// specified in src/dte/handler_random.zig and
 // docs/internal/decision-handler-random.md; this file implements it and
 // passes the vectors that file writes (packages/vectors/random_vectors.json).
 //

@@ -70,7 +70,7 @@ else.
   (`commit_render_sidecar`, the branch with no connection).
 - **TypeScript only.** A `[cron]` in a Zig file is refused by the build.
 
-### The schedule (`src/framework/cron.zig`)
+### The schedule (`src/dte/cron.zig`)
 
 A pure state machine: no IO, no clock, no project types. It is given
 each cron's interval in ticks at init and the server's tick at every
@@ -98,7 +98,7 @@ starts (`start`) and how it ended (`finish`).
   count unchanged, and the server starts no cron that writes until it
   takes saves (`decision-database.md`, "A server that takes no saves").
 
-### The server's side (`src/framework/server.zig`)
+### The server's side (`src/dte/server.zig`)
 
 - **Where a run is tried.** In `resume_mutation_waiter`, after the
   operations for workers' ends (`submitted_start`; worker completions

@@ -29,7 +29,7 @@
 //!
 //! CRC covers len_bytes ++ payload_bytes (TB convention — corrupted
 //! length produces CRC mismatch, not garbage read). See
-//! framework/shm_layout.zig:crc_frame for the shared helper.
+//! dte/shm_layout.zig:crc_frame for the shared helper.
 
 const std = @import("std");
 const stdx = @import("stdx");

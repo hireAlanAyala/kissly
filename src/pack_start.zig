@@ -19,21 +19,21 @@
 //! core dump (`core_dumps_off`).
 
 const std = @import("std");
-const start_error = @import("framework/start_error.zig");
+const start_error = @import("dte/start_error.zig");
 const assert = std.debug.assert;
 
-const auth = @import("framework/auth.zig");
-const connection_upload = @import("framework/connection_upload.zig");
-const pack_name = @import("framework/pack_name.zig");
-const pack_sign = @import("framework/pack_sign.zig");
-const pack_store = @import("framework/pack_store.zig");
-const server_packs = @import("framework/server_packs.zig");
-const pack_admission = @import("framework/pack_admission.zig");
+const auth = @import("dte/auth.zig");
+const connection_upload = @import("dte/connection_upload.zig");
+const pack_name = @import("dte/pack_name.zig");
+const pack_sign = @import("dte/pack_sign.zig");
+const pack_store = @import("dte/pack_store.zig");
+const server_packs = @import("dte/server_packs.zig");
+const pack_admission = @import("dte/pack_admission.zig");
 pub const Limits = pack_admission.Limits;
 const Account = pack_sign.Account;
-const Cloud = @import("framework/pack_cloud.zig").Cloud;
-const CloudOptions = @import("framework/pack_cloud.zig").Options;
-const Folder = @import("framework/pack_folder.zig").Folder;
+const Cloud = @import("dte/pack_cloud.zig").Cloud;
+const CloudOptions = @import("dte/pack_cloud.zig").Options;
+const Folder = @import("dte/pack_folder.zig").Folder;
 
 const log = std.log.scoped(.main);
 
@@ -117,7 +117,7 @@ pub fn delete_days_read(writer: anytype, given: *const DeleteDays) !?u32 {
     return days;
 }
 
-const delete_days_max = @import("framework/server_packs_erase.zig").days_max;
+const delete_days_max = @import("dte/server_packs_erase.zig").days_max;
 
 pub const HourLimits = struct {
     /// Whether the application packs files (`App.uses_pack`).
@@ -509,8 +509,8 @@ fn refused_help(code: []const u8) []const u8 {
 // =====================================================================
 
 const testing = std.testing;
-const bucket_server = @import("framework/testing/bucket_server.zig");
-const pack_call = @import("framework/pack_call.zig");
+const bucket_server = @import("dte/testing/bucket_server.zig");
+const pack_call = @import("dte/pack_call.zig");
 
 test "pack start: the days a deleted file's bytes are kept, and what is refused" {
     var text = std.ArrayList(u8).init(testing.allocator);

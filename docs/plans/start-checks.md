@@ -263,7 +263,7 @@ will find what this page missed.
 
 ## What was not verified
 
-- `src/framework/secrets.zig` could not be read from this session (a rule
+- `src/dte/secrets.zig` could not be read from this session (a rule
   of the session blocks the path). What it does is taken from the guide and
   from its callers.
 - That `access()` passes and the write then fails under systemd's

@@ -41,7 +41,7 @@ Kept as "operation", because a tool or the user's own code parses it:
 - "the operations file" in the scanner's errors about `operations.json`
   and "operation registry" in the pairing refusal: both name that file.
 - Diagnostics that check the generated project file
-  (`framework/project.zig`): they speak of its fields.
+  (`dte/project.zig`): they speak of its fields.
 - The SDK's internal names (`OperationKind`, `OperationValues`,
   `OperationCall`, parameters and locals), which are not exported.
 - `docs/internal/`, `docs/plans/` and `HANDOFF.md`: history.

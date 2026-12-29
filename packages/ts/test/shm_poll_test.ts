@@ -296,7 +296,7 @@ function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf)
 
 // --- The hand-off's vectors (transport_vectors.json): each request case's
 // server steps played into a region, and this poll held to the words and
-// outcomes of the reference process (src/framework/shm_process.zig). A
+// outcomes of the reference process (src/dte/shm_process.zig). A
 // run's answer is given from inside the poll's callback, with what the
 // server did while it ran played first; a run whose process never
 // finishes leaves the rest of its case to the server.

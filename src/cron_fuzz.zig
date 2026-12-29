@@ -1,4 +1,4 @@
-//! Cron schedule fuzzer: the schedule (`framework/cron.zig`) against a
+//! Cron schedule fuzzer: the schedule (`dte/cron.zig`) against a
 //! model of its rules, written the plain way.
 //!
 //! The model keeps each cron's time as an absolute tick in 64 bits: the
@@ -19,8 +19,8 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const constants = @import("framework/constants.zig");
-const cron = @import("framework/cron.zig");
+const constants = @import("dte/constants.zig");
+const cron = @import("dte/cron.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const PRNG = @import("stdx").PRNG;
 

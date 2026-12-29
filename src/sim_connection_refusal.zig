@@ -19,13 +19,13 @@ const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 const App = @import("app.zig");
 const SimIO = @import("sim_io.zig").SimIO;
-const ConnectionType = @import("framework/connection.zig").ConnectionType;
-const connection_bounds = @import("framework/connection_bounds.zig");
-const constants = @import("framework/constants.zig");
-const failure_page = @import("framework/failure_page.zig");
-const http = @import("framework/http.zig");
-const ResponsePool = @import("framework/response_pool.zig").ResponsePool;
-const marks = @import("framework/marks.zig");
+const ConnectionType = @import("dte/connection.zig").ConnectionType;
+const connection_bounds = @import("dte/connection_bounds.zig");
+const constants = @import("dte/constants.zig");
+const failure_page = @import("dte/failure_page.zig");
+const http = @import("dte/http.zig");
+const ResponsePool = @import("dte/response_pool.zig").ResponsePool;
+const marks = @import("dte/marks.zig");
 
 /// The browser engine's build the server under test is of.
 const build: u128 = 0xb11d;

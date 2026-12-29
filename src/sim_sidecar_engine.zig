@@ -1,6 +1,6 @@
 //! Sidecar sim tests: the browser engine's answers
 //! (`docs/plans/client-travel.md`, sections 3 to 5;
-//! `framework/server_answers.zig`, `framework/client_wire.zig`). The project
+//! `dte/server_answers.zig`, `dte/client_wire.zig`). The project
 //! of the simulation declares an engine (`sim_sidecar_project.zig`): a
 //! build, and two pages that use it.
 //!
@@ -24,15 +24,15 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const App = @import("app.zig");
-const constants = @import("framework/constants.zig");
-const failure_page = @import("framework/failure_page.zig");
-const failure_record = @import("framework/failure_record.zig");
-const marks = @import("framework/marks.zig");
-const http = @import("framework/http.zig");
-const http_response = @import("framework/http_response.zig");
-const client_wire = @import("framework/client_wire.zig");
-const protocol = @import("framework/protocol.zig");
-const sse = @import("framework/sse.zig");
+const constants = @import("dte/constants.zig");
+const failure_page = @import("dte/failure_page.zig");
+const failure_record = @import("dte/failure_record.zig");
+const marks = @import("dte/marks.zig");
+const http = @import("dte/http.zig");
+const http_response = @import("dte/http_response.zig");
+const client_wire = @import("dte/client_wire.zig");
+const protocol = @import("dte/protocol.zig");
+const sse = @import("dte/sse.zig");
 const project = @import("project");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const streams_tests = @import("sim_sidecar_streams.zig");

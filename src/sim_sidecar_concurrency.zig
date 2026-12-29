@@ -5,12 +5,12 @@ const std = @import("std");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const assert = std.debug.assert;
 const App = @import("app.zig");
-const marks = @import("framework/marks.zig");
-const constants = @import("framework/constants.zig");
+const marks = @import("dte/marks.zig");
+const constants = @import("dte/constants.zig");
 const SimIO = @import("sim_io.zig").SimIO;
 const two_trips_path = sidecar_harness.two_trips_path;
 const native_path = sidecar_harness.native_path;
-const CommitStage = @import("framework/server.zig").CommitStage;
+const CommitStage = @import("dte/server.zig").CommitStage;
 const TestHarness = sidecar_harness.TestHarness;
 const two_slots_handle_pending = sidecar_harness.two_slots_handle_pending;
 const slots_in_stage = sidecar_harness.slots_in_stage;
@@ -1228,7 +1228,7 @@ test "requests together: a hundred to a Zig operation, answered by one drain's l
         " HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
     const count = 100;
     comptime assert(native.len * count <=
-        @import("framework/http.zig").recv_buf_size(App.request_body_max));
+        @import("dte/http.zig").recv_buf_size(App.request_body_max));
     h.io.clients[TestHarness.http_slot].recv_len = 0;
     h.io.recv_whole = true;
     for (0..count) |_| h.io.inject_bytes(TestHarness.http_slot, native);

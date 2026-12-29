@@ -10,13 +10,13 @@
 //! they are held to through the server.
 
 const std = @import("std");
-const failure_record = @import("framework/failure_record.zig");
+const failure_record = @import("dte/failure_record.zig");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
 const project = @import("project");
-const marks = @import("framework/marks.zig");
-const constants = @import("framework/constants.zig");
+const marks = @import("dte/marks.zig");
+const constants = @import("dte/constants.zig");
 const TestHarness = sidecar_harness.TestHarness;
 const slots_in_stage = sidecar_harness.slots_in_stage;
 const one_slot_handle_pending = sidecar_harness.one_slot_handle_pending;
@@ -45,7 +45,7 @@ const second_interval_ticks = App.cron_intervals_ticks[second_index];
 const cron_wait_ticks_max =
     2 * second_interval_ticks + 2 * constants.sidecar_response_timeout_ticks;
 
-fn entry(h: *TestHarness, index: u8) *const @import("framework/cron.zig").Schedule.Entry {
+fn entry(h: *TestHarness, index: u8) *const @import("dte/cron.zig").Schedule.Entry {
     return &h.server.cron_schedule.entries[index];
 }
 

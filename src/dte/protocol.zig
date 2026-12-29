@@ -398,7 +398,7 @@ comptime {
 // What a project may have of each thing it is made of. The build
 // refuses one more at the developer's line, before the server is
 // compiled (`annotation_size.zig`); the server's build holds the
-// generated tables to the same numbers (`framework/project.zig`), and
+// generated tables to the same numbers (`dte/project.zig`), and
 // what the compiler is allowed for them follows from them
 // (`project.branches_max`). A project at every one of them at once is
 // built, started and asked by the gates (`project_tests_size.zig`),

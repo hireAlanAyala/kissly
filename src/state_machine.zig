@@ -1,15 +1,15 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const App = @import("app.zig");
-const auth = @import("framework/auth.zig");
-const constants = @import("framework/constants.zig");
-const revocations = @import("framework/revocations.zig");
+const auth = @import("dte/auth.zig");
+const constants = @import("dte/constants.zig");
+const revocations = @import("dte/revocations.zig");
 const Revocations = revocations.Revocations;
 // Tracer removed from SM — owned by server. See framework/trace.zig.
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 
-const marks = @import("framework/marks.zig");
+const marks = @import("dte/marks.zig");
 const log = marks.wrap_log(std.log.scoped(.state_machine));
 
 /// Storage result — the availability contract between framework and database.
@@ -71,7 +71,7 @@ pub fn input_valid(msg: App.Message) bool {
 ///     (prefetch on slot 0 clobbers slot 1's cache).
 pub fn StateMachineType(comptime Storage: type) type {
     // Storage must define its own read/write split.
-    @import("framework/read_only_storage.zig").assertReadView(Storage);
+    @import("dte/read_only_storage.zig").assertReadView(Storage);
 
     return struct {
         const StateMachine = @This();

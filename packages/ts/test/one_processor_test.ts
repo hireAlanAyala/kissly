@@ -1,6 +1,6 @@
 // The native code gives the processor up after a look that found nothing
 // when the process has one processor, and never when it has more
-// (native/shm.c, look_empty; src/framework/processor.zig says why).
+// (native/shm.c, look_empty; src/dte/processor.zig says why).
 //
 // The answer is read as the native code is loaded, so each case is a
 // process of its own, held to its processors by taskset(1). In it the test

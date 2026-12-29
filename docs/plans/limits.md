@@ -11,8 +11,8 @@ in .framework stops the build" (10cb030), each limit's reasoning beside
 its constant). **The answers are in the code too, since da17a4c
 (2026-12-10):** no 503 or 500 is left. A request the framework cannot
 carry out gets 200 and the framework's own page
-(`src/framework/failure_page.zig`, sent by `failure_respond` in
-`src/framework/server.zig`). Two parts are not built; they are listed
+(`src/dte/failure_page.zig`, sent by `failure_respond` in
+`src/dte/server.zig`). Two parts are not built; they are listed
 under "Answers" below. Worked out on 2026-12-07 in rounds with the
 architecture chat, checked against the code by independent reviewers
 (none of their findings was refuted).
@@ -37,7 +37,7 @@ server; nothing is ever cut.
 ## The limits
 
 "Before" is the code on 2026-12-07; "Since 2026-12-09" is the code now.
-The constants are in `src/framework/protocol.zig` unless named
+The constants are in `src/dte/protocol.zig` unless named
 otherwise, and reach the TypeScript SDK through `packages/vectors`.
 
 | What | Approved | Before | Since 2026-12-09 |
@@ -106,7 +106,7 @@ The developer gets the detail in the log; the page never shows it.
 - An incoming HTTP request over the limits is answered `failed` too
   (2026-12-26; before, its connection was closed with no answer): the
   page says that what was sent is too large and names the limit
-  (`src/framework/connection_refusal.zig`). A malformed one is still
+  (`src/dte/connection_refusal.zig`). A malformed one is still
   closed unanswered.
 - Not HTTP 418: the teapot is the philosophy, not a status.
 

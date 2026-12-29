@@ -2,14 +2,14 @@
 //! operation carries the same seed; every operation (a request, one a
 //! worker's run submitted, a cron's run) has its own; and the seed is
 //! the HMAC of the operation's reference under the server's key
-//! (`framework/handler_random.zig`, `docs/internal/decision-handler-random.md`).
+//! (`dte/handler_random.zig`, `docs/internal/decision-handler-random.md`).
 
 const std = @import("std");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
-const auth = @import("framework/auth.zig");
-const handler_random = @import("framework/handler_random.zig");
+const auth = @import("dte/auth.zig");
+const handler_random = @import("dte/handler_random.zig");
 const sim_io = @import("sim_io.zig");
 const native_script = sidecar_harness.native_script;
 const native_path = sidecar_harness.native_path;

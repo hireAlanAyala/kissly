@@ -9,8 +9,8 @@
 //! (`shm_bus.zig`) of the request region, so that each keeps a symbol of
 //! its own.
 
-const shm_process = @import("framework/shm_process.zig");
-const ShmBus = @import("framework/shm_bus.zig").SharedMemoryBusType(.{ .slot_count = 4 });
+const shm_process = @import("dte/shm_process.zig");
+const ShmBus = @import("dte/shm_bus.zig").SharedMemoryBusType(.{ .slot_count = 4 });
 const SlotPair = shm_process.RequestsMap.SlotPair;
 
 /// The lowering itself: a sequentially consistent load and store of a
@@ -86,12 +86,12 @@ export fn process_worker_reply(
 /// `assignment`), the stop (`cancel`, one store), and the poll of one
 /// region (each slot's `done`, then its `turn`; the reclaim's store of
 /// `assignment`, and a query's `reply`).
-const Workers = @import("framework/worker_dispatch.zig").WorkerDispatchType(4);
+const Workers = @import("dte/worker_dispatch.zig").WorkerDispatchType(4);
 
 /// A storage whose every query fails: the poll's code, not the database.
 const ProbeStorage = struct {
     pub const QueryMode = enum { query, query_all };
-    raw_fault: @import("framework/protocol.zig").SqlFault = .sql,
+    raw_fault: @import("dte/protocol.zig").SqlFault = .sql,
 
     pub fn raw_error(_: anytype) []const u8 {
         return "the test storage refused it";

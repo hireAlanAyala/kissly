@@ -19,29 +19,29 @@ pub const scanner = @import("annotation_scanner.zig");
 // path (docs/internal/decision-project-compile.md).
 pub const app = @import("app.zig");
 pub const state_machine = @import("state_machine.zig");
-pub const storage = @import("framework/storage.zig");
-pub const handler = @import("framework/handler.zig");
-pub const worker = @import("framework/worker.zig");
-pub const html = @import("framework/html.zig");
-pub const http = @import("framework/http.zig");
-pub const io = @import("framework/io.zig");
-pub const http_response = @import("framework/http_response.zig");
-pub const message = @import("framework/message.zig");
-pub const parse = @import("framework/parse.zig");
-pub const protocol = @import("framework/protocol.zig");
-pub const vectors = @import("framework/vectors.zig");
+pub const storage = @import("dte/storage.zig");
+pub const handler = @import("dte/handler.zig");
+pub const worker = @import("dte/worker.zig");
+pub const html = @import("dte/html.zig");
+pub const http = @import("dte/http.zig");
+pub const io = @import("dte/io.zig");
+pub const http_response = @import("dte/http_response.zig");
+pub const message = @import("dte/message.zig");
+pub const parse = @import("dte/parse.zig");
+pub const protocol = @import("dte/protocol.zig");
+pub const vectors = @import("dte/vectors.zig");
 // A project's load generator tells the framework's failure page from a
 // handler's page by it (`examples/ecommerce-zig/benchmark_load.zig`).
-pub const failure_page = @import("framework/failure_page.zig");
+pub const failure_page = @import("dte/failure_page.zig");
 pub const BenchmarkArgs = @import("benchmark_driver.zig").BenchmarkArgs;
 
 // Release engineering (Phase 1+ — landed across commits 6013ea2..d6e0e7e).
 // Only re-export what consumers outside the framework/ module actually use;
-// internal-to-multiversion symbols stay scoped to framework/multiversion.zig.
+// internal-to-multiversion symbols stay scoped to dte/multiversion.zig.
 // Add more re-exports here when a real consumer outside the framework
 // imports them. Auditors should be able to grep `dte.X` for every
 // public symbol and find a real call site.
-const multiversion = @import("framework/multiversion.zig");
+const multiversion = @import("dte/multiversion.zig");
 pub const Release = multiversion.Release;
 pub const ReleaseTriple = multiversion.ReleaseTriple;
 
@@ -50,7 +50,7 @@ pub const ReleaseTriple = multiversion.ReleaseTriple;
 // ---------------------------------------------------------------------------
 //
 // Phase 2 of docs/plans/release.md (Roadmap v1 Phase 1). Boundary cp for the
-// dependency surfaced in phase-0-namespace-map.md: framework/multiversion.zig
+// dependency surfaced in phase-0-namespace-map.md: dte/multiversion.zig
 // imports `Timeout`, which lives in TB's vsr.zig hub. Kissly's analog is
 // this file (dte.zig). Same shape: hub + primitives.
 //
@@ -58,16 +58,16 @@ pub const ReleaseTriple = multiversion.ReleaseTriple;
 //   - Timeout struct (vsr.zig:708-827)
 //   - exponential_backoff_with_jitter helper (vsr.zig:830-861)
 //
-// Backoff/RTT constants used by Timeout live in framework/constants.zig
+// Backoff/RTT constants used by Timeout live in dte/constants.zig
 // (cp'd in same Phase 2 commit per phase-0-namespace-map.md).
 //
-// Used by: framework/multiversion.zig (MultiversionOS poll loop).
+// Used by: dte/multiversion.zig (MultiversionOS poll loop).
 
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
 const log = std.log.scoped(.dte);
-const constants = @import("framework/constants.zig");
+const constants = @import("dte/constants.zig");
 
 pub const Timeout = struct {
     name: []const u8,

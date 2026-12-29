@@ -2,7 +2,7 @@
 //! `kissly reset` (`reset_command.zig`) and what `dev` and `create` make
 //! afterwards (`create_command.zig`). The real commands are run on real
 //! files, and each state that a cut after each of their steps can leave
-//! (`framework/testing/power_cut.zig`) is put on the disk and looked at.
+//! (`dte/testing/power_cut.zig`) is put on the disk and looked at.
 //!
 //! What must hold of a reset, after every one:
 //!
@@ -21,12 +21,12 @@ const PRNG = @import("stdx").PRNG;
 
 const create_command = @import("create_command.zig");
 const data_folder = @import("data_folder.zig");
-const data_mark = @import("framework/data_mark.zig");
-const database_copy = @import("framework/database_copy.zig");
-const paths = @import("framework/testing/paths.zig");
-const power_cut = @import("framework/testing/power_cut.zig");
+const data_mark = @import("dte/data_mark.zig");
+const database_copy = @import("dte/database_copy.zig");
+const paths = @import("dte/testing/paths.zig");
+const power_cut = @import("dte/testing/power_cut.zig");
 const reset_command = @import("reset_command.zig");
-const c = @import("framework/sqlite.zig").c;
+const c = @import("dte/sqlite.zig").c;
 
 const name = data_folder.database_name;
 const packs = name ++ ".packs";

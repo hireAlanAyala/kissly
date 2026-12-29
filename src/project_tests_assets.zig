@@ -20,7 +20,7 @@
 //! its binary.
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
 const project_tests_client = @import("project_tests_client.zig");

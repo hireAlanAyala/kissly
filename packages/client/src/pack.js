@@ -15,7 +15,7 @@
 
 // The most files in one call. What it bounds: what one press of a button
 // starts, and the files a handle is told of (`ctx.packs`). Why 8: the
-// server's own number (src/framework/pack_fields.zig, `fields_max`, with
+// server's own number (src/dte/pack_fields.zig, `fields_max`, with
 // its reasons; held to it by test/vectors_test.js). A page that adds more
 // calls its action for each. An excess throws, at the call.
 export const packsMax = 8

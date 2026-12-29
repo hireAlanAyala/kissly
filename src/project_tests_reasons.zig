@@ -12,7 +12,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const failure_page = @import("framework/failure_page.zig");
+const failure_page = @import("dte/failure_page.zig");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
 

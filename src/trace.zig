@@ -102,7 +102,7 @@ const log = std.log.scoped(.trace);
 const stdx = @import("stdx");
 const KiB = stdx.KiB;
 const Duration = stdx.Duration;
-const Time = @import("framework/time.zig").Time;
+const Time = @import("dte/time.zig").Time;
 pub const Event = @import("trace_event.zig").Event;
 pub const EventMetric = @import("trace_event.zig").EventMetric;
 pub const EventTracing = @import("trace_event.zig").EventTracing;
@@ -428,7 +428,7 @@ pub fn timing(tracer: *Tracer, event_timing: EventTiming, duration: Duration) vo
     }
 }
 
-const time_mod = @import("framework/time.zig");
+const time_mod = @import("dte/time.zig");
 const init_time = time_mod.init_time;
 
 test "start/stop produces valid timing" {

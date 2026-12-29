@@ -34,7 +34,7 @@ The scanner writes `framework/project.generated.zig`: `Operation` (with
 checksum, the route table, the queries the server runs itself, and the
 table of native Zig handlers. It imports only `std` and the project's
 own native handlers. Its tables are functions that take the framework's
-types (`src/framework/project.zig`), so the text is the same wherever
+types (`src/dte/project.zig`), so the text is the same wherever
 the project lives.
 
 `src/app.zig` is the binding for any project. It knows no particular
@@ -82,11 +82,11 @@ hub, and a rebuild of how the unit-test binaries run.
 
 ### What lives where
 
-- `src/framework/`: takes a project only as a parameter. `zig build
+- `src/dte/`: takes a project only as a parameter. `zig build
   tidy` refuses an import that leaves the directory
   (`tidy_framework_imports`), with two named exceptions.
 - `src/app.zig`, `src/state_machine.zig`, `src/trace*.zig`: the binding.
-  They name the `project` module, so they are not in `src/framework/`.
+  They name the `project` module, so they are not in `src/dte/`.
 - `examples/ecommerce-zig/`: the shop, the reference project
   (`project.zig`, `handlers/`, `message.zig`, `sql.zig`, `prelude.zig`,
   `fuzz_messages.zig`, `benchmark_load.zig`, its schema and what the
@@ -183,7 +183,7 @@ at the project's root, is checked in and:
   deleted stays in the registry and the enum, with no route and no
   handler, so it can never be dispatched. A rename is a new operation.
 - New operations are numbered in name order, up to 1,000
-  (`operations_max` in `src/framework/protocol.zig`, which says why). One
+  (`operations_max` in `src/dte/protocol.zig`, which says why). One
   more is refused by the build, at the action.
 - A registry that cannot be read or is inconsistent is an error. Only a
   file that does not exist means "new project".

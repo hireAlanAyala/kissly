@@ -33,7 +33,7 @@ import { importPattern, importResolve } from "./fingerprint.js";
 import { build_directory, ownPaths, pathOf, projectPath } from "./place.js";
 
 /** The most bytes of a failure's text. The server reads as many
- *  (`size_max`, src/framework/start_failure.zig) to say it once. The parts
+ *  (`size_max`, src/dte/start_failure.zig) to say it once. The parts
  *  the framework writes are under 1 KiB; the rest is the message of what
  *  was thrown, which may be of any length and is cut. */
 export const load_failure_size_max = 8 * 1024;
@@ -60,7 +60,7 @@ interface Place {
 }
 
 interface Failure {
-  /** Of the server's own list (`Name`, src/framework/start_error.zig). */
+  /** Of the server's own list (`Name`, src/dte/start_error.zig). */
   name: "handlers_syntax" | "handlers_import" | "handlers_threw";
   title: string;
   places: Place[];

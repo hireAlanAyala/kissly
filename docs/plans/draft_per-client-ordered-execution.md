@@ -106,7 +106,7 @@ Open questions — resolve before promoting out of `draft_`:
 - **Seq scope.** Per-session monotonic `u64` starting at 1. Reset
   rules on logout / session rotation.
 - **Buffer bounds.** Max out-of-order window per client (constants in
-  `framework/constants.zig`). On overflow: close the connection
+  `dte/constants.zig`). On overflow: close the connection
   (TB: bound everything; drop is safer than unbounded queue).
 - **Gap timeout.** Max wait for a missing `seq` before we decide the
   client is gone. Tie to existing idle-timeout.

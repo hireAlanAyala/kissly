@@ -21,14 +21,14 @@ Neither file is synced per commit:
 - The WAL has no fsync. The kernel writes it back on its own schedule
   (up to about 30 s).
 - SQLite runs with `journal_mode=WAL` and `synchronous=NORMAL`
-  (`src/framework/storage.zig`), so it syncs at its checkpoints, not at each
+  (`src/dte/storage.zig`), so it syncs at its checkpoints, not at each
   commit. This was measured at +21% throughput over `FULL`
   (`load-findings.md`).
 
 The commit order is BEGIN → SQL → the marker, for an entry that
 dispatches or completes a worker → WAL write → COMMIT → update the
 in-memory pending index (`transaction_end` in
-`src/framework/server.zig`, `Wal.commit_prepared`).
+`src/dte/server.zig`, `Wal.commit_prepared`).
 
 ## What a crash can do
 
@@ -277,8 +277,8 @@ whose entry the database lost may already have charged the card.
 ## Decision: a marker for worker transactions, and a tail set aside at startup (2026-12-05)
 
 Adopted (owner, 2026-12-05). Option 2 above, with the recovery step it
-turned out to need. Built in `src/framework/wal.zig` and
-`src/framework/storage.zig`.
+turned out to need. Built in `src/dte/wal.zig` and
+`src/dte/storage.zig`.
 
 ### What it guarantees
 

@@ -142,7 +142,7 @@ most tests begin with is the next list; a test about the price writes it out.
 | 4 | Random runs that begin from kept rows, said in the summary line | 250, after 1 to 3 are used once |
 
 Built: 1, 2 and 3 (`src/check_kept.zig`, `migrate_kept` in
-`framework/migrations.zig`, `docs/guide/testing-kept-rows.md`,
+`dte/migrations.zig`, `docs/guide/testing-kept-rows.md`,
 `gaps/old-rows`). The recipe "Keep old promises" is not written, so its
 `old_terms.test` is the gap case's. Left: 4.
 

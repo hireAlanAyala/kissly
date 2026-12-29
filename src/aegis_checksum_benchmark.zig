@@ -7,7 +7,7 @@
 //! **Edits vs TB's original:**
 //!
 //!   - Import paths rewritten for our layout (principled —
-//!     `../constants.zig` → `framework/constants.zig` etc).
+//!     `../constants.zig` → `dte/constants.zig` etc).
 //!   - Test name `checksum` → `aegis_checksum` (flaw fix — disambiguates
 //!     from `crc_frame_benchmark.zig`).
 //!   - Report format `"{} for whole blob"` → `"aegis_checksum = {d} ns"`
@@ -19,7 +19,7 @@
 //!     to assert; ours does, and the hash-fundamental property is
 //!     load-bearing.
 //!   - `bench.assert_budget` call added (flaw fix — documented
-//!     principled divergence in `framework/bench.zig`).
+//!     principled divergence in `dte/bench.zig`).
 //!
 //! **External commitment:** WAL entry format on disk. Every existing
 //! WAL was hash-chained with this primitive; changing it breaks
@@ -42,22 +42,22 @@ const std = @import("std");
 /// (it imports this file as `host`).
 pub const dte = @import("dte.zig");
 
-const cache_line_size = @import("framework/constants.zig").cache_line_size;
-const checksum = @import("framework/checksum.zig").checksum;
+const cache_line_size = @import("dte/constants.zig").cache_line_size;
+const checksum = @import("dte/checksum.zig").checksum;
 
 const stdx = @import("stdx");
 
 const KiB = stdx.KiB;
 const MiB = stdx.MiB;
 
-const Bench = @import("framework/bench.zig");
+const Bench = @import("dte/bench.zig");
 
 const repetitions = 35;
 
 // Budget — see `docs/internal/benchmark-budgets.md#aegis_checksum_benchmarkzig`.
 const budget_ns_smoke_max: stdx.Duration = .{ .ns = 50_000 };
 
-// Known-good vector asserted in `framework/checksum.zig:82`.
+// Known-good vector asserted in `dte/checksum.zig:82`.
 const vector_hello: u128 = 0x945F96D02A647D7281BA51BB5EC83553;
 
 test "benchmark: aegis_checksum" {

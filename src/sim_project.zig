@@ -1,5 +1,5 @@
 //! The simulated server of the project compiled into this binary: the
-//! server of `framework/server.zig` on `SimIO`, on a database, a log and
+//! server of `dte/server.zig` on `SimIO`, on a database, a log and
 //! a failure record of its own, driven tick by tick, with the project's
 //! own handlers behind it on the pipes `replay` uses
 //! (`replay_command.HandlersProcess`).
@@ -26,26 +26,26 @@ const assert = std.debug.assert;
 
 const stdx = @import("stdx");
 const App = @import("app.zig");
-const auth = @import("framework/auth.zig");
-const constants = @import("framework/constants.zig");
+const auth = @import("dte/auth.zig");
+const constants = @import("dte/constants.zig");
 const command = @import("failures_command.zig");
-const cron = @import("framework/cron.zig");
-const failure_record = @import("framework/failure_record.zig");
-const migrations = @import("framework/migrations.zig");
-const pending_dispatch = @import("framework/pending_dispatch.zig");
-const PacksMemory = @import("framework/pack_memory.zig").Memory;
-const pack_name = @import("framework/pack_name.zig");
-const server_packs = @import("framework/server_packs.zig");
+const cron = @import("dte/cron.zig");
+const failure_record = @import("dte/failure_record.zig");
+const migrations = @import("dte/migrations.zig");
+const pending_dispatch = @import("dte/pending_dispatch.zig");
+const PacksMemory = @import("dte/pack_memory.zig").Memory;
+const pack_name = @import("dte/pack_name.zig");
+const server_packs = @import("dte/server_packs.zig");
 const Packs = server_packs.Packs;
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const replay = @import("replay_command.zig");
-const shm_process = @import("framework/shm_process.zig");
+const shm_process = @import("dte/shm_process.zig");
 const sim_io = @import("sim_io.zig");
 const SimIO = sim_io.SimIO;
-const Time = @import("framework/time.zig").Time;
+const Time = @import("dte/time.zig").Time;
 const Trace = @import("trace.zig");
 
-pub const Server = @import("framework/server.zig").ServerType(App, SimIO, App.Storage);
+pub const Server = @import("dte/server.zig").ServerType(App, SimIO, App.Storage);
 const StateMachine = @import("state_machine.zig").StateMachineType(App.Storage);
 
 const registry_checksum = protocol.registry_checksum(App.Operation);

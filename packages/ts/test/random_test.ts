@@ -1,5 +1,5 @@
 // The handlers' randomness (src/random.ts) against the vectors the
-// framework's own implementation writes (src/framework/handler_random.zig
+// framework's own implementation writes (src/dte/handler_random.zig
 // writes packages/vectors/random_vectors.json in `zig build unit-test`):
 // every id, integer and byte, byte for byte. Then what a call refuses.
 //

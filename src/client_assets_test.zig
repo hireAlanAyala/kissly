@@ -15,7 +15,7 @@ const client_engine_check = @import("client_engine_check.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const examples = @import("build_diagnostic_examples.zig");
 const examples_assets = @import("build_diagnostic_examples_assets.zig");
-const files = @import("framework/files.zig");
+const files = @import("dte/files.zig");
 
 const Asset = client_assets.Asset;
 const Kind = diagnostic.Kind;

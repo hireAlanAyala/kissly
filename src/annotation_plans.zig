@@ -41,10 +41,10 @@ const annotation_audit = @import("annotation_audit.zig");
 const annotation_migrations = @import("annotation_migrations.zig");
 const audit_facts = @import("audit_facts.zig");
 const client_closure = @import("client_closure.zig");
-const migrations = @import("framework/migrations.zig");
+const migrations = @import("dte/migrations.zig");
 const scanner = @import("annotation_scanner.zig");
 const sql_calls = @import("annotation_sql.zig");
-const sqlite = @import("framework/sqlite.zig");
+const sqlite = @import("dte/sqlite.zig");
 const ts = @import("tree_sitter.zig");
 const c = sqlite.c;
 

@@ -7,7 +7,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const examples = @import("build_diagnostic_examples.zig");
 const diagnostic = @import("build_diagnostic.zig");
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 
 const Example = examples.Example;
 const Kind = diagnostic.Kind;

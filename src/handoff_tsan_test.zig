@@ -34,9 +34,9 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
-const protocol = @import("framework/protocol.zig");
-const shm_process = @import("framework/shm_process.zig");
-const Bus = @import("framework/shm_bus.zig").SharedMemoryBusType(.{ .slot_count = 4 });
+const protocol = @import("dte/protocol.zig");
+const shm_process = @import("dte/shm_process.zig");
+const Bus = @import("dte/shm_bus.zig").SharedMemoryBusType(.{ .slot_count = 4 });
 
 const processes = [_]u64{ 0x11, 0x22 };
 /// How many CALLs the server publishes. Under ThreadSanitizer a round is
@@ -270,8 +270,8 @@ test "rule H on threads: the real server and process sides, no race, no CALL twi
 // QUERY's length (races, and QUERYs the server cannot read).
 // =====================================================================
 
-const WorkerDispatch = @import("framework/worker_dispatch.zig").WorkerDispatchType(4);
-const DispatchId = @import("framework/pending_dispatch.zig").DispatchId;
+const WorkerDispatch = @import("dte/worker_dispatch.zig").WorkerDispatchType(4);
+const DispatchId = @import("dte/pending_dispatch.zig").DispatchId;
 const worker_processes = [_]u64{ 0x31, 0x32 };
 const worker_runs = 4_000;
 /// One in this many polls of a run that is out stops it.
@@ -447,8 +447,8 @@ test "rule H on threads, worker region: the real server and worker sides, no rac
     var dispatched: u64 = 0;
     var tick: u32 = 0;
     var stuck_passes: u64 = 0;
-    const timeout_ticks = @import("framework/constants.zig").worker_timeout_min_ms /
-        @import("framework/constants.zig").tick_ms;
+    const timeout_ticks = @import("dte/constants.zig").worker_timeout_min_ms /
+        @import("dte/constants.zig").tick_ms;
     while (true) : (tick +%= 1) {
         // Each process one run at a time (I7), in a free slot.
         for (worker_processes) |process| {
