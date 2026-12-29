@@ -124,6 +124,19 @@ hub, and a rebuild of how the unit-test binaries run.
   that left a Debug server to be deployed by mistake would be the wrong
   default, and `dev` must not replace the one that ships.
 
+- **What it needs of the machine is asked before the compile**
+  (`src/build_memory.zig`, with the measured numbers): a rented machine with
+  1 GB and no swap was ended by the system, or answered nobody for a quarter
+  of an hour. It is refused only where it is sure to fail, and warned of
+  where it may. The compiler's archive is unpacked through a window of its
+  dictionary's size (`src/xz_stream.zig`): the standard library's reader
+  holds a block whole, 750 MB of this one, which 66 MB do.
+- **What is handed out names nobody's folders** (`src/neutral_paths.zig`, by
+  `HandedOut` in `build_project.zig`): the compiler writes the folders of
+  whoever builds into the debugging data. They are written over with neutral
+  names of the same size, and not stripped with the data: a crash's trace
+  keeps its files, lines and functions.
+
 ### Cost, measured
 
 On an i7-14700K. Core count is not what limits it: SQLite is one C file
@@ -268,8 +281,11 @@ under `dev`):
   that does not fit is refused, and a failed bind is fatal. A second
   server on the same port stops before it touches the first one's
   memory.
-- **No shutdown procedure.** The server is crash-only; stopping it is
-  killing it.
+- **A stop that promises nothing.** The server is crash-only: a start
+  is the same after a stop and after a kill. At SIGTERM it answers the
+  requests it holds, for at most 5 seconds, and writes nothing for it
+  (`decision-stop.md`, 2026-12-28; until then stopping it was killing
+  it).
 - The scaffolded `Dockerfile` packages a built project. io_uring is
   required, and the default container seccomp profile blocks it.
 

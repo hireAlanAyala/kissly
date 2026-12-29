@@ -107,14 +107,32 @@ pub fn StateMachineType(comptime Storage: type) type {
         /// `tiger_web_revoked` (`revocations.zig`): read at `init`,
         /// told each revoke after its commit by the server.
         revocations: Revocations,
+        /// False only in a start, between `init_before_tables` and
+        /// `revocations_load`: no clock is set, so no request is
+        /// resolved, on a machine that has not read them.
+        revocations_loaded: bool,
 
         pub fn init(
             storage: *Storage,
             prng_seed: u64,
             secret_key: *const auth.Key,
         ) StateMachine {
-            var newest: [constants.revocations_cache_max]revocations.Cutoff = undefined;
-            const loaded = storage.revoked_load(&newest);
+            var state_machine = init_before_tables(storage, prng_seed, secret_key);
+            state_machine.revocations_load();
+            return state_machine;
+        }
+
+        /// For a start, which makes its server before the database's
+        /// tables are the project's (`docs/internal/decision-start-order.md`):
+        /// the storage is not read, and no revocation is known until
+        /// `revocations_load`, which the start calls before the first
+        /// request. Ours: `init` read the storage, and a start could not
+        /// have a server to pair its handlers with before its migrations.
+        pub fn init_before_tables(
+            storage: *Storage,
+            prng_seed: u64,
+            secret_key: *const auth.Key,
+        ) StateMachine {
             return .{
                 .storage = storage,
                 .prng = PRNG.from_seed(prng_seed),
@@ -124,8 +142,24 @@ pub fn StateMachineType(comptime Storage: type) type {
                 .mutation_issued_us = 0,
                 .mutation_committed_us = 0,
                 .mutation_ahead_logged = false,
-                .revocations = Revocations.init(newest[0..loaded.count], loaded.floor_ms),
+                .revocations = Revocations.init(&.{}, 0),
+                .revocations_loaded = false,
             };
+        }
+
+        /// The revoked sessions, read from the storage: once, after
+        /// `init_before_tables`, when the storage's statements are made
+        /// and before any request names a user.
+        pub fn revocations_load(self: *StateMachine) void {
+            // Pair: no request was resolved, so no clock was set
+            // (`set_time`).
+            assert(!self.revocations_loaded);
+            assert(self.now_us == 0);
+            assert(self.revocations.count == 0);
+            var newest: [constants.revocations_cache_max]revocations.Cutoff = undefined;
+            const loaded = self.storage.revoked_load(&newest);
+            self.revocations = Revocations.init(newest[0..loaded.count], loaded.floor_ms);
+            self.revocations_loaded = true;
         }
 
         /// Set the server's wall clock. Called by the server every tick.
@@ -133,6 +167,7 @@ pub fn StateMachineType(comptime Storage: type) type {
         /// what it says. A mutation's is clamped (`mutation_issue`).
         pub fn set_time(self: *StateMachine, now_us: i64) void {
             assert(now_us >= std.time.us_per_ms);
+            assert(self.revocations_loaded);
             self.now_us = now_us;
             self.now_ms = @divFloor(now_us, std.time.us_per_ms);
         }

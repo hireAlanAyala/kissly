@@ -24,9 +24,12 @@ names.
   of the same kind of processor as the machine you build on, since
   `node_modules` holds programs for that one. The rest of what it must
   have: [Deploy](build-dev-deploy.md#deploy).
-- **Node where a service finds it**, as `/usr/bin/node`. One installed by
-  a version manager is in your own home folder, and the service has
-  neither your `PATH` nor a look into it.
+- **Node where a service finds it**, as `/usr/local/bin/node` or
+  `/usr/bin/node`. One installed by a version manager is in your own home
+  folder, and the service has neither your `PATH` nor a look into it.
+  `apt install nodejs` gives 18 on Ubuntu 24.04 and 20 on Debian 13, which
+  are too old: [Node.js](build-dev-deploy.md#nodejs) has the commands. With
+  an old one the server refuses to start, and names the version.
 - **Two processor cores.** The server and your handlers are two
   processes that work at the same time. On a server with one core we
   measured about 650 requests a second, and on two about 31,000.
@@ -34,11 +37,26 @@ names.
   of a gigabyte. A project with [workers](workers.md) runs six more Node
   processes, unless `--workers` says otherwise, and they take more than
   that again.
-- **Caddy**, from your system's packages.
+- **Caddy, from its makers**, by the commands for your system on
+  [their page](https://caddyserver.com/docs/install), and not your
+  system's own package. Ubuntu 24.04 has version 2.6.2: when the server
+  had crashed and was starting again, it answered most of the saves it was
+  holding with an empty error page. Version 2.11.9 lost none of those.
+- **`sqlite3`**, to look into a backup: `sudo apt install sqlite3`.
 - **A name** (`example.com`) that points to the server's address.
 
 Build on your own machine or in CI, not on the server: the build needs
-much more memory than the site does.
+about 1.2 GB of memory, several times what the site does.
+
+**The firewall first.** Some providers' machines come with one on, and then
+nobody reaches the site, and Caddy gets no certificate. With `ufw`:
+
+```
+sudo ufw allow 22/tcp
+sudo ufw allow 80/tcp
+sudo ufw allow 443
+sudo ufw enable
+```
 
 ## 1. Build it, and copy it
 
@@ -132,12 +150,13 @@ WantedBy=multi-user.target
 sudo systemctl daemon-reload
 sudo systemctl enable shop
 sudo systemctl start shop
-curl -s http://127.0.0.1:3000/
+curl -sS --retry 5 --retry-connrefused http://127.0.0.1:3000/
 ```
 
 `enable` is what starts it after a reboot. The last command shows your
 page. It may wait a second for it: whoever asks while your handlers load is
-held until they are ready. If it says that nothing answers, the log says
+held until they are ready. It tries again for as long as nothing listens
+yet. If it ends with an error, the log says
 why ([below](#when-something-is-wrong)).
 
 What is not obvious in it:
@@ -147,7 +166,7 @@ What is not obvious in it:
 | `WorkingDirectory` | The project's folder: the server starts your handlers from it, and reads `.tigerweb` there. In another folder it refuses to start |
 | `Restart=always`, `StartLimitIntervalSec=0` | A server that ended is started again, however often. By default systemd gives up after a few quick tries |
 | `KillMode=mixed` | A stop is told to the server alone, which ends its own processes |
-| `TimeoutStopSec=infinity` | A stop takes no time. But when the database was deleted under the running server, it holds the only copy and is writing it out ([more](build-dev-deploy.md#when-the-database-is-taken-away-under-a-running-server)): it must not be killed then |
+| `TimeoutStopSec=infinity` | A stop takes 5 seconds at most ([Stopping it](build-dev-deploy.md)). But when the database was deleted under the running server, it holds the only copy and is writing it out ([more](build-dev-deploy.md#when-the-database-is-taken-away-under-a-running-server)): it must not be killed then |
 | `OOMPolicy=continue` | When the machine is out of memory and ends one Node process, the server starts that one again, and the site stays up |
 
 ### Which options to give
@@ -207,15 +226,8 @@ it, they get an empty error page.
 
 **Nobody reaches port 3000 from outside**, since the server listens on
 127.0.0.1. Look from another machine: `curl http://example.com:3000/` must
-get no answer. A firewall is still a good idea, for whatever else runs on
-the machine. With `ufw`:
-
-```
-sudo ufw allow 22/tcp
-sudo ufw allow 80/tcp
-sudo ufw allow 443
-sudo ufw enable
-```
+get no answer. The [firewall](#what-you-need) is still a good idea, for
+whatever else runs on the machine.
 
 **https is not a choice.** Over plain http a browser does not keep the
 cookie, so nobody can sign in.
@@ -328,7 +340,16 @@ else to know of a site that comes back: [Backups](build-dev-deploy.md#backups).
 
 **On a new machine**, do steps 1 to 5 of this page with the version that
 made the backup, or a newer one. In step 2, give `restore` in the place of
-`create`. In step 3, use the key you kept.
+`create`. In step 3, use the key you kept. A backup you copied into your
+own home folder is closed to the user `shop`: put it where the site reads
+it first.
+
+```
+sudo install -d -m 700 -o shop -g shop /mnt/backups
+sudo install -m 600 -o shop -g shop last.db /mnt/backups/
+cd /srv/shop/current
+sudo -u shop ./tigerweb/bin/tiger-web restore --data=/var/lib/shop /mnt/backups/last.db
+```
 
 **Never copy, move or delete a single file in `/var/lib/shop`.** What was
 saved can be in any of them, and a copy made by hand of a running site is
@@ -346,7 +367,7 @@ sudo journalctl -u shop -n 40
 ```
 
 The running site does not notice the new folder or the changed link. Only
-the restart takes the new version. It applies the [migrations](where-a-rule-goes.md#changing-the-tables)
+the restart takes the new version. It loads your handlers, then applies the [migrations](where-a-rule-goes.md#changing-the-tables)
 the database lacks before it answers anybody, and says each in the log. A
 long migration is a long wait: try it on last night's backup first, in a
 folder of its own.
@@ -356,8 +377,10 @@ folder of its own.
 - **A second or two of waiting**, longer if there is a migration. A request
   that comes while your handlers load is held, and gets its page.
 - **What was saved stays saved, and who was signed in stays signed in.** A
-  request that was being answered in that moment is cut off, and may or
-  may not have been saved.
+  request that was being answered in that moment gets its answer: the
+  old server finishes what it holds, for at most 5 seconds, while Caddy
+  holds whoever comes next for the new one. Only a request whose handler
+  takes longer than that is cut off, and may or may not have been saved.
 - **Live pages come back by themselves**, with the new version's content.
 - **Some open pages say "This page is out of date. Nothing was changed.
   Reload to continue."** at the next press of a button: those from before
@@ -369,17 +392,27 @@ folder of its own.
 
 ### Go back
 
-If the new version had no migration, point the link at the old one:
+**A start that failed changed nothing**, also when it was the migration that
+failed: the log says "rolled back whole", and no backup is needed. When the
+new version did not start (the log ends with an `error:`, and the site is
+down), point the link at the old one:
 
 ```
 sudo ln -sfn releases/1 /srv/shop/current
 sudo systemctl restart shop
 ```
 
-If it had one, the old version refuses the changed database. Stop the
-site, change the link, [restore](#put-it-back-for-real) the backup you made just before
+The server applies migrations last, when everything else it needs is
+there and your handlers have loaded, so the old version finds the data as
+it left it. One exception: of two new migrations, the first stays when
+the second fails. Ship a migration you are unsure of alone.
+
+A restore is needed only to go back from a version that ran, and only if
+it had a migration: the old version refuses the changed database. Stop
+the site, change the link, [restore](#put-it-back-for-real) the backup you made just before
 the update, and start. What was saved since then is lost to the site, so
-look at the new version soon after you start it.
+look at the new version soon after you start it. A version without a
+migration you leave by the link alone.
 
 Keep the last few versions and delete the older folders.
 
@@ -414,8 +447,9 @@ one: what your code threw, and the line. More:
 **When the site does not start**, it says why and what to do, at every
 try: [When it refuses to start](build-dev-deploy.md#when-it-refuses-to-start).
 Your handlers have 30 seconds to be ready, migrations not counted. When
-they are not, because a file throws as it loads, the server ends, and their
-error is the last thing in the log. systemd then starts it again.
+one cannot start, because a file throws as it loads, the log has the error
+at once, with the file and line. After the 30 seconds the server ends, and
+systemd starts it again.
 
 **When you watch it from outside**, look for a word of your own page, not
 for the code 200. A failure page is answered with 200 too.
@@ -434,7 +468,7 @@ full:
 
 ```
 df -h /var/lib/shop
-sudo du -sh /var/lib/shop/*
+sudo sh -c 'du -sh /var/lib/shop/*'
 ```
 
 What grows:
@@ -443,7 +477,7 @@ What grows:
 |---|---|
 | `tiger_web.db` | Your rows |
 | `tiger_web.db.wal` | A record of every save. It is never made shorter |
-| `tiger_web.db.replaced-...` | The whole site as it was before a `restore`. When you are sure that you do not need it, delete the folder whole |
+| `tiger_web.db.replaced-...` | The whole site as it was before a `restore`, one for each, of 130 MB and more. When you are sure that you do not need it, delete the folder whole |
 | `tiger_web.db.failures` | Does not grow. It has its full size from the first start |
 | `/srv/shop/releases`, `/mnt/backups` | Old versions and backups. Delete whole ones |
 

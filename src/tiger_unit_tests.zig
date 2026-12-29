@@ -87,6 +87,9 @@ comptime {
     _ = @import("client_assets_test.zig");
     _ = @import("copyhound.zig");
     _ = @import("build_lock.zig");
+    _ = @import("build_memory.zig");
+    _ = @import("neutral_paths.zig");
+    _ = @import("xz_stream.zig");
     _ = @import("dev_machine.zig");
     _ = @import("project_guide.zig");
     _ = @import("project_root.zig");
@@ -199,6 +202,7 @@ comptime {
     _ = @import("framework/checksum.zig");
     _ = @import("framework/cron.zig");
     _ = @import("framework/first_start.zig");
+    _ = @import("framework/stop_wait.zig");
     _ = @import("framework/cross_site.zig");
     _ = @import("framework/declines.zig");
     _ = @import("framework/live.zig");
@@ -363,6 +367,7 @@ const excluded_files = [_][]const u8{
     // A test root of its own (`build_sidecar_sim` in build.zig), run by
     // `test-sidecar`: the server in it has another number of slots.
     "src/sim_sidecar_slots.zig",
+    "src/sim_sidecar_stop.zig",
     "src/sim_sidecar_streams.zig",
     "src/sim_sidecar_workers.zig",
     // The sidecar simulation's OS: its test runs with the simulation
@@ -420,6 +425,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_migrations.zig",
     "src/project_tests_dev_refusal.zig",
     "src/project_tests_dev_end.zig",
+    "src/project_tests_stop.zig",
     "src/project_tests_reasons.zig",
     "src/project_tests_places.zig",
     "src/project_tests_first_app.zig",

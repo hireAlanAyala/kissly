@@ -330,8 +330,8 @@ member outlives its leader's reap.
 
 ## A started process dies with the server: its guard (2026-12-24)
 
-The server has no shutdown procedure: it is killed, and after a SIGKILL
-nothing of it runs. `PR_SET_PDEATHSIG` on the forked child was how a
+The server may be killed at any moment (its stop promises nothing:
+`decision-stop.md`), and after a SIGKILL nothing of it runs. `PR_SET_PDEATHSIG` on the forked child was how a
 started process noticed: it reached that child only. What the child
 started in its group (`sh -c 'sleep 3000' &`, npm's tree while it
 loads the handlers) lived on, held the server's output open, and the
@@ -471,9 +471,10 @@ replace them all:
   waited. Its pairing, which main.zig tells the supervisor
   (`Supervisor.notify_paired`, by the id it paired with), resets the
   wait; so does a restart.
-- **The server stops its processes as it stops.** At SIGTERM or SIGINT
-  a server that started them kills each group and reaps it, then dies
-  by the signal (main.zig, `stop_signal_check`). A process stuck in a
+- **The server stops its processes as it stops.** At SIGINT, and at
+  SIGTERM once it has answered what it holds (`decision-stop.md`), a
+  server that started them kills each group and reaps it, then dies by
+  the signal (main.zig, `stop_now`). A process stuck in a
   handler's loop would not see its socket close, and `dev` stops a
   server at every rebuild.
 

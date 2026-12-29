@@ -2831,6 +2831,34 @@ pub const guarantees = [_]Guarantee{
                 },
             },
             .{
+                .says = "A start that ends because your handlers do not load has applied " ++
+                    "none: the version before it starts on the database as it is.",
+                .mistakes = &.{
+                    .{
+                        .file = project_migrations,
+                        .name = "scaffolded project: a new version whose handlers do not load " ++
+                            "applies no migration",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = migrations,
+                        .name = "migrations: a database that is behind gets what is missing, " ++
+                            "one after the other",
+                    },
+                },
+                .missing = .{
+                    .kind = .not_proved,
+                    .happens = "It holds, and is tested with a built project: the test failed " ++
+                        "on the order a start had before " ++
+                        "(docs/internal/decision-start-order.md). Its break is not written: " ++
+                        "one run of that test builds a server four times.",
+                    .meanwhile = "Nothing to do. Of two new migrations the first stays when " ++
+                        "the second fails: ship one you are unsure of alone.",
+                    .waits = "a break",
+                },
+            },
+            .{
                 .says = "A power cut in the middle of one leaves the old tables or the new " ++
                     "ones.",
                 .missing = .{

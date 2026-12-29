@@ -11,8 +11,12 @@
 //!
 //! And the first second (`framework/first_start.zig`): who asks for a page
 //! before the handlers are ready is held and gets it, not the failure
-//! page; and handlers that are not ready in the time a start has end it,
-//! with their own error last.
+//! page; and handlers that are not ready in the time a start has end it.
+//! Their own error is in the log from the first time they failed.
+//!
+//! And what else a machine that is not the builder's meets: a Node that is
+//! too old, which the server names before it starts anything, and the
+//! program itself, in which nothing says who built it.
 //!
 //! Called by a test of `project_tests.zig` that has built a project: a
 //! build of its own would cost the gate a compile.
@@ -52,6 +56,8 @@ pub fn check(shell: *Shell, project: []const u8) !void {
     try std.testing.expectEqual(1, std.mem.count(u8, command, port_said));
     const arena = shell.arena.allocator();
     const run = try std.mem.replaceOwned(u8, arena, command, port_said, " --port=0 ");
+    try builder_not_named(shell, project);
+    try node_refused(shell, project, run);
     try serves(shell, project, site, run);
     try slow_starts(shell, project, site, run);
 
@@ -79,6 +85,70 @@ pub fn check(shell: *Shell, project: []const u8) !void {
         "not there: no page could be answered\n" ++
         "  = help: build the project there with `tiger-web build`, which writes it. A copy " ++
         "of a built project needs all of its tigerweb/. Nothing was changed\n", .{project}));
+}
+
+/// The program that is handed out, and the server it built, hold no path of
+/// this machine and say which release they are of.
+fn builder_not_named(shell: *Shell, project: []const u8) !void {
+    const arena = shell.arena.allocator();
+    const server = try shell.fmt("{s}/tigerweb/bin/tiger-web", .{project});
+    const root = try std.fs.cwd().realpathAlloc(arena, ".");
+    const folders = [_][]const u8{
+        // The repository's, which the CLI is compiled in, and what this
+        // server was compiled from and with.
+        root,
+        project,
+        shell.env.get("TIGERWEB_CACHE").?,
+        std.fs.path.dirname(project_tests.zig_exe).?,
+        std.posix.getenv("HOME") orelse root,
+    };
+    for ([_][]const u8{ project_tests.cli_exe, server }) |program_path| {
+        const program = try std.fs.cwd().readFileAlloc(arena, program_path, 1 << 30);
+        for (folders) |folder| {
+            try std.testing.expect(folder.len > 1);
+            const found = std.mem.indexOf(u8, program, folder) orelse continue;
+            std.debug.print("\n{s} holds, at {d}: {s}\n", .{
+                program_path, found, program[found..@min(program.len, found + 200)],
+            });
+            return error.TheBuilderIsNamed;
+        }
+        // The names in their place: the debugging data is still there.
+        try std.testing.expect(std.mem.indexOf(u8, program, "/kissly//") != null);
+    }
+
+    const cli_said = try shell.exec_stdout("{cli} --version", .{ .cli = project_tests.cli_exe });
+    try std.testing.expect(std.mem.startsWith(u8, cli_said, "tiger-web 0.1.0 ("));
+    const server_said = try shell.exec_stdout("{server} --version", .{ .server = server });
+    try std.testing.expectEqualStrings(cli_said, server_said);
+}
+
+/// A server whose PATH has an old Node, and one whose PATH has none, say so
+/// once and change nothing.
+fn node_refused(shell: *Shell, project: []const u8, command: []const u8) !void {
+    const folder = try shell.fmt("{s}-node", .{project});
+    try std.fs.cwd().makePath(folder);
+    defer std.fs.cwd().deleteTree(folder) catch {};
+
+    const path = shell.env.get("PATH").?;
+    const path_kept = try shell.arena.allocator().dupe(u8, path);
+    defer shell.env.put("PATH", path_kept) catch unreachable;
+
+    const rest = "  = why: the project's handlers run in Node.js, of version 22 or later: no " ++
+        "page could be answered\n" ++
+        "  = help: install a newer one where the server finds it, as /usr/bin/node. A service " ++
+        "has a PATH of its own, so the `node` of your terminal can be another. Its PATH is {s}. " ++
+        "tigerweb/guide/on-the-internet.md has the commands. Nothing was changed\n";
+    // The shell itself is found by its whole path.
+    const run = try shell.fmt("PATH={s} {s}", .{ folder, command });
+    try refused_by(shell, project, run, try shell.fmt("error: the server finds no `node` to run " ++
+        "your handlers with\n" ++ rest, .{folder}));
+
+    const node = try shell.fmt("{s}/node", .{folder});
+    const file = try std.fs.cwd().createFile(node, .{ .mode = 0o755 });
+    try file.writeAll("#!/bin/sh\necho v18.19.1\n");
+    file.close();
+    try refused_by(shell, project, run, try shell.fmt("error: node v18.19.1 is too old to run " ++
+        "your handlers\n" ++ rest, .{folder}));
 }
 
 /// The command, run by a shell in `folder`, serves the project's page.
@@ -207,6 +277,24 @@ fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []
         servers_count += 1;
     }
 
+    // Why it failed is in the log at once, whole, with the file and line:
+    // whoever updates a site looks in its first seconds.
+    const throws = &servers[2];
+    const reason = "threw as it loaded: Error: no key for the payments\n  --> src/list_items.ts:";
+    while (std.mem.indexOf(u8, try throws.log(arena), reason) == null) {
+        if (timer.read() > 20 * std.time.ns_per_s) return error.TheReasonWasNotSaidAtOnce;
+        std.time.sleep(10 * std.time.ns_per_ms);
+    }
+
+    // And one whose process runs and never says that it is ready.
+    const waits = "the project's handlers are not ready after 5 s: their process runs, and " ++
+        "has not failed.";
+    while (std.mem.indexOf(u8, try servers[1].log(arena), waits) == null) {
+        if (timer.read() > 20 * std.time.ns_per_s) return error.TheWaitWasNotSaid;
+        std.time.sleep(10 * std.time.ns_per_ms);
+    }
+    try std.testing.expectEqual(null, std.mem.indexOf(u8, try throws.log(arena), waits));
+
     // One that fails and then works: the caller who came meanwhile was
     // held, and gets the page.
     const later = &servers[0];
@@ -216,7 +304,7 @@ fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []
     try caller.writeAll("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     for (0..1000) |_| {
         const log = try later.log(arena);
-        if (std.mem.indexOf(u8, log, "did not start: they are started again") != null) break;
+        if (std.mem.indexOf(u8, log, "they are started again, until 30 s") != null) break;
         std.time.sleep(10 * std.time.ns_per_ms);
     } else return error.TheFailureWasNeverSaid;
     const held = try later.log(arena);
@@ -242,12 +330,13 @@ fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []
         try std.testing.expect(std.mem.startsWith(u8, last[first.len..], words[0]));
         try std.testing.expectEqual(null, std.mem.indexOf(u8, log, "listening on 127."));
         if (words[1].len == 0) continue;
-        // Its own error: once in the whole log, in the last words.
-        try std.testing.expectEqual(1, std.mem.count(u8, log, words[1]));
-        try std.testing.expect(std.mem.indexOf(u8, last, "\nerror: a handler file threw as it " ++
-            "loaded: Error: no key for the payments\n") != null);
-        // The developer's own file, not the built copy that ran.
-        try std.testing.expect(std.mem.indexOf(u8, last, "  --> src/list_items.ts:") != null);
+        // Its own error: whole once, however often it was started, and in
+        // the last words in a line, with the developer's own file and not
+        // the built copy that ran.
+        try std.testing.expectEqual(1, std.mem.count(u8, log, reason));
+        try std.testing.expectEqual(2, std.mem.count(u8, log, words[1]));
+        try std.testing.expect(std.mem.indexOf(u8, last, ": error: a handler file " ++
+            "threw as it loaded: Error: no key for the payments --> src/list_items.ts:") != null);
     }
 }
 
@@ -272,11 +361,17 @@ fn ended_wait(server: *Slow, timer: *std.time.Timer) !std.process.Child.Term {
 
 /// The command ends with 1, and says `words` and nothing else.
 fn refused(shell: *Shell, folder: []const u8, command: []const u8, words: []const u8) !void {
+    return refused_by(shell, folder, try shell.fmt("exec {s}", .{command}), words);
+}
+
+/// As `refused`, of a line of the shell's.
+fn refused_by(shell: *Shell, folder: []const u8, command: []const u8, words: []const u8) !void {
     try shell.pushd(folder);
     defer shell.popd();
 
-    const line = try shell.fmt("exec timeout --signal=KILL 10 {s}", .{command});
-    const result = try shell.exec_raw("sh -c {line}", .{ .line = line });
+    const result = try shell.exec_raw("timeout --signal=KILL 10 sh -c {line}", .{
+        .line = command,
+    });
     errdefer std.debug.print("\n{s}{s}\n", .{ result.stdout, result.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
     try std.testing.expectEqualStrings(words, result.stderr);

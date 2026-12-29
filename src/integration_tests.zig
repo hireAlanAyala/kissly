@@ -222,8 +222,9 @@ const ServerCommanded = struct {
     /// The command the server runs for the handlers, as its log says it.
     const command = "node --import tsx tigerweb/node/src/bin/tigerweb-sidecar.ts";
 
-    /// `node_program`: the command its `node` becomes; null: the PATH has
-    /// no `node`.
+    /// `node_program`: the command its `node` becomes, once it has said its
+    /// version, which a start asks first; null: the PATH has no `node` when
+    /// the handlers start, as it is gone after that.
     fn start(shell: *Shell, base: []const u8, node_program: ?[]const u8) !ServerCommanded {
         const arena = shell.arena.allocator();
         const project = try shell.fmt("{s}.project", .{base});
@@ -275,9 +276,13 @@ const ServerCommanded = struct {
             .data = "",
         });
         try folder.writeFile(.{ .sub_path = "node_modules/tsx/package.json", .data = "{}" });
-        if (node_program) |program| try folder.writeFile(.{
+        const lines = if (node_program) |program|
+            try shell.fmt("[ \"$1\" = --version ] && echo v22.0.0 && exit\nexec {s}", .{program})
+        else
+            "/bin/rm \"$0\"; echo v22.0.0";
+        try folder.writeFile(.{
             .sub_path = "bin/node",
-            .data = try shell.fmt("#!/bin/sh\nexec {s}\n", .{program}),
+            .data = try shell.fmt("#!/bin/sh\n{s}\n", .{lines}),
             .flags = .{ .mode = 0o755 },
         });
     }
@@ -581,7 +586,8 @@ test "start: a command that cannot be executed is named, with the errno of its e
     const base = paths.temporary(&base_buffer, "int_guard_exec", "");
     defer server_commanded_files_remove(shell, base);
 
-    // A machine without Node.js, or a unit whose PATH does not have it.
+    // A Node.js that was there when the start looked, and then was not: a
+    // start that finds none is refused (`start_refusal.handlers_write`).
     var server = try ServerCommanded.start(shell, base, null);
     defer server.kill();
 

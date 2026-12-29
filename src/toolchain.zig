@@ -6,6 +6,7 @@
 //!   <cache>/zig-<version>/        the compiler, downloaded once
 //!   <cache>/source-<id>/          the framework source, unpacked from
 //!                                 the archive the CLI carries
+//!   <cache>/built-<id>-...        a build of that kind was done here
 //!   <cache>/zig-cache/            what the compiler has built, shared
 //!   <cache>/zig-global-cache/     by every project on the machine (the
 //!                                 9 s of compiling SQLite is paid once)
@@ -22,6 +23,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
+
+const XzStreamType = @import("xz_stream.zig").XzStreamType;
 
 const log = std.log.scoped(.toolchain);
 
@@ -155,19 +158,30 @@ pub fn compiler_ensure(
         "Downloading the Zig {s} compiler (49 MB, once per machine)...\n",
         .{zig_version},
     ) catch {};
-    const archive = archive: {
-        inline for (zig_sources) |source| {
-            const url = source ++ "/" ++ zig_version ++ "/" ++ zig_archive.name;
-            if (download(arena, url)) |bytes| {
-                log.info("compiler archive: downloaded {s}", .{url});
-                break :archive bytes;
-            } else |err| {
-                log.warn("compiler archive: could not download {s}: {s}", .{
-                    url,
-                    @errorName(err),
-                });
-            }
+    // A name of its own: two builds may download at once. Removed however
+    // this ends, but for a kill, whose file is garbage in a cache.
+    const archive_name = try std.fmt.allocPrint(arena, "{s}" ++ partial_infix ++ "{x:0>16}", .{
+        zig_archive.name,
+        std.crypto.random.int(u64),
+    });
+    const archive = try cache.createFile(archive_name, .{ .read = true, .exclusive = true });
+    defer {
+        archive.close();
+        cache.deleteFile(archive_name) catch {};
+    }
+
+    inline for (zig_sources) |source| {
+        const url = source ++ "/" ++ zig_version ++ "/" ++ zig_archive.name;
+        if (download(arena, url, archive)) |_| {
+            log.info("compiler archive: downloaded {s}", .{url});
+            break;
+        } else |err| {
+            log.warn("compiler archive: could not download {s}: {s}", .{
+                url,
+                @errorName(err),
+            });
         }
+    } else {
         stderr.print(
             \\error: could not download the Zig {s} compiler from any source.
             \\
@@ -176,36 +190,55 @@ pub fn compiler_ensure(
             \\
         , .{ zig_version, zig_version, env_zig }) catch {};
         return error.CompilerDownloadFailed;
-    };
+    }
     try compiler_install(cache, directory, archive, zig_archive.sha256);
     return exe;
 }
 
-fn download(arena: std.mem.Allocator, url: []const u8) ![]const u8 {
+/// What is read of the archive at a time, from the network and from the
+/// disk.
+const archive_part_size = 64 * 1024;
+
+/// Write what `url` gives into `file`, from its start. A part at a time:
+/// kept in memory, the archive took up to twice its 49 MB there.
+fn download(arena: std.mem.Allocator, url: []const u8, file: std.fs.File) !void {
     var client = std.http.Client{ .allocator = arena };
     defer client.deinit();
 
-    var body = std.ArrayList(u8).init(arena);
-    const result = try client.fetch(.{
-        .location = .{ .url = url },
-        .response_storage = .{ .dynamic = &body },
-        .max_append_size = zig_archive_size_max,
+    var header_buffer: [16 * 1024]u8 = undefined;
+    var request = try client.open(.GET, try std.Uri.parse(url), .{
+        .server_header_buffer = &header_buffer,
     });
-    if (result.status != .ok) return error.HttpStatusNotOk;
-    return body.items;
+    defer request.deinit();
+
+    try request.send();
+    try request.finish();
+    try request.wait();
+    if (request.response.status != .ok) return error.HttpStatusNotOk;
+
+    // What a source that failed half way left.
+    try file.setEndPos(0);
+    try file.seekTo(0);
+    var part: [archive_part_size]u8 = undefined;
+    var size: u64 = 0;
+    while (size <= zig_archive_size_max) {
+        const count = try request.read(&part);
+        if (count == 0) return;
+        try file.writeAll(part[0..count]);
+        size += count;
+    }
+    return error.ArchiveTooLarge;
 }
 
 /// Check the archive's hash, then unpack it as `directory` in the
-/// cache. Nothing is written if the hash is wrong.
+/// cache. Nothing is unpacked if the hash is wrong.
 fn compiler_install(
     cache: std.fs.Dir,
     directory: []const u8,
-    archive: []const u8,
+    archive: std.fs.File,
     sha256_expected: *const [64]u8,
 ) !void {
-    var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(archive, &digest, .{});
-    const sha256_actual = std.fmt.bytesToHex(digest, .lower);
+    const sha256_actual = try archive_sha256(archive);
     if (!std.mem.eql(u8, &sha256_actual, sha256_expected)) {
         // Silent in tests, where a logged error fails the test.
         if (!builtin.is_test) {
@@ -220,16 +253,32 @@ fn compiler_install(
     var partial = try PartialDirectory.create(cache, directory);
     errdefer partial.discard();
 
-    var stream = std.io.fixedBufferStream(archive);
-    // The xz decoder allocates its dictionary; this is the one place
-    // that needs more than the arena the caller holds.
-    var xz = try std.compress.xz.decompress(std.heap.page_allocator, stream.reader());
+    try archive.seekTo(0);
+    var buffered = std.io.bufferedReaderSize(archive_part_size, archive.reader());
+    // Its window is 64 MiB: from the system, and given back at the end.
+    var xz = try XzStreamType(@TypeOf(buffered.reader())).init(
+        std.heap.page_allocator,
+        buffered.reader(),
+    );
     defer xz.deinit();
 
     // The archive has one top-level directory, named for the release.
     try std.tar.pipeToFileSystem(partial.dir, xz.reader(), .{ .strip_components = 1 });
     try partial.dir.access("zig", .{});
     try partial.commit();
+}
+
+fn archive_sha256(archive: std.fs.File) ![64]u8 {
+    try archive.seekTo(0);
+    var hasher = std.crypto.hash.sha2.Sha256.init(.{});
+    var part: [archive_part_size]u8 = undefined;
+    // To the file's end, which `download` bounds.
+    while (true) {
+        const count = try archive.read(&part);
+        if (count == 0) break;
+        hasher.update(part[0..count]);
+    }
+    return std.fmt.bytesToHex(hasher.finalResult(), .lower);
 }
 
 /// Absolute path of the directory holding the framework source this
@@ -326,6 +375,38 @@ pub const Cpu = enum { baseline, native };
 /// The build's `-Dprogram` (`Program` in build_project.zig).
 pub const Program = enum { server, check };
 
+/// What the compiler keeps apart in its cache: the first build of each
+/// compiles all of it, SQLite and the framework too, and a later one what
+/// changed.
+pub const Kind = struct {
+    program: Program,
+    optimize: Optimize,
+    cpu: Cpu,
+
+    /// `<cache>/built-<source id>-server-ReleaseSafe-baseline`.
+    fn name(kind: Kind, buffer: *[std.fs.max_name_bytes]u8, id: []const u8) []const u8 {
+        return std.fmt.bufPrint(buffer, "built-{s}-{s}-{s}-{s}", .{
+            id, @tagName(kind.program), @tagName(kind.optimize), @tagName(kind.cpu),
+        }) catch unreachable;
+    }
+};
+
+/// Whether a build of this kind, from this program's source, was ever done
+/// on this machine: an empty file in the cache says so.
+pub fn succeeded(cache: std.fs.Dir, id: []const u8, kind: Kind) bool {
+    var buffer: [std.fs.max_name_bytes]u8 = undefined;
+    cache.access(kind.name(&buffer, id), .{}) catch return false;
+    return true;
+}
+
+/// Not written, the next build says again that it is the first.
+pub fn succeeded_write(cache: std.fs.Dir, id: []const u8, kind: Kind) void {
+    var buffer: [std.fs.max_name_bytes]u8 = undefined;
+    cache.writeFile(.{ .sub_path = kind.name(&buffer, id), .data = "" }) catch |err| {
+        log.info("the cache could not be written: {s}", .{@errorName(err)});
+    };
+}
+
 /// Build the server for the project whose root file is `project_file`
 /// (absolute), and install it as `<prefix>/bin/tiger-web`; or the
 /// program `tiger-web check` runs, as `<prefix>/bin/tiger-web-check`. The
@@ -337,10 +418,10 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
     project_file: []const u8,
     /// Absolute.
     prefix: []const u8,
-    program: Program,
-    optimize: Optimize,
-    cpu: Cpu,
+    kind: Kind,
     git_commit: *const [40]u8,
+    /// The version of this program, which the server says as its own.
+    release: []const u8,
 }) !void {
     assert(std.fs.path.isAbsolute(options.zig_exe));
     assert(std.fs.path.isAbsolute(options.source_path));
@@ -353,10 +434,11 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
         "--build-file",
         try std.fs.path.join(arena, &.{ options.source_path, "build_project.zig" }),
         try std.fmt.allocPrint(arena, "-Dproject={s}", .{options.project_file}),
-        try std.fmt.allocPrint(arena, "-Dprogram={s}", .{@tagName(options.program)}),
-        try std.fmt.allocPrint(arena, "-Doptimize={s}", .{@tagName(options.optimize)}),
-        try std.fmt.allocPrint(arena, "-Dcpu={s}", .{@tagName(options.cpu)}),
+        try std.fmt.allocPrint(arena, "-Dprogram={s}", .{@tagName(options.kind.program)}),
+        try std.fmt.allocPrint(arena, "-Doptimize={s}", .{@tagName(options.kind.optimize)}),
+        try std.fmt.allocPrint(arena, "-Dcpu={s}", .{@tagName(options.kind.cpu)}),
         try std.fmt.allocPrint(arena, "-Dgit-commit={s}", .{options.git_commit}),
+        try std.fmt.allocPrint(arena, "-Drelease={s}", .{options.release}),
         "--cache-dir",
         try std.fs.path.join(arena, &.{ options.cache_dir_path, "zig-cache" }),
         "--global-cache-dir",
@@ -453,18 +535,55 @@ test "cache_path: override, XDG, then the platform's default" {
     }));
 }
 
-test "compiler_install: an archive with the wrong hash is not unpacked" {
+test "compiler_install: an archive with the wrong hash is not unpacked, nor half of one" {
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
+
+    const archive = try tmp.dir.createFile("archive", .{ .read = true });
+    defer archive.close();
+
+    try archive.writeAll("not the archive");
 
     const wrong = "0" ** 64;
     try std.testing.expectError(
         error.CompilerChecksumMismatch,
-        compiler_install(tmp.dir, "zig-test", "not the archive", wrong),
+        compiler_install(tmp.dir, "zig-test", archive, wrong),
+    );
+    // With the right hash it is unpacked, and is no archive: nothing half
+    // there is left.
+    const right = "d8250fce32177cdb504fbe8f4fcf8d2af251c5caec93098b33693066b1462870";
+    try std.testing.expectError(
+        error.CorruptInput,
+        compiler_install(tmp.dir, "zig-test", archive, right),
     );
 
     var entries = tmp.dir.iterate();
-    try std.testing.expectEqual(@as(?std.fs.Dir.Entry, null), try entries.next());
+    var entries_count: u32 = 0;
+    while (try entries.next()) |entry| : (entries_count += 1) {
+        try std.testing.expectEqualStrings("archive", entry.name);
+    }
+    try std.testing.expectEqual(1, entries_count);
+}
+
+test "succeeded: of each kind and each source by itself" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const kind = Kind{ .program = .server, .optimize = .ReleaseSafe, .cpu = .baseline };
+    try std.testing.expect(!succeeded(tmp.dir, "00ff", kind));
+    succeeded_write(tmp.dir, "00ff", kind);
+    succeeded_write(tmp.dir, "00ff", kind);
+    try std.testing.expect(succeeded(tmp.dir, "00ff", kind));
+    try std.testing.expect(!succeeded(tmp.dir, "00fe", kind));
+    var other = kind;
+    other.program = .check;
+    try std.testing.expect(!succeeded(tmp.dir, "00ff", other));
+    other = kind;
+    other.optimize = .Debug;
+    try std.testing.expect(!succeeded(tmp.dir, "00ff", other));
+    other = kind;
+    other.cpu = .native;
+    try std.testing.expect(!succeeded(tmp.dir, "00ff", other));
 }
 
 test "source_ensure: unpacks once, then reuses the directory" {

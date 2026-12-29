@@ -884,9 +884,9 @@ pub fn SupervisorType(comptime OSType: type) type {
         failure_remind_at: u64,
 
         /// Set by main.zig while a server that people reach waits for its
-        /// first process (`first_start.zig`): a start that fails is kept
-        /// and not said, since the server either starts after all or stops
-        /// with the last one's reason as its last words.
+        /// first process (`first_start.zig`): a start that fails is said
+        /// whole, once for each reason, and kept: a server that stops for
+        /// it names the last one again, in a line, as its last words.
         failures_hold: bool = false,
         failure_kept: ?FailureKept = null,
 
@@ -896,6 +896,10 @@ pub fn SupervisorType(comptime OSType: type) type {
             exit: Exit,
             reason_buffer: [start_failure.size_max]u8,
             reason_size: u32,
+
+            /// `failure_hash`: what was said of a start is not said again
+            /// of the next one that failed for the same reason.
+            hash: u64,
 
             pub fn reason(kept: *const FailureKept) ?[]const u8 {
                 if (kept.reason_size == 0) return null;
@@ -1012,7 +1016,11 @@ pub fn SupervisorType(comptime OSType: type) type {
                 start_failure.read(&reason_buffer, path, self.place_of(process))
             else
                 null;
-            if (self.failures_hold) return self.failure_keep(process.role, exit, reason);
+            if (self.failures_hold) {
+                const new = self.failure_keep(process.role, exit, reason);
+                if (new) failure_first_say(self.argv, exit, reason);
+                return;
+            }
             const command = Command{ .argv = self.argv };
             const failure = failure_hash(process.role, exit, reason);
             switch (self.failure_say(process, failure, tick_count)) {
@@ -1043,36 +1051,48 @@ pub fn SupervisorType(comptime OSType: type) type {
             }
         }
 
-        /// Keep the last start that failed, of a process that answers
-        /// requests before a worker's: both load the same handlers, and
-        /// it is the first kind the server waits for. That one failed is
-        /// said once, so that nobody watches a server that says nothing.
+        /// Keep why a start failed, and whether it is to be said: not when
+        /// it is why the last one did. Of a process that answers requests before a worker's,
+        /// as both load the same handlers, and it is the first kind the
+        /// server waits for. Said at the first failure and not when the
+        /// server gives up: whoever looks at the log of a new version that
+        /// does not come up looks in its first seconds.
         fn failure_keep(
             self: *Supervisor,
             role: ProcessRole,
             exit: Exit,
             reason: ?[]const u8,
-        ) void {
+        ) bool {
             assert(self.failures_hold);
-            if (self.failure_kept) |*kept| {
-                if (kept.role == .requests and role == .worker) return;
-            } else {
-                log.warn("the project's handlers did not start: they are started again, until " ++
-                    "{d} s have passed since the server's start", .{
-                    first_start.first_start_max_ms / std.time.ms_per_s,
-                });
-            }
+            const hash = failure_hash(role, exit, reason);
+            const said = if (self.failure_kept) |*kept| said: {
+                if (kept.role == .requests and role == .worker) return false;
+                break :said kept.hash == hash;
+            } else false;
             self.failure_kept = .{
                 .role = role,
                 .exit = exit,
                 .reason_buffer = undefined,
                 .reason_size = 0,
+                .hash = hash,
             };
             const kept = &self.failure_kept.?;
-            const text = reason orelse return;
+            const text = reason orelse return !said;
             assert(text.len <= kept.reason_buffer.len);
             stdx.copy_disjoint(.inexact, u8, &kept.reason_buffer, text);
             kept.reason_size = @intCast(text.len);
+            return !said;
+        }
+
+        fn failure_first_say(argv: []const []const u8, exit: Exit, reason: ?[]const u8) void {
+            const limit_s = first_start.first_start_max_ms / std.time.ms_per_s;
+            if (reason) |text| return log.warn("the project's handlers did not start, for the " ++
+                "reason below: they are started again, until {d} s have passed since the " ++
+                "server's start\n{s}", .{ limit_s, text });
+            log.warn("the project's handlers did not start: their command '{}' {}. They are " ++
+                "started again, until {d} s have passed since the server's start", .{
+                Command{ .argv = argv }, exit, limit_s,
+            });
         }
 
         /// Which failure a start's is: two starts failed for one reason
@@ -1729,12 +1749,15 @@ test "failure_keep: the last of a process that answers requests, and a worker's 
         .failure_remind_at = 0,
         .failures_hold = true,
     };
-    supervisor.failure_keep(.worker, .{ .exited = 1 }, "a worker's");
+    try std.testing.expect(supervisor.failure_keep(.worker, .{ .exited = 1 }, "a worker's"));
     try std.testing.expectEqualStrings("a worker's", supervisor.failure_kept.?.reason().?);
-    supervisor.failure_keep(.requests, .{ .exited = 1 }, "the first");
-    supervisor.failure_keep(.worker, .{ .exited = 1 }, "a worker's");
+    // Each is said when it is met, and not again while it stays the reason.
+    try std.testing.expect(supervisor.failure_keep(.requests, .{ .exited = 1 }, "the first"));
+    try std.testing.expect(!supervisor.failure_keep(.requests, .{ .exited = 1 }, "the first"));
+    try std.testing.expect(!supervisor.failure_keep(.worker, .{ .exited = 1 }, "a worker's"));
     try std.testing.expectEqualStrings("the first", supervisor.failure_kept.?.reason().?);
-    supervisor.failure_keep(.requests, .{ .signalled = 9 }, null);
+    try std.testing.expect(supervisor.failure_keep(.requests, .{ .signalled = 9 }, null));
+    try std.testing.expect(!supervisor.failure_keep(.requests, .{ .signalled = 9 }, null));
     try std.testing.expectEqual(null, supervisor.failure_kept.?.reason());
     try std.testing.expectEqual(Exit{ .signalled = 9 }, supervisor.failure_kept.?.exit);
 }

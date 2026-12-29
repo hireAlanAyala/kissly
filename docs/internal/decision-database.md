@@ -260,20 +260,26 @@ step leaves:
    lineage and marker (`decision-wal-dispatch-crash.md`). Before the
    migrations: a log and a database that do not belong together are
    refused with the database as it was.
-5. **The migrations**, each in one transaction with its record: foreign
+5. **The server, and its handlers.** The failure record, the trace
+   file, the shared memory, and the processes of the handlers, of which
+   one is ready before any table is changed
+   ([the order of a start](decision-start-order.md)): a start that ends
+   up to here has changed no table.
+6. **The migrations**, each in one transaction with its record: foreign
    keys off (before BEGIN: inside a transaction the PRAGMA does
    nothing, and with them on the DROP of a table made again deletes or
    refuses its children), the file, the foreign keys checked, the
    record, COMMIT with `synchronous=FULL`, then the `-wal` given back. A
    crash leaves the database before or after one of them, never
    between, and the next start goes on from the record.
-6. **Foreign keys on**, read back, and the handlers' statements allowed.
-7. **The workers** that were unresolved end `no_answer`, and their
+7. **Foreign keys on**, read back, and the handlers' statements allowed.
+8. **The workers** that were unresolved end `no_answer`, and their
    failure actions run on the new tables, whose SQL they are.
 
 When the second of two pending migrations fails, the first stays: each
 is a transaction of its own. The old server then refuses the database as
-newer than itself. Ship a risky one alone.
+newer than itself. Ship a risky one alone. It is the one start that fails
+and has changed a table (`decision-start-order.md`, "What can still fail").
 
 ## Refused, and why
 

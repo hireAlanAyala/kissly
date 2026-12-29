@@ -44,7 +44,15 @@ pub const first_start_max_ms: u32 = 30_000;
 /// that they are slow.
 pub const first_start_development_max_ms: u32 = 10_000;
 
+/// When a server that people reach says that it still waits for handlers
+/// whose process runs and neither failed nor said that it is ready, such as
+/// one that waits, as it loads, for an answer that does not come. A failed
+/// start says why at once; this one would say nothing until the bound. Five
+/// times what handlers take to load: a start that works says no such line.
+pub const first_start_said_ms: u32 = 5_000;
+
 comptime {
+    assert(first_start_said_ms < first_start_max_ms);
     assert(first_start_development_max_ms < first_start_max_ms);
 }
 

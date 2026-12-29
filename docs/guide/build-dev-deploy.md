@@ -38,12 +38,31 @@ going up, with a `.tigerweb` file in it.
 | `tigerweb/guide/` | This guide, as it is for the version you run. Every build brings it up to date, and git and the container's image leave it out. Keep no notes of your own there: the next build deletes any `.md` file in it that is not a page of the guide |
 | `Dockerfile`, `.dockerignore` | A container image for the built project (see Deploy) |
 | `package.json`, `tsconfig.json`, `.gitignore` | The usual |
-| `package-lock.json` | The exact packages the project runs on (tsx 4.22.5, TypeScript 5.9.3, Node's types, and what they need, down to esbuild), the ones the framework's own tests passed with. `npm install` installs those and no newer ones; the first install writes your project's name into the file. Commit it. The framework's own package, `tigerweb-node`, is in it as the folder `tigerweb/node`: `tiger-web` writes that folder at each build, from itself, and npm only links to it. To move to newer packages, change the versions in `package.json` and run `npm install` |
+| `package-lock.json` | The exact packages the project runs on (tsx 4.22.5, TypeScript 5.9.3, Node's types, and what they need, down to esbuild), the ones the framework's own tests passed with. `npm install` installs those and no newer ones. Commit it. The framework's own package, `tigerweb-node`, is in it as the folder `tigerweb/node`: `tiger-web` writes that folder at each build, from itself, and npm only links to it. To move to newer packages, change the versions in `package.json` and run `npm install` |
 
 `npx tsc --noEmit` checks your project's types, once `tiger-web dev` or
 `build` has run in it: they write the framework's package. The build itself does not check types. A project
 made before `@types/node` was in the scaffold's `package.json` needs it:
 `npm install -D @types/node@22.19.17`.
+
+## Node.js
+
+Your handlers run in Node.js, 22 or later. The system's own package is
+often older, and `tiger-web` then stops and names the version it found. The
+makers' own build of the newest 22, for a PC (for a 64-bit ARM machine,
+write `arm64` for `x64`), checked and put in `/usr/local`:
+
+```
+mkdir node22 && cd node22
+curl -fsSLO https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt
+grep 'linux-x64.tar.xz$' SHASUMS256.txt > wanted
+curl -fsSLO https://nodejs.org/dist/latest-v22.x/$(cut -d' ' -f3 wanted)
+sha256sum -c wanted && sudo tar -xJf node-v22*.tar.xz -C /usr/local --strip-components=1
+node --version
+```
+
+There every user finds it, and a systemd service too. A version manager
+(nvm, fnm) puts it in your own home folder, where a service does not.
 
 ## On Windows or a Mac
 
@@ -150,10 +169,20 @@ arrives as a diff someone reviewed.
 ### The first build on a machine
 
 The first build downloads the Zig compiler (49 MB, 340 MB unpacked,
-checked against a known hash before it is unpacked) and takes about a
-minute. It comes from a mirror, or from ziglang.org when the mirror
-cannot be reached; the hash is the same either way. After that nothing needs the network, a build takes seconds,
-and a build with nothing changed takes none.
+checked against a known hash before it is unpacked) and compiles
+everything: 1 to 7 minutes, and it says so before it begins. The compiler
+comes from a mirror, or from ziglang.org when the mirror
+cannot be reached; the hash is the same either way. After that nothing
+needs the network. A build with nothing changed takes a second. When an
+action or the tables changed, `dev` takes some seconds and `build` one or
+two minutes, on a small rented machine: `build` compiles the whole server
+again, to make it fast. Each of `dev`, `build` and `check` has a first time.
+
+**Compiling needs about 1.2 GB of memory**, free or as swap. The build
+looks before it starts. With less it warns and goes on; with so little that
+it has to fail, it stops, and says what it found and how to add swap. On a
+machine too small for it, build elsewhere and copy the project: the site
+itself needs a fraction of that.
 
 | | |
 |---|---|
@@ -291,12 +320,29 @@ option changes them:
 | `tiger_web.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures=inputs`, what the handler was given. Its whole size (130 MB at 256) is reserved on the disk at start, and only when 64 MB stay free after it: with less, the server says so and the site runs without a record. Under `dev` it takes disk only as records are written. `failures_max` in `.tigerweb` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures=calls`). Read it with `tiger-web failures --data=/var/lib/shop`: [When something fails](failures.md) |
 | `/dev/shm/tiger-<port>`, `tiger-<port>-workers` | Memory shared with the sidecar, about 11 MB. One pair per port: the next server on the port replaces them |
 
-**Stopping it.** The server has no shutdown procedure. Kill it. What it
-had answered is on disk, and the next start picks up from the log.
-Stopped with SIGTERM or SIGINT (Ctrl-C), it first kills the processes
-it started, each with everything that one started. Killed with
-SIGKILL it cannot: they notice their socket close and exit, all but
-one stuck in a handler that never returns.
+**Stopping it.** Send it SIGTERM, as `systemctl stop` and `docker stop`
+do. It takes no new caller, answers the requests it holds, for at most
+5 seconds, and stops. A second SIGTERM, or SIGINT (Ctrl-C), stops it at
+once. Either way it then kills the processes it started, each with
+everything that one started.
+
+Nothing that is saved depends on the stop. The server writes nothing as
+it stops, and a start is the same after a stop, a kill or a power cut:
+what it had answered is on disk, and the start picks up from the log.
+So killing it (SIGKILL) is always safe, and only costs the answers of
+the requests it held. The processes it started then notice their socket
+close and exit, all but one stuck in a handler that never returns.
+
+| What the server holds at a stop | What it gets |
+|---|---|
+| A request that has arrived, or is arriving | Its answer, if it is done within the 5 seconds |
+| A connection kept open with no request | Closed after 100 ms. A request that comes on it before then is answered |
+| A live page | Ended. The browser opens it again, on the next server |
+| A worker that is running | Cut off, as at any stop: it ends `"no_answer"` ([why](workers.md#no-automatic-retries-and-what-a-restart-does)) |
+| Someone who calls after the stop was asked | Refused at once. A proxy tries again until the next server is there ([On the internet](on-the-internet.md)) |
+
+Whatever stops it must wait longer than 5 seconds before it kills:
+systemd waits 90 by default and `docker stop` 10.
 
 **A new version, and going back.** Keep a folder for each version. The
 site's data is in none of them:
@@ -308,7 +354,9 @@ site's data is in none of them:
 
 To go back, start the old version from its own folder. The old program
 in the new folder does not do: it and the handlers beside it are from
-different builds, and every page fails. If the new version changed the
+different builds, and every page fails. A new version that did not
+start changed no table: migrations are applied last, after your handlers
+have loaded. If the new version ran and changed the
 tables, the old one does not start on them: in the old version's folder,
 restore the backup, and then start.
 
@@ -415,6 +463,7 @@ to it is to delete a file.
 |---|---|
 | there is no secret key, it is the one of `tiger-web dev`, or it has not 32 bytes | [The secret key](on-the-internet.md#3-the-secret-key) |
 | the folder the server was started in is not a built project's, or the framework's package is not installed in it | The server starts your handlers from there. `cd` to the project first, or give it `WorkingDirectory=` |
+| there is no `node`, or it is too old | The server's own `PATH` counts, which for a service is not your terminal's. [Node.js](#nodejs) |
 | the folder is not there, or there is no database in it | The disk is not mounted, or `--data` is wrong. For a new site: `tiger-web create` |
 | the database is gone, and files of it are still there | Something deleted or moved `tiger_web.db` alone. [Restore](#backups) your last backup |
 | what was saved is in another file | The database was taken away under a running server, which wrote every save to that file. Restore it: the message has the command |
@@ -544,6 +593,10 @@ starts failed. So the end of a log tells why no page is served. When Node
 does not get as far as the sidecar (the server was not started in the
 project's folder, or `node_modules` is not there), it is Node's own error,
 `Cannot find package 'tsx'`, at each start.
+
+A server that people reach says the reason at the first failure, and tries
+again for 30 seconds. Then it stops, and its last words name the reason
+again.
 
 ## Deploy
 

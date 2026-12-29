@@ -52,6 +52,12 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
         try std.testing.expectError(error.FileNotFound, dir.access(name, .{}));
     }
     const lock = try dir.readFileAlloc(arena, "package-lock.json", 1 << 20);
+    // Both files npm reads are given the project's name by `new`.
+    const named = try shell.fmt("\"name\": \"{s}\"", .{std.fs.path.basename(project)});
+    const package = try dir.readFileAlloc(arena, "package.json", 1 << 20);
+    for ([_][]const u8{ package, lock }) |text| {
+        try std.testing.expect(std.mem.indexOf(u8, text, named) != null);
+    }
     const numbers = try dir.readFileAlloc(arena, "operations.json", 1 << 20);
 
     // From a folder inside it: every command finds the project's.
@@ -60,11 +66,12 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
 
     try dev.wait_until_body(.GET, "/", "No items yet");
     // npm took the framework's package from the project, installed what
-    // the lockfile pins, and changed no version in it.
+    // the lockfile pins, and changed nothing in it, in a folder of another
+    // name than the project's.
     const linked = try dir.readFileAlloc(arena, "node_modules/tigerweb-node/package.json", 4096);
     try std.testing.expect(std.mem.indexOf(u8, linked, "\"tigerweb-node\"") != null);
     const lock_after = try dir.readFileAlloc(arena, "package-lock.json", 1 << 20);
-    try std.testing.expectEqual(lock.len, lock_after.len - name_line_size(lock_after));
+    try std.testing.expectEqualStrings(lock, lock_after);
     const numbers_after = try dir.readFileAlloc(arena, "operations.json", 1 << 20);
     try std.testing.expectEqualStrings(numbers, numbers_after);
     // The database is the project's, wherever `dev` was typed.
@@ -95,15 +102,6 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 2 }, replay.term);
     // After a note, when the build took long.
     try std.testing.expectStringEndsWith(replay.stderr, none);
-}
-
-/// The bytes of the line npm adds to the template's lockfile at its first
-/// install: the project's name. None when it was there.
-fn name_line_size(lock: []const u8) usize {
-    const before = "{\n  \"name\": ";
-    if (!std.mem.startsWith(u8, lock, before)) return 0;
-    const end = std.mem.indexOfScalarPos(u8, lock, before.len, '\n').?;
-    return end + 1 - "{\n".len;
 }
 
 const settings = ".tigerweb";

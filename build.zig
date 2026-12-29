@@ -68,6 +68,9 @@ fn build_native_addon(b: *std.Build) *std.Build.Step {
             .root_module = b.createModule(.{
                 .target = resolved_target,
                 .optimize = .ReleaseFast,
+                // Its debugging data named the folder it was built in, and
+                // goes into every project; Node reads none of it.
+                .strip = true,
             }),
         });
 
@@ -1362,6 +1365,8 @@ fn build_project_tests(
     });
     project_tests.root_module.addImport("stdx", options.stdx_module);
     project_tests.root_module.addOptions("test_options", project_tests_options);
+    // `constants.zig`, which a limit the tests read is worked out from.
+    project_tests.root_module.addOptions("build_options", options.build_options);
 
     // Several processes that share the tests, and a check after them that
     // every test ran.
@@ -1483,9 +1488,7 @@ fn build_cli(
     client_engine_add(b, cli_exe);
 
     cli_exe.step.dependOn(options.native_addon_step);
-    const cli_install = b.addInstallArtifact(cli_exe, .{
-        .dest_dir = .{ .override = cli_install_dir },
-    });
+    const cli_install = build_project.HandedOut.add(b, cli_exe, cli_install_dir);
     steps.install.dependOn(&cli_install.step);
     // `cli` is the CLI built and installed, and nothing run.
     steps.cli.dependOn(&cli_install.step);

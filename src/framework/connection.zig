@@ -605,6 +605,7 @@ pub fn ConnectionType(
         /// `Connection: keep-alive`). The one place the two are
         /// combined.
         fn closes_after_response(conn: *const Connection) bool {
+            if (conn.bounds.stopping) return true;
             return conn.response_after == .close or conn.request.?.close;
         }
 

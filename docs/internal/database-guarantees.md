@@ -11,7 +11,7 @@ first, with what to do until it does.
 | | Held | In part | Open |
 |---|---|---|---|
 | The 35 promises | 14 | 17 | 4 |
-| Their claims | 60 | 4 | 23 |
+| Their claims | 60 | 5 | 23 |
 | The nine nobody can do without | 5 | 3 | 1 |
 | Their claims | 24 | 1 | 5 |
 
@@ -214,6 +214,14 @@ not here yet.
 
 - Today: It holds, and is tested with a built project. Its break is not written: one run of that test builds a server.
 - Until then: Nothing to do.
+- Waits for: a break.
+
+### 29. A migration happens whole, with its record, or not at all
+
+**A start that ends because your handlers do not load has applied none: the version before it starts on the database as it is.**
+
+- Today: It holds, and is tested with a built project: the test failed on the order a start had before (docs/internal/decision-start-order.md). Its break is not written: one run of that test builds a server four times.
+- Until then: Nothing to do. Of two new migrations the first stays when the second fails: ship one you are unsure of alone.
 - Waits for: a break.
 
 ### 29. A migration happens whole, with its record, or not at all
@@ -670,6 +678,9 @@ not here yet.
   - break: in `src/framework/migrations.zig`, caught by "guarantees: a migration whose COMMIT returns an error is refused, and nothing of it is kept"
 - **in part.** A server killed in the middle of one leaves it to the next start, which makes it whole.
   - the mistake: "scaffolded project: a server killed in a migration leaves it to the next, whole" in `src/project_tests_migrations.zig`
+  - correct code: "migrations: a database that is behind gets what is missing, one after the other" in `src/framework/migrations_test.zig`
+- **in part.** A start that ends because your handlers do not load has applied none: the version before it starts on the database as it is.
+  - the mistake: "scaffolded project: a new version whose handlers do not load applies no migration" in `src/project_tests_migrations.zig`
   - correct code: "migrations: a database that is behind gets what is missing, one after the other" in `src/framework/migrations_test.zig`
 - **open.** A power cut in the middle of one leaves the old tables or the new ones.
 

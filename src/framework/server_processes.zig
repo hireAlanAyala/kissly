@@ -29,6 +29,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const constants = @import("constants.zig");
 const marks = @import("marks.zig");
 const protocol = @import("protocol.zig");
 // The server's scope: these lines are the server's, wherever they are.
@@ -732,6 +733,35 @@ pub fn ServerProcessesType(comptime Server: type) type {
         const Workers = Server.Workers;
         const sidecar_connections_max =
             @FieldType(Server, "processes").connections_max;
+
+        /// One tick of a server that was started and whose tables are
+        /// not the project's yet: it pairs the processes of its handlers,
+        /// and does nothing else. Its owner (main.zig) ticks it so until
+        /// one is ready, and applies the migrations only then: a start
+        /// whose handlers do not load has changed no table
+        /// (`docs/internal/decision-start-order.md`). No caller is
+        /// accepted, no worker and no cron started, and the storage is
+        /// not asked anything: its statements are made after the
+        /// migrations. The first `tick` goes on from this one's count,
+        /// which is what the supervisor's waits and the crons' are
+        /// counted in.
+        pub fn start_tick(server: *Server) void {
+            assert(server.sidecar_bus_wired);
+            assert(!server.accepting);
+            assert(server.stop == null);
+            // Pair with `sidecar_kill_take`, as in `tick`.
+            assert(!server.processes.sidecar_kill_waits());
+            // Nothing was dispatched: no slot is in use.
+            if (constants.verify) {
+                for (server.pipeline_slots) |*slot| assert(slot.stage == .idle);
+            }
+            server.tick_count +%= 1;
+            server.shm_bus.ticks_set(server.tick_count);
+            server.time.tick();
+            server.cron_schedule.advance(server.tick_count);
+            server.sidecar_bus.tick_connections();
+            server.sidecar_bus.tick_accept();
+        }
 
         /// The supervisor reaped its `index`th process, having killed its
         /// group: told before the server runs again, so that no READY is

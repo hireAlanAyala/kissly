@@ -1156,3 +1156,21 @@ test "sessions: a restart loads the revocations, and stamps a sign-in after the 
     try std.testing.expect(session_resolve(&sm_next, 5, cutoff.before_ms).user_ended);
     try std.testing.expect(sm_next.sign_in_stamp(back_ms) > cutoff.before_ms);
 }
+
+test "sessions: a start that makes its machine before the tables knows the revocations after" {
+    // `docs/internal/decision-start-order.md`: main.zig makes the server
+    // before the migrations, and reads the storage only after them.
+    var storage = try App.Storage.init(":memory:");
+    defer storage.deinit();
+
+    var sm = TestStateMachine.init(&storage, 0, sm_test_key);
+    sm.set_time(session_now_ms * std.time.us_per_ms);
+    const cutoff = session_revoke(&sm, 5, session_now_ms);
+
+    var sm_next = TestStateMachine.init_before_tables(&storage, 1, sm_test_key);
+    try std.testing.expectEqual(@as(?i64, null), sm_next.revocations.cutoff_of(5));
+    sm_next.revocations_load();
+    sm_next.set_time(session_now_ms * std.time.us_per_ms);
+    try std.testing.expectEqual(@as(?i64, cutoff.before_ms), sm_next.revocations.cutoff_of(5));
+    try std.testing.expect(session_resolve(&sm_next, 5, cutoff.before_ms).user_ended);
+}

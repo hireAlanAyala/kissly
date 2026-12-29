@@ -826,6 +826,7 @@ comptime {
     _ = @import("project_tests_client_outcome.zig");
     _ = @import("project_tests_dev_refusal.zig");
     _ = @import("project_tests_dev_end.zig");
+    _ = @import("project_tests_stop.zig");
     _ = @import("project_tests_accounts.zig");
     _ = @import("project_tests_handle_answers.zig");
     _ = @import("project_tests_first_app.zig");
@@ -4997,9 +4998,12 @@ pub const ProjectServer = struct {
             }
             std.time.sleep(ready_poll_interval_ms * std.time.ns_per_ms);
         }
-        // `dev` says that it builds, and then nothing until it listens.
+        // `dev` says that it builds, that a first build is a long one, and
+        // then nothing until it listens.
         const log_text = std.mem.trimRight(u8, dev.log_read() catch "", " \n");
-        if (std.mem.endsWith(u8, log_text, "building...")) {
+        if (std.mem.endsWith(u8, log_text, "building...") or
+            std.mem.endsWith(u8, log_text, "Later ones are shorter"))
+        {
             dev.wait_ended_say(
                 "`dev` to compile the project's server, which it still does",
                 compile_poll_count_max,

@@ -213,6 +213,59 @@ test "sidecar: a server that takes no callers yet holds them, and then answers e
     try resp.expect_ok();
 }
 
+/// One tick of a server that has no tables yet, as main.zig's
+/// `start_wait` makes it, with the sidecar's.
+fn start_tick_all(h: *TestHarness) void {
+    Server.Processes.start_tick(&h.server);
+    h.kills_take();
+    h.supervision_tick();
+    h.sidecar.tick();
+    h.io.run_for_ns(10 * std.time.ns_per_ms);
+    h.kills_take();
+}
+
+test "sidecar: a server with no tables yet pairs its process, and starts nothing" {
+    // `docs/internal/decision-start-order.md`: the handlers' process is
+    // ready before the migrations. Until the tables are the project's the
+    // server accepts no caller and sends no CALL: a cron that is due and
+    // a caller who waits are both left for its first tick.
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.server.accepting = false;
+    try std.testing.expect(!h.crons_settled());
+    h.io.connect_client(TestHarness.http_slot, TestHarness.http_listen_fd);
+    h.inject_post();
+    h.sidecar_process_follow(&h.sidecar);
+    h.sidecar.connect();
+    for (0..100) |_| {
+        start_tick_all(&h);
+        if (h.sidecar_accepted()) break;
+    } else return error.TestUnexpectedResult;
+    h.sidecar.inject_ready();
+    for (0..100) |_| start_tick_all(&h);
+
+    // Paired: this is what a start waits for.
+    try std.testing.expect(h.server.sidecar_any_ready());
+    // And nothing else was done, with a process that would have answered.
+    try std.testing.expect(!h.io.clients[TestHarness.http_slot].accepted);
+    try std.testing.expectEqual(0, h.server.connections_used);
+    try std.testing.expectEqual(null, h.server.cron_schedule.running);
+    try std.testing.expect(!h.crons_settled());
+    for (h.server.pipeline_slots) |*slot| try std.testing.expectEqual(.idle, slot.stage);
+    for (&h.server.shm_bus.region.?.slots) |*slot| {
+        try std.testing.expectEqual(@as(u64, 0), slot.header.assignment);
+    }
+    try std.testing.expect(h.server.tick_count > 100);
+
+    // The tables are the project's: the caller is answered, the cron runs.
+    h.server.accepting = true;
+    const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+    try resp.expect_ok();
+    if (!h.crons_settled()) h.run_until(TestHarness.crons_settled);
+}
+
 test "sidecar: down at startup → nothing applied" {
     var h: TestHarness = undefined;
     try h.init();

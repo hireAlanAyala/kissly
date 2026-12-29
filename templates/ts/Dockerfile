@@ -40,10 +40,10 @@ COPY . .
 
 EXPOSE 3000
 
-# The server has no shutdown to run: it is stopped by killing it, and
-# what it had acknowledged is on disk. Say so, or `docker stop` waits
-# ten seconds before doing the same.
-STOPSIGNAL SIGKILL
+# `docker stop` sends SIGTERM: the server answers the requests it holds,
+# for at most 5 seconds, and stops. Docker waits 10 before it kills; do
+# not give it less than 6 (`docker stop --time`). A kill is safe all the
+# same: what the server had acknowledged is on disk.
 
 # --address=0.0.0.0 is every address of the container: on 127.0.0.1 the
 # published port would reach nobody.

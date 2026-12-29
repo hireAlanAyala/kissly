@@ -96,6 +96,10 @@ pub const Bounds = struct {
     /// Where packed files are taken in: a development server's
     /// (`connection_upload.zig`). Null: nowhere.
     uploads: ?*connection_upload.Uploads = null,
+    /// The server waits to stop (`stop_wait.zig`): every answer says
+    /// that its connection ends, and ends it, so that no proxy sends
+    /// its next request on a connection about to be let go.
+    stopping: bool = false,
 
     /// A tick of the server's passed.
     pub fn advance(bounds: *Bounds, connections: anytype) void {
@@ -196,6 +200,20 @@ pub const Bounds = struct {
             }
         }
         conn.bound.window = .{ .since_tick = bounds.tick, .delivered = delivered };
+    }
+
+    /// The server waits to stop (`stop_wait.zig`): every connection that
+    /// holds no byte of a request is let go, once. One with a part of a
+    /// request receives on, within its own bounds.
+    pub fn stop_let_go(bounds: *Bounds, connections: anytype) void {
+        assert(bounds.stopping);
+        for (connections) |*conn| {
+            assert(conn.bounds == bounds);
+            if (conn.state != .receiving) continue;
+            if (conn.bound.ending != .none) continue;
+            if (conn.recv_pos > 0) continue;
+            let_go(conn, "the server stops");
+        }
     }
 
     /// End a connection that is receiving, unless a request of its has

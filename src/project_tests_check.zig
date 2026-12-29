@@ -157,10 +157,15 @@ pub fn check_tests_expect(
 }
 
 /// What `check` said, without what comes before it the first time on a
-/// machine: whichever test is the first there is told of the compiler, and
-/// on GitHub, where each part has a machine of its own, that is any of them.
+/// machine: whichever test is the first there is told that this build takes
+/// minutes (each run of these tests has a cache of its own), and of the
+/// compiler. On GitHub, where each part has a machine of its own, that is
+/// any of them.
 fn machine_first_left_out(text: []const u8) []const u8 {
+    // In the order they are said.
     const lines_first = [_][]const u8{
+        "[build]   the first build on this machine compiles everything, ",
+        "          says nothing until it is done. ",
         "Downloading the Zig ",
         "info(toolchain): compiler archive: downloaded ",
     };
@@ -180,6 +185,14 @@ test "machine_first_left_out: what a machine's first compile says, and nothing e
         audit_new,
         machine_first_left_out(downloaded ++ audit_new),
     );
+    // The line before the compile, where the compiler is there already and
+    // where it is not.
+    const first = "[build]   the first build on this machine compiles everything, which takes " ++
+        "1 to 7 minutes and\n          says nothing until it is done. Later ones are shorter\n";
+    inline for ([_][]const u8{ first, first ++ downloaded }) |said| {
+        try std.testing.expectEqualStrings("", machine_first_left_out(said));
+        try std.testing.expectEqualStrings(audit_new, machine_first_left_out(said ++ audit_new));
+    }
     // A source that failed is said, and is no part of a run that is expected.
     const failed = "warning(toolchain): compiler archive: could not download https://a: X\n";
     try std.testing.expectEqualStrings(failed, machine_first_left_out(failed));
@@ -232,6 +245,8 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
 
     // Nothing but the scaffold and its packages: no build came before.
     try check_expect(shell, project, 2, .{ .stderr = "nothing checked: the project has no tests" });
+    // Nor by it: it says so without compiling the program that plays tests.
+    try std.testing.expectError(error.FileNotFound, dir.access("tigerweb/check/bin", .{}));
     try dir.makeDir("tests");
     try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
     // Requests of its own too, and the same twice, the second time with
