@@ -24,6 +24,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A release is two files, for x86-64 and 64-bit ARM Linux, and each is installed and used on
     a machine of its kind before it is made public. What the release script had for Windows,
     macOS, npm and Docker never ran, and is gone.
+  - A failing test of a step that lets more than 64 runs of crons pass could say wrong counts
+    of them, where some deleted a file. It says the right ones.
+
+- [#201](https://github.com/hireAlanAyala/kissly/pull/201)
+
+  A commit on a branch needs the quick gates only (`gates.sh --quick`): the slow ones run once,
+  on GitHub, before a merge. The commit hook refuses such a commit on `main`.
 
 - [#199](https://github.com/hireAlanAyala/kissly/pull/199)
 

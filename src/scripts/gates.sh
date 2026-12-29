@@ -7,6 +7,8 @@
 # Usage: bash src/scripts/gates.sh          every gate; after one that
 #                                      fails, no other is started
 #        bash src/scripts/gates.sh --keep-going   every gate, whatever fails
+#        bash src/scripts/gates.sh --quick  the gates of minutes; accepted for
+#                                      a commit on a branch, never on main
 #        bash src/scripts/gates.sh --docs   tidy only; accepted for a commit
 #                                      that changes only documentation
 #
@@ -18,6 +20,12 @@
 # ones tidy exempts by name. Then,
 # when the build cache is over its bound (8 GiB) and nothing else is
 # using it, it is emptied (build_cache_trim, below).
+# --quick (owner, 2026-12-29): the gates that write into the tree, the
+# unit tests, and the one gate CI does not run (ledger). The rest run once,
+# on GitHub, on the branch's pull request, and nothing is merged before
+# they pass there: run here too, they took the machine for twenty minutes
+# a change, and a loaded machine failed them by itself. A failure is told
+# half an hour later, on the branch.
 # The gates (each a `./zig/zig` command). Those that write into the tree
 # run first, one at a time; most of the rest run side by side; those
 # that measure time run last, one at a time (gates_first, gates_together
@@ -98,9 +106,10 @@ keep_going=0
 for argument in "$@"; do
     case "$argument" in
         --docs) mode=docs ;;
+        --quick) mode=quick ;;
         --keep-going) keep_going=1 ;;
         *)
-            echo "gates.sh: unknown argument $argument (--docs, --keep-going)"
+            echo "gates.sh: unknown argument $argument (--quick, --docs, --keep-going)"
             exit 2
             ;;
     esac
@@ -148,6 +157,12 @@ gates_together=(
     "build test-install"
     "build test-rust"
     "build test-integration"
+)
+# What --quick runs side by side, after gates_first. A gate that CI does
+# not run has to be here: nothing else would run it before a merge.
+gates_quick=(
+    "build unit-test"
+    "build ledger"
 )
 # One at a time again: these measure time. The benchmarks do nothing
 # else, and the browser tests wait fixed times, of 100 ms and up, for a
@@ -469,6 +484,9 @@ gates_run() {
 gates_run_count=0
 if [ $mode = docs ]; then
     gates_run 1 "${gates_docs[@]}"
+elif [ $mode = quick ]; then
+    gates_run 1 "${gates_first[@]}"
+    gates_run "$gates_at_once" "${gates_quick[@]}"
 else
     gates_run 1 "${gates_first[@]}"
     gates_run "$gates_at_once" "${gates_together[@]}"
@@ -489,7 +507,11 @@ if [ $failed -ne 0 ]; then
 fi
 # Pair assertion: each gate of the mode was run, and none is running.
 gates_all=("${gates_first[@]}" "${gates_together[@]}" "${gates_alone[@]}")
-[ $mode = all ] || gates_all=("${gates_docs[@]}")
+case $mode in
+    all) ;;
+    quick) gates_all=("${gates_first[@]}" "${gates_quick[@]}") ;;
+    docs) gates_all=("${gates_docs[@]}") ;;
+esac
 if [ $gates_run_count -ne ${#gates_all[@]} ] || [ ${#gate_of[@]} -ne 0 ]; then
     echo "gates.sh: $gates_run_count gates ran of ${#gates_all[@]}: nothing recorded"
     exit 1

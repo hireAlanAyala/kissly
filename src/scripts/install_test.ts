@@ -10,7 +10,9 @@
 // installs is a few lines of shell, and what it asks the machine (`uname`,
 // `ldd`, `getconf`, `node`) are stubs in a folder that is its whole PATH.
 // Played in each shell there is of `sh`, `dash`, `bash` and `busybox sh`;
-// /bin/sh is dash on Debian, Ubuntu and CI, and bash elsewhere.
+// /bin/sh is dash on Debian, Ubuntu and CI, and bash elsewhere. A shell that
+// runs its own tools and not the PATH's is left out, and said to be: Debian's
+// and Ubuntu's busybox has its own `uname`, so no stub would reach the script.
 // `--show` prints what the script said.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -498,6 +500,19 @@ async function playCut(shell: string[]): Promise<void> {
   if (wrong !== null) console.error(`FAILED: ${shell.join(" ")}: ${wrong}`);
 }
 
+/** Whether `shell` runs the `uname` of the PATH, and not one it has itself. */
+function stubsReach(shell: string[]): boolean {
+  const tools_path = join(folder, "stubs-reach");
+  mkdirSync(tools_path, { recursive: true });
+  writeFileSync(join(tools_path, "uname"), "#!/bin/sh\necho stub\n", { mode: 0o755 });
+  const said = spawnSync(shell[0], [...shell.slice(1), "-c", "uname -s"], {
+    // A HOME of its own and no stdin: bash reads ~/.bashrc when its stdin is
+    // a socket, as a child's is, and that file may set the PATH.
+    encoding: "utf8", env: { PATH: tools_path, HOME: tools_path }, stdio: ["ignore", "pipe", "pipe"],
+  });
+  return said.stdout.trim() === "stub";
+}
+
 async function main(): Promise<void> {
   if (process.getuid?.() === 0) throw new Error("not as root: a closed folder is open to it");
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -506,8 +521,13 @@ async function main(): Promise<void> {
   const shells: string[][] = [];
   for (const name of ["sh", "dash", "bash", "busybox"]) {
     const path = which(name);
-    if (path !== null) shells.push(name === "busybox" ? [path, "sh"] : [path]);
+    if (path === null) continue;
+    const shell = name === "busybox" ? [path, "sh"] : [path];
+    if (stubsReach(shell)) shells.push(shell);
+    else if (name === "busybox") console.log(`left out: ${path}, which runs its own tools`);
+    else throw new Error(`${path} does not run the PATH's tools`);
   }
+  if (shells.length === 0) throw new Error("no shell to play the script in");
   for (const shell of shells) {
     for (const each of cases) await play(shell, each);
     await playCut(shell);

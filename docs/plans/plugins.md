@@ -6,6 +6,41 @@ Google, a health page. Some are official, some are the community's. They are wha
 people want to have and what we do not promise to keep stable. Being
 explored since 2026-12-29 (owner: now, not after the first outside person).
 
+**Tried by hand on 2026-12-29** (`plugins/DESIGN.md` in the owner's folder of
+designs): sign-in with a mailed code, sign-in with Google (against a stand-in
+only) and an activity log, each copied into two applications, with `check`
+passing in both. The answer it came to, approved by the owner the same day: **a folder
+and a page of words, and no command.** The build already told of a missing table,
+a missing file, and an action, address or table whose name is taken. Five rules
+for the author do the rest:
+
+1. Every file begins with the plugin's name, so that a copy writes over nothing.
+2. What is the application's is one file that the plugin asks for and does not
+   bring, so that the build refuses until it is written.
+3. A choice that matters has no value until the person writes one.
+4. Its tests come with it.
+5. The first line of each file says its origin and version, and the author keeps
+   a list of faults by version.
+
+Approved with it: the files `PLUGIN.md`, `FAULTS.md`, `tables.sql`, `src/`,
+`tests/`, `yours/`, and the first line `// from: activity-log 1, for Kissly
+0.1.0, 2026-12-29`. Sign-in with a mailed code is the first official one, once
+the shop's is mended.
+
+**Asked by the owner: a phase that sets a plugin up?** Recommended against, not
+ruled. Its parts have a place each: the choices are in the plugin's `yours` file,
+its first rows in its migration, and a key or address it cannot do without is
+asked for at the top of its file, which runs once, before any request
+(`if (!process.env.MAIL_KEY) throw new Error("MAIL_KEY is not set")`). A start
+that fails there changes no table (`../internal/decision-start-order.md`). Seen
+in the trial and to be looked into: under `dev` a migration was applied before
+such a refusal.
+
+**A gap of ours it found: the example shop's sign-in sends no mail, and counts
+wrong guesses by address, so that a stranger can lock an owner out.** Our guide
+says not to do the second. The shop is to follow the guide before anybody copies
+from it.
+
 ## Ruled by the owner, 2026-12-29
 
 - **The code is copied into the project, as C libraries are.** No package
@@ -16,6 +51,25 @@ explored since 2026-12-29 (owner: now, not after the first outside person).
   migration for the tables.
 - **A plugin may leave the work to the service it speaks to**, where that service
   does it well, in place of holding it in the application.
+
+- **Plugins are written in Zig only**, whatever language the application is in:
+  one language is what lets people pass them round, and everybody has an AI
+  that writes Zig. It waits for Zig to do all that TypeScript does.
+- **A phase of an action that fails never stops the server.** So Zig actions run
+  outside the server, as TypeScript's do. The owner's condition: that process
+  shares the processors with the others. So:
+  - there is **one** such process for all Zig actions, the application's and
+    every plugin's, never one for each plugin;
+  - it sleeps when it has nothing to do (being built, `sleep-not-look`);
+  - it grows out of `src/zig_sidecar.zig`, which speaks the protocol already
+    but answers with a fixed page: running real actions in it, and replay, are
+    what is missing. What it costs beside Node on two processors is to be
+    measured before it is built.
+- **Code that runs once can be run again** and leaves the same thing.
+- **A plugin may bring its own pages**: plain HTML with our small client. Nobody
+  expects them to look like the rest of the application.
+- **What TigerBeetle does better is copied from it, the file as it is, and then
+  changed in small edits** (said of the processes; it holds for all of the core).
 
 ## What follows
 

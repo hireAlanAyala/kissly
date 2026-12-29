@@ -14,7 +14,11 @@ With nothing in front it is 22,300 against 24,100, and ahead at saves (14,400
 against 10,600). At 100 requests a second it keeps a whole processor busy, where
 the others use a twelfth of one. The likely cause is the looking described
 here: a third busy program on two processors takes turns with two that only
-look. Not shown yet: the prototype is being tried there.
+look. **Shown the same day: it is the cause.** Always sleeping gave 32 to 46% more
+behind Caddy and closed 91% of the gap on the mix. With nothing in front it
+loses 14 to 41%. The prototype's own rule for choosing loses about 5% there and
+closes only a third of the gap behind Caddy: its signs cannot tell the two cases
+apart. No variant is right in both yet.
 
 ## The cause
 

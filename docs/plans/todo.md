@@ -2744,6 +2744,16 @@ file that has it. Until then `your-first-app.md` says to keep the two together.
 
 What a save costs before any compile grows faster than the number of actions:
 0.6 s at 102, 1.2 s at 402, 6.2 s at 902 (`../internal/decision-project-compile.md`).
-Something in the scan or the generated files goes through all actions for each
-action. Not found yet which. No project is that large today; mend it before
-one is.
+The cause is found: `request_said` in `src/annotation_binding.zig` compares the
+name of every action with every annotation's, also for actions that lack
+nothing. Returning early there, five lines, takes 902 actions from 5.9 s to
+1.2 s, and the generated file stays the same. To land with the next change.
+
+## A large page is searched twenty times slower than it need be (2026-12-29)
+
+With nothing in front Kissly serves a 16 KB page at half of Fastify's rate. A fifth
+of the time of the process that makes pages goes to one check: the finished page
+is searched for control characters in JavaScript, 25 microseconds a page. A plain
+loop in C takes 1. Without the check the rate rose by 23%. Keep the check, and do
+it in the native part that copies the page anyway. The checksum of what passes
+between the two processes is the next cost, 8% on each side.

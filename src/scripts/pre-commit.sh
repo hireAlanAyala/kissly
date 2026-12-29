@@ -13,6 +13,10 @@
 # A tree that passed only the documentation gate (gates.sh --docs) is
 # accepted for a commit that changes only Markdown files.
 #
+# A tree that passed only the quick gates (gates.sh --quick) is accepted
+# on a branch, whose pull request runs the rest on GitHub, and never on
+# main or on no branch.
+#
 # What cannot be read is a refusal too: a git command that fails says
 # nothing, and nothing would read as "nothing differs". So each one's
 # output is taken whole, with its exit, before a line of it is used.
@@ -64,4 +68,15 @@ if [ "$mode" = docs ]; then
         esac
     done <<<"$changed"
 fi
+if [ "$mode" = quick ]; then
+    branch=$(git symbolic-ref --quiet --short HEAD) ||
+        refuse "only the quick gates passed, and this commit is on no branch"
+    [ "$branch" != main ] ||
+        refuse "only the quick gates passed, and main takes none but the full ones"
+fi
+
+case "$mode" in
+    all | quick | docs) ;;
+    *) refuse "the gates' record names a mode this hook does not know: $mode" ;;
+esac
 exit 0
