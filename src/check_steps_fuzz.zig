@@ -7,7 +7,9 @@
 //!   the limits allow, JSON and SQL, page texts of any character, and
 //!   values of every type (reals by their bits). Printed, then parsed:
 //!   the same test, which prints the same bytes. What a worker was given
-//!   differs from itself in nothing.
+//!   differs from itself in nothing, and the line `check` shows for it
+//!   (`check_failure.given_text`) is read as a `given` that holds. The
+//!   texts its lines show (`check_shown.zig`) are those of its steps.
 //! - A list of steps and a test that plays it, several times and with
 //!   values of each kind (`check_lists.zig`): the list is read as it was
 //!   printed, and the test with the list's steps in it is a test like any
@@ -21,8 +23,11 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const check_failure = @import("check_failure.zig");
 const check_lists = @import("check_lists.zig");
+const check_page = @import("check_page.zig");
 const check_refusal = @import("check_refusal.zig");
+const check_shown = @import("check_shown.zig");
 const check_steps = @import("check_steps.zig");
 const http = @import("framework/http.zig");
 const pack_name = @import("framework/pack_name.zig");
@@ -59,6 +64,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         if (prng.chance(PRNG.ratio(1, 2))) {
             try same_expect(arena, &written, text);
             stats.printed += 1;
+            if (written.from != null) stats.from += 1;
             for (written.steps) |step| {
                 stats.actions[@intFromEnum(std.meta.activeTag(step.action))] += 1;
                 if (step.action != .worker_end) continue;
@@ -81,6 +87,8 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         assert(stats.lists_refused > 0);
         assert(stats.given > 0);
         assert(stats.given < stats.actions[@intFromEnum(check_steps.Action.worker_end)]);
+        assert(stats.from > 0);
+        assert(stats.from < stats.printed);
     }
     log.info("check_steps_fuzz: {} events: {} printed and parsed, {} damaged and refused, {} " ++
         "damaged and taken, {} with a list played", .{
@@ -97,6 +105,8 @@ const Stats = struct {
         .{0} ** std.meta.fields(check_steps.Action).len,
     /// The workers' ends that say what the worker was given.
     given: u32 = 0,
+    /// The tests printed that begin from kept rows.
+    from: u32 = 0,
     /// The tests with a list in them, those of them that went over a limit
     /// with it, and the lists damaged and refused.
     lists_played: u32 = 0,
@@ -260,11 +270,77 @@ fn same_expect(
         std.debug.panic("check_steps_fuzz: printed twice:\n{s}\n{s}", .{ text, again });
     }
     places_verify(&read, text);
+    try shown_verify(arena, &read, text);
     for (read.steps) |step| {
         if (step.action != .worker_end) continue;
         const given = step.action.worker_end.given orelse continue;
         assert(try check_steps.data_difference(arena, given.text, given.text) == null);
+        try given_verify(arena, given.text);
     }
+}
+
+/// An id an application tells a worker, which the test names `$known`.
+const id_known = "0123456789abcdef0123456789abcdef";
+
+/// `data`, taken as an application's own: the line shown for it is read as
+/// a step's `given`, holds no name but the one of the id, and with its
+/// value differs from the data in nothing.
+fn given_verify(arena: std.mem.Allocator, data: []const u8) !void {
+    const names = [_]check_failure.Name{
+        .{ .name = "known", .shown = "known", .value = .{ .text = id_known } },
+    };
+    const shown = try check_failure.given_text(arena, data, &names);
+    const text = try std.fmt.allocPrint(
+        arena,
+        "test: a\nw $a ends threw\n    given {s}\n    -> f ok\n",
+        .{shown},
+    );
+    var refusals: check_refusal.Refusals = .{};
+    const read = try check_steps.parse(arena, text, &refusals) orelse {
+        const stderr = std.io.getStdErr().writer();
+        try refusals.write(stderr, .{ .path = "shown", .content = text });
+        std.debug.panic("check_steps_fuzz: a `given` shown is refused:\n{s}", .{text});
+    };
+    const given = read.steps[0].action.worker_end.given.?.text;
+    var filled: Text = .empty;
+    var texts: check_steps.DataTexts = .{ .data = given };
+    var pos: usize = 0;
+    while (texts.next()) |found| {
+        const name = found.name() orelse continue;
+        assert(std.mem.eql(u8, name, "known"));
+        try filled.appendSlice(arena, given[pos..found.start]);
+        try filled.appendSlice(arena, "\"" ++ id_known ++ "\"");
+        pos = found.end;
+    }
+    try filled.appendSlice(arena, given[pos..]);
+    if (try check_steps.data_difference(arena, filled.items, data) == null) return;
+    std.debug.panic("check_steps_fuzz: a `given` shown is another:\n{s}\n{s}", .{ data, shown });
+}
+
+/// The lines of the text show what its steps do: no text more, none less.
+fn shown_verify(
+    arena: std.mem.Allocator,
+    read: *const check_steps.Test,
+    text: []const u8,
+) !void {
+    var shown: check_shown.Shown = .{ .arena = arena };
+    try shown.test_add(text);
+    var texts: std.StringHashMapUnmanaged(void) = .empty;
+    for (read.steps) |*step| {
+        if (step.action == .plays) assert(shown.played.contains(step.action.plays.list.text));
+        const page = switch (step.action) {
+            .request => |*request| request.page,
+            .page => |*on_page| on_page.page,
+            else => continue,
+        };
+        for (page) |*line| {
+            if (line.kind != .shows) continue;
+            const words = try check_page.spaces_one(arena, line.text);
+            assert(shown.seen.contains(words));
+            try texts.put(arena, words, {});
+        }
+    }
+    assert(shown.seen.count() == texts.count());
 }
 
 /// Read any bytes: whether they are a test.
@@ -289,6 +365,17 @@ fn damaged_read(arena: std.mem.Allocator, text: []const u8) !bool {
 /// Every step's line is where it says it is: a failure is shown there.
 fn places_verify(read: *const check_steps.Test, text: []const u8) void {
     place_verify(read.name, text);
+    if (read.from) |from| {
+        place_verify(from, text);
+        assert(check_steps.kept_valid(from.text));
+        assert(from.at > read.name.at);
+        // Its `at` is the first step, on a later line, with nothing but
+        // blanks between them: any text may have some (`damaged_read`).
+        assert(read.steps[0].action == .at);
+        const between = text[from.end()..read.steps[0].line.at];
+        assert(std.mem.indexOfScalar(u8, between, '\n') != null);
+        assert(std.mem.indexOfNone(u8, between, " \t\r\n") == null);
+    }
     var before: u32 = 0;
     for (read.steps) |step| {
         place_verify(step.line, text);
@@ -368,7 +455,34 @@ fn test_random(arena: std.mem.Allocator, prng: *PRNG) !check_steps.Test {
         .line = .{ .text = "" },
         .action = try action_random(arena, prng, .written),
     };
-    return .{ .name = try line_random(arena, prng, "the ", 24), .steps = steps };
+    // One in four begins from kept rows, and so with an `at`.
+    const from: ?Word = if (prng.chance(PRNG.ratio(1, 4))) try kept_random(arena, prng) else null;
+    if (from != null) steps[0].action = .{ .at = .{ .minutes = prng.range_inclusive(
+        u32,
+        check_steps.minutes_min,
+        check_steps.minutes_max,
+    ) } };
+    return .{ .name = try line_random(arena, prng, "the ", 24), .from = from, .steps = steps };
+}
+
+/// A file of kept rows as a test names it, of every length a name has.
+fn kept_random(arena: std.mem.Allocator, prng: *PRNG) !Word {
+    var text: Text = .empty;
+    try text.writer(arena).print("{s}{d:0>4}_", .{
+        check_steps.kept_folder,
+        prng.range_inclusive(u32, 1, 9999),
+    });
+    const label_size = if (prng.chance(PRNG.ratio(1, 8)))
+        check_steps.kept_label_size_max
+    else
+        prng.range_inclusive(u32, 1, check_steps.kept_label_size_max);
+    for (0..label_size) |_| {
+        const letters = "abcdefghijklmnopqrstuvwxyz0123456789_";
+        try text.append(arena, letters[prng.index(letters)]);
+    }
+    try text.appendSlice(arena, ".sql");
+    assert(check_steps.kept_valid(text.items));
+    return .{ .text = text.items };
 }
 
 fn action_random(
@@ -605,15 +719,19 @@ fn given_random(arena: std.mem.Allocator, prng: *PRNG) !Word {
         if (index > 0) try writer.writeAll(if (prng.boolean()) "," else ", ");
         // Its number makes it another than those before it.
         const key = try page_text_random(arena, prng);
-        const field = try std.fmt.allocPrint(arena, "{d}{s}", .{ index, key });
+        const field = if (index == 0 and prng.chance(PRNG.ratio(1, 8)))
+            id_known
+        else
+            try std.fmt.allocPrint(arena, "{d}{s}", .{ index, key });
         try std.json.stringify(field, .{}, writer);
         try writer.writeAll(if (prng.boolean()) ":" else ": ");
-        switch (prng.range_inclusive(u32, 0, 4)) {
+        switch (prng.range_inclusive(u32, 0, 5)) {
             0 => try writer.print("\"${s}\"", .{(try name_random(arena, prng)).text}),
             1 => try std.json.stringify(try page_text_random(arena, prng), .{}, writer),
             2 => try writer.print("{d}", .{@as(i64, @bitCast(prng.int(u64)))}),
             3 => try writer.writeAll("[{\"a\": [true, null]}, 1.5e3, 12345678901234567890]"),
             4 => try writer.writeAll("{}"),
+            5 => try writer.writeAll("\"" ++ id_known ++ "\""),
             else => unreachable,
         }
     }

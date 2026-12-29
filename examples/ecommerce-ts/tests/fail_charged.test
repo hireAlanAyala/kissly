@@ -7,12 +7,14 @@ ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 
 ann POST /orders/$order/complete {"result": "failed"}
     -> complete_order payment_charging
 charge_payment $order ends threw
+    given {"amount": 3998, "key": "$order"}
     -> payment_failed ok
 ann POST /orders/$order/complete {"result": "failed"}
     -> complete_order payment_unknown
 ann POST /orders/$order/retry_payment
     -> retry_payment ok
 charge_payment $order ends payment_charged {"charge_id": "ch_1"}
+    given {"amount": 3998, "key": "$order"}
     -> ok
 ann POST /orders/$order/complete {"result": "failed"}
     -> complete_order order_paid

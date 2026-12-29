@@ -810,6 +810,8 @@ comptime {
     _ = @import("project_tests_size.zig");
     _ = @import("project_tests_check.zig");
     _ = @import("project_tests_check_pages.zig");
+    _ = @import("project_tests_check_kept.zig");
+    _ = @import("project_tests_check_units.zig");
     _ = @import("project_tests_check_beside_dev.zig");
     _ = @import("project_tests_check_random.zig");
     _ = @import("project_tests_assets.zig");

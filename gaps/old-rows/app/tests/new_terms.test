@@ -1,0 +1,11 @@
+test: a booking made today gets half back
+
+ann POST /bookings/$booking {"days_ahead": 60}
+    -> book ok
+ann POST /bookings/$booking/cancel
+    -> cancel ok
+    shows "You get half back."
+expect SELECT terms, refund_cents FROM bookings WHERE id = $booking
+    -> 2, 4000
+ann POST /bookings/$booking/cancel
+    -> cancel cancelled_before

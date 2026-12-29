@@ -250,6 +250,7 @@ let mail = SELECT id FROM login_codes
 let code = SELECT code FROM login_codes
 let wrong = SELECT printf('%08d', (code + 1) % 100000000) FROM login_codes
 send_code $mail ends code_sent {}
+    given {"email": "ann@example.com", "code": "$code"}
     -> ok
 eve POST /login {"email": "ann@example.com", "code": "$wrong"}
     -> sign_in code_wrong
@@ -269,6 +270,7 @@ ann POST /login/code {"email": "ann@example.com"}
 let mail2 = SELECT id FROM login_codes WHERE wrong = 0
 let code2 = SELECT code FROM login_codes WHERE wrong = 0
 send_code $mail2 ends code_sent {}
+    given {"email": "ann@example.com", "code": "$code2"}
     -> ok
 ann POST /login {"email": "ann@example.com", "code": "$code2"}
     -> sign_in ok

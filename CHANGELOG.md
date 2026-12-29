@@ -6,6 +6,62 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#186](https://github.com/hireAlanAyala/tiger_web/pull/186)
+
+  `audit.txt` says how each query finds its rows.
+
+  - A `query` line for each query in the code, tested or not: `finds by orders.id`, `reads all of
+    orders`, `sorts for ORDER BY`. It names the action and what the code calls the answer. What a
+    trigger or a foreign key of a write reads is said too.
+  - An index dropped shows in `git diff audit.txt`. It is a fact and never a failure.
+  - The same on every machine: SQLite plans each query on the tables of `schema.sql`, with no rows
+    and no ANALYZE. Where the plan hangs on a value (`LIKE ?1`, an index `WHERE state = 'open'`),
+    or on which of two indexes was made last, the line says `NOT KNOWN` and why.
+  - The next `check` adds the lines. None of them waits for you to accept it.
+
+- [#186](https://github.com/hireAlanAyala/tiger_web/pull/186)
+
+  A test can begin from rows kept from before a rule changed.
+
+  - `from kept/0001_january.sql`, the line under a test's name, begins the test with the rows of
+    `tests/kept/0001_january.sql`: `INSERT`s of written values, as the tables were after
+    migration 0001. The next line is an `at`. `check` makes the tables up to that migration,
+    puts the rows in and runs every later migration on them, as a server does on a real
+    database. A migration that gives an old row the wrong value fails the test; one that does
+    not run on the rows fails it at the `from` line, in SQLite's words.
+  - `tiger-web check --keep=tests/kept/0001_january.sql tests/ann_books.test` writes the file
+    from the rows that one test left, numbered by the newest migration. It writes no file over
+    one that is there, none while a worker still runs, and none of no rows.
+  - A kept file is refused whole, with its line, when it holds anything but such an `INSERT`: a
+    function, a parameter, a `SELECT`, a column left out whose default is the clock or a random
+    number, or a row the tables of that day refuse. No test that begins from it runs.
+  - `audit.txt` says `reached from kept rows by old_terms.test` of a rule that only such tests
+    reach.
+  - The guide's new page, "Test a rule that changed, on rows from before", also names in one
+    place what to use when a `.test` is not the tool.
+  - Not yet: the requests `check` makes up begin from nothing, never from kept rows.
+
+- [#186](https://github.com/hireAlanAyala/tiger_web/pull/186)
+
+  A test says what each worker was told, a misspelt `hides` is refused, and `check` runs the tests
+  of your functions too.
+
+  - Breaking: every step that says how a worker ended has a `given` under it, `ends threw` and the
+    others too. Without one, a payment for the wrong amount passed. `check` fails and shows the
+    lines to add, with what each worker was really told. Read each amount against your rule before
+    you paste it. A worker that was told nothing has `given {}`.
+  - Breaking: `hides "Cancled"` is refused when no test of the project `shows` that text: a
+    misspelt one passed whatever the page said. A longer text that holds it counts. Every file of
+    `tests/` is read for this, also when you name one test.
+  - `unit_tests = <command>` in `.tigerweb` is the command that tests your functions. `check` runs
+    it after the written tests, whatever came of them, and fails when either fails. It has 5
+    minutes. The last lines say how many tests ran, that none was found, or that no command is
+    named. `check tests/<name>.test` does not run it, and says so.
+  - A new project has that line, for tests beside their functions: `src/money.test.ts`. Add it to
+    a project you have: `unit_tests = node --import tsx --test --test-reporter=spec
+    "src/**/*.test.ts"`, on one line.
+  - A test `check` finds by itself has every `given`.
+
 - [#185](https://github.com/hireAlanAyala/tiger_web/pull/185)
 
   An update is safe to try, and loses no answer.

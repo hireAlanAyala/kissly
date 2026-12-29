@@ -49,6 +49,10 @@ const line_size_max = 400;
 /// longer one, the step that failed.
 const lines_found_max = 40;
 
+/// The most lines to add that are shown of one test: a screen. The rest
+/// are counted, and shown by the next run.
+const additions_shown_max = 20;
+
 /// The most writes shown of one step, the last ones: they are what the
 /// database holds. A handle makes at most 21, and a cron of every minute
 /// 60 in an hour.
@@ -169,6 +173,8 @@ pub const Failure = struct {
     /// The step is right, and is where what is wrong began: what it
     /// wrote and ran is not shown.
     begun_here: bool = false,
+    /// The lines the test lacks, each to be pasted as it is shown.
+    additions: []const Addition = &.{},
     /// The test's `$names` and their values, as they were.
     names: []const Name,
 
@@ -178,6 +184,14 @@ pub const Failure = struct {
         with.note = note;
         return with;
     }
+};
+
+/// A line a step of the test lacks.
+pub const Addition = struct {
+    /// From 0.
+    step: u32,
+    /// Whole: a line cut short is not one to paste.
+    text: []const u8,
 };
 
 /// What a step came to.
@@ -193,15 +207,17 @@ pub const StepRun = struct {
     log_op_next: u64,
     /// How many transactions had committed after it.
     commits_end: u64,
-    /// For a worker's end whose `given` held: what the worker was given.
+    /// For a worker's end: what the worker was given.
     given: ?Given = null,
 };
 
-/// The data a worker was asked for with, which a test stated, and the id.
+/// The data a worker was asked for with, and the id.
 pub const Given = struct {
     id: u128,
     /// One JSON object.
     data: []const u8,
+    /// The same, as a test says it after `given` (`given_text`).
+    text: []const u8,
 };
 
 /// The step in which one of the tables was last written; null when none
@@ -285,6 +301,7 @@ pub fn write(writer: anytype, context: *const Context, failure: *const Failure) 
     }
     if (failure.sent) |sent| try lines_write(writer, gutter, "sent", sent);
     if (failure.reports) |reports| try lines_write(writer, gutter, "reports", reports);
+    try additions_write(writer, gutter, context, failure);
     if (failure.begun_here) return writer.writeAll("\n");
     try wrote_write(writer, gutter, context, failure);
     try ran_write(writer, gutter, context.steps[failure.wrote orelse failure.step].operations);
@@ -294,6 +311,42 @@ pub fn write(writer: anytype, context: *const Context, failure: *const Failure) 
         try writer.print("{s}\n", .{command});
     }
     try writer.writeAll("\n");
+}
+
+/// The lines the test lacks, each under the place it goes to, and whole.
+/// A list's step that a test plays more than once lacks one line.
+fn additions_write(
+    writer: anytype,
+    gutter: u32,
+    context: *const Context,
+    failure: *const Failure,
+) !void {
+    const steps = context.written.steps;
+    var shown: u32 = 0;
+    var more: u32 = 0;
+    for (failure.additions, 0..) |*addition, index| {
+        const step = &steps[addition.step];
+        const file = file_of(context, step);
+        const again = for (failure.additions[0..index]) |*other| {
+            const before = &steps[other.step];
+            if (before.line.at != step.line.at) continue;
+            if (std.mem.eql(u8, file_of(context, before).path, file.path)) break true;
+        } else false;
+        if (again) continue;
+        if (shown == additions_shown_max) {
+            more += 1;
+            continue;
+        }
+        shown += 1;
+        try build_diagnostic.gutter_note(writer, gutter, "add");
+        try writer.print("under {s}:{d}\n", .{ file.path, line_of(file, step.line) });
+        try line_begin(writer, gutter);
+        try build_diagnostic.printable_write(writer, addition.text, std.math.maxInt(u32));
+        try writer.writeAll("\n");
+    }
+    if (more == 0) return;
+    try build_diagnostic.gutter_note(writer, gutter, "add");
+    try writer.print("{d} more, which the next `check` shows\n", .{more});
 }
 
 /// The file a step is written in: its list's, or the test's.
@@ -466,6 +519,38 @@ fn again_write(
     try writer.print("tiger-web replay --data={s} {s}\n", .{ context.data, prefix });
 }
 
+/// What a test says after `given` for a worker that was given `data`: it
+/// can be pasted, and then holds (`check_steps_fuzz.zig` holds the two to
+/// each other).
+pub fn given_text(
+    arena: std.mem.Allocator,
+    data: []const u8,
+    names: []const Name,
+) error{OutOfMemory}![]const u8 {
+    assert(data.len <= check_steps.given_size_max);
+    var text: std.ArrayListUnmanaged(u8) = .empty;
+    try data_write(text.writer(arena), data, names);
+    if (text.items.len <= check_steps.given_size_max) return text.items;
+    // Its spaces take it over what a `given` may hold. As the application
+    // wrote it, it is under: an action can pass no more.
+    return arena.dupe(u8, data);
+}
+
+/// Whether a line of `given_text` holds an id as its digits, or a file by
+/// what the store calls it: the test has no name for it.
+pub fn id_unnamed(given: []const u8) bool {
+    var texts: check_steps.DataTexts = .{ .data = given };
+    while (texts.next()) |found| {
+        if (!found.is_key and id_is(found.text)) return true;
+    }
+    return false;
+}
+
+/// An id, or what a file is called: neither says anything to a person.
+fn id_is(text: []const u8) bool {
+    return stdx.parse_uuid(text) != null or std.mem.startsWith(u8, text, pack_name.prefix);
+}
+
 /// The data a worker was given, as a test writes it: a known id as its
 /// `$name`, and a space after each comma and colon. Everything else is
 /// as the application wrote it: `5` and `5.0` stay apart. `data` is
@@ -483,16 +568,18 @@ pub fn data_write(writer: anytype, data: []const u8, names: []const Name) !void 
                 const bounds = parse.json_string_bounds(data, pos).?;
                 assert(bounds.first == pos + 1);
                 const text = data[bounds.first..bounds.end];
-                // An id says nothing to a person, nor does what a file is
-                // called. Any other value is shown as it is, beside the
-                // name the test wrote.
-                const id = stdx.parse_uuid(text) != null or
-                    std.mem.startsWith(u8, text, pack_name.prefix);
-                const name = if (id) name_of(names, text) else null;
+                // Any other value is shown as it is, and not by a name that
+                // has the same one.
+                const after = std.mem.indexOfNonePos(u8, data, bounds.end + 1, " \t\r\n");
+                // A field's own name is one, whatever it looks like.
+                const is_key = after != null and data[after.?] == ':';
+                const name = if (!is_key and id_is(text)) name_of(names, text) else null;
                 if (name) |known| {
                     try writer.print("\"${s}\"", .{known});
                 } else {
-                    try writer.writeAll(data[pos .. bounds.end + 1]);
+                    try writer.writeByte('"');
+                    try string_write(writer, text);
+                    try writer.writeByte('"');
                 }
                 pos = bounds.end + 1;
             },
@@ -503,6 +590,28 @@ pub fn data_write(writer: anytype, data: []const u8, names: []const Name) !void 
         }
     }
     assert(pos == data.len);
+}
+
+/// What is between the quotes of a JSON string, in the same JSON but for
+/// what would read as another here: a `$` that a name follows, which a
+/// test would take for a value, and a character no terminal shows.
+fn string_write(writer: anytype, text: []const u8) !void {
+    var pos: usize = 0;
+    while (pos < text.len) {
+        const character = build_diagnostic.character_at(text[pos..]);
+        const name = if (check_steps.name_next(text, pos)) |found| found.start == pos else false;
+        const bytes = text[pos..][0..character.size];
+        pos += character.size;
+        if (!name and character.printable) {
+            try writer.writeAll(bytes);
+            continue;
+        }
+        // Not UTF-8: no JSON the server took holds it.
+        const point = std.unicode.utf8Decode(bytes) catch unreachable;
+        // Every character that is not shown is in the first plane.
+        try writer.print("\\u{x:0>4}", .{@as(u16, @intCast(point))});
+    }
+    assert(pos == text.len);
 }
 
 /// A write as a person would type it: its values in the place of its
@@ -630,7 +739,11 @@ test "failure: what a worker was given is shown as a test writes it" {
             "{\"photo\":\"/kissly-pack/p0.jpg\",\"other\":\"/kissly-pack/p1.jpg\"}",
             "{\"photo\": \"$photo\", \"other\": \"/kissly-pack/p1.jpg\"}",
         },
+        .{ "{\"" ++ id ++ "\":1}", "{\"" ++ id ++ "\": 1}" },
         .{ "{ \"a\" : \"x, y: \\\" z\" }", "{\"a\": \"x, y: \\\" z\"}" },
+        // What a test would take for a value, and what is not seen.
+        .{ "{\"a\":\"$order\",\"b\":\"$5\"}", "{\"a\": \"\\u0024order\", \"b\": \"$5\"}" },
+        .{ "{\"a\":\"x\u{202e}\u{e9}\"}", "{\"a\": \"x\\u202e\u{e9}\"}" },
     };
     for (cases) |case| {
         var buffer: [256]u8 = undefined;

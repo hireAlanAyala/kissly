@@ -1,6 +1,6 @@
 //! The list an auditor reads (`audit.txt`), as text: the project's rules
-//! and what reached each, who writes each column, and the steps the rows
-//! took. What the code says is given (`audit_facts.zig`), and what the
+//! and what reached each, who writes each column, how each query finds its
+//! rows, and the steps the rows took. What the code says is given (`audit_facts.zig`), and what the
 //! tests reached (`Seen`, collected by `check_audit.zig`).
 //!
 //! One fact is one line, whole by itself, so that `grep` is the search
@@ -9,6 +9,7 @@
 //!     rule     cancel_order order_paid  src/cancel_order.ts   reached by paid.test
 //!     rule     cancel_order not_found  src/cancel_order.ts    NOT REACHED
 //!     writes   orders.status cancel_order  src/cancel_order.ts   a change
+//!     query    list_orders orders  src/list_orders.ts     finds by orders.user_id
 //!     step     orders.status pending -> cancelled cancel_order   seen in paid.test
 //!
 //! It states what is known and no more, in words that cannot be read as
@@ -64,6 +65,11 @@ pub const Tests = struct {
     steps: enum { unknown, one, several } = .unknown,
     /// With `one`: the step, by where its line begins in its file.
     step_at: u32 = 0,
+    /// Of a rule: a test that begins from kept rows (`from`) got there,
+    /// and one that begins with what the migrations make did. Only the
+    /// first, and the rule is one that old rows alone still reach.
+    from_kept: bool = false,
+    from_new: bool = false,
 
     /// `step_at` is where the step that got there begins in the file
     /// `name`; null when it is not known which did (an `assert` says only
@@ -206,7 +212,7 @@ pub const Alike = struct {
 /// action.
 pub const Named = struct { worker: []const u8, action: []const u8, failure: []const u8 };
 
-const Kind = enum { note, rule, writes, deletes, step };
+const Kind = enum { note, rule, writes, deletes, query, step };
 
 const Line = struct {
     kind: Kind,
@@ -220,7 +226,17 @@ const Line = struct {
 /// ` tested by ` is what a list written before 2026-12-28 says for
 /// ` reached by `: it is read, so that such a list is compared and not
 /// taken for one in which nothing was reached, and never written.
-const marks = [_][]const u8{ " reached by ", " tested by ", " seen in ", " ran in " };
+const marks = [_][]const u8{
+    " reached by ",
+    " " ++ reached_kept ++ " ",
+    " tested by ",
+    " seen in ",
+    " ran in ",
+};
+
+/// What a rule's line says when every test that got there began from
+/// kept rows: the branch is there for rows of before, and goes with them.
+const reached_kept = "reached from kept rows by";
 
 /// What a line that waits for a person says before its tests
 /// (`text_waiting`), and by which the next run knows that nobody accepted
@@ -233,6 +249,9 @@ const Maker = struct {
     facts: *const Facts,
     seen: *const Seen,
     lines: std.ArrayListUnmanaged(Line) = .empty,
+    /// A rule is reached by tests of kept rows alone: the list says what
+    /// that means.
+    kept_only: bool = false,
 
     fn print(maker: *Maker, comptime format: []const u8, arguments: anytype) ![]const u8 {
         return std.fmt.allocPrint(maker.arena, format, arguments);
@@ -253,7 +272,10 @@ const Maker = struct {
 
     fn rule_add(maker: *Maker, subject: []const u8, tests: Tests, unreached: []const u8) !void {
         if (tests.count == 0) return maker.add(.rule, subject, unreached);
-        try maker.reached_add(.rule, subject, "reached by", &tests);
+        const kept_only = tests.from_kept and !tests.from_new;
+        if (kept_only) maker.kept_only = true;
+        const verb = if (kept_only) reached_kept else "reached by";
+        try maker.reached_add(.rule, subject, verb, &tests);
     }
 
     fn reached_add(
@@ -276,9 +298,19 @@ pub fn lines_make(arena: std.mem.Allocator, facts: *const Facts, seen: *const Se
     assert(seen.asserts.len == facts.asserts.len);
     var maker: Maker = .{ .arena = arena, .facts = facts, .seen = seen };
     try notes_make(&maker);
+    const notes_end = maker.lines.items.len;
     try rules_make(&maker);
     try writers_make(&maker);
+    try queries_make(&maker);
     try steps_make(&maker);
+    // Among the notes, and only in a list that has the words: every
+    // other project's list is as it was.
+    if (maker.kept_only) try maker.lines.insert(arena, notes_end, .{
+        .kind = .note,
+        .subject = "`" ++ reached_kept ++ "`: only tests that begin from kept rows (`from`) got " ++
+            "there. A rule for rows of before: when no such row is left, it goes with its " ++
+            "tests and their file",
+    });
     return maker.lines.items;
 }
 
@@ -306,6 +338,20 @@ fn notes_make(maker: *Maker) !void {
         "`held by the database`: SQLite refuses every write that breaks it. No test is asked for",
         "`writes` and `deletes`: the actions whose SQL writes a column or deletes rows, tested " ++
             "or not",
+        "`query`: how SQLite finds the rows of each query in the code, tested or not, and of " ++
+            "the triggers and foreign keys it sets off. A fact, and no fault: a small table may " ++
+            "well be read whole",
+        "`query` is planned on the tables of schema.sql. In a database where somebody ran " ++
+            "ANALYZE, SQLite may do otherwise. An INSERT of VALUES, and the row an ON CONFLICT " ++
+            "finds, have no line",
+        "`finds by`: an index leads to the rows with that value. `a range of`: to those from " ++
+            "one value to another, which can be most of them",
+        "`reads all of`: no index leads to the rows. The table is read row after row, until " ++
+            "the query has enough",
+        "`sorts for`: no index has that order. Every row found is taken and sorted before the " ++
+            "first is given",
+        "`NOT KNOWN`: how the query finds its rows hangs on more than the code, or SQLite " ++
+            "said it in words `check` does not read",
         "`step`: seen in a test, not all that can be. Migrations and other programs are not seen",
         "`step` is about columns whose CHECK lists their values. No other column's are looked at",
         "`NOT SEEN`, `NEVER ENTERED`, `NEVER LEFT`: no test saw the action change the column, " ++
@@ -412,6 +458,13 @@ fn writers_make(maker: *Maker) !void {
     for (maker.facts.deletes) |*found| {
         const subject = try maker.print("{s} {s}  {s}", .{ found.table, found.action, found.file });
         try maker.add(.deletes, subject, "its rows");
+    }
+}
+
+fn queries_make(maker: *Maker) !void {
+    for (maker.facts.queries) |*found| {
+        const subject = try maker.print("{s} {s}  {s}", .{ found.action, found.name, found.file });
+        try maker.add(.query, subject, found.how);
     }
 }
 
@@ -807,6 +860,10 @@ const test_facts: Facts = .{
         .{ .column = 0, .action = "fix", .file = "src/fix.ts", .makes = true, .changes = true },
     },
     .deletes = &.{.{ .table = "orders", .action = "purge", .file = "src/purge.ts" }},
+    .queries = &.{
+        .{ .action = "buy", .name = "stock", .file = "src/buy.ts", .how = "reads all of stock" },
+        .{ .action = "buy", .name = "stock", .file = "src/buy.ts", .how = "sorts for ORDER BY" },
+    },
     .unread = &.{.{ .place = "search", .why = "is no plain table" }},
 };
 
@@ -878,6 +935,8 @@ test "audit list: every line there is" {
         \\writes orders.state fix src/fix.ts in a new row, and in one there is
         \\writes orders.note NO ACTION WRITES IT
         \\deletes orders purge src/purge.ts its rows
+        \\query buy stock src/buy.ts reads all of stock
+        \\query buy stock src/buy.ts sorts for ORDER BY
         \\step orders.state (new) -> "" buy seen in a.test, b.test
         \\step orders.state "" -> paid pay seen in b.test, once
         \\step orders.state fix NOT SEEN: it writes this column, and no test saw it change
@@ -1005,6 +1064,49 @@ test "audit list: one step that got there is said, and an assert is not known to
     text.clearRetainingCapacity();
     try ran.write(text.writer(testing.allocator));
     try testing.expectEqualStrings("a.test", text.items);
+}
+
+test "audit list: a rule only tests of kept rows reach says so, and the list says what it means" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const note = "\nnote     `reached from kept rows by`: ";
+    // No test of kept rows: the list is as it was, with no word of them.
+    const plain = try test_seen(arena, &test_steps);
+    const plain_text = try text_of(arena, try lines_make(arena, &test_facts, &plain));
+    try testing.expect(std.mem.indexOf(u8, plain_text, "kept rows") == null);
+
+    // A rule a test from nothing reaches too is reached, as any other.
+    var both = try test_seen(arena, &test_steps);
+    var old: Tests = .{ .from_kept = true };
+    old.add("old.test", 40);
+    try both.statuses.put(arena, "buy sold_out", old);
+    both.statuses.getPtr("buy ok").?.from_kept = true;
+    both.statuses.getPtr("buy ok").?.from_new = true;
+    const lines = try lines_make(arena, &test_facts, &both);
+    const text = try text_of(arena, lines);
+    try testing.expect(std.mem.indexOf(u8, text, " reached by a.test, b.test, c.test") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "reached from kept rows by old.test, once\n") !=
+        null);
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, text, note));
+    try testing.expectEqual(@as(usize, 2), std.mem.count(u8, text, "from kept rows by"));
+    // Every note stands before the first rule.
+    try testing.expect(std.mem.indexOf(u8, text, note).? < std.mem.indexOf(u8, text, "\nrule ").?);
+
+    // Read back, it is the same list: nothing waits, and nothing is lost.
+    try testing.expect((try compare(arena, &test_facts, text, lines)).none());
+    // The test from nothing that comes to reach it is no loss either.
+    both.statuses.getPtr("buy sold_out").?.from_new = true;
+    const wider = try lines_make(arena, &test_facts, &both);
+    try testing.expect(std.mem.indexOf(u8, try text_of(arena, wider), "kept rows") == null);
+    try testing.expect((try compare(arena, &test_facts, text, wider)).none());
+    // And the rule no test reaches any more is lost, in these words too.
+    _ = both.statuses.remove("buy sold_out");
+    const fewer = try lines_make(arena, &test_facts, &both);
+    const lost = try compare(arena, &test_facts, text, fewer);
+    try testing.expectEqual(@as(usize, 1), lost.lost.len);
+    try testing.expectEqualStrings("rule buy sold_out src/buy.ts", lost.lost[0].key);
 }
 
 test "audit list: a field of a worker's data that no test tells from another column" {

@@ -39,6 +39,7 @@ const check_steps = @import("check_steps.zig");
 const checksum = @import("framework/checksum.zig").checksum;
 const constants = @import("framework/constants.zig");
 const failure_record = @import("framework/failure_record.zig");
+const migrations = @import("framework/migrations.zig");
 const pack_name = @import("framework/pack_name.zig");
 const replay = @import("replay_command.zig");
 const sim_io = @import("sim_io.zig");
@@ -169,6 +170,10 @@ pub const Setup = struct {
     /// The process of the pages a test opens (`check_pages.zig`); none,
     /// and no test here opens one.
     pages: ?*check_pages.Process = null,
+    /// The rows the test begins from (`from`), held to the project
+    /// before (`check_kept.zig`); none, and it begins with what the
+    /// migrations make.
+    kept: ?*const migrations.Kept = null,
 };
 
 pub const Result = struct {
@@ -196,7 +201,8 @@ pub fn run(arena: std.mem.Allocator, setup: *const Setup, written: *const Test) 
 
     const failure: ?Failure = for (0..written.steps.len) |index| {
         if (try play.step(@intCast(index))) |found| break found;
-    } else try play.runner.workers_left(play.log_start);
+    } else try play.runner.workers_left(play.log_start) orelse
+        try play.runner.given_missing();
     return play.result(failure);
 }
 
@@ -217,6 +223,8 @@ pub const Play = struct {
     ) !void {
         if (setup.expects) assert(written.steps.len > 0);
         assert(setup.handlers_started != null or setup.handlers_kept != null);
+        // Pair: a test's `from` and the rows its run is given.
+        assert((written.from != null) == (setup.kept != null));
         const sim = setup.sim;
         play.setup = setup;
         play.driver = .{ .calls = setup.calls };
@@ -234,6 +242,7 @@ pub const Play = struct {
             .handlers = setup.handlers,
             .workers = if (App.has_workers) constants.worker_processes_max else 0,
             .ticks_stand = true,
+            .kept = setup.kept,
         });
         sim.handlers_started = setup.handlers_started;
         sim.handlers_kept = setup.handlers_kept;
@@ -340,9 +349,12 @@ pub const Runner = struct {
     ended: std.ArrayListUnmanaged(DispatchId) = .empty,
     /// The workers the clock asked for that still run at the test's end.
     left: []const []const u8 = &.{},
-    /// What the worker of the step being played was given, when the step
-    /// states it and it held: the list an auditor reads looks at it.
+    /// What the worker of the step being played was given: the list an
+    /// auditor reads looks at it, and a test `check` makes states it.
     given: ?check_failure.Given = null,
+    /// The workers' ends so far that do not say what the worker was given,
+    /// each with the line that would.
+    ungiven: std.ArrayListUnmanaged(check_failure.Addition) = .empty,
     /// Why nothing more can be asked of this server: a handler that ended
     /// its process or never answered, or a step too long.
     stopped: ?anyerror = null,
@@ -750,18 +762,23 @@ pub const Runner = struct {
         const run_id = runner.sim.server.worker_dispatch.entries[place].dispatch_id();
         const id_copy: DispatchId = .{ .op = run_id.op, .index = run_id.index };
         try runner.ended.append(runner.arena, id_copy);
-        // Before it ends: what it was given came first.
-        if (end.given) |given| {
-            const dispatch = runner.sim.server.pending_index.find(id_copy).?;
-            if (try runner.given_check(given, dispatch.body_slice(), index)) |failure| {
-                return failure;
-            }
-            // A copy: the dispatch is gone when the worker has ended.
-            runner.given = .{
-                .id = id,
-                .data = try runner.arena.dupe(u8, dispatch.body_slice()),
-            };
-        }
+        // Before it ends: what it was given came first. A copy: the dispatch
+        // is gone when the worker has ended.
+        const dispatch = runner.sim.server.pending_index.find(id_copy).?;
+        const told = try runner.arena.dupe(u8, dispatch.body_slice());
+        // A run of `check`'s own is held to nothing, one it kept before too.
+        if (runner.expects) if (end.given) |given| {
+            if (try runner.given_check(given, told, index)) |failure| return failure;
+        };
+        runner.given = .{
+            .id = id,
+            .data = told,
+            .text = try check_failure.given_text(runner.arena, told, try runner.names_at(index)),
+        };
+        if (end.given == null and runner.expects) try runner.ungiven.append(runner.arena, .{
+            .step = index,
+            .text = try std.fmt.allocPrint(runner.arena, "given {s}", .{runner.given.?.text}),
+        });
         const before = if (runner.learn) |learn| before: {
             if (end.ending != .named or end.ending.named.data == null) break :before null;
             const data = try runner.values.data_filled(end.ending.named.data.?.text);
@@ -796,6 +813,53 @@ pub const Runner = struct {
         return try runner.fail(index, end.status, "it answered `{s}`", .{status});
     }
 
+    /// The `$names` and their values as the file of the step `index` may
+    /// write them: a list knows a value the test's line gives it by the
+    /// list's own name for it, and no other of the test's.
+    fn names_at(runner: *Runner, index: u32) ![]const check_failure.Name {
+        const all = runner.values.names.const_slice();
+        const played = runner.written.steps[index].played orelse return all;
+        const names = try runner.arena.dupe(check_failure.Name, all);
+        for (names) |*known| {
+            for (played.values) |*field| {
+                if (field.value != .name) continue;
+                if (std.mem.eql(u8, field.value.name, known.name)) known.shown = field.name.text;
+            }
+        }
+        return names;
+    }
+
+    /// A test all of whose steps hold, and that ends a worker without a
+    /// word of what the worker was told: it would pass whatever the
+    /// application told it. All of them at once, so that they are written in
+    /// one sitting, and after everything else that can fail: what the
+    /// application gets wrong is said first.
+    ///
+    /// The value is shown to be read, not to be trusted: it is what the
+    /// application does today.
+    fn given_missing(runner: *Runner) !?Failure {
+        assert(runner.expects);
+        if (runner.ungiven.items.len == 0) return null;
+        const first = runner.ungiven.items[0].step;
+        var failure = try runner.fail(
+            first,
+            runner.written.steps[first].line,
+            "it does not say what the worker was told: no `given` under it",
+            .{},
+        );
+        failure.begun_here = true;
+        failure.additions = runner.ungiven.items;
+        const note = "a wrong amount told to a worker would pass here. Below is what it " ++
+            "was told: if that is what your rule says, add the line, above the `->`";
+        const unnamed = for (runner.ungiven.items) |*addition| {
+            if (check_failure.id_unnamed(addition.text)) break true;
+        } else false;
+        if (!unnamed) return failure.noted(note);
+        // The id is another as soon as the test or the code is.
+        return failure.noted(note ++ ". An id in it that no `$name` stands for gets one first: " ++
+            "`let key = SELECT ...`, then `\"$key\"`");
+    }
+
     /// Whether the data the worker's CALL carried, `found`, is what the
     /// step says it was given.
     fn given_check(runner: *Runner, given: Word, found: []const u8, index: u32) !?Failure {
@@ -805,12 +869,10 @@ pub const Runner = struct {
         assert(runner.values.names.count() == names_count);
         const difference = try check_steps.data_difference(runner.arena, expected, found) orelse
             return null;
-        // A copy: the dispatch is the server's.
-        var text: std.ArrayListUnmanaged(u8) = .empty;
-        const names = runner.values.names.const_slice();
-        try check_failure.data_write(text.writer(runner.arena), found, names);
+        const names = try runner.names_at(index);
+        const text = try check_failure.given_text(runner.arena, found, names);
         try runner.step_done(null);
-        const failure = try runner.fail(index, given, "it was given {s}", .{text.items});
+        const failure = try runner.fail(index, given, "it was given {s}", .{text});
         // What it was given is no object, or holds half a character.
         if (difference.path.len == 0) return failure;
         return failure.noted(try std.fmt.allocPrint(runner.arena, "`{s}` {s}", .{
@@ -991,6 +1053,8 @@ pub const Runner = struct {
         try writer.print("{s} {s} ends threw   (or: timed out, no answer), which runs {s}", .{
             @tagName(worker), id, @tagName(failure_action),
         });
+        try writer.writeAll("\nunder it, `given {...}`: what your rule says the worker was " ++
+            "told; then its `->`");
         if (index.len > 1) try writer.print("\n{s}", .{try runner.running_words()});
         failure.begun_here = true;
         return failure.noted(note.items);

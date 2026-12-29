@@ -64,6 +64,18 @@ pub const Write = struct {
 /// An action that deletes rows of a table.
 pub const Delete = struct { table: []const u8, action: []const u8, file: []const u8 };
 
+/// How a query finds its rows: one fact of its plan
+/// (`annotation_plans.zig`), so a query has a line of these for each.
+pub const Query = struct {
+    action: []const u8,
+    /// What the code calls the query's answer, or what it does: `orders`,
+    /// `UPDATE orders`.
+    name: []const u8,
+    file: []const u8,
+    /// `finds by orders.user_id`.
+    how: []const u8,
+};
+
 /// What the build could not read, said so that the list is not taken for
 /// whole.
 pub const Unread = struct { place: []const u8, why: []const u8 };
@@ -76,6 +88,7 @@ pub const Facts = struct {
     columns: []const Column = &.{},
     writes: []const Write = &.{},
     deletes: []const Delete = &.{},
+    queries: []const Query = &.{},
     unread: []const Unread = &.{},
 };
 

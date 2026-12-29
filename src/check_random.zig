@@ -708,6 +708,11 @@ pub const Random = struct {
                         if (std.mem.eql(u8, operation.action, action)) break operation;
                     } else null else null;
                     end.status = .{ .text = random.status_of(action, operation) };
+                    // As each of its answers, what the application told the
+                    // worker, for a person to read. A step that was not
+                    // played says none, and is one its test must complete.
+                    const given = if (run) |known| known.given else null;
+                    end.given = if (given) |known| .{ .text = known.text } else null;
                 },
                 .let, .at, .after, .packs, .runs_late, .expect => {},
                 .plays, .page => unreachable,
@@ -899,17 +904,33 @@ pub const Random = struct {
                 .words = try random.arena.dupe(u8, mistake.words),
             });
             random.shown += 1;
+            // What an action tells a worker may have changed since: held to
+            // the old, the test would fail for that and not for its mistake.
+            if (own and played.steps.len == file.written.steps.len) {
+                try random.found_write_filled(arena, path, &file, &played);
+            }
             if (!try random.file_show(arena, path)) try random.once_write(mistake);
             return;
         }
         // It holds now. What its last step came to is what a test of it
         // says from here on. One a person has changed says what they wrote.
         if (own and played.steps.len == file.written.steps.len) {
-            const steps = try random.expected_fill(arena, played.steps, played.runs);
-            const text = try steps_text(arena, file.written.name.text, steps);
-            try found_write(arena, path, text);
+            try random.found_write_filled(arena, path, &file, &played);
         }
         try random.held_write(arena, path);
+    }
+
+    /// The test at `path`, with what each of its steps came to now.
+    fn found_write_filled(
+        random: *Random,
+        arena: std.mem.Allocator,
+        path: []const u8,
+        file: *const check_notes.File,
+        played: *const Played,
+    ) !void {
+        const steps = try random.expected_fill(arena, played.steps, played.runs);
+        const text = try steps_text(arena, file.written.name.text, steps);
+        try found_write(arena, path, text);
     }
 
     /// Write a test in `found_path`, and the copy that says it is ours.
@@ -995,6 +1016,7 @@ pub const Random = struct {
                 try writer.writeAll("  ");
                 try held_line_write(writer, line);
             }
+            try held_additions_write(writer, &file, failure.additions);
             try writer.print("  Keep it, and mend that in it: mv {s} {s}/\n", .{
                 path, tests_path,
             });
@@ -1004,6 +1026,26 @@ pub const Random = struct {
             });
         }
         try buffered.flush();
+    }
+
+    /// The lines it lacks, each whole: to be pasted.
+    fn held_additions_write(
+        writer: anytype,
+        file: *const check_notes.File,
+        additions: []const check_failure.Addition,
+    ) !void {
+        for (additions) |*addition| {
+            const step = &file.written.steps[addition.step];
+            const played = step.played;
+            const line = build_diagnostic.location(
+                if (played) |list| list.content else file.content,
+                step.line.at,
+            ).line;
+            const path = if (played) |list| list.path else file.path;
+            try writer.print("  add under {s}:{d}\n    ", .{ path, line });
+            try build_diagnostic.printable_write(writer, addition.text, std.math.maxInt(u32));
+            try writer.writeAll("\n");
+        }
     }
 
     fn held_line_write(writer: anytype, line: []const u8) !void {

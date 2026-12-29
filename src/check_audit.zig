@@ -23,9 +23,11 @@ const App = @import("app.zig");
 const audit_facts = @import("audit_facts.zig");
 const check_audit_list = @import("check_audit_list.zig");
 const check_failure = @import("check_failure.zig");
+const check_kept = @import("check_kept.zig");
 const check_notes = @import("check_notes.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
+const migrations = @import("framework/migrations.zig");
 const project_shapes = @import("framework/project.zig");
 const protocol = @import("framework/protocol.zig");
 const sim_records = @import("sim_records.zig");
@@ -56,6 +58,9 @@ pub const Audit = struct {
     /// Every field of a worker's data that a test stated, with the columns
     /// of the worker's row that held its value each time.
     fields: std.ArrayListUnmanaged(Field) = .empty,
+    /// The rows the test being taken began from (`from`); null for one
+    /// that began with what the migrations make. Set before `test_passed`.
+    kept: ?*const migrations.Kept = null,
 
     /// A field of a worker's data, in the tests that state it.
     const Field = struct {
@@ -110,6 +115,7 @@ pub const Audit = struct {
     ) !void {
         assert(result.failure == null);
         assert(result.steps.len == file.written.steps.len);
+        assert((file.written.from != null) == (audit.kept != null));
         for (file.written.steps, result.steps) |*step, *played| {
             const name = name_of(file, step);
             for (played.operations) |*operation| {
@@ -120,9 +126,10 @@ pub const Audit = struct {
             }
             if (step.action != .worker_end) continue;
             const end = &step.action.worker_end;
-            // Pair: the runner kept what the worker was given.
-            assert((end.given != null) == (played.given != null));
-            if (end.given == null) continue;
+            // Pair: a test that passed says what each worker was given
+            // (`check_run.zig`, `given_missing`), and the runner kept it.
+            assert(end.given != null);
+            assert(played.given != null);
             try audit.reached(&audit.seen.given, name, step, &.{end.worker.text});
         }
         for (result.left) |worker| {
@@ -153,6 +160,12 @@ pub const Audit = struct {
         const entry = try map.getOrPut(audit.arena, try std.mem.concat(audit.arena, u8, key));
         if (!entry.found_existing) entry.value_ptr.* = .{};
         entry.value_ptr.add(name, step.line.at);
+        // A rule that only tests of kept rows reach is there for old rows.
+        if (audit.kept != null) {
+            entry.value_ptr.from_kept = true;
+        } else {
+            entry.value_ptr.from_new = true;
+        }
     }
 
     // =================================================================
@@ -236,7 +249,8 @@ pub const Audit = struct {
         }
         const queries = try queries_of(scratch, audit.facts, own.?);
 
-        var storage = try App.Storage.init(":memory:");
+        // Begun as the test's own was: with its kept rows, when it has any.
+        var storage = try check_kept.storage_init(App.Storage, &App.schema, audit.kept);
         defer storage.deinit();
 
         const tables = try tables_open(scratch, queries, storage.db);
@@ -939,6 +953,7 @@ test "audit: a field of a worker's data that its row holds in two columns, every
     const whole: check_failure.Given = .{
         .id = 1,
         .data = "{\"amount\": 1225, \"card\": \"visa\", \"key\": \"k\", \"list\": [1225]}",
+        .text = "",
     };
     try audit.data_look(arena, keys, db, "refund_card", &whole);
     try audit.data_look(arena, keys, db, "refund_card", &whole);
@@ -952,7 +967,11 @@ test "audit: a field of a worker's data that its row holds in two columns, every
 
     // A test that states a half refund tells the two amounts apart, and
     // the cards with them. Another worker's field is its own.
-    const half: check_failure.Given = .{ .id = 2, .data = "{\"amount\": 612, \"card\": \"visa\"}" };
+    const half: check_failure.Given = .{
+        .id = 2,
+        .data = "{\"amount\": 612, \"card\": \"visa\"}",
+        .text = "",
+    };
     try audit.data_look(arena, keys, db, "other", &whole);
     try audit.data_look(arena, keys, db, "refund_card", &half);
     try audit.finish();
@@ -960,7 +979,7 @@ test "audit: a field of a worker's data that its row holds in two columns, every
     for (audit.seen.alike) |*alike| try testing.expectEqualStrings("other", alike.worker);
     // Two columns that agree in one test and two others in the next: no
     // pair agreed in both.
-    const fee: check_failure.Given = .{ .id = 3, .data = "{\"amount\": 700}" };
+    const fee: check_failure.Given = .{ .id = 3, .data = "{\"amount\": 700}", .text = "" };
     try audit.data_look(arena, keys, db, "third", &whole);
     try audit.data_look(arena, keys, db, "third", &fee);
     try audit.finish();
@@ -971,7 +990,11 @@ test "audit: a field of a worker's data that its row holds in two columns, every
     // And one stated again as the whole does not bring them back.
     try audit.data_look(arena, keys, db, "refund_card", &whole);
     // A row that is not there says nothing, and ends what was said.
-    try audit.data_look(arena, keys, db, "other", &.{ .id = 9, .data = "{\"amount\": 1225}" });
+    try audit.data_look(arena, keys, db, "other", &.{
+        .id = 9,
+        .data = "{\"amount\": 1225}",
+        .text = "",
+    });
     try audit.finish();
     try testing.expectEqual(@as(usize, 2), audit.seen.alike.len);
     for (audit.seen.alike) |*alike| try testing.expectEqualStrings("card", alike.field);

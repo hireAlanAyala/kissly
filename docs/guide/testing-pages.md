@@ -15,7 +15,9 @@ ann clicks "Try the payment again"
     -> retry_payment ok
     shows "payment: charging"
     hides "Try the payment again"
+let key_new = SELECT charge_key FROM orders WHERE id = $order
 charge_payment $order ends payment_charged {"charge_id": "ch_1"}
+    given {"amount": 3998, "key": "$key_new"}
     -> ok
 ann sees
     shows "payment: paid (ch_1)"

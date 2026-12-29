@@ -1198,7 +1198,7 @@ pub const HandlersProcess = struct {
     /// command started may still be ending when replay returns: a
     /// command that execs `node` (as a project's start line does) leaves
     /// none.
-    fn reaper_become() !void {
+    pub fn reaper_become() !void {
         if (builtin.os.tag != .linux) return;
         const linux = std.os.linux;
         const option = @intFromEnum(linux.PR.SET_CHILD_SUBREAPER);
@@ -1222,7 +1222,7 @@ pub const HandlersProcess = struct {
     /// pass reaps one, so a group has no more passes than the kernel
     /// has process ids (`PID_MAX_LIMIT`, 2^22). A wait a signal
     /// interrupts reaps none and is made again.
-    fn group_reap(leader: std.posix.pid_t) void {
+    pub fn group_reap(leader: std.posix.pid_t) void {
         assert(leader > 0);
         if (builtin.os.tag != .linux) return;
         const linux = std.os.linux;
@@ -1244,7 +1244,7 @@ pub const HandlersProcess = struct {
     /// Every process of the group `leader` leads. One already ended
     /// and not yet waited for still holds its group, so the group is
     /// there until `wait`.
-    fn group_kill(leader: std.posix.pid_t) void {
+    pub fn group_kill(leader: std.posix.pid_t) void {
         assert(leader > 0);
         std.posix.kill(-leader, std.posix.SIG.KILL) catch |err| switch (err) {
             // Every member ended and the leader was waited for: not

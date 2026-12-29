@@ -343,6 +343,48 @@ error[packs_access]: a step adds a file and does not say who may see it
   = help: end the line with `private`, for a file that only an action of yours shows (`page.pack`), or `public`, for one that anybody who has its name may see: `ann packs $photo jpg 48213 private`. Write the one that the page's `pack` says. Most files are private; a product's photo is public
 ```
 
+## `from_form`
+
+```
+error[from_form]: a `from` does not name a file of kept rows
+ --> tests/paid_order.test:3:6
+  |
+2 |
+3 | from first_orders.sql
+  |      ^^^^^^^^^^^^^^^^ not a file of kept rows
+  |
+  = why: the file's name says which migration its rows are of: they are put in after it, and every later migration then runs on them
+  = help: name a file of tests/kept/ by the migration its rows are of: `from kept/0001_january.sql`. `tiger-web check --keep=tests/kept/0001_january.sql tests/<a test>.test` writes one
+```
+
+## `from_place`
+
+```
+error[from_place]: a `from` is not the line under the test's name
+ --> tests/paid_order.test:4:1
+  |
+3 | at 2026-02-01 10:00
+4 | from kept/0001_first_orders.sql
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ after a step
+  |
+  = why: it is where the test begins, and no step: a row is never put in half way
+  = help: a test begins from kept rows or from none: write `from kept/0001_january.sql` once, on the line under `test: ...`
+```
+
+## `from_at`
+
+```
+error[from_at]: a test from kept rows does not say when it begins
+ --> tests/paid_order.test:3:6
+  |
+2 |
+3 | from kept/0001_first_orders.sql
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^ no `at` under it
+  |
+  = why: the rows hold times of the day they were kept, and a test that began before them would read a row made in its future
+  = help: say when the test begins on the line under it, in UTC: `at 2026-02-28 12:00`. The rows hold times of their own, and no time is taken for them
+```
+
 ## `list_name_missing`
 
 ```
@@ -720,3 +762,81 @@ error[page_closed]: a step is on a page nobody opened
   = why: a press, a text typed and a look are a person's on the page they have open
   = help: a person opens one first, and it stays open: `ann opens /orders`. `ann GET /orders` reads a page once and keeps none
 ```
+
+## `hides_unshown`
+
+```
+error[hides_unshown]: a `hides` looks for a text no test shows
+ --> tests/paid_order.test:7:11
+  |
+6 |     -> cancel_order order_paid
+7 |     hides "Cancled"
+  |           ^^^^^^^^^ no test shows this
+  |
+  = why: misspelt, the text is on no page, and the test would pass whatever the page says
+  = help: correct the text if it is misspelt; else write `shows "Cancled"` in a test, at a step whose page says it
+```
+
+The `shows` may be in any test of `tests/`, or in a list of steps that a test plays, and may show more than the text: `shows "Cancelled on Friday"` is enough for `hides "Cancelled"`. A test run by its name is held to the same: the others are read for their `shows`, and not played.
+
+## `from_unknown`
+
+```
+error[from_unknown]: a test begins from kept rows there are not
+ --> tests/paid_order.test:3:6
+  |
+2 |
+3 | from kept/0001_frist_orders.sql
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^ there is no tests/kept/0001_frist_orders.sql
+  |
+  = why: a test that began from nothing instead would pass for another reason
+  = help: write it from a test that makes the rows, on the code of that day: `tiger-web check --keep=tests/kept/0001_frist_orders.sql tests/<a test>.test`. With that code gone, write its INSERTs by hand, as the tables were after migration 0001_initial.sql
+```
+
+## `from_migration`
+
+```
+error[from_migration]: kept rows are of a migration the project does not have
+ --> tests/paid_order.test:3:11
+  |
+2 |
+3 | from kept/0003_first_orders.sql
+  |           ^^^^ the newest migration is 0002_order_terms.sql
+  |
+  = why: the rows are put in after the migration their file is numbered by, and the later ones then run on them, as on your real database
+  = help: number the file by the migration its rows were made under, 0002 at most: `from kept/0002_...sql`
+```
+
+The number is the newest migration there was when the rows were kept, and not the newest there is now.
+
+## `kept_statement`
+
+```
+error[kept_statement]: a file of kept rows holds what is no row
+ --> tests/kept/0001_first_orders.sql:2:1
+  |
+1 | INSERT INTO orders (rowid, id, status) VALUES (1, '5f0c', 'pending');
+2 | UPDATE orders SET status = 'paid';
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not an INSERT
+  |
+  = why: it holds rows as they were, each an INSERT of values written out, so that the same file gives the same rows on every run
+  = help: write each row as one statement, every value written out: `INSERT INTO bookings (id, paid_cents) VALUES ('5f0c', 8000);`. Or have it written from a test: `tiger-web check --keep=tests/kept/0001_first_orders.sql tests/<a test>.test`
+```
+
+Also refused: a function (`random()`, `datetime('now')`), a `SELECT`, a `?`, and a column left out whose default is the clock. No trigger runs when the rows are put in: the file holds what the triggers of its day wrote.
+
+## `kept_row`
+
+```
+error[kept_row]: a kept row is not one the tables of its day take
+ --> tests/kept/0001_first_orders.sql:2:1
+  |
+1 | INSERT INTO orders (rowid, id, status) VALUES (1, '5f0c', 'pending');
+2 | INSERT INTO orders (rowid, id, status, terms) VALUES (2, '77ab', 'paid', 1);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ table orders has no column named terms
+  |
+  = why: the rows are put into the tables as the file's migration left them, under the rules of that day: a row those refuse was never there
+  = help: write the row as the tables took it after migrations/0001_initial.sql, or number the file by the migration its rows are of
+```
+
+A `CHECK`, a `NOT NULL`, a `UNIQUE` and a `REFERENCES` of that day refuse a row in the same way. A later migration that fails on the rows is no mistake of the file: the test fails, and names the migration.

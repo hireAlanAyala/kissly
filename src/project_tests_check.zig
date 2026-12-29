@@ -40,6 +40,21 @@ const items_passed: Expected = .{
         "6400 random requests in 32 runs: nothing went wrong\n",
 };
 
+/// The last line of `check` in a project from the scaffold, which has no
+/// test of a function; and when the tests to play were named.
+pub const units_none = "no unit test ran: `node --import tsx --test --test-reporter=spec " ++
+    "\"src/**/*.test.ts\"` found none\n";
+pub const units_named = "unit tests not run: `tiger-web check` with no test named runs them\n";
+
+/// What `check` printed without that line, which it ends with however the
+/// written tests came out. Not when the build was refused: then nothing is
+/// on standard output.
+pub fn units_left_out(stdout: []const u8, line: []const u8) ![]const u8 {
+    if (stdout.len == 0) return stdout;
+    try std.testing.expect(std.mem.endsWith(u8, stdout, line));
+    return stdout[0 .. stdout.len - line.len];
+}
+
 /// `check_expect` of a check that has four cores, as a small machine has:
 /// what this process may run on, its children may.
 fn cores_few_expect(shell: *Shell, project: []const u8, expected: Expected) !void {
@@ -140,8 +155,13 @@ pub fn check_tests_expect(
     });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
     const arena = shell.arena.allocator();
+    // A page of the guide shows all of it, and so does the file it is in.
+    const said = if (std.mem.endsWith(u8, expected.stdout, units_none))
+        result.stdout
+    else
+        try units_left_out(result.stdout, if (tests.len == 0) units_none else units_named);
     if (expected.stderr.len == 0) {
-        const stdout = try missed_left_out(arena, try again_left_out(arena, result.stdout));
+        const stdout = try missed_left_out(arena, try again_left_out(arena, said));
         try std.testing.expectEqualStrings(expected.stdout, stdout);
         // Only a run of all the tests, all of which passed, writes one.
         const audit = exit == 0 and tests.len == 0;
@@ -151,7 +171,7 @@ pub fn check_tests_expect(
         );
         return;
     }
-    const stdout = try missed_left_out(arena, result.stdout);
+    const stdout = try missed_left_out(arena, said);
     try std.testing.expectEqualStrings(expected.stdout, stdout);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, expected.stderr) != null);
 }
@@ -244,7 +264,9 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
 
     // Nothing but the scaffold and its packages: no build came before.
-    try check_expect(shell, project, 2, .{ .stderr = "nothing checked: the project has no tests" });
+    try check_expect(shell, project, 2, .{
+        .stderr = "nothing played: the project has no .test file",
+    });
     // Nor by it: it says so without compiling the program that plays tests.
     try std.testing.expectError(error.FileNotFound, dir.access("tigerweb/check/bin", .{}));
     try dir.makeDir("tests");
@@ -346,7 +368,10 @@ test "scaffolded project: a test makes a cron late, and a line that cannot is re
         });
         errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
         try std.testing.expectEqual(std.process.Child.Term{ .Exited = 2 }, result.term);
-        try std.testing.expectEqualStrings("1 of 1 test refused, nothing run\n", result.stdout);
+        try std.testing.expectEqualStrings(
+            "1 of 1 test refused, nothing run\n",
+            try units_left_out(result.stdout, units_named),
+        );
         for (refused[1..]) |said| {
             try std.testing.expect(std.mem.indexOf(u8, result.stderr, said) != null);
         }
@@ -499,21 +524,18 @@ test "example shop: its rules, as its own tests state them" {
     errdefer std.debug.print("{s}\n{s}\n", .{ passed.stdout, passed.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, passed.term);
     // Two of its tests open a page: what runs one is installed, this
-    // once. The shop's test of functions is said not to be one of them.
+    // once.
     try std.testing.expect(std.mem.startsWith(
         u8,
         machine_first_left_out(passed.stderr),
-        "[npm]     installing what runs a page under `check` (jsdom, 23 MB, once)...\n" ++
-            "note: not played: tests/money.test.ts\n",
+        "[npm]     installing what runs a page under `check` (jsdom, 23 MB, once)...\n",
     ));
     try std.testing.expect(std.mem.startsWith(u8, passed.stdout, expected));
+    // Its test of a function runs with them.
+    try std.testing.expect(std.mem.endsWith(u8, passed.stdout, "\n1 unit test passed\n"));
     // The list committed with the shop is that of its code and its tests:
     // when it is not, `tiger-web check` there writes it again.
     try audit_expect(arena, dir, audit);
-
-    // The functions' own, in the language's tool (docs/guide/testing.md,
-    // "What these tests cannot do").
-    try shell.exec("node --import tsx --test tests/money.test.ts", .{});
 
     // A rule broken in a handler is found, by the test that states it.
     const path = "src/cancel_order.ts";
@@ -529,7 +551,9 @@ test "example shop: its rules, as its own tests state them" {
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, failed.term);
     const place = "failed: a cancelled order's stock goes back, once\n  --> tests/cancel_returns";
     try std.testing.expect(std.mem.startsWith(u8, failed.stdout, place));
-    const count = try shell.fmt("\n1 of {d} tests failed\n", .{steps_tests});
+    const count = try shell.fmt("\n1 of {d} tests failed\n1 unit test passed\n", .{
+        steps_tests,
+    });
     try std.testing.expect(std.mem.endsWith(u8, failed.stdout, count));
     try audit_expect(arena, dir, audit);
     try dir.writeFile(.{ .sub_path = path, .data = source });
@@ -542,7 +566,7 @@ fn audit_expect(arena: std.mem.Allocator, dir: std.fs.Dir, expected: []const u8)
 }
 
 /// `tiger-web check` in the shell's directory, held to its exit code.
-/// What it says on standard error, but of the shop's test of functions.
+/// What it says on standard error.
 fn audit_run(shell: *Shell, exit: u8, arguments: []const []const u8) ![]const u8 {
     const result = try shell.exec_raw("{cli} check {arguments}", .{
         .cli = project_tests.cli_exe,
@@ -573,7 +597,12 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
     try dir.writeFile(.{ .sub_path = "tests/image_lost.test", .data = try std.mem.concat(
         arena,
         u8,
-        &.{ image[0..at], "process_image $lamp ends threw\n    -> image_failed ok\n" },
+        &.{
+            image[0..at],
+            "process_image $lamp ends threw\n" ++
+                "    given {\"url\": \"https://example.com/new.jpg\"}\n" ++
+                "    -> image_failed ok\n",
+        },
     ) });
     // Named, it is played and nothing is said of the list.
     const named = try audit_run(shell, 0, &.{"tests/image_lost.test"});
@@ -782,7 +811,6 @@ fn tests_passing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         \\
         \\ann POST /items/$lamp {"nam": "Lamp"}
         \\    -> create_item name_missing
-        \\    hides "Lmap"
         \\    hides "Added Lamp"
         \\ann POST /items/$lamp {"name": "Lamp"}
         \\    -> create_item ok
@@ -795,15 +823,76 @@ fn tests_passing(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     });
     defer dir.deleteFile("tests/slips.test") catch {};
 
+    try hides_refused(shell, project, dir);
     const all = both ++ [_][]const u8{"tests/slips.test"};
-    try check_tests_expect(shell, project, &all, 0, .{ .stdout = "note: " ++
-        "tests/slips.test:5: no page of any test says \"Lmap\", so this `hides` " ++
-        "would hold with a letter wrong: a test whose page `shows` it settles that\n" ++
-        "note: tests/slips.test:3: `create_item` never answered `ok` to a request with " ++
+    try check_tests_expect(shell, project, &all, 0, .{ .stdout = "note: tests/slips.test:3: " ++
+        "`create_item` never answered `ok` to a request with " ++
         "\"nam\": misspelt, it would be refused too\n" ++
-        "note: tests/slips.test:12: `$lmap` is written once, and is a letter from `$lamp`: a " ++
+        "note: tests/slips.test:11: `$lmap` is written once, and is a letter from `$lamp`: a " ++
         "name first seen in a request is a new id\n" ++
         "3 tests passed, 18 steps\n" });
+}
+
+/// A `hides` whose text no test shows is refused, in the test and in a
+/// list it plays, and the same when the test is run by its name; once a
+/// file that is not played shows the text, neither is.
+fn hides_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const names = [_][]const u8{ "tests/sold.steps", "tests/sold.test", "tests/shows.test" };
+    defer for (names) |name| dir.deleteFile(name) catch {};
+
+    try dir.writeFile(.{ .sub_path = names[0], .data = 
+        \\steps: a look at what is there
+        \\
+        \\they GET /
+        \\    -> list_items ok
+        \\    hides "Sold out"
+        \\
+    });
+    // The text of a list no test plays is nobody's.
+    try check_tests_expect(shell, project, &.{"tests/items.test"}, 0, .{
+        .stdout = "1 test passed, 3 steps\n",
+    });
+    const test_hides =
+        \\test: nothing is gone
+        \\
+        \\ann GET /
+        \\    -> list_items ok
+        \\    hides "Gone  now"
+        \\
+    ;
+    try dir.writeFile(.{ .sub_path = names[1], .data = test_hides });
+    const nothing = "1 of 1 test refused, nothing run\n";
+    try check_tests_expect(shell, project, &.{names[1]}, 2, .{ .stdout = nothing, .stderr = 
+        \\error[hides_unshown]: a `hides` looks for a text no test shows
+        \\ --> tests/sold.test:5:11
+        \\  |
+        \\4 |     -> list_items ok
+        \\5 |     hides "Gone  now"
+        \\  |           ^^^^^^^^^^^ no test shows this
+        \\
+    });
+    try dir.writeFile(.{ .sub_path = names[1], .data = test_hides ++ "ann plays sold\n" });
+    for ([_][]const u8{
+        " --> tests/sold.steps:5:11\n",
+        "tests/sold.steps: not run, as this test plays it: tests/sold.test\n",
+    }) |said| {
+        try check_tests_expect(shell, project, &.{names[1]}, 2, .{
+            .stdout = nothing,
+            .stderr = said,
+        });
+    }
+    try dir.writeFile(.{ .sub_path = names[2], .data = 
+        \\test: a page of what is gone, and of what is sold
+        \\
+        \\ann GET /
+        \\    -> list_items ok
+        \\    shows "Lamp: gone now, sold out"
+        \\    shows "Gone now. Sold out."
+        \\
+    });
+    try check_tests_expect(shell, project, &.{names[1]}, 0, .{
+        .stdout = "1 test passed, 2 steps\n",
+    });
 }
 
 /// A list of steps is played by whoever a line names, as often as it
@@ -964,7 +1053,10 @@ fn lists_refused_expect(
     });
     errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 2 }, result.term);
-    try std.testing.expectEqualStrings("1 of 1 test refused, nothing run\n", result.stdout);
+    try std.testing.expectEqualStrings(
+        "1 of 1 test refused, nothing run\n",
+        try units_left_out(result.stdout, units_named),
+    );
     for (said) |text| try std.testing.expect(std.mem.indexOf(u8, result.stderr, text) != null);
 }
 
@@ -1094,6 +1186,9 @@ const failing = [_]Failing{
         \\    shows "Lamp"
         \\    hides "No items yet."
         \\    hides "Items"
+        \\ann GET /
+        \\    -> list_items ok
+        \\    shows "Items No items yet."
         \\
         ,
         .shown =
@@ -1620,7 +1715,29 @@ fn tests_workers(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         .stdout = "2 tests passed, 27 steps\n",
     });
     try dir.deleteFile("tests/time.test");
+    const list = "tests/asked.steps";
+    try dir.writeFile(.{ .sub_path = list, .data = asked_steps });
     try tests_failing(shell, project, dir, &failing_workers);
+
+    // The lines the first of them was shown, pasted where it was told.
+    const arena = shell.arena.allocator();
+    try dir.writeFile(.{ .sub_path = list, .data = try replaced(
+        arena,
+        asked_steps,
+        "ends no answer\n",
+        "ends no answer\n    given {\"key\": \"$id\", \"why\": \"list\"}\n",
+    ) });
+    const two_said = try replaced(arena, asked_test, "}\n    -> ok\n", "}\n    given {}\n" ++
+        "    -> ok\n");
+    try dir.writeFile(.{ .sub_path = "tests/asked.test", .data = try replaced(
+        arena,
+        two_said,
+        "ends timed out\n",
+        "ends timed out\n    given {\"key\": \"$one\", \"pence\": 1000}\n",
+    ) });
+    try check_tests_expect(shell, project, &.{"tests/asked.test"}, 0, .{
+        .stdout = "1 test passed, 8 steps\n",
+    });
 }
 
 /// The end of a test, and the workers that still run then. One that the
@@ -1707,6 +1824,7 @@ const left_cron_test =
     \\ann POST /asks/$mine {}
     \\    -> ask ok
     \\answer $mine ends threw
+    \\    given {}
     \\    -> answer_failed ok
     \\after 1m
     \\expect SELECT count(*) FROM items WHERE name = 'swept'
@@ -1730,6 +1848,7 @@ const left_step_test =
     \\ann POST /asks/$one {"again": true}
     \\    -> ask ok
     \\answer $one ends threw
+    \\    given {"again": true}
     \\    -> answer_failed ok
     \\
 ;
@@ -1744,6 +1863,7 @@ const left_step_shown =
     \\      say how it ends, one of:
     \\      answer $one ends answered {...}
     \\      answer $one ends threw   (or: timed out, no answer), which runs answer_failed
+    \\      under it, `given {...}`: what your rule says the worker was told; then its `->`
     \\      running here: answer fd9feeffb644f6ff2d19a8714752019b, answer $one
     \\
     \\1 of 1 test failed
@@ -1863,6 +1983,7 @@ const time_test =
     \\expect SELECT name FROM items WHERE id = $slow
     \\    -> no_answer
     \\answer $next ends timed out
+    \\    given {}
     \\    -> answer_failed ok
     \\after 1s
     \\expect SELECT created_at / 1000 - unixepoch('2026-12-26 10:00') FROM items WHERE name = 'counted'
@@ -2004,7 +2125,90 @@ fn asks(comptime count: u8) []const u8 {
     }
 }
 
+/// A list whose worker's end, and a test whose own, do not say what the
+/// workers were told.
+const asked_steps =
+    \\steps: a question is asked, and gets no answer
+    \\
+    \\they POST /asks/$id {"key": "$id", "why": "list"}
+    \\    -> ask ok
+    \\answer $id ends no answer
+    \\    -> answer_failed ok
+    \\
+;
+const asked_test =
+    \\test: what workers were told is not said
+    \\
+    \\ann POST /asks/$one {"key": "$one", "pence": 1000}
+    \\    -> ask ok
+    \\ann POST /asks/$two {}
+    \\    -> ask ok
+    \\answer $two ends answered {"text": "yes"}
+    \\    -> ok
+    \\ann plays asked {"id": "$three"}
+    \\bob plays asked {"id": "$four"}
+    \\answer $one ends timed out
+    \\    -> answer_failed ok
+    \\
+;
+
+const given_unsaid = " it does not say what the worker was told: no `given` under it";
+const given_note = " a wrong amount told to a worker would pass here. Below is what it was " ++
+    "told: if that is what your rule says, add the line, above the `->`";
+const given_note_id = ". An id in it that no `$name` stands for gets one first: " ++
+    "`let key = SELECT ...`, then `\"$key\"`";
+
 const failing_workers = [_]Failing{
+    .{
+        .written = asked_test,
+        .shown = 
+        \\failed: what workers were told is not said
+        \\ --> {file}:7:1
+        \\  |
+        \\7 | answer $two ends answered {"text": "yes"}
+        \\  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ++ given_unsaid ++
+        \\
+        \\  |
+        \\  = note:
+    ++ given_note ++
+        \\
+        \\  = add: under {file}:7
+        \\      given {}
+        \\  = add: under tests/asked.steps:5
+        \\      given {"key": "$id", "why": "list"}
+        \\  = add: under {file}:11
+        \\      given {"key": "$one", "pence": 1000}
+        \\
+        ,
+    },
+    .{
+        .written =
+        \\test: a worker is told an id no name stands for
+        \\
+        \\ann POST /asks/$one {"key": "00000000000000000000000000000abc"}
+        \\    -> ask ok
+        \\answer $one ends threw
+        \\    -> answer_failed ok
+        \\
+        ,
+        .shown = 
+        \\failed: a worker is told an id no name stands for
+        \\ --> {file}:5:1
+        \\  |
+        \\5 | answer $one ends threw
+        \\  | ^^^^^^^^^^^^^^^^^^^^^^
+    ++ given_unsaid ++
+        \\
+        \\  |
+        \\  = note:
+    ++ given_note ++ given_note_id ++
+        \\
+        \\  = add: under {file}:5
+        \\      given {"key": "00000000000000000000000000000abc"}
+        \\
+        ,
+    },
     .{
         .written =
         \\test: a worker is left running
@@ -2030,6 +2234,7 @@ const failing_workers = [_]Failing{
         \\      say how it ends, one of:
         \\      answer $one ends answered {...}
         \\      answer $one ends threw   (or: timed out, no answer), which runs answer_failed
+        \\      under it, `given {...}`: what your rule says the worker was told; then its `->`
         \\      running here: answer $one, answer $two
         \\
         ,
@@ -2413,7 +2618,9 @@ fn tests_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     });
     for ([_][]const u8{
         "note: not played: tests/later/home.test\n",
-        "note: not played: tests/later/sum.test.ts\n",
+        "note: not played: tests/later/sum.test.ts\n" ++
+            "  = `check` plays files that end in .test; a test of a function goes beside it " ++
+            "under src/, where the command `unit_tests` of .tigerweb finds it\n",
     }) |text| try check_expect(shell, project, 2, .{
         .stdout = "1 of 2 tests refused, 1 passed\n",
         .stderr = text,

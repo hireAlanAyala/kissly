@@ -33,6 +33,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 
+const authorizer = @import("authorizer.zig");
 const disk = @import("disk.zig");
 const protocol = @import("protocol.zig");
 const sqlite = @import("sqlite.zig");
@@ -222,7 +223,8 @@ pub fn TextType(comptime size_max: u16) type {
     };
 }
 
-pub const Message = TextType(256);
+const message_size_max = 256;
+pub const Message = TextType(message_size_max);
 const ObjectName = TextType(128);
 
 /// A row of the record.
@@ -1210,11 +1212,16 @@ fn migration_apply(
 
 const Unit = union(enum) {
     create,
+    /// A new database made by its first migration alone, and not from
+    /// `schema.sql`: rows of before are put in between two migrations
+    /// (`migrate_kept`).
+    begin: *const Migration,
     apply: *const Migration,
 
     fn number(unit: Unit) u16 {
         return switch (unit) {
             .create => 1,
+            .begin => |migration| migration.number,
             .apply => |migration| migration.number,
         };
     }
@@ -1276,29 +1283,277 @@ fn transact_body(
     // Read again now that no one else can write.
     switch (state_read(db, schema)) {
         .refused => |reason| return reason,
-        .new => if (unit != .create) return changed_meanwhile(),
+        .new => if (unit == .apply) return changed_meanwhile(),
         .applied => |applied| {
-            if (unit == .create or applied + 1 != unit.number()) return changed_meanwhile();
+            if (unit != .apply or applied + 1 != unit.number()) return changed_meanwhile();
         },
     }
-    if (unit == .create) {
+    if (unit != .apply) {
         if (run(db, record_create_sql) != c.SQLITE_OK) return failed_reason(db);
     }
     const sql = switch (unit) {
         .create => schema.sql,
-        .apply => |migration| migration.sql,
+        .begin, .apply => |migration| migration.sql,
     };
     if (script_apply(db, sql, .start)) |reason| return reason;
     stop(.script_run);
 
     const recorded = switch (unit) {
         .create => schema.migrations,
-        .apply => |migration| schema.migrations[migration.number - 1 ..][0..1],
+        .begin, .apply => |migration| schema.migrations[migration.number - 1 ..][0..1],
     };
     for (recorded) |*migration| {
         if (!record_insert(db, migration, now_ms)) return failed_reason(db);
     }
     if (run(db, schema_copy_sql) != c.SQLITE_OK) return failed_reason(db);
+    return null;
+}
+
+// =====================================================================
+// Rows of before
+// =====================================================================
+
+/// Rows as the tables held them after one migration, for a test that
+/// begins from them (`tiger-web check`, `docs/guide/testing-kept-rows.md`).
+/// No server takes any: only `migrate_kept` does, on a new database.
+pub const Kept = struct {
+    /// The migration the rows are of: they are put in after it.
+    number: u16,
+    /// INSERTs of written values, and nothing else (`authorize_rows`).
+    sql: []const u8,
+};
+
+/// Why a database was not made with kept rows in it, and at which of
+/// the three steps.
+pub const KeptRefusal = struct {
+    stage: Stage,
+    refusal: Refusal,
+
+    pub const Stage = enum {
+        /// A migration up to the rows' own, on a database with no row:
+        /// what the build proved cannot happen.
+        before,
+        /// The rows: the file is not what the tables of that migration
+        /// take. Its line and byte are the file's.
+        rows,
+        /// A later migration, on the rows: `refusal.applying` is which.
+        after,
+    };
+};
+
+/// Make a new database as it was after migration `kept.number`, put the
+/// kept rows in, and apply every later migration to them, each as a
+/// start applies it. Null when the database is the server's now, as
+/// after `migrate`.
+pub fn migrate_kept(
+    db: *c.sqlite3,
+    schema: *const Schema,
+    report: *const Report,
+    kept: *const Kept,
+) ?KeptRefusal {
+    schema.check();
+    assert(kept.number >= 1);
+    assert(kept.number <= schema.migrations.len);
+    assert(kept.sql.len <= file_size_max);
+    const state = state_read(db, schema);
+    if (state == .refused) return .{ .stage = .before, .refusal = .{ .reason = state.refused } };
+    // Never a database that has served: its rows are its own.
+    assert(state == .new);
+    for (schema.migrations[0..kept.number]) |*migration| {
+        const unit: Unit = if (migration.number == 1)
+            .{ .begin = migration }
+        else
+            .{ .apply = migration };
+        if (transact(db, schema, unit, report.now_ms)) |refusal| {
+            return .{ .stage = .before, .refusal = refusal };
+        }
+    }
+    if (rows_apply(db, kept.sql)) |reason| {
+        return .{ .stage = .rows, .refusal = .{ .reason = reason } };
+    }
+    if (migrate(db, schema, report)) |refusal| return .{ .stage = .after, .refusal = refusal };
+    return null;
+}
+
+/// What the authorizer last denied a statement of kept rows for, in
+/// words: SQLite's own are "not authorized".
+threadlocal var rows_denied: Message = .{};
+
+/// SQLite's authorizer while kept rows are put in. The file is a
+/// person's to edit, and holds rows as they were and nothing else: an
+/// INSERT into a table of the project's, of values that are written
+/// out. So that the same file gives the same database every time, no
+/// function is called (the clock, `random()`) and no column or table is
+/// read (`INSERT ... SELECT`, a subquery, `RETURNING`, an upsert).
+/// `SQLITE_SELECT` names no table: several rows after one `VALUES` are
+/// one to SQLite.
+pub fn authorize_rows(
+    user_data: ?*anyopaque,
+    action: c_int,
+    first: [*c]const u8,
+    second: [*c]const u8,
+    database: [*c]const u8,
+    trigger_or_view: [*c]const u8,
+) callconv(.c) c_int {
+    assert(user_data == null);
+    _ = database;
+    _ = trigger_or_view;
+    if (own_statement) return c.SQLITE_OK;
+    const name: []const u8 = if (first == null) "" else std.mem.span(first);
+    const other: []const u8 = if (second == null) "" else std.mem.span(second);
+    var words: [message_size_max]u8 = undefined;
+    const denied: []const u8 = switch (action) {
+        c.SQLITE_SELECT => return c.SQLITE_OK,
+        c.SQLITE_INSERT => if (name_reserved(first))
+            "writes a table of the framework's own"
+        else if (std.ascii.startsWithIgnoreCase(name, "sqlite_"))
+            // SQLite's own, which every statement that makes a table writes.
+            "not an INSERT"
+        else
+            return c.SQLITE_OK,
+        c.SQLITE_FUNCTION => std.fmt.bufPrint(&words, "calls `{s}`: a kept row holds its " ++
+            "values written out", .{other}) catch "calls a function",
+        c.SQLITE_READ => std.fmt.bufPrint(&words, "reads `{s}.{s}`: a kept row holds its " ++
+            "values written out", .{ name, other }) catch "reads a column",
+        else => "not an INSERT",
+    };
+    rows_denied = Message.init(denied);
+    return c.SQLITE_DENY;
+}
+
+/// Put kept rows in, in one transaction: every statement of `sql`, or
+/// none. As a migration's script the foreign keys are looked at once,
+/// at the end, so the file may name a row before the row it belongs
+/// to. No trigger runs: the file holds what the triggers of its day
+/// wrote already. Null when the rows are in.
+fn rows_apply(db: *c.sqlite3, sql: []const u8) ?Refusal.Reason {
+    assert(c.sqlite3_get_autocommit(db) != 0);
+    assert(!own_statement);
+    foreign_keys_set(db, false);
+    // The connection's own `random`, which says when it is called
+    // (`rows_run`). `Storage.ready` puts it there again, to no effect.
+    authorizer.functions_replace(db);
+    if (run(db, "BEGIN IMMEDIATE;") != c.SQLITE_OK) return unreadable_reason(db);
+    triggers_set(db, false);
+    defer triggers_set(db, true);
+
+    const reason = rows_apply_body(db, sql) orelse committed: {
+        if (run(db, "COMMIT;") == c.SQLITE_OK) break :committed null;
+        break :committed failed_reason(db);
+    };
+    if (reason != null) rollback(db);
+    assert(c.sqlite3_get_autocommit(db) != 0);
+    return reason;
+}
+
+fn rows_apply_body(db: *c.sqlite3, sql: []const u8) ?Refusal.Reason {
+    var code = c.sqlite3_set_authorizer(db, authorize_rows, null);
+    assert(code == c.SQLITE_OK);
+    defer {
+        code = c.sqlite3_set_authorizer(db, null, null);
+        assert(code == c.SQLITE_OK);
+    }
+
+    if (rows_run(db, sql)) |failure| {
+        if (failure.reason == .statement) {
+            if (disk_reason(db)) |reason| return reason;
+        }
+        return .{ .failed = failure };
+    }
+    assert(c.sqlite3_get_autocommit(db) == 0);
+    return foreign_keys_check(db);
+}
+
+fn triggers_set(db: *c.sqlite3, on: bool) void {
+    var kept: c_int = -1;
+    const code = c.sqlite3_db_config(
+        db,
+        c.SQLITE_DBCONFIG_ENABLE_TRIGGER,
+        @as(c_int, @intFromBool(on)),
+        &kept,
+    );
+    assert(code == c.SQLITE_OK);
+    assert(kept == @intFromBool(on));
+}
+
+/// The statements of kept rows, one after the other; the first that is
+/// refused ends it. As `script_run`, and each statement is held to be
+/// one that writes, with no parameter: a `?` would be NULL in silence.
+fn rows_run(db: *c.sqlite3, sql: []const u8) ?ScriptFailure {
+    assert(sql.len <= file_size_max);
+    var offset: usize = 0;
+    // Each pass goes on by a byte or more.
+    while (offset < sql.len) {
+        var stmt: ?*c.sqlite3_stmt = null;
+        var tail: [*c]const u8 = null;
+        rows_denied = .{};
+        const prepared = c.sqlite3_prepare_v2(
+            db,
+            sql.ptr + offset,
+            @intCast(sql.len - offset),
+            &stmt,
+            &tail,
+        );
+        const begin = offset + blank_size(sql[offset..]);
+        if (prepared != c.SQLITE_OK) {
+            const within = c.sqlite3_error_offset(db);
+            const denied = rows_denied.len > 0;
+            const at = if (within < 0 or denied) begin else offset + @as(usize, @intCast(within));
+            var failure = failure_of(db, line_of(sql, at), at);
+            if (denied) {
+                // SQLite's code for a function denied is a plain error's.
+                failure.reason = .denied;
+                failure.message = rows_denied;
+            }
+            return failure;
+        }
+        const next = @intFromPtr(tail) - @intFromPtr(sql.ptr);
+        if (next <= offset) return .{
+            .reason = .statement,
+            .line = line_of(sql, offset),
+            .offset = @intCast(offset),
+            .message = Message.init("the file holds a zero byte"),
+        };
+        assert(next <= sql.len);
+        defer offset = next;
+
+        const statement = stmt orelse continue; // Only a comment, or nothing.
+        const refused: ?[]const u8 = if (c.sqlite3_stmt_readonly(statement) != 0)
+            "not an INSERT"
+        else if (c.sqlite3_bind_parameter_count(statement) != 0)
+            "has a parameter: a kept row holds its values written out"
+        else
+            null;
+        if (refused) |words| {
+            _ = c.sqlite3_finalize(statement);
+            return .{
+                .reason = .denied,
+                .line = line_of(sql, begin),
+                .offset = @intCast(begin),
+                .message = Message.init(words),
+            };
+        }
+        // The authorizer is not told of a column's default: the clock
+        // and the random source are watched as for a handler's write.
+        authorizer.statement_begin(.handler);
+        while (c.sqlite3_step(statement) == c.SQLITE_ROW) {}
+        authorizer.statement_end();
+        const finalized = c.sqlite3_finalize(statement);
+        if (authorizer.refused()) |effect| return .{
+            .reason = .denied,
+            .line = line_of(sql, begin),
+            .offset = @intCast(begin),
+            .message = Message.init(switch (effect) {
+                .clock => "leaves out a column whose default is the current time: a kept " ++
+                    "row holds its values written out",
+                .randomness => "leaves out a column whose default is random: a kept row " ++
+                    "holds its values written out",
+            }),
+        };
+        if (finalized != c.SQLITE_OK) return failure_of(db, line_of(sql, begin), begin);
+        // The authorizer denies every statement that ends it.
+        assert(c.sqlite3_get_autocommit(db) == 0);
+    }
     return null;
 }
 

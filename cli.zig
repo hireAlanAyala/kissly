@@ -45,6 +45,7 @@ const pack_start = @import("src/pack_start.zig");
 const dev_machine = @import("src/dev_machine.zig");
 const build_lock = @import("src/build_lock.zig");
 const check_none = @import("src/check_none.zig");
+const check_units = @import("src/check_units.zig");
 const check_pages_install = @import("src/check_pages_install.zig");
 const build_memory = @import("src/build_memory.zig");
 const BuildLock = build_lock.BuildLock;
@@ -150,10 +151,10 @@ pub fn main() !u8 {
     }
     project_enter();
     try server_forward(gpa);
-    if (try check_arguments(gpa)) |tests| {
-        defer gpa.free(tests);
+    if (try check_arguments(gpa)) |check| {
+        defer gpa.free(check.tests);
 
-        return main_result(cmd_check(gpa, tests));
+        return main_result(cmd_check(gpa, check.tests, check.keep));
     }
 
     const cli = stdx.flags(&args, CLIArgs);
@@ -999,17 +1000,22 @@ const check_facts_path = check_dir ++ "/facts.json";
 /// each a name that ends in `.test`; none given, all of the project's. By
 /// hand: `stdx.flags` reads no list. Null for another command, and when
 /// its help is asked, which `flags` prints.
-fn check_arguments(gpa: std.mem.Allocator) !?[]const [:0]const u8 {
+fn check_arguments(gpa: std.mem.Allocator) !?CheckArguments {
     const argv = std.os.argv;
     if (argv.len < 2 or !std.mem.eql(u8, std.mem.span(argv[1]), "check")) return null;
     var tests: std.ArrayListUnmanaged([:0]const u8) = .empty;
     errdefer tests.deinit(gpa);
 
+    var keep: ?[:0]const u8 = null;
     for (argv[2..]) |argument_z| {
         const argument = std.mem.span(argument_z);
         if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) {
             tests.deinit(gpa);
             return null;
+        }
+        if (std.mem.startsWith(u8, argument, check_keep_flag) and keep == null) {
+            keep = argument;
+            continue;
         }
         if (std.mem.endsWith(u8, argument, ".test") and argument[0] != '-') {
             try tests.append(gpa, argument);
@@ -1020,14 +1026,31 @@ fn check_arguments(gpa: std.mem.Allocator) !?[]const [:0]const u8 {
             "actions are in src/\n", .{argument}) catch {};
         std.process.exit(1);
     }
-    return try tests.toOwnedSlice(gpa);
+    if (keep != null and tests.items.len != 1) {
+        // Before the build: said at once.
+        stderr.writeAll("error: `--keep` takes one test\n  = why: the rows it writes are " ++
+            "those one test leaves, on a database of its own\n  = help: name the test whose " ++
+            "rows are kept: `tiger-web check --keep=tests/kept/0001_january.sql " ++
+            "tests/ann_books.test`\n") catch {};
+        std.process.exit(1);
+    }
+    return .{ .tests = try tests.toOwnedSlice(gpa), .keep = keep };
 }
+
+const CheckArguments = struct {
+    tests: []const [:0]const u8,
+    /// `--keep=<file>`, whole: given on to the program that plays the test.
+    keep: ?[:0]const u8,
+};
+
+const check_keep_flag = "--keep=";
 
 /// Build the project's simulated server and become it (`exec`), so that
 /// its exit code is this command's.
 fn cmd_check(
     gpa: std.mem.Allocator,
     tests: []const [:0]const u8,
+    keep: ?[:0]const u8,
 ) !void {
     // Its folder is one `check`'s at a time. Taken before the build's lock,
     // so that a `check` that waits holds up no `dev`.
@@ -1036,7 +1059,7 @@ fn cmd_check(
     // A test that opens a page runs the page's own script: only then is
     // anything of it written, installed or started.
     const pages = try pages_ready(gpa, tests);
-    {
+    const nothing_written = compiled: {
         // Held to here and no longer: `dev` builds while the tests play,
         // which run a copy.
         const development = client_development(gpa);
@@ -1057,13 +1080,20 @@ fn cmd_check(
 
             try check_none.left_out_say(arena_state.allocator(), stderr);
             try stderr.writeAll(check_none.none_said);
-            return error.NothingChecked;
+            break :compiled true;
         }
         try server_compile(gpa, .check, .Debug, .baseline);
         if (!try build_lock.copy(gpa, build_lock.check_copy_path)) unreachable; // Just built.
         // The project's files as the command before left them: a server
         // `build` made is refused a client that is not its own.
         if (pages and !development) _ = try project_generate_quiet(gpa, null, false, lock);
+        break :compiled false;
+    };
+    if (nothing_written) {
+        // The build's lock is let go: they may take minutes. Refused
+        // however they end: no written test is a refusal already.
+        _ = check_units.run_say(gpa, true);
+        return error.NothingChecked;
     }
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
     defer argv.deinit(gpa);
@@ -1076,6 +1106,7 @@ fn cmd_check(
         "--facts=" ++ check_facts_path,
     });
     if (pages) try argv.append(gpa, "--pages=" ++ check_pages_install.command);
+    if (keep) |flag| try argv.append(gpa, flag);
     try argv.append(gpa, "--");
     for (tests) |name| try argv.append(gpa, name);
     try check_lock.keep();
@@ -2132,6 +2163,7 @@ const guide_pages = pages: {
         "sign-in-with-a-code.md",
         "testing-check.md",
         "testing-errors.md",
+        "testing-kept-rows.md",
         "testing-pages.md",
         "testing-workers-and-time.md",
         "testing.md",

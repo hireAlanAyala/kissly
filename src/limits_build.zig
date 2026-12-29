@@ -9,7 +9,9 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const build_diagnostic = @import("build_diagnostic.zig");
+const check_kept = @import("check_kept.zig");
 const check_steps = @import("check_steps.zig");
+const check_units = @import("check_units.zig");
 const client_closure = @import("client_closure.zig");
 const framework = @import("framework/limits.zig");
 
@@ -51,6 +53,15 @@ const met = [_]Limit{
         .unit = .bytes,
         .what = "One test's file",
         .why = "It is read into memory before it is run.",
+    },
+    .{
+        .group = .tests,
+        .name = "check_kept.file_size_max",
+        .value = check_kept.file_size_max,
+        .unit = .bytes,
+        .what = "One file of kept rows, `tests/kept/*.sql`",
+        .why = "A migration's own limit, as it is run where one is. A table's whole content " ++
+            "is a backup, not a test's rows.",
     },
     framework.of(.tests, check_steps, "steps_max", .count, .{
         .what = "Steps of one test",
@@ -108,6 +119,23 @@ const met = [_]Limit{
         .unit = .count,
         .what = "Values in one row of an `expect`",
         .why = "A longer line is past what a person compares.",
+    },
+    .{
+        .group = .tests,
+        .name = "check_units.timeout_ms_default",
+        .value = check_units.timeout_ms_default,
+        .unit = .milliseconds,
+        .what = "The tests of functions, the command `unit_tests` of `.tigerweb`, all together",
+        .why = "A function's test takes milliseconds: one in a loop that does not end is " ++
+            "stopped, and fails.",
+    },
+    .{
+        .group = .tests,
+        .name = "check_units.output_kept_max",
+        .value = check_units.output_kept_max,
+        .unit = .bytes,
+        .what = "What `check` shows of the output of that command when it fails, the end of it",
+        .why = "Some 200 lines, and a test tool says what failed at its end.",
     },
 };
 

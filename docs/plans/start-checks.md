@@ -73,7 +73,7 @@ that branch, **new** = to build. "Alone" = said, but in a round of its own.
 | the cache writable, with room for the compiler and one build | `access`, `statfs` | **no words** | **new** |
 | memory to compile | `/proc/meminfo`, control groups | refused under 750 MB | 98 (`build_memory.zig`), but in `server_compile`, after `npm install` ran |
 | the compiler: in the cache, or downloaded | the download itself | `could not download the Zig ... compiler from any source` | M `toolchain.zig:172` (not ahead: section 2) |
-| `check`: a test to play | `tests/` listed | `nothing checked: the project has no tests` | 98 (`check_none.zig`), before compiling |
+| `check`: a test to play | `tests/` listed | `nothing played: the project has no .test file` | 98 (`check_none.zig`), before compiling |
 
 ### The others
 
