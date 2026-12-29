@@ -10,7 +10,9 @@
 //!     write by a constraint, it went over a limit;
 //!   - a handler that ended its process or never answered;
 //!   - the same CALL answered otherwise when it is given again
-//!     (`check_again.zig`).
+//!     (`check_again.zig`);
+//!   - at the end of a run, a row that names a file that is gone, or a
+//!     file that is kept and that no row names (`check_packs.zig`).
 //!
 //! That a page or a row is wrong it cannot know: an `assert` or a
 //! constraint has to say so.
@@ -37,6 +39,7 @@ const check_again = @import("check_again.zig");
 const check_lists = @import("check_lists.zig");
 const check_failure = @import("check_failure.zig");
 const check_notes = @import("check_notes.zig");
+const check_packs = @import("check_packs.zig");
 const check_play = @import("check_play.zig");
 const check_random_endings = @import("check_random_endings.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
@@ -144,7 +147,15 @@ const Mistake = struct {
         stopped,
         /// It answered otherwise when it was asked again.
         differs,
+        /// What it did with a file is wrong at the end of the run.
+        file: check_packs.Kind,
     };
+
+    /// It is known once every step is played, and whether a shorter run
+    /// makes it too is known at that run's end.
+    fn at_end(mistake: *const Mistake) bool {
+        return mistake.kind == .differs or mistake.kind == .file;
+    }
 
     fn same(a: *const Mistake, b: *const Mistake) bool {
         if (!std.meta.eql(a.kind, b.kind)) return false;
@@ -163,6 +174,7 @@ const Mistake = struct {
             },
             .stopped => "stopped",
             .differs => "differs",
+            .file => |kind| @tagName(kind),
         };
     }
 
@@ -171,6 +183,7 @@ const Mistake = struct {
             .failed => |cause| check_failure.cause_words(cause),
             .stopped => "it ended its process, or gave no answer",
             .differs => check_again.label,
+            .file => |kind| check_packs.sentence(kind),
         };
     }
 };
@@ -583,6 +596,7 @@ pub const Random = struct {
                     if (!try random.step_play(&run, &generator)) break;
                 }
             }
+            try run.packs_look(setup.db);
         }
         random.requests += run.requests;
         if (!run.stopped) if (try random.again.step_differing(&calls)) |step| {
@@ -669,8 +683,9 @@ pub const Random = struct {
             .arena = arena,
             .mistake = mistake,
             .plays_left = if (differs) shorten_plays_fresh_max else shorten_plays_max,
-            // What another CALL left in memory may come from any step.
-            .steps = if (differs) steps_all else steps_all[0 .. found.step + 1],
+            // What another CALL left in memory may come from any step, and
+            // so may what became of a file.
+            .steps = if (mistake.at_end()) steps_all else steps_all[0 .. found.step + 1],
         };
         if (!try shorter.shorten()) return random.once_write(&mistake);
         const steps = try random.expected_fill(arena, shorter.steps, shorter.played.?.runs);
@@ -1300,6 +1315,17 @@ const Run = struct {
         return good;
     }
 
+    /// The run has come to its end: what of its files is wrong.
+    fn packs_look(run: *Run, db: [:0]const u8) !void {
+        if (run.stopped) return;
+        const found = try check_packs.look(&run.play.runner, db) orelse return;
+        try run.mistakes.append(run.arena, .{ .step = found.step, .mistake = .{
+            .action = found.action,
+            .kind = .{ .file = found.kind },
+            .words = "",
+        } });
+    }
+
     fn made(run: *const Run, mistake: *const Mistake) bool {
         for (run.mistakes.items) |*found| if (found.mistake.same(mistake)) return true;
         return false;
@@ -1423,10 +1449,11 @@ const Shorter = struct {
     /// False when the run does not make it a second time.
     fn shorten(shorter: *Shorter) !bool {
         if (!try shorter.holds(shorter.steps)) return false;
-        if (shorter.mistake.?.kind == .differs) {
-            try shorter.action_follow();
-        } else {
-            try shorter.names_follow();
+        switch (shorter.mistake.?.kind) {
+            .differs => try shorter.action_follow(),
+            // No one step of it is the one to follow.
+            .file => {},
+            .failed, .stopped => try shorter.names_follow(),
         }
         var size = @max(1, shorter.steps.len / 2);
         // Bounded by the plays: each turn makes one at least, or ends.
@@ -1479,7 +1506,7 @@ const Shorter = struct {
     fn steps_remove(shorter: *Shorter, size: usize) !void {
         assert(size > 0);
         // What comes last makes the mistake.
-        const last: usize = if (shorter.mistake.?.kind == .differs) 0 else 1;
+        const last: usize = if (shorter.mistake.?.at_end()) 0 else 1;
         var end = shorter.steps.len - last;
         while (end > 0 and shorter.plays_left > 0) {
             const start = end -| size;
@@ -1533,11 +1560,10 @@ const Shorter = struct {
         if (shorter.plays_left == 0) return false;
         shorter.plays_left -= 1;
         const mistake = &shorter.mistake.?;
-        const differs = mistake.kind == .differs;
-        const played = try shorter.play(shorter.arena, steps, differs);
+        const played = try shorter.play(shorter.arena, steps, mistake.kind == .differs);
         for (played.mistakes) |*found| {
             if (!found.mistake.same(mistake)) continue;
-            const count = if (differs) steps.len else found.step + 1;
+            const count = if (mistake.at_end()) steps.len else found.step + 1;
             // Each step before it did what it is there for.
             if (played.steps.len < count) return false;
             for (steps[0..count], played.steps[0..count]) |*a, *b| {
@@ -1581,6 +1607,7 @@ const Shorter = struct {
                 const wanted = shorter.mistake orelse continue;
                 if (run.made(&wanted)) break;
             }
+            try run.packs_look(setup.db);
         }
         if (fresh and !run.stopped) {
             if (try random.again.step_differing(&calls)) |step| {

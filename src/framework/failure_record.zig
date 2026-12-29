@@ -356,6 +356,17 @@ pub const Cause = enum(u8) {
     /// asked, which can be given no file. Nothing of the answer was
     /// applied. Its text says which.
     pack_not_shown = 45,
+    /// What a handle saves, or gives a worker, names a packed file that
+    /// was deleted (`pack.delete`), or that only a worker was given, which
+    /// has ended. A deleted file is never kept again. As for
+    /// `pack_expired`.
+    pack_deleted = 46,
+    /// A handle deletes a packed file (`pack.delete`) and may not: what it
+    /// gave is no name of this server's, no row it read has the name as
+    /// the whole of a column, it saves the name too, or it writes
+    /// nothing. The transaction was rolled back. Its text says which
+    /// delete, and why.
+    pack_not_deleted = 47,
 
     /// The cause of a route that turned a request away, or null when no
     /// action's did: nothing is recorded of an address no route takes.
@@ -451,7 +462,7 @@ pub const Cause = enum(u8) {
     /// save may not name (`server_packs.zig`). Always there.
     pub fn of_pack(cause: Cause) bool {
         return switch (cause) {
-            .pack_expired, .pack_not_read => true,
+            .pack_expired, .pack_not_read, .pack_deleted, .pack_not_deleted => true,
             else => false,
         };
     }
@@ -518,6 +529,8 @@ pub fn kind_of(cause: Cause) Kind {
         .pack_expired,
         .pack_not_read,
         .pack_not_shown,
+        .pack_deleted,
+        .pack_not_deleted,
         => .application,
         .answer_over_limit,
         .handle_refused,

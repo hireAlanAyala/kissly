@@ -234,6 +234,16 @@ pub fn read(text: []const u8, key: *const auth.Key) ?Object {
     return signed.object;
 }
 
+/// The file that `text`, whole, has the shape of a name of, whether or
+/// not its mac holds. Only for a name out of the server's own log, whose
+/// mac was judged before it was written there: `tiger-replay` has no key.
+pub fn read_mac_unjudged(text: []const u8) ?Object {
+    if (!std.mem.startsWith(u8, text, prefix)) return null;
+    const signed = signed_read(text[prefix.len..]) orelse return null;
+    if (prefix.len + signed.size != text.len) return null;
+    return signed.object;
+}
+
 /// The names in a text, in their order: what a handler saves, or the JSON
 /// it gives a worker. A name is found wherever it stands, inside Markdown,
 /// HTML, an address with a host before it, or JSON whose writer escaped
@@ -340,6 +350,13 @@ fn slash_skip(text: []const u8, from: usize) ?usize {
     return at + escape.len;
 }
 
+/// Whether `text` can hold a name at all: the word every name has stands
+/// in it. What a caller asks before it reads the text any closer
+/// (`pack_fields.zig`): a text without files costs this one search.
+pub fn word_in(text: []const u8) bool {
+    return word_find(text, 0) != null;
+}
+
 /// The next place `word` stands at or after `from`. Two of its letters are
 /// compared at 32 places at once, and the rest only where both fit:
 /// `std.mem.indexOf` takes several times as long.
@@ -431,14 +448,34 @@ fn stem_read(text: *const [stem_size]u8) ?Stem {
     return .{ .kind = kind, .time_ms = time, .random = random, .size = size };
 }
 
+/// By hand: every address of a file, and every question about one, writes
+/// it, and `std.fmt` took thousands of instructions for it (measured: the
+/// redirect of a public file).
 fn stem_write(target: *[stem_size]u8, object: *const Object) void {
-    const written = std.fmt.bufPrint(target, "{c}{x:0>12}-{x:0>32}-{x:0>8}", .{
-        @intFromEnum(object.kind),
-        @as(u64, @intCast(object.time_ms)),
-        object.random,
-        object.size,
-    }) catch unreachable;
-    assert(written.len == stem_size);
+    target[0] = @intFromEnum(object.kind);
+    const time = target[1..][0..time_digits];
+    digits_write(time, @as(u64, @intCast(object.time_ms)));
+    target[1 + time_digits] = '-';
+    const random = target[1 + time_digits + 1 ..][0..random_digits];
+    digits_write(random, object.random);
+    target[1 + time_digits + 1 + random_digits] = '-';
+    digits_write(target[stem_size - size_digits ..][0..size_digits], object.size);
+}
+
+/// `value` in small hexadecimal digits, with zeros before it, filling
+/// `target`, which has room for every digit of it.
+fn digits_write(target: []u8, value: u128) void {
+    assert(target.len > 0);
+    assert(target.len <= 32);
+    if (target.len < 32) assert(value >> @intCast(4 * target.len) == 0);
+    var rest = value;
+    var index = target.len;
+    while (index > 0) {
+        index -= 1;
+        target[index] = "0123456789abcdef"[@as(u4, @truncate(rest))];
+        rest >>= 4;
+    }
+    assert(rest == 0);
 }
 
 /// The dot and the extension at `at`; the whole written so far.
@@ -568,6 +605,73 @@ test "pack name: written, read, and refused with any one byte changed" {
         stdx.copy_disjoint(.exact, u8, changed[0..name.len], name);
         changed[name.len] = 'x';
         try testing.expectEqual(null, read(changed[0 .. name.len + 1], test_key));
+    }
+}
+
+test "pack name: the stem written by hand is the one the formatter wrote" {
+    // As it was written before: `std.fmt`, which a request's path may not
+    // call. Every kind and ending, the ends of each number, and any.
+    var prng = stdx.PRNG.from_seed_testing();
+    const times = [_]i64{ 1, 0xf, 0x10, 1_798_300_800_123, time_ms_max - 1, time_ms_max };
+    const randoms = [_]u128{ 1, 0xa, 1 << 64, 1 << 127, std.math.maxInt(u128) };
+    const sizes = [_]u32{ 0, 1, 9, 0xabcdef, std.math.maxInt(u32) };
+    for (0..4000) |round| {
+        const object: Object = .{
+            .kind = prng.enum_uniform(Kind),
+            .time_ms = if (round % 2 == 0)
+                times[prng.index(&times)]
+            else
+                @intCast(prng.range_inclusive(u64, 1, time_ms_max)),
+            .random = if (round % 3 == 0)
+                randoms[prng.index(&randoms)]
+            else
+                prng.range_inclusive(u128, 1, std.math.maxInt(u128)),
+            .size = if (round % 5 == 0) sizes[prng.index(&sizes)] else prng.int(u32),
+            .extension = prng.enum_uniform(Extension),
+        };
+        var expected_buffer: [name_size_max]u8 = undefined;
+        const stem = try std.fmt.bufPrint(&expected_buffer, "{c}{x:0>12}-{x:0>32}-{x:0>8}", .{
+            @intFromEnum(object.kind),
+            @as(u64, @intCast(object.time_ms)),
+            object.random,
+            object.size,
+        });
+        try testing.expectEqual(stem_size, stem.len);
+
+        var key_buffer: [key_size_max]u8 = undefined;
+        const key = object.key_write(&key_buffer);
+        try testing.expectEqualStrings(key_prefix, key[0..key_prefix.len]);
+        try testing.expectEqualStrings(stem, key[key_prefix.len..][0..stem_size]);
+        try testing.expectEqual('.', key[key_prefix.len + stem_size]);
+        try testing.expectEqualStrings(
+            @tagName(object.extension),
+            key[key_prefix.len + stem_size + 1 ..],
+        );
+
+        var name_buffer: [name_size_max]u8 = undefined;
+        const name = write(&name_buffer, &object, test_key);
+        try testing.expectEqualStrings(stem, name[prefix.len..][0..stem_size]);
+        try testing.expect(object.equal(&read(name, test_key).?));
+    }
+    // Every kind with every ending, once at least.
+    for (std.enums.values(Kind)) |kind| {
+        for (std.enums.values(Extension)) |extension| {
+            const object: Object = .{
+                .kind = kind,
+                .time_ms = 0xabc,
+                .random = 0xdef0,
+                .size = 0x12,
+                .extension = extension,
+            };
+            var expected_buffer: [key_size_max]u8 = undefined;
+            const expected = try std.fmt.bufPrint(
+                &expected_buffer,
+                key_prefix ++ "{c}000000000abc-0000000000000000000000000000def0-00000012.{s}",
+                .{ @intFromEnum(kind), @tagName(extension) },
+            );
+            var key_buffer: [key_size_max]u8 = undefined;
+            try testing.expectEqualStrings(expected, object.key_write(&key_buffer));
+        }
     }
 }
 

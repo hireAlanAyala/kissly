@@ -365,6 +365,11 @@ test "scaffolded project: a stop ends at its limit, at a second signal, and at o
     const ended_term: std.process.Child.Term = .{ .Signal = std.posix.SIG.TERM };
     const ended_int: std.process.Child.Term = .{ .Signal = std.posix.SIG.INT };
     const waits = "connections are answered first";
+    // What the server says when a wait ran on until the handler was given
+    // up on, and when a wait was ended before. Not a time: on a busy
+    // machine a process may take a second or two to die.
+    const given_up = "response timeout";
+    const cut_short = "connections were not done after";
     {
         // A handler that hangs: the stop waits for it, takes no caller
         // meanwhile, and ends within its limit.
@@ -386,6 +391,8 @@ test "scaffolded project: a stop ends at its limit, at a second signal, and at o
         try std.testing.expect(ended.ms >= 2_000);
         try std.testing.expect(ended.ms <= stop_wait.stop_wait_max_ms + 1_000);
         try std.testing.expectEqual(1, std.mem.count(u8, site.said(), waits));
+        try std.testing.expectEqual(1, std.mem.count(u8, site.said(), given_up));
+        try std.testing.expectEqual(0, std.mem.count(u8, site.said(), cut_short));
     }
     {
         // A second signal ends the wait.
@@ -402,8 +409,9 @@ test "scaffolded project: a stop ends at its limit, at a second signal, and at o
             300,
         );
         try std.testing.expectEqual(ended_term, ended.term);
-        try std.testing.expect(ended.ms < 1_500);
         try std.testing.expectEqual(2, std.mem.count(u8, site.said(), waits));
+        try std.testing.expectEqual(1, std.mem.count(u8, site.said(), given_up));
+        try std.testing.expectEqual(1, std.mem.count(u8, site.said(), cut_short));
     }
     {
         // SIGINT (Ctrl-C) waits for nothing, as ever.
@@ -416,7 +424,8 @@ test "scaffolded project: a stop ends at its limit, at a second signal, and at o
 
         const ended = try signal_and_wait(&server, &.{std.posix.SIG.INT}, 0);
         try std.testing.expectEqual(ended_int, ended.term);
-        try std.testing.expect(ended.ms < 1_200);
         try std.testing.expectEqual(2, std.mem.count(u8, site.said(), waits));
+        try std.testing.expectEqual(1, std.mem.count(u8, site.said(), given_up));
+        try std.testing.expectEqual(1, std.mem.count(u8, site.said(), cut_short));
     }
 }

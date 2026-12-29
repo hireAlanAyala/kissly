@@ -129,6 +129,7 @@ fn handle_render(
         id: Id::new(project::ORDER_ID),
         route: None,
         body,
+        packs: Vec::new(),
         row_sets: Vec::new(),
     };
     with_rows(
@@ -151,6 +152,7 @@ fn one_trip(operation: u16, body: &str, parameters: &[u8], sets: &[&[u8]]) -> Ve
             parameters,
         }),
         body,
+        packs: Vec::new(),
         row_sets: Vec::new(),
     };
     with_rows(wire::call_encode(1, &Call::HandleRender(call)), sets)

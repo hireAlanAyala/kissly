@@ -35,6 +35,7 @@ const database_files = @import("database_files.zig");
 const disk = @import("disk.zig");
 const statement_cache = @import("statement_cache.zig");
 const sqlite = @import("sqlite.zig");
+const storage_packs = @import("storage_packs.zig");
 const sqlite_memory = @import("sqlite_memory.zig");
 const log = marks.wrap_log(std.log.scoped(.storage));
 
@@ -102,12 +103,12 @@ pub const reserved_prefix = proto.table_name_reserved_prefix;
 /// thread that prepares.
 threadlocal var framework_statement: bool = false;
 
-fn framework_statement_begin() void {
+pub fn framework_statement_begin() void {
     assert(!framework_statement);
     framework_statement = true;
 }
 
-fn framework_statement_end() void {
+pub fn framework_statement_end() void {
     assert(framework_statement);
     framework_statement = false;
 }
@@ -828,6 +829,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// The packed files' statements, prepared by `packs_begin`; null
         /// for an application that packs none.
         pack_claim_stmt: ?*c.sqlite3_stmt = null,
+        pack_kept: storage_packs.Statements = .{},
         pack_claimed_stmt: ?*c.sqlite3_stmt = null,
         pack_hour_begin_stmt: ?*c.sqlite3_stmt = null,
         pack_hour_next_stmt: ?*c.sqlite3_stmt = null,
@@ -1609,7 +1611,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// of a handle, was refused at its step, which was the last call
         /// on the connection: kept as a handler's write that failed is
         /// (`write_failure`), for the caller to say with its reference.
-        fn own_write_failed(
+        pub fn own_write_failed(
             self: *Storage,
             comptime site: []const u8,
             comptime what: []const u8,
@@ -1729,7 +1731,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             "CREATE TABLE IF NOT EXISTS tiger_web_pack_hours (" ++
             "hour INTEGER NOT NULL, tag INTEGER NOT NULL, " ++
             "looked INTEGER NOT NULL DEFAULT 0 CHECK (looked IN (0, 1)), " ++
-            "PRIMARY KEY (hour, tag)) WITHOUT ROWID;";
+            "PRIMARY KEY (hour, tag)) WITHOUT ROWID;" ++ storage_packs.create_sql;
         // No key beside files that were named with one: whoever took it
         // away is not helped by another, under which no name in any row
         // is one.
@@ -1822,10 +1824,11 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             self.pack_hour_next_stmt = self.pack_statement(pack_hour_next_sql);
             self.pack_hour_looked_stmt = self.pack_statement(pack_hour_looked_sql);
             self.pack_hour_end_stmt = self.pack_statement(pack_hour_end_sql);
+            storage_packs.prepare(self);
             return key;
         }
 
-        fn pack_statement(self: *Storage, sql: [*:0]const u8) *c.sqlite3_stmt {
+        pub fn pack_statement(self: *Storage, sql: [*:0]const u8) *c.sqlite3_stmt {
             var stmt: ?*c.sqlite3_stmt = null;
             if (prepare_persistent(self.db, sql, &stmt) != c.SQLITE_OK) {
                 @panic("storage: cannot prepare the packed files' statements");
@@ -2046,6 +2049,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 _ = c.sqlite3_finalize(self.pack_hour_next_stmt);
                 _ = c.sqlite3_finalize(self.pack_hour_looked_stmt);
                 _ = c.sqlite3_finalize(self.pack_hour_end_stmt);
+                storage_packs.finalize(self);
             }
 
             // Closing with a statement still open is refused, and the

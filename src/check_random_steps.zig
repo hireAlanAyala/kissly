@@ -191,6 +191,9 @@ const Context = struct {
     who: []const u8,
     /// The files its test adds.
     packs: []const check_steps.Packs = &.{},
+    /// A worker would name a file it made, and the run has no name left
+    /// to give it (`names_max`): this end is not to be given.
+    pack_unnamed: bool = false,
 };
 
 /// A worker that runs, as the server has it.
@@ -906,7 +909,11 @@ pub const Generator = struct {
             .threw => .{ .threw = failure },
             .no_answer => .{ .no_answer = failure },
             .timed_out => .{ .timed_out = failure },
-            .named => |action| try generator.ending_named(worker.name, action, id, digits),
+            // A run that has no name left for a file the worker would make
+            // is not given another in its place: no worker does that. It is
+            // told what one is whose process was lost.
+            .named => |action| try generator.ending_named(worker.name, action, id, digits) orelse
+                .{ .no_answer = failure },
         };
         try generator.step_add(.{ .worker_end = .{
             .worker = .{ .text = worker.name },
@@ -940,14 +947,14 @@ pub const Generator = struct {
 
     /// An action the worker names, with the data of one of the tests
     /// that end it so: the ids renamed to this run's, nothing else
-    /// changed.
+    /// changed. Null when its data has a file and the run no name for it.
     fn ending_named(
         generator: *Generator,
         worker: []const u8,
         action_name: []const u8,
         id: []const u8,
         digits: []const u8,
-    ) !check_steps.Ending {
+    ) !?check_steps.Ending {
         const arena = generator.arena;
         var fitting: std.ArrayListUnmanaged(*const check_random_inputs.WorkerEnd) = .empty;
         for (generator.inputs.worker_ends.items) |*end| {
@@ -969,7 +976,7 @@ pub const Generator = struct {
             id,
             digits,
             template.packs,
-        ) };
+        ) orelse return null };
         return ending;
     }
 
@@ -978,6 +985,7 @@ pub const Generator = struct {
     /// which the table lets one order have) is made anew, so that no two
     /// ends of a run say the same. `id` is the worker's, as the data
     /// names it, and `packs` the files that the test it is from adds.
+    /// Null when the run has no name left for one of them.
     fn worker_data(
         generator: *Generator,
         action_name: []const u8,
@@ -985,7 +993,7 @@ pub const Generator = struct {
         id: []const u8,
         digits: []const u8,
         packs: []const check_steps.Packs,
-    ) ![]const u8 {
+    ) !?[]const u8 {
         const arena = generator.arena;
         // Nothing was learned of an action whose data names no row: its
         // ids are then new ones.
@@ -1004,7 +1012,9 @@ pub const Generator = struct {
             .packs = packs,
         };
         try context.used.put(arena, digits, {});
-        return data_text(arena, try generator.value_make(&context, "body", data));
+        const made = try generator.value_make(&context, "body", data);
+        if (context.pack_unnamed) return null;
+        return try data_text(arena, made);
     }
 
     /// A written test's end of a worker, as a run that begins with that
@@ -1037,7 +1047,7 @@ pub const Generator = struct {
                     digits.?,
                     // The run has added them already, by names of its own.
                     &.{},
-                ),
+                ) orelse data.text,
             };
         };
         try generator.step_add(.{ .worker_end = copy });
@@ -1371,7 +1381,7 @@ pub const Generator = struct {
     /// to have another text.
     fn pack_text(
         generator: *Generator,
-        context: *const Context,
+        context: *Context,
         recorded: []const u8,
     ) !?[]const u8 {
         const arena = generator.arena;
@@ -1379,7 +1389,10 @@ pub const Generator = struct {
         const packs = packs_find(context, recorded) orelse return null;
         // What a worker made is there: it is the project's own code.
         if (!context.worker and !generator.chance(packs_first)) return null;
-        const name = try generator.name_new(packs.name.text) orelse return null;
+        const name = try generator.name_new(packs.name.text) orelse {
+            if (context.worker) context.pack_unnamed = true;
+            return null;
+        };
         const text = try std.mem.concat(arena, u8, &.{ "$", name });
         var step = packs.*;
         step.who = .{ .text = context.who };
@@ -2399,6 +2412,83 @@ test "random steps: a worker's first end is the one its run was dealt" {
     try testing.expect(!try generator.worker_end(&running));
     try testing.expectEqual(@as(usize, 0), generator.made.items.len);
     try testing.expectEqual(@as(u32, 0), generator.workers[0].given);
+}
+
+// `check` reported a mistake of its own once: a run that had used up its
+// names had a worker give the id of a row where it gives a file it made.
+test "random steps: a worker gives a file it made, and with no name left no answer" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = arena_state.allocator();
+    var database = try check_random_tables.TestDatabase.init(arena, tmp.dir, test_tables);
+    defer database.deinit();
+
+    var tables = try Tables.open(arena, database.path);
+    defer tables.close();
+
+    const inputs = try check_random_inputs.test_inputs(arena,
+        \\ann POST /orders {"id": "$order"}
+        \\    -> place_order ok
+        \\ann packs $small jpg 8213 public
+        \\shrink $order ends shrunk {"small": "$small"}
+        \\    -> ok
+    );
+    const endings = try Endings.make(arena, &.{.{
+        .name = "shrink",
+        .failure = "shrink_failed",
+        .named = &.{"shrunk"},
+    }}, inputs.worker_ends.items);
+    const id = "00000000000000000000000000000001";
+    const running = [_]Running{
+        .{ .worker = "shrink", .id = stdx.parse_uuid(id).?, .seconds_left = 30 },
+    };
+    const named_run = for (0..4) |run| {
+        if (endings.workers[0].endings[endings.planned(0, @intCast(run))] == .named) break run;
+    } else unreachable;
+
+    for ([_]bool{ true, false }) |has_room| {
+        var generator = test_generator(arena, &inputs, &tables);
+        generator.endings = &endings;
+        generator.run = @intCast(named_run);
+        _ = try generator.stories();
+        try generator.begin();
+        try generator.names.append(arena, .{
+            .name = "mine",
+            .shown = "mine",
+            .value = .{ .text = id },
+        });
+        const names_wanted: usize = if (has_room) names_max - 1 else names_max;
+        while (generator.names.items.len < names_wanted) {
+            const name = (try generator.name_new("order")).?;
+            const digits = try std.fmt.allocPrint(arena, "{x:0>32}", .{
+                check_run.Values.id_of(name),
+            });
+            try generator.names.append(arena, .{
+                .name = name,
+                .shown = name,
+                .value = .{ .text = digits },
+            });
+        }
+        try testing.expect(try generator.worker_end(&running));
+        const steps = generator.made.items;
+        if (has_room) {
+            try testing.expectEqual(@as(usize, 2), steps.len);
+            const wanted = try std.fmt.allocPrint(arena, "{{\"small\": \"${s}\"}}", .{
+                steps[0].action.packs.name.text,
+            });
+            const named = steps[1].action.worker_end.ending.named;
+            try testing.expectEqualStrings("shrunk", named.action.text);
+            try testing.expectEqualStrings(wanted, named.data.?.text);
+        } else {
+            try testing.expectEqual(@as(usize, 1), steps.len);
+            const ending = steps[0].action.worker_end.ending;
+            try testing.expectEqualStrings("shrink_failed", ending.no_answer.text);
+        }
+    }
 }
 
 test "random steps: a worker's row is acted on while it runs, and after it ended" {

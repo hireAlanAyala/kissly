@@ -23,8 +23,8 @@
 262144 memset x1 main.failures_reference_run  # command: `failures --export-text`
 262144 memset x1 main.replay_text_read  # command: `replay` of a CALL as text
 262144 memset x1 replay_command.HandlersProcess.start  # command: `replay`, the frame the handlers answer into
-243134 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
-243134 memset x1 framework.server.ServerType.init  # startup: the rows of the CALL being built, allocated once
+242276 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
+242276 memset x1 framework.server.ServerType.init  # startup: the rows of the CALL being built, allocated once
 82848 memset x4 framework.server.ServerType.init  # startup: a connection, for each
 76304 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 67536 memcpy x1 framework.server.ServerType.init  # startup: the crons' schedule
@@ -34,16 +34,16 @@
 47724 memset x1 framework.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
 47247 memset x1 framework.server.ServerType.failure_respond  # failure: the record on a failure page, with --development only
 30240 memset x2 trace_command.read  # command: `trace`, the durations of a kind of span, none counted yet
-25016 memcpy x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
-25008 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
-25008 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
-25008 memcpy x2 main.server_run  # startup: the storage, returned by `open`
-25008 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
+25112 memcpy x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
+25104 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
+25104 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
+25104 memcpy x2 main.server_run  # startup: the storage, returned by `open`
+25104 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 16384 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
-15272 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 14755 memset x1 framework.server.ServerType.init  # startup: the live streams' places, all free
+13224 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 12288 memset x1 sort.block.block  # command: `trace` sorts the kinds of span it found
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 9764 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text

@@ -3,6 +3,7 @@
 //! (`test_passed`), out of what its server left, before its files go.
 //!
 //! - A status: the answer on record of an operation the test ran.
+//! - A packed file deleted: by the same answer.
 //! - An `assert`: the handlers' processes write the place of each that ran
 //!   to a file of their own (`packages/ts/src/assert.ts`).
 //! - A worker's `given`: the test's own text. And which fields of it no
@@ -123,6 +124,8 @@ pub const Audit = struct {
                 try audit.reached(&audit.seen.statuses, name, step, &.{
                     operation.action, " ", operation.answer.status,
                 });
+                if (operation.deletes.len == 0) continue;
+                try audit.reached(&audit.seen.pack_deletes, name, step, &.{operation.action});
             }
             if (step.action != .worker_end) continue;
             const end = &step.action.worker_end;

@@ -49,6 +49,9 @@ export class DispatchScope {
    *  `submitted_dispatches_max`. */
   readonly submitted: boolean;
   readonly dispatches: Dispatch[] = [];
+  /** The names of the packed files it deletes (`pack.delete`, pack.ts),
+   *  each once, in the order of the calls. */
+  readonly deletes: string[] = [];
   /** False once the handle has returned or thrown. */
   open = true;
 
@@ -76,7 +79,7 @@ const scopes = (scopes_holder[scopes_key] ??= new AsyncLocalStorage<DispatchScop
 export function runHandle<C, D, R>(
   scope: DispatchScope, handle: (ctx: C, db: D) => R, ctx: C, db: D,
 ): R {
-  if (!scope.open || scope.dispatches.length !== 0) {
+  if (!scope.open || scope.dispatches.length !== 0 || scope.deletes.length !== 0) {
     throw new Error("runHandle: a scope serves one run of one handle");
   }
   try {
@@ -84,6 +87,13 @@ export function runHandle<C, D, R>(
   } finally {
     scope.open = false;
   }
+}
+
+/** The scope of the handle that is running where this is called, or
+ *  undefined when none is. For `pack.delete` (pack.ts), which is a
+ *  handle's as a dispatch is. */
+export function handleScope(): DispatchScope | undefined {
+  return scopes.getStore();
 }
 
 const encoder = new TextEncoder();

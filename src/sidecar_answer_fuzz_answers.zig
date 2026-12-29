@@ -9,7 +9,10 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
+const auth = @import("framework/auth.zig");
 const protocol = @import("framework/protocol.zig");
+const pack_fields = @import("framework/pack_fields.zig");
+const pack_name = @import("framework/pack_name.zig");
 const constants = @import("framework/constants.zig");
 const App = @import("app.zig");
 
@@ -365,6 +368,19 @@ pub fn handle_shape_limit(env: *Env, context: HandleContext) HandleShape {
             else
                 answer_max;
         },
+        .deletes_over => shape.deletes_fault = .count_over,
+        .delete_name_empty => shape.deletes_fault = .name_empty,
+        .delete_name_long => shape.deletes_fault = .name_long,
+        .deletes_cut_short => shape.deletes_fault = .cut_short,
+        .deletes_foreign => {
+            shape.deletes = prng.range_inclusive(u8, 1, pack_fields.deletes_max);
+            // With and without the write it must come with.
+            if (context.mutation) shape.writes = prng.int_inclusive(u8, 2);
+            if (status_refusal(prng, context.operation) != null and prng.boolean()) {
+                shape.status = .refusal;
+                shape.keep = prng.int_inclusive(u8, 1);
+            }
+        },
         else => handle_shape_limit_items(prng, &shape, limit),
     }
     items_settle(prng, &shape, context.form != null);
@@ -412,6 +428,8 @@ pub fn handle_verdict(context: HandleContext, shape: HandleShape, list: List) Ve
     if (context.submitted and shape.dispatches > constants.submitted_dispatches_max) {
         return .refuse;
     }
+    if (shape.deletes_fault != .none) return .refuse;
+    assert(shape.deletes <= pack_fields.deletes_max);
     // The list is read with the answer, before what it asks is weighed.
     if (list.count > protocol.items_max) return .refuse;
     switch (shape.items_fault) {
@@ -433,16 +451,13 @@ pub fn handle_verdict(context: HandleContext, shape: HandleShape, list: List) Ve
     const statuses = App.operation_statuses[@intFromEnum(context.operation)];
     if (shape.status == .unknown or statuses.len == 0) return .refuse_kept;
     // A GET only reads (`get_writes`), its session with it.
-    const reads = shape.writes == 0 and shape.dispatches == 0 and shape.session == .none;
+    const changes = shape.writes > 0 or shape.dispatches > 0 or shape.deletes > 0;
+    const reads = !changes and shape.session == .none;
     if (context.get and !reads) return .refuse_kept;
     const revokes = shape.session == .revoke or shape.session == .revoke_sign_in;
-    if (!context.mutation and (shape.writes > 0 or shape.dispatches > 0 or revokes)) {
-        return .refuse_kept;
-    }
-    // A refusal that writes or dispatches and does not keep them.
-    if (shape.status == .refusal and shape.keep == 0) {
-        if (shape.writes > 0 or shape.dispatches > 0) return .refuse_kept;
-    }
+    if (!context.mutation and (changes or revokes)) return .refuse_kept;
+    // A refusal that writes, dispatches or deletes and does not keep it.
+    if (shape.status == .refusal and shape.keep == 0 and changes) return .refuse_kept;
     // A js or signals item: failed, the sidecar kept, whatever the page,
     // but to the engine's forms, which keep the list whole.
     const engine = if (context.form) |form| answer_form_engine(form) else false;
@@ -495,6 +510,9 @@ pub fn handle_verdict(context: HandleContext, shape: HandleShape, list: List) Ve
     }
     if (shape.fails_index != null) return .fail;
     if (shape.rows_wrong_index != null) return .fail;
+    // The names are weighed at the commit, where one that is not this
+    // server's fails the whole of it (`pack_not_deleted`).
+    if (shape.deletes > 0) return .fail;
     return .accept;
 }
 
@@ -546,6 +564,7 @@ pub fn handle_build(
         .write_count = shape.writes,
         .dispatch_count_at = 0,
         .dispatch_count = shape.dispatches,
+        .deletes_at = 0,
         .items_at = 0,
         .session = session,
     };
@@ -559,6 +578,16 @@ pub fn handle_build(
         record.dispatch_at[index] = encoder.len;
         dispatch_build(env, encoder, worker_operations[shape.dispatch_workers[index]]);
     }
+    record.deletes_at = encoder.len;
+    deletes_build(prng, encoder, shape);
+    if (shape.deletes_fault == .cut_short) {
+        // Nothing follows: bytes after it would be read as its names.
+        record.items_at = encoder.len;
+        record.len = encoder.len;
+        record.verdict = handle_verdict(context, shape, .{ .count = 0, .page_len = 0 });
+        assert(record.verdict == .refuse);
+        return record;
+    }
     var list = items_build(env, encoder, shape, &record);
     if (shape.frame_full) assert(encoder.len == answer_max);
     record.len = encoder.len;
@@ -568,7 +597,83 @@ pub fn handle_build(
         }
     }
     record.verdict = handle_verdict(context, shape, list);
+    if (shape.deletes > 0 and record.verdict == .fail) {
+        assert(shape.fails_index == null);
+        assert(shape.rows_wrong_index == null);
+        record.deletes_fail = true;
+    }
     return record;
+}
+
+/// The packed files a handle deletes (protocol 31), `[delete_count]`
+/// then `[name_len][name]` each: none, whole names that are not this
+/// server's, or one of the faults, among names of any bytes that are
+/// otherwise as the server reads them.
+fn deletes_build(prng: *PRNG, encoder: *Encoder, shape: HandleShape) void {
+    const deletes_max = pack_fields.deletes_max;
+    const name_size_max = pack_name.name_size_max;
+    const fault = shape.deletes_fault;
+    if (fault == .none) {
+        encoder.int(u8, shape.deletes);
+        for (0..shape.deletes) |_| delete_foreign_build(prng, encoder);
+        return;
+    }
+    assert(shape.deletes == 0);
+
+    const count: u8 = switch (fault) {
+        .none => unreachable,
+        .count_over => if (prng.boolean())
+            deletes_max + 1
+        else
+            prng.range_inclusive(u8, deletes_max + 1, 255),
+        .name_empty, .name_long, .cut_short => prng.range_inclusive(u8, 1, deletes_max),
+    };
+    encoder.int(u8, count);
+    const written: u8 = @min(count, deletes_max + 1);
+    const fault_index = prng.int_inclusive(u8, written - 1);
+    for (0..written) |index| {
+        const size: u8 = if (index != fault_index)
+            prng.range_inclusive(u8, 1, name_size_max)
+        else switch (fault) {
+            .none => unreachable,
+            .count_over => prng.range_inclusive(u8, 1, name_size_max),
+            .name_empty => 0,
+            .name_long => prng.range_inclusive(u8, name_size_max + 1, 255),
+            .cut_short => {
+                // Before its length, or within its bytes.
+                if (prng.boolean()) return;
+                const cut_size = prng.range_inclusive(u8, 1, name_size_max);
+                encoder.int(u8, cut_size);
+                const there = prng.int_inclusive(u8, cut_size - 1);
+                prng.fill(encoder.buf[encoder.len..][0..there]);
+                encoder.len += there;
+                return;
+            },
+        };
+        encoder.int(u8, size);
+        prng.fill(encoder.buf[encoder.len..][0..size]);
+        encoder.len += size;
+    }
+    assert(fault != .cut_short);
+}
+
+/// A name this server did not give out, after its length: any bytes, or
+/// a file's name as another server's key makes it.
+fn delete_foreign_build(prng: *PRNG, encoder: *Encoder) void {
+    var buffer: [pack_name.name_size_max]u8 = undefined;
+    const name = if (prng.boolean()) name: {
+        const name = buffer[0..prng.range_inclusive(u32, 1, buffer.len)];
+        prng.fill(name);
+        break :name name;
+    } else pack_name.write(&buffer, &.{
+        .kind = prng.enum_uniform(pack_name.Kind),
+        .time_ms = prng.range_inclusive(u32, 1, std.math.maxInt(u32)),
+        .random = prng.range_inclusive(u128, 1, std.math.maxInt(u128)),
+        .size = prng.int(u32),
+        .extension = prng.enum_uniform(pack_name.Extension),
+    }, &auth.Key.init(&@splat('f')));
+    encoder.int(u8, @intCast(name.len));
+    encoder.bytes(name);
 }
 
 /// The bytes the engine's answer of a built list takes, and whether it
@@ -1029,10 +1134,10 @@ pub fn frame_full_code_len(encoder: *const Encoder, shape: HandleShape, index: u
     _ = index;
     // Written so far of this write: SQL length, SQL, parameter count,
     // the email's tag, length and bytes; to come: the code's tag and
-    // length, then the dispatch count and the list: its count, each
-    // item's header, and the page.
+    // length, then the dispatch count, the delete count and the list:
+    // its count, each item's header, and the page.
     const headers = @as(u32, shape.items) * protocol.item_header_size;
-    const after = 1 + 2 + 1 + 1 + headers + shape.page_len;
+    const after = 1 + 2 + 1 + 1 + 1 + headers + shape.page_len;
     assert(encoder.room() >= after);
     return encoder.room() - after;
 }
@@ -1074,13 +1179,14 @@ pub fn handle_random(env: *Env, encoder: *Encoder) HandleRecord {
         encoder.buf[2 + status_len] = 0;
         encoder.buf[3 + status_len] = prng.int_inclusive(u8, 1);
         encoder.buf[4 + status_len] = prng.int_inclusive(u8, 3);
-        // Now and then no writes, no dispatches, and a list that fills
-        // the rest: one the server may take.
+        // Now and then no writes, no dispatches, no packed file deleted,
+        // and a list that fills the rest: one the server may take.
         const dispatch_count_at = 5 + @as(u32, status_len);
-        if (dispatch_count_at < len and prng.boolean()) {
+        if (dispatch_count_at + 1 < len and prng.boolean()) {
             encoder.buf[4 + status_len] = 0;
             encoder.buf[dispatch_count_at] = 0;
-            items_random(prng, encoder.buf[dispatch_count_at + 1 .. len]);
+            encoder.buf[dispatch_count_at + 1] = 0;
+            items_random(prng, encoder.buf[dispatch_count_at + 2 .. len]);
         }
     }
     encoder.len = len;
@@ -1092,6 +1198,7 @@ pub fn handle_random(env: *Env, encoder: *Encoder) HandleRecord {
         .write_count = 0,
         .dispatch_count_at = 0,
         .dispatch_count = 0,
+        .deletes_at = len,
         .items_at = len,
     };
 }
@@ -1132,7 +1239,7 @@ pub fn items_random(prng: *PRNG, list: []u8) void {
 }
 
 /// A valid answer cut at one byte: refused wherever it is cut (a header,
-/// write or dispatch cut short, no dispatch count or item count, or an
+/// write or dispatch cut short, no dispatch, delete or item count, or an
 /// item cut short: the list runs to the answer's end).
 pub fn handle_truncate(env: *Env, encoder: *Encoder, context: HandleContext) HandleRecord {
     const prng = &env.prng;
@@ -1146,6 +1253,7 @@ pub fn handle_truncate(env: *Env, encoder: *Encoder, context: HandleContext) Han
         record.write_count_at + 1,
         record.writes_start,
         record.dispatch_count_at,
+        record.deletes_at,
         record.items_at,
         record.items_at + 1,
         if (record.item_count > 0) record.item_at[record.item_count - 1] else record.items_at,
@@ -1347,6 +1455,14 @@ pub fn handle_dispatch_mutate(
             if (value < 16 or value > constants.worker_args_max) return .refuse;
             return if (args_at + 2 + @as(u32, value) > len) .refuse else .either;
         },
+        .delete_count => {
+            // None there: the list's bytes are read as the names counted.
+            const at = record.deletes_at;
+            assert(buf[at] == 0);
+            buf[at] = value_mutate(prng, buf[at], u8, 255);
+            if (buf[at] == 0) return record.verdict;
+            return if (buf[at] > pack_fields.deletes_max) .refuse else .either;
+        },
         .count_dropped => {
             // The dispatch count's byte taken out: the writes run on
             // into the dispatches.
@@ -1361,6 +1477,7 @@ pub fn handle_dispatch_mutate(
                 record.write_count_at + 1,
                 record.writes_start,
                 record.dispatch_count_at,
+                record.deletes_at,
                 record.items_at,
                 record.items_at + 1,
             };

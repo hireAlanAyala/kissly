@@ -347,8 +347,9 @@ what it saved, and so does a log that cannot be cut.
 | Another lineage; or a log beside a database that has no row | Refuses |
 | The entry at the marker's number has another checksum | Refuses: the two files went separate ways |
 | The file is not a log; or the database's row is not what the server wrote | Refuses |
-| The file is a log in a version's format this server does not read (it writes 4, and reads 3 and 4) | Refuses, and says both version numbers (`LogVersionUnsupported`) |
+| The file is a log in a version's format this server does not read (it writes 8, and reads 3 to 8) | Refuses, and says both version numbers (`LogVersionUnsupported`) |
 | A log of version 3 | Reads it as its own: kinds 0 to 2, where 1 and 2 resolve as in version 4. Entries appended to it are of version 4, and its root stays of 3 |
+| An entry that names deleted packed files (format 8, `EntryHeader.pack_deletes_size`) | Checks the names' lengths and count, and does nothing with them: the database holds the deletion, which committed with the entry's writes. An entry of an older version that says it has some, or whose names do not fit, is an unreadable end |
 | A whole entry of a kind its version does not have | Refuses, and says the entry's op, kind and version (`EntryKindUnknown`): what it did to a dispatch is not known, so it is not skipped |
 | The copy of a tail cannot be written or synced | Refuses. The log still holds the tail |
 

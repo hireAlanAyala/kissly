@@ -20,6 +20,7 @@
 //! its example is one the command takes.
 
 const std = @import("std");
+const stdx = @import("stdx");
 
 const commands = @import("commands.zig");
 const protocol = @import("framework/protocol.zig");
@@ -119,6 +120,13 @@ pub const StartArgs = struct {
         \\                      and shows failures on the page. Never where people reach
         \\  --pack=<address>    The bucket for people's files, if the project keeps any:
         \\                      https://<endpoint>/<bucket>
+        \\  --pack-hour-site=<size> --pack-hour-person=<size> --pack-hour-strangers=<size>
+        \\                      How much may be added in an hour: by everyone, by one
+        \\                      person, by all who are not signed in. Always given, all
+        \\                      three, if the project keeps files
+        \\  --pack-delete-days=<n>  How many days a deleted file's bytes are kept, always
+        \\                      given if the project deletes any: at least the age of the
+        \\                      oldest backup you would put back
         \\  Seldom: --trace --trace-max=<size>, --sidecar=<path>,
         \\          --clock-is-right=<YYYY-MM-DD> (tigerweb/guide/build-dev-deploy.md)
         \\
@@ -153,6 +161,13 @@ pub const StartArgs = struct {
     development: bool = false,
     /// The bucket that packed files are kept in (`pack_start.zig`).
     pack: ?[]const u8 = null,
+    /// How long the bytes of a deleted packed file are kept
+    /// (`pack_start.delete_days_read`).
+    @"pack-delete-days": ?u32 = null,
+    /// How much may be added in an hour (`pack_start.hour_limits_read`).
+    @"pack-hour-site": ?stdx.ByteSize = null,
+    @"pack-hour-person": ?stdx.ByteSize = null,
+    @"pack-hour-strangers": ?stdx.ByteSize = null,
     /// Today, in UTC, said by a person who has looked at the clock: the
     /// last save is ahead of it and is what is wrong
     /// (`main.clock_said_right`). A day and not a switch: left in a

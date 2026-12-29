@@ -425,12 +425,13 @@ pub fn rerender_failed(env: *Env, stream: *StreamClient) void {
 }
 
 /// A handle answer's head as a read's valid answer has it: `ok`, no
-/// session change, the keep byte 0, no write, no dispatch. Its list
-/// follows.
+/// session change, the keep byte 0, no write, no dispatch, no packed
+/// file deleted. Its list follows.
 pub fn answer_head_write(encoder: *Encoder) void {
     encoder.int(u16, 2);
     encoder.bytes("ok");
     encoder.int(u8, @intFromEnum(protocol.SessionByte.none));
+    encoder.int(u8, 0);
     encoder.int(u8, 0);
     encoder.int(u8, 0);
     encoder.int(u8, 0);

@@ -95,6 +95,7 @@ const wal_mod = @import("framework/wal.zig");
 const revocations = @import("framework/revocations.zig");
 pub const App = @import("app.zig");
 const sim_io = @import("sim_io.zig");
+const pack_fields = @import("framework/pack_fields.zig");
 const Packs = @import("framework/server_packs.zig").Packs;
 const PacksMemory = @import("framework/pack_memory.zig").Memory;
 const failure_page = @import("framework/failure_page.zig");
@@ -533,6 +534,18 @@ pub const HandleLimit = enum {
     rows_kind_unknown,
     /// A write that expects 2 rows and changes 1: it fails, rolled back.
     rows_mismatch,
+    /// More packed files deleted than `pack_fields.deletes_max`
+    /// (protocol 31): a violation.
+    deletes_over,
+    /// A deleted file's name of no bytes: a violation.
+    delete_name_empty,
+    /// A deleted file's name past `pack_name.name_size_max`: a violation.
+    delete_name_long,
+    /// The deletions cut short, in a name or before one: a violation.
+    deletes_cut_short,
+    /// Deletions the server can read, of names it did not give out: an
+    /// operation that may write fails at its commit, none of it kept.
+    deletes_foreign,
     /// Exactly `protocol.items_max` html items: taken, their join the
     /// page (protocol 19).
     items_at,
@@ -592,6 +605,7 @@ pub const HandleField = enum {
     args_len,
     count_dropped,
     byte_inserted,
+    delete_count,
     /// The render's list: its count, an item's kind or length, or any
     /// byte of it.
     item_count,
@@ -748,6 +762,11 @@ pub const HandleShape = struct {
     rows_wrong_index: ?u8 = null,
     /// The first write's rows of a kind past the kinds: a violation.
     rows_kind: u8 = 0,
+    /// What is wrong with the packed files it deletes, when something is.
+    deletes_fault: DeletesFault = .none,
+    /// The packed files it deletes with no fault: whole names, none of
+    /// them this server's.
+    deletes: u8 = 0,
     /// The html items the page is split into (protocol 19): their join,
     /// in order, is the page. Past `protocol.items_max`, a violation.
     items: u8 = 0,
@@ -762,6 +781,12 @@ pub const HandleShape = struct {
 /// the operation's handle, a refusal (`status_refusal`); or one it did
 /// not (`status_other`), refused whole.
 pub const StatusShape = enum { ok, refusal, unknown };
+
+/// What is wrong with the packed files a built handle answer deletes
+/// (`HandleLimit`'s cases of deletions): each but `none` is a violation.
+/// `none` deletes `HandleShape.deletes` files. A name this server gave
+/// out is not in this model: `packs_fuzz.zig` deletes those.
+pub const DeletesFault = enum { none, count_over, name_empty, name_long, cut_short };
 
 /// What is wrong with a built render's list (`HandleLimit`'s cases of
 /// items). Each but `script_valid` is a violation.
@@ -842,7 +867,11 @@ pub const HandleRecord = struct {
     /// The dispatch count's byte: where the writes end.
     dispatch_count_at: u32,
     dispatch_count: u8,
-    /// The render's list: its count byte, after the dispatches, to the
+    /// The delete count's byte: where the dispatches end.
+    deletes_at: u32,
+    /// The verdict is `fail`, and for its deleted files alone.
+    deletes_fail: bool = false,
+    /// The render's list: its count byte, after the deletions, to the
     /// end; each item's header; the items written, and the length of
     /// the page their html joins into.
     items_at: u32,
@@ -1080,6 +1109,7 @@ const Stats = struct {
     routes_accepted: u64 = 0,
     /// Route results that named a write no route of the request does.
     writes_unrouted: u64 = 0,
+    deletes_foreign: u64 = 0,
     submitted: u64 = 0,
     submitted_accepted: u64 = 0,
     /// What the worker process answered its runs with, the stopped runs
@@ -1499,13 +1529,14 @@ fn stats_log(env: *const Env, ticks_requests: u32) void {
     });
     log.info("sidecar answer fuzz: clients: order_zero={d} stream_events={d} " ++
         "stream_retries={d} stream_rerenders={d} socket_answers={d} " ++
-        "writes_unrouted={d}", .{
+        "writes_unrouted={d} deletes_foreign={d}", .{
         env.stats.order_zero,
         env.stats.stream_events,
         env.stats.stream_retries,
         env.stats.stream_rerenders,
         env.stats.socket_answers,
         env.stats.writes_unrouted,
+        env.stats.deletes_foreign,
     });
     log.info("sidecar answer fuzz: kept: rerenders_sent={d} rerenders_unchanged={d} " ++
         "rerenders_failed={d} streams_kept={d} streams_room_refused={d} " ++
@@ -1774,7 +1805,8 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     env.packs_store = try PacksMemory.init(allocator, 1, .{ .seed = 0 });
     assert(env.storage.packs_create(&sim_io.test_pack_key) == null);
     const packs_key = try env.storage.packs_begin();
-    env.packs = try Packs.init(allocator, &packs_key, .{ .memory = &env.packs_store });
+    const store: @import("framework/server_packs.zig").Store = .{ .memory = &env.packs_store };
+    env.packs = try Packs.init(allocator, &packs_key, store, .recommended);
     env.server.packs = &env.packs;
     try env.server.wire_sidecar_test(allocator);
     env.server.sidecar_bus.listen_fd = sidecar_listen_fd;
@@ -2913,7 +2945,9 @@ fn aside_answer(env: *Env, call: Call) void {
     encoder.int(u16, 2);
     encoder.bytes("ok");
     encoder.int(u8, @intFromEnum(protocol.SessionByte.sign_out));
-    // No keep byte set, no write, no dispatch; one html item.
+    // No keep byte set, no write, no dispatch, no packed file deleted;
+    // one html item.
+    encoder.int(u8, 0);
     encoder.int(u8, 0);
     encoder.int(u8, 0);
     encoder.int(u8, 0);
@@ -3489,7 +3523,8 @@ pub fn client_connection(env: *Env, client: usize) ?*Connection {
 
 /// The handle_render CALL's operation, route section and body:
 ///   [operation u16][id 16][route_len u16][route][params_len u16]
-///   [params][body_len u16][body][row_set_count u8][rows]
+///   [params][body_len u16][body][packs_len u16][packs][row_set_count u8]
+///   [rows]
 pub const HandleRenderSeen = struct {
     operation: u16,
     routed: bool,
@@ -3504,11 +3539,13 @@ pub const HandleRenderSeen = struct {
         const body_at = params_at + 2 + params_len;
         const body_len = std.mem.readInt(u16, args[body_at..][0..2], .big);
         const body = args[body_at + 2 ..][0..body_len];
+        const packs_at = body_at + 2 + body_len;
+        const packs_len = std.mem.readInt(u16, args[packs_at..][0..2], .big);
         return .{
             .operation = operation,
             .routed = route_len > 0,
             .body = body,
-            .row_set_count = args[body_at + 2 + body_len],
+            .row_set_count = args[packs_at + 2 + packs_len],
         };
     }
 };
@@ -4148,6 +4185,9 @@ fn result_check(
         assert(header.timestamp == @divFloor(call.context.now_us, std.time.us_per_s));
     }
     revoke_observe(env, entry);
+    if (answered.handle) |*record| {
+        if (record.deletes_fail) deletes_fail_check(env);
+    }
     if (answered.route != null) {
         route_checked(env, answered, before, after, entry);
     } else if (answered.completes != null) {
@@ -4158,6 +4198,18 @@ fn result_check(
         handle_checked(env, answered, data, before, after, entry);
     }
     close_check(env, answered.verdict, killed);
+}
+
+/// What failed is that a file cannot be deleted: the first one, as none
+/// of the names is this server's.
+fn deletes_fail_check(env: *Env) void {
+    const packs = env.server.packs.?;
+    const said = "pack.delete 1 cannot delete its file: what it was given is no name of a file " ++
+        "of this server.";
+    assert(std.mem.startsWith(u8, packs.refused_text, said));
+    // The next answer's own.
+    packs.refused_text = "";
+    env.stats.deletes_foreign += 1;
 }
 
 /// A violation closes the sidecar's connection, and nothing else here
@@ -4421,7 +4473,7 @@ fn entry_check(
 /// A taken answer whose sections the construction does not tell: its
 /// log entry must be its own bytes. The answer is
 ///   [status_len][status][session][user?][keep][write_count] writes
-///   [dispatch_count] dispatches [item_count] items
+///   [dispatch_count] dispatches [delete_count] deletes [item_count] items
 /// and the entry's body is the writes and the dispatches; where the
 /// writes end is read from the entry, which the log can always read.
 fn entry_account(answered: Answered, answer: []const u8, entry: []const u8) void {
@@ -4491,7 +4543,7 @@ fn entry_body_check(env: *Env, record: HandleRecord, entry: []const u8) void {
         assert(body.len + revocations.record_size + @sizeOf(wal_mod.EntryHeader) == entry.len);
     }
     const writes = env.answer[record.writes_start..record.dispatch_count_at];
-    const dispatches = env.answer[record.dispatch_count_at + 1 .. record.items_at];
+    const dispatches = env.answer[record.dispatch_count_at + 1 .. record.deletes_at];
     assert(body.len == writes.len + dispatches.len);
     assert(std.mem.eql(u8, body[0..writes.len], writes));
     assert(std.mem.eql(u8, body[writes.len..], dispatches));
@@ -4851,8 +4903,8 @@ fn response_head(env: *const Env) []const u8 {
 /// (`answer_check`: html items alone joined into the page, or the
 /// engine's items apart); what comes before the list is the
 /// header, the writes and dispatches the log entry holds
-/// (`entry_account`, checked when it was taken), and the dispatch
-/// count; none of it cut.
+/// (`entry_account`, checked when it was taken), the dispatch count and
+/// the packed files it deletes; none of it cut.
 pub fn either_handle_check(env: *Env, response: SimIO.HttpResponse) void {
     const request = &env.request;
     const answer = env.saved[0..request.saved_len];
@@ -4875,7 +4927,8 @@ pub fn either_handle_check(env: *Env, response: SimIO.HttpResponse) void {
         return;
     }
     // What is not the list: the header, then the log entry's body
-    // and the dispatch count between its two sections. The list is
+    // and the dispatch count between its two sections, then the files it
+    // deletes, each after its length. The list is
     // what is left, and it gives the response: its size in an engine's
     // event depends on its line breaks, so it
     // is not read off the response.
@@ -4884,8 +4937,13 @@ pub fn either_handle_check(env: *Env, response: SimIO.HttpResponse) void {
         0
     else
         request.either_entry_len - @sizeOf(wal_mod.EntryHeader);
-    assert(header_len + body_len + 1 <= answer.len);
-    const list = answer[header_len + body_len + 1 ..];
+    const deletes_at = header_len + body_len + 1;
+    assert(deletes_at < answer.len);
+    assert(answer[deletes_at] <= pack_fields.deletes_max);
+    var list_at = deletes_at + 1;
+    for (0..answer[deletes_at]) |_| list_at += 1 + @as(usize, answer[list_at]);
+    assert(list_at <= answer.len);
+    const list = answer[list_at..];
     answer_check(env, response, list);
     env.stats.either_accepted += 1;
     env.stats.accepted += 1;

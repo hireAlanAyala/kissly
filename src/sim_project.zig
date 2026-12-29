@@ -369,7 +369,7 @@ pub fn SimulationType(comptime Driver: type) type {
 
             sim.packs.store.faults_stop();
             const store: server_packs.Store = .{ .memory = &sim.packs.store };
-            sim.packs.packs = try Packs.init(sim.allocator, &key, store);
+            sim.packs.packs = try Packs.init(sim.allocator, &key, store, .recommended);
             sim.server.packs = &sim.packs.packs;
         }
 

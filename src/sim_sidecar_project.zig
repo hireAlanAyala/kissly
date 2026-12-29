@@ -136,6 +136,8 @@ pub const engine_pages = pages: {
 /// of one whose handlers do: every test of the simulation runs with a
 /// server that looks for their names in what is saved.
 pub const uses_pack = true;
+/// And a handle of the simulated sidecar deletes them, when a test says so.
+pub const uses_pack_delete = true;
 
 /// The files the server of the simulation serves
 /// (`framework/files.zig`; `sim_sidecar_files.zig` asks for them), as a

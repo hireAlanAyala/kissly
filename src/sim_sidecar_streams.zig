@@ -597,7 +597,7 @@ test "streams: a first render that fails is told to ask again, and frees the pla
         var answer = try Answer.init(0);
         defer answer.deinit();
 
-        answer.int(u8, 0);
+        answer.dispatches_deletes_none();
         answer.page(http_response.stream_page_max + 1);
         switch (failure) {
             .handler_threw => h.sidecar.handle_fails = true,

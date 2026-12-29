@@ -1227,10 +1227,24 @@ const module4 = (() => {
 // No DOM here: what a page shows of a failure is the engine's (engine.js).
 
 // The most files in one call. What it bounds: what one press of a button
-// starts. Why 4: the server asks the store after so many of one visitor's
-// uploads at once (server_packs.zig, `visitor_calls_max`), and a page that
-// adds more calls its action for each. An excess throws, at the call.
-const packsMax = 4
+// starts, and the files a handle is told of (`ctx.packs`). Why 8: the
+// server's own number (src/framework/pack_fields.zig, `fields_max`, with
+// its reasons; held to it by test/vectors_test.js). A page that adds more
+// calls its action for each. An excess throws, at the call.
+const packsMax = 8
+
+// How many files are sent at once. Why 4: the server asks the store about
+// so many of one visitor's uploads at once (server_packs.zig,
+// `visitor_calls_max`); a fifth would be told to ask again.
+const sendsMax = 4
+
+// A file is a field of the call's data, and nothing deeper: the handle is
+// told of it by its field, `ctx.packs.photo`.
+const fieldsWords = 'a packed file is a field of the data, not inside a list or an object in ' +
+  'it. Give several files numbered fields: { photo_0: pack(a, { public: false }), ' +
+  'photo_1: pack(b, { public: false }) }, or Object.fromEntries(files.map((f, i) => ' +
+  '["photo_" + i, pack(f, { public: false })])); the handle reads them as ' +
+  'Object.values(ctx.packs)'
 
 // How long one upload may take: the server's pass, `pack_store.pass_ms`.
 const putMs = 10 * 60 * 1000
@@ -1276,14 +1290,13 @@ class Packed {
     if (taking === null) throw new TypeError('pack(file, options) is given in the data of an ' +
       'action\'s call, which sends the file: ' +
       'action.name(id, { photo: pack(file, { public: false }) })')
+    // Each is written once for each field that holds it: one that is
+    // written more often, or is no field's, stands deeper in the data.
     const at = taking.packs.indexOf(this)
-    if (at >= 0) return taking.marks[at]
-    if (taking.packs.length === packsMax) throw new TypeError(`action.${taking.name}: a call ` +
-      `takes at most ${packsMax} files; call the action for each`)
-    const mark = `kissly-pack ${crypto.getRandomValues(new Uint32Array(4)).join(' ')}`
-    taking.packs.push(this)
-    taking.marks.push(mark)
-    return mark
+    if (at < 0 || taking.left[at] === 0)
+      throw new TypeError(`action.${taking.name}: ${fieldsWords}`)
+    taking.left[at] -= 1
+    return taking.marks[at]
   }
 }
 
@@ -1310,9 +1323,26 @@ function pack(file, options) {
 }
 
 // `data` as JSON, and the packs in it, each marked in the text by the mark
-// of its place.
+// of its place. The packs are the fields of the data: one that stands
+// anywhere else is refused while the text is written (`toJSON`).
 function packsTake(name, data) {
-  taking = { name, packs: [], marks: [] }
+  taking = { name, packs: [], marks: [], left: [] }
+  for (const value of Object.values(data)) {
+    if (!(value instanceof Packed)) continue
+    const at = taking.packs.indexOf(value)
+    if (at >= 0) {
+      taking.left[at] += 1
+      continue
+    }
+    if (taking.packs.length === packsMax) {
+      taking = null
+      throw new TypeError(`action.${name}: a call takes at most ${packsMax} files; call the ` +
+        'action for each')
+    }
+    taking.packs.push(value)
+    taking.marks.push(`kissly-pack ${crypto.getRandomValues(new Uint32Array(4)).join(' ')}`)
+    taking.left.push(1)
+  }
   try {
     const body = JSON.stringify(data)
     return { body, packs: taking.packs, marks: taking.marks }
@@ -1321,12 +1351,21 @@ function packsTake(name, data) {
   }
 }
 
-// Send every file, and give the text with their names in it. Rejects with
-// PackFailed at the first that failed, and sends no more of the rest.
+// Send every file, `sendsMax` at a time, and give the text with their names
+// in it. Rejects with PackFailed at the first that failed, and sends no
+// more of the rest.
 const packsSend = async ({ body, packs, marks }) => {
   const controller = new AbortController()
   try {
-    const names = await Promise.all(packs.map((packed) => packSend(packed, controller.signal)))
+    const names = new Array(packs.length)
+    let next = 0
+    const lane = async () => {
+      while (next < packs.length && !controller.signal.aborted) {
+        const at = next++
+        names[at] = await packSend(packs[at], controller.signal)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(sendsMax, packs.length) }, lane))
     // A name is written by the server, and holds nothing JSON escapes.
     return marks.reduce((text, mark, at) => text.replaceAll(mark, names[at]), body)
   } finally {

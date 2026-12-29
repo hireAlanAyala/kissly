@@ -266,6 +266,7 @@ const code_files = [_][]const u8{
     "examples/files/src/shrink_photo.ts",
     "examples/files/src/add_contract.ts",
     "examples/files/src/get_contract.ts",
+    "examples/files/src/remove_contract.ts",
     "examples/files/tests/contract_is_private.test",
     "examples/files/tests/photo_shrinks.test",
     "examples/ecommerce-ts/tests/cancel_charged.test",

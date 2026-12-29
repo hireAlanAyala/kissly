@@ -26,6 +26,7 @@ import { FailureClass } from "../src/protocol_generated.ts";
 import type { CapturedQuery } from "../src/prefetch_capture.ts";
 import type { Dispatch } from "../src/worker.ts";
 import type { RenderItem } from "../src/items.ts";
+import { packNamesRead, packsOf } from "../src/packs.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const vectorsDir = resolve(__dirname, "../../vectors");
@@ -242,19 +243,23 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
       dispatches.push({ name: bytesOf(named, `handle.dispatches[${i}].name`),
         id: idBytes(named, `handle.dispatches[${i}].id`), body: bytesOf(named, `handle.dispatches[${i}].body`) });
     }
+    const deletes: string[] = [];
+    for (let i = 0; named.has(`handle.deletes[${i}].name`); i++) {
+      deletes.push(text(named, `handle.deletes[${i}].name`));
+    }
     const items: RenderItem[] = [];
     for (let i = 0; named.has(`handle.items[${i}].kind`); i++) {
       items.push({ kind: itemKinds[named.get(`handle.items[${i}].kind`)!.value] as RenderItem["kind"],
         text: text(named, `handle.items[${i}].bytes`) });
     }
     return handleAnswerEncode(out, dv, 0, "op", text(named, "handle.status"), session,
-      named.get("handle.keep")!.value === 1, writes, dispatches, items);
+      named.get("handle.keep")!.value === 1, writes, dispatches, deletes, items);
   }
 
   const shown = (value: unknown) => value instanceof Uint8Array ? `blob ${hexOf(value)}` :
     Object.is(value, -0) ? "-0" : JSON.stringify(value);
   const out = new Uint8Array(frame_max);
-  let calls = 0, encoded = 0, rowSets = 0, refused = 0;
+  let calls = 0, encoded = 0, rowSets = 0, refused = 0, packed = 0;
   for (const frame of vectors.frames as Frame[]) {
     const bytes = new Uint8Array(Buffer.from(frame.hex, "hex"));
     assertEq(bytes.length, frame.length, `${frame.name}: its length`);
@@ -285,6 +290,26 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
       assertEq(hexOf(read.seed), named.get(`${context}.seed`)!.value, `${frame.name}: seed`);
       assertEq(read.call?.page ?? null, idOrNull(`${context}.dispatch_page`), `${frame.name}: page`);
       calls += 1;
+    }
+    // The packed files a handle_render vouches for, as this SDK reads
+    // them, and the fields of its body that they make of `ctx.packs`.
+    const packsLength = named.get("handle_render.packs_length");
+    if (packsLength !== undefined) {
+      const names = packNamesRead(bytes, packsLength.at + 2, packsLength.value);
+      const said = frame.fields.filter((f) => /\.packs\[\d+\]\.name$/.test(f.name)).map((f) => f.text);
+      assertEq(JSON.stringify(names), JSON.stringify(said), `${frame.name}: its packed files`);
+      if (names.length > 0) {
+        const body = JSON.parse(text(named, "handle_render.body"));
+        const fields = packsOf(body, names);
+        // The vector's: the two fields that are files, and not the longer
+        // text, the list or the forged name.
+        assertEq(JSON.stringify(Object.keys(fields)), `["photo","scan"]`, `${frame.name}: ctx.packs`);
+        assertEq(JSON.stringify(fields.photo), JSON.stringify(
+          { name: body.photo, size: 48213, kind: "jpg", public: true }), `${frame.name}: photo`);
+        assertEq(JSON.stringify(fields.scan), JSON.stringify(
+          { name: body.scan, size: 16 * 1024 * 1024, kind: "pdf", public: false }), `${frame.name}: scan`);
+        packed += 1;
+      }
     }
     // Each row set, as this SDK reads it: its cells, by column name. An
     // integer a JS number does not hold exactly is refused, and the set
@@ -339,8 +364,9 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
       encoded += 1;
     }
   }
-  assert(calls >= 4 && rowSets >= 4 && encoded >= 12 && refused >= 1, `frames: ${calls} contexts, ` +
-    `${rowSets} row sets, ${refused} integers refused, ${encoded} answers written`);
+  assert(calls >= 4 && rowSets >= 4 && encoded >= 12 && refused >= 1 && packed === 1,
+    `frames: ${calls} contexts, ${rowSets} row sets, ${refused} integers refused, ` +
+    `${encoded} answers written, ${packed} with packed files`);
   passed++;
   console.log(`  frames.json, ${vectors.frames.length} frames: OK`);
 }

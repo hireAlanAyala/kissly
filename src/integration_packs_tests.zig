@@ -39,12 +39,24 @@ const Server = struct {
 
     /// Until it listens.
     fn start(server: *Server, comptime flags: []const u8) !void {
+        const command = try server.shell.fmt("{s} start --port=0 --data={s} " ++ flags, .{
+            server_exe,
+            server.data,
+        });
+        try server.start_command(command);
+    }
+
+    /// The same, by a command that is whole.
+    fn start_command(server: *Server, command: []const u8) !void {
         assert(server.child == null);
         const port_path = try server.shell.fmt("{s}.port", .{server.data});
         defer std.fs.cwd().deleteFile(port_path) catch {};
 
-        const script = try server.shell.fmt("exec {s} start --port=0 --data={s} " ++ flags ++
-            " > {s} 2>> {s}", .{ server_exe, server.data, port_path, server.log_path });
+        const script = try server.shell.fmt("exec {s} > {s} 2>> {s}", .{
+            command,
+            port_path,
+            server.log_path,
+        });
         server.child = try server.shell.spawn(.{}, "sh -c {script}", .{ .script = script });
         for (0..1500) |_| {
             const arena = server.shell.arena.allocator();
@@ -356,6 +368,11 @@ test "packs: a start without a bucket is refused, and says what to set" {
     for ([_][]const u8{
         "error: this application keeps files that people add, and no bucket is set",
         "--pack=https://<endpoint>/<bucket>",
+        "error: this application deletes files (pack.delete), and nothing says how long",
+        "--pack-delete-days=<days>",
+        "error: this application keeps files, and nothing says how much may be added in an hour",
+        "recommended: --pack-hour-site=1GiB --pack-hour-person=256MiB " ++
+            "--pack-hour-strangers=512MiB",
         "PACK_KEY_ID",
         "PACK_SECRET",
         // In one go with what every start needs.
@@ -369,6 +386,52 @@ test "packs: a start without a bucket is refused, and says what to set" {
         "--pack=https://localhost/shop-files", .{ .exe = shop_exe, .data = server.data });
     try std.testing.expectEqual(1, unused.term.Exited);
     try std.testing.expect(std.mem.indexOf(u8, unused.stderr, "packs no files") != null);
+}
+
+test "packs: the command that create prints starts the site, its two blanks filled" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var server = try Server.init(shell, "printed");
+    defer server.deinit();
+
+    const created = try shell.exec_raw("{exe} create --data={data}", .{
+        .exe = server_exe,
+        .data = server.data,
+    });
+    try std.testing.expectEqual(0, created.term.Exited);
+    const said = std.mem.trimRight(u8, created.stdout, "\n");
+    const last_line = said[std.mem.lastIndexOfScalar(u8, said, '\n').?..];
+    const printed = std.mem.trimLeft(u8, last_line, "\n ");
+    // What only the owner knows is left for them, and nothing else is.
+    const blanks = [_][2][]const u8{
+        .{ "'--pack=https://<endpoint>/<bucket>'", "--pack=https://localhost:1/shop-files" },
+        .{ "'--pack-delete-days=<days>'", "--pack-delete-days=30" },
+        // A port of the test's own.
+        .{ "--port=3000", "--port=0" },
+    };
+    var command: []const u8 = printed;
+    const arena = shell.arena.allocator();
+    for (blanks) |blank| {
+        try std.testing.expectEqual(1, std.mem.count(u8, command, blank[0]));
+        command = try std.mem.replaceOwned(u8, arena, command, blank[0], blank[1]);
+    }
+    try std.testing.expect(std.mem.indexOfAny(u8, command, "<>") == null);
+    try std.testing.expect(std.mem.indexOf(u8, said, "the oldest backup") != null);
+
+    try shell.env.put("PACK_KEY_ID", "KEYID");
+    try shell.env.put("PACK_SECRET", "s3cr3t/value");
+    try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
+    // At this level the log says what the server took.
+    try server.start_command(try shell.fmt("{s} --log=debug", .{command}));
+    try std.testing.expect(server.port != 0);
+    const log = try server.said();
+    try std.testing.expect(std.mem.indexOf(u8, log, "kept 30 day(s)") != null);
+    // The recommended numbers, which the command had.
+    const hour = "in an hour 1024 MiB may be added, 256 MiB by one person and 512 MiB by those";
+    try std.testing.expect(std.mem.indexOf(u8, log, hour) != null);
 }
 
 test "packs: a bucket out of reach stops no start, and its secret is in no core dump" {
@@ -385,7 +448,9 @@ test "packs: a bucket out of reach stops no start, and its secret is in no core 
     try shell.env.put("PACK_SECRET", "s3cr3t/value");
     try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
     // Nothing listens on port 1.
-    try server.start("--address=127.0.0.1 --pack=https://localhost:1/shop-files");
+    try server.start("--address=127.0.0.1 --pack=https://localhost:1/shop-files " ++
+        "--pack-delete-days=30 --pack-hour-site=2GiB --pack-hour-person=16MiB " ++
+        "--pack-hour-strangers=2GiB");
     const log = try server.said();
     const warning = "warning: the bucket could not be reached";
     try std.testing.expect(std.mem.indexOf(u8, log, warning) != null);

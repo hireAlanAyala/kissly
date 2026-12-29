@@ -2103,6 +2103,7 @@ const package_files = .{
     .{ package_dir ++ "/src/left.ts", @embedFile("packages/ts/src/left.ts") },
     .{ package_dir ++ "/src/place.ts", @embedFile("packages/ts/src/place.ts") },
     .{ package_dir ++ "/src/pack.ts", @embedFile("packages/ts/src/pack.ts") },
+    .{ package_dir ++ "/src/packs.ts", @embedFile("packages/ts/src/packs.ts") },
     .{ package_dir ++ "/src/items.ts", @embedFile("packages/ts/src/items.ts") },
     .{ package_dir ++ "/src/random.ts", @embedFile("packages/ts/src/random.ts") },
     .{ package_dir ++ "/src/ambient.ts", @embedFile("packages/ts/src/ambient.ts") },

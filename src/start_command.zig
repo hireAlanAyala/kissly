@@ -12,13 +12,18 @@ pub const StartCommand = struct {
     data: []const u8,
     /// The project keeps files that people add, and starts with a bucket.
     packs: bool,
+    /// And deletes some (`pack.delete`): its start says how long their
+    /// bytes are kept.
+    deletes: bool,
 
-    pub fn init(data: []const u8, packs: bool) StartCommand {
+    pub fn init(data: []const u8, packs: bool, deletes: bool) StartCommand {
         assert(data.len > 0);
+        if (deletes) assert(packs);
         return .{
             .program = if (std.os.argv.len == 0) "tiger-web" else std.mem.span(std.os.argv[0]),
             .data = data,
             .packs = packs,
+            .deletes = deletes,
         };
     }
 
@@ -36,6 +41,13 @@ pub const StartCommand = struct {
         // Which bucket is not known here: pasted as it is, the start says
         // what the address has to be.
         if (command.packs) try writer.writeAll(" '--pack=https://<endpoint>/<bucket>'");
+        // How much may be added in an hour: the recommended numbers, there
+        // to be read and changed (`pack_start.hour_limits_read`).
+        if (command.packs) try writer.writeAll(" --pack-hour-site=1GiB " ++
+            "--pack-hour-person=256MiB --pack-hour-strangers=512MiB");
+        // Nor how old a backup the owner would put back: there is no
+        // number that is right for everybody (`pack_start.delete_days_read`).
+        if (command.deletes) try writer.writeAll(" '--pack-delete-days=<days>'");
     }
 };
 
@@ -46,16 +58,24 @@ pub fn after_write(
     folder: []const u8,
     key: enum { new, kept },
     packs: bool,
+    deletes: bool,
 ) !void {
     if (packs) try writer.writeAll("The files that people add are kept in a bucket, whose key " ++
-        "is PACK_KEY_ID and PACK_SECRET in the environment.\n");
+        "is PACK_KEY_ID and PACK_SECRET in the environment.\n" ++
+        "How much may be added in an hour is yours to say, for it is your bill: by everyone " ++
+        "together (--pack-hour-site), by one person (--pack-hour-person), and by everyone " ++
+        "who is not signed in together (--pack-hour-strangers; where nobody signs in, the " ++
+        "same as the site's). The command has the recommended ones.\n");
+    if (deletes) try writer.writeAll("The bytes of a file that an action deleted stay in the " ++
+        "bucket for the days you say, so that a backup put back still finds its files: give " ++
+        "at least the age of the oldest backup you would put back, as 30.\n");
     try writer.writeAll(switch (key) {
         .new => "To run the site on it, in the project's folder, with a key of 32 bytes in " ++
             "SECRET_KEY (once: `openssl rand -hex 16` makes one, to keep):\n",
         .kept => "To run the site on it, in the project's folder, with the site's key in " ++
             "SECRET_KEY (with another, everyone is signed out):\n",
     });
-    try writer.print("  {}\n", .{StartCommand.init(folder, packs)});
+    try writer.print("  {}\n", .{StartCommand.init(folder, packs, deletes)});
 }
 
 /// `text` as one word of a shell's.
@@ -78,18 +98,34 @@ test "start command: it is whole, and a folder with a space in its name is one w
         .program = "./tigerweb/bin/tiger-web",
         .data = "/srv/shop",
         .packs = false,
+        .deletes = false,
     };
     try std.testing.expectFmt(words, "{}", .{command});
-    command = .{ .program = "tiger-web", .data = "/srv/my shop's", .packs = false };
+    command = .{
+        .program = "tiger-web",
+        .data = "/srv/my shop's",
+        .packs = false,
+        .deletes = false,
+    };
     try std.testing.expectFmt(
         "tiger-web start --address=127.0.0.1 --port=3000 --data='/srv/my shop'\\''s'",
         "{}",
         .{command},
     );
-    command = .{ .program = "tiger-web", .data = "/srv/shop", .packs = true };
+    command = .{ .program = "tiger-web", .data = "/srv/shop", .packs = true, .deletes = false };
     try std.testing.expectFmt(
         "tiger-web start --address=127.0.0.1 --port=3000 --data=/srv/shop " ++
-            "'--pack=https://<endpoint>/<bucket>'",
+            "'--pack=https://<endpoint>/<bucket>' --pack-hour-site=1GiB " ++
+            "--pack-hour-person=256MiB --pack-hour-strangers=512MiB",
+        "{}",
+        .{command},
+    );
+    command.deletes = true;
+    try std.testing.expectFmt(
+        "tiger-web start --address=127.0.0.1 --port=3000 --data=/srv/shop " ++
+            "'--pack=https://<endpoint>/<bucket>' --pack-hour-site=1GiB " ++
+            "--pack-hour-person=256MiB --pack-hour-strangers=512MiB " ++
+            "'--pack-delete-days=<days>'",
         "{}",
         .{command},
     );

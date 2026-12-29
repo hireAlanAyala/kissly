@@ -17,7 +17,8 @@ use std::num::NonZeroU32;
 use crate::failure::Refusal;
 use crate::id::Id;
 use crate::protocol_generated::{
-    CallTag, QUERY_FAILURE_TEXT_MAX, RANDOM_SEED_SIZE, SqlFault, WORKER_NAME_MAX,
+    CallTag, PACK_FIELDS_MAX, PACK_NAME_MAX, QUERY_FAILURE_TEXT_MAX, RANDOM_SEED_SIZE, SqlFault,
+    WORKER_NAME_MAX,
 };
 use crate::rows::RowSet;
 
@@ -276,7 +277,8 @@ pub struct RouteSection<'a> {
 ///
 /// ```text
 /// [context][operation: u16 BE][id: u128 LE][route section, or two
-/// zero lengths][body_len: u16 BE][body][row_set_count: u8][row sets]
+/// zero lengths][body_len: u16 BE][body][packs_len: u16 BE][packs]
+/// [row_set_count: u8][row sets]
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct HandleRender<'a> {
@@ -286,6 +288,11 @@ pub struct HandleRender<'a> {
     pub id: Option<Id>,
     pub route: Option<RouteSection<'a>>,
     pub body: &'a str,
+    /// The names of the packed files that fields of the body are, as the
+    /// server vouches for them: only it can tell a file's name from text
+    /// of its shape (`pack_fields.zig`). In the fields' order, at most
+    /// `PACK_FIELDS_MAX`.
+    pub packs: Vec<&'a str>,
     pub row_sets: Vec<RowSet<'a>>,
 }
 
@@ -448,6 +455,7 @@ fn handle_render<'a>(
     let id = reader.id("a CALL's id")?;
     let route = route_section(reader)?;
     let body = reader.text16("a CALL's body")?;
+    let packs = packs(reader)?;
     let count = reader.u8("a CALL's row set count")?;
     let mut row_sets = Vec::with_capacity(usize::from(count));
     for _ in 0..count {
@@ -459,8 +467,33 @@ fn handle_render<'a>(
         id,
         route,
         body,
+        packs,
         row_sets,
     })
+}
+
+/// `[packs_len: u16 BE]` then each name as `[name_len: u8][name]`, and
+/// nothing after them.
+fn packs<'a>(reader: &mut Reader<'a>) -> Result<Vec<&'a str>, Refusal> {
+    let len = usize::from(reader.u16("a CALL's packed files' length")?);
+    let mut section = Reader::new(reader.bytes(len, "a CALL's packed files")?);
+    let mut names = Vec::new();
+    while section.left() > 0 {
+        let name_len = usize::from(section.u8("a packed file's name length")?);
+        if name_len == 0 || name_len > PACK_NAME_MAX {
+            return Err(Refusal::unreadable(format!(
+                "a packed file's name of {name_len} bytes"
+            )));
+        }
+        names.push(section.text(name_len, "a packed file's name")?);
+    }
+    if names.len() > PACK_FIELDS_MAX {
+        return Err(Refusal::unreadable(format!(
+            "{} packed files; the most is {PACK_FIELDS_MAX}",
+            names.len()
+        )));
+    }
+    Ok(names)
 }
 
 fn route_section<'a>(reader: &mut Reader<'a>) -> Result<Option<RouteSection<'a>>, Refusal> {

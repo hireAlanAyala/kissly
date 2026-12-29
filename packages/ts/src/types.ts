@@ -195,6 +195,21 @@ export interface PrefetchDb {
   queryAll(sql: string, parameters: readonly unknown[]): PrefetchQuery;
 }
 
+/** What the server knows of one packed file that came with a call
+ *  (packs.ts): its name, to save in a row; its bytes; its ending, as
+ *  `"jpg"`; and whether anybody who has the name may see it. */
+export interface PackKnown {
+  readonly name: string;
+  readonly size: number;
+  readonly kind: string;
+  readonly public: boolean;
+}
+
+/** A handle's `ctx.packs`: the fields of its data that are packed files.
+ *  A field that is none is not there: ask before you use one,
+ *  `if (!ctx.packs.photo) return "not_a_photo"`. */
+export type Packs = { readonly [field: string]: PackKnown };
+
 /** Handle context — prefetched rows + the action's data for the handle phase. */
 export interface HandleContext<P = any> {
   action: string;
@@ -214,6 +229,11 @@ export interface HandleContext<P = any> {
   call: CallOrder | null;
   prefetched: P;
   data: Record<string, any>;
+  /** The fields of `data` that are packed files, each with what the
+   *  server knows of it (packs.ts): `ctx.packs.photo` is
+   *  `{ name, size, kind, public }`, and is not there when the field is
+   *  no file of this server. In a handle alone. */
+  packs: Packs;
 }
 
 // --- Workers ---

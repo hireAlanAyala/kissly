@@ -13,6 +13,8 @@ const failure_record = @import("framework/failure_record.zig");
 const App = @import("app.zig");
 const http = @import("framework/http.zig");
 const http_response = @import("framework/http_response.zig");
+const pack_fields = @import("framework/pack_fields.zig");
+const pack_name = @import("framework/pack_name.zig");
 const two_trips_path = sidecar_harness.two_trips_path;
 const Server = sidecar_harness.Server;
 const constants = @import("framework/constants.zig");
@@ -228,7 +230,7 @@ test "handle answer: writes of more than 64 KiB commit whole" {
     defer answer.deinit();
 
     try std.testing.expect(answer.len - Answer.header_len(20) > std.math.maxInt(u16));
-    answer.int(u8, 0); // dispatch_count
+    answer.dispatches_deletes_none();
     answer.page_bytes("<div>sim</div>");
 
     h.sidecar.handle_result_data = answer.data();
@@ -251,7 +253,7 @@ test "handle answer: more writes than the limit are refused, the limit is applie
     var answer_over = try answer_with_inserts(over.len, &over);
     defer answer_over.deinit();
 
-    answer_over.int(u8, 0);
+    answer_over.dispatches_deletes_none();
 
     answer_over.page_bytes("");
     try expect_answer_refused(
@@ -265,7 +267,7 @@ test "handle answer: more writes than the limit are refused, the limit is applie
     var answer_at = try answer_with_inserts(at.len, &at);
     defer answer_at.deinit();
 
-    answer_at.int(u8, 0);
+    answer_at.dispatches_deletes_none();
 
     answer_at.page_bytes("");
     h.sidecar.handle_result_data = answer_at.data();
@@ -326,7 +328,7 @@ test "handle answer: SQL over the limit is refused; SQL at the limit is applied"
     defer answer_over.deinit();
 
     answer_over.write(sql_buf[0 .. protocol.sql_max + 1], &.{ email, "code" });
-    answer_over.int(u8, 0);
+    answer_over.dispatches_deletes_none();
     answer_over.page_bytes("");
     try expect_answer_refused(
         &h,
@@ -339,7 +341,7 @@ test "handle answer: SQL over the limit is refused; SQL at the limit is applied"
     defer answer_at.deinit();
 
     answer_at.write(sql_buf[0..protocol.sql_max], &.{ email, "code" });
-    answer_at.int(u8, 0);
+    answer_at.dispatches_deletes_none();
     answer_at.page_bytes("");
     h.sidecar.handle_result_data = answer_at.data();
     h.inject_post();
@@ -360,7 +362,7 @@ test "handle answer: a write with no SQL is refused" {
     defer answer.deinit();
 
     answer.write("", &.{});
-    answer.int(u8, 0);
+    answer.dispatches_deletes_none();
     try expect_answer_refused(
         &h,
         answer.data(),
@@ -382,7 +384,7 @@ const page_max_call = 65_536 - 352 - 102;
 fn answer_with_page(email: []const u8, page_len: usize) !Answer {
     var answer = try Answer.init(1);
     answer.write(Answer.insert_sql, &.{ email, "code" });
-    answer.int(u8, 0);
+    answer.dispatches_deletes_none();
     answer.page(page_len);
     return answer;
 }
@@ -447,7 +449,7 @@ test "handle answer: a page at the response's limit is delivered whole" {
 fn answer_with_page_bytes(email: []const u8, page: []const u8) !Answer {
     var answer = try Answer.init(1);
     answer.write(Answer.insert_sql, &.{ email, "code" });
-    answer.int(u8, 0);
+    answer.dispatches_deletes_none();
     answer.page_bytes(page);
     return answer;
 }
@@ -871,7 +873,7 @@ const random_page_lens = [_]usize{
 
 fn answer_page_only(page_len: usize) !Answer {
     var answer = try Answer.init(0);
-    answer.int(u8, 0);
+    answer.dispatches_deletes_none();
     answer.page(page_len);
     return answer;
 }
@@ -1081,7 +1083,7 @@ test "handle answer: an answer of the full frame is taken or refused by rule, wh
     // Nearly all writes: four rows whose codes fill the frame but for a
     // page of 1,000 bytes. Taken, and every byte stored.
     const page_len = 1_000;
-    const writes_len = Server.handle_answer_max - Answer.header_len(4) - 1 - Answer.items_size -
+    const writes_len = Server.handle_answer_max - Answer.header_len(4) - 2 - Answer.items_size -
         page_len;
     const per_write = writes_len / 4;
     const code_len = per_write - Answer.insert_size(4, 0);
@@ -1090,7 +1092,7 @@ test "handle answer: an answer of the full frame is taken or refused by rule, wh
     var writes = try answer_with_inserts(code_lens.len, &code_lens);
     defer writes.deinit();
 
-    writes.int(u8, 0);
+    writes.dispatches_deletes_none();
     writes.page(page_len);
     try std.testing.expectEqual(@as(usize, Server.handle_answer_max), writes.len);
     try std.testing.expectEqual(
@@ -1109,7 +1111,7 @@ test "handle answer: an answer of the full frame is taken or refused by rule, wh
     var page = try Answer.init(0);
     defer page.deinit();
 
-    page.int(u8, 0);
+    page.dispatches_deletes_none();
     page.page(Server.handle_answer_max - page.len - Answer.items_size);
     try std.testing.expectEqual(@as(usize, Server.handle_answer_max), page.len);
     try expect_answer_refused(&h, page.data(), "the page of .{s} is {d} bytes", .violation);
@@ -1172,7 +1174,7 @@ test "handle answer: a refusal with a write it does not keep fails; one that kee
     defer unkept.deinit();
 
     unkept.write(Answer.insert_sql, &.{ "a", "code" });
-    unkept.int(u8, 0);
+    unkept.dispatches_deletes_none();
     unkept.page(16);
     const failures_before = failures_counted(&h);
     h.sidecar.handle_result_data = unkept.data();
@@ -1191,7 +1193,7 @@ test "handle answer: a refusal with a write it does not keep fails; one that kee
     defer kept.deinit();
 
     kept.write(Answer.insert_sql, &.{ "a", "code" });
-    kept.int(u8, 0);
+    kept.dispatches_deletes_none();
     kept.page(16);
     h.sidecar.handle_result_data = kept.data();
     const mark_kept = marks.check("and does not keep them");
@@ -1213,7 +1215,7 @@ test "handle answer: a refusal that writes nothing needs no keep; a dispatch is 
     var nothing = try Answer.init_status("version_conflict", 0, 0);
     defer nothing.deinit();
 
-    nothing.int(u8, 0);
+    nothing.dispatches_deletes_none();
     nothing.page(16);
     h.sidecar.handle_result_data = nothing.data();
     h.inject_post();
@@ -1231,6 +1233,7 @@ test "handle answer: a refusal that writes nothing needs no keep; a dispatch is 
     dispatch.int(u16, 16 + 2);
     dispatch.bytes(&([_]u8{1} ** 16));
     dispatch.bytes("{}");
+    dispatch.deletes_none();
     dispatch.page(16);
     h.sidecar.handle_result_data = dispatch.data();
     const mark = marks.check("and does not keep them");
@@ -1275,7 +1278,7 @@ test "handle answer: a status the build did not read fails it, writes and all, a
         defer answer.deinit();
 
         answer.write(Answer.insert_sql, &.{ "a", "code" });
-        answer.int(u8, 0);
+        answer.dispatches_deletes_none();
         answer.page(16);
         h.sidecar.handle_result_data = answer.data();
         const mark = marks.check("answer failed, nothing applied");
@@ -1298,7 +1301,7 @@ test "handle answer: a status the build did not read fails it, writes and all, a
     h.sidecar.handle_result_data = null;
 }
 
-test "handle answer: a GET's that writes, dispatches or changes the session fails" {
+test "handle answer: a GET's that writes, dispatches, deletes or changes the session fails" {
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -1306,7 +1309,7 @@ test "handle answer: a GET's that writes, dispatches or changes the session fail
     try h.failures_record(8, false);
     h.connect_sidecar();
     h.connect_http();
-    const Said = enum { write, dispatch, sign_out };
+    const Said = enum { write, dispatch, delete, sign_out };
     for (std.enums.values(Said)) |said| {
         var answer = try Answer.init(if (said == .write) 1 else 0);
         defer answer.deinit();
@@ -1320,8 +1323,11 @@ test "handle answer: a GET's that writes, dispatches or changes the session fail
             answer.bytes(&([_]u8{1} ** 16));
             answer.bytes("{}");
         }
+        answer.deletes_none();
         answer.page(16);
-        h.sidecar.handle_result_data = if (said == .sign_out) null else answer.data();
+        const built = said == .sign_out or said == .delete;
+        h.sidecar.handle_result_data = if (built) null else answer.data();
+        h.sidecar.handle_deletes = if (said == .delete) &.{"/kissly-pack/p01.jpg"} else &.{};
         h.sidecar.session = if (said == .sign_out) .sign_out else .none;
         const mark = marks.check("answer failed, nothing applied");
         h.io.inject_get(TestHarness.http_slot, "/products");
@@ -1333,15 +1339,62 @@ test "handle answer: a GET's that writes, dispatches or changes the session fail
         try std.testing.expect(h.server.sidecar_any_ready());
         try expect_failure_told(&h, .get_writes, switch (said) {
             .write => "[handle] .list_products: a GET only reads, and this one answered " ++
-                "1 write(s), 0 dispatch(es) and no session change (match POST)",
+                "1 write(s), 0 dispatch(es), 0 deleted file(s) and no session change (match POST)",
             .dispatch => "[handle] .list_products: a GET only reads, and this one answered " ++
-                "0 write(s), 1 dispatch(es) and no session change (match POST)",
+                "0 write(s), 1 dispatch(es), 0 deleted file(s) and no session change (match POST)",
+            .delete => "[handle] .list_products: a GET only reads, and this one answered " ++
+                "0 write(s), 0 dispatch(es), 1 deleted file(s) and no session change (match POST)",
             .sign_out => "[handle] .list_products: a GET only reads, and this one answered " ++
-                "0 write(s), 0 dispatch(es) and a sign-out (match POST)",
+                "0 write(s), 0 dispatch(es), 0 deleted file(s) and a sign-out (match POST)",
         });
         h.prepare_next_request();
     }
     h.sidecar.handle_result_data = null;
+}
+
+test "handle answer: deleted files over the limit, or with no name held whole, are refused" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    const over: [pack_fields.deletes_max + 1][]const u8 = @splat("n");
+    const long: [pack_name.name_size_max + 1]u8 = @splat('n');
+    const mark_name = "has no name the answer holds whole";
+    h.sidecar.handle_deletes = &over;
+    try expect_built_answer_refused(&h, "deletes {d} files, at most");
+    h.sidecar.handle_deletes = &.{ "n", "" };
+    try expect_built_answer_refused(&h, mark_name);
+    h.sidecar.handle_deletes = &.{&long};
+    try expect_built_answer_refused(&h, mark_name);
+
+    // Cut short: before the count, before a name, and in one.
+    var answer = try answer_with_inserts(1, &.{8});
+    defer answer.deinit();
+
+    answer.int(u8, 0);
+    try expect_answer_refused(&h, answer.data(), "ends before its delete count", .violation);
+    answer.int(u8, 1);
+    try expect_answer_refused(&h, answer.data(), mark_name, .violation);
+    answer.int(u8, 2);
+    answer.bytes("n");
+    try expect_answer_refused(&h, answer.data(), mark_name, .violation);
+}
+
+/// The answer the simulated sidecar builds breaks the protocol, with
+/// the `handle_deletes` a test gave it; it deletes none afterwards.
+fn expect_built_answer_refused(h: *TestHarness, comptime mark_text: []const u8) !void {
+    assert(h.sidecar.handle_deletes.len > 0);
+    const mark = marks.check(mark_text);
+    h.inject_post();
+    const refused = h.wait_response() orelse return error.TestUnexpectedResult;
+    try mark.expect_hit();
+    try refused.expect_failure(.failed);
+    try std.testing.expect(!h.server.sidecar_any_ready());
+    h.sidecar.handle_deletes = &.{};
+    h.sidecar_replace_closed();
+    h.prepare_next_request();
 }
 
 test "handle answer: a keep byte past 1, or keep beside ok, is a violation" {
@@ -1360,7 +1413,7 @@ test "handle answer: a keep byte past 1, or keep beside ok, is a violation" {
         defer answer.deinit();
 
         answer.write(Answer.insert_sql, &.{ "a", "code" });
-        answer.int(u8, 0);
+        answer.dispatches_deletes_none();
         try expect_answer_refused(&h, answer.data(), "answered keep byte", .violation);
     }
 }
@@ -1378,7 +1431,7 @@ test "handle answer: a write held to its rows: the count said commits, another f
 
     kept.rows_set(0, @intFromEnum(protocol.RowsKind.exactly), 1);
     kept.rows_set(1, @intFromEnum(protocol.RowsKind.any), 0);
-    kept.int(u8, 0);
+    kept.dispatches_deletes_none();
     kept.page(16);
     h.sidecar.handle_result_data = kept.data();
     h.inject_post();
@@ -1394,7 +1447,7 @@ test "handle answer: a write held to its rows: the count said commits, another f
     defer missed.deinit();
 
     missed.rows_set(1, @intFromEnum(protocol.RowsKind.exactly), 2);
-    missed.int(u8, 0);
+    missed.dispatches_deletes_none();
     missed.page(16);
     const failures_before = failures_counted(&h);
     h.sidecar.handle_result_data = missed.data();
@@ -1432,11 +1485,11 @@ test "handle answer: rows of a kind past the kinds, or a count beside one that t
         defer answer.deinit();
 
         answer.rows_set(0, case.kind, case.rows);
-        answer.int(u8, 0);
+        answer.dispatches_deletes_none();
         try expect_answer_refused(&h, answer.data(), "expects rows of kind", .violation);
     }
     // Cut short in the rows: a write counted, its rows not there.
-    try expect_answer_refused(&h, &.{ 0, 0, 0, 0, 1, 1, 0 }, "are cut short", .violation);
+    try expect_answer_refused(&h, &.{ 0, 0, 0, 0, 1, 1, 0, 0 }, "are cut short", .violation);
 }
 
 // =====================================================================
@@ -1544,6 +1597,7 @@ fn expect_call_frame(
         .id = if (route == null) 0 else product_id,
         .route = route,
         .body = if (route == null) "{}" else "",
+        .packs = .{ .key = null },
         .rows_data = rows_data,
         .row_set_count = 1,
     });

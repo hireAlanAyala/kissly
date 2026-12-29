@@ -94,6 +94,11 @@
       "reason": "The options of `pack`, which is owed (above)."
     },
     {
+      "kind": "missing",
+      "calls": ["pack.delete(name, options)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): a handle deletes a file. The word for empty options is the owner's to approve."
+    },
+    {
       "kind": "extra",
       "calls": ["write_db.dispatch(worker, id, data)"],
       "reason": "Owed (docs/plans/multi-language-adapters.md): `worker.<name>(id, data)`, with the worker as an argument."

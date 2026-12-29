@@ -439,13 +439,26 @@ Know this of the site that comes back:
   that they had not finished then. One may have done its work a minute
   later, and running it again would charge a card twice. The restore says
   how many there were and of which kind, as `2 workers had not finished:
-  charge_card 2`; look at each. No failure action runs for them.
+  charge_card 2`; look at each. No failure action runs for them. The files
+  they were given are still in the bucket, for 7 days.
+- **For 7 days it erases no file that was added before the restore**,
+  deleted or not: the database that was replaced may name it, and you may
+  put that one back. After the 7 days they are erased when they are due
+  ([Files](files.md), "Deleting a file").
 - Somebody whose sessions you ended since the backup is signed in again.
   Start with another `SECRET_KEY` to sign everybody out.
 - Crons run, as in any start.
 
 To try a new version on real data, restore a backup into a folder of its
-own (`--data=/var/lib/shop-try`), and start on that.
+own (`--data=/var/lib/shop-try`), and start on that. **Give the trial a
+bucket of its own** (`--pack=`), never the site's: do not copy the site's
+start line whole. The trial's rows name the site's files, and a file that
+the trial deletes is erased from the bucket it was started with. For 7
+days after the restore it erases none that was added before it, and
+`restore` and every start say so, so that this mistake costs nothing
+while it can still be seen. After that it does. With a bucket of its own
+the trial shows no file of the site's: its pages are tried with files
+that are added to it.
 
 SQLite's own copy (`sqlite3 ... ".backup ..."`) can be restored too. It
 does not say which workers had not finished.

@@ -93,8 +93,8 @@ const declarationsFixed = 1 + 2 * (1 + 2 + declarationSql.length + 1 + 1 + 2) + 
 
 // An answer's bytes besides its page, with status "ok" and no writes or
 // dispatches: the status (2 + 2), the session change, keep, write
-// count, dispatch count and item count (1 each).
-const answerNoWrites = 4 + 5;
+// count, dispatch count, delete count and item count (1 each).
+const answerNoWrites = 4 + 6;
 
 // The bytes of a page's one html item beside the page: its kind and
 // its length (protocol 19).
@@ -636,11 +636,11 @@ async function callRaw(name: string, args: Uint8Array): Promise<{ flag: number; 
 /** handle_render args: the route already ran (no route section). */
 function handleRenderArgs(operation: string, rowSetCount: number, rowSets: Uint8Array[]): Uint8Array {
   const rows = Buffer.concat(rowSets);
-  const args = Buffer.alloc(2 + 16 + 2 + 2 + 2 + 1 + rows.length);
+  const args = Buffer.alloc(2 + 16 + 2 + 2 + 2 + 2 + 1 + rows.length);
   let pos = 0;
   args.writeUInt16BE(OperationValues[operation], pos); pos += 2;
   pos += 16; // id: zero
-  pos += 2 + 2 + 2; // route, params, body: none
+  pos += 2 + 2 + 2 + 2; // route, params, body, packed files: none
   args[pos] = rowSetCount; pos += 1;
   rows.copy(args, pos);
   return args;
@@ -696,7 +696,7 @@ function handleRenderRoutedWith(
   const pathBytes = encoder.encode(path);
   const rows = Buffer.concat(rowSets);
   const args = Buffer.alloc(
-    2 + 16 + 2 + 1 + pathBytes.length + 2 + params.length + 2 + 1 + rows.length);
+    2 + 16 + 2 + 1 + pathBytes.length + 2 + params.length + 2 + 2 + 1 + rows.length);
   let pos = 0;
   args.writeUInt16BE(OperationValues[operation], pos); pos += 2;
   pos += 16; // id: zero
@@ -705,7 +705,7 @@ function handleRenderRoutedWith(
   args.set(pathBytes, pos); pos += pathBytes.length;
   args.writeUInt16BE(params.length, pos); pos += 2;
   args.set(params, pos); pos += params.length;
-  pos += 2; // body: none
+  pos += 2 + 2; // body, packed files: none
   args[pos] = rowSets.length; pos += 1;
   rows.copy(args, pos);
   return args;
@@ -1513,7 +1513,7 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
   }
   // A status the build did not read: sent alone, no session, writes,
   // dispatches or items after it, for the server to refuse and record.
-  const alone = (data: Uint8Array, status: string) => data.length === 2 + status.length + 5 &&
+  const alone = (data: Uint8Array, status: string) => data.length === 2 + status.length + 6 &&
     new TextDecoder().decode(data.subarray(2, 2 + status.length)) === status &&
     data.subarray(2 + status.length).every((byte) => byte === 0);
   const unknown = await answerFor({ status: "lost", session: { signIn: user }, keep: true });

@@ -32,6 +32,7 @@ const App = @import("app.zig");
 const auth = @import("framework/auth.zig");
 const authorizer = @import("framework/authorizer.zig");
 const check_failure = @import("check_failure.zig");
+const check_packs = @import("check_packs.zig");
 const check_page = @import("check_page.zig");
 const check_pages = @import("check_pages.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
@@ -39,6 +40,7 @@ const check_steps = @import("check_steps.zig");
 const checksum = @import("framework/checksum.zig").checksum;
 const constants = @import("framework/constants.zig");
 const failure_record = @import("framework/failure_record.zig");
+const failures_command = @import("failures_command.zig");
 const migrations = @import("framework/migrations.zig");
 const pack_name = @import("framework/pack_name.zig");
 const replay = @import("replay_command.zig");
@@ -201,7 +203,11 @@ pub fn run(arena: std.mem.Allocator, setup: *const Setup, written: *const Test) 
 
     const failure: ?Failure = for (0..written.steps.len) |index| {
         if (try play.step(@intCast(index))) |found| break found;
-    } else try play.runner.workers_left(play.log_start) orelse
+    } else try play.runner.packs_left(setup.db) orelse
+        // After the files: a worker that still runs holds those it was
+        // given, and one that `check` left out of a run made shorter would
+        // hide what the run is kept for.
+        try play.runner.workers_left(play.log_start) orelse
         try play.runner.given_missing();
     return play.result(failure);
 }
@@ -715,7 +721,14 @@ pub const Runner = struct {
             if (record.call.len > 0) known.replayable = true;
             // The first of two CALLs has none: the next is the same
             // operation's, and has its answer.
-            if (try answer_of(arena, record)) |answer| known.answer = answer;
+            const answer = try answer_of(arena, record) orelse continue;
+            known.answer = answer;
+            if (comptime !App.uses_pack) continue;
+            if (answer == .status) known.deletes = try deletes_of(
+                arena,
+                runner.scratch.allocator(),
+                record,
+            );
         }
     }
 
@@ -1058,6 +1071,16 @@ pub const Runner = struct {
         if (index.len > 1) try writer.print("\n{s}", .{try runner.running_words()});
         failure.begun_here = true;
         return failure.noted(note.items);
+    }
+
+    /// A file that ends the test wrong (`check_packs.zig`), said at the
+    /// step that deleted it, or saved it.
+    fn packs_left(runner: *Runner, db: [:0]const u8) !?Failure {
+        const found = try check_packs.look(runner, db) orelse return null;
+        assert(found.step < runner.steps.items.len);
+        const at = step_at(&runner.written.steps[found.step]);
+        const failure = try runner.fail(found.step, at, "{s}", .{found.label});
+        return failure.noted(found.note);
     }
 
     /// Whether the clock asked for the worker of the dispatch `id`, and no
@@ -1482,6 +1505,27 @@ fn answer_of(
     }
     const answer = record.handle_answer() orelse return null;
     return .{ .status = try arena.dupe(u8, answer.status) };
+}
+
+/// The packed files a handle's answer, which was applied, deletes.
+fn deletes_of(
+    arena: std.mem.Allocator,
+    scratch: std.mem.Allocator,
+    record: *const sim_records.Record,
+) ![]const []const u8 {
+    const decoded = try failures_command.answer_decode(
+        scratch,
+        failures_command.call_function(record.call),
+        record.answer,
+        record.header.protocol_version,
+    );
+    var names: std.ArrayListUnmanaged([]const u8) = .empty;
+    for (decoded.fields) |field| {
+        // `delete 1`, and not the count, `deletes`.
+        if (!std.mem.startsWith(u8, field.label, "delete ")) continue;
+        try names.append(arena, try arena.dupe(u8, field.value));
+    }
+    return names.items;
 }
 
 /// The values of a test's `$names`.

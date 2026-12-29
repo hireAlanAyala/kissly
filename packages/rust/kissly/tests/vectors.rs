@@ -54,7 +54,7 @@ fn primitives_enums() {
 
 #[test]
 fn primitives_constants() {
-    let constants: [(&str, u128); 30] = [
+    let constants: [(&str, u128); 33] = [
         ("frame_max", protocol::FRAME_MAX as u128),
         ("columns_max", protocol::COLUMNS_MAX as u128),
         ("column_name_max", protocol::COLUMN_NAME_MAX as u128),
@@ -102,6 +102,9 @@ fn primitives_constants() {
         ("json_depth_max", protocol::JSON_DEPTH_MAX as u128),
         ("selector_max", protocol::SELECTOR_MAX as u128),
         ("pack_download_max", protocol::PACK_DOWNLOAD_MAX as u128),
+        ("pack_fields_max", protocol::PACK_FIELDS_MAX as u128),
+        ("pack_name_max", protocol::PACK_NAME_MAX as u128),
+        ("pack_deletes_max", protocol::PACK_DELETES_MAX as u128),
         ("response_large_max", protocol::RESPONSE_LARGE_MAX as u128),
     ];
     let primitives = vector("primitives.json");

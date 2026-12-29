@@ -38,6 +38,7 @@ const marks = @import("marks.zig");
 const pack_name = @import("pack_name.zig");
 const pack_pass = @import("pack_pass.zig");
 const pack_store = @import("pack_store.zig");
+const storage_packs = @import("storage_packs.zig");
 const Object = pack_name.Object;
 // The server's scope: these lines are the server's, wherever they are.
 const log = marks.wrap_log(std.log.scoped(.server));
@@ -252,8 +253,8 @@ pub fn ServerPacksExpiryType(comptime App: type, comptime Server: type) type {
             packs.store.submit(&packs.expiry.call);
         }
 
-        /// Whether nobody can save the file any more, nobody has, and this
-        /// server let it in.
+        /// Whether nobody can save the file any more, nobody has, no action
+        /// deleted it, and this server let it in.
         fn to_go(server: *Server, object: *const Object) bool {
             const expiry = &server.packs.?.expiry;
             const row = &expiry.row.?;
@@ -268,7 +269,18 @@ pub fn ServerPacksExpiryType(comptime App: type, comptime Server: type) type {
             }
             var key_buffer: [pack_name.key_size_max]u8 = undefined;
             const file = object.key_write(&key_buffer);
-            return !server.state_machine.storage.pack_claimed(file);
+            const storage = server.state_machine.storage;
+            // A file that an action deleted is neither kept nor held, and
+            // is the eraser's alone: its bytes stay the owner's days
+            // (`server_packs_erase.zig`). Not one whose bytes are erased:
+            // what a late upload puts back after that goes here, as any
+            // upload nobody saved. Bytes that arrive before the eraser's
+            // turn go with it, whenever this hour was forgotten; after
+            // both, they arrive later than this file takes any upload to.
+            if (storage_packs.deleted(storage, file) == .deleted) return false;
+            // What a worker was given ends with the worker
+            // (`storage_packs.holds_end`), not here.
+            return !storage.pack_claimed(file) and !storage_packs.held(storage, file);
         }
 
         /// The hour is gone through, or it could not be.

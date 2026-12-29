@@ -108,7 +108,7 @@ then what stops others from landing, then what the experiment asks for.
 | 7 | Experiment 1b, the rest | More time added to a booking; then two requests again with a **correctness agent** beside the main one (`specialist-agents.md`): does an agent that knows only tests, `check` and `replay` leave fewer rules untested, while the main agent reads less? | adding time: done, no hidden test shows a fault (162, two of them wrong themselves); a reader found three smaller ones. The repeats: done, once each. The agent helped where a rule changed and not with the large feature, so it is not made standard; more runs later (`specialist-agents.md`) |
 | 8 | Changing a rule, old promises kept | A recipe: the row remembers its terms, one function decides, both are tested | being written |
 | 9 | Clear errors | The ones that cost the experiment's agents the most first (`errors.md`) | steps 2 and 3 building |
-| 10 | The guide in sections | One page to begin with, then pages that are each read alone. What the experiment's agents opened decided the cut | first page and shorter pages behind it built (#189); a new agent tries it in experiment 2 |
+| 10 | The guide in sections | One page to begin with, then pages that are each read alone. What the experiment's agents opened decided the cut | first page and shorter pages behind it done (#189); a new agent tries it in experiment 2 |
 | 11 | Tests say what they do not check | `given` required, a `hides` that some test shows, and `check` runs the calculations' tests too, with one result (`../internal/decision-test-format.md`) | done (#186) |
 | 12 | Tests from old rows | A test begins from rows kept before a rule changed (`tests-from-kept-rows.md`) | done (#186) |
 
@@ -124,7 +124,7 @@ internet.
 | Name | What it gives | State |
 |---|---|---|
 | Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built (#179) |
-| Files kept for good | A row decides whether a file stays: `ctx.packs` tells an action what came with the call, `pack.delete` ends a file, limits the site's owner sets (`files-for-good.md`, steps 1 to 3 and 5) | built, #188 |
+| Files kept for good | A row decides whether a file stays: `ctx.packs` tells an action what came with the call, `pack.delete` ends a file, limits the site's owner sets (`files-for-good.md`, steps 1 to 3 and 5) | done, #188; one question for the owner: `restore --as=` |
 | Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | built |
 | Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built |
 

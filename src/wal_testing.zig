@@ -9,6 +9,9 @@ const wal_mod = @import("framework/wal.zig");
 const pd = @import("framework/pending_dispatch.zig");
 const revocations = @import("framework/revocations.zig");
 const checksum = @import("framework/checksum.zig").checksum;
+const auth = @import("framework/auth.zig");
+const pack_fields = @import("framework/pack_fields.zig");
+const pack_name = @import("framework/pack_name.zig");
 
 /// Any value but zero: these logs belong to no database.
 pub const lineage: u128 = 0x7469676572_5f776562_5f74657374;
@@ -83,6 +86,37 @@ pub fn append_writes_revoke(
     const written = wal.commit_prepared(marker, buf);
     assert(written == .written);
     wal.transaction_committed();
+}
+
+/// A packed file of a test's: one for each number.
+pub fn pack_object(number: u8) pack_name.Object {
+    return .{
+        .kind = if (number % 2 == 0) .public else .private,
+        .time_ms = 1_798_300_800_123,
+        .random = @as(u128, number) + 1,
+        .size = 48_213,
+        // Of three letters and of four: names of both lengths.
+        .extension = if (number % 3 == 0) .webp else .jpg,
+    };
+}
+
+/// The names of the packed files `numbers`, as a handle's deletions are
+/// given to its entry (`Wal.pack_deletes_set`).
+pub fn pack_deletes_write(
+    buffer: *[pack_fields.deletes_size_max]u8,
+    numbers: []const u8,
+) []const u8 {
+    assert(numbers.len <= pack_fields.deletes_max);
+    const key = auth.Key.init(&@as([32]u8, @splat(7)));
+    var size: usize = 0;
+    for (numbers) |number| {
+        const name = pack_name.write(buffer[size + 1 ..][0..pack_name.name_size_max], &pack_object(
+            number,
+        ), &key);
+        buffer[size] = @intCast(name.len);
+        size += 1 + name.len;
+    }
+    return buffer[0..size];
 }
 
 /// The entry of the operation a worker's run named, committed.

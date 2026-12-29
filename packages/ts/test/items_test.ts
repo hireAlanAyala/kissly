@@ -170,11 +170,11 @@ check(pageSeal(kept).length === 1, "the refused piece is not on the list");
 const buf = new Uint8Array(1024);
 const dv = new DataView(buf.buffer);
 function encode(items: readonly RenderItem[]): Uint8Array {
-  const end = handleAnswerEncode(buf, dv, 0, "op", "ok", { kind: "none" }, false, [], [], items);
+  const end = handleAnswerEncode(buf, dv, 0, "op", "ok", { kind: "none" }, false, [], [], [], items);
   return buf.slice(0, end);
 }
-// status_len(2) "ok"(2) session keep write_count dispatch_count.
-const head = 2 + 2 + 4;
+// status_len(2) "ok"(2) session keep write_count dispatch_count delete_count.
+const head = 2 + 2 + 5;
 const none = encode([]);
 check(none.length === head + 1 && none[head] === 0, "no items: the count alone", none.length);
 const two = encode([html("é"), signals({ a: 1 })]);
@@ -189,7 +189,7 @@ check(new TextDecoder().decode(two.subarray(head + 13)) === '{"a":1}', "nothing 
 // The page is the html items together, held to page_max.
 const large = new Uint8Array(page_max + 64);
 const largeView = new DataView(large.buffer);
-throws(() => handleAnswerEncode(large, largeView, 0, "op", "ok", { kind: "none" }, false, [], [],
+throws(() => handleAnswerEncode(large, largeView, 0, "op", "ok", { kind: "none" }, false, [], [], [],
   [{ kind: "html", text: "a".repeat(page_max - 1) }, { kind: "html", text: "bb" }]),
   `the page is ${page_max + 1} bytes`, "two html items over page_max together, at the encoder too");
 throws(() => encode([html("a".repeat(2000))]), "its items are 2005 bytes, and the answer has " +
@@ -241,7 +241,7 @@ throws(() => one((page) => { page.html("a".repeat(page_max), {}); page.html("b",
 check(one((page) => page.html("a".repeat(page_max), { after: "#" + "s".repeat(200) })).kind === "after",
   "placement: page_max of markup beside its selector");
 // The encoder counts its markup as the server does.
-throws(() => handleAnswerEncode(large, largeView, 0, "op", "ok", { kind: "none" }, false, [], [],
+throws(() => handleAnswerEncode(large, largeView, 0, "op", "ok", { kind: "none" }, false, [], [], [],
   [{ kind: "html", text: "a".repeat(page_max - 1) }, { kind: "append", text: "#x\nbb" }]),
   `the page is ${page_max + 1} bytes`, "a placement's markup over page_max, at the encoder too");
 

@@ -55,9 +55,11 @@ test "scaffolded project: a file is packed by a page and a worker, and shown, in
     // Its own tests, each file added by a `packs`, and requests of `check`'s,
     // which add theirs.
     try project_tests_check.check_expect(shell, project, 0, .{
-        .stdout = "3 tests passed, 14 steps\n" ++
+        .stdout = "5 tests passed, 29 steps\n" ++
             "6400 random requests in 32 runs: nothing went wrong\n",
     });
+    try audit_deletes(shell, dir);
+    try deletes_wrong(shell, project, dir);
 
     // A real site keeps files in a bucket, and says so before it starts.
     const cli = project_tests.cli_exe;
@@ -75,6 +77,101 @@ test "scaffolded project: a file is packed by a page and a worker, and shown, in
 
     try shell.exec("{cli} reset", .{ .cli = cli });
     try std.testing.expectError(error.FileNotFound, dir.statFile(files_folder));
+}
+
+/// The list says which action deletes files, and what reached that.
+fn audit_deletes(shell: *Shell, dir: std.fs.Dir) !void {
+    const audit = try dir.readFileAlloc(shell.arena.allocator(), "audit.txt", 1 << 20);
+    errdefer std.debug.print("{s}\n", .{audit});
+    var lines = std.mem.splitScalar(u8, audit, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.indexOf(u8, line, "remove_contract deletes a packed file") == null) continue;
+        try std.testing.expect(std.mem.startsWith(u8, line, "rule "));
+        try std.testing.expect(std.mem.indexOf(u8, line, "src/remove_contract.ts") != null);
+        return std.testing.expect(
+            std.mem.indexOf(u8, line, "reached by contract_is_removed.test") != null,
+        );
+    }
+    return error.TestExpectedEqual;
+}
+
+const removed_test =
+    \\test: a contract is removed
+    \\
+    \\ann packs $contract_file pdf 48213 private
+    \\ann POST /contracts/$contract {"file": "$contract_file"}
+    \\    -> add_contract ok
+    \\ann DELETE /contracts/$contract
+    \\    -> remove_contract ok
+    \\
+;
+
+/// An action that deletes the file and leaves the row, and one that
+/// deletes the row and leaves the file: `check` says each, of a written
+/// test and of requests of its own.
+fn deletes_wrong(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const arena = shell.arena.allocator();
+    const path = "src/remove_contract.ts";
+    const source = try dir.readFileAlloc(arena, path, 1 << 20);
+    const row_goes = "DELETE FROM contracts WHERE id = ?1";
+    const row_stays = "UPDATE contracts SET visitor = visitor WHERE id = ?1";
+    const file_goes = "  pack.delete(contract.file, {});\n";
+    const written = "tests/removed.test";
+    const tests = [_][]const u8{written};
+    try dir.writeFile(.{ .sub_path = written, .data = removed_test });
+
+    const named = try project_tests_check.replaced(arena, source, row_goes, row_stays);
+    try dir.writeFile(.{ .sub_path = path, .data = named });
+    try project_tests_check.check_tests_expect(shell, project, &tests, 1, .{
+        .stdout = "failed: a contract is removed\n" ++
+            " --> tests/removed.test:7:8\n" ++
+            "  |\n" ++
+            "6 | ann DELETE /contracts/$contract\n" ++
+            "7 |     -> remove_contract ok\n" ++
+            "  |        ^^^^^^^^^^^^^^^ `contracts.file` of `$contract` still names " ++
+            "`$contract_file` at the end of the test, and `remove_contract` deleted it\n" ++
+            "  |\n" ++
+            "  = note: delete the row, or change its column, " ++
+            "in the handle that deletes the file\n" ++
+            "  = this step wrote:\n" ++
+            "      UPDATE contracts SET visitor = visitor WHERE id = $contract\n" ++
+            "\n" ++
+            "1 of 1 test failed\n",
+    });
+
+    const unnamed = try project_tests_check.replaced(arena, source, file_goes, "");
+    try dir.writeFile(.{ .sub_path = path, .data = unnamed });
+    try project_tests_check.check_tests_expect(shell, project, &tests, 1, .{
+        .stdout = "failed: a contract is removed\n" ++
+            " --> tests/removed.test:5:8\n" ++
+            "  |\n" ++
+            "4 | ann POST /contracts/$contract {\"file\": \"$contract_file\"}\n" ++
+            "5 |     -> add_contract ok\n" ++
+            "  |        ^^^^^^^^^^^^ `add_contract` saved `$contract_file`, and no row names " ++
+            "it at the end of the test: it is kept for good\n" ++
+            "  |\n" ++
+            "  = note:\n" ++
+            "      name it in a row to keep it (a row of its own for an old photo), " ++
+            "or delete it:\n" ++
+            "      `pack.delete(name, {})`, in the handle that removes the row\n" ++
+            "  = this step wrote:\n" ++
+            "      INSERT INTO contracts (id, visitor, file) VALUES ($contract, " ++
+            "'7eca04ebaf4a5eea02eebf8c3bbe5e1a', $contract_file)\n" ++
+            "\n" ++
+            "1 of 1 test failed\n",
+    });
+
+    // No written test removes a contract now: the random requests do.
+    try dir.deleteFile(written);
+    try dir.deleteFile("tests/contract_is_removed.test");
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const found = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
+    errdefer std.debug.print("{s}\n{s}\n", .{ found.stdout, found.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, found.term);
+    const said = "failed: add_contract: it saved a file that no row names any more\n";
+    try std.testing.expect(std.mem.indexOf(u8, found.stdout, said) != null);
 }
 
 fn files_count(dir: std.fs.Dir) !u32 {

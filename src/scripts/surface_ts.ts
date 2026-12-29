@@ -34,6 +34,7 @@ import type { Argument, Call, Surface } from "./surface_check.js";
 const objects: Record<string, string> = {
   Page: "page", PrefetchDb: "prefetch_db", WriteDb: "write_db", WriteRows: "write_rows",
   ReadDb: "worker_db", Workers: "worker", Actions: "action", Random: "random",
+  Pack: "pack",
 };
 /** The two that are imported as values, and the type each must have. */
 const values: Record<string, string> = { worker: "Workers", action: "Actions" };
@@ -160,6 +161,8 @@ class Reader {
       const signatures = type.getCallSignatures();
       if (signatures.length > 0) {
         this.method("functions", exported.name, signatures);
+        // The calls it holds beside being one: `pack.delete`.
+        this.type(type);
         // A function declared with its body is its own implementation.
         continue;
       }
@@ -219,14 +222,37 @@ class Reader {
       this.hold(this.checker.getContextualType(node), node, met);
       return;
     }
-    // A function declared apart, given by its name: `{ execute: dbExecute }`.
+    // A function declared apart, given by its name: `{ execute: dbExecute }`,
+    // or put together with others into one that has methods.
     if (!ts.isIdentifier(node) || !ts.isExpression(node)) return;
     if (ts.isPropertyAccessExpression(node.parent)) return;
     const symbol = this.checker.getSymbolAtLocation(node);
     const declaration = symbol?.valueDeclaration;
     if (declaration === undefined || !ts.isFunctionDeclaration(declaration)) return;
     if (declaration.name === node) return;
-    this.hold(this.checker.getContextualType(node), declaration, met);
+    this.hold(this.assembled(node) ?? this.checker.getContextualType(node), declaration, met);
+  }
+
+  /** What `node` is asked to be where a function and its methods are put
+   *  together, which the compiler gives no type of its own:
+   *  `const pack: Pack = Object.freeze(Object.assign(packBytes, { delete: packDelete }))`. */
+  private assembled(node: ts.Expression): ts.Type | undefined {
+    let whole: ts.Node = node;
+    let method: string | null = null;
+    if (ts.isPropertyAssignment(node.parent)) {
+      method = node.parent.name.getText();
+      whole = node.parent.parent;
+    }
+    const within = whole;
+    while (ts.isCallExpression(whole.parent) &&
+      /^Object\.(assign|freeze)$/.test(whole.parent.expression.getText())) whole = whole.parent;
+    if (whole === within) return undefined;
+    const variable = whole.parent;
+    if (!ts.isVariableDeclaration(variable) || variable.type === undefined) return undefined;
+    const type = this.checker.getTypeFromTypeNode(variable.type);
+    if (method === null) return type;
+    const property = type.getProperty(method);
+    return property && this.checker.getTypeOfSymbolAtLocation(property, node);
   }
 
   /** A class that says it is one: `class HandlerRandom implements Random`. */
@@ -321,6 +347,7 @@ async function objectsCheck(source: string, surface: Surface): Promise<void> {
   const made: Record<string, any> = {
     page: pageMake(), prefetch_db, functions: await load("index.ts"),
   };
+  made.pack = made.functions.pack;
   for (const [object, given] of Object.entries(made)) {
     const declared = surface.calls.filter((call) => call.object === object);
     for (const [name, member] of Object.entries(given)) {

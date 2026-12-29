@@ -54,7 +54,9 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
 [handlers_fingerprint: u128 BE][build_digest: u128 BE][role: u8]
 ```
 
-- `version` is `protocol_version` (29: a render that answers with a file; 28: a failure's place, why a
+- `version` is `protocol_version` (31: the packed files a handle deletes, `pack.delete`, in
+  its answer after its dispatches and before its items; 30: the files among the fields of a handle's data, vouched
+  for in its CALL; 29: a render that answers with a file; 28: a failure's place, why a
   worker's query did not run, and how a route declined; since 27, the
   operation's time in microseconds; since 26, a failure's class, the first byte of a
   failure's data; since 25, rule H, the hand-off, in both
@@ -634,9 +636,22 @@ without a page, and either with visitor 0.
 [params: params_len bytes]    — what the server gave its own prefetch queries
 [body_len: u16 BE]
 [body: body_len bytes]        — JSON body
+[packs_len: u16 BE]           — the bytes of the names that follow (protocol 30)
+[packs: packs_len bytes]      — per name: [name_len: u8][name: name_len bytes]
 [row_set_count: u8]
 [row_sets: ...]               — prefetch results (may be 0)
 ```
+
+`packs` are the files the server vouches for (`pack_fields.zig`): the
+top-level fields of `body`, when it is a JSON object, whose whole value
+is a name this server's key signed, in the body's order, each as the
+server writes a name. At most `pack_fields_max` (8); a body with more
+has its first 8 vouched and the rest are text. None when the project
+packs nothing. The adapter gives `handle` a `ctx.packs` with a field
+for each top-level string field of `ctx.data` (what `route` returned,
+or the body of the second trip) that equals one of them: `name`, and
+the `size`, `kind` and `public` the name itself says. Nothing else is a
+file to a handle, whatever it looks like: the adapter has no key.
 
 The route section says whether the handler's `route` still has to run.
 
@@ -714,6 +729,8 @@ The route section says whether the handler's `route` still has to run.
 [writes: ...]                 — write_count × { u16 sql_len, sql, u8 param_count, params }
 [dispatch_count: u8]
 [dispatches: ...]             — dispatch_count × { u8 name_len, name, u16 args_len, args }
+[delete_count: u8]            — 0 to pack_deletes_max (16) (protocol 31)
+[deletes: ...]                — delete_count × { u8 name_len, name }: the packed files it deletes
 [item_count: u8]              — 0 to items_max (16)
 [items: ...]                  — item_count × { u8 kind, u32 BE len, len bytes }
                                 kind: 1 html, 2 js, 3 signals, 4 append, 5 prepend, 6 before,
@@ -793,12 +810,13 @@ An engine request of another build, or of none, is told its page is out
 of date before any route runs: no CALL is sent. One that no route takes
 is told "This could not be done".
 
-`dispatch_count` is required, 0 when there are none. The server reads
+`dispatch_count` and `delete_count` are required, 0 when there are none. The server reads
 the answer whole and refuses it whole, nothing applied, when it is cut
 short or over a limit: more than `writes_max` writes, SQL that is empty
 or over `sql_max`, a dispatch section that breaks the rules under
 [Dispatch serialization](#dispatch-serialization-in-handle_render-result),
-or a page over what its response carries (`page_max`). Nothing is cut.
+more than `pack_deletes_max` deleted files, one whose name is empty or
+over `pack_name_max`, or a page over what its response carries (`page_max`). Nothing is cut.
 The client gets the framework's failure page: "nothing was changed,
 trying again will not help" for an answer cut short or over a limit;
 "nothing was changed, please try again" when the server lacks room
@@ -1179,7 +1197,7 @@ A column has no type of its own: read each value by its own tag.
 | Name | Value | Description |
 |------|-------|-------------|
 | `frame_max` | 262144 (256 KB) | Maximum payload per slot |
-| `protocol_version` | 28 | Sent in READY; the server refuses any other |
+| `protocol_version` | 31 | Sent in READY; the server refuses any other |
 | `ready_frame_size` | 48 | READY payload, its `role` last |
 | `operation_context_size` | 92 | The operation's time, visitor, user, seed and order of dispatch that begin the args of route_prefetch, handle_render and submitted_prefetch |
 | `session_user_size` | 16 | The user a handle answer's sign-in names |
@@ -1208,6 +1226,7 @@ A column has no type of its own: read each value by its own tag.
 | `column_name_max` | 128 | Max column name length |
 | `body_max_default` | 4096 | A route body's limit unless the project sets `body_max` (1,024 to 65,535) in `.tigerweb` |
 | `items_max` | 16 | Max items of a render's list in one handle answer |
+| `pack_deletes_max` | 16 | Max packed files one handle answer deletes |
 | `json_depth_max` | 16 | Max nesting of a js or signals item, its own object counted |
 | `selector_max` | 256 | Max selector of a placement or a remove item, in bytes |
 | `pack_download_max` | 100 | Max name a packed file is saved under, in bytes |

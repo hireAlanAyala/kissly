@@ -2015,6 +2015,24 @@ error[worker_pack_access_missing]: a worker packs a file and does not say who ma
           pack(photo, { type: "image/jpeg", public: false })
 ```
 
+## `pack_delete_outside_handle`
+
+`pack.delete` is called outside a [handle].
+
+```
+error[pack_delete_outside_handle]: `pack.delete` is called outside a [handle]
+ --> src/orders.ts:3:3
+  |
+2 | export async function forget_photo(ctx, db) {
+3 |   pack.delete(ctx.data.photo, {});
+  |   ^^^^^^^^^^^ outside a [handle]
+  |
+  = in: [worker] .forget_photo
+  = why: a file is deleted in one commit with the write that takes its name out of a row, or not at all, and only a [handle] writes
+  = help: delete it in the [handle] that deletes the row, beside its `db.execute(...)`; a worker names an action whose [handle] does:
+          pack.delete(row.file, {})
+```
+
 ## `worker_db_not_named`
 
 a worker's second parameter is not named `db`.

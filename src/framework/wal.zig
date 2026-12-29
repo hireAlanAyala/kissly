@@ -14,8 +14,8 @@
 //! become durable (at log append) versus observable (at index rebuild).
 //!
 //! Entry kinds (entry_flags):
-//!   - normal             — mutation: SQL writes + optional dispatches, or a
-//!                          revoke. A mutation that did none of these has
+//!   - normal             — mutation: SQL writes + optional dispatches, packed
+//!                          files deleted, or a revoke. A mutation that did none of these has
 //!                          no entry. Logs from before 2026-12-27 hold
 //!                          empty ones, header and no body, of Zig
 //!                          handles that changed nothing: they say
@@ -63,11 +63,16 @@
 //!   [u32 migration]       the last migration of the tables its SQL was
 //!                         written for (`migrations.zig`); 0 in the root
 //!                         and in an entry of a version before 6
-//!   [8 bytes reserved]    zero
+//!   [u16 pack_deletes_size] bytes of the body that name the packed files
+//!                         the handle deleted; 0 when it deleted none, and
+//!                         in an entry of a version before 8
+//!   [6 bytes reserved]    zero
 //!
 //! Body: variable-size, sections in order.
 //!   [writes...]           write_count × { u16 sql_len, sql, u8 param_count, params }
 //!   [dispatches...]       dispatch_count × { u8 name_len, name, u16 args_len, args }
+//!   [pack deletes...]     pack_deletes_size bytes: { u8 name_len, name } for
+//!                         each file (`pack_fields.Names`)
 //!   [revocation]          with `revoke`: { u128 user LE, i64 before_ms LE }
 //!                         (`revocations.record_size`, 24): the cutoff the
 //!                         handle's transaction wrote to `tiger_web_revoked`
@@ -126,6 +131,7 @@ const pd = @import("pending_dispatch.zig");
 const protocol = @import("protocol.zig");
 const constants = @import("constants.zig");
 const revocations = @import("revocations.zig");
+const pack_fields = @import("pack_fields.zig");
 
 const marks = @import("marks.zig");
 const log = marks.wrap_log(std.log.scoped(.wal));
@@ -148,6 +154,10 @@ const log = marks.wrap_log(std.log.scoped(.wal));
 /// A revocation's record (24 bytes) is logged for a RESULT whose
 /// session byte names a user (16 bytes, not logged as such): such a
 /// RESULT has 31 bytes not logged, so its body fits the bound too.
+/// The names of the packed files a handle deletes are logged as the
+/// bytes its RESULT carried too, each after its length and without
+/// their count: the RESULT pays for them as it does for the writes and
+/// the dispatches.
 /// The operation submitted for a worker's run answers with a RESULT of
 /// the same layout. An entry that ends a dispatch outside a transaction
 /// (`run_named_none`) has no body, the root entry 16 bytes, and an
@@ -156,7 +166,7 @@ const log = marks.wrap_log(std.log.scoped(.wal));
 ///
 /// A native handler is held to the same bound: its writes, as they
 /// are recorded (`WriteView.writes_size_max`, this size), and its
-/// dispatches together; a handle over it fails its request before
+/// dispatches together (it deletes no packed files); a handle over it fails its request before
 /// anything is logged (`native_handle_refused` in `server.zig`).
 ///
 /// What a body over it gets: the server stops. Entries are made only
@@ -342,7 +352,7 @@ pub const RunEnded = struct {
     }
 };
 
-/// The layout of an entry: this header, the two body sections, and the
+/// The layout of an entry: this header, the body's sections, and the
 /// entry kinds. It changes whenever a byte of any of them means
 /// something else, a kind included: a server that read a kind it does
 /// not have would resolve a dispatch wrongly, or not at all, and run a
@@ -366,7 +376,10 @@ pub const RunEnded = struct {
 /// with it: `tiger-replay` stops where it changes (`replay.zig`),
 /// because the SQL after it was written for other tables. Version 7: a
 /// `run_ended` entry of a run that failed holds why (`RunEnded`); an
-/// entry of 5 or 6 is read without.
+/// entry of 5 or 6 is read without. Version 8: `pack_deletes_size`, of
+/// bytes that were zero until then, and the names of the packed files a
+/// handle deleted, after its dispatches. A start checks them and does
+/// nothing with them: the database holds what the deletion did.
 ///
 /// Entries are written in this version. A log is read when its root
 /// and each of its entries are of a version from
@@ -382,7 +395,7 @@ pub const RunEnded = struct {
 /// first entry of version 4, which it does not take for an entry, and
 /// sets that entry and all after it aside: a downgrade on such a log
 /// is not supported.
-pub const format_version: u8 = 7;
+pub const format_version: u8 = 8;
 
 /// The oldest version a log is read in: 3, the version of the logs
 /// written before the entry kinds of 4 (`format_version`), which a
@@ -395,6 +408,10 @@ pub const format_version_migration: u8 = 6;
 
 /// The first version whose entries say why a run failed (`RunEnded`).
 pub const format_version_reason: u8 = 7;
+
+/// The first version whose entries name the packed files a handle
+/// deleted (`EntryHeader.pack_deletes_size`).
+pub const format_version_pack_deletes: u8 = 8;
 
 /// A log, or an entry, of `version` is read.
 pub fn version_read(version: u8) bool {
@@ -409,7 +426,7 @@ pub fn entry_kind_known(version: u8, flags: u8) bool {
     const last: EntryFlags = switch (version) {
         3 => .dead_dispatch,
         4 => .completion_failure,
-        5, 6, 7 => .run_ended,
+        5, 6, 7, 8 => .run_ended,
         else => unreachable,
     };
     return flags <= @intFromEnum(last);
@@ -545,18 +562,26 @@ pub const EntryHeader = extern struct {
     /// the migrations are applied, and in an entry of a version before
     /// `format_version_migration`.
     migration: u32 = 0, // 4 bytes, @68
+    /// The bytes of the body, after its dispatches and before its
+    /// revocation, that name the packed files the handle deleted: at
+    /// most `pack_fields.deletes_size_max`. Zero when it deleted none,
+    /// and in an entry of a version before
+    /// `format_version_pack_deletes`. Only a normal entry, or one in an
+    /// operation's transaction, has any.
+    pack_deletes_size: u16 = 0, // 2 bytes, @72
     /// Zero. Room for the header to grow without moving a field.
-    reserved: [8]u8 = [_]u8{0} ** 8, // 8 bytes, @72
+    reserved: [6]u8 = [_]u8{0} ** 6, // 6 bytes, @74
 
     comptime {
-        // Fields: 16+16+8+8+8+4+2+1+1+1+1+1+1+4+8 = 80 bytes, no tail padding.
+        // Fields: 16+16+8+8+8+4+2+1+1+1+1+1+1+4+2+6 = 80 bytes, no tail padding.
         assert(@sizeOf(EntryHeader) == 80);
         assert(@offsetOf(EntryHeader, "operation") == 60);
         assert(@offsetOf(EntryHeader, "completes_index") == 65);
         assert(@offsetOf(EntryHeader, "version") == 66);
         assert(@offsetOf(EntryHeader, "revoke") == 67);
         assert(@offsetOf(EntryHeader, "migration") == 68);
-        assert(@offsetOf(EntryHeader, "reserved") == 72);
+        assert(@offsetOf(EntryHeader, "pack_deletes_size") == 72);
+        assert(@offsetOf(EntryHeader, "reserved") == 74);
         assert(stdx.no_padding(EntryHeader));
     }
 
@@ -590,22 +615,42 @@ pub const EntryHeader = extern struct {
             flags == @intFromEnum(EntryFlags.completion_failure);
     }
 
-    /// The body's writes and dispatches: the body without the
-    /// revocation that ends it. Null when the entry, read from disk,
-    /// says it has one and is too short for it, or has a `revoke` byte
-    /// that is neither 0 nor 1.
+    /// The body's writes and dispatches: the body without the names of
+    /// deleted files and the revocation that end it. Null when the
+    /// entry, read from disk, is too short for those it says it has, or
+    /// has a `revoke` byte that is neither 0 nor 1.
     pub fn body_sections(self: *const EntryHeader, full_entry: []const u8) ?[]const u8 {
         assert(full_entry.len == self.entry_len);
         assert(self.entry_len >= @sizeOf(EntryHeader));
         const body = full_entry[@sizeOf(EntryHeader)..];
-        return switch (self.revoke) {
-            0 => body,
-            1 => if (body.len < revocations.record_size)
-                null
-            else
-                body[0 .. body.len - revocations.record_size],
-            else => null,
+        const record_size: usize = switch (self.revoke) {
+            0 => 0,
+            1 => revocations.record_size,
+            else => return null,
         };
+        const end_size = record_size + self.pack_deletes_size;
+        if (body.len < end_size) return null;
+        return body[0 .. body.len - end_size];
+    }
+
+    /// The names of the packed files the handle deleted, as
+    /// `pack_fields.Names` reads them; empty when it deleted none. Null
+    /// when `body_sections` is.
+    pub fn pack_deletes(self: *const EntryHeader, full_entry: []const u8) ?[]const u8 {
+        const sections = self.body_sections(full_entry) orelse return null;
+        const start = @sizeOf(EntryHeader) + sections.len;
+        assert(start + self.pack_deletes_size <= full_entry.len);
+        return full_entry[start..][0..self.pack_deletes_size];
+    }
+
+    /// What the entry, read from disk, says of deleted files is what a
+    /// server of its version writes.
+    pub fn pack_deletes_valid(self: *const EntryHeader, full_entry: []const u8) bool {
+        if (self.pack_deletes_size == 0) return true;
+        if (self.version < format_version_pack_deletes) return false;
+        if (self.pack_deletes_size > pack_fields.deletes_size_max) return false;
+        if (!self.of_mutation()) return false;
+        return pack_deletes_whole(self.pack_deletes(full_entry) orelse return false);
     }
 
     /// The revocation the entry's transaction wrote, or null when it
@@ -628,6 +673,16 @@ pub const EntryHeader = extern struct {
     }
 };
 
+/// `section` is names from its first byte to its last, and no more of
+/// them than a handle deletes.
+fn pack_deletes_whole(section: []const u8) bool {
+    var names: pack_fields.Names = .{ .section = section };
+    var count: u32 = 0;
+    // Bounded by the section: every name takes a byte of it at the least.
+    while (names.next()) |_| count += 1;
+    return names.whole and count <= pack_fields.deletes_max;
+}
+
 pub fn WalType(comptime Operation: type) type {
     comptime {
         // An entry stores the operation's number in a field of this
@@ -638,16 +693,20 @@ pub fn WalType(comptime Operation: type) type {
         // A revoke's record is logged after the RESULT's writes and
         // dispatches (`body_max`): the RESULT's bytes that are not
         // logged pay for it. Tag, request id, flag, status length,
-        // session byte, keep byte, write count, dispatch count and item
-        // count (`result_prefix_size`, `handle_result_min_size`), and the user
+        // session byte, keep byte, write count, dispatch count, delete count
+        // and item count (`result_prefix_size`, `handle_result_min_size`), and the user
         // the session byte names, which the record holds again. Here,
         // in the type, and not at the top of the file: a file that
         // takes `EntryHeader` alone (`project_tests.zig`) is compiled
         // without the build's options, which `revocations.zig` reaches.
         const result_unlogged = protocol.result_prefix_size + protocol.handle_result_min_size +
             protocol.session_user_size;
-        assert(result_unlogged == 33);
+        assert(result_unlogged == 34);
         assert(result_unlogged >= revocations.record_size);
+        // The names of deleted files need none of those bytes: they are
+        // logged as the RESULT carried them. A handle that deletes the
+        // most files still has writes for its rows.
+        assert(pack_fields.deletes_max < protocol.writes_max);
     }
     return struct {
         const Wal = @This();
@@ -692,6 +751,10 @@ pub fn WalType(comptime Operation: type) type {
         /// An entry assembled and not yet written: between
         /// `prepare_*` and `commit_prepared`.
         prepared: ?Prepared,
+        /// The names of the packed files deleted in the transaction
+        /// under way, for its entry (`pack_deletes_set`). Empty when
+        /// there are none, and once the entry is prepared.
+        pack_deletes_next: []const u8 = "",
         /// The entry appended inside the transaction that is open:
         /// its COMMIT has not returned. 0 when there is none. No other
         /// entry is appended until it has (`transaction_committed`).
@@ -1390,10 +1453,15 @@ pub fn WalType(comptime Operation: type) type {
 
         /// The whole entry at `offset`, in the recovery buffer, or
         /// null when what is there is not one: cut short, of a wrong
-        /// length, with a wrong checksum, or of a format not read.
+        /// length, with a wrong checksum, of a format not read, or with
+        /// names of deleted files that no server writes.
         fn entry_read(read_fd: std.posix.fd_t, offset: u64, file_size: u64) ?*const EntryHeader {
             const hdr = entry_read_any_version(read_fd, offset, file_size) orelse return null;
             if (!version_read(hdr.version)) return null;
+            // Of a kind its version does not have: the scan refuses the
+            // log, whatever else the entry says.
+            if (!entry_kind_known(hdr.version, @intFromEnum(hdr.entry_flags))) return hdr;
+            if (!hdr.pack_deletes_valid(recovery_buffer[0..hdr.entry_len])) return null;
             return hdr;
         }
 
@@ -1785,6 +1853,21 @@ pub fn WalType(comptime Operation: type) type {
             wal.* = undefined;
         }
 
+        /// The packed files that the transaction under way deleted, for
+        /// the entry it prepares next, which names them (`section`, as
+        /// `pack_fields.Names` reads it). The bytes are not copied: they
+        /// stay as they are until that entry is prepared, or the
+        /// transaction is rolled back.
+        pub fn pack_deletes_set(wal: *Wal, section: []const u8) void {
+            assert(wal.prepared == null);
+            assert(wal.op_uncommitted == 0);
+            assert(wal.pack_deletes_next.len == 0);
+            assert(section.len > 0);
+            assert(section.len <= pack_fields.deletes_size_max);
+            if (constants.verify) assert(pack_deletes_whole(section));
+            wal.pack_deletes_next = section;
+        }
+
         /// Assemble a mutation's entry (writes + optional dispatches).
         /// It is written by `commit_prepared`.
         pub fn prepare_writes(
@@ -1804,7 +1887,7 @@ pub fn WalType(comptime Operation: type) type {
             // Buffer must hold the full entry — header plus the body's sections.
             const record_len: usize = if (revoke == null) 0 else revocations.record_size;
             assert(buf.len >= @sizeOf(EntryHeader) + writes_data.len + dispatches_data.len +
-                record_len);
+                wal.pack_deletes_next.len + record_len);
             var hdr = EntryHeader{
                 .entry_len = undefined, // set by entry_prepare
                 .checksum = 0,
@@ -1971,9 +2054,10 @@ pub fn WalType(comptime Operation: type) type {
 
         /// The transaction of the entry last written has committed.
         /// A mutation that logged nothing (no writes, no workers)
-        /// commits too.
+        /// commits too; one that deleted packed files has its entry.
         pub fn transaction_committed(wal: *Wal) void {
             assert(wal.prepared == null);
+            assert(wal.pack_deletes_next.len == 0);
             stdx.maybe(wal.op_uncommitted == 0);
             if (wal.op_uncommitted != 0) assert(wal.op_uncommitted == wal.op - 1);
             wal.op_uncommitted = 0;
@@ -1982,10 +2066,12 @@ pub fn WalType(comptime Operation: type) type {
         /// A transaction is rolled back only before its entry is
         /// written: afterwards there is the COMMIT and nothing else,
         /// and one that fails stops the process or has its entry taken
-        /// back first (`transaction_commit_failed`).
-        pub fn transaction_rolled_back(wal: *const Wal) void {
+        /// back first (`transaction_commit_failed`). The files it
+        /// deleted are deleted no more, and no entry names them.
+        pub fn transaction_rolled_back(wal: *Wal) void {
             assert(wal.prepared == null);
             assert(wal.op_uncommitted == 0);
+            wal.pack_deletes_next = "";
         }
 
         /// Append the entry that ends a dispatch outside a transaction:
@@ -2076,6 +2162,7 @@ pub fn WalType(comptime Operation: type) type {
             assert(hdr.op == wal.op);
             assert(wal.prepared == null);
             assert(hdr.revoke == 0);
+            assert(hdr.pack_deletes_size == 0);
             assert(hdr.migration == 0);
             hdr.migration = wal.migration;
             // Pair: `StateMachine.mutation_committed` asserts the same of
@@ -2086,6 +2173,14 @@ pub fn WalType(comptime Operation: type) type {
                 assert(cutoff.user != 0);
                 assert(cutoff.before_ms > 0);
                 hdr.revoke = 1;
+            }
+            // Taken whether or not the file takes writes: they are this
+            // entry's, and never the next one's.
+            const pack_deletes = wal.pack_deletes_next;
+            wal.pack_deletes_next = "";
+            if (pack_deletes.len > 0) {
+                assert(hdr.entry_flags == .normal or hdr.entry_flags.in_transaction());
+                hdr.pack_deletes_size = @intCast(pack_deletes.len);
             }
             // The entry before this one is committed: were it not, a
             // crash now would leave two entries the database does not
@@ -2104,33 +2199,18 @@ pub fn WalType(comptime Operation: type) type {
             }
 
             const record_len: usize = if (revoke == null) 0 else revocations.record_size;
-            const body_len = section_a.len + section_b.len + record_len;
+            const body_len = section_a.len + section_b.len + pack_deletes.len + record_len;
             const entry_len: u32 = @intCast(@sizeOf(EntryHeader) + body_len);
             assert(entry_len <= buf.len);
             hdr.entry_len = entry_len;
 
             // Assemble entry in buf: header + sections.
             stdx.copy_disjoint(.exact, u8, buf[0..@sizeOf(EntryHeader)], std.mem.asBytes(hdr));
-            if (section_a.len > 0) {
-                stdx.copy_disjoint(
-                    .exact,
-                    u8,
-                    buf[@sizeOf(EntryHeader)..][0..section_a.len],
-                    section_a,
-                );
-            }
-            if (section_b.len > 0) {
-                stdx.copy_disjoint(
-                    .exact,
-                    u8,
-                    buf[@sizeOf(EntryHeader) + section_a.len ..][0..section_b.len],
-                    section_b,
-                );
-            }
-            if (revoke) |cutoff| {
-                const record = buf[entry_len - revocations.record_size ..];
-                revocations.record_write(record[0..revocations.record_size], cutoff);
-            }
+            body_write(
+                buf[@sizeOf(EntryHeader)..entry_len],
+                &.{ section_a, section_b, pack_deletes },
+                revoke,
+            );
 
             // Compute checksum over everything after the checksum field.
             const checksum_offset = @offsetOf(EntryHeader, "checksum") + @sizeOf(u128);
@@ -2159,6 +2239,26 @@ pub fn WalType(comptime Operation: type) type {
                 .worker = hdr.worker_related(),
                 .timestamp = hdr.timestamp,
             };
+        }
+
+        /// An entry's body: its sections one after another, and the
+        /// revocation that ends it.
+        fn body_write(
+            body: []u8,
+            sections: *const [3][]const u8,
+            revoke: ?revocations.Cutoff,
+        ) void {
+            var pos: usize = 0;
+            for (sections) |section| {
+                if (section.len == 0) continue;
+                stdx.copy_disjoint(.exact, u8, body[pos..][0..section.len], section);
+                pos += section.len;
+            }
+            if (revoke) |cutoff| {
+                revocations.record_write(body[pos..][0..revocations.record_size], cutoff);
+                pos += revocations.record_size;
+            }
+            assert(pos == body.len);
         }
 
         /// Write the prepared entry to the file, or count it when the
@@ -2251,7 +2351,11 @@ pub fn WalType(comptime Operation: type) type {
             assert(wal.op > 0);
             assert(wal.parent != 0);
             assert(wal.file_size >= @sizeOf(RootEntry));
-            if (wal.prepared) |prepared| assert(prepared.op == wal.op);
+            if (wal.prepared) |prepared| {
+                assert(prepared.op == wal.op);
+                assert(wal.pack_deletes_next.len == 0);
+            }
+            if (wal.op_uncommitted != 0) assert(wal.pack_deletes_next.len == 0);
             if (wal.op_uncommitted != 0) assert(wal.op_uncommitted == wal.op - 1);
             if (wal.disabled) {
                 assert(wal.op_unwritten_first > 0);

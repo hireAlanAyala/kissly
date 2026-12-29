@@ -138,7 +138,7 @@ fn build_minimal_result(name: []const u8, _: []const u8) MinimalResult {
 
     if (std.mem.eql(u8, name, "handle_render")) {
         // [status_len: u16 BE]["ok"][session: u8][keep: u8][write_count: u8]
-        // [dispatch_count: u8][item_count: u8][html item]
+        // [dispatch_count: u8][delete_count: u8][item_count: u8][html item]
         std.mem.writeInt(u16, buf[pos..][0..2], 2, .big);
         pos += 2; // status_len
         buf[pos] = 'o';
@@ -153,6 +153,8 @@ fn build_minimal_result(name: []const u8, _: []const u8) MinimalResult {
         pos += 1; // write_count = 0
         buf[pos] = 0;
         pos += 1; // dispatch_count = 0
+        buf[pos] = 0;
+        pos += 1; // delete_count = 0
         pos += protocol.items_write_page(buf[pos..], "<div>zig-sidecar</div>");
     } else if (std.mem.eql(u8, name, "route_prefetch")) {
         // Minimal route result:

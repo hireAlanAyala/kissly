@@ -2689,6 +2689,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     // they import: the files with code.
     var files_code = files.items.len;
     var uses_pack = false;
+    var pack_deletes: []const annotation_call_shape.Uses.Delete = &.{};
     if (opts.client) |given| {
         assets = try annotation_files.assets_read(allocator);
         var client_options = given;
@@ -2710,14 +2711,15 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         try annotation_files.assets_report(allocator, &diagnostics, &files, assets);
         // The handler files and what they import, and no asset: a
         // script of the project's own may have a `page` of its own.
-        const handlers_pack = try annotation_call_shape.check(
+        const handlers_use = try annotation_call_shape.check(
             allocator,
             &diagnostics,
             annotations.items,
             files.items[0..files_code],
         );
-        uses_pack = handlers_pack or client.?.output.packs or
+        uses_pack = handlers_use.pack or client.?.output.packs or
             annotation_files.assets_pack(assets);
+        pack_deletes = handlers_use.deletes;
     }
 
     var schema: annotation_migrations.Input = .none;
@@ -2745,6 +2747,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             files.items[0..files_code],
             op_statuses.items,
             schema.schema,
+            pack_deletes,
         ));
     }
 
@@ -2845,7 +2848,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         const embedded_text = try std.mem.concat(allocator, u8, &.{
             served_text,
             try annotation_migrations.project_text(allocator, schema),
-            if (uses_pack) uses_pack_text else "",
+            pack_text(uses_pack, pack_deletes.len > 0),
         });
         try generated_write(
             allocator,
@@ -5849,6 +5852,22 @@ const uses_pack_text =
     \\pub const uses_pack = true;
     \\
 ;
+
+/// Its start is then told how long a deleted file's bytes stay.
+const uses_pack_delete_text =
+    \\
+    \\/// A handle of the project deletes files (`pack.delete`): its start is
+    \\/// told how long their bytes are kept (`--pack-delete-days`).
+    \\pub const uses_pack_delete = true;
+    \\
+;
+
+/// What the project file says about files.
+pub fn pack_text(uses_pack: bool, uses_pack_delete: bool) []const u8 {
+    if (uses_pack_delete) assert(uses_pack);
+    if (uses_pack_delete) return uses_pack_text ++ uses_pack_delete_text;
+    return if (uses_pack) uses_pack_text else "";
+}
 
 /// Whether each operation is live: its `[route]` has `// live`. One
 /// entry per operation value, as the crons' intervals; false for an

@@ -10,6 +10,8 @@ const wt = @import("wal_testing.zig");
 const checksum = @import("framework/checksum.zig").checksum;
 const protocol = @import("framework/protocol.zig");
 const marks = @import("framework/marks.zig");
+const pack_fields = @import("framework/pack_fields.zig");
+const revocations = @import("framework/revocations.zig");
 
 /// The log and the pending index are the framework's and take any
 /// project's operations. These are this file's own: two that dispatch,
@@ -1369,6 +1371,220 @@ test "WAL: an entry says the migration of its tables, from format version 6 on" 
     defer wal.deinit();
 
     try testing.expectEqual(@as(u64, 2), wal.op);
+}
+
+/// The bytes of the entry at `offset`, whole.
+fn entry_bytes(offset: u64, entry: *align(@alignOf(wal_mod.EntryHeader)) [4096]u8) ![]const u8 {
+    const file = try std.fs.cwd().openFileZ(test_path(), .{});
+    defer file.close();
+
+    const size = try file.preadAll(entry, offset);
+    const hdr: *const wal_mod.EntryHeader = @ptrCast(entry);
+    assert(hdr.entry_len <= size);
+    return entry[0..hdr.entry_len];
+}
+
+test "WAL: an entry names the packed files its handle deleted" {
+    cleanup();
+    defer cleanup();
+
+    const writes = sample_writes();
+    const written = writes.data[0..writes.len];
+    const dispatch = sample_dispatch("charge_payment", "test_args_123");
+    const dispatched = dispatch.data[0..dispatch.len];
+    const cutoff: revocations.Cutoff = .{ .user = 0x51, .before_ms = 9_300_000 };
+    var numbers: [pack_fields.deletes_max]u8 = undefined;
+    for (&numbers, 0..) |*number, index| number.* = @intCast(index);
+
+    const Case = struct { deletes: usize, dispatches: u8, revoke: ?revocations.Cutoff };
+    const cases = [_]Case{
+        .{ .deletes = 1, .dispatches = 0, .revoke = null },
+        .{ .deletes = 2, .dispatches = 1, .revoke = cutoff },
+        .{ .deletes = numbers.len, .dispatches = 1, .revoke = null },
+        .{ .deletes = numbers.len, .dispatches = 0, .revoke = cutoff },
+        .{ .deletes = 0, .dispatches = 1, .revoke = cutoff },
+    };
+    var offsets: [cases.len]u64 = undefined;
+    var section_buffer: [pack_fields.deletes_size_max]u8 = undefined;
+    {
+        var wal = try Wal.init(test_path(), null, marker.identity());
+        defer wal.deinit();
+
+        for (cases, &offsets) |case, *offset| {
+            offset.* = wal.file_size;
+            if (case.deletes > 0) {
+                wal.pack_deletes_set(
+                    wt.pack_deletes_write(&section_buffer, numbers[0..case.deletes]),
+                );
+            }
+            var scratch: [4096]u8 = undefined;
+            const dispatches = if (case.dispatches == 0) "" else dispatched;
+            wal.prepare_writes(
+                .create_product,
+                9300,
+                written,
+                1,
+                dispatches,
+                case.dispatches,
+                case.revoke,
+                &scratch,
+            );
+            try testing.expectEqual(@as(usize, 0), wal.pack_deletes_next.len);
+            try testing.expectEqual(.written, wal.commit_prepared(&marker, &scratch));
+            wal.transaction_committed();
+        }
+    }
+
+    for (cases, offsets) |case, offset| {
+        var buffer: [4096]u8 align(@alignOf(wal_mod.EntryHeader)) = undefined;
+        const entry = try entry_bytes(offset, &buffer);
+        const hdr: *const wal_mod.EntryHeader = @ptrCast(&buffer);
+        const sections = hdr.body_sections(entry).?;
+        try testing.expectEqualSlices(u8, written, sections[0..written.len]);
+        const dispatches = if (case.dispatches == 0) "" else dispatched;
+        try testing.expectEqualSlices(u8, dispatches, sections[written.len..]);
+        try testing.expectEqual(case.revoke, hdr.revocation(entry));
+        const section = wt.pack_deletes_write(&section_buffer, numbers[0..case.deletes]);
+        try testing.expectEqualSlices(u8, section, hdr.pack_deletes(entry).?);
+        try testing.expect(hdr.pack_deletes_valid(entry));
+    }
+
+    // A start reads them all, and the dispatches before the names.
+    const pending = try Wal.PendingIndex.create(testing.allocator);
+    defer testing.allocator.destroy(pending);
+
+    var wal = try Wal.init(test_path(), pending, marker.identity());
+    defer wal.deinit();
+
+    try testing.expectEqual(@as(u64, 1 + cases.len), wal.op);
+    try testing.expectEqual(@as(u8, 3), pending.pending_count());
+}
+
+test "WAL: names of deleted files that no server writes end the log" {
+    const version_offset = @offsetOf(wal_mod.EntryHeader, "version");
+    const size_offset = @offsetOf(wal_mod.EntryHeader, "pack_deletes_size");
+    const kind_offset = @offsetOf(wal_mod.EntryHeader, "entry_flags");
+    const name_offset = @sizeOf(wal_mod.EntryHeader) + sample_writes().len;
+
+    const Case = struct { offset: usize, value: u8, whole: bool = false };
+    for ([_]Case{
+        // Before version 8 these bytes were zero.
+        .{ .offset = version_offset, .value = wal_mod.format_version_pack_deletes - 1 },
+        // One byte short: the last name is cut.
+        .{ .offset = size_offset, .value = 2 * 106 - 1 },
+        // The size's high byte: more than the body, and than a handle's
+        // most (`deletes_size_max`).
+        .{ .offset = size_offset + 1, .value = 2 },
+        .{ .offset = size_offset + 1, .value = 0xFF },
+        // The first name's length: none, and past the section.
+        .{ .offset = name_offset, .value = 0 },
+        .{ .offset = name_offset, .value = 0xFF },
+        // A kind that belongs to no transaction deletes nothing.
+        .{ .offset = kind_offset, .value = @intFromEnum(wal_mod.EntryFlags.run_named_none) },
+        // A letter of a name is not judged here: the entry is whole.
+        .{ .offset = name_offset + 1, .value = 'x', .whole = true },
+    }) |case| {
+        cleanup();
+        defer cleanup();
+
+        const writes = sample_writes();
+        var section_buffer: [pack_fields.deletes_size_max]u8 = undefined;
+        // Two names of 105 bytes, each after its length.
+        const section = wt.pack_deletes_write(&section_buffer, &.{ 1, 2 });
+        try testing.expectEqual(@as(usize, 2 * 106), section.len);
+        var offset: u64 = 0;
+        {
+            var wal = try Wal.init(test_path(), null, marker.identity());
+            defer wal.deinit();
+
+            offset = wal.file_size;
+            wal.pack_deletes_set(section);
+            const written = writes.data[0..writes.len];
+            var scratch: [4096]u8 = undefined;
+            wt.append_writes(&wal, &marker, .create_product, 9400, written, 1, "", 0, &scratch);
+        }
+        try entry_rewrite(offset, case.offset, case.value);
+        var wal = try Wal.init(test_path(), null, marker.identity());
+        defer wal.deinit();
+
+        try testing.expectEqual(@as(u64, if (case.whole) 2 else 1), wal.op);
+    }
+}
+
+test "WAL: more names of deleted files than a handle has are not an entry's" {
+    // Names of one byte: the bytes fit, and the count does not.
+    const Entry = extern struct { hdr: wal_mod.EntryHeader, body: [48]u8 };
+    for ([_]struct { usize, bool }{
+        .{ pack_fields.deletes_max, true },
+        .{ pack_fields.deletes_max + 1, false },
+    }) |case| {
+        const count, const valid = case;
+        var entry: Entry = .{
+            .hdr = .{
+                .checksum = 0,
+                .parent = 1,
+                .op = 1,
+                .timestamp = 9500,
+                .completes_op = 0,
+                .entry_len = @intCast(@sizeOf(wal_mod.EntryHeader) + 2 * count),
+                .operation = @intFromEnum(Operation.create_product),
+                .write_count = 0,
+                .pack_deletes_size = @intCast(2 * count),
+            },
+            .body = [_]u8{ 1, 'n' } ** 24,
+        };
+        const bytes = std.mem.asBytes(&entry)[0..entry.hdr.entry_len];
+        try testing.expectEqual(valid, entry.hdr.pack_deletes_valid(bytes));
+    }
+}
+
+test "WAL: the deleted files of a transaction rolled back are in no entry" {
+    cleanup();
+    defer cleanup();
+
+    var wal = try Wal.init(test_path(), null, marker.identity());
+    defer wal.deinit();
+
+    var section_buffer: [pack_fields.deletes_size_max]u8 = undefined;
+    wal.pack_deletes_set(wt.pack_deletes_write(&section_buffer, &.{1}));
+    wal.transaction_rolled_back();
+
+    const writes = sample_writes();
+    const offset = wal.file_size;
+    const written = writes.data[0..writes.len];
+    var scratch: [4096]u8 = undefined;
+    wt.append_writes(&wal, &marker, .create_product, 9600, written, 1, "", 0, &scratch);
+
+    var buffer: [4096]u8 align(@alignOf(wal_mod.EntryHeader)) = undefined;
+    const entry = try entry_bytes(offset, &buffer);
+    const hdr: *const wal_mod.EntryHeader = @ptrCast(&buffer);
+    try testing.expectEqual(@as(u16, 0), hdr.pack_deletes_size);
+    try testing.expectEqualSlices(u8, written, hdr.body_sections(entry).?);
+}
+
+test "WAL: a log that takes no writes takes the deleted files of its entry too" {
+    cleanup();
+    defer cleanup();
+
+    var wal = try Wal.init(test_path(), null, marker.identity());
+    defer wal.deinit();
+
+    const full = try std.posix.open("/dev/full", .{ .ACCMODE = .WRONLY }, 0);
+    defer std.posix.close(full);
+
+    try std.posix.dup2(full, wal.fd);
+    const writes = sample_writes();
+    const written = writes.data[0..writes.len];
+    var section_buffer: [pack_fields.deletes_size_max]u8 = undefined;
+    const section = wt.pack_deletes_write(&section_buffer, &.{1});
+    // The first turns the log off, and the second finds it off.
+    for (0..2) |_| {
+        wal.pack_deletes_set(section);
+        var scratch: [4096]u8 = undefined;
+        wt.append_writes(&wal, &marker, .create_product, 9700, written, 1, "", 0, &scratch);
+        try testing.expect(wal.disabled);
+        try testing.expectEqual(@as(usize, 0), wal.pack_deletes_next.len);
+    }
 }
 
 test "skip_writes_section: a parameter that runs past the body is refused" {

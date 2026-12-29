@@ -395,7 +395,7 @@ test "failures: an answer the protocol does not allow is a violation, recorded" 
     defer answer.deinit();
 
     answer.write(Answer.insert_sql, &.{ "a", "code" });
-    answer.int(u8, 0);
+    answer.dispatches_deletes_none();
     answer.page(131_072);
     h.sidecar.handle_result_data = answer.data();
     const mark = marks.check("given up:");
@@ -1545,7 +1545,7 @@ test "failures: a refusal with a write it does not keep: an application's failur
     defer answer.deinit();
 
     answer.write(Answer.insert_sql, &.{ "a", "code" });
-    answer.int(u8, 0);
+    answer.dispatches_deletes_none();
     answer.page(16);
     h.sidecar.handle_result_data = answer.data();
     const mark = marks.check("given up:");
