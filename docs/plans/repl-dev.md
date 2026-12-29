@@ -34,7 +34,7 @@ Take the third. Its timeout counts from the session's start: say so.
     let ann = SELECT user_id FROM users WHERE email = 'ann@example.com'
     ann GET /orders/$hers
 
-A browser not signed in works the same from its `visitor` id; others were refused. How a step says "user" or "visitor" is the owner's choice. A signed-in person gets a new visitor id, so rows tied only to their browser are not found.
+A browser not signed in works the same from its `visitor` id; others were refused. The words are accepted (the owner, 2026-12-29): the `let` and the step above, with nothing new in the language. How a browser that is not signed in is named, by its `visitor` id, is still open. A signed-in person gets a new visitor id, so rows tied only to their browser are not found.
 **Trap:** after "sign out everywhere", a session starting in that second answered `not_found`. Stamp the cookie after the cutoff.
 
 **6. Uploaded files** (`examples/files`; the shop has none). Actions use only names: showing and deleting worked, 48 hours later too, and the real folder kept its files. Only a worker reads the bytes, and none runs. The copy holds the key that opens these files.

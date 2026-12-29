@@ -1,8 +1,9 @@
-# A random crawl in `kissly check`: a plan, not started
+# A random crawl in `kissly check`: a plan, its trial running
 
 2026-12-29. Nothing is built and **nothing of the crawl was measured**: a
 prototype was written and stopped before its first run. Planned on the owner's word
-("put this in a plan but don't start it"); it begins when the owner says.
+("put this in a plan but don't start it"); the owner gave the
+word for the trial alone, step one below, later that day.
 
 ## The decision
 

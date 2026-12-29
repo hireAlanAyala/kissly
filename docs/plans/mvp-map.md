@@ -142,7 +142,7 @@ sorted into kept and dropped, with what the real mistakes of our applications sa
 |---|---|---|
 | A worker's own code | Run against a stand-in for the outside service that is slow, fails or never answers (`worker-code-tests.md`). The other largest cause, 11 of 49 | designed; put off on 2026-12-27, back on the list |
 | REPL | A session that stays open: type the steps of a test, see the values between the phases, go back, mend the code and see what changed, save it as a test (`repl.md`) | accepted by the owner; its first part is being built |
-| A crawl that acts like a person | `check` follows links, fills forms in and presses buttons, in its random runs, beside the plain requests. Its first step is a trial that can say do not build (`crawl.md`) | planned; not started, until the owner says |
+| A crawl that acts like a person | `check` follows links, fills forms in and presses buttons, in its random runs, beside the plain requests. Its first step is a trial that can say do not build (`crawl.md`) | trial running (2026-12-29); the feature is not started |
 | What a page has | A test says where a text stands, and what an element has: disabled, an address, a value (`page-content-tests.md`) | the owner's idea; its words to be designed |
 | `// writes:` | A handle says which columns it owns, and the build refuses another writer (`draft_handle-write-ownership.md`) | designed in April; after the REPL |
 | Crashes | A crash, and the same request sent again | next |
