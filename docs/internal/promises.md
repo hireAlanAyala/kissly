@@ -1,8 +1,39 @@
 # What Kissly promises
 
-First draft, 2026-12-28. The owner: "We should lay out our promises."
+Draft, 2026-12-28. The owner: "We should lay out our promises."
 
-One line for each promise, where it ends, and the test that fails when it
+Two layers. The first is what a developer gets, in their words. The second is
+the small promises that hold it up, each with a test.
+
+## What a developer gets
+
+**You write the business. Kissly takes care of the rest, and that comes to five things.**
+
+| | Promise | Held up by | Can we say it today? |
+|---|---|---|---|
+| A | **You never write code for races, crashes or half-finished work** | 1 to 9, 13, 18 to 23 | Nearly. Not yet: a slow query, a power cut, another program that writes |
+| B | **You never decide where code goes.** Each kind of work has one place, and the build refuses another | The build's rules (`decision-build-rules.md`) | Yes |
+| C | **Anything that went wrong can be run again and watched** | 15, 16 | Yes, when the call was recorded. Not a worker's own code |
+| D | **A mistake we can see is refused before your users meet it**, with what to write instead | 17, the build, `check` | In part. Clearer errors are being built |
+| E | **You can change a rule years later, and see what else moved** | `check`, replay, tests made from kept rows | Not proved. The experiments are for this |
+
+E matters most and is the one we can prove least, so it says what to build and
+measure next.
+
+Promises 10, 11, 12 and 14 are what anybody expects of a serious tool. They are
+kept and tested, and are no reason to choose Kissly.
+
+**The site's chapter is the public form** (`site/docs/07-what-kissly-promises.md`,
+the owner's words, which say where we are going). This page is the evidence behind
+it, and says where we are. B and E are not in that chapter yet.
+
+**The rule for both layers:** if we cannot say how a promise would be broken, it
+is a slogan, and stays off. A small promise that holds up nothing belongs in the
+reference.
+
+## The small promises
+
+Each with where it ends, and the test that fails when it
 breaks. A promise without a test is a hope, and is listed as one below. The
 35 about the database are written out in `database-guarantees.md`; the few a
 developer leans on most are repeated here.
