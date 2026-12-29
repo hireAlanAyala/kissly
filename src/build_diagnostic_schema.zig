@@ -102,8 +102,8 @@ pub const texts = .{
         "the number is a migration's place in the order they are applied in, and what the " ++
             "database records; two branches that each add a migration often take the same",
         "give the one that has not been deployed the next free number. A development " ++
-            "database that has it already is made again with `tiger-web schema --data=<folder> " ++
-            "reset`",
+            "database that has it already is made again: `tiger-web reset`, then `tiger-web " ++
+            "dev`",
     ),
     .migration_number_missing = error_text(
         "a migration's number leaves a gap",

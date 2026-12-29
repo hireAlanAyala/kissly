@@ -30,7 +30,18 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
         try shell.pushd(project);
         defer shell.popd();
 
+        try locked_refused(shell);
         try shell.exec("{cli} build", .{ .cli = project_tests.cli_exe });
+        // As CI asks it, of a commit that has every number. What it made is
+        // all it says on stdout.
+        const built = try shell.exec_stdout(
+            "{cli} build --locked",
+            .{ .cli = project_tests.cli_exe },
+        );
+        try std.testing.expectEqualStrings(
+            "built tigerweb/bin/tiger-web (2 actions)",
+            std.mem.trimRight(u8, built, "\n"),
+        );
         try shell.exec("git init --quiet", .{});
         try shell.exec("git add --all", .{});
     }
@@ -102,6 +113,19 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 2 }, replay.term);
     // After a note, when the build took long.
     try std.testing.expectStringEndsWith(replay.stderr, none);
+}
+
+/// `build --locked`, in a project whose actions have no number yet: what to
+/// commit is said, and nothing is written.
+fn locked_refused(shell: *Shell) !void {
+    const result = try shell.exec_raw("{cli} build --locked", .{ .cli = project_tests.cli_exe });
+    errdefer std.debug.print("{s}{s}\n", .{ result.stdout, result.stderr });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
+    try std.testing.expectStringEndsWith(result.stderr, "error: operations.json has no " ++
+        "number for .create_item, .list_items, and --locked gives none\n" ++
+        "  = why: the number is kept in the saved data, so a new one is read before it is " ++
+        "used\n  = help: run `tiger-web build`, and commit operations.json\n");
+    try std.testing.expectError(error.FileNotFound, shell.cwd.access("operations.json", .{}));
 }
 
 const settings = ".tigerweb";
@@ -210,7 +234,7 @@ test "scaffolded project: what projects had before is refused, with what is writ
 
     // Outside a project.
     const above = std.fs.path.dirname(project).?;
-    for ([_][]const u8{ "build", "failures", "benchmark --ops=x:1" }) |command| {
+    for ([_][]const u8{ "build", "failures", "start --port=1" }) |command| {
         try refused(shell, above, command, "error: there is no .tigerweb file here or in a " ++
             "folder above, so this is not in a project\n" ++
             "  = help: go to the project's folder, or make a project: " ++

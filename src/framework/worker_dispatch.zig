@@ -363,7 +363,7 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
                     "started", .{path});
                 return error.RegionNotFresh;
             }
-            log.info("worker shm: region={d}B, {d} slots", .{ @sizeOf(Region), max_entries });
+            log.debug("worker shm: region={d}B, {d} slots", .{ @sizeOf(Region), max_entries });
         }
 
         /// Zero the region, check it fresh, then write its header's

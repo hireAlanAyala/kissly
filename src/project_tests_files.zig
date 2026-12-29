@@ -6,7 +6,7 @@
 //! a page packs what a person chose, an action saves its name, a worker
 //! unpacks it and packs another, and the page shows both, a public file by
 //! its name and a private one by `page.pack`. `dev` keeps the files in a
-//! folder beside its database, which `schema reset` deletes with it.
+//! folder beside its database, which `reset` deletes with it.
 //!
 //! A bucket is tried apart: `pack_start.zig`, and against a provider's
 //! real one `zig build scripts -- pack-bucket`, and `files_page.js` with
@@ -73,7 +73,7 @@ test "scaffolded project: a file is packed by a page and a worker, and shown, in
     const why = "error: this application keeps files that people add, and no bucket is set";
     try std.testing.expect(std.mem.indexOf(u8, refused.stderr, why) != null);
 
-    try shell.exec("{cli} schema reset", .{ .cli = cli });
+    try shell.exec("{cli} reset", .{ .cli = cli });
     try std.testing.expectError(error.FileNotFound, dir.statFile(files_folder));
 }
 

@@ -88,7 +88,7 @@
 //! **Execution order note (plan 2026-04-22 revision):** at this
 //! file's ship time, `MetricBatch.metrics` carries only primitive +
 //! pipeline tiers (no SLA yet). Phase D adds the SLA tier by
-//! inserting a `./zig-out/bin/tiger-web benchmark` call into
+//! inserting a `./zig-out/bin/tiger-benchmark` call into
 //! `devhub_metrics` and appending its parsed metrics.
 //!
 //! **Upload semantics:** append-only, not merge. One entry per
@@ -190,7 +190,7 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     const list_products_ns = try get_measurement(bench_output, "list_products", "ns");
     const update_product_ns = try get_measurement(bench_output, "update_product", "ns");
 
-    // SLA tier: start an ephemeral server, run `tiger-web benchmark`,
+    // SLA tier: start an ephemeral server, run `tiger-benchmark`,
     // parse its output, kill the server. The release install above
     // already produced `zig-out/bin/tiger-web`, so no re-build here.
     // Separate function so the server's teardown is guaranteed via
@@ -315,7 +315,7 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
 //
 // Written fresh (no TB equivalent — TB spawns `tigerbeetle` + runs
 // `tigerbeetle benchmark`; ours spawns `tiger-web start` + runs
-// `tiger-web benchmark`). Shape borrows from the removed
+// `tiger-benchmark`). Shape borrows from the removed
 // `scripts/perf.zig` orchestration at commit `67993e8~1`: start
 // with --port=0, read actual port from stdout, run tool against
 // it, SIGTERM on teardown.
@@ -371,11 +371,11 @@ fn run_sla_benchmark(shell: *Shell) !SlaMetrics {
     // stderr carries log output. The stderr newline count is our
     // `bench_log_lines` metric (analog of TB's `replica log lines`).
     const bench_captured = shell.exec_stdout_stderr(
-        "zig-out/bin/tiger-web benchmark --port={port} --connections=64 --requests=50000 " ++
+        "zig-out/bin/tiger-benchmark --port={port} --connections=64 --requests=50000 " ++
             "--ops=create_product:80,list_products:20",
         .{ .port = port },
     ) catch |err| {
-        log.err("SLA benchmark: `tiger-web benchmark` failed: {s}", .{@errorName(err)});
+        log.err("SLA benchmark: `tiger-benchmark` failed: {s}", .{@errorName(err)});
         return error.SlaBenchmarkFailed;
     };
     const bench_stdout = bench_captured[0];

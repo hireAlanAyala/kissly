@@ -187,7 +187,7 @@ at the project's root, is checked in and:
   more is refused by the build, at the action.
 - A registry that cannot be read or is inconsistent is an error. Only a
   file that does not exist means "new project".
-- `tiger-web build --check` fails if a build would change it.
+- `tiger-web build --locked` fails if a build would change it.
 - The sidecar's READY carries the registry checksum; a sidecar built
   from another registry is refused at pairing.
 

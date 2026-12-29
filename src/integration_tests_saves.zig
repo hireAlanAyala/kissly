@@ -186,9 +186,11 @@ const Files = struct {
         errdefer files.tmp.cleanup();
 
         files.data = try files.tmp.dir.realpath(".", &files.buffer);
+        var flag_buffer: [std.fs.max_path_bytes]u8 = undefined;
+        const data_flag = try std.fmt.bufPrint(&flag_buffer, "--data={s}", .{files.data});
         const result = try std.process.Child.run(.{
             .allocator = std.testing.allocator,
-            .argv = &.{ tiger_web, "create", files.data },
+            .argv = &.{ tiger_web, "create", data_flag },
         });
         defer std.testing.allocator.free(result.stdout);
         defer std.testing.allocator.free(result.stderr);

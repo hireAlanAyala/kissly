@@ -856,7 +856,7 @@ pub fn ServerProcessesType(comptime Server: type) type {
                 Workers.held_release(server, ready.handlers_fingerprint);
                 server.live.streams.handlers_paired(ready.handlers_fingerprint);
             }
-            log.info("sidecar: slot {d} ready (role={s}, version={d}, registry=0x{x:0>8}, " ++
+            log.debug("sidecar: slot {d} ready (role={s}, version={d}, registry=0x{x:0>8}, " ++
                 "process=0x{x}, build={x:0>32}, handlers={x:0>32})", .{
                 connection_index,
                 @tagName(ready.role),

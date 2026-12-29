@@ -51,7 +51,7 @@ saved fix and saying nothing.
 
 So the line keeps its meaning, "the port is mine, connect now", and what
 was wrong with it is gone: whoever connects is held and answered with a
-page. When the server accepts is said by the log's "listening on", and by
+page. When the server accepts is said by "listening on", at every `--log`, and by
 the admin socket's `sidecars-status`, which `dev` asks as before.
 
 ## The callers the kernel holds

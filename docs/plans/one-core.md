@@ -3,8 +3,8 @@
 **Status, 28 December 2026: deferred by the owner until after the first outside users. Nothing is merged. The cause is shown; the design is prototyped and measured only roughly. Each claim below is marked SHOWN (measured here) or REASONED (not measured).**
 
 One small part does not wait: on a machine of one processor alone, each process
-gives it up after a look that found nothing (the "yield" row below). Building,
-2026-12-28. The rest of this page is for later.
+gives it up after a look that found nothing (the "yield" row below). Built
+2026-12-28: `src/framework/processor.zig`. The rest of this page is for later.
 
 ## The cause
 

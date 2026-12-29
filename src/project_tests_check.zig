@@ -265,7 +265,7 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
 
     // Nothing but the scaffold and its packages: no build came before.
     try check_expect(shell, project, 2, .{
-        .stderr = "nothing played: the project has no .test file",
+        .stderr = "error: nothing was played: the project has no .test file\n",
     });
     // Nor by it: it says so without compiling the program that plays tests.
     try std.testing.expectError(error.FileNotFound, dir.access("tigerweb/check/bin", .{}));

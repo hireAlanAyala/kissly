@@ -81,7 +81,7 @@ test "recipe: a note, and its summary by a worker, in a browser" {
         call,
         call ++ "  throw new Error(\"the AI is down\");\n",
     );
-    try dev.wait_until_log_count("sidecar and worker processes restarted", 1);
+    try dev.wait_until_log_count("rebuilt\n", 1);
     try browse(shell, project, dev.port, "failed");
     try dev.wait_until_log_count("it threw: the AI is down", 2);
 }

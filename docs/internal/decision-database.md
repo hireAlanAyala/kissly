@@ -60,7 +60,7 @@ first entry of another one than the database's.
 
 ## A site's data
 
-`tiger-web create <folder>` makes the database and `start` only opens it,
+`tiger-web create --data=<folder>` makes the database and `start` only opens it,
 as TigerBeetle's `format` and `start` do. A start that made what it did
 not find turned a disk that was not mounted, a path typed wrong and a
 deleted file into a new, empty site that answered every request
@@ -85,6 +85,24 @@ deleted file into a new, empty site that answered every request
 - **What is left of a deleted database is not covered up.** With a
   `-wal` or a log beside a database that is not there, or is empty,
   both refuse: SQLite would delete that `-wal`.
+- **The database says whose it is** (`tiger_web_data`, one row,
+  `src/framework/data_mark.zig`): a development's, made by `dev` or `start
+  --development`, or a site's, made by `create`. `reset` asks it, and
+  deletes only the first (2026-12-28: a folder named wrong in `.tigerweb`
+  was enough to delete a site). No mark, or one that cannot be read, is
+  a site's. It goes one way: `restore` writes "site" whatever the copy
+  said, and so does a start without `--development`, since people's data
+  goes in from then on. There is no `--force`: a person deletes the files.
+  `dev` on a site's data is not refused, since a restored copy on a
+  developer's machine is a site's too: it warns at its start
+  (`site_data_warn` in `src/dev_machine.zig`).
+- **A reset that was stopped is the third word of that row**
+  ("resetting"), written before the first file goes; the database is the
+  last that goes. An emptied file was the sign of it before, and a site's
+  file that something cut looks the same.
+  Each step is on the disk before the next may be, so a machine that
+  loses its power there leaves the same (`src/reset_power_test.zig` cuts
+  it after each, with any mix of what was not synced).
 - **`dev` passes `--development`**: its database is there to be thrown
   away, so it is made when there is none, in any place. The same checks
   of the files and of the room are made.
@@ -286,7 +304,7 @@ and has changed a table (`decision-start-order.md`, "What can still fail").
 - **A database with tables and no record.** The server cannot tell what
   they are, and never guesses (TigerBeetle: a file that is not ours is
   not opened). No database of before 2026-12-25 was kept (owner), so
-  there is no way in but `schema reset`.
+  there is no way in: a new one is made.
 - **A newer database.** Down migrations are not written: they are code
   that runs once, on the day everything else has gone wrong. Going back
   is putting back the copy made before (`decision-production.md`).
@@ -413,8 +431,8 @@ deterministic, and fails on one that nobody has looked at.
 
 Yes to all seven of these; each is one place in the code.
 
-1. **The command**: `tiger-web schema [--data=<folder>] reset`, and no other
-   (`src/schema_command.zig`).
+1. **The command**: `tiger-web reset`, and no other for the schema
+   (`src/reset_command.zig`; `schema reset` until 2026-12-28).
 2. **The file name**: `0001_name.sql`, and the first migration is the
    first schema, so `tiger-web new` writes it (`name_valid`).
 3. **`dev` applies a migration when it is saved** and agrees with

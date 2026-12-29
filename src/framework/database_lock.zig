@@ -1,6 +1,6 @@
 //! One server per database, by whatever name it is reached: the lock a
 //! server holds on the database's own file for as long as it runs, and
-//! `tiger-web schema reset` while it deletes.
+//! `tiger-web reset` while it deletes.
 //!
 //! Two servers on one database would each append to a log that names
 //! every entry by its place, and a new one would change the tables under

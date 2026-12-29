@@ -3,7 +3,8 @@
 // and the hand-off's words happen in C. JS only runs handler logic.
 //
 // Cross-platform: uses only POSIX (shm_open, mmap) and atomics.
-// No futex — both sides busy-poll.
+// No futex — both sides busy-poll, and on a machine with one processor
+// give it up after a look that found nothing (`look_empty`).
 //
 // Both regions follow rule H, the hand-off (shm_handoff.h): the request
 // region through `openRequests` and `pollRequests`, the worker region
@@ -11,7 +12,12 @@
 // writes no word of either: this file is its one reader. `mmapShm` maps a
 // region whole, for a test that plays the server.
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE // sched_getaffinity, CPU_COUNT
+#endif
+
 #include <node_api.h>
+#include <sched.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -23,6 +29,41 @@
 #include <string.h>
 
 #include "shm_handoff.h"
+
+// Whether this process has one processor and no more, read once as the
+// addon is loaded, which is as the process starts. The server reads its
+// own, the same way (src/framework/processor.zig, which says why, and what
+// one reading at the start leaves out). When the kernel does not say (more
+// processors than a set holds), it is not one. macOS holds no process to a
+// processor.
+static bool processor_one = false;
+
+// The looks after which the processor was given up, for the tests.
+static uint32_t processor_yields = 0;
+
+static void processor_read(void) {
+#ifdef __linux__
+  cpu_set_t set;
+  CPU_ZERO(&set);
+  processor_one = sched_getaffinity(0, sizeof(set), &set) == 0 && CPU_COUNT(&set) == 1;
+#endif
+}
+
+// A look at the slots found nothing to do. With one processor, let the
+// server have it: what this process waits for cannot come while it looks.
+// With more, one branch and no system call.
+static void look_empty(void) {
+  if (!processor_one) return;
+  if (sched_yield() == 0) processor_yields++;
+}
+
+// processorYields() → how many looks gave the processor up; for the tests.
+static napi_value processor_yields_read(napi_env env, napi_callback_info info) {
+  (void)info;
+  napi_value result;
+  napi_create_uint32(env, processor_yields, &result);
+  return result;
+}
 
 // mmap_shm(name, size) → Buffer backed by shared memory
 static napi_value mmap_shm(napi_env env, napi_callback_info info) {
@@ -330,6 +371,7 @@ static napi_value poll_requests(napi_env env, napi_callback_info info) {
                         (uint32_t)result_len);
     found++;
   }
+  if (found == 0) look_empty();
 
   napi_value js_found;
   napi_create_int32(env, found, &js_found);
@@ -497,6 +539,7 @@ static napi_value take_worker(napi_env env, napi_callback_info info) {
     napi_set_named_property(env, result, "args", js_args);
     return result;
   }
+  look_empty();
   return result;
 }
 
@@ -586,6 +629,7 @@ static napi_value worker_reply(napi_env env, napi_callback_info info) {
       return NULL;
     }
     case HANDOFF_WAITING:
+      look_empty();
       napi_get_undefined(env, &result);
       return result;
     case HANDOFF_REPLY_STOPPED:
@@ -671,7 +715,10 @@ static napi_value worker_finish_nothing(napi_env env, napi_callback_info info) {
 // and packages/ts/src/shm_layout.ts (selfTest at module load).
 static napi_value init(napi_env env, napi_value exports) {
   handoff_crc_self_test();
+  processor_read();
   napi_value fn;
+  napi_create_function(env, "processorYields", NAPI_AUTO_LENGTH, processor_yields_read, NULL, &fn);
+  napi_set_named_property(env, exports, "processorYields", fn);
   napi_create_function(env, "mmapShm", NAPI_AUTO_LENGTH, mmap_shm, NULL, &fn);
   napi_set_named_property(env, exports, "mmapShm", fn);
   napi_create_function(env, "openRequests", NAPI_AUTO_LENGTH, open_requests, NULL, &fn);

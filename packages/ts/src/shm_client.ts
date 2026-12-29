@@ -55,6 +55,14 @@ export function answerChecked(answer: Uint8Array, slotDataSize: number): Uint8Ar
   return answer;
 }
 
+/** What a process says of itself as it starts: for who looks into the
+ *  server, so only when the server logs at `debug`, which sets the variable
+ *  (`sidecar_env_init`, main.zig). What the project's own code prints is
+ *  printed at every level. */
+export function debugSay(line: string): void {
+  if (process.env.TIGERWEB_LOG === "debug") console.log(line);
+}
+
 /**
  * The request region, as this process holds it under rule H, the
  * hand-off (packages/vectors/shm_layout.json, handoff_region): the
@@ -80,7 +88,7 @@ export class ShmClient {
     this.handle = this.addon.openRequests(shmPath, processId, HandoffRegion);
     this.slotCount = this.handle.slotCount;
     this.slotDataSize = this.handle.frameMax;
-    console.log(`[shm] mapped ${shmName}: ${this.handle.size} bytes, ${this.slotCount} slots`);
+    debugSay(`[shm] mapped ${shmName}: ${this.handle.size} bytes, ${this.slotCount} slots`);
   }
 
   /// Open the request region: the server wrote slot_count and frame_max

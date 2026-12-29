@@ -240,8 +240,7 @@ file.
 ## Where files are kept
 
 Under `tiger-web dev`, in a folder beside your database. There is
-nothing to set, and `tiger-web schema reset` deletes it with
-the database.
+nothing to set, and `tiger-web reset` deletes it with the database.
 
 A real site keeps its files in a bucket of a cloud provider, and
 `tiger-web start` refuses to begin without one when your project uses

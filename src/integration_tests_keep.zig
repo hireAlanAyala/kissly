@@ -134,7 +134,7 @@ test "keep: a server that loses its files writes every save to one it names, and
         defer site.deinit();
 
         site.folder = try site.path("shop");
-        _ = try site.expect_run(&.{ "create", site.folder }, 0);
+        _ = try site.expect_run(&.{ "create", try site.data_flag() }, 0);
         try site.start(&.{});
         try site.save_many(20);
         try harm.do(&site);
@@ -164,7 +164,7 @@ test "keep: a server that loses its files writes every save to one it names, and
             "$RESCUED`. Nothing was changed\n", file, rescued);
         try site.refused(&.{}, refusal);
         // A new, empty database is not made beside it either.
-        try site.expect_refused(&.{ "create", site.folder }, refusal);
+        try site.expect_refused(&.{ "create", try site.data_flag() }, refusal);
         try cured(&site, null);
         try site.saved_check();
         try site.save_many(1);
@@ -193,7 +193,7 @@ test "keep: a database written over ends the server, and only a backup is named"
 
         const backup = try site.path("shop-backup.db");
         site.folder = try site.path("shop");
-        _ = try site.expect_run(&.{ "create", site.folder }, 0);
+        _ = try site.expect_run(&.{ "create", try site.data_flag() }, 0);
         try site.start(&.{});
         try site.save_many(20);
         const argument = try data_argument(&site, site.folder);
@@ -323,7 +323,7 @@ const Covered = struct {
         try std.fs.cwd().makePath(site.folder);
         // The namespace, by a disk nobody uses.
         site.disk = try SmallDisk.init(site.arena(), scrap, 1);
-        _ = try site.expect_run(&.{ "create", site.folder }, 0);
+        _ = try site.expect_run(&.{ "create", try site.data_flag() }, 0);
         try site.start(&.{});
         try site.save_many(300);
         const size = try std.fmt.allocPrint(site.arena(), "size={d}k", .{size_kb});
@@ -427,7 +427,7 @@ test "keep: a server killed at any moment after it lost its files is never follo
     for (0..20) |round| {
         site.folder = try std.fmt.allocPrint(site.arena(), "{s}/{d}", .{ root, round });
         site.saved_count = 0;
-        _ = try site.expect_run(&.{ "create", site.folder }, 0);
+        _ = try site.expect_run(&.{ "create", try site.data_flag() }, 0);
         try site.start(&.{});
         try site.save_many(20);
         const moved = try site.path("moved.db");
@@ -460,7 +460,7 @@ test "backup: under saves without pause it holds every one answered before it be
 
     const root = site.folder;
     site.folder = try site.path("shop");
-    _ = try site.expect_run(&.{ "create", site.folder }, 0);
+    _ = try site.expect_run(&.{ "create", try site.data_flag() }, 0);
     try site.start(&.{});
     try site.save_many(200);
     for (0..5) |round| {
@@ -598,7 +598,7 @@ test "backup: killed at any moment it leaves no file with a backup's name, or a 
     var prng = stdx.PRNG.from_seed_testing();
     const file = try site.path("shop.db");
     site.folder = try site.path("shop");
-    _ = try site.expect_run(&.{ "create", site.folder }, 0);
+    _ = try site.expect_run(&.{ "create", try site.data_flag() }, 0);
     try site.start(&.{});
     try site.save_many(500);
     const argument = try data_argument(&site, site.folder);
@@ -644,7 +644,7 @@ const Older = struct {
 
         older.backup = try site.path("backup.db");
         site.folder = try site.path("shop");
-        _ = try site.expect_run(&.{ "create", site.folder }, 0);
+        _ = try site.expect_run(&.{ "create", try site.data_flag() }, 0);
         try site.start(&.{});
         try site.save_many(10);
         const argument = try data_argument(site, site.folder);

@@ -263,6 +263,11 @@ fn copy_settle(
     if (!storage.log_identity_renew(create_command.lineage_new())) {
         return failure.set(work.restoring, "could not be written", "its row about the log");
     }
+    // Whatever the copy said: what a person puts back is kept.
+    if (storage.mark_write(.site)) |refusal| {
+        const said = refusal.reason.disk.message.slice();
+        return failure.set(work.restoring, "could not be written", said);
+    }
     if (!storage.pack_hours_forget()) {
         return failure.set(work.restoring, "could not be written", "its rows about files");
     }

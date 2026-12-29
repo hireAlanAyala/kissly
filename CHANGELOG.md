@@ -6,6 +6,65 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#187](https://github.com/hireAlanAyala/tiger_web/pull/187)
+
+  A site on a server with one processor core is about twenty times faster.
+
+  - The server and your handlers are two processes, and on one core each kept the other waiting.
+    Now the one with nothing to do lets the other run. On one core of a rented server, nine pages
+    to one save, 657 requests a second became 13,400; saves alone, 165 became 8,500. A page at
+    a quiet moment takes 0.2 ms where it took 6.
+  - There is nothing to set. The server looks at its start how many cores it may use, and says so
+    in its log when it is one.
+  - Two cores are still more than twice as fast as one, and nothing changed there. Nor for a
+    container given a share of the time of several (Docker's `--cpus=1`): it was not slowed.
+  - A server whose cores are changed while it runs notices at its next start.
+
+- [#187](https://github.com/hireAlanAyala/tiger_web/pull/187)
+
+  `reset` deletes development data only, and asks the database what it is.
+
+  - `tiger-web schema reset` is `tiger-web reset`. It takes no `--data`: it works on the project's
+    own data, and the old line is refused with the new one.
+  - A database says how it was made, in a table of the server's own (`tiger_web_data`): `dev` and
+    `start --development` make a development's, `create` makes a site's. `reset` refuses a site's,
+    whatever folder `.tigerweb` names. There is no `--force`.
+  - `restore` leaves a site's, whatever the backup was of. A `start` without `--development` on a
+    development's makes it a site's, once, and says so.
+  - A database made before this says nothing. It goes on starting; a reset of it is refused, and
+    its files are deleted by hand, once.
+  - A reset holds the server's lock while it deletes, deletes only files whose names are the
+    server's, and prints the full path of each. One that was stopped is finished by `reset`; a
+    server does not start on what it left. An emptied database file is no longer taken for one.
+  - A machine that loses its power during a reset leaves the same: a whole database that a second
+    `reset` ends, or none of it. Files people had added could come back before this.
+  - `dev`, making a new database where the last one was deleted by hand, has what was left of it
+    gone from the disk first. A power cut could leave its rows beside the new one.
+  - `dev` on a site's data warns at its start: it applies each migration when the file is saved,
+    and keeps what people send, so work on a copy.
+
+- [#187](https://github.com/hireAlanAyala/tiger_web/pull/187)
+
+  The command line says what to type, and less about itself.
+
+  - `tiger-web create <folder>` is `tiger-web create --data=<folder>`, as everywhere else.
+  - `tiger-web build --check` is `tiger-web build --locked`. When it fails it names the actions that
+    have no number, and the file to commit.
+  - `tiger-web trace --max=<size> :<port>` is `tiger-web trace --port=<n> --seconds=<n>`. Both are
+    always given; Ctrl-C still ends it earlier, and `--file-max=<size>` bounds its file.
+  - Each old line is refused with the new one.
+  - `benchmark` is no longer a command: it loaded our own shop, and no other application.
+  - `tiger-web` alone, or with `--help`, says every command, how it is typed, and which run on the
+    site's machine. The server a project builds says its own in the same words. Each
+    `<command> --help` has an example and what its exit codes mean.
+  - A command or flag that is nearly right is answered with the right one, `--port 3000` with
+    `--port=3000`, and all that is missing is said at once.
+  - `tiger-web failures | head` is no error, and the list has a heading.
+  - `start` says `listening on 127.0.0.1:3000` at every `--log`. With `--log=warn` it said nothing,
+    and a deployment that waited for the line waited in vain.
+  - `start`, `dev`, `build` and `new` say what they made and where, and no more; what a server says
+    of its own parts is in `--log=debug`. `dev` says `rebuilt` after a save.
+
 - [#186](https://github.com/hireAlanAyala/tiger_web/pull/186)
 
   `audit.txt` says how each query finds its rows.

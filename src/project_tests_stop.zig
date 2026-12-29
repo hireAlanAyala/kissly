@@ -45,7 +45,7 @@ const Site = struct {
             try shell.exec("{cli} build", .{ .cli = cli_exe });
         }
         const data = try shell.fmt("{s}-site", .{project});
-        try shell.exec("{project}/tigerweb/bin/tiger-web create {data}", .{
+        try shell.exec("{project}/tigerweb/bin/tiger-web create --data={data}", .{
             .project = project,
             .data = data,
         });

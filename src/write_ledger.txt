@@ -42,7 +42,6 @@
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 16384 memset x1 framework.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
-16096 memset x1 fs.Dir.deleteTree  # command: `schema reset`, the folders it is in while it deletes the packed files
 15272 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 14755 memset x1 framework.server.ServerType.init  # startup: the live streams' places, all free
 12288 memset x1 sort.block.block  # command: `trace` sorts the kinds of span it found
@@ -78,6 +77,7 @@
 4992 memset x1 framework.server.ServerType.tick  # request: of none; the metrics' counts, begun again when they are logged, every 100 s
 4992 memset x1 trace.init  # startup: the tracer
 4384 memcpy x1 main.cmd_copy  # command: `backup`, why it failed, begun empty
+4384 memcpy x1 main.main  # command: `reset`, why the mark could not be written, begun empty
 4384 memcpy x3 rescue.run  # failure: the server's files are gone, why its copy could not be made
 4384 memcpy x1 restore_command.put_in_place  # command: `restore`, why it failed, begun empty
 4208 memset x1 framework.server.ServerType.poll_shm  # worker: its place let go, once for a run that ended

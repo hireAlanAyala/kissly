@@ -23,6 +23,7 @@
 
 import { resolve } from "path";
 import { createSidecar, processIdDraw, processIdFromEnvironment } from "../sidecar.js";
+import { debugSay } from "../shm_client.js";
 import { createWorkerHost } from "../worker_host.js";
 import { generatedLoad } from "../dispatch.js";
 import { build_directory } from "../place.js";
@@ -92,7 +93,7 @@ try {
   const registry = await generatedLoad(genPath);
   // Said once they loaded: handlers that do not are tried again and
   // again, and why is said once (load_failure.ts).
-  console.log(`[shm] handlers ${(fingerprint >> 80n).toString(16).padStart(12, "0")} ` +
+  debugSay(`[shm] handlers ${(fingerprint >> 80n).toString(16).padStart(12, "0")} ` +
     `(fingerprint in ${fingerprint_ms} ms)`);
   if (role === "worker") {
     leftInWorker();

@@ -128,6 +128,7 @@ comptime {
     _ = @import("framework/migrations.zig");
     _ = @import("framework/authorizer_test.zig");
     _ = @import("framework/migrations_test.zig");
+    _ = @import("framework/data_mark.zig");
     _ = @import("framework/migrations_kept_test.zig");
     _ = @import("framework/database_lock.zig");
     _ = @import("framework/database_files.zig");
@@ -139,7 +140,8 @@ comptime {
     _ = @import("restore_command.zig");
     _ = @import("server_arguments.zig");
     _ = @import("rescue.zig");
-    _ = @import("schema_command.zig");
+    _ = @import("reset_command.zig");
+    _ = @import("reset_power_test.zig");
     _ = @import("replay.zig");
     _ = @import("state_machine_test.zig");
 
@@ -163,6 +165,7 @@ comptime {
     _ = @import("framework/parse.zig");
     _ = @import("framework/route_table.zig");
     _ = @import("framework/pending_dispatch.zig");
+    _ = @import("framework/processor.zig");
     _ = @import("framework/json_check.zig");
     _ = @import("framework/prefetch_params.zig");
     _ = @import("framework/query_string.zig");
@@ -436,6 +439,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_stop.zig",
     "src/project_tests_reasons.zig",
     "src/project_tests_places.zig",
+    "src/project_tests_one_processor.zig",
     "src/project_tests_first_app.zig",
     "src/project_tests_files.zig",
     "src/project_tests_recipe_chaining_actions.zig",
@@ -457,6 +461,7 @@ const excluded_files = [_][]const u8{
     "src/framework/stdx/bit_set.zig",
     "src/framework/stdx/bounded_array.zig",
     "src/framework/stdx/flags.zig",
+    "src/framework/stdx/near.zig",
     "src/framework/stdx/part.zig",
     "src/framework/stdx/prng.zig",
     "src/framework/stdx/radix.zig",

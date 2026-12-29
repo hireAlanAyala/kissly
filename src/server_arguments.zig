@@ -5,53 +5,60 @@
 //! docs/guide/reference-cli.md) is made from these definitions and
 //! not from a copy of them.
 //!
-//! Each command holds its own part of the help, printed by itself for
-//! `tiger-web <command> --help`, and the whole is those parts.
+//! Each command holds its own help, printed for `tiger-web <command>
+//! --help`; the program's, which lists them, is made of `commands.zig`.
+//! Every one is in this order, a part left out when there is nothing to
+//! say: the command and what it does, in a line; `Usage`; an example that
+//! can be pasted as it stands; what is always given; options, the default
+//! at the end in brackets; what the exit codes mean; the guide's page. An
+//! option has two lines or three: its reasons are in the guide, and in the
+//! refusal of a line it was left out of.
 //!
 //! The help is written by hand, as TigerBeetle's is (`stdx/flags.zig`
-//! says why). `reference.zig` checks, when it is compiled, that every
-//! flag of every command is named in the help and that the help names
-//! no flag that does not exist.
+//! says why). `reference.zig` checks that every flag of a command is named
+//! in its help, that the help names no flag that does not exist, and that
+//! its example is one the command takes.
 
 const std = @import("std");
 
+const commands = @import("commands.zig");
 const protocol = @import("framework/protocol.zig");
 
 pub const Command = union(enum) {
     create: CreateArgs,
     start: StartArgs,
     trace: TraceArgs,
-    schema: SchemaArgs,
+    reset: ResetArgs,
     backup: BackupArgs,
     restore: RestoreArgs,
     failures: FailuresArgs,
     replay: ReplayArgs,
-    benchmark: BenchmarkArgs,
 
-    pub const help = "Usage:\n" ++
-        CreateArgs.usage ++ StartArgs.usage ++ TraceArgs.usage ++ SchemaArgs.usage ++
-        BackupArgs.usage ++ RestoreArgs.usage ++ FailuresArgs.usage ++ ReplayArgs.usage ++
-        BenchmarkArgs.usage ++ "\n" ++
-        CreateArgs.about ++ StartArgs.about ++ TraceArgs.about ++ SchemaArgs.about ++
-        BackupArgs.about ++ RestoreArgs.about ++ FailuresArgs.about ++ ReplayArgs.about ++
-        BenchmarkArgs.about;
+    /// What there is to type on the machine a site runs on.
+    pub const help = commands.main_help(std.meta.fieldNames(Command));
 };
 
 pub const CreateArgs = struct {
-    const usage =
-        \\  tiger-web create    <folder>
+    pub const help =
+        \\tiger-web create: make a site's data, once
+        \\
+        \\Usage:
+        \\  tiger-web create --data=<folder>
+        \\
+        \\Example, on the machine the site runs on:
+        \\  tiger-web create --data=/var/lib/shop
+        \\
+        \\Always given:
+        \\  --data=<folder>     The folder to make: on a disk of this machine, and
+        \\                      outside the project. The folder it is in is there
+        \\
+        \\It never writes in the place of a database that is there.
+        \\
+        \\Exit 0: made. 1: refused, and nothing was changed.
+        \\Guide: tigerweb/guide/on-the-internet.md
         \\
     ;
-    const about =
-        \\  create     Make a new site's database, once, in <folder>: a folder on a
-        \\             disk of this machine, outside the project, as /var/lib/shop.
-        \\             The folder is made when the one it is in is there. Never
-        \\             in the place of a database
-        \\
-    ;
-    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
-    @"--": void,
     /// The folder `start` is given as `--data` (`create_command.zig`).
     data: []const u8,
 };
@@ -60,9 +67,11 @@ pub const CreateArgs = struct {
 pub const LogLevel = enum {
     /// Warnings and errors.
     warn,
-    /// What the server does: its start, its processes, its counts.
+    /// Where the data is, what is kept of failures, a process started
+    /// again, its counts.
     info,
-    /// Each connection, and what the parts of the server decide.
+    /// Each connection, and what the parts of the server do and decide,
+    /// from its start on.
     debug,
     /// Each request, with how long its parts took.
     trace,
@@ -84,61 +93,40 @@ pub const FailuresKept = enum {
 };
 
 pub const StartArgs = struct {
-    const usage =
-        \\  tiger-web start     --address=<ip> --data=<folder> [options]
+    pub const help =
+        \\tiger-web start: run the server on a site's data
+        \\
+        \\Usage:
+        \\  tiger-web start --data=<folder> --address=<ip> [options]
+        \\
+        \\Example, for a site made with `tiger-web create --data=/var/lib/shop`:
+        \\  tiger-web start --data=/var/lib/shop --address=127.0.0.1 --port=3000
+        \\
+        \\Always given:
+        \\  --data=<folder>     The site's data, made once by `tiger-web create`
+        \\  --address=<ip>      Where it listens. Recommended: 127.0.0.1, behind a proxy
+        \\                      on this machine. In a container: 0.0.0.0
+        \\  SECRET_KEY          In the environment: 32 bytes, kept for the site's life.
+        \\                      `openssl rand -hex 16` makes one
+        \\
+        \\Options:
+        \\  --port=<n>          The port (3000)
+        \\  --log=<level>       What is logged: warn, info, debug or trace (info)
+        \\  --failures=<what>   What is kept of a failure: failures, inputs, or calls,
+        \\                      which keeps what did not fail too (failures)
+        \\  --workers=<n>       Processes that run workers, 1 to 16 (6)
+        \\  --development       For data to be thrown away: needs no key and no address,
+        \\                      and shows failures on the page. Never where people reach
+        \\  --pack=<address>    The bucket for people's files, if the project keeps any:
+        \\                      https://<endpoint>/<bucket>
+        \\  Seldom: --trace --trace-max=<size>, --sidecar=<path>,
+        \\          --clock-is-right=<YYYY-MM-DD> (tigerweb/guide/build-dev-deploy.md)
+        \\
+        \\Exit: it runs until it is stopped. 1: refused, and nothing was changed.
+        \\Every missing thing is said at once.
+        \\Guide: tigerweb/guide/on-the-internet.md
         \\
     ;
-    const about =
-        \\  start      Run the server. It starts the processes that run the
-        \\             project's handlers, and starts each again when it ends.
-        \\             Without --development the server needs a key of 32 bytes
-        \\             in SECRET_KEY: openssl rand -hex 16 makes one
-        \\    --address=<ip>       The address to listen on. Always given, but with
-        \\                         --development, whose own is 127.0.0.1.
-        \\                         127.0.0.1: this machine only, for a proxy on
-        \\                         it (recommended). 0.0.0.0: every address, in a
-        \\                         container. Or one address of the machine
-        \\    --port=<n>           The port to listen on (3000)
-        \\    --data=<folder>      The folder the site's data is in, made once with
-        \\                         create. Always given: a start makes no
-        \\                         database
-        \\    --development        The data is there to be thrown away: a database
-        \\                         is made when there is none, in any folder,
-        \\                         a failure's page shows its record, and
-        \\                         SECRET_KEY and --address may be left out.
-        \\                         dev passes it: never on a server users reach
-        \\    --pack=<address>     The bucket that the files people add are kept
-        \\                         in, as https://<endpoint>/<bucket>, for an
-        \\                         application that packs any. Its key is in
-        \\                         the environment: PACK_KEY_ID, PACK_SECRET
-        \\    --sidecar=<path>     The processes that run the handlers are
-        \\                         started by something else, and connect to
-        \\                         this Unix socket
-        \\    --workers=<n>        Processes that each run one worker at a time,
-        \\                         1 to 16 (6); none for a project with no
-        \\                         worker. Of one worker at most 16 runs go
-        \\                         on or wait
-        \\    --clock-is-right=<YYYY-MM-DD>
-        \\                         The clock is right and the last save's time,
-        \\                         ahead of it, is not: saves go on from the
-        \\                         clock's time. Holds on that day (UTC) only
-        \\    --failures=<what>    What is kept of what fails: failures (that it
-        \\                         failed, and why), inputs (also the call the
-        \\                         action got and its answer, the user's input
-        \\                         with them) or calls (also every call that did
-        \\                         not fail) (failures). How many are kept is
-        \\                         failures_max in .tigerweb
-        \\    --log=<level>        What is logged: warn (warnings and errors), info
-        \\                         (also what the server does), debug (also each
-        \\                         connection) or trace (also how long each
-        \\                         request took) (info)
-        \\    --trace              Trace from the start until the bound, to a
-        \\                         file named as the trace command's is (below)
-        \\    --trace-max=<size>   The trace file's bound, needed with --trace
-        \\                         and only with it, as the trace command's --max
-        \\
-    ;
-    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
     /// Optional here so that a start without one says what it is for
     /// (`start_address.zig`).
@@ -148,7 +136,7 @@ pub const StartArgs = struct {
     /// Trace from the start: what `tiger-web trace` asks of a running
     /// server, done before the first tick (`main.trace_start`).
     trace: bool = false,
-    /// The bound of `--trace`'s file, as `trace --max` is: given with
+    /// The bound of `--trace`'s file, as `trace --file-max` is: given with
     /// `--trace` and only with it.
     @"trace-max": ?[]const u8 = null,
     sidecar: ?[]const u8 = null,
@@ -186,109 +174,75 @@ pub const StartArgs = struct {
 };
 
 pub const TraceArgs = struct {
-    const usage =
-        \\  tiger-web trace     --max=<size> :<port>
-        \\  tiger-web trace     <file>.json
+    pub const help =
+        \\tiger-web trace: say where a running server's time goes
+        \\
+        \\Usage:
+        \\  tiger-web trace --port=<n> --seconds=<n> [--file-max=<size>]
+        \\  tiger-web trace <file>.json
+        \\
+        \\Example, with a server on port 3000 (ask it for the slow page meanwhile):
+        \\  tiger-web trace --port=3000 --seconds=30
+        \\
+        \\Always given:
+        \\  --port=<n>          The port of the running server
+        \\  --seconds=<n>       How long to trace, 1 to 3600. Ctrl-C ends it earlier
+        \\
+        \\Options:
+        \\  --file-max=<size>   The most the trace's file may take, as 100kb or 1gb: the
+        \\                      trace ends when it is full (50mb)
+        \\  <file>.json         A trace made before, to say it again of
+        \\
+        \\The file is made in the server's folder, trace-<time>.json. What is printed:
+        \\each stage of each action, with its count, total, median, p99 and longest, then
+        \\the slowest single ones.
+        \\
+        \\Exit 0: said. 1: refused, or the file is no trace.
+        \\Guide: tigerweb/guide/build-dev-deploy.md, "When a page is slow"
         \\
     ;
-    const about =
-        \\  trace      Attach to a running server, capture a Chrome Tracing file
-        \\             of at most --max=<size> (50mb, 1gb; at least 1kb): the
-        \\             server writes trace-YYYY-MM-DD-HHMMSS.json, the time it
-        \\             began, in its working directory, never over another,
-        \\             and stops at the bound. When it has stopped, and for
-        \\             <file>.json, a trace made before: where the time went,
-        \\             as text on stdout. Each kind of span (the stage and the
-        \\             action) with its count, total, median, p99 and longest,
-        \\             the slowest single spans, and whether the trace reached
-        \\             its bound. Exit 0: read; 1: refused, or not a trace
-        \\
-    ;
-    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
-    /// The bound of a trace to make: given with a port and only with it.
-    max: ?[]const u8 = null,
-    /// Positional args follow @"--" sentinel.
+    /// The three of a trace to make. Optional here, so that a line without
+    /// one says what it is for (`main.trace_wanted`).
+    port: ?u16 = null,
+    seconds: ?u32 = null,
+    /// The bound of the file (`main.trace_file_max_default`).
+    @"file-max": ?[]const u8 = null,
     @"--": void,
-    /// Positional: ":port" (e.g. ":3000"), or a trace made before, a name
-    /// ending `.json`, to print the summary of (`trace_command.zig`).
-    target: []const u8,
-};
-
-/// Closed-loop HTTP load test. Drives N persistent TCP connections
-/// against a running server, issues `--requests` total operations
-/// across them according to `--ops` weights, and prints per-metric
-/// throughput + latency percentiles.
-///
-/// Output shape matches TB's `get_measurement` parser
-/// (`docs/internal/decision-benchmark-tracking.md` DR-2):
-///   `label = value unit`. Fed into `scripts/devhub.zig` when invoked
-/// from CI on main.
-///
-/// **No warmup.** The initial `--warmup-seconds` flag was stripped
-/// after Phase D.5 measured zero p50 delta on a cold DB (plan
-/// speculated ≥20% reduction; actual 0%). Our system hits steady
-/// state within the first few requests — SQLite prepared-statement
-/// cache and TCP handshake complete too fast for warmup to shift the
-/// histogram. Per TIGER_STYLE "don't design for hypothetical future
-/// requirements": if a future workload reveals the need, add it back
-/// then with observed data.
-pub const BenchmarkArgs = struct {
-    const usage =
-        \\  tiger-web benchmark --ops=<mix> [options]
-        \\
-    ;
-    const about =
-        \\  benchmark  Closed-loop HTTP load test: throughput and latencies. Its requests
-        \\             are the framework's own shop's: another project has none.
-        \\             It writes, so it loads only a server started with
-        \\             --development, whose data is there to be thrown away:
-        \\             start --development --data=<a new folder>
-        \\    --ops=<mix>          The actions and their weights, as
-        \\                         create_product:80,list_products:20
-        \\    --port=<n>           The port of the server to load (3000)
-        \\    --connections=<n>    Connections held open (128)
-        \\    --requests=<n>       Requests sent in all (100000)
-        \\
-    ;
-    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
-
-    port: u16 = 3000,
-    connections: u16 = 128,
-    requests: u32 = 100_000,
-    /// Operation-weight mix, e.g. `create_product:80,list_products:20`.
-    /// Weights are relative; PRNG-driven selection per request so
-    /// replay under the same seed is deterministic. Always given: a mix
-    /// that writes is not begun by a command that did not say so.
-    ops: []const u8,
+    /// A trace made before, a name ending `.json`, to print the summary of
+    /// (`trace_command.zig`).
+    file: ?[]const u8 = null,
 };
 
 /// `tiger-web failures`: reads the failure record (`failures_command.zig`).
 pub const FailuresArgs = struct {
-    const usage =
-        \\  tiger-web failures  [--calls] [--call=<n>]
-        \\                      [--export=<file> | --export-text=<file>]
-        \\                      [--data=<folder>] [<file>] [<reference>]
+    pub const help =
+        \\tiger-web failures: list what failed, or show one by its reference
+        \\
+        \\Usage:
+        \\  tiger-web failures [options] [<file>] [<reference>]
+        \\
+        \\Example, in the project:
+        \\  tiger-web failures
+        \\
+        \\Options:
+        \\  <reference>         The one a failure's page and log line give, or its first
+        \\                      8 digits or more: that one, in full
+        \\  --data=<folder>     A site's data (the project's own)
+        \\  <file>              A record's own file, as --export makes
+        \\  --calls             List the requests that did not fail too, when they are
+        \\                      kept: under dev, and with start --failures=calls
+        \\  --call=<n>          Of the reference, only its call <n>, from 1
+        \\  --export-text=<file>  Write one call and its answer as text, to read, edit
+        \\                      and give to replay. It holds what the person sent
+        \\  --export=<file>     Copy the reference's records to a file, to keep
+        \\
+        \\It only reads: beside a running server too.
+        \\
+        \\Exit 0: said, and none is an answer. 1: refused, and why is said.
+        \\Guide: tigerweb/guide/failures.md
         \\
     ;
-    const about =
-        \\  failures   The failure record of the project's data (data in .tigerweb),
-        \\             or of --data=<folder>, the folder a server was started
-        \\             on, or a record's own file, one moved aside or exported:
-        \\             every failure, newest first, and with --calls every call
-        \\             recorded too (start --failures=calls); with a reference
-        \\             (8 to 32 of its hex digits; a file of such a name is
-        \\             given as ./<file>), its records in full, one per CALL
-        \\             (--call=<n>: CALL n's only); --export=<file> copies them
-        \\             to a new file of the same format, which failures and
-        \\             replay read as given; --export-text=<file> writes one
-        \\             record's CALL and its answer as text, to read, edit and
-        \\             keep as a test (--call=<n> when there are several): it
-        \\             holds the request's data. Only reads: safe beside a
-        \\             running server
-        \\
-    ;
-    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
     /// List the call records too, not only failures.
     calls: bool = false,
@@ -313,40 +267,34 @@ pub const FailuresArgs = struct {
 /// `tiger-web replay`: a record's CALLs given to the project's handlers
 /// again (`replay_command.zig`).
 pub const ReplayArgs = struct {
-    const usage =
-        \\  tiger-web replay    --handlers=<command> [--call=<n>]
-        \\                      [--data=<folder>] [<file>] [<reference>]
-        \\  tiger-web replay    --handlers=<command> --all [--data=<folder>] [<file>]
-        \\  tiger-web replay    --handlers=<command> <text or folder of texts>
+    pub const help =
+        \\tiger-web replay: run a failed request again, on the code as it is now
+        \\
+        \\Usage:
+        \\  tiger-web replay [options] [<file>] [<reference>]
+        \\  tiger-web replay --all [--data=<folder>]
+        \\
+        \\Example, with a reference that `tiger-web failures` gave:
+        \\  tiger-web replay 3f9a0c51
+        \\
+        \\It says whether your actions answer as they did, and what differs. It changes
+        \\no data: no database is opened and no worker is run.
+        \\
+        \\Options:
+        \\  <reference>         The failure's, or its first 8 digits or more
+        \\  --data=<folder>     A site's data (the project's own)
+        \\  <file>              A record's own file; or a call as text, which
+        \\                      `failures --export-text` makes; or a folder of texts
+        \\  --all               Every request that is kept, each in a process of its own
+        \\  --call=<n>          Of the reference, only its call <n>, from 1
+        \\  --handlers=<command>  What runs the handlers. The program gives it itself
+        \\
+        \\Exit 0: every answer is the one recorded. 1: one differs. 2: refused, or
+        \\nothing could be replayed. Of a text whose `answer` was taken out: 0, they
+        \\answered; 1, they refused it.
+        \\Guide: tigerweb/guide/failures.md
         \\
     ;
-    const about =
-        \\  replay     The project's handlers, as last built, given a record's
-        \\             CALLs again (every CALL of the reference, or --call=<n>):
-        \\             what they print, then whether they answer as recorded,
-        \\             and what differs. Opens no database, applies nothing,
-        \\             runs no worker. Which record is as for failures.
-        \\             --handlers is the shell command that runs them
-        \\             (tiger-web replay gives the TypeScript SDK's). Exit
-        \\             0: every answer the recorded one; 1: one differs; 2:
-        \\             refused, or the handlers could not answer. --all: every
-        \\             record that can be replayed, oldest first, each CALL in
-        \\             a process of its own, the handlers' output held back;
-        \\             a line for each CALL that differs or is not answered
-        \\             in 10 s (its process killed), then the counts
-        \\             (replayed, same, different, skipped and why). Exit 2
-        \\             also when nothing could be replayed. A text (failures
-        \\             --export-text=<file>, edited or not) is told from a
-        \\             record by what is in it, and is run the same way: its
-        \\             answer compared, the same exits. One whose `answer` was
-        \\             taken out is run and its answer shown; exit 0: they
-        \\             answered; 1: they refused it (a handler threw, or the
-        \\             SDK's limits). A folder: every text in it, in the order
-        \\             of their names, each in a process of its own; a line for
-        \\             each, then the counts; exit 1 if any differs
-        \\
-    ;
-    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
     /// The shell command that runs the project's handlers for replay,
     /// from the project's directory. The CLI gives the TypeScript SDK's.
@@ -369,42 +317,50 @@ pub const ReplayArgs = struct {
     reference: ?[]const u8 = null,
 };
 
-pub const SchemaArgs = struct {
-    const usage =
-        \\  tiger-web schema    [--data=<folder>] reset
+/// `tiger-web reset`: the project's development data deleted
+/// (`reset_command.zig`).
+pub const ResetArgs = struct {
+    pub const help =
+        \\tiger-web reset: delete the development data, to begin again
+        \\
+        \\Usage:
+        \\  tiger-web reset
+        \\
+        \\Example, in the project:
+        \\  tiger-web reset
+        \\
+        \\Deleted: every row, and the files people added. `tiger-web dev` makes a new
+        \\database. The folder is the one `data` names in .tigerweb, or the project's.
+        \\A site's data is refused, and so is a database that does not say which it is.
+        \\
+        \\Exit 0: deleted, and each file is named. 1: refused, and nothing was deleted.
+        \\Guide: tigerweb/guide/build-dev-deploy.md
         \\
     ;
-    const about =
-        \\  schema     reset: delete the database of the project's data (data in
-        \\             .tigerweb), or of --data, every row of it, and what its
-        \\             log holds. create makes a new one, and dev its own. Its
-        \\             tables are changed by start, from the migrations the
-        \\             server was built with
-        \\
-    ;
-    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
-
-    /// The folder, when it is not the project's own.
-    data: ?[]const u8 = null,
-    /// Positional: what to do, `reset`.
-    @"--": void,
-    action: []const u8,
 };
 
 /// `tiger-web backup`: the database in one new file (`backup_command.zig`).
 pub const BackupArgs = struct {
-    const usage =
-        \\  tiger-web backup    --data=<folder> <file>
+    pub const help =
+        \\tiger-web backup: copy a site's data to a file, with the server running or not
+        \\
+        \\Usage:
+        \\  tiger-web backup --data=<folder> <file>
+        \\
+        \\Example, for a site made with `tiger-web create --data=/var/lib/shop`:
+        \\  tiger-web backup --data=/var/lib/shop /var/backups/shop-monday.db
+        \\
+        \\Always given:
+        \\  --data=<folder>     The site's data
+        \\  <file>              The file to make: never one that is there
+        \\
+        \\The copy is of one moment, is read through before it has its name, and only its
+        \\owner may read it.
+        \\
+        \\Exit 0: made. 1: refused or failed, and there is no such file.
+        \\Guide: tigerweb/guide/on-the-internet.md
         \\
     ;
-    const about =
-        \\  backup     Write the database of --data, as it is at one moment, to
-        \\             <file>: while the server runs or not. The copy is read
-        \\             through before it has its name, is its owner's alone to
-        \\             read, and never goes over a file that is there
-        \\
-    ;
-    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
     data: []const u8,
     @"--": void,
@@ -415,20 +371,27 @@ pub const BackupArgs = struct {
 /// `tiger-web restore`: a copy put in the database's place
 /// (`restore_command.zig`).
 pub const RestoreArgs = struct {
-    const usage =
-        \\  tiger-web restore   --data=<folder> <file>
+    pub const help =
+        \\tiger-web restore: put a backup in the data's place, with the server stopped
+        \\
+        \\Usage:
+        \\  tiger-web restore --data=<folder> <file>
+        \\
+        \\Example, for a file `tiger-web backup` made:
+        \\  tiger-web restore --data=/var/lib/shop /var/backups/shop-monday.db
+        \\
+        \\Always given:
+        \\  --data=<folder>     The site's data
+        \\  <file>              The backup
+        \\
+        \\What was there is moved aside, into a folder beside it: nothing is deleted.
+        \\Workers that had not finished in the backup are named, and not run.
+        \\
+        \\Exit 0: in place. 1: refused, and why is said. One that was stopped half way is
+        \\ended by the same command, and a server does not start before.
+        \\Guide: tigerweb/guide/on-the-internet.md
         \\
     ;
-    const about =
-        \\  restore    Put <file>, a backup, in the place of the database of --data,
-        \\             with the server stopped. What is there is moved aside
-        \\             together, into a folder beside it, and nothing is deleted.
-        \\             Stopped half way, a start refuses, and the same command
-        \\             ends it. Workers that had not finished in the backup are
-        \\             said, by name, and not run
-        \\
-    ;
-    pub const help = "Usage:\n" ++ usage ++ "\n" ++ about;
 
     data: []const u8,
     @"--": void,

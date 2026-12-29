@@ -92,7 +92,11 @@ const agents_words = [_]struct { text: []const u8, file: []const u8, code: []con
     .{ .text = "a new step", .file = "src/check_audit_list.zig", .code = "error[step_new]" },
     .{ .text = "`audit.txt`", .file = "src/check_main.zig", .code = "\"audit.txt\"" },
     .{ .text = "`git diff audit.txt`", .file = "src/check_main.zig", .code = "\"audit.txt\"" },
-    .{ .text = "exits with 0", .file = "src/cli_arguments.zig", .code = "Exit 0: all passed" },
+    .{
+        .text = "exits with 0",
+        .file = "src/cli_arguments.zig",
+        .code = "Exit 0: every test passed",
+    },
     .{ .text = "`tests/*.test`", .file = "src/cli_arguments.zig", .code = "tests/*.test" },
     .{ .text = "`.test`", .file = "src/cli_arguments.zig", .code = ".test" },
     .{ .text = "`src/<name>.ts`", .file = "cli.zig", .code = "actions_dir = \"src\"" },
@@ -172,6 +176,7 @@ const measurement = "a measurement";
 const field_size = "the size of a field, not a limit";
 const example = "an example's own value";
 const derived = "worked out from limits (a sum, a product or a spread of them), not one itself";
+const trace_file_max = "`trace --file-max`'s own default (`trace_file_max_default`, main.zig)";
 const tick = "the server's tick, the grain a CALL's time is counted in";
 
 const excused = [_]Excused{
@@ -189,6 +194,7 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "7 minutes", .why = measurement },
     .{ .path = "docs/guide/your-first-app.md", .text = "2 GB", .why = measurement },
     .{ .path = "docs/guide/your-first-app.md", .text = "7 minutes", .why = measurement },
+    .{ .path = "docs/guide/build-dev-deploy.md", .text = "50 MB", .why = trace_file_max },
     .{ .path = "docs/guide/failures.md", .text = "10 ms", .why = tick },
     .{ .path = "docs/guide/failures.md", .text = "30 ms", .why = example },
     .{ .path = "docs/guide/failures.md", .text = "130 MB", .why = derived },

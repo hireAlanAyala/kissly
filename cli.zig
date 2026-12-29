@@ -10,7 +10,7 @@
 //!   build              Scan annotations, generate dispatch, compile the server
 //!   dev                Build + server + sidecar + watch + reload
 //!   check [<test> ...] Build, then try the handlers in the simulated server
-//!   start, trace, schema, benchmark
+//!   start, trace, reset, benchmark
 //!                      The project's server's own commands, passed on
 //!                      to the server `build` left in the project
 //!
@@ -144,11 +144,13 @@ pub fn main() !u8 {
     var args = try std.process.argsWithAllocator(gpa);
     defer args.deinit();
 
-    try command_check(gpa);
+    // Before a command is looked for: one that is gone is told what is
+    // typed now.
     if (arguments_gone.find(std.os.argv[1..])) |refusal| {
         try refusal.write(stderr);
         return 1;
     }
+    try command_check(gpa);
     project_enter();
     try server_forward(gpa);
     if (try check_arguments(gpa)) |check| {
@@ -207,6 +209,7 @@ fn command_check(gpa: std.mem.Allocator) !void {
     const commands_own = comptime std.meta.fieldNames(CLIArgs);
     if (argv.len < 2) {
         try stderr.writeAll(CLIArgs.help);
+        try place_write();
         std.process.exit(1);
     }
     const name = argv[1];
@@ -232,17 +235,34 @@ fn command_check(gpa: std.mem.Allocator) !void {
             return;
         }
     }
-    try stderr.print("error: `{s}` is not a command\n  = help: the commands are ", .{name});
-    for (commands_own) |command| try stderr.print("{s}, ", .{command});
-    for (server_commands, 0..) |command, index| {
+    // As `stdx.flags` says it, of both programs' commands.
+    const commands = commands_own ++ server_commands;
+    try stderr.print("error: `{s}` is not a command\n  = help: ", .{name});
+    if (stdx.near(commands, name)) |near| {
+        try stderr.print("write `tiger-web {s}`\n", .{near});
+        std.process.exit(1);
+    }
+    try stderr.writeAll("the commands are ");
+    for (commands, 0..) |command, index| {
         try stderr.print("{s}{s}", .{ if (index == 0) "" else ", ", command });
     }
     try stderr.writeAll("; `tiger-web --help` says what each does\n");
     std.process.exit(1);
 }
 
+/// Under the help, when nothing was typed: where the person is, and in no
+/// project the one line there is to begin with.
+fn place_write() !void {
+    if (!project_root.enter()) {
+        return stderr.writeAll("\nYou are not in a project. Begin: tiger-web new --ts my-app\n");
+    }
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = std.posix.getcwd(&folder_buffer) catch ".";
+    try stderr.print("\nThis project: {s}, tiger-web {s}\n", .{ folder, version });
+}
+
 // =============================================================
-// tiger-web start | trace | schema | failures | replay | benchmark
+// The commands of the project's server
 // =============================================================
 
 const server_commands = arguments.server_commands;
@@ -354,16 +374,34 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     const server_argv = try gpa.alloc([]const u8, argv.len + @intFromBool(handlers_add));
     defer gpa.free(server_argv);
 
-    server_argv[0] = server_path;
+    // The name that was typed, which the server says in the commands it
+    // gives (`start_command.zig`).
+    server_argv[0] = argv[0];
     server_argv[1] = argv[1];
     // A flag before the positional arguments, where the server reads it.
     if (handlers_add) server_argv[2] = handlers;
     const rest_at = 2 + @as(usize, @intFromBool(handlers_add));
     for (argv[2..], server_argv[rest_at..]) |argument, *target| target.* = argument;
 
-    const err = std.process.execv(gpa, server_argv);
+    const err = server_exec(gpa, server_path, server_argv);
     stderr.print("error: could not run {s}: {}\n", .{ server_path, err }) catch {};
     std.process.exit(1);
+}
+
+/// Become `program`, under the name `argv[0]`. Returns only when that
+/// failed, and why.
+fn server_exec(gpa: std.mem.Allocator, program: []const u8, argv: []const []const u8) anyerror {
+    assert(argv.len >= 2);
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const argv_z = arena.allocSentinel(?[*:0]const u8, argv.len, null) catch |err| return err;
+    for (argv, argv_z) |argument, *target| {
+        target.* = arena.dupeZ(u8, argument) catch |err| return err;
+    }
+    const program_z = arena.dupeZ(u8, program) catch |err| return err;
+    return std.posix.execveZ(program_z, argv_z, std.c.environ);
 }
 
 /// Build the project's source as it is now, for `replay`, and take a copy
@@ -647,8 +685,10 @@ fn cmd_new(args: NewArgs) !void {
         \\    cd {s}
         \\    tiger-web dev
         \\
+        \\  The guide: {s}/{s}/your-first-app.md
         \\
-    , .{ name, name });
+        \\
+    , .{ name, name, name, project_guide.guide_dir });
 }
 
 /// The name a new project's package.json and its lockfile are given: its
@@ -698,7 +738,7 @@ const server_dev_path = "tigerweb/dev/bin/tiger-web";
 fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
     const stdout = std.io.getStdOut().writer();
     const lock = try project_generate(gpa, .{
-        .registry_check = args.check,
+        .registry_check = args.locked,
         .development = false,
     });
     defer lock.release();
@@ -706,7 +746,7 @@ fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
     try server_compile(gpa, .server, .ReleaseSafe, args.cpu);
     const digest = manifest_digest() orelse return error.ManifestInvalid;
     try std.fs.cwd().writeFile(.{ .sub_path = server_digest_path, .data = &digest });
-    try stdout.print("Build complete: {s}\n", .{server_release_path});
+    try stdout.print("built {s} ({})\n", .{ server_release_path, try manifest_counts(gpa) });
     stderr.writeAll("note: the build does not check types: `npx tsc --noEmit` does\n") catch {};
 }
 
@@ -1021,7 +1061,15 @@ fn check_arguments(gpa: std.mem.Allocator) !?CheckArguments {
             try tests.append(gpa, argument);
             continue;
         }
-        stderr.print("error: `check` does not take '{s}'\n  = help: it takes tests, or " ++
+        // `--kep=...`, `--keep tests/kept/0001_january.sql`: a slip of the one
+        // flag there is.
+        const name = argument[0 .. std.mem.indexOfScalar(u8, argument, '=') orelse argument.len];
+        if (stdx.near(&.{"--keep"}, name) != null) {
+            stderr.print("error: `check` does not take `{s}`\n  = help: write " ++
+                "`--keep=<file>`, once, and the test\n", .{argument}) catch {};
+            std.process.exit(1);
+        }
+        stderr.print("error: `check` does not take `{s}`\n  = help: it takes tests, or " ++
             "nothing: `tiger-web check tests/home.test`, `tiger-web check`. The project's " ++
             "actions are in src/\n", .{argument}) catch {};
         std.process.exit(1);
@@ -1256,9 +1304,16 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
     const settings = settings_read(gpa) orelse return error.ProjectRefused;
     defer gpa.free(settings.content);
 
+    // Before anything is changed: the first start applies the migrations.
+    {
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+
+        dev_machine.site_data_warn(arena.allocator(), stderr, settings.data()) catch {};
+    }
+
     var watcher: FileWatcher = undefined;
     var build: [build_digest_len]u8 = undefined;
-    var workers_run: bool = undefined;
     {
         const lock = try project_generate(gpa, .{
             .registry_check = false,
@@ -1269,10 +1324,11 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
         // Watched from before the first compile, which takes the longest:
         // a file saved during it is a change the loop below then finds.
         watcher = try FileWatcher.init(gpa, actions_dir);
-        try stdout.print("[server]  building...\n", .{});
+        // Before what takes the longest: with nothing said it looks stuck.
+        try stdout.writeAll("building\n");
         try server_compile(gpa, .server, .Debug, .baseline);
         build = manifest_digest() orelse return error.ManifestInvalid;
-        workers_run = try manifest_has_worker(gpa);
+        try stdout.print("built: {}\n", .{try manifest_counts(gpa)});
     }
 
     // Handlers reach the signal's flag, not the server: installed
@@ -1289,7 +1345,6 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
         .address = address,
         .address_given = args.address,
         .build = build,
-        .workers_run = workers_run,
         .server = null,
         .starting = null,
         .running_said = false,
@@ -1313,7 +1368,7 @@ fn dev_run(
     dev: *DevProcesses,
     watcher: *FileWatcher,
 ) !void {
-    try dev.start_or_wait(null);
+    try dev.start_or_wait(false);
     try dev_watch_loop(gpa, deadline, dev, watcher);
 }
 
@@ -1397,10 +1452,6 @@ const DevProcesses = struct {
     /// not read from the files at a change: `check` may have written them
     /// again since.
     build: [build_digest_len]u8,
-    /// The project has a worker (`manifest_has_worker`), as of the last
-    /// scan: the server starts its worker processes (it reads the same
-    /// fact from its build, `App.has_workers`).
-    workers_run: bool,
     server: ?ServerChild,
     /// The handlers are starting: their process has not told the server
     /// that it is ready. A server that was just started holds who asks for
@@ -1413,11 +1464,11 @@ const DevProcesses = struct {
 
     const Starting = struct {
         since_ns: i128,
-        /// What a saved file had restarted, said once it serves; null at
-        /// the start of `dev`. The first server that serves is said to be
-        /// running, whichever it is: the start's may have been refused
+        /// For a file that was saved, which is said once it serves; and
+        /// not at the start of `dev`. The first server that serves is said
+        /// to listen, whichever it is: the start's may have been refused
         /// (`start_or_wait`).
-        reloaded: ?Reloaded,
+        rebuilt: bool,
         /// Said once each, however long it lasts.
         failed_said: bool = false,
         slow_said: bool = false,
@@ -1440,7 +1491,7 @@ const DevProcesses = struct {
     /// migration that failed, or was changed after it was applied): what
     /// to do about it is most often in a file, so `dev` goes on with no
     /// server and tries again at the next save.
-    fn start_or_wait(dev: *DevProcesses, reloaded: ?Reloaded) !void {
+    fn start_or_wait(dev: *DevProcesses, rebuilt: bool) !void {
         dev.starting = null;
         dev.start() catch |err| switch (err) {
             error.ServerExitedBeforeReady => {
@@ -1452,7 +1503,7 @@ const DevProcesses = struct {
             },
             else => return err,
         };
-        dev.starting = .{ .since_ns = std.time.nanoTimestamp(), .reloaded = reloaded };
+        dev.starting = .{ .since_ns = std.time.nanoTimestamp(), .rebuilt = rebuilt };
     }
 
     /// A server that stopped on its own has found something wrong, and
@@ -1532,15 +1583,18 @@ const DevProcesses = struct {
         const starting = if (dev.starting) |*starting| starting else return;
         switch (sidecars_status(dev.server.?.port)) {
             .ready => {
-                const reloaded = starting.reloaded;
+                const rebuilt = starting.rebuilt;
                 dev.starting = null;
-                if (dev.running_said) return dev.reloaded_print(reloaded.?);
+                if (dev.running_said) {
+                    assert(rebuilt);
+                    return stdout_say("rebuilt\n", .{});
+                }
                 dev.running_said = true;
                 try stdout_say(
                     \\
-                    \\  Tiger Web running on {}
+                    \\  listening on {}
                     \\  {}
-                    \\  Watching src/ for changes...
+                    \\  watching src/
                     \\
                     \\
                 , .{ dev.url(), start_address.DevReached{ .address = dev.address } });
@@ -1574,21 +1628,6 @@ const DevProcesses = struct {
         return .{ .address = dev.address };
     }
 
-    fn reloaded_print(dev: *const DevProcesses, reloaded: Reloaded) !void {
-        try stdout_say("[watch]   {s}\n", .{
-            switch (reloaded) {
-                .sidecar => if (dev.workers_run)
-                    "sidecar and worker processes restarted"
-                else
-                    "sidecar restarted",
-                .server_and_sidecar => if (dev.workers_run)
-                    "server rebuilt, server, sidecar and worker processes restarted"
-                else
-                    "server rebuilt, server and sidecar restarted",
-            },
-        });
-    }
-
     /// The server: as it stops it kills the processes it started.
     /// Idempotent.
     fn stop(dev: *DevProcesses) void {
@@ -1597,16 +1636,31 @@ const DevProcesses = struct {
     }
 };
 
-/// Whether the project has a worker: an annotation of phase `worker` in
-/// the manifest the last scan wrote. `dev` starts no worker process for
-/// a project with none, as a supervised server starts none for it
-/// (`App.has_workers`, compiled from the same scan).
-fn manifest_has_worker(gpa: std.mem.Allocator) !bool {
+/// What the last scan found in src/, as it is said after a build: the
+/// actions, and the workers and crons when there are some.
+const Counts = struct {
+    actions: u32 = 0,
+    workers: u32 = 0,
+    crons: u32 = 0,
+
+    pub fn format(counts: Counts, comptime _: []const u8, _: anytype, writer: anytype) !void {
+        try one_write(writer, "", counts.actions, "action");
+        if (counts.workers > 0) try one_write(writer, ", ", counts.workers, "worker");
+        if (counts.crons > 0) try one_write(writer, ", ", counts.crons, "cron");
+    }
+
+    fn one_write(writer: anytype, before: []const u8, count: u32, word: []const u8) !void {
+        const plural = if (count == 1) "" else "s";
+        try writer.print("{s}{d} {s}{s}", .{ before, count, word, plural });
+    }
+};
+
+fn manifest_counts(gpa: std.mem.Allocator) !Counts {
     const content = try std.fs.cwd().readFileAlloc(gpa, manifest_path, generated_size_max);
     defer gpa.free(content);
 
     // Only the phases are read; the scanner wrote and checked the rest.
-    const Manifest = struct { annotations: []const struct { phase: []const u8 } };
+    const Manifest = struct { annotations: []const struct { phase: scanner.Phase } };
     const parsed = std.json.parseFromSlice(Manifest, gpa, content, .{
         .ignore_unknown_fields = true,
     }) catch |err| {
@@ -1618,10 +1672,19 @@ fn manifest_has_worker(gpa: std.mem.Allocator) !bool {
     };
     defer parsed.deinit();
 
-    for (parsed.value.annotations) |annotation| {
-        if (std.mem.eql(u8, annotation.phase, @tagName(scanner.Phase.worker))) return true;
-    }
-    return false;
+    // An action has one `[handle]`, and so has a cron, beside its own
+    // phase. A worker has its own alone.
+    var counts: Counts = .{};
+    var handles: u32 = 0;
+    for (parsed.value.annotations) |annotation| switch (annotation.phase) {
+        .execute => handles += 1,
+        .worker => counts.workers += 1,
+        .cron => counts.crons += 1,
+        .translate, .prefetch, .render => {},
+    };
+    assert(handles >= counts.crons);
+    counts.actions = handles - counts.crons;
+    return counts;
 }
 
 /// The project's server, running as a child process.
@@ -1823,10 +1886,6 @@ fn dev_watch_loop(
         try dev.server_check();
         if (shutdown_requested.load(.acquire)) return;
 
-        try stdout.print(
-            "[watch]   change detected, rebuilding...\n",
-            .{},
-        );
         dev_reload(gpa, dev) catch |err| switch (err) {
             error.ServerBuildFailed, error.ScanFailed => {
                 if (shutdown_requested.load(.acquire)) return;
@@ -1842,8 +1901,6 @@ fn dev_watch_loop(
         };
     }
 }
-
-const Reloaded = enum { sidecar, server_and_sidecar };
 
 /// The newest assertion's record in `tiger_web.db.failures`, said: its action,
 /// its reference and its text, which says where the assertion is. A file
@@ -1904,27 +1961,18 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
     }) catch return error.ScanFailed;
     defer lock.release();
 
-    // Read now, taken when the processes are restarted: a compile that
-    // fails leaves the processes, and what they were started for, as
-    // they are.
-    const workers_run = try manifest_has_worker(gpa);
-
     const build = manifest_digest() orelse return error.ManifestInvalid;
 
     if (std.mem.eql(u8, &dev.build, &build) and dev.server != null) {
-        // The digest covers the manifest: the same one is the same
-        // annotations, a worker's among them.
-        assert(workers_run == dev.workers_run);
         try dev.sidecars_restart();
-        dev.starting = .{ .since_ns = std.time.nanoTimestamp(), .reloaded = .sidecar };
+        dev.starting = .{ .since_ns = std.time.nanoTimestamp(), .rebuilt = true };
         return;
     }
 
     try server_compile(gpa, .server, .Debug, .baseline);
     dev.stop();
     dev.build = build;
-    dev.workers_run = workers_run;
-    try dev.start_or_wait(.server_and_sidecar);
+    try dev.start_or_wait(true);
 }
 
 // =============================================================

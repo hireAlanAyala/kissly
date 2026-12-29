@@ -1059,7 +1059,7 @@ pub fn WalType(comptime Operation: type) type {
                 log.warn("{s}: its directory could not be synced ({}): a machine failure " ++
                     "now may lose the new log's name", .{ path, err });
             };
-            log.info("created new WAL", .{});
+            log.debug("created new WAL", .{});
 
             var recovery = Recovery{ .entries = 1 };
             if (identity.marker_op > 0) {
@@ -1203,7 +1203,7 @@ pub fn WalType(comptime Operation: type) type {
                 marker_missing_report(identity.marker_op, scan.op_last);
             }
             const op_last = @max(scan.op_last, identity.marker_op);
-            log.info("recovered: entries={d} next_op={d}", .{ scan.entries, op_last + 1 });
+            log.debug("recovered: entries={d} next_op={d}", .{ scan.entries, op_last + 1 });
             return .{
                 .op = op_last + 1,
                 .parent = scan.checksum_last,

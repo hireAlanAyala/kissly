@@ -182,8 +182,7 @@ build without the migration does not start on it any more.
   with none missing. `0001_initial.sql` makes the first tables.
 - It runs once per database. Never edit one that was applied anywhere
   that matters: write the next one. On your own machine, `tiger-web
-  schema reset` deletes the database, and `dev` makes a new
-  one.
+  reset` deletes the database, and `dev` makes a new one.
 - It is one transaction with its record: applied whole, or not at all.
   It holds no `BEGIN`, `COMMIT`, `ATTACH` or `PRAGMA`.
 - When two are pending and the second fails, the first stays applied. If

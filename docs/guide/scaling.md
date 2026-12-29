@@ -7,8 +7,11 @@ handler: [find which](build-dev-deploy.md#when-a-page-is-slow) first.
 ## What one server does
 
 The server runs on one core of the machine, and your handlers on a
-second. A third and more help only if you have [workers](workers.md): each
-worker process runs one worker at a time (`--workers`).
+second. With one core they take turns on it and answer less than half as
+much: on a rented server, nine pages to one save, 13,000 requests a second
+where two cores answered 31,000. A third and more help only if you have
+[workers](workers.md): each worker process runs one worker at a time
+(`--workers`).
 
 On a fast desktop machine the example shop answered between 14,000 and
 84,000 requests a second: the most for a page of one row, the least for an

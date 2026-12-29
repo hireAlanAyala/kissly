@@ -36,9 +36,9 @@ That takes 1 to 7 minutes, and nothing is printed for most of it. Later
 runs are much shorter. When it says
 
 ```
-  Tiger Web running on http://localhost:38211
+  listening on http://localhost:38211
   Only this machine reaches it. For a phone, or in a container: --address=0.0.0.0
-  Watching src/ for changes...
+  watching src/
 ```
 
 open the address it gives (the port is another at each start;
@@ -251,7 +251,7 @@ In `src/list_items.ts`, change `<h1>Items</h1>` to
 `<h1>What shall we eat?</h1>` and save. When `dev` says
 
 ```
-[watch]   sidecar restarted
+rebuilt
 ```
 
 reload the page. (The **sidecar** is the process that runs your
@@ -389,8 +389,8 @@ The row's id is the server's, so it goes in an attribute, `data-id`,
 and the handler reads it from there.
 
 Save. `dev` compiles the server again, as there is a new action and a
-new query, which takes a few seconds. When it says that the server and
-sidecar restarted, reload the page and vote. The
+new query, which takes a few seconds. When it says `rebuilt`, reload the
+page and vote. The
 count goes up, in both windows, and the most votes come first. Vote for
 the same item again: "You have already voted for Milk."
 
@@ -431,8 +431,7 @@ The build cannot see every mistake. Here is one it accepts. In
     vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1 AND visitor = ?2", [ctx.visitor, ctx.id]),
 ```
 
-Save. When `dev` says that the server and sidecar restarted, reload the
-page, and vote for an item you have voted for. `handle` now finds no
+Save. When `dev` says `rebuilt`, reload the page, and vote for an item you have voted for. `handle` now finds no
 earlier vote, and writes a second one. The database refuses it. The
 page says "This could not be done" and "Nothing was changed", the count
 stays as it was, and under `dev` the page also shows why:

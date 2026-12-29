@@ -843,6 +843,7 @@ comptime {
     _ = @import("project_tests_reasons.zig");
     _ = @import("project_tests_places.zig");
     _ = @import("project_tests_guide.zig");
+    _ = @import("project_tests_one_processor.zig");
 }
 
 test "scaffolded project: its own operations are executed and recorded" {
@@ -1147,6 +1148,13 @@ fn expect_failure_recorded(
     const listing = try shell.exec_stdout("{cli} failures", .{ .cli = cli_exe });
     try std.testing.expect(std.mem.indexOf(u8, listing, reference_hex) != null);
     try std.testing.expect(std.mem.indexOf(u8, listing, ".request_stamp") != null);
+    // A reader that has gone (`failures | head`) is no mistake of the
+    // command's: nothing is said, and it exits 0.
+    const piped = try shell.exec_raw("sh -c {script} {cli}", .{
+        .script = "{ sleep 1; \"$0\" failures; echo \"exit $?\" >&2; } | true",
+        .cli = cli_exe,
+    });
+    try std.testing.expectEqualStrings("exit 0\n", piped.stderr);
     const shown = try shell.exec_stdout(
         "{cli} failures {prefix}",
         .{ .cli = cli_exe, .prefix = reference_hex[0..12] },
@@ -3437,7 +3445,7 @@ test "scaffolded project: dev reloads an edited handler and rebuilds for a new o
     // the new server is ready, which is before its sidecar has paired
     // and served the page above, but a `dev` held up by a loaded machine
     // may say it after: waited for, not read once.
-    try dev.wait_until_log_count("server rebuilt", 1);
+    try dev.wait_until_log_count("rebuilt\n", 2);
     const log_text = try dev.log_read();
     try std.testing.expect(std.mem.indexOf(u8, log_text, "panic") == null);
     try std.testing.expect(std.mem.indexOf(u8, log_text, "[server]  exited") == null);
@@ -3453,7 +3461,7 @@ test "scaffolded project: dev reloads an edited handler and rebuilds for a new o
 
 /// `dev` says where the site is, and in the next line who reaches it.
 fn said_at(dev: *ProjectServer, reached: []const u8) !void {
-    const line = try dev.shell.fmt("Tiger Web running on http://localhost:{d}\n  {s}\n", .{
+    const line = try dev.shell.fmt("listening on http://localhost:{d}\n  {s}\n", .{
         dev.port, reached,
     });
     try dev.wait_until_log_count(line, 1);
@@ -3535,7 +3543,7 @@ test "scaffolded project: a sidecar restart fails a running worker and reruns no
     const slow_failed = "failed:no_answer:slow";
     try handler_edit(shell, dir, "src/list_items.ts", "No items yet", "Nothing here yet");
     try dev.wait_until_log_count("[shm] polling started", 2);
-    try dev.wait_until_log_count("sidecar and worker processes restarted", 1);
+    try dev.wait_until_log_count("rebuilt\n", 1);
     try dev.wait_until_body(.GET, "/", slow_failed);
 
     // Each ran once, the one cut off too, and none runs again after it.
@@ -3547,7 +3555,7 @@ test "scaffolded project: a sidecar restart fails a running worker and reruns no
     // And a restart with nothing running ends nothing and runs nothing.
     try handler_edit(shell, dir, "src/list_items.ts", "Nothing here yet", "Empty");
     try dev.wait_until_log_count("[shm] polling started", 3);
-    try dev.wait_until_log_count("sidecar and worker processes restarted", 2);
+    try dev.wait_until_log_count("rebuilt\n", 2);
     try dev.wait_until_body(.GET, "/", slow_failed);
     std.time.sleep(sidecar_settle_ms * std.time.ns_per_ms);
     try std.testing.expectEqual(@as(u32, 1), try worker_runs_count(shell, dir, "stamp"));
@@ -3668,7 +3676,7 @@ test "scaffolded project: dev's reload has its server replace every sidecar proc
     const workers_first = try role_processes_wait(shell, server, "worker", 2, &.{});
 
     try handler_edit(shell, dir, "src/list_items.ts", "No items yet", "Nothing here yet");
-    try dev.wait_until_log_count("sidecar and worker processes restarted", 1);
+    try dev.wait_until_log_count("rebuilt\n", 1);
     try dev.wait_until_body(.GET, "/", "Nothing here yet");
 
     // Each process is a new one, and each group before is gone whole.
@@ -3816,18 +3824,16 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     try shell.pushd(project);
     defer shell.popd();
 
-    // `schema` is a command of the project's server, which the CLI
+    // `reset` is a command of the project's server, which the CLI
     // does not hold. Before a build there is no server to pass it to,
     // and the CLI says so instead of calling it an unknown command.
-    const schema_command = "{cli} schema --data=forwarded reset";
-    const forwarded = "forwarded/tiger_web.db";
-    try shell.cwd.makeDir("forwarded");
-    try shell.cwd.writeFile(.{ .sub_path = forwarded, .data = "" });
-    const unbuilt = try shell.exec_raw(schema_command, .{ .cli = cli_exe });
+    const reset_line = "{cli} reset";
+    const database = "tiger_web.db";
+    try shell.cwd.writeFile(.{ .sub_path = database, .data = "{}\n" });
+    const unbuilt = try shell.exec_raw(reset_line, .{ .cli = cli_exe });
     try std.testing.expect(unbuilt.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), unbuilt.term.Exited);
     try std.testing.expect(std.mem.indexOf(u8, unbuilt.stderr, "tiger-web build") != null);
-    try shell.cwd.access(forwarded, .{});
     // The server `dev` runs would do too, for this one and for
     // `failures`: with neither, the CLI names both ways to have one.
     try std.testing.expect(std.mem.indexOf(u8, unbuilt.stderr, "tiger-web dev") != null);
@@ -3840,25 +3846,39 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     try shell.exec("{cli} build", .{ .cli = cli_exe });
 
     // After it, the same command line is the server's: its output and
-    // its exit code, and the database it deleted.
-    const built = try shell.exec_raw(schema_command, .{ .cli = cli_exe });
-    try std.testing.expect(built.term == .Exited);
-    try std.testing.expectEqual(@as(u8, 0), built.term.Exited);
-    try std.testing.expect(std.mem.indexOf(u8, built.stdout, "deleted " ++ forwarded) != null);
-    try std.testing.expectError(error.FileNotFound, shell.cwd.access(forwarded, .{}));
+    // its exit code. The file is no database: it is kept, and nothing is
+    // left beside it. (`project_tests_files.zig` has it delete one.)
+    const built = try shell.exec_raw(reset_line, .{ .cli = cli_exe });
+    try std.testing.expectEqual(@as(u8, 1), built.term.Exited);
+    try std.testing.expect(std.mem.indexOf(u8, built.stderr, "is not a database") != null);
+    try shell.cwd.access(database, .{});
+    try std.testing.expectError(error.FileNotFound, shell.cwd.access(database ++ ".wal", .{}));
 
-    // Not a database: the file is kept, and nothing is left beside it.
-    try shell.cwd.writeFile(.{ .sub_path = forwarded, .data = "{}\n" });
-    const wrong = try shell.exec_raw(schema_command, .{ .cli = cli_exe });
-    try std.testing.expectEqual(@as(u8, 1), wrong.term.Exited);
-    try std.testing.expect(std.mem.indexOf(u8, wrong.stderr, "is not a database") != null);
-    try shell.cwd.access(forwarded, .{});
-    try std.testing.expectError(error.FileNotFound, shell.cwd.access(forwarded ++ ".wal", .{}));
+    // The command it was until 2026-12-28, whatever came after it.
+    const gone = try shell.exec_raw("{cli} schema --data=. reset", .{ .cli = cli_exe });
+    try std.testing.expectEqual(@as(u8, 1), gone.term.Exited);
+    try std.testing.expect(std.mem.indexOf(u8, gone.stderr, "write `tiger-web reset`") != null);
 
-    // The one that applied a file is gone: a start makes the tables.
-    const apply = try shell.exec_raw("{cli} schema --data=forwarded apply", .{ .cli = cli_exe });
-    try std.testing.expectEqual(@as(u8, 1), apply.term.Exited);
-    try std.testing.expect(std.mem.indexOf(u8, apply.stderr, "A start makes the tables") != null);
+    // `dev` on a site's data says whose it is, before anything is changed:
+    // here before it is refused, for a project with no src/.
+    const site = try shell.fmt("{s}-site", .{project});
+    defer std.fs.cwd().deleteTree(site) catch {};
+
+    try shell.exec("{cli} create --data={site}", .{ .cli = cli_exe, .site = site });
+    const settings = try shell.cwd.readFileAlloc(shell.arena.allocator(), ".tigerweb", 1 << 16);
+    try shell.cwd.writeFile(.{
+        .sub_path = ".tigerweb",
+        .data = try shell.fmt("{s}\ndata = {s}\n", .{ settings, site }),
+    });
+    try shell.cwd.rename("src", "src-away");
+    const warned = try shell.exec_raw("{cli} dev", .{ .cli = cli_exe });
+    try std.testing.expectEqual(@as(u8, 1), warned.term.Exited);
+    const site_warning = "warning: {s}/tiger_web.db is a site's data, and `dev` changes it";
+    try std.testing.expectStringStartsWith(
+        warned.stderr,
+        try shell.fmt(site_warning, .{site}),
+    );
+    try shell.cwd.rename("src-away", "src");
 
     // A command that is neither's is still refused.
     const unknown = try shell.exec_raw("{cli} serve", .{ .cli = cli_exe });
@@ -4607,8 +4627,10 @@ pub const ProjectServer = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" exec \"$0\" dev --port=0 $DEV_FLAGS " ++
-                ">\"$3\" 2>&1",
+            // Its processes say when they pair and poll, which is waited
+            // for (`debugSay`, shm_client.ts).
+            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" TIGERWEB_LOG=debug " ++
+                "exec \"$0\" dev --port=0 $DEV_FLAGS >\"$3\" 2>&1",
             cli_exe,
             zig_exe,
             try toolchain_cache(shell),
@@ -4667,10 +4689,13 @@ pub const ProjectServer = struct {
         std.fs.cwd().deleteFile(try shell.fmt("{s}/port.txt", .{project})) catch {};
         // The port goes to a file of its own: it is the first line of
         // stdout, and the log is written to stderr at the same time.
+        // Which processes paired is said in the log of `debug` alone
+        // (`processes_paired`).
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec \"$0\" start --port=\"$1\" \"$2\" --data=\"$3\" >port.txt 2>>dev.log",
+            "exec \"$0\" start --log=debug --port=\"$1\" \"$2\" --data=\"$3\" " ++
+                ">port.txt 2>>dev.log",
             cli_exe,
             try shell.fmt("{d}", .{port}),
             option,

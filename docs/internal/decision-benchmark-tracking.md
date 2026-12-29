@@ -491,7 +491,7 @@ The dashboard is the tool. The developer is the decision-maker.
 Built into the framework, accessible without assembling an external
 toolchain:
 
-- `tiger-web benchmark` — HTTP throughput + latency (SLA tier) *(Phase D)*
+- `tiger-benchmark` — HTTP throughput + latency (SLA tier) *(Phase D)*
 - `zig build bench` — per-operation ns + algorithmic-kernel throughput
   (pipeline + primitive tiers)
 - `zig build scripts -- bench-calibrate` — regenerate the 3-run

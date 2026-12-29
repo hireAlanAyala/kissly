@@ -1438,7 +1438,7 @@ pub fn SupervisorType(comptime OSType: type) type {
                 assert(pid > 0);
                 assert(id != 0);
                 assert(id != self.id);
-                log.info("spawned sidecar pid={d} role={s} process=0x{x}", .{
+                log.debug("spawned sidecar pid={d} role={s} process=0x{x}", .{
                     pid,
                     @tagName(self.role),
                     id,

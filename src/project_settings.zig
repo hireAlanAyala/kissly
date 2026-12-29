@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const stdx = @import("stdx");
 const failure_record = @import("framework/failure_record.zig");
 const project_root = @import("project_root.zig");
 
@@ -186,52 +187,10 @@ fn line_refuse(
     writer.print("error: .tigerweb:{d}: " ++ format ++ "\n", .{line_number} ++ args) catch {};
 }
 
-/// The one key `key_text` is a misspelling of: the key at the least
-/// edit distance (insert, delete or replace a character), if that is at
-/// most 2 and no other key is as near. Null otherwise.
+/// The one key `key_text` is a misspelling of (`stdx.near`).
 fn key_near(key_text: []const u8) ?Key {
-    // Longer than any key by more than the distance asked for: not near.
-    const key_length_max = 12 + 2;
-    comptime for (std.meta.fieldNames(Key)) |name| {
-        assert(name.len + 2 <= key_length_max);
-    };
-    if (key_text.len > key_length_max) return null;
-
-    var near: ?Key = null;
-    var near_distance: usize = 2 + 1;
-    var near_tied = false;
-    for (std.enums.values(Key)) |key| {
-        const distance = edit_distance(key_length_max, key_text, @tagName(key));
-        if (distance < near_distance) {
-            near = key;
-            near_distance = distance;
-            near_tied = false;
-        } else if (distance == near_distance) {
-            near_tied = true;
-        }
-    }
-    if (near_tied) return null;
-    return near;
-}
-
-/// Levenshtein distance of two strings of at most `length_max` bytes,
-/// one row at a time.
-fn edit_distance(comptime length_max: usize, a: []const u8, b: []const u8) usize {
-    assert(a.len <= length_max);
-    assert(b.len <= length_max);
-    var row: [length_max + 1]usize = undefined;
-    for (row[0 .. b.len + 1], 0..) |*cell, index| cell.* = index;
-    for (a, 0..) |a_byte, a_index| {
-        var diagonal = row[0];
-        row[0] = a_index + 1;
-        for (b, 0..) |b_byte, b_index| {
-            const above = row[b_index + 1];
-            const replace = diagonal + @intFromBool(a_byte != b_byte);
-            row[b_index + 1] = @min(replace, @min(above, row[b_index]) + 1);
-            diagonal = above;
-        }
-    }
-    return row[b.len];
+    const name = stdx.near(std.meta.fieldNames(Key), key_text) orelse return null;
+    return std.meta.stringToEnum(Key, name).?;
 }
 
 test "settings: every key is read, and what is not one is refused" {

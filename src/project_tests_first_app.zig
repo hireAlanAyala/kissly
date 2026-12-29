@@ -193,7 +193,7 @@ test "scaffolded project: dev says it serves only when it does, and when it does
 
     // A saved handler: said once the new process serves it.
     try dir.writeFile(.{ .sub_path = path, .data = try edited(shell, source, "") });
-    try dev.wait_until_log_count("sidecar restarted", 1);
+    try dev.wait_until_log_count("rebuilt\n", 1);
     const reloaded = try dev.request(.GET, "/", null);
     try reloaded.expect_ok();
     try std.testing.expect(std.mem.indexOf(u8, reloaded.body, "Nothing here yet.") != null);
@@ -208,7 +208,7 @@ test "scaffolded project: dev says it serves only when it does, and when it does
     const failed = try dev.request(.GET, "/", null);
     try failed.expect_failure(.nothing_applied);
     try dir.writeFile(.{ .sub_path = path, .data = source });
-    try dev.wait_until_log_count("sidecar restarted", 2);
+    try dev.wait_until_log_count("rebuilt\n", 2);
     const fixed = try dev.request(.GET, "/", null);
     try fixed.expect_ok();
 
@@ -219,7 +219,7 @@ test "scaffolded project: dev says it serves only when it does, and when it does
         .data = try edited(shell, source, "await new Promise((r) => setTimeout(r, 12_000));\n"),
     });
     try dev.wait_until_log_count(said_slow, 1);
-    try dev.wait_until_log_count("sidecar restarted", 3);
+    try dev.wait_until_log_count("rebuilt\n", 3);
     const late = try dev.request(.GET, "/", null);
     try late.expect_ok();
 
@@ -227,7 +227,7 @@ test "scaffolded project: dev says it serves only when it does, and when it does
     const log = try dev.log_read();
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, log, said_failed));
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, log, said_slow));
-    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, log, "running on"));
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, log, "listening on http://"));
     dev.stop();
     try dev_first_start(shell, project, dir, path, source);
 }
@@ -253,7 +253,7 @@ fn dev_first_start(
     const failed = try dev.request(.GET, "/", null);
     try failed.expect_failure(.nothing_applied);
     try dir.writeFile(.{ .sub_path = path, .data = source });
-    try dev.wait_until_log_count("running on", 1);
+    try dev.wait_until_log_count("listening on http://", 1);
     dev.stop();
 
     try dir.writeFile(.{
@@ -265,7 +265,7 @@ fn dev_first_start(
     try dev.wait_until_log_count(said_slow, 1);
     const early = try dev.request(.GET, "/", null);
     try early.expect_failure(.nothing_applied);
-    try dev.wait_until_log_count("running on", 1);
+    try dev.wait_until_log_count("listening on http://", 1);
     const page = try dev.request(.GET, "/", null);
     try page.expect_ok();
 }

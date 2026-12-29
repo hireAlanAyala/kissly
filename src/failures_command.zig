@@ -70,8 +70,8 @@ fn records_find(source: Target, slot_count: u32, found: []Found) []Found {
 /// kind and cause, the operation, what its user was told, and how long
 /// its CALL took (`call_duration_write`). With
 /// `calls`, the call records too, marked `call <n>` and the stage its
-/// CALL waited in where a failure has its kind and cause. Returns how
-/// many lines.
+/// CALL waited in where a failure has its kind and cause. A heading goes
+/// before the first. Returns how many records.
 pub fn list(
     allocator: std.mem.Allocator,
     source: Target,
@@ -93,6 +93,7 @@ pub fn list(
         // Written over since it was found: the server is running.
         if (read != .valid or header.sequence != record.sequence) continue;
         if (header.answered() and !calls) continue;
+        if (listed == 0) try list_heading_write(out);
         try time_write(out, header.time_ms);
         if (header.answered()) {
             try out.print("  {x:0>32}  call {d}  {s}  ", .{
@@ -117,6 +118,14 @@ pub fn list(
         listed += 1;
     }
     return listed;
+}
+
+/// What the columns of `list` are. The first two are as wide as what is
+/// under them; the rest are words apart by two spaces.
+fn list_heading_write(out: anytype) !void {
+    try out.print("{s: <24}  {s: <32}  kind  cause  action  work  what was told  call took\n", .{
+        "time (UTC)", "reference",
+    });
 }
 
 /// Every record of `reference`, oldest first, each in full with its
@@ -1214,6 +1223,8 @@ test "failures command: the listing is newest first, one line each" {
     const count = try list(testing.allocator, writer.target, 4, test_names, false, output.writer());
     try testing.expectEqual(@as(u32, 4), count);
     var lines = std.mem.splitScalar(u8, output.items, '\n');
+    try testing.expectEqualStrings("time (UTC)                reference                         " ++
+        "kind  cause  action  work  what was told  call took", lines.next().?);
     for ([_]u128{ 0xeeee, 0xdddd, 0xcccc, 0xbbbb }) |reference| {
         const line = lines.next().?;
         var hex: [32]u8 = undefined;

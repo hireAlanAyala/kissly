@@ -28,11 +28,12 @@ const database_lock = @import("framework/database_lock.zig");
 const panic_bounded = stdx.panic_bounded;
 const framework_files = @import("framework/files.zig");
 const migrations = @import("framework/migrations.zig");
+const processor = @import("framework/processor.zig");
 const project_shapes = @import("framework/project.zig");
 const protocol = @import("framework/protocol.zig");
 const secrets = @import("framework/secrets.zig");
 const call_text = @import("call_text.zig");
-const schema_command = @import("schema_command.zig");
+const reset_command = @import("reset_command.zig");
 const rescue = @import("rescue.zig");
 const restore_command = @import("restore_command.zig");
 const project_root = @import("project_root.zig");
@@ -53,10 +54,8 @@ const arguments_gone = @import("arguments_gone.zig");
 const Command = arguments.Command;
 pub const StartArgs = arguments.StartArgs;
 const TraceArgs = arguments.TraceArgs;
-pub const BenchmarkArgs = arguments.BenchmarkArgs;
 const FailuresArgs = arguments.FailuresArgs;
 const ReplayArgs = arguments.ReplayArgs;
-const SchemaArgs = arguments.SchemaArgs;
 /// A CALL as text for this build's operations (`failures --export-text`,
 /// `replay *.json`).
 const CallText = call_text.CallTextType(call_text.ProjectType(App));
@@ -106,9 +105,10 @@ pub fn main() !void {
         std.process.exit(1);
     }
     if (std.os.argv.len == 2 and std.mem.eql(u8, std.mem.span(std.os.argv[1]), "--version")) {
-        version_write(std.io.getStdOut().writer()) catch {};
+        std.io.getStdOut().writer().print("{}\n", .{Version{}}) catch {};
         return;
     }
+    help_asked();
     var args = std.process.args();
     const cmd = stdx.flags(&args, Command);
     // From the project's folder, wherever in it the command was typed.
@@ -118,61 +118,40 @@ pub fn main() !void {
         .create => |cli| cmd_create(cli),
         .start => |cli| cmd_start(cli),
         .trace => |cli| cmd_trace(cli),
-        .schema => |cli| cmd_schema(cli),
+        .reset => cmd_reset(),
         .backup => |cli| cmd_copy(.backup, cli.data, cli.file),
         .restore => |cli| cmd_copy(.restore, cli.data, cli.file),
         .failures => |cli| cmd_failures(cli),
         .replay => |cli| cmd_replay(cli),
-        .benchmark => |cli| cmd_benchmark(cli),
     }
 }
 
 /// The version of the `tiger-web` that built this server, and the commit
 /// that was made from: what `tiger-web --version` says of itself.
-fn version_write(writer: anytype) !void {
-    const process = constants.config.process;
-    const commit = process.git_commit orelse [_]u8{'0'} ** 40;
-    try writer.print("tiger-web {} ({s})\n", .{ process.release, commit[0..12] });
-}
-
-fn cmd_benchmark(cli: BenchmarkArgs) void {
-    if (!benchmark_data_thrown_away(cli.port)) std.process.exit(1);
-    const driver = @import("benchmark_driver.zig");
-    driver.run(gpa.allocator(), cli) catch |err| {
-        log.err("benchmark failed: {}", .{err});
-        std.process.exit(1);
-    };
-}
-
-/// Whether the server on `port` said that its data is there to be thrown
-/// away. A load writes rows by the thousand, and into a site's own data
-/// they would stay: said on standard error, and nothing is sent.
-fn benchmark_data_thrown_away(port: u16) bool {
-    const stderr = std.io.getStdErr().writer();
-    const help = "  = help: start one on a new folder, `tiger-web start --development " ++
-        "--data=<folder> --port={d}`, and delete the folder after\n";
-    if (port == 0) {
-        stderr.writeAll("error: --port is the port of a server that runs, and 0 is none\n") catch
-            {};
-        return false;
+/// The log of a start says it too.
+const Version = struct {
+    pub fn format(_: Version, comptime _: []const u8, _: anytype, writer: anytype) !void {
+        const process = constants.config.process;
+        const commit = process.git_commit orelse [_]u8{'0'} ** 40;
+        try writer.print("tiger-web {} ({s})", .{ process.release, commit[0..12] });
     }
-    var answer_buffer: [64]u8 = undefined;
-    const answer = admin.request(port, admin.data_kind_line, &answer_buffer, 5) catch |err| {
-        stderr.print("error: no server on port {d} could be asked what its data is, so nothing " ++
-            "was sent ({s})\n" ++ help, .{ port, @errorName(err), port }) catch {};
-        return false;
-    };
-    const kind = std.meta.stringToEnum(admin.DataKind, answer) orelse .kept;
-    if (kind == .development) return true;
-    stderr.print("error: the server on port {d} was not started with --development, so " ++
-        "nothing was sent\n" ++
-        "  = why: a load writes rows into its database, and they stay\n" ++ help, .{
-        port, port,
-    }) catch {};
-    return false;
+};
+
+/// Typed alone the server says what there is to type, as the CLI does; and
+/// for `help`, a word people try.
+fn help_asked() void {
+    const argv = std.os.argv;
+    if (argv.len < 2) {
+        std.io.getStdErr().writeAll(Command.help) catch {};
+        std.process.exit(1);
+    }
+    if (std.mem.eql(u8, std.mem.span(argv[1]), "help")) {
+        std.io.getStdOut().writeAll(Command.help) catch {};
+        std.process.exit(0);
+    }
 }
 
-/// `tiger-web create <folder>`.
+/// `tiger-web create`.
 fn cmd_create(cli: arguments.CreateArgs) void {
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
@@ -277,8 +256,8 @@ fn needs_check(cli: StartArgs, key: ?[]const u8) ?struct { std.net.Address, []co
 /// silently wrong in a container, where it goes with the container.
 const data_missing = "error: start needs --data=<folder>, the folder the site's data is in\n" ++
     "  = why: which disk it is on, and what is backed up, is yours to say\n" ++
-    "  = help: a new site, once: `tiger-web create /var/lib/shop`, which says the command " ++
-    "that runs it\n";
+    "  = help: a new site, once: `tiger-web create --data=/var/lib/shop`, which says the " ++
+    "command that runs it\n";
 
 /// Server configuration.
 /// No process args, no global state, no exit calls.
@@ -419,6 +398,10 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         not_created_write(stderr, db) catch {};
         return error.StartRefused;
     }
+    if (storage.mark_read() == .resetting) {
+        data_folder.resetting_write(stderr, db) catch {};
+        return error.StartRefused;
+    }
 
     // Now, so that a port that is taken is said now; who calls before the
     // handlers are ready is held (`first_start_check`).
@@ -555,6 +538,9 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         .port = actual_port,
     };
 
+    // Read once, here: what a change of it later does is said there.
+    const processor_one = processor.one();
+
     // The system's process calls, which the supervisor makes: the
     // starts, the reaps, and the kills of the sidecars the server gave
     // up on.
@@ -593,6 +579,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             .admin = admin.Socket.init(actual_port),
             .data = opts.data,
             .development = opts.development,
+            .processor_one = processor_one,
         };
         defer state.admin.deinit();
         defer state.trace_close();
@@ -620,8 +607,8 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             return err;
         };
         server.accepting = true;
-        log_startup_opts(opts, actual_port);
-        log.info("{}", .{listening});
+        log_startup_opts(opts, actual_port, processor_one);
+        listening_say(&listening, opts.development);
         run_loop(&state);
     } else {
         var state = RunState{
@@ -633,6 +620,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             .admin = admin.Socket.init(actual_port),
             .data = opts.data,
             .development = opts.development,
+            .processor_one = processor_one,
         };
         defer state.admin.deinit();
         defer state.trace_close();
@@ -640,8 +628,8 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         try trace_from_start(&state, trace_max_bytes);
         stop_signals_install();
         try tables_open(&state, &tables);
-        log_startup_opts(opts, actual_port);
-        log.info("{}", .{listening});
+        log_startup_opts(opts, actual_port, processor_one);
+        listening_say(&listening, opts.development);
         emit_port(actual_port);
         run_loop(&state);
     }
@@ -690,6 +678,7 @@ fn tables_open(state: *RunState, tables: *const Tables) !void {
         .now_ms = std.time.milliTimestamp(),
     });
     if (refusal_migrate) |refusal| return database_refused(&refusal, tables.db);
+    if (!state.development) try site_mark(stderr, storage, tables.db);
     stop_signals_install();
     storage.ready();
     // SQLite made its two beside the database: from here on, whether all
@@ -794,10 +783,10 @@ fn packs_wire(
     };
     if (bucket != null) {
         try files.bucket_key(&key);
-        log.info("packed files: in the bucket (--pack)", .{});
+        log.debug("packed files: in the bucket (--pack)", .{});
     } else {
         server.bounds.uploads = &files.uploads;
-        log.info("packed files: in {s}" ++ pack_start.folder_suffix ++ " (--development)", .{db});
+        log.debug("packed files: in {s}" ++ pack_start.folder_suffix ++ " (--development)", .{db});
     }
     files.packs.port = port;
     server.packs = &files.packs;
@@ -857,6 +846,9 @@ fn sidecar_env_init(
     env.remove(pack_start.env_key_id);
     env.remove(pack_start.env_secret);
     try supervisor.env_role_put(&env, role);
+    // What its processes say of themselves is a debug server's to log
+    // (`debugSay`, shm_client.ts).
+    if (log_level_runtime == .debug) try env.put("TIGERWEB_LOG", "debug");
     return env;
 }
 
@@ -880,47 +872,80 @@ fn worker_processes_count(opts: ServerOptions) u8 {
     return opts.workers;
 }
 
+/// The most a trace's file takes when nobody says: some minutes of a busy
+/// server, and what a person can still open in a browser. The trace ends
+/// there, and its summary says so.
+const trace_file_max_default = "50mb";
+
+/// The longest trace asked for: an hour. What it bounds: how long a
+/// command left alone goes on, and the server's work for it. A trace of
+/// more is one nobody waits for. An excess is refused, before the server is
+/// asked.
+const trace_seconds_max = 3600;
+
 fn cmd_trace(cli: TraceArgs) void {
     const command = @import("trace_command.zig");
     const stderr = std.io.getStdErr().writer();
-    if (std.mem.endsWith(u8, cli.target, ".json")) {
-        if (cli.max != null) {
-            stderr.print("error: --max is the bound of a trace to make, and {s} is one " ++
-                "made before\n" ++
-                "  = help: leave --max out: tiger-web trace {s}\n", .{
-                cli.target, cli.target,
-            }) catch {};
-            std.process.exit(1);
-        }
-        trace_summary(cli.target, .unknown);
-    }
-    // Parse ":port" target.
-    const port = if (std.mem.startsWith(u8, cli.target, ":"))
-        std.fmt.parseInt(u16, cli.target[1..], 10) catch 0
-    else
-        0;
-    if (port == 0) {
-        stderr.print("error: '{s}': expected the port of a running server, as in :3000, or a " ++
-            "trace, <file>.json\n", .{cli.target}) catch {};
-        std.process.exit(1);
-    }
-    const max = cli.max orelse {
-        stderr.print("error: a trace of a running server needs --max=<size>, the most bytes " ++
-            "its file may take\n" ++
-            "  = help: tiger-web trace --max=50mb :{d}\n", .{port}) catch {};
-        std.process.exit(1);
+    const wanted = trace_wanted(stderr, cli) catch std.process.exit(1);
+    const make = switch (wanted) {
+        .file => |file| trace_summary(file, .unknown),
+        .make => |make| make,
     };
-    // Refused before the server is asked: the server holds the bound
-    // to the same rule (`trace_start`).
-    const max_bytes = trace_size_parse("--max", max) orelse std.process.exit(1);
-
     var path_buffer: [admin.answer_size_max]u8 = undefined;
-    const path, const end = trace_capture(port, max_bytes, &path_buffer);
+    const path, const end = trace_capture(make, &path_buffer);
     trace_summary(path, switch (end) {
-        .stopped => command.Bound{ .not_reached = max_bytes },
-        .limit_reached => command.Bound{ .reached = max_bytes },
+        .stopped => command.Bound{ .not_reached = make.size_max },
+        .limit_reached => command.Bound{ .reached = make.size_max },
         .server_silent => command.Bound.unknown,
     });
+}
+
+const TraceMake = struct { port: u16, seconds: u32, size_max: u64 };
+const TraceWanted = union(enum) { file: []const u8, make: TraceMake };
+
+/// What a line of `tiger-web trace` asks for. Refused before the server is
+/// asked, everything that is missing at once.
+fn trace_wanted(stderr: anytype, cli: TraceArgs) !TraceWanted {
+    const example = "`tiger-web trace --port=3000 --seconds=30`";
+    if (cli.file) |file| {
+        if (!std.mem.endsWith(u8, file, ".json")) {
+            try stderr.print("error: {s} is not a trace: its name ends in .json\n" ++
+                "  = help: to make one of a running server: " ++ example ++ "\n", .{file});
+            return error.Refused;
+        }
+        if (cli.port == null and cli.seconds == null and cli.@"file-max" == null) {
+            return .{ .file = file };
+        }
+        try stderr.print("error: a trace is made of a running server, or {s}, made before, is " ++
+            "read: not both\n" ++
+            "  = help: to read it, `tiger-web trace {s}`\n", .{ file, file });
+        return error.Refused;
+    }
+    if (cli.port == null or cli.seconds == null) {
+        try stderr.print("error: trace needs {s}{s}{s}\n" ++
+            "  = help: " ++ example ++ ", and Ctrl-C ends it earlier. To read a trace made " ++
+            "before, give its file\n", .{
+            if (cli.port == null) "--port=<n>, the port of a running server" else "",
+            if (cli.port == null and cli.seconds == null) ", and " else "",
+            if (cli.seconds == null) "--seconds=<n>, how long to trace" else "",
+        });
+        return error.Refused;
+    }
+    const port, const seconds = .{ cli.port.?, cli.seconds.? };
+    if (port == 0) {
+        try stderr.writeAll("error: --port is the port of a server that runs, and 0 is none\n");
+        return error.Refused;
+    }
+    if (seconds == 0 or seconds > trace_seconds_max) {
+        try stderr.print("error: --seconds is from 1 to {d}, given {d}\n", .{
+            trace_seconds_max, seconds,
+        });
+        return error.Refused;
+    }
+    // The server holds the bound to the same rule (`trace_start`).
+    const size = cli.@"file-max" orelse trace_file_max_default;
+    const size_max = trace_size_parse("--file-max", size) orelse return error.Refused;
+    return .{ .make = .{ .port = port, .seconds = seconds, .size_max = size_max } };
 }
 
 /// Print the summary of the trace at `path`, and exit.
@@ -935,7 +960,7 @@ fn trace_summary(path: []const u8, bound: @import("trace_command.zig").Bound) no
 
 /// How a trace of a running server ended.
 const TraceEnd = enum {
-    /// Ctrl-C, and the server said it stopped.
+    /// Its time was over, or Ctrl-C, and the server said it stopped.
     stopped,
     /// The server stopped it at its bound.
     limit_reached,
@@ -944,16 +969,17 @@ const TraceEnd = enum {
     server_silent,
 };
 
-/// Have the server on `port` write a trace, until Ctrl-C or the bound.
+/// Have a server write a trace, until its time is over, Ctrl-C or the bound.
 /// The file's path, in `path_buffer`, and how it ended. Exits when no
 /// trace was begun. All it says is on stderr: the result is the summary.
 fn trace_capture(
-    port: u16,
-    max_bytes: u64,
+    make: TraceMake,
     path_buffer: *[admin.answer_size_max]u8,
 ) struct { []const u8, TraceEnd } {
+    const port = make.port;
     assert(port != 0);
-    assert(max_bytes >= trace_size_min);
+    assert(make.size_max >= trace_size_min);
+    assert(make.seconds >= 1 and make.seconds <= trace_seconds_max);
 
     // Connect to admin socket.
     var admin_path_buffer: admin.PathBuffer = undefined;
@@ -986,7 +1012,9 @@ fn trace_capture(
 
     // Send start_trace command with max bytes.
     var cmd_buf: [admin.command_size_max]u8 = undefined;
-    const cmd = std.fmt.bufPrint(&cmd_buf, "start_trace {d}\n", .{max_bytes}) catch unreachable;
+    const cmd = std.fmt.bufPrint(&cmd_buf, "start_trace {d}\n", .{
+        make.size_max,
+    }) catch unreachable;
     _ = std.posix.sendto(fd, cmd, std.posix.MSG.NOSIGNAL, null, 0) catch |err| {
         stderr.print("error: the server on port {d} ended before it was asked to trace: {s}\n", .{
             port, @errorName(err),
@@ -1007,8 +1035,8 @@ fn trace_capture(
     if (!std.mem.startsWith(u8, resp, started)) {
         std.process.exit(1);
     }
-    stderr.print("tracing... press Ctrl-C to stop\n", .{}) catch {};
-    const end = trace_wait(fd);
+    stderr.print("tracing for {d} s. Ctrl-C ends it earlier\n", .{make.seconds}) catch {};
+    const end = trace_wait(fd, make.seconds);
     stderr.print("{s}\n", .{switch (end) {
         .stopped => "stopped",
         .limit_reached => "stopped: the trace reached its bound",
@@ -1018,9 +1046,9 @@ fn trace_capture(
     return .{ resp[started.len..], end };
 }
 
-/// Wait for Ctrl-C, then have the server stop the trace; or for the
-/// server's word that it reached its bound.
-fn trace_wait(fd: std.posix.fd_t) TraceEnd {
+/// Wait until the time is over, or for Ctrl-C, then have the server stop
+/// the trace; or for the server's word that it reached its bound.
+fn trace_wait(fd: std.posix.fd_t, seconds: u32) TraceEnd {
     // Wait for Ctrl-C (SIGINT).
     const handler = struct {
         var stop: bool = false;
@@ -1048,7 +1076,11 @@ fn trace_wait(fd: std.posix.fd_t) TraceEnd {
     // The server says nothing until it is asked, unless the bound is
     // reached or it is gone: then the wait is over too.
     var polled = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 }};
-    while (!handler.stop) {
+    var time_os: TimeOS = .{};
+    const time = time_os.time();
+    const begun = time.monotonic();
+    const wait_ns = @as(u64, seconds) * std.time.ns_per_s;
+    while (!handler.stop and time.monotonic().duration_since(begun).ns < wait_ns) {
         const ready = std.posix.poll(&polled, 100) catch return .server_silent;
         if (ready > 0) break;
     } else {
@@ -1080,9 +1112,13 @@ pub const RecordCommand = union(enum) {
 };
 
 fn cmd_failures(cli: FailuresArgs) void {
-    failures_run(gpa.allocator(), cli) catch |err| {
-        std.io.getStdErr().writer().print("error: {}\n", .{err}) catch {};
-        std.process.exit(1);
+    failures_run(gpa.allocator(), cli) catch |err| switch (err) {
+        // Whoever reads it has enough: `tiger-web failures | head -5`.
+        error.BrokenPipe => {},
+        else => {
+            std.io.getStdErr().writer().print("error: {}\n", .{err}) catch {};
+            std.process.exit(1);
+        },
     };
 }
 
@@ -1161,6 +1197,10 @@ const RecordNamed = struct {
 
     fn reference_like(word: []const u8) bool {
         if (word.len < @import("failures_command.zig").prefix_min or word.len > 32) return false;
+        return digits_only(word);
+    }
+
+    fn digits_only(word: []const u8) bool {
         for (word) |digit| if (!std.ascii.isHex(digit)) return false;
         return true;
     }
@@ -1178,6 +1218,33 @@ fn data_of(given: ?[]const u8) ?[]const u8 {
     return null;
 }
 
+/// No record was found by the reference that was typed.
+fn lookup_refused_write(
+    stderr: anytype,
+    named: *const RecordNamed,
+    prefix: []const u8,
+    err: @import("failures_command.zig").LookupError,
+) !void {
+    switch (err) {
+        error.PrefixInvalid => try stderr.print("error: `{s}` is no reference\n" ++
+            "  = help: " ++ reference_help ++ "\n", .{prefix}),
+        error.NotFound => try stderr.print("error: {s}: '{s}': no record has this reference\n" ++
+            "  = why: only the newest failures are kept, as many as `failures_max` in " ++
+            ".tigerweb says\n" ++
+            "  = help: `tiger-web failures{s}{s}` lists them\n", .{
+            named.path,
+            prefix,
+            if (named.again.len == 0) "" else " ",
+            std.mem.trimRight(u8, named.again, " "),
+        }),
+        error.Ambiguous => try stderr.print("error: {s}: '{s}': more than one record's " ++
+            "reference begins so\n  = help: give more digits\n", .{ named.path, prefix }),
+    }
+}
+
+const reference_help = "a reference is 32 digits, 0 to 9 and a to f, and is given by its first " ++
+    "8 or more";
+
 /// The record's file, open to be read. Null when it is not one, and why is
 /// said on `stderr`.
 fn record_open(stderr: anytype, named: *const RecordNamed) !?std.fs.File {
@@ -1191,6 +1258,11 @@ fn record_open(stderr: anytype, named: *const RecordNamed) !?std.fs.File {
         };
         if (!missing) {
             try stderr.print("error: {s}: {}\n", .{ path, err });
+        } else if (named.data == null and named.reference == null and
+            RecordNamed.digits_only(path))
+        {
+            try stderr.print("error: `{s}` is too short for a reference\n" ++
+                "  = help: " ++ reference_help ++ "\n", .{path});
         } else if (named.data == null) {
             try stderr.print("error: {s} is not there\n" ++ named_help, .{path});
         } else {
@@ -1202,9 +1274,9 @@ fn record_open(stderr: anytype, named: *const RecordNamed) !?std.fs.File {
     };
     errdefer file.close();
 
-    var beginning: [schema_command.sqlite_header.len]u8 = undefined;
+    var beginning: [reset_command.sqlite_header.len]u8 = undefined;
     const len = try file.preadAll(&beginning, 0);
-    if (!std.mem.eql(u8, beginning[0..len], schema_command.sqlite_header)) return file;
+    if (!std.mem.eql(u8, beginning[0..len], reset_command.sqlite_header)) return file;
     try stderr.print("error: {s} is a database, not its failure record\n" ++
         "  = help: name the folder it is in: --data={s}\n", .{
         path, std.fs.path.dirname(path) orelse ".",
@@ -1243,11 +1315,8 @@ fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
     };
     var header: failure_record.SlotHeader = undefined;
     _ = command.lookup(source, slot_count, prefix, &header) catch |err| {
-        try stderr.print("error: {s}: '{s}': {s}\n", .{ path, prefix, switch (err) {
-            error.PrefixInvalid => "a reference is 8 to 32 hex digits",
-            error.NotFound => "no record has this reference",
-            error.Ambiguous => "more than one record's reference begins so: give more digits",
-        } });
+        try lookup_refused_write(stderr, &named, prefix, err);
+
         std.process.exit(1);
     };
     try failures_reference_run(allocator, cli, source, slot_count, names, path, header.reference);
@@ -1509,11 +1578,8 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
     const reference = if (named.reference) |prefix| reference: {
         var header: failure_record.SlotHeader = undefined;
         _ = command.lookup(source, slot_count, prefix, &header) catch |err| {
-            try stderr.print("error: {s}: '{s}': {s}\n", .{ path, prefix, switch (err) {
-                error.PrefixInvalid => "a reference is 8 to 32 hex digits",
-                error.NotFound => "no record has this reference",
-                error.Ambiguous => "more than one record's reference begins so: give more digits",
-            } });
+            try lookup_refused_write(stderr, &named, prefix, err);
+
             return .refused;
         };
         break :reference header.reference;
@@ -1677,23 +1743,24 @@ fn replay_text_read(
     return .{ .call = frame[0..imported.len], .answer = imported.answer };
 }
 
-/// `tiger-web schema [--data=<folder>] reset`.
-pub fn cmd_schema(cli: SchemaArgs) void {
+/// `tiger-web reset`: the project's own data, and no other.
+fn cmd_reset() void {
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
-    if (!std.mem.eql(u8, cli.action, "reset")) {
-        stderr.print("error: unknown schema action '{s}': the only one is `reset`. A start " ++
-            "makes the tables, from schema.sql and migrations/\n", .{cli.action}) catch {};
+    const settings = project_settings_read() orelse {
+        stderr.writeAll("error: reset deletes a project's development data, and this folder is " ++
+            "in no project\n" ++
+            "  = help: go to the project's folder, and give it again\n") catch {};
         std.process.exit(1);
-    }
-    const data = data_of(cli.data) orelse std.process.exit(1);
+    };
     var arena = std.heap.ArenaAllocator.init(gpa.allocator());
     defer arena.deinit();
 
-    schema_command.reset(arena.allocator(), stdout.any(), stderr.any(), data) catch |err| {
+    const folder = settings.data();
+    reset_command.reset(arena.allocator(), stdout.any(), stderr.any(), folder) catch |err| {
         switch (err) {
             error.Refused => {}, // Said by `reset`.
-            else => log.err("schema reset: {}", .{err}),
+            else => log.err("reset: {}", .{err}),
         }
         std.process.exit(1);
     };
@@ -1706,7 +1773,7 @@ pub fn cmd_schema(cli: SchemaArgs) void {
 /// trace would stop before it began.
 const trace_size_min: u64 = Trace.trace_span_size_max;
 
-/// The bound of a trace file, `trace --max` and `start --trace-max`
+/// The bound of a trace file, `trace --file-max` and `start --trace-max`
 /// alike: a size string (e.g. "50mb", "100kb", "1gb", or bytes) to
 /// bytes, at least `trace_size_min`. Null when refused, said in the log
 /// under the flag's name.
@@ -1790,7 +1857,19 @@ fn resolve_port(listen_fd: IO.fd_t, requested: u16) u16 {
     return bound_addr.getPort();
 }
 
-fn log_startup_opts(opts: ServerOptions, actual_port: u16) void {
+/// The line that says the site answers, at every `--log` level: a
+/// deployment waits for it, and with `--log=warn` one waited in vain. So
+/// it is no line of the log's. Of a development server it is one: `dev`
+/// says where it is reached itself.
+fn listening_say(listening: *const start_address.Listening, development: bool) void {
+    if (development) return log.info("{}", .{listening.*});
+    std.io.getStdErr().writer().print("{}\n", .{listening.*}) catch {};
+}
+
+/// What a person looks for in the log of a start is which release it is,
+/// where the data is and what is kept of failures (`failure_record.zig`);
+/// the rest is ours.
+fn log_startup_opts(opts: ServerOptions, actual_port: u16, processor_one: bool) void {
     // cp-discipline: from tigerbeetle@5d934474:src/tigerbeetle/main.zig:331-334.
     // Stamps the binary's identity at startup. release_client_min is the
     // minimum compatible adapter package version (TigerWeb's analog to TB's
@@ -1799,34 +1878,37 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16) void {
     // on startup (currently multiversion code is present but not invoked
     // by main; logging it requires a `Multiversion.releases_bundled()`
     // call site, which lands with the multiversion-loader phase).
-    log.info("release={}", .{constants.config.process.release});
-    log.info("release_client_min={}", .{constants.config.process.release_client_min});
-    log.info("git_commit={?s}", .{constants.config.process.git_commit});
+    log.info("{}", .{Version{}});
+    log.debug("release_client_min={}", .{constants.config.process.release_client_min});
+    log.debug("git_commit={?s}", .{constants.config.process.git_commit});
     log.info("data: {s}", .{opts.data});
     if (failures_max_of(&opts) catch unreachable == 0) {
         log.info("failure record: none (failures_max = 0 in .tigerweb)", .{});
     }
-    log.info("tick_interval={d}ms connections={d}", .{
+    log.debug("tick_interval={d}ms connections={d}", .{
         tick_ns / std.time.ns_per_ms,
         Server.connections_max,
     });
-    log.info("log: {s} (--log)", .{@tagName(opts.log)});
+    if (processor_one) {
+        log.info("one processor: the server and its handlers take turns on it", .{});
+    }
+    log.debug("log: {s} (--log)", .{@tagName(opts.log)});
     // One that is made is said as it begins (`trace_start`).
-    if (!opts.trace) log.info("trace: none (--trace)", .{});
+    if (!opts.trace) log.debug("trace: none (--trace)", .{});
     if (opts.sidecar != null or sidecar_supervised(opts)) {
         // Not "paired": that is when one connects and passes the
         // handshake, which the server logs then.
         var path_buffer: SidecarPathBuffer = undefined;
-        log.info("sidecar: expected on {s}", .{
+        log.debug("sidecar: expected on {s}", .{
             opts.sidecar orelse sidecar_path_default(&path_buffer, actual_port),
         });
         if (App.has_workers) {
             if (sidecar_supervised(opts)) {
-                log.info("worker processes: {d} (--workers), each runs one run at a time", .{
+                log.debug("worker processes: {d} (--workers), each runs one run at a time", .{
                     worker_processes_count(opts),
                 });
             } else {
-                log.info(
+                log.debug(
                     "worker processes: those that connect with TIGERWEB_ROLE=worker, at most {d}",
                     .{constants.worker_processes_max},
                 );
@@ -1848,7 +1930,7 @@ fn not_created_write(w: anytype, db: []const u8) !void {
     try w.print("error: {s} was not made by `tiger-web create`\n" ++
         "  = why: it has no tables, and a start on it would be a new, empty site\n" ++
         "  = help: if this is the wrong folder, correct --data. A new site is made in a folder " ++
-        "of its own: `tiger-web create <folder>`. Nothing was changed\n", .{db});
+        "of its own: `tiger-web create --data=<folder>`. Nothing was changed\n", .{db});
 }
 
 /// Why the server does not start on this database, as the last thing
@@ -1860,6 +1942,16 @@ fn database_refused(refusal: *const migrations.Refusal, db: []const u8) error{St
     migrations.refusal_write(buffered.writer(), refusal, &App.schema, db) catch {};
     buffered.flush() catch {};
     return error.StartRefused;
+}
+
+/// People's data goes into what a start without --development serves: from
+/// the first such start on, a development's database is a site's, which
+/// `reset` deletes no more (`framework/data_mark.zig`).
+fn site_mark(w: anytype, storage: *App.Storage, db: []const u8) error{StartRefused}!void {
+    if (storage.mark_read() != .development) return;
+    if (storage.mark_write(.site)) |refusal| return database_refused(&refusal, db);
+    w.print("{s}: was development data, and is a site's from now on: `tiger-web reset` does " ++
+        "not delete it\n", .{db}) catch {};
 }
 
 /// The names led to other files by the time the server had opened them.
@@ -2005,15 +2097,14 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
         });
         return error.InvalidConfig;
     }
-    // As `trace --max` is: a trace file has a bound, and the bound is
-    // given with the trace it bounds.
+    // A trace from the start ends at nothing else, so its bound is given.
     if (opts.trace and opts.trace_max == null) {
         log.err("--trace needs --trace-max=<size> (e.g. 50mb): a trace file has a bound", .{});
         return error.InvalidConfig;
     }
     if (opts.trace_max != null and !opts.trace) {
         log.err("--trace must be provided when using --trace-max (to trace a running " ++
-            "server: tiger-web trace --max=<size> :<port>)", .{});
+            "server: tiger-web trace --port=<n> --seconds=<n>)", .{});
         return error.InvalidConfig;
     }
     log_level_runtime = switch (opts.log) {
@@ -2026,7 +2117,7 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
     assert(start_refusal.key_refused(secret, opts.development) == null); // `needs_check`.
     const secret_env = secret orelse blk: {
         assert(opts.development);
-        log.warn("SECRET_KEY not set — using development default (not safe for production: " ++
+        log.info("SECRET_KEY not set — using development default (not safe for production: " ++
             "cookies can be forged, and handlers' random values follow from a failure's " ++
             "reference)", .{});
         break :blk start_refusal.key_development;
@@ -2042,7 +2133,7 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
 ///
 /// Whoever connects from then on is answered, with a page: one that comes
 /// before the handlers are ready is held until they are
-/// (`first_start_check`). When that is, is the log's "listening on", and
+/// (`first_start_check`). When that is, is said by "listening on", and
 /// the admin socket's `sidecars-status`, which `dev` asks. This line does
 /// not wait for it, because it has to be first: a handler file that prints
 /// as it loads writes to the same stdout, before it is ready.
@@ -2077,6 +2168,13 @@ const RunState = struct {
     /// out (`rescue.zig`): `ServerOptions`.
     data: []const u8,
     development: bool,
+    /// Whether the server and its handlers' process have one processor
+    /// between them, as it was when the server started (`processor.zig`).
+    processor_one: bool,
+    /// With one processor, what each slot was assigned under at the last
+    /// look (`looked_on_one_processor`); unused with more.
+    assignments_looked: [constants.pipeline_slots_max]u64 =
+        [_]u64{0} ** constants.pipeline_slots_max,
     /// Until the handlers' first process is ready; null from then on, and
     /// for a server that has none to wait for.
     first_start: ?FirstStart = null,
@@ -2196,6 +2294,7 @@ fn run_loop(state: *RunState) void {
                 .poll => {
                     state.io.run();
                     state.server.poll();
+                    if (state.processor_one) looked_on_one_processor(state);
                 },
                 .block_ns => |wait_ns| state.io.run_once_for_ns(wait_ns),
             }
@@ -2204,6 +2303,28 @@ fn run_loop(state: *RunState) void {
             server_stop_check(state);
             sidecar_kills_carry_out(state);
         }
+    }
+}
+
+/// After a look for the answers of the handlers' process: when nothing
+/// moved since the look before, the processor is given up to it, which
+/// cannot answer while the server looks (`processor.zig`). Not when
+/// something did: it may have left more to do.
+///
+/// Moved: a CALL was handed over or its slot taken back. The number a slot
+/// is assigned under is never used twice (`shm_layout.Assignments`), so
+/// equal numbers are equal slots. What moved for a worker is not seen, and
+/// giving up the processor then is right: the worker is who has work.
+///
+/// Apart from the loop, which with more processors never comes here.
+noinline fn looked_on_one_processor(state: *RunState) void {
+    @branchHint(.cold);
+    assert(state.processor_one);
+    const assignments = &state.server.shm_bus.assignments;
+    if (std.mem.eql(u64, &state.assignments_looked, assignments)) {
+        processor.yield();
+    } else {
+        state.assignments_looked = assignments.*;
     }
 }
 

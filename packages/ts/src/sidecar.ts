@@ -26,7 +26,7 @@
 
 import net from "node:net";
 import { randomBytes } from "node:crypto";
-import { ShmClient } from "./shm_client.js";
+import { debugSay, ShmClient } from "./shm_client.js";
 import { crcFrame } from "./shm_layout.js";
 import {
   buildReadyFrame, ready_frame_size, registryChecksum, frame_max, ProcessRole,
@@ -111,7 +111,7 @@ export function controlConnect(socketPath: string, payload: Uint8Array): void {
     frame.writeUInt32LE(crcFrame(payload.length, payload), 4);
     frame.set(payload, 8);
     sock.write(frame);
-    console.log(`[shm] READY sent to ${socketPath}`);
+    debugSay(`[shm] READY sent to ${socketPath}`);
   });
   sock.on("close", () => {
     console.error(
@@ -158,7 +158,7 @@ if (client.slotDataSize !== FRAME_MAX) {
     `of up to ${FRAME_MAX}: rebuild the project against that server`);
 }
 
-console.log(`[shm] connected to ${shmName}`);
+debugSay(`[shm] connected to ${shmName}`);
 
 // --- Control channel (Unix socket) ---
 if (socketPath) {
@@ -175,6 +175,6 @@ client.setDispatchHandler(
 
 // Adaptive polling: setImmediate when active, 1ms setTimeout when idle.
 client.startPolling();
-console.log("[shm] polling started");
+debugSay("[shm] polling started");
 
 } // end createSidecar

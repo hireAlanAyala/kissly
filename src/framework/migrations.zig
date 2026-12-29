@@ -355,7 +355,7 @@ pub fn refusal_write(
                 "To run this one, ", .{row.number});
             try restore_write(w, folder_of(db));
             try w.print(" The backup must be from before migration {d}.", .{row.number});
-            try reset_write(w, db);
+            try reset_write(w);
         },
         .changed => |*row| {
             try w.print("error: migration {d} has changed since it was applied to {s}\n", .{
@@ -371,7 +371,7 @@ pub fn refusal_write(
             try w.writeAll(why ++ "a migration runs once, so what was changed in the file " ++
                 "never reached this database\n" ++ help ++ "put the file back as it was and " ++
                 "write the change as a new migration, then build.");
-            try reset_write(w, db);
+            try reset_write(w);
         },
         .replaced => |*row| {
             const other = schema.migrations[row.number - 1].name;
@@ -386,7 +386,7 @@ pub fn refusal_write(
             try w.print(help ++ "keep {s} as {d}, give {s} the next free number, then build.", .{
                 row.name.slice(), row.number, other,
             });
-            try reset_write(w, db);
+            try reset_write(w);
         },
         .unrecorded => |*tables| {
             try w.print("error: {s} has tables and no record of migrations\n", .{db});
@@ -394,11 +394,8 @@ pub fn refusal_write(
             if (tables.count > 1) try w.print(" and {d} more", .{tables.count - 1});
             try w.writeAll("\n" ++ why ++ "this server did not make them, so it cannot tell " ++
                 "what they are\n");
-            try w.print(help ++ "if this is the wrong folder, correct --data. If it is the " ++
-                "right one and every row in it can be lost, `tiger-web schema --data={s} reset` " ++
-                "deletes the database, and `tiger-web create {s}` makes a new one.", .{
-                folder_of(db), folder_of(db),
-            });
+            try w.writeAll(help ++ "if this is the wrong folder, correct --data. A new site is " ++
+                "made in a folder of its own: `tiger-web create --data=<folder>`.");
         },
         .record_unreadable => |*message| {
             try w.print("error: {s}'s record of migrations cannot be read\n", .{db});
@@ -520,9 +517,9 @@ pub fn restore_write(w: anytype, folder: []const u8) !void {
         "backup>`. It keeps what is there now, in a folder beside it.", .{folder});
 }
 
-fn reset_write(w: anytype, db: []const u8) !void {
-    try w.print(" If every row can be lost (a development database): " ++
-        "`tiger-web schema --data={s} reset`.", .{folder_of(db)});
+/// Which it is, the command itself asks: it deletes no site's data.
+fn reset_write(w: anytype) !void {
+    try w.writeAll(" If it is development data, whose every row can be lost: `tiger-web reset`.");
 }
 
 /// The folder of a database, as `--data` names it.
@@ -837,7 +834,7 @@ pub fn state_read(db: *c.sqlite3, schema: *const Schema) State {
     var exists = Statement.init(db, record_exists_sql);
     defer exists.deinit();
 
-    if (!exists.step()) return .{ .refused = unreadable_reason(db) };
+    if (!exists.step()) return .{ .refused = fault_reason(db) };
     if (exists.integer(0) == 0) return state_unrecorded(db);
     const state = record_read(db, schema);
     if (state != .applied) return state;
@@ -850,7 +847,7 @@ fn state_unrecorded(db: *c.sqlite3) State {
 
     if (!objects.step()) {
         if (objects.code == c.SQLITE_OK) return .new;
-        return .{ .refused = unreadable_reason(db) };
+        return .{ .refused = fault_reason(db) };
     }
     const count = objects.integer(1);
     assert(count > 0);
@@ -860,9 +857,9 @@ fn state_unrecorded(db: *c.sqlite3) State {
     } } };
 }
 
-/// Why a statement that only reads failed, when it is not for what the
-/// record holds.
-fn unreadable_reason(db: *c.sqlite3) Refusal.Reason {
+/// Why a statement of ours failed that has no fault in its SQL: the file
+/// or its disk, in SQLite's words.
+pub fn fault_reason(db: *c.sqlite3) Refusal.Reason {
     return disk_reason(db) orelse .{ .disk = .{
         .fault = .disk_error,
         .message = Message.init(sqlite.error_message(db)),
@@ -1240,7 +1237,7 @@ fn transact(db: *c.sqlite3, schema: *const Schema, unit: Unit, now_ms: i64) ?Ref
 
     const begun = run(db, "BEGIN IMMEDIATE;");
     if (begun != c.SQLITE_OK) return .{
-        .reason = unreadable_reason(db),
+        .reason = fault_reason(db),
         .applying = unit.number(),
     };
     stop(.begun);
@@ -1433,7 +1430,7 @@ fn rows_apply(db: *c.sqlite3, sql: []const u8) ?Refusal.Reason {
     // The connection's own `random`, which says when it is called
     // (`rows_run`). `Storage.ready` puts it there again, to no effect.
     authorizer.functions_replace(db);
-    if (run(db, "BEGIN IMMEDIATE;") != c.SQLITE_OK) return unreadable_reason(db);
+    if (run(db, "BEGIN IMMEDIATE;") != c.SQLITE_OK) return fault_reason(db);
     triggers_set(db, false);
     defer triggers_set(db, true);
 

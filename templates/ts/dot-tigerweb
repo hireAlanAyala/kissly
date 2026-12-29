@@ -1,6 +1,6 @@
 # The version of tiger-web this project is built with: another refuses to build it.
 version = 0.1.0
-# data: the folder of the development database, which `failures`, `replay` and `schema reset` read too, from this one (default: this one).
+# data: the folder of the development database, which `failures` and `replay` read and `reset` deletes, from this one (default: this one).
 # data = .
 # body_max: the most bytes of a request's body, and of the data a route returns (1024 to 65535; default 4096).
 # A worker's failure action is given more when it needs it: the framework makes room, with no setting.

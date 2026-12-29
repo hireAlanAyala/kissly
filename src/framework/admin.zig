@@ -14,7 +14,7 @@
 //!   `tiger-web dev` asks until it is `ready`, and says it is running
 //!   only then.
 //! - `data-kind`: whether the server's data is there to be thrown away
-//!   (`DataKind`), answered with its name. `tiger-web benchmark` asks
+//!   (`DataKind`), answered with its name. `tiger-benchmark` asks
 //!   before it writes.
 //!
 //! Anything else is answered `error: ...`. A command is one line, sent
@@ -79,7 +79,7 @@ pub const SidecarsStatus = enum {
     failed,
 };
 
-/// The command `tiger-web benchmark` sends before its first request.
+/// The command `tiger-benchmark` sends before its first request.
 pub const data_kind_line = "data-kind\n";
 
 pub const DataKind = enum {
@@ -199,7 +199,7 @@ pub const Socket = struct {
             return socket;
         };
         socket.listen_fd = fd;
-        log.info("admin socket: {s}", .{socket_path});
+        log.debug("admin socket: {s}", .{socket_path});
         return socket;
     }
 
