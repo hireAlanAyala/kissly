@@ -9,7 +9,7 @@ explored since 2026-12-29 (owner: now, not after the first outside person).
 **Tried by hand on 2026-12-29** (`plugins/DESIGN.md` in the owner's folder of
 designs): sign-in with a mailed code, sign-in with Google (against a stand-in
 only) and an activity log, each copied into two applications, with `check`
-passing in both. The answer it came to, not yet approved by the owner: **a folder
+passing in both. The answer it came to, approved by the owner the same day: **a folder
 and a page of words, and no command.** The build already told of a missing table,
 a missing file, and an action, address or table whose name is taken. Five rules
 for the author do the rest:
@@ -21,6 +21,20 @@ for the author do the rest:
 4. Its tests come with it.
 5. The first line of each file says its origin and version, and the author keeps
    a list of faults by version.
+
+Approved with it: the files `PLUGIN.md`, `FAULTS.md`, `tables.sql`, `src/`,
+`tests/`, `yours/`, and the first line `// from: activity-log 1, for Kissly
+0.1.0, 2026-12-29`. Sign-in with a mailed code is the first official one, once
+the shop's is mended.
+
+**Asked by the owner: a phase that sets a plugin up?** Recommended against, not
+ruled. Its parts have a place each: the choices are in the plugin's `yours` file,
+its first rows in its migration, and a key or address it cannot do without is
+asked for at the top of its file, which runs once, before any request
+(`if (!process.env.MAIL_KEY) throw new Error("MAIL_KEY is not set")`). A start
+that fails there changes no table (`../internal/decision-start-order.md`). Seen
+in the trial and to be looked into: under `dev` a migration was applied before
+such a refusal.
 
 **A gap of ours it found: the example shop's sign-in sends no mail, and counts
 wrong guesses by address, so that a stranger can lock an owner out.** Our guide
