@@ -285,6 +285,8 @@ const code_files = [_][]const u8{
     "examples/first-app/src/add_vote.ts",
     "examples/first-app/src/browse_items.ts",
     "examples/first-app/tests/one_vote.test",
+    // The steps of the run `project_tests_repl.zig` plays on it.
+    "src/testdata/repl_first_app_steps.txt",
     "examples/files/schema.sql",
     "examples/files/src/show_files.ts",
     "examples/files/src/add_photo.ts",
@@ -317,6 +319,7 @@ const code_pages = [_][]const u8{
     "docs/guide/testing-workers-and-time.md",
     "docs/guide/testing-pages.md",
     "docs/guide/testing-kept-rows.md",
+    "docs/guide/testing-repl.md",
     "docs/guide/files.md",
 };
 
@@ -334,6 +337,8 @@ const output_files = [_][]const u8{
     "src/testdata/check_first_app_rule_broken.txt",
     "src/testdata/check_page_press_failed.txt",
     "src/testdata/check_page_not_tested.txt",
+    // What `repl` prints (`project_tests_repl.zig`, `first_app`).
+    "src/testdata/repl_first_app.txt",
 };
 const output_again = "= again: kissly replay ";
 
@@ -351,6 +356,7 @@ const output_pages = [_][]const u8{
     "docs/guide/testing-check.md",
     "docs/guide/testing-pages.md",
     "docs/guide/testing-kept-rows.md",
+    "docs/guide/testing-repl.md",
 };
 
 /// A block of `output` that no test compares, by its first line.
@@ -391,8 +397,9 @@ const word_budgets = [_]struct { path: []const u8, words: u32 }{
     .{ .path = "docs/guide/time.md", .words = 600 },
     // Read before each change of a site in use.
     .{ .path = "docs/guide/changing-a-live-site.md", .words = 1200 },
-    // Where both kinds of test go, and the words of `.test`.
-    .{ .path = "docs/guide/testing.md", .words = 1350 },
+    // Where both kinds of test go, and the words of `.test`. Ten of them
+    // are the row of its last table that leads to `repl`.
+    .{ .path = "docs/guide/testing.md", .words = 1360 },
     // Each end of a worker in its examples says what it was told.
     .{ .path = "docs/guide/testing-workers-and-time.md", .words = 850 },
     .{ .path = "docs/guide/testing-check.md", .words = 800 },

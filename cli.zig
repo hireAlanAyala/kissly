@@ -48,6 +48,7 @@ const dev_machine = @import("src/dev_machine.zig");
 const build_lock = @import("src/build_lock.zig");
 const check_none = @import("src/check_none.zig");
 const check_units = @import("src/check_units.zig");
+const repl = @import("src/repl_command.zig");
 const check_pages_install = @import("src/check_pages_install.zig");
 const build_memory = @import("src/build_memory.zig");
 const BuildLock = build_lock.BuildLock;
@@ -134,6 +135,7 @@ pub const panic = stdx.panic_bounded.panic;
 
 pub fn main() !u8 {
     stdx.panic_bounded.faults_install();
+    descriptors_open();
 
     var gpa_allocator = std.heap.GeneralPurposeAllocator(.{}){};
     defer switch (gpa_allocator.deinit()) {
@@ -160,6 +162,7 @@ pub fn main() !u8 {
 
         return main_result(cmd_check(gpa, check.tests, check.keep));
     }
+    if (repl_arguments()) |start| return main_result(cmd_repl(gpa, start));
 
     const cli = stdx.flags(&args, CLIArgs);
 
@@ -172,6 +175,8 @@ pub fn main() !u8 {
         .dev => |dev_args| cmd_dev(gpa, dev_args),
         // `check_arguments` read it, or `flags` printed its help.
         .check => unreachable,
+        // As `check`: `repl_arguments`.
+        .repl => unreachable,
     };
     return main_result(result);
 }
@@ -185,9 +190,37 @@ fn main_result(result: anyerror!void) !u8 {
         => return 1,
         // As the program that plays the tests ends then (`check_main.zig`).
         error.NothingChecked => return 2,
+        // As the program that plays `repl` ends then (`src/repl.zig`).
+        error.ReplRefused => return 2,
         else => return err,
     };
     return 0;
+}
+
+/// Whoever started the command had closed standard input (`<&-`).
+var standard_input_closed: bool = false;
+
+/// Have standard input, output and error open: one that whoever started
+/// the command closed (`kissly check >&-`) is opened on `/dev/null`.
+/// Otherwise the next file this program opens takes its number, and what
+/// is printed is written into that file: the project's lock, a test's
+/// folder. From `/dev/null` nothing is read, and `repl`, which reads its
+/// steps there, refuses a standard input that was closed.
+fn descriptors_open() void {
+    assert(!standard_input_closed);
+    // Bounded: three descriptors. Each is opened at the lowest number
+    // that is free, which is its own when those below it are open.
+    for ([_]std.posix.fd_t{ 0, 1, 2 }) |descriptor| {
+        const result = std.posix.system.fcntl(descriptor, std.posix.F.GETFD, @as(usize, 0));
+        switch (std.posix.errno(result)) {
+            .SUCCESS => continue,
+            .BADF => {},
+            else => unreachable,
+        }
+        if (descriptor == 0) standard_input_closed = true;
+        const opened = std.posix.open("/dev/null", .{ .ACCMODE = .RDWR }, 0) catch return;
+        assert(opened == descriptor);
+    }
 }
 
 /// Every command but `new` is a project's: it works from the project's
@@ -1203,6 +1236,182 @@ fn cmd_check(
         check_program_path, @errorName(err),
     }) catch {};
     return error.CommandFailed;
+}
+
+// =============================================================
+// kissly repl
+// =============================================================
+
+/// Where `repl`'s database, log and record are: among `check`'s runs,
+/// so that `replay` and `failures` of one are given the program that
+/// wrote it (`check_record`). The next `repl` empties it, and the next
+/// `check` that plays a test empties the folder of the runs, this in it.
+const repl_data_path = check_runs_path ++ "/repl";
+
+/// What `repl` begins from, when that is the command: `empty`, or a
+/// test's file. Null for another command, and when its help is asked,
+/// which `flags` prints. By hand, as `check_arguments`: what is refused
+/// here ends as a refused `repl` does, with 2.
+fn repl_arguments() ?[:0]const u8 {
+    const argv = std.os.argv;
+    if (argv.len < 2 or !std.mem.eql(u8, std.mem.span(argv[1]), "repl")) return null;
+    for (argv[2..]) |argument_z| {
+        const argument = std.mem.span(argument_z);
+        if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return null;
+    }
+    const help = "name what to begin from, and send the steps: `kissly repl empty " ++
+        "< steps.txt`, the database as the migrations make it, or `kissly repl " ++
+        "tests/<name>.test < steps.txt`, a test's start with its steps played";
+    if (argv.len == 2) {
+        command_error.write(stderr, .repl_start, "`repl` is not told what to begin from\n" ++
+            "  = help: " ++ help ++ "\n", .{}) catch {};
+        std.process.exit(2);
+    }
+    const start = std.mem.span(argv[2]);
+    const known = repl.start_known(start);
+    if (!known or argv.len > 3) {
+        command_error.write(stderr, .repl_start, "`repl` does not take `{s}`\n" ++
+            "  = help: " ++ help ++ "\n", .{
+            if (known) std.mem.span(argv[3]) else start,
+        }) catch {};
+        std.process.exit(2);
+    }
+    // Before the build: said at once.
+    if (std.posix.isatty(std.io.getStdIn().handle)) {
+        repl.terminal_refuse(stderr) catch {};
+        std.process.exit(2);
+    }
+    return start;
+}
+
+/// Read standard input to its end when it is not a file, and put what
+/// was read in its place: a file with no name, which the program that
+/// plays the run reads as it would have read the pipe. So `repl`
+/// waits for whoever sends its steps before it takes the project's lock,
+/// and holds the lock only while it builds and plays.
+///
+/// At most one byte over `repl`'s text is read: with that byte the
+/// run is refused for its size, by the program that would refuse it
+/// of a file (`src/repl.zig`), and the rest of the pipe is not waited for.
+fn repl_input_take() !void {
+    const stdin = std.io.getStdIn();
+    if (standard_input_closed) return repl_input_refused("standard input is closed");
+    // Open: `descriptors_open`.
+    const stat = stdin.stat() catch |err| return repl_input_refused(@errorName(err));
+    // A file is all there already, and `/dev/null` ends at once.
+    if (stat.kind == .file or stat.kind == .character_device) return;
+    if (stat.kind == .directory) return repl_input_refused("standard input is a folder");
+
+    const size_max = repl.text_size_max + 1;
+    var buffer: [16 * 1024]u8 = undefined;
+    const held = repl_input_file() catch |err| return repl_input_unkept(err);
+    defer held.close();
+
+    var size: usize = 0;
+    // Bounded: `size_max` bytes, and each turn reads one at least.
+    while (size < size_max) {
+        const count = stdin.read(buffer[0..@min(buffer.len, size_max - size)]) catch |err| {
+            return repl_input_refused(@errorName(err));
+        };
+        if (count == 0) break;
+        held.writeAll(buffer[0..count]) catch |err| return repl_input_unkept(err);
+        size += count;
+    }
+    assert(size <= size_max);
+    try held.seekTo(0);
+    try std.posix.dup2(held.handle, stdin.handle);
+}
+
+/// Standard input cannot be read: said, and no step is played.
+fn repl_input_refused(cause: []const u8) error{ReplRefused} {
+    command_error.write(stderr, .repl_failed, "the steps could not be read\n" ++
+        "  = cause: {s}\n" ++
+        "  = help: send the steps through a pipe or from a file: `kissly repl empty < steps`\n", .{
+        cause,
+    }) catch {};
+    return error.ReplRefused;
+}
+
+/// What was read of a pipe cannot be kept in `framework/` until it is
+/// played: said as the build says it of its own files, and refused as
+/// `repl` refuses.
+fn repl_input_unkept(err: anyerror) anyerror {
+    switch (err) {
+        error.AccessDenied,
+        error.NoSpaceLeft,
+        error.ReadOnlyFileSystem,
+        error.DiskQuota,
+        error.FileTooBig,
+        error.InputOutput,
+        => generated_refused(err) catch {},
+        else => return err,
+    }
+    return error.ReplRefused;
+}
+
+/// A file of the project's `framework/` that has no name any more: it is
+/// gone with the last program that holds it open.
+fn repl_input_file() !std.fs.File {
+    std.fs.cwd().makeDir("framework") catch |err| switch (err) {
+        error.PathAlreadyExists => {},
+        else => return err,
+    };
+    var name_buffer: [64]u8 = undefined;
+    const name = std.fmt.bufPrint(&name_buffer, "framework/.repl-input-{x:0>16}", .{
+        std.crypto.random.int(u64),
+    }) catch unreachable;
+    const file = try std.fs.cwd().createFile(name, .{ .read = true, .exclusive = true });
+    errdefer file.close();
+
+    try std.fs.cwd().deleteFile(name);
+    return file;
+}
+
+/// Build the project's simulated server, as `check` does, and become it
+/// (`exec`) as `repl`: its exit code is this command's.
+fn cmd_repl(gpa: std.mem.Allocator, start: [:0]const u8) !void {
+    project_there() catch return error.ReplRefused;
+    // Before the lock: a pipe that is slow, or never ends, holds up no
+    // `check` and no other `repl`.
+    try repl_input_take();
+    // The program and its folder are `check`'s: one of the two at a time.
+    const check_lock = try build_lock_take(build_lock.check_path, null);
+    {
+        const development = client_development(gpa);
+        const lock = project_generate_quiet(gpa, check_facts_path, development, null) catch |err| {
+            return switch (err) {
+                // Said by the build.
+                error.BuildRefused, error.ProjectRefused => error.ReplRefused,
+                else => err,
+            };
+        };
+        defer lock.release();
+
+        server_compile(gpa, .check, .Debug, .baseline) catch |err| return switch (err) {
+            error.ServerBuildFailed => error.ReplRefused,
+            else => err,
+        };
+        if (!try build_lock.copy(gpa, build_lock.check_copy_path)) unreachable; // Just built.
+    }
+    const argv = [_][]const u8{
+        check_program_path,
+        "repl",
+        "--handlers=export " ++ build_lock.copy_variable ++ "=" ++
+            build_lock.check_copy_path ++ "; " ++ check_handlers_typescript,
+        "--data=" ++ repl_data_path,
+        "--",
+        start,
+    };
+    try check_lock.keep();
+    const err = std.process.execv(gpa, &argv);
+    command_error.write(stderr, .program_failed, "the program that plays the steps could not " ++
+        "be run\n" ++
+        "  --> {s}\n" ++
+        "  = cause: {s}\n" ++
+        "  = help: `kissly repl` builds it again\n", .{
+        check_program_path, @errorName(err),
+    }) catch {};
+    return error.ReplRefused;
 }
 
 /// The program of the pages, written to `framework/pages/` in a project
@@ -2286,6 +2495,7 @@ const guide_pages = pages: {
         "testing-errors.md",
         "testing-kept-rows.md",
         "testing-pages.md",
+        "testing-repl.md",
         "testing-workers-and-time.md",
         "testing.md",
         "time.md",

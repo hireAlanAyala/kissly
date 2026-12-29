@@ -1,6 +1,10 @@
 //! What `kissly check` needs around the play of a test, a written one
 //! (`check_main.zig`) or one it made (`check_random.zig`): handlers'
 //! processes started ahead of it, and what is said of one that failed.
+//! And what `repl` needs of it too (`repl.zig`), so that it reads the
+//! project's tests and lists by the code `check` does: where they are
+//! (`tests_list`, `lists_read`), a file's text (`file_read`), and the
+//! texts the tests show (`shown_read`).
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -11,6 +15,7 @@ const check_lists = @import("check_lists.zig");
 const check_notes = @import("check_notes.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_run = @import("check_run.zig");
+const check_shown = @import("check_shown.zig");
 const check_steps = @import("check_steps.zig");
 const data_folder = @import("data_folder.zig");
 const replay = @import("replay_command.zig");
@@ -136,4 +141,221 @@ pub fn failure_write(
         .keep = keep,
     }, failure);
     try stdout.flush();
+}
+
+/// Where a project's written tests are, from its directory: the files
+/// of it, and of no directory in it, that end in `.test`.
+pub const tests_path = "tests";
+
+fn path_before(_: void, a: []const u8, b: []const u8) bool {
+    return std.mem.lessThan(u8, a, b);
+}
+
+/// The project's written tests, by path, in the order of their names:
+/// the directory's own order is another on another machine.
+pub fn tests_list(arena: std.mem.Allocator) ![]const []const u8 {
+    var dir = std.fs.cwd().openDir(tests_path, .{ .iterate = true }) catch |err| switch (err) {
+        // A project with no written test.
+        error.FileNotFound => return &.{},
+        else => return err,
+    };
+    defer dir.close();
+
+    var paths: std.ArrayListUnmanaged([]const u8) = .empty;
+    var entries = dir.iterate();
+    while (try entries.next()) |entry| {
+        if (entry.kind == .directory) continue;
+        if (!std.mem.endsWith(u8, entry.name, ".test")) continue;
+        if (paths.items.len == check_steps.tests_max) return error.TestsTooMany;
+        try paths.append(arena, try std.fs.path.join(arena, &.{ tests_path, entry.name }));
+    }
+    std.mem.sort([]const u8, paths.items, {}, path_before);
+    return paths.items;
+}
+
+/// The texts that the project's tests show, and those of `paths`, which
+/// may be elsewhere (`check_shown.zig`). A `hides` of a list a test plays
+/// whose text is none of them is refused in the list.
+pub fn shown_read(
+    arena: std.mem.Allocator,
+    paths: []const []const u8,
+    lists: []check_lists.List,
+) !check_shown.Shown {
+    var shown: check_shown.Shown = .{ .arena = arena };
+    for ([_][]const []const u8{ try tests_list(arena), paths }) |tests| {
+        for (tests) |path| try shown.test_add(try file_read(arena, path));
+    }
+    for (lists) |*list| try shown.list_add(list);
+    for (lists) |*list| {
+        if (list.refusals.total > 0 or !shown.played.contains(list.name)) continue;
+        if (list.written) |*written| try shown.refuse(written.steps, &list.refusals);
+    }
+    return shown;
+}
+
+/// The project's lists of steps, by the order of their names, each
+/// checked against the project.
+pub fn lists_read(arena: std.mem.Allocator, storage: *App.Storage) ![]check_lists.List {
+    var dir = std.fs.cwd().openDir(tests_path, .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return &.{},
+        else => return err,
+    };
+    defer dir.close();
+
+    var paths: std.ArrayListUnmanaged([]const u8) = .empty;
+    var entries = dir.iterate();
+    while (try entries.next()) |entry| {
+        if (entry.kind == .directory) continue;
+        if (!std.mem.endsWith(u8, entry.name, lists_suffix)) continue;
+        if (paths.items.len == check_steps.lists_max) return error.ListsTooMany;
+        try paths.append(arena, try std.fs.path.join(arena, &.{ tests_path, entry.name }));
+    }
+    std.mem.sort([]const u8, paths.items, {}, path_before);
+
+    const lists = try arena.alloc(check_lists.List, paths.items.len);
+    for (lists, paths.items) |*list, path| {
+        const base = std.fs.path.basename(path);
+        list.* = .{
+            .name = base[0 .. base.len - lists_suffix.len],
+            .path = path,
+            .content = try file_read(arena, path),
+            .written = null,
+            .values = &.{},
+            .refusals = .{},
+        };
+        list.written = try check_steps.parse_list(arena, list.content, &list.refusals);
+        if (!check_steps.name_valid(list.name)) list.refusals.add(
+            .name_form,
+            .{ .text = "" },
+            "the file's name",
+            "a test plays a list by it, `ann plays sign_in`: name the file with lowercase " ++
+                "letters, digits and `_`, no digit first",
+        );
+        const written = &(list.written orelse continue);
+        list.values = try check_lists.values_used(arena, written.steps);
+        if (list.refusals.total > 0) continue;
+        try check_before.BeforeType(App).check_list(
+            arena,
+            storage.db,
+            written,
+            list.values,
+            &list.refusals,
+        );
+    }
+    return lists;
+}
+
+const lists_suffix = ".steps";
+
+/// A test's file, or as much of a longer one as shows that it is: the
+/// parser refuses it, by its size.
+pub fn file_read(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
+    const file = try std.fs.cwd().openFile(path, .{});
+    defer file.close();
+
+    const size = @min((try file.stat()).size, check_steps.file_size_max + 1);
+    const content = try arena.alloc(u8, size);
+    return content[0..try file.readAll(content)];
+}
+
+/// Whether whoever read what this program prints has gone: `kissly check
+/// | head -1`. A write to standard output then fails with `BrokenPipe`,
+/// which is no fault of the project or the machine, and nothing more can
+/// be said to anyone. Asked of the descriptor itself, as a pipe to the
+/// handlers' process can break too, and that one is a fault.
+pub fn reader_gone() bool {
+    var polled = [_]std.posix.pollfd{.{
+        .fd = std.io.getStdOut().handle,
+        .events = 0,
+        .revents = 0,
+    }};
+    const ready = std.posix.poll(&polled, 0) catch return false;
+    if (ready == 0) return false;
+    return polled[0].revents & std.posix.POLL.ERR != 0;
+}
+
+/// Empty the folder `path`, a run's or `repl`'s, and make it when it
+/// is not there. No link is followed on the way to it: a folder of the
+/// project is emptied, never what a link in its place points to.
+/// `error.FolderLinked` when a part of the path is a link, and
+/// `error.FolderIsFile` when one is a file.
+pub fn folder_empty(project: std.fs.Dir, path: []const u8) !void {
+    assert(path.len > 0);
+    assert(!std.fs.path.isAbsolute(path));
+    var parent = try project.openDir(".", .{});
+    defer parent.close();
+
+    var parts = std.mem.tokenizeScalar(u8, path, '/');
+    // Bounded: a part of the path each turn.
+    while (parts.next()) |part| {
+        assert(!std.mem.eql(u8, part, ".."));
+        const last = parts.peek() == null;
+        // A link in the folder's own place is taken away, not followed.
+        if (last) try parent.deleteTree(part);
+        parent.makeDir(part) catch |err| switch (err) {
+            error.PathAlreadyExists => assert(!last),
+            else => return err,
+        };
+        const next = parent.openDir(part, .{ .no_follow = true }) catch |err| switch (err) {
+            // Not a folder: a link, or a file in a folder's place. The
+            // link itself is asked, and nothing it points to.
+            error.NotDir, error.SymLinkLoop => {
+                const stat = try std.posix.fstatat(
+                    parent.fd,
+                    part,
+                    std.posix.AT.SYMLINK_NOFOLLOW,
+                );
+                const linked = std.posix.S.ISLNK(stat.mode);
+                return if (linked) error.FolderLinked else error.FolderIsFile;
+            },
+            else => return err,
+        };
+        parent.close();
+        parent = next;
+    }
+}
+
+test "check play: a folder is emptied, and no link on the way to it is followed" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    // Made when it is not there, with the folders on the way to it.
+    try folder_empty(tmp.dir, "framework/check/runs/repl");
+    try tmp.dir.writeFile(.{ .sub_path = "framework/check/runs/repl/site.db", .data = "x" });
+    try tmp.dir.writeFile(.{ .sub_path = "framework/check/runs/beside", .data = "x" });
+    try folder_empty(tmp.dir, "framework/check/runs/repl");
+    try std.testing.expectError(
+        error.FileNotFound,
+        tmp.dir.access("framework/check/runs/repl/site.db", .{}),
+    );
+    try tmp.dir.access("framework/check/runs/beside", .{});
+
+    // A link in the folder's own place is taken away, and what it points
+    // to is left as it is.
+    try tmp.dir.makePath("other/repl");
+    try tmp.dir.writeFile(.{ .sub_path = "other/repl/kept", .data = "x" });
+    try tmp.dir.deleteTree("framework/check/runs/repl");
+    try tmp.dir.symLink("../../../other/repl", "framework/check/runs/repl", .{});
+    try folder_empty(tmp.dir, "framework/check/runs/repl");
+    try tmp.dir.access("other/repl/kept", .{});
+    try tmp.dir.writeFile(.{ .sub_path = "framework/check/runs/repl/site.db", .data = "x" });
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access("other/repl/site.db", .{}));
+
+    // A link on the way: nothing behind it is touched.
+    try tmp.dir.deleteTree("framework/check/runs");
+    try tmp.dir.symLink("../../other", "framework/check/runs", .{});
+    try std.testing.expectError(
+        error.FolderLinked,
+        folder_empty(tmp.dir, "framework/check/runs/repl"),
+    );
+    try tmp.dir.access("other/repl/kept", .{});
+
+    // A file on the way is a file, and is not called a link.
+    try tmp.dir.deleteFile("framework/check/runs");
+    try tmp.dir.writeFile(.{ .sub_path = "framework/check/runs", .data = "x" });
+    try std.testing.expectError(
+        error.FolderIsFile,
+        folder_empty(tmp.dir, "framework/check/runs/repl"),
+    );
+    try tmp.dir.access("framework/check/runs", .{});
 }

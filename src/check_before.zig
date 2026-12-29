@@ -108,10 +108,14 @@ pub fn BeforeType(comptime Project: type) type {
         fn steps_check(before: *Before, steps: []const check_steps.Step) Error!void {
             assert(steps.len > 0);
             for (steps, 0..) |*step, index| {
+                // `repl`'s step may leave its `->` out
+                // (`check_steps.Step.answer`): what it does not say is not
+                // held to the project, and all the rest of it is.
+                const said = step.answer == .said;
                 switch (step.action) {
-                    .request => |*request| try before.request_check(request),
-                    .worker_end => |*end| try before.worker_end_check(end),
-                    .expect => |*expect| try before.expect_check(expect),
+                    .request => |*request| try before.request_check(request, said),
+                    .worker_end => |*end| try before.worker_end_check(end, said),
+                    .expect => |*expect| try before.expect_check(expect, said),
                     .let => |*let| try before.let_check(let),
                     .at => |at| before.at_check(at, step.line, index == 0),
                     .after => |after| before.now_seconds += after.seconds(),
@@ -359,6 +363,7 @@ pub fn BeforeType(comptime Project: type) type {
         fn request_check(
             before: *Before,
             request: *const check_steps.Request,
+            said: bool,
         ) Error!void {
             try before.person_note(request.who);
             if (request.opens) before.opened_note(request.who.text);
@@ -383,6 +388,7 @@ pub fn BeforeType(comptime Project: type) type {
             const path = try before.path_with_ids(request.path.text);
             const reached = operation_reached(request.method, path) orelse
                 return before.path_refuse(request);
+            if (!said) return;
             const expected = request.expected;
             if (std.mem.eql(u8, expected.action.text, @tagName(reached))) {
                 return before.status_check(reached, expected.status);
@@ -510,7 +516,11 @@ pub fn BeforeType(comptime Project: type) type {
 
         // --- Workers ---
 
-        fn worker_end_check(before: *Before, end: *const check_steps.WorkerEnd) Error!void {
+        fn worker_end_check(
+            before: *Before,
+            end: *const check_steps.WorkerEnd,
+            said: bool,
+        ) Error!void {
             if (!before.name_known(end.id.text)) try before.unknown_refuse(end.id, end.id.text);
             // Before the data it ended with: a worker was given nothing
             // that its own end is the first to name.
@@ -538,7 +548,7 @@ pub fn BeforeType(comptime Project: type) type {
                     .{try before.workers_list()},
                 );
             }
-            try before.ending_check(operation.?, end);
+            try before.ending_check(operation.?, end, said);
         }
 
         /// The `$names` of what a worker was given: each a whole string,
@@ -572,6 +582,7 @@ pub fn BeforeType(comptime Project: type) type {
             before: *Before,
             worker: Operation,
             end: *const check_steps.WorkerEnd,
+            said: bool,
         ) Error!void {
             const failure: Operation = Project.worker_failures[@intFromEnum(worker)].?;
             const named = Project.worker_operations[@intFromEnum(worker)];
@@ -579,6 +590,8 @@ pub fn BeforeType(comptime Project: type) type {
                 .named => |ending| {
                     for (named) |operation| {
                         if (!std.mem.eql(u8, @tagName(operation), ending.action.text)) continue;
+                        // The action is on the step's own line: said or not.
+                        if (!said) return;
                         return before.status_check(operation, end.status);
                     }
                     try before.refuse(.ending_never, ending.action, "`{s}` never names it", .{
@@ -589,6 +602,7 @@ pub fn BeforeType(comptime Project: type) type {
                     });
                 },
                 .threw, .timed_out, .no_answer => |action| {
+                    if (!said) return;
                     if (std.mem.eql(u8, action.text, @tagName(failure))) {
                         return before.status_check(failure, end.status);
                     }
@@ -757,8 +771,13 @@ pub fn BeforeType(comptime Project: type) type {
 
         // --- SQL ---
 
-        fn expect_check(before: *Before, expect: *const check_steps.Expect) Error!void {
-            assert(expect.rows.len > 0);
+        fn expect_check(
+            before: *Before,
+            expect: *const check_steps.Expect,
+            said: bool,
+        ) Error!void {
+            // Pair: with no `->`, no row is expected (`check_steps.zig`).
+            assert(said == (expect.rows.len > 0));
             const statement = try before.sql_check(expect.sql) orelse return;
             for (expect.rows) |row| {
                 if (row.values.len == statement.columns) continue;
@@ -895,6 +914,25 @@ pub fn BeforeType(comptime Project: type) type {
             }, "{s}", .{if (authorizer.refused()) |effect| effect.words() else help});
         }
     };
+}
+
+/// Whether the rows of `sql` are ordered, as `sql_names_check` reads it:
+/// an ORDER BY of the whole query. `repl` asks it before it prints
+/// several rows as lines of an `expect`, which are refused of a query
+/// that is not (`repl_shown.zig`).
+pub fn sql_ordered(sql: []const u8) bool {
+    var tokens: SqlTokens = .{ .sql = sql };
+    var depth: u32 = 0;
+    while (tokens.next()) |token| switch (token.kind) {
+        .open => depth += 1,
+        .close => depth -|= 1,
+        .word => {
+            const word = sql[token.start..token.end];
+            if (depth == 0 and std.ascii.eqlIgnoreCase(word, "ORDER")) return true;
+        },
+        .name, .quoted => {},
+    };
+    return false;
 }
 
 /// The parts of a statement that the checks read, by SQLite's rules for
@@ -1054,6 +1092,15 @@ const test_setup =
     \\    -> make_lamp ok
     \\
 ;
+
+test "check: whether a query's rows are ordered" {
+    try std.testing.expect(sql_ordered("SELECT id FROM lamps ORDER BY id"));
+    try std.testing.expect(sql_ordered("SELECT id FROM lamps order by id"));
+    try std.testing.expect(!sql_ordered("SELECT id FROM lamps"));
+    // Of the whole query, not of one inside it, and not in a text.
+    try std.testing.expect(!sql_ordered("SELECT 1 FROM (SELECT id FROM lamps ORDER BY id)"));
+    try std.testing.expect(!sql_ordered("SELECT 'ORDER BY' FROM lamps"));
+}
 
 test "check: a test of what the project has is let through" {
     var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);

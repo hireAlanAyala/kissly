@@ -1,0 +1,22 @@
+empty database, made by the project's 3 migrations. Nothing here is kept.
+00:00:00 > ann POST /items/$milk {"name": "Milk"}
+    -> create_item ok
+    handle    ok
+      write   INSERT OR IGNORE INTO items (id, name, created_at) VALUES ($milk, 'Milk', 1767225600000)
+    render    { name : , message : Added Milk. }
+00:00:00 > ann POST /items/$milk/votes
+    -> add_vote ok
+    prefetch  item  1 row  name Milk
+              no row  vote
+    handle    ok
+      write   INSERT INTO votes (item_id, visitor) VALUES ($milk, '61da6f3dc380d50753175d61490b23df')
+    render    { message : You voted for Milk. }
+00:00:00 > ann POST /items/$milk/votes
+    -> add_vote already_voted
+    prefetch  item  1 row  name Milk
+              vote  1 row  item_id $milk
+    handle    already_voted
+    render    { message : You have already voted for Milk. }
+00:00:00 > expect SELECT count(*) FROM votes
+    -> 1
+4 steps played

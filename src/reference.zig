@@ -524,7 +524,12 @@ fn example_expect(comptime Program: type, comptime name: []const u8, help: []con
     var fixed = std.heap.FixedBufferAllocator.init(&words_buffer);
     var count: usize = 0;
     var split = std.mem.splitScalar(u8, line, ' ');
-    while (split.next()) |word| : (count += 1) words[count] = try fixed.allocator().dupeZ(u8, word);
+    while (split.next()) |word| : (count += 1) {
+        // What the shell takes, and the program never sees: `repl` reads
+        // its steps from standard input, so its example gives it a file.
+        if (std.mem.eql(u8, word, "<")) break;
+        words[count] = try fixed.allocator().dupeZ(u8, word);
+    }
     try std.testing.expectEqualStrings("kissly", std.mem.span(words[0]));
 
     const child = try std.posix.fork();

@@ -173,5 +173,6 @@ Last, see each test fail once. Break the rule in your handler, run
 |---|---|
 | A worker, a cron or a deadline is in the rule | [Workers, crons and the clock in a test](testing-workers-and-time.md) |
 | `check` sent requests of its own, kept a test, or wrote `audit.txt` | [What `check` finds on its own](testing-check.md) |
+| A test fails and you cannot see why | [`repl`](testing-repl.md) |
 | `check` refused a test with `error[...]` | [Every error](testing-errors.md), with an example |
 | Exit codes, CI | `kissly check --help` |

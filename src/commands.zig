@@ -46,6 +46,10 @@ const groups = [_]Group{
             "Test it: every tests/*.test and requests of its own,",
             "or only the tests named",
         } },
+        .{ .name = "repl", .form = " empty < steps", .what = &.{
+            "Play steps of a test one by one, and see what",
+            "passes between the phases of each action",
+        } },
         .{ .name = "reset", .form = "", .what = &.{
             "Delete the development data, to begin again",
         } },

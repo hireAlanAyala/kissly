@@ -74,6 +74,21 @@ error[program_failed]: the program that runs the tests could not be run
   = cause: {s}
   = help: `kissly check` builds it again
 
+error[repl_start]: `repl` is not told what to begin from
+  = help: <help>
+
+error[repl_start]: `repl` does not take `{s}`
+  = help: <help>
+
+error[repl_failed]: the steps could not be read
+  = cause: {s}
+  = help: send the steps through a pipe or from a file: `kissly repl empty < steps`
+
+error[program_failed]: the program that plays the steps could not be run
+  --> {s}
+  = cause: {s}
+  = help: `kissly repl` builds it again
+
 error[folder_not_writable]: what runs a page under `check` could not be written
   --> <check_pages_install.dir>
   = cause: {s}
@@ -1083,6 +1098,45 @@ error[packages_missing]: npm installed the project's packages, and tsx is not am
 error[package_unnamed]: package.json does not name the framework's package
   = why: `kissly` writes it to framework/node, and npm takes out of node_modules/ what package.json does not name
   = help: add the line `"kissly": <package_named>` to "dependencies"
+
+# src/repl.zig
+
+error[repl_failed]: the steps could not be played to their end
+  = cause: {s}
+  = help: when the cause is in the project or on the machine, correct it, and send the steps again; when it is neither, report it with these lines
+
+error[repl_start]: `repl` does not begin from `{s}`
+  = help: name what to begin from: `kissly repl empty`, the database as the migrations make it, or `kissly repl tests/<name>.test`, a test's start with its steps played
+
+error[test_missing]: {s} cannot be read
+  = cause: {s}
+  = help: name a test of the project, `kissly repl tests/<name>.test`, or begin from nothing, `kissly repl empty`
+
+error[repl_large]: the steps are over {d} bytes
+  = why: they are read whole before the first is played, as a test's file is, and a test's file is at most so long
+  = help: send fewer steps
+
+error[repl_page]: `repl` does not open a page yet
+  --> {s}:{d}
+  = why: `opens`, `clicks`, `types` and `sees` run a page's own code, in a program that `repl` does not start yet
+  = help: send the request the page sends, `ann POST /orders {{...}}`, or read the page once, `ann GET /orders`; `kissly check` plays a test that opens a page
+
+error[worker_unasked]: `{s} ${s}` does not run, so it cannot end
+  --> {s}:{d}
+  = cause: {s}
+  = why: an end for a worker that no action asked for is an answer that could never come
+  = help: play the step whose action asks for it first, and end it by the id it was asked with
+
+error[worker_end_shape]: the data `{s} ${s}` ends with is not what the server takes of a worker
+  --> {s}:{d}
+  = cause: {s}
+  = help: a worker gives the action it names one JSON object of at most {d} bytes, with the values of its `$names` in it
+
+# src/repl_command.zig
+
+error[repl_terminal]: `repl` has no prompt yet, and standard input is a terminal
+  = why: the steps are read from standard input, to its end, and nothing would say when a typed step was played
+  = help: send the steps through a pipe or from a file: `echo 'ann GET /' | kissly repl empty`, `kissly repl empty < steps.txt`. A test's file alone: `kissly repl tests/<name>.test < /dev/null`
 
 # src/replay_command.zig
 

@@ -6,6 +6,49 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#196](https://github.com/hireAlanAyala/kissly/pull/196)
+
+  `kissly repl` plays the steps of a test one at a time, and prints what passed between the
+  phases of each action. It is the first part of `repl`: there is no prompt yet.
+
+  - `kissly repl empty < steps.txt` begins from the database the migrations make.
+    `kissly repl tests/<name>.test < steps.txt` plays that test's steps first, then yours.
+  - Under each step it prints the action and its status, the rows each query of its `prefetch`
+    read, what `handle` returned, each write the action made, each worker asked for, the first
+    line of the page, the workers that run, and what else ran, each with its own writes.
+  - A write is a statement that ran, not a row that changed. A step whose writes changed no
+    row says so.
+  - What a step expects may be left out. With no `->` the answer is printed. An `expect` with
+    no row under it prints its rows. What is written is held to the step as `check` holds it.
+  - The lines that begin `->` or `given` are a test's: copied under their step, they hold.
+    They are printed whole. Rows that an `expect` cannot hold are printed as `row`, with why.
+  - When every step held, the last lines say what `kissly check` would still fail the steps
+    for as a test: a worker's end with no `given`, a worker that still runs, and how many
+    steps have no `->`.
+  - The steps are played by the program that plays a test for `check`, on one server: a test's
+    steps leave the same database, log and record in `repl` as in `check`, byte for byte.
+    The same steps print the same lines every time.
+  - It stops at the first line it cannot play. The end of a worker that nothing asked for is
+    refused, and so is an end whose data is more than the server takes of a worker.
+  - A pipe is read to its end before the project is locked and built, so a slow pipe holds up
+    no `kissly check`. The note of a command that waits names `kissly repl` too.
+  - `kissly check` fails a test whose worker ends with more than 4,096 bytes of data once its
+    `$names` have their values, and says the size. It stopped with an internal error before.
+  - `kissly check | head -1` and `kissly repl ... | head -1` end without an error when the
+    reader has gone, with exit code 2.
+  - `kissly check` fails a test in words when a row or a `let` holds an infinite number
+    (`SELECT 1e999`, a sum past what a real holds). It stopped with an internal error before.
+  - `kissly check` and `kissly repl` fail a step, and say why, when the records of what it ran
+    could not all be kept, which a disk with no room left does. A step that expects nothing
+    of its actions, one of the clock say, could pass before.
+  - With standard output closed (`kissly check >&-`), what a command prints is no longer
+    written into `framework/check.lock`.
+  - Not built yet: a prompt (standard input must be a file or a pipe), steps on a page
+    (`opens`, `clicks`, `types`, `sees`), going back a step, saving the steps as a test.
+  - Exit code 0 when every step was played and all that was expected held, 1 when something
+    did not hold, 2 when a line or the command was refused. `kissly repl --help`, and
+    `framework/guide/testing-repl.md`.
+
 - [#195](https://github.com/hireAlanAyala/kissly/pull/195)
 
   A fourth recipe, "Keep old promises": a rule changes after people have agreed to it. The row

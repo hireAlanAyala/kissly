@@ -112,7 +112,7 @@ pub const BuildLock = struct {
         const what = if (std.mem.eql(u8, path, build_path))
             "another kissly command is building this project"
         else if (std.mem.eql(u8, path, check_path))
-            "another `kissly check` is running in this project"
+            "another `kissly check` or `kissly repl` is running in this project"
         else
             std.fmt.comptimePrint("{d} `kissly replay` are running in this project, the " ++
                 "last of them", .{replays_max});

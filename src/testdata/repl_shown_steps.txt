@@ -1,0 +1,14 @@
+ann POST /asks/$one {"n": 1}
+answer $one ends answered {"text": "done"}
+expect SELECT id, name FROM items
+ann POST /asks/$two {}
+    -> ask ok
+after 1m
+expect SELECT count(*) FROM items
+    -> 5
+let name = SELECT name FROM items WHERE id = $one
+ann POST /items/$lamp {"name": "5"}
+ann POST /says/$lamp {"mode": "none"}
+ann POST /says/$none {"mode": "none"}
+ann POST /says/$lamp {"mode": "render"}
+ann POST /kept/$lamp {"sure": false}

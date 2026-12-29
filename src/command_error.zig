@@ -94,6 +94,15 @@ pub const Name = enum {
     keep_empty,
     keep_failed,
 
+    // `repl`.
+    repl_terminal,
+    repl_start,
+    repl_large,
+    repl_page,
+    repl_failed,
+    worker_unasked,
+    worker_end_shape,
+
     // `failures` and `replay`.
     record_twice,
     record_missing,

@@ -18,6 +18,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
 const project_tests_check = @import("project_tests_check.zig");
+const project_tests_repl = @import("project_tests_repl.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const Shell = @import("shell.zig");
 
@@ -91,6 +92,7 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
     });
     try rule_forgotten(shell, project, dir);
     try rule_broken(shell, project, dir);
+    try project_tests_repl.first_app(shell, project, dir);
 
     var dev = try ProjectServer.start(shell, project);
     defer dev.stop();
