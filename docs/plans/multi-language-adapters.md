@@ -97,7 +97,7 @@ name; the build refuses `async`, `await` and promises, and the adapter
 refuses what the build cannot see. Both regexes over handler source
 (adapter and codegen) are gone: the names come from the manifest. How
 it is held and tested: `decision-multi-language-sidecar.md`, "Prefetch
-declaration". For users: `docs/guide/prefetch.md`.
+declaration". For users: `docs/guide/actions.md`.
 
 ---
 

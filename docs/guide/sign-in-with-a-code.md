@@ -194,7 +194,7 @@ export function render(ctx: RenderContext, page: Page): void {
 }
 ```
 
-- **The last code is found by [`now_us`](prefetch.md#which-write-came-first-now_us)**,
+- **The last code is found by [`now_us`](time.md#a-moment-or-an-order)**,
   which no two writes share, as `now` may be.
 - **`keep: true`** saves the count of a wrong try. A refusal saves nothing
   without it, and a stranger could guess for ever.

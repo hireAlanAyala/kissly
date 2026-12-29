@@ -55,8 +55,8 @@ is submitted. The run is stopped (`cancel = g`, rule H), and its
 process aborts the run's `ctx.signal`; a process that has not answered
 within `worker_stop_grace_ms` (`sidecar_response_timeout_ms`, 5
 seconds) is killed with its process group, and what it sends after
-the deadline is not read (`docs/guide/workers.md`, "How long a worker
-may run").
+the deadline is not read (`docs/guide/workers.md`, "The worker's own
+rules").
 
 Why a most: a running worker holds one of the server's worker
 processes (6 by default) for as long as it runs, and a dead outside

@@ -1,4 +1,5 @@
-import type { RouteRequest, RouteResult, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+import { item_list } from "./list_items.js";
 
 // What the form in list_items.ts calls: `action.create_item(genId(), { name })`.
 // The page makes the item's id, so the same call arriving twice adds one item.
@@ -13,8 +14,11 @@ export function route(req: RouteRequest): RouteResult | null {
 }
 
 // [prefetch] .create_item
-export function prefetch() {
-  return {};
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return {
+    existing: db.query("SELECT id FROM items WHERE id = ?1", [ctx.id]),
+    items: db.queryAll("SELECT id, name FROM items ORDER BY created_at DESC, id LIMIT 50", []),
+  };
 }
 
 // What a person can get wrong is a status of its own, which `render` puts
@@ -31,13 +35,16 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   return "ok";
 }
 
-// The answer sets the page's signals. It does not send the list: the page
-// is live, and shows the new item by itself.
+// The answer sends back what changed: the list, put in place by its id, and
+// the page's signals. The rows were read before the write, so an item that is
+// new is added to them here.
 
 // [render] .create_item
 export function render(ctx: RenderContext, page: Page): void {
+  const { existing, items } = ctx.prefetched;
   switch (ctx.status) {
     case "ok":
+      page.html(item_list(existing ? items : [{ id: ctx.id, name: ctx.data.name }, ...items]), {});
       page.sig({ name: "", message: `Added ${ctx.data.name}.` });
       return;
     case "name_missing":

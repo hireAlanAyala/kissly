@@ -38,7 +38,7 @@ pub const NewArgs = struct {
         \\The files are the project's own from then on: nothing writes them again.
         \\
         \\Exit 0: made. 1: refused, and nothing was made.
-        \\Guide: tigerweb/guide/your-first-app.md, in the project
+        \\Guide: tigerweb/guide/start.md, in the project
         \\
     ;
 

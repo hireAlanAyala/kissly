@@ -137,7 +137,7 @@ pub fn main_help(comptime names: []const []const u8) []const u8 {
         "\nUsage: tiger-web <command> [--option=value]\n\n" ++ comptime lines(names) ++
         \\tiger-web <command> --help  its options, an example, what its exit codes mean
         \\tiger-web --version         which release this is, and of which commit
-        \\The guide is in every project: tigerweb/guide/your-first-app.md
+        \\The guide is in every project: tigerweb/guide/start.md
         \\
     ;
 }

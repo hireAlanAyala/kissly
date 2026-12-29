@@ -2228,7 +2228,7 @@ const texts_queries = .{
         .label = "{name}",
         .why = queries_why,
         .help = "name a column the table has. A new column is made in `schema.sql` and in a " ++
-            "migration: `tigerweb/guide/where-a-rule-goes.md`, \"Changing the tables\"",
+            "migration: `tigerweb/guide/changing-a-live-site.md`, \"Change a table\"",
         .related = queries_removed,
     },
     .sql_table_unknown = Text{
@@ -2236,7 +2236,7 @@ const texts_queries = .{
         .label = "{name}",
         .why = queries_why,
         .help = "name a table the project has. A new table is made in `schema.sql` and in " ++
-            "a migration: `tigerweb/guide/where-a-rule-goes.md`, \"Changing the tables\"",
+            "a migration: `tigerweb/guide/changing-a-live-site.md`, \"Change a table\"",
         .related = queries_removed,
     },
     .sql_not_prepared = error_text(

@@ -44,8 +44,7 @@ runs are much shorter. When it says
 open the address it gives (the port is another at each start;
 `tiger-web dev --port=3000` asks for one). There is a form and an empty list. Press **Add**
 with nothing typed: the page says "Give the item a name." Type a name
-and press **Add**: the item is in the list. Open the page in a second
-window and add another item: both windows show it.
+and press **Add**: the item is in the list.
 
 Leave `dev` running. It builds again each time you save a file. If the
 build refuses something, it prints where and why, and the app that was
@@ -83,7 +82,6 @@ This is `src/list_items.ts` up to its page:
 ```ts
 // [route] .list_items
 // match GET /
-// live
 export function route(_req: RouteRequest): RouteResult | null {
   return {};
 }
@@ -103,13 +101,9 @@ export function handle(_ctx: HandleContext): string {
 
 - `// match GET /` is the address it answers. Where two match one
   address, fixed text wins: `/items/new` over `/items/:name`.
-- `// live` keeps open pages current. When any action writes to a table
-  this one read, the server renders the page again and sends it to
-  every browser that has it open. That is how the second window got its
-  item ([live pages](live-partial-updates.md)).
 - `prefetch` does not run its query. It returns it, under a name, and
   the server runs it. `render` finds the rows under that name, in
-  `ctx.prefetched.items` ([prefetch](prefetch.md)).
+  `ctx.prefetched.items` ([actions](actions.md#prefetch-the-rows)).
 - `handle` has nothing to decide here, so it says `"ok"`. A `handle` may
   be left out: keep its line, `// [handle] .list_items`, with no function
   under it, and it answers `"ok"`. The other three are always written; a
@@ -151,11 +145,16 @@ There is little here that is not plain HTML and JavaScript:
   action has such a function, under its own name.
 - `genId()` makes a new id for the item.
 
-The items come from the server, so they are written by `render`, with
-`${...}`:
+The items come from the server, so they are written there, with `${...}`.
+`render` calls a plain function for it, which stands above it in the file, as
+`create_item` sends the same list:
 
 ```ts
+/** The items as the page shows them. `create_item` sends them back so too. */
+export function item_list(items: { id: string; name: string }[]): string {
   const rows = items.map((item) => `<li id="item-${item.id}">${item.name}</li>`);
+  return `<ul id="items">${rows.join("") || `<li id="empty">No items yet.</li>`}</ul>`;
+}
 ```
 
 So there are two ways to put a value in a page. `${...}` is the
@@ -187,6 +186,18 @@ export function route(req: RouteRequest): RouteResult | null {
 }
 ```
 
+Its `prefetch` reads the list, and whether this item is there already:
+
+```ts
+// [prefetch] .create_item
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return {
+    existing: db.query("SELECT id FROM items WHERE id = ?1", [ctx.id]),
+    items: db.queryAll("SELECT id, name FROM items ORDER BY created_at DESC, id LIMIT 50", []),
+  };
+}
+```
+
 Its `handle` decides:
 
 ```ts
@@ -213,8 +224,10 @@ Its `render` puts each status in words:
 ```ts
 // [render] .create_item
 export function render(ctx: RenderContext, page: Page): void {
+  const { existing, items } = ctx.prefetched;
   switch (ctx.status) {
     case "ok":
+      page.html(item_list(existing ? items : [{ id: ctx.id, name: ctx.data.name }, ...items]), {});
       page.sig({ name: "", message: `Added ${ctx.data.name}.` });
       return;
     case "name_missing":
@@ -228,22 +241,22 @@ export function render(ctx: RenderContext, page: Page): void {
 }
 ```
 
-`page.sig` sets signals of the page that called. The page declared
-`message` and `name`; this fills in the one and empties the other. It
-does not send the list: the page is live, and gets the new item by
-itself. That is the usual shape: **a write says what happened, and a
-read shows how things are now** ([after a write](after-a-write.md)).
+**An action sends back what it changed.** `page.html` sends the list, which
+takes the place of the one with its `id`. The rows were read before the
+write, so the new item is added to them. `page.sig` sets signals of the page
+that called: it fills in `message` and empties `name`
+([after a write](after-a-write.md)).
 
 Return `null` from `route` only for a request that makes no sense at
 all. The caller is then told no more than "This could not be done". For
 anything a person can cause, let it through and answer with a status,
 as here. A form of several fields says what is wrong beside each
-([a message beside each field](where-a-rule-goes.md#what-a-person-typed-a-message-beside-each-field)).
+([a message beside each field](forms.md#say-what-is-wrong-beside-each-field)).
 
 The build checks that `render` has a `case` for each status `handle`
 returns, and for no other: a `case` that is misspelled, or that is left
 over from a status you removed, stops the build
-([statuses](where-a-rule-goes.md#a-status-and-the-render-that-shows-it)).
+([statuses](actions.md#a-status-and-the-render-that-shows-it)).
 
 ## Change something
 
@@ -295,7 +308,7 @@ CREATE TABLE votes (
 `dev` builds the server again and starts it, and the server says that it
 is applying migration 2. Your items are still there. A server you deploy
 does the same to its database when it starts
-([how a database changes](where-a-rule-goes.md#changing-the-tables)).
+([how a database changes](changing-a-live-site.md#change-a-table)).
 
 A migration that was applied is not changed again. For the next change,
 write the next number.
@@ -353,8 +366,20 @@ export function render(ctx: RenderContext, page: Page): void {
 
 ## Show it, with a button per row
 
-Three changes in `src/list_items.ts`. Read the votes with the items: in
-`prefetch`, put this query in place of the one there:
+Everybody watches the same vote, so other people's votes must appear by
+themselves. That is what a **live** page is for. When any action writes to a
+table the page read, the server renders the page again and sends it to every
+browser that has it open ([live pages](live-partial-updates.md)).
+
+In `src/list_items.ts`, say so under the address:
+
+```ts
+// match GET /
+// live
+```
+
+Read the votes with the items: in `prefetch`, put this query in place of the
+one there:
 
 ```ts
     items: db.queryAll(
@@ -366,18 +391,21 @@ Three changes in `src/list_items.ts`. Read the votes with the items: in
     ),
 ```
 
-Show them, each row with a button: in `render`, put this in place of
-the lines that make `items` and `rows`:
+Show them, each row with a button. `item_list` becomes:
 
 ```ts
-  const items = ctx.prefetched.items as { id: string; name: string; votes: number }[];
+/** The items as the page shows them. */
+export function item_list(items: { id: string; name: string; votes: number }[]): string {
   const rows = items.map((item) => `<li id="item-${item.id}" data-id="${item.id}">
   ${item.name}: ${item.votes}
   <button onclick="vote(this)">Vote</button>
 </li>`);
+  return `<ul id="items">${rows.join("") || `<li id="empty">No items yet.</li>`}</ul>`;
+}
 ```
 
-And in the page's script, after `add`, write what the button does:
+And in the page's script, after `add`, write what the button does. It has to be
+in the same file as the button:
 
 ```js
 async function vote(button) {
@@ -388,9 +416,21 @@ async function vote(button) {
 The row's id is the server's, so it goes in an attribute, `data-id`,
 and the handler reads it from there.
 
+The server draws a live page's list, so an action may not. In
+`src/create_item.ts`, take out the line with `page.html`, the line above
+`switch`, and the import of `item_list`. Its `prefetch` has nothing to read any
+more:
+
+```ts
+// [prefetch] .create_item
+export function prefetch() {
+  return {};
+}
+```
+
 Save. `dev` compiles the server again, as there is a new action and a
 new query, which takes a few seconds. When it says `rebuilt`, reload the
-page and vote. The
+page, open it in a second window, and vote. The
 count goes up, in both windows, and the most votes come first. Vote for
 the same item again: "You have already voted for Milk."
 
@@ -522,29 +562,7 @@ person. Put the query back, and run `check` again.
 
 ## Where to go next
 
-- [Test your rules](testing.md): every step a test can take, in one
-  table, and how to find the tests a rule needs.
-- [What you do not have to think about](what-is-taken-care-of.md): races,
-  crashes, architecture, and where each of those ends.
-- [An application in parts](an-application-in-parts.md): how a larger one
-  is cut into actions, workers and crons.
-- [Where a rule goes](where-a-rule-goes.md): the schema, a handler, or
-  the page.
-- [After a write](after-a-write.md): everything `page` can do, and how
-  to show what changed.
-- [Pagination](pagination.md): this list, when it is longer than a page.
-- [Forms](forms.md): every kind of field, and a form for each row.
-- [Signing in with a code](sign-in-with-a-code.md), sent by email.
-- [Sessions](sessions.md): signing in and out.
-- [Workers](workers.md): sending an email, charging a card, anything
-  that waits.
-- [Your own files](assets.md): a stylesheet, an image.
-- [Putting a site on the internet](on-the-internet.md): a server of your
-  own, https, backups, updates.
-- [Build, develop and deploy](build-dev-deploy.md): what `dev`, `build`
-  and `start` do.
-- [What the build says when it refuses](build-errors.md): every error,
-  with an example.
+[Start here](start.md#open-next-only-when) says which page to open, and when.
 
 On GitHub:
 [this app, finished](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/first-app),

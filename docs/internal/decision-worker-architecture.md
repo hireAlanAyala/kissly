@@ -68,8 +68,8 @@ A worker whose process ended under it never answered, and may already
 have done its work outside (the charge went through, then the process
 died). It is not run again: its failure operation is told
 `"no_answer"`, and a person's retry reaches the service with the key
-of the attempt it repeats (`docs/guide/workers.md`, "Naming what the
-worker does").
+of the attempt it repeats (`docs/guide/workers.md`, "The key: so that
+nobody pays twice").
 
 So how many worker processes there are decides how much runs at once,
 and nothing about what runs or how often.
@@ -100,7 +100,7 @@ its process** (2026-12-17; the owner's ruling 4 of piece 10: workers
 get `ctx.signal`, and the framework stops a worker at its timeout).
 Workers run in processes of their own, started by the server's
 supervisor (`TIGERWEB_ROLE=worker` in their environment, beside `SHM` and
-`SOCK`; the same `start` hook), 5 by default (`--workers`, 1 to
+`SOCK`; the same `start` hook), 6 by default (`--workers`, 1 to
 `worker_processes_max`, 16), 2 under `dev`, none for a project with no
 worker. No request handler runs in a worker process, and a worker
 process runs one run at a time. At a run's deadline the server ends

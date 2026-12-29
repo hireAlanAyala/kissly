@@ -227,8 +227,8 @@ const mistakes_sdk = [_]Mistake{
     .{
         .kind = .render_reads_database,
         .path = list,
-        .from = "  const rows =",
-        .to = "  const more = db.query(\"SELECT 1\", []);\n  const rows =",
+        .from = "  page.html(`<!DOCTYPE",
+        .to = "  const more = db.query(\"SELECT 1\", []);\n  page.html(`<!DOCTYPE",
         .at = "db",
     },
     .{
@@ -367,8 +367,8 @@ const mistakes_client = [_]Mistake{
     .{
         .kind = .file_holds_jsx,
         .path = list,
-        .from = "  const rows =",
-        .to = "  page.html(<p>None.</p>, {});\n  const rows =",
+        .from = "  page.html(`<!DOCTYPE",
+        .to = "  page.html(<p>None.</p>, {});\n  page.html(`<!DOCTYPE",
         .at = "<p>",
     },
     .{

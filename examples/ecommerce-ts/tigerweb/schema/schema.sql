@@ -1,7 +1,7 @@
 -- The shop's rules about one row, and what must happen once, are stated
 -- here: SQLite refuses a write that breaks one, and the request it
 -- belongs to is rolled back whole and recorded with the constraint's
--- name (docs/guide/where-a-rule-goes.md). Each handler still checks its
+-- name (docs/guide/rules.md). Each handler still checks its
 -- rows and answers its own status for what a user can cause; these are
 -- the backstop for a handler that is wrong.
 --

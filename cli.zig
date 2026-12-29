@@ -685,7 +685,7 @@ fn cmd_new(args: NewArgs) !void {
         \\    cd {s}
         \\    tiger-web dev
         \\
-        \\  The guide: {s}/{s}/your-first-app.md
+        \\  The guide: {s}/{s}/start.md
         \\
         \\
     , .{ name, name, name, project_guide.guide_dir });
@@ -1260,7 +1260,7 @@ fn project_generate_quiet(
     if (held == null) lock.release();
     stderr.writeAll("error: there is no action in " ++ actions_dir ++ "/\n" ++
         "  = why: a test and a recorded call each run the project's actions\n" ++
-        "  = help: write one: tigerweb/guide/your-first-app.md\n") catch {};
+        "  = help: write one: tigerweb/guide/start.md\n") catch {};
     return error.ProjectRefused;
 }
 
@@ -2191,11 +2191,12 @@ fn package_write() !void {
 const guide_pages = pages: {
     const names = [_][]const u8{
         "action-order.md",
+        "actions.md",
         "after-a-write.md",
-        "an-application-in-parts.md",
         "assets.md",
         "build-dev-deploy.md",
         "build-errors.md",
+        "changing-a-live-site.md",
         "cron.md",
         "failures.md",
         "files.md",
@@ -2203,20 +2204,20 @@ const guide_pages = pages: {
         "live-partial-updates.md",
         "on-the-internet.md",
         "pagination.md",
-        "prefetch.md",
         "reference-cli.md",
         "reference-limits.md",
+        "rules.md",
         "scaling.md",
         "sessions.md",
         "sign-in-with-a-code.md",
+        "start.md",
         "testing-check.md",
         "testing-errors.md",
         "testing-kept-rows.md",
         "testing-pages.md",
         "testing-workers-and-time.md",
         "testing.md",
-        "what-is-taken-care-of.md",
-        "where-a-rule-goes.md",
+        "time.md",
         "workers.md",
         "your-first-app.md",
     };

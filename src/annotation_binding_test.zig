@@ -134,7 +134,7 @@ test "declaration_parse: a TypeScript function, its header and its body" {
 }
 
 test "declaration_parse: an arrow that is the object it returns, as the guide writes it" {
-    // docs/guide/prefetch.md: the body is the parenthesised literal.
+    // docs/guide/actions.md: the body is the parenthesised literal.
     const content =
         \\export const prefetch = (ctx: PrefetchContext, db: PrefetchDb) => ({
         \\  order: db.query("SELECT 1", [ctx.id]),

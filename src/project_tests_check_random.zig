@@ -735,6 +735,31 @@ const hold_once_test =
     \\
 ;
 
+/// The first `check` that finds the fault. Its requests follow from a seed,
+/// and the seed from all of the project's code and the SDK's: not every
+/// seed makes the cron late between the two requests that need it, and any
+/// change to the SDK gives another. So a comment gives the project another
+/// one, until a check finds it. The first is the project as it stands.
+fn hold_found(shell: *Shell, dir: std.fs.Dir) !std.process.Child.RunResult {
+    // Measured, 2026-12-28: 24 of 24 other seeds found it, after one that did
+    // not. If one in ten misses, five in a row are one in 100,000.
+    const seeds_max = 5;
+    for (0..seeds_max) |number| {
+        const source = if (number == 0)
+            hold_source
+        else
+            try shell.fmt("{s}// Seed {d}.\n", .{ hold_source, number });
+        try dir.writeFile(.{ .sub_path = "src/hold.ts", .data = source });
+        const checked = try check_run_any(shell);
+        if (checked.term == .Exited and checked.term.Exited == 1) return checked;
+        errdefer std.debug.print("{s}\n{s}\n", .{ checked.stdout, checked.stderr });
+        try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, checked.term);
+        // Written by a check that found nothing, and not there for the next.
+        try dir.deleteFile("audit.txt");
+    }
+    return error.LateCronNeverFound;
+}
+
 // A fault that only a late cron shows is found by the runs that make
 // crons late, and by none before: kept as a test with the `runs late`
 // line that makes it fail, which fails again when it is run.
@@ -767,7 +792,7 @@ test "scaffolded project: check finds what only a late cron shows, and a test st
 
     const found = found_path ++ "/take_assert.test";
 
-    const first = try check_run(shell, 1);
+    const first = try hold_found(shell, dir);
     errdefer std.debug.print("{s}\n{s}\n", .{ first.stdout, first.stderr });
     try ends_expect(first.stdout, ": 1 mistake found\n");
     for ([_][]const u8{

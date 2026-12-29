@@ -3,21 +3,25 @@
 //
 //   node packages/client/test/first_app_page.js starter <base url>
 //   node packages/client/test/first_app_page.js first-app <base url>
+//   node packages/client/test/first_app_page.js first-feature <base url>
 //
 // `starter` is what `tiger-web new` writes (templates/ts), on an empty
-// database: its form, what it says of a name it refuses, and the item it
-// adds, on this page and on a second one that is open. `first-app` is
+// database: its form, what it says of a name it refuses, and the items it
+// adds, which a second page shows when it is loaded again. `first-app` is
 // the app of docs/guide/your-first-app.md (examples/first-app), on the
-// database the first run left: votes, and the list a page at a time
-// (docs/guide/pagination.md).
+// database the first run left: votes, which a second page that is open
+// shows too, as this page is live, and the list a page at a time
+// (docs/guide/pagination.md). `first-feature` is the app of
+// docs/guide/start.md (examples/first-feature), on an empty database: a
+// page that is not live, and an action that sends back the count.
 //
 // Run by `zig build test-project` (src/project_tests_first_app.zig). No
 // browser: the run fails, naming where it looked.
 import { launch } from './chromium.js'
 
 const [which, base] = process.argv.slice(2)
-if (process.argv.length !== 4 || !['starter', 'first-app'].includes(which)) {
-  console.error('usage: node packages/client/test/first_app_page.js starter|first-app <base url>')
+if (process.argv.length !== 4 || !['starter', 'first-app', 'first-feature'].includes(which)) {
+  console.error('usage: node packages/client/test/first_app_page.js starter|first-app|first-feature <base url>')
   process.exit(2)
 }
 const { browser, cdp, js, logs, newPage, close } = await launch()
@@ -68,7 +72,11 @@ async function starter() {
   await shows('a name: it says so', message, 'Added Apples.')
   await shows('the item is on the page', rows, ['Apples'])
   check('the form is empty again', await js(typed), '')
-  await shows('and on the second page, which asked for nothing', rows, ['Apples'], other.js)
+  await add('Pears')
+  await shows('the newest is first, and the form still works', rows, ['Pears', 'Apples'])
+  check('the second page, which is not live, is sent nothing', await other.js(rows), ['No items yet.'])
+  await other.cdp('Page.navigate', { url: base + '/' })
+  await shows('and shows both when it is loaded again', rows, ['Pears', 'Apples'], other.js)
   await add('x'.repeat(101))
   await shows('a name too long: it says the most', message, 'A name is at most 100 characters.')
   check('and keeps what was typed', (await js(typed)).length, 101)
@@ -79,16 +87,20 @@ async function firstApp() {
     .find((li) => li.textContent.includes('${name}')).querySelector('button').click()`)
   await open('/')
   await add('Bread')
-  await shows('the newest first, with no votes', rows, ['Bread: 0 Vote', 'Apples: 0 Vote'])
+  await shows('the newest first, with no votes', rows, ['Bread: 0 Vote', 'Pears: 0 Vote', 'Apples: 0 Vote'])
+  const other = await newPage()
+  await other.cdp('Page.navigate', { url: base + '/' })
+  await shows('a second page is open', rows, ['Bread: 0 Vote', 'Pears: 0 Vote', 'Apples: 0 Vote'], other.js)
   await vote('Apples')
   await shows('a vote is said', message, 'You voted for Apples.')
-  await shows('and counted, and the most votes come first', rows, ['Apples: 1 Vote', 'Bread: 0 Vote'])
+  await shows('and counted, and the most votes come first', rows, ['Apples: 1 Vote', 'Bread: 0 Vote', 'Pears: 0 Vote'])
+  await shows('and on the second page, which asked for nothing', rows, ['Apples: 1 Vote', 'Bread: 0 Vote', 'Pears: 0 Vote'], other.js)
   await vote('Apples')
   await shows('a second is refused, and said', message, 'You have already voted for Apples.')
-  await shows('and not counted', rows, ['Apples: 1 Vote', 'Bread: 0 Vote'])
+  await shows('and not counted', rows, ['Apples: 1 Vote', 'Bread: 0 Vote', 'Pears: 0 Vote'])
 
   // 41 items in all: two pages of 20 and one of 1.
-  for (let n = 1; n <= 39; n += 1) {
+  for (let n = 1; n <= 38; n += 1) {
     await add(`Item ${n}`)
     await shows(`item ${n} is added`, message, `Added Item ${n}.`)
   }
@@ -106,12 +118,37 @@ async function firstApp() {
     path = await js(next)
   }
   check('three pages, and no link past the last', sizes, [20, 20, 1])
-  const expected = Array.from({ length: 39 }, (_, i) => `Item ${39 - i}`)
-  check('every item once, newest first', seen, [...expected, 'Bread', 'Apples'])
+  const expected = Array.from({ length: 38 }, (_, i) => `Item ${38 - i}`)
+  check('every item once, newest first', seen, [...expected, 'Bread', 'Pears', 'Apples'])
+}
+
+async function firstFeature() {
+  const votes = `document.getElementById('votes').textContent`
+  const vote = `document.querySelector('button').click()`
+  await open('/')
+  await add('Milk')
+  await shows('the item is a link', rows, ['Milk'])
+  const path = await js(`document.querySelector('#items a').getAttribute('href')`)
+  await open(path)
+  check('no votes yet', await js(votes), 'Votes: 0')
+  const other = await newPage()
+  await other.cdp('Page.navigate', { url: base + path })
+  await shows('a second page is open', votes, 'Votes: 0', other.js)
+
+  await js(vote)
+  await shows('a vote is said', message, 'Thank you.')
+  check('and its count sent back, in its place', await js(votes), 'Votes: 1')
+  await js(vote)
+  await shows('a second is refused, and said', message, 'You have already voted for Milk.')
+  check('and not counted', await js(votes), 'Votes: 1')
+  check('a page that is not live is sent nothing', await other.js(votes), 'Votes: 0')
+  await open(path)
+  check('the count is what the database holds', await js(votes), 'Votes: 1')
 }
 
 try {
   if (which === 'starter') await starter()
+  else if (which === 'first-feature') await firstFeature()
   else await firstApp()
   check('nothing in the console', logs.filter((line) => /error|EXCEPTION|violat/i.test(line)), [])
 } catch (error) {

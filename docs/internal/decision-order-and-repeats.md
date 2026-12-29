@@ -19,7 +19,7 @@ button, or the card, until its answer comes.
 
 What must not happen twice in the data is a rule of the application, and
 goes where its other rules go: a `UNIQUE`, an id made before the call, a
-check of the row in the handler (`../guide/where-a-rule-goes.md`). That
+check of the row in the handler (`../guide/rules.md`). That
 also holds for what a disabled button cannot see: another tab, and a
 request the network delivers again.
 

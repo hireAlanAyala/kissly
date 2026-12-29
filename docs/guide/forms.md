@@ -71,7 +71,7 @@ async function add() {
   pages share can come from a function in another file; the `<select>` with
   its `{{meal}}` cannot.
 - **`id` is made once for each form**, so that a button pressed twice adds
-  one guest ([sent twice](where-a-rule-goes.md#sent-twice-and-two-rows)).
+  one guest ([sent twice](rules.md#sent-twice)).
 
 What the fields hold is judged in the action, whatever `min` and `max` say:
 a request can be written by hand. Its `render` empties the form when all went
@@ -104,8 +104,112 @@ export function render(ctx: RenderContext, page: Page): void {
 }
 ```
 
-To say each thing beside its own field, see
-[a message beside each field](where-a-rule-goes.md#what-a-person-typed-a-message-beside-each-field).
+## Say what is wrong, beside each field
+
+Somebody whose name is too long is told so beside the name, and keeps what they
+typed. So `route` does not judge it: its `null` is answered "This could not be
+done". One function has a message for every field, `""` for one that is fine.
+`handle` calls it to decide, and `render` to say:
+
+```ts
+export function product_problems(product: any) {
+  const problems = { name_error: name_problem(product.name), price_error: "" };
+  if (!Number.isSafeInteger(product.price_cents) || product.price_cents < 0) {
+    problems.price_error = "A price is a whole number of cents.";
+  } else if (product.price_cents > price_cents_max) {
+    problems.price_error = `A price is at most ${price(price_cents_max)}.`;
+  }
+  return problems;
+}
+
+export function any_problem(problems: Record<string, string>): boolean {
+  return Object.values(problems).some((message) => message !== "");
+}
+```
+
+The action. An edit of a product uses the same function, so the two cannot
+differ:
+
+```ts
+// [route] .create_product
+// match POST /products
+export function route(req: RouteRequest): RouteResult | null {
+  const parsed = JSON.parse(req.body || "{}");
+  if (parsed === null || typeof parsed !== "object") return null;
+  const id = String(parsed.id || "");
+  if (!/^[0-9a-f]{32}$/.test(id)) return null;
+  return { id, data: { id, name: parsed.name, price_cents: parsed.price_cents } };
+}
+
+// [prefetch] .create_product
+export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
+  return { existing: db.query("SELECT id FROM products WHERE id = ?1", [ctx.id]) };
+}
+
+// [handle] .create_product
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  if (any_problem(product_problems(ctx.data))) return "invalid";
+  if (ctx.prefetched.existing) return "version_conflict";
+  db.execute("INSERT INTO products (id, name, price_cents) VALUES (?1, ?2, ?3)",
+    [ctx.id, ctx.data.name, ctx.data.price_cents]);
+  return "ok";
+}
+
+// [render] .create_product
+export function render(ctx: RenderContext, page: Page): void {
+  const problems = product_problems(ctx.data);
+  switch (ctx.status) {
+    case "ok":
+      page.sig({ ...problems, name: "", price: "", message: "Product added." });
+      return;
+    case "invalid":
+      page.sig({ ...problems, message: "" });
+      return;
+    case "version_conflict":
+      page.sig({ ...problems, message: "Product already exists" });
+      return;
+  }
+  throw new Error("unreachable: " + ctx.status);
+}
+```
+
+The page has a signal for each field and one for its message:
+
+```html
+<script type="kissly">
+sig name = "";
+sig name_error = "";
+sig price = "";
+sig price_error = "";
+sig message = "";
+async function add() {
+  const price_cents = price.trim() === "" ? null : Number(price);
+  await action.create_product(null, { id: genId(), name, price_cents });
+}
+</script>
+<form onsubmit="add()">
+  <label for="name">Name</label>
+  <input id="name" value="{{name}}" oninput="name = this.value">
+  <p role="alert">{{name_error}}</p>
+  <label for="price">Price, in cents</label>
+  <input id="price" value="{{price}}" oninput="price = this.value">
+  <p role="alert">{{price_error}}</p>
+  <button>Add</button>
+</form>
+<p role="status">{{message}}</p>
+```
+
+- **Every answer sets every message**, on `"ok"` too. That takes away the message
+  of a field that was put right.
+- **What was typed stays**, as the answer sets no signal that holds it.
+- **A field that was not sent is `undefined` in `handle`**, and one that was no
+  number is `null`. The function answers for both.
+- **`prefetch` runs first, with whatever was typed.** Make a value that a query
+  takes a string in `route`: `String(parsed.email || "")`.
+- **More than the project's `body_max` reaches no handler.** The page shows a
+  notice that names the limit.
+- **With the page's script off** (`ctx.call` is `null`), an answer cannot set a
+  signal. If the action is to work then too, write the messages as markup.
 
 ## A form for each row
 

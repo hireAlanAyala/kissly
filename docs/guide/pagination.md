@@ -5,7 +5,7 @@ whole table works while the table is small, and then fails: a page a
 `render` writes is at most 130,560 bytes, and the rows one request reads
 are bounded too ([limits](reference-limits.md)). So every `db.queryAll`
 ends with `LIMIT` and a number, and the build refuses one that does not
-([prefetch](prefetch.md)).
+([actions](actions.md#prefetch-the-rows)).
 
 Ask for the next page by the last item of this one, not by a page
 number:
