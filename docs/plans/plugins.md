@@ -52,6 +52,25 @@ from it.
 - **A plugin may leave the work to the service it speaks to**, where that service
   does it well, in place of holding it in the application.
 
+- **Plugins are written in Zig only**, whatever language the application is in:
+  one language is what lets people pass them round, and everybody has an AI
+  that writes Zig. It waits for Zig to do all that TypeScript does.
+- **A phase of an action that fails never stops the server.** So Zig actions run
+  outside the server, as TypeScript's do. The owner's condition: that process
+  shares the processors with the others. So:
+  - there is **one** such process for all Zig actions, the application's and
+    every plugin's, never one for each plugin;
+  - it sleeps when it has nothing to do (being built, `sleep-not-look`);
+  - it grows out of `src/zig_sidecar.zig`, which speaks the protocol already
+    but answers with a fixed page: running real actions in it, and replay, are
+    what is missing. What it costs beside Node on two processors is to be
+    measured before it is built.
+- **Code that runs once can be run again** and leaves the same thing.
+- **A plugin may bring its own pages**: plain HTML with our small client. Nobody
+  expects them to look like the rest of the application.
+- **What TigerBeetle does better is copied from it, the file as it is, and then
+  changed in small edits** (said of the processes; it holds for all of the core).
+
 ## What follows
 
 - **The core stays small and stable, and plugins may churn**: a changed plugin
