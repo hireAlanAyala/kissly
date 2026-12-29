@@ -112,7 +112,7 @@ all at once, one for each part the feature touched:
 - **Actions and tables**: `route`, `prefetch`, `handle`, SQL, `schema.sql`.
   Read `actions.md`, `rules.md`, and `changing-a-live-site.md` if tables changed.
 - **Workers and crons**, with the actions they call. Read `workers.md`,
-  `cron.md`.
+  `outside-services.md`, `cron.md`.
 - **Practices and tests**: "How the code is written" below against the code,
   and `RULES.md` against the tests. Which rule could be broken with no test
   noticing, and by which change?
@@ -211,8 +211,8 @@ rounds, and who gains by it. No short names.
 **Keep the flow plain.** Check, decide, then write, from top to bottom. A
 `handle` fits on a screen, 70 lines at most, and all its decisions are in it:
 a helper works something out and returns it, and changes nothing. Split
-`if (a && b || c)` into cases a reader can tick off. Name every state, and
-assert that no other one reaches the end.
+`if (a && b || c)` into cases a reader can tick off. In `handle` and in `render`,
+name every state, and assert that no other one reaches the end.
 
 **Work a value out where it is used**, from the rows, not from a second copy
 kept somewhere. A stored total or flag that follows from other rows goes
