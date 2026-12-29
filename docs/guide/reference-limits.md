@@ -63,10 +63,22 @@ whole reasoning is written beside it.
 - **Callers held while the server starts, or while every connection is
   taken:** 128. As many as there are connections: one more is not refused, and
   its own machine tries again after a second. `listen_backlog`
+- **The time a server that is asked to stop (SIGTERM) answers the requests it
+  holds, before it stops:** 5 seconds. It is the time a handler has to answer
+  one call, so a request whose handler was running gets its answer; a second
+  signal stops the server at once. `stop_wait_max_ms`
+- **The time a server that is asked to stop still reads a connection kept open
+  with no request on it:** 100 ms. A proxy that sends its next request as the
+  server closes gets no answer for it; a request that comes in this time is
+  answered, and its answer ends the connection. `stop_idle_grace_ms`
 - **The time from a start until your handlers are ready, migrations not
   counted:** 30 seconds. Past it the server stops, with what the handlers
   said: they take up to a second, and ten times that on a cold disk.
   `first_start_max_ms`
+- **The same time, after which the log says that your handlers are waited
+  for:** 5 seconds. Handlers that failed say why at once. These run and are
+  not ready: code that runs as a file loads waits for something.
+  `first_start_said_ms`
 - **The same under `--development`, which then answers, with failure pages:**
   10 seconds. It answers as soon as the handlers failed, too, so that a page
   says why. `first_start_development_max_ms`

@@ -13,19 +13,27 @@ first time.
 ## What was decided
 
 - **The server binds and listens at once, and accepts no connection until
-  the first process that answers requests is ready.** A port that is taken
+  the first process that answers requests is ready, and the migrations
+  are applied after that.** A port that is taken
   still ends the start at once, before the log and the tables are touched.
   The kernel holds the callers, and each gets its page.
 - **Only at the first start.** When every process is gone later, a request
   gets the failure page at once, as before
   ([the fault model](decision-sidecar-fault-model.md), "no queuing"). The
   server itself holds no request in either case.
-- **Migrations are not counted**: they are applied before the wait begins.
+- **Migrations are not counted**: they are applied after the wait ends,
+  once a process is ready, and before the first caller is accepted
+  ([the order of a start](decision-start-order.md)): a start that ends
+  here has changed no table.
 - **The wait is 30 s at most** (`first_start_max_ms`, with its reasoning).
   Past it the server stops with a non-zero exit, and the last it says is
   the handlers' own error. Until then a start that fails is tried again, at
-  the supervisor's waits, and only that it failed is said: the reason is
-  kept (`Supervisor.failures_hold`) and said once. It is a limit and not a
+  the supervisor's waits. Its reason is said in full at the first failure,
+  and again only when it is another one (`Supervisor.failure_keep`): the
+  last words then name it in one line. At first it was kept until the 30 s
+  had passed, and whoever looked at the log after a deploy saw a site that
+  hung and no reason. A process that runs and neither fails nor is ready
+  is said after 5 s (`first_start_said_ms`). It is a limit and not a
   choice: there is no option.
 - **`--development` does not stop.** It accepts as soon as a process is
   ready or has failed, or after 10 s, so that the page says what is wrong

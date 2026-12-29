@@ -432,13 +432,19 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// a failure record (cause `worker_server_restarted`) and its
         /// entry 5, and its failure operation is submitted
         /// (`submitted_start`). Called once, when the sidecar is wired
-        /// (`wire_sidecar`, `wire_sidecar_test`): the failure record is
-        /// set by then, and nothing is dispatched before.
+        /// and the tables are the project's: by a start after its
+        /// migrations (main.zig: the entries it appends are the new
+        /// tables', and a start that fails before them appends none,
+        /// `docs/internal/decision-start-order.md`), by a test in
+        /// `wire_sidecar_test`. The failure record is set by then, and
+        /// nothing is dispatched before: a server that takes callers has
+        /// not ticked, and one that has ticked only paired its processes
+        /// (`Processes.start_tick`).
         pub fn recovered_end(server: *Server) void {
             const restarted_reason = "the server stopped before the worker's run ended: " ++
                 "whether it ran is not known";
             assert(server.sidecar_bus_wired);
-            assert(server.tick_count == 0);
+            if (server.accepting) assert(server.tick_count == 0);
             const index = server.pending_index;
             assert(index.len <= index.entries.len);
             if (index.len == 0) return;
@@ -599,6 +605,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         pub fn dispatch_pending_workers(server: *Server) void {
             // Reachability: gated by `sidecar_bus_wired` in tick.
             assert(server.sidecar_bus_wired);
+            // A server that waits to stop begins nothing (`stop_wait.zig`).
+            if (server.stopping) return;
             if (server.sidecar_kill_waits()) return;
             // A run's end could not be recorded (`log_off`).
             if (log_off(server)) return;
@@ -1149,6 +1157,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         pub fn submitted_start(server: *Server) void {
             assert(server.sidecar_bus_wired);
             assert(!server.commit_dispatch_entered);
+            // A server that waits to stop begins nothing (`stop_wait.zig`).
+            if (server.stopping) return;
             if (comptime !App.has_workers) return;
             if (log_off(server)) return;
             // Its operation saves, whatever it is (`server_saves.zig`).
@@ -1586,10 +1596,12 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// after `submitted_start`, an owed dispatch implies that a
         /// mutation waits for those in flight to end, no pipeline slot
         /// is idle, no request process is ready, the bus cannot take the
-        /// CALL, the log is off, or no save is taken. Needs no history.
+        /// CALL, the log is off, no save is taken, or the server waits
+        /// to stop and begins nothing. Needs no history.
         pub fn submitted_owed_check(server: *Server) void {
             comptime assert(constants.verify);
             if (comptime !App.has_workers) return;
+            if (server.stopping) return;
             const index = server.pending_index;
             const owed = for (index.entries[0..index.len]) |*dispatch| {
                 if (dispatch.owed()) break dispatch;
@@ -1655,6 +1667,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         pub fn cron_try_start(server: *Server) void {
             assert(server.sidecar_bus_wired);
             assert(!server.commit_dispatch_entered);
+            // A server that waits to stop begins nothing (`stop_wait.zig`).
+            if (server.stopping) return;
             if (comptime App.crons.len == 0) return;
             server.mutation_cron_waits = false;
             const index = server.cron_schedule.next(server.tick_count) orelse return;

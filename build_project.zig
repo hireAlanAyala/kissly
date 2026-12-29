@@ -18,6 +18,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const builtin = @import("builtin");
+const neutral_paths = @import("src/neutral_paths.zig");
 
 /// Pinned zig version. Verbatim from TB `build.zig:44-61` — a system zig that
 /// drifts from `zig/download.sh`'s vendored 0.14.1 produces non-deterministic
@@ -167,6 +168,101 @@ pub fn server_add(b: *std.Build, options: struct {
     return exe;
 }
 
+/// Installs a program that is handed out, without the folders of whoever
+/// built it (`src/neutral_paths.zig`): the framework's source, the
+/// compiler, the caches, and what else is in their home. Not for a Debug
+/// program, which stays where it is built: its paths lead to the source.
+pub const HandedOut = struct {
+    step: std.Build.Step,
+    program: std.Build.LazyPath,
+    /// Absolute.
+    path: []const u8,
+
+    pub fn add(
+        b: *std.Build,
+        compile: *std.Build.Step.Compile,
+        dir: std.Build.InstallDir,
+    ) *HandedOut {
+        const handed_out = b.allocator.create(HandedOut) catch @panic("OOM");
+        handed_out.* = .{
+            .step = std.Build.Step.init(.{
+                .id = .custom,
+                .name = b.fmt("install {s}, without the builder's folders", .{compile.name}),
+                .owner = b,
+                .makeFn = make,
+            }),
+            .program = compile.getEmittedBin(),
+            .path = b.getInstallPath(dir, compile.out_filename),
+        };
+        handed_out.program.addStepDependencies(&handed_out.step);
+        return handed_out;
+    }
+
+    fn make(step: *std.Build.Step, options: std.Build.Step.MakeOptions) !void {
+        _ = options;
+        const b = step.owner;
+        const handed_out: *HandedOut = @fieldParentPtr("step", step);
+        const program_path = handed_out.program.getPath2(b, step);
+        const read = std.fs.cwd().readFileAlloc(b.allocator, program_path, program_size_max);
+        const program = read catch |err|
+            return step.fail("could not read {s}: {s}", .{ program_path, @errorName(err) });
+        defer b.allocator.free(program);
+
+        var folders: std.ArrayListUnmanaged(neutral_paths.Folder) = .empty;
+        defer folders.deinit(b.allocator);
+
+        // The compiler and the caches may be in the source's folder.
+        folders.appendSlice(b.allocator, &.{
+            .{ .path = b.graph.zig_lib_directory.path orelse "", .name = "/zig" },
+            .{ .path = b.cache_root.path orelse "", .name = "/cache" },
+            .{ .path = b.graph.global_cache_root.path orelse "", .name = "/cache" },
+            .{ .path = b.build_root.path orelse "", .name = "/kissly" },
+        }) catch @panic("OOM");
+        // The project's own, where the compiler was started, and those it is
+        // in: C's debugging data has what that path and a file's begin with
+        // alike.
+        const cwd = try std.process.getCwdAlloc(b.allocator);
+        var folder: ?[]const u8 = cwd;
+        while (folder) |path| : (folder = std.fs.path.dirname(path)) {
+            folders.append(b.allocator, .{
+                .path = path,
+                .name = "/project",
+                .debugging_only = true,
+            }) catch @panic("OOM");
+        }
+        folders.append(b.allocator, .{
+            .path = b.graph.env_map.get("HOME") orelse "",
+            .name = "/home",
+        }) catch @panic("OOM");
+        neutral_paths.neutralize(program, folders.items) catch |err| switch (err) {
+            // A Mac's (`neutral_paths.zig`).
+            error.NotElf => {},
+        };
+        // In the place of one that may be running, whole or not at all.
+        std.fs.cwd().makePath(std.fs.path.dirname(handed_out.path).?) catch |err| {
+            return step.fail("could not make the folder of {s}: {s}", .{
+                handed_out.path, @errorName(err),
+            });
+        };
+        write(handed_out.path, program) catch |err| {
+            return step.fail("could not write {s}: {s}", .{ handed_out.path, @errorName(err) });
+        };
+    }
+
+    fn write(path: []const u8, program: []const u8) !void {
+        var file = try std.fs.cwd().atomicFile(path, .{ .mode = 0o755 });
+        defer file.deinit();
+
+        try file.file.writeAll(program);
+        try file.finish();
+    }
+
+    /// The largest program there is one of: `tiger-web`, with its
+    /// debugging data, has 40 MB, and a server grows with the files a
+    /// project puts in it.
+    const program_size_max = 1024 * 1024 * 1024;
+};
+
 /// Which CPU a server is compiled for.
 pub const Cpu = enum {
     /// The baseline every supported machine has (TigerBeetle's): a
@@ -304,7 +400,11 @@ pub fn build(b: *std.Build) void {
             .response_large_buffers = response_large_buffers_default,
             .config_verify = optimize == .Debug,
             .git_commit = git_commit_str[0..40].*,
-            .release = release_default,
+            .release = b.option(
+                []const u8,
+                "release",
+                "The version of the `tiger-web` that builds",
+            ) orelse release_default,
             .release_client_min = release_client_min_default,
         }),
         .project_root = .{ .cwd_relative = project_path },
@@ -323,7 +423,10 @@ pub fn build(b: *std.Build) void {
         project_name(b, project_path),
         exe.root_module.import_table.get("project").?,
     );
-    b.getInstallStep().dependOn(&b.addInstallArtifact(exe, .{}).step);
+    b.getInstallStep().dependOn(if (optimize == .Debug)
+        &b.addInstallArtifact(exe, .{}).step
+    else
+        &HandedOut.add(b, exe, .bin).step);
 }
 
 /// "project_" and the digest of the file at `path`: the first 16 bytes

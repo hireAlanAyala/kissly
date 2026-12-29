@@ -7,6 +7,8 @@ const std = @import("std");
 const assert = std.debug.assert;
 const auth = @import("framework/auth.zig");
 const first_start_max_ms = @import("framework/first_start.zig").first_start_max_ms;
+const secrets = @import("framework/secrets.zig");
+const start_failure = @import("framework/start_failure.zig");
 const project_root = @import("project_root.zig");
 const project_tools = @import("project_tools.zig");
 const script = @import("framework/server_processes.zig").sidecar_script_typescript;
@@ -49,8 +51,14 @@ pub fn key_write(writer: anytype, refusal: KeyRefusal) !void {
             "is no secret\n" ++ why ++ ", and this one is in our source\n" ++
             help ++ ". Nothing was changed\n"),
         .size => |size| try writer.print("error: SECRET_KEY has {d} bytes, and has to have 32\n" ++
-            why ++ ", and a short one can be guessed\n" ++
-            help ++ ". Nothing was changed\n", .{size}),
+            why ++ "{s}\n" ++ help ++ ". Nothing was changed\n", .{
+            size,
+            // `openssl rand -hex 32`, which most programs ask for, writes 64.
+            if (size > auth.key_length)
+                ". It signs with 32 bytes, so the rest of a longer one would do nothing"
+            else
+                ", and a short one can be guessed",
+        }),
     }
 }
 
@@ -86,14 +94,49 @@ pub fn handlers_write(writer: anytype) !bool {
             "node_modules too. Nothing was changed\n", .{folder});
         return true;
     }
-    return false;
+    return node_write(writer);
+}
+
+/// The Node.js that would run the handlers, asked for its version: the one
+/// on the server's own PATH, which a service has another of than whoever
+/// looks into it. Without this an old one said, at each of its starts, that
+/// `node:zlib` has no export named `crc32`, and no word of a version. It
+/// costs a start the time Node takes to say it, some hundredths of a
+/// second.
+fn node_write(writer: anytype) !bool {
+    // A few KiB, given back before the server allocates anything.
+    var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const environment = try secrets.project_environment(arena);
+    const missing = try project_tools.node_check(arena, &environment) orelse return false;
+    try node_refusal_write(writer, missing, environment.get("PATH") orelse "");
+    return true;
+}
+
+fn node_refusal_write(writer: anytype, missing: project_tools.NodeMissing, path: []const u8) !void {
+    const why = "  = why: the project's handlers run in Node.js, of version {d} or later: no " ++
+        "page could be answered\n";
+    const help = "  = help: install a newer one where the server finds it, as /usr/bin/node. A " ++
+        "service has a PATH of its own, so the `node` of your terminal can be another. Its " ++
+        "PATH is {s}. tigerweb/guide/on-the-internet.md has the commands. Nothing was changed\n";
+    switch (missing) {
+        .none => try writer.writeAll("error: the server finds no `node` to run your handlers " ++
+            "with\n"),
+        .old => |version| try writer.print("error: node {s} is too old to run your handlers\n", .{
+            version,
+        }),
+    }
+    try writer.print(why ++ help, .{ project_tools.node_major_min, path });
 }
 
 /// Why the server that was started stops: no process of its handlers was
 /// ready in the time a start has (`first_start.zig`). `kept` is the last
 /// one that failed (`Supervisor.FailureKept`), null when none ended. What
-/// the handlers said comes last, as they said it. Not "nothing was
-/// changed": the migrations were applied.
+/// the handlers said was said whole when they first said it
+/// (`Supervisor.failure_keep`), and here in a line. Not "nothing was
+/// changed": `tables_unchanged_write` says what was not, after this.
 pub fn handlers_late_write(writer: anytype, argv: []const []const u8, kept: anytype) !void {
     try writer.print("error: the server stopped, because your handlers were not ready {d} s " ++
         "after its start\n", .{first_start_max_ms / std.time.ms_per_s});
@@ -105,8 +148,10 @@ pub fn handlers_late_write(writer: anytype, argv: []const []const u8, kept: anyt
     );
     if (failure.reason()) |reason| {
         return writer.print("  = why: without them it can answer no page. They were started " ++
-            "again and again, and ended the last time with the error below\n" ++
-            "  = help: correct it, then start the server again\n{s}\n", .{reason});
+            "again and again, and ended the last time with the error said above: {}\n" ++
+            "  = help: correct it, then start the server again\n", .{
+            start_failure.Summary{ .text = reason },
+        });
     }
     try writer.writeAll("  = why: without them it can answer no page. Their command `");
     for (argv, 0..) |argument, index| {
@@ -116,6 +161,16 @@ pub fn handlers_late_write(writer: anytype, argv: []const []const u8, kept: anyt
     try writer.print("` {}, the last time it was started\n" ++
         "  = help: run the command by hand in this folder: what stops it is said there, or " ++
         "above\n", .{failure.exit});
+}
+
+/// The last line of a start that ended for its handlers, after
+/// `handlers_late_write`: what it left. The tables come after the
+/// handlers (`docs/internal/decision-start-order.md`), which is what
+/// makes going back a change of the link and no restore. Not "nothing was
+/// changed": the server made its files, and looked through its log.
+pub fn tables_unchanged_write(writer: anytype) !void {
+    try writer.writeAll("  = note: no table was changed: the version before this one starts on " ++
+        "the data as it is\n");
 }
 
 /// Why the server cannot listen on `port`. False when the error is not
@@ -161,6 +216,28 @@ test "start refusal: a port that is taken names itself, what holds it, and anoth
     try std.testing.expectEqual(@as(usize, 0), text.items.len);
 }
 
+test "start refusal: a node that is not there, or too old, names its version and the PATH" {
+    var text = std.ArrayList(u8).init(std.testing.allocator);
+    defer text.deinit();
+
+    const rest = "  = why: the project's handlers run in Node.js, of version 22 or later: no " ++
+        "page could be answered\n" ++
+        "  = help: install a newer one where the server finds it, as /usr/bin/node. A service " ++
+        "has a PATH of its own, so the `node` of your terminal can be another. Its PATH is " ++
+        "/usr/bin:/bin. tigerweb/guide/on-the-internet.md has the commands. Nothing was changed\n";
+    try node_refusal_write(text.writer(), .none, "/usr/bin:/bin");
+    try std.testing.expectEqualStrings(
+        "error: the server finds no `node` to run your handlers with\n" ++ rest,
+        text.items,
+    );
+    text.clearRetainingCapacity();
+    try node_refusal_write(text.writer(), .{ .old = "v18.19.1" }, "/usr/bin:/bin");
+    try std.testing.expectEqualStrings(
+        "error: node v18.19.1 is too old to run your handlers\n" ++ rest,
+        text.items,
+    );
+}
+
 test "start refusal: handlers that were not ready in time, their own error last" {
     const Kept = struct {
         said: ?[]const u8,
@@ -178,8 +255,10 @@ test "start refusal: handlers that were not ready in time, their own error last"
 
     const said = "error: a handler file threw as it loaded: Error: no\n  --> src/a.ts:1:1";
     try handlers_late_write(text.writer(), &argv, @as(?Kept, .{ .said = said }));
-    try std.testing.expect(std.mem.startsWith(u8, text.items, first ++ "They were started"));
-    try std.testing.expect(std.mem.endsWith(u8, text.items, "\n" ++ said ++ "\n"));
+    try std.testing.expectEqualStrings(first ++ "They were started again and again, and ended " ++
+        "the last time with the error said above: error: a handler file threw as it loaded: " ++
+        "Error: no --> src/a.ts:1:1\n" ++
+        "  = help: correct it, then start the server again\n", text.items);
     text.clearRetainingCapacity();
     try handlers_late_write(text.writer(), &argv, @as(?Kept, .{ .said = null }));
     try std.testing.expect(std.mem.startsWith(u8, text.items, first ++ "Their command " ++
@@ -205,12 +284,18 @@ test "start refusal: a key that is missing, known or of another size, and never 
         const refusal = key_refused(key ++ "0", development).?;
         try std.testing.expectEqual(KeyRefusal{ .size = 33 }, refusal);
     }
-    const refusals = [_]KeyRefusal{ .missing, .known, .{ .size = 5 } };
+    const refusals = [_]KeyRefusal{ .missing, .known, .{ .size = 5 }, .{ .size = 64 } };
     var text = std.ArrayList(u8).init(std.testing.allocator);
     defer text.deinit();
 
     for (refusals) |refusal| try key_write(text.writer(), refusal);
     try std.testing.expectEqual(null, std.mem.indexOf(u8, text.items, key_development));
-    try std.testing.expectEqual(3, std.mem.count(u8, text.items, "`openssl rand -hex 16`"));
-    try std.testing.expect(std.mem.indexOf(u8, text.items, "has 5 bytes") != null);
+    try std.testing.expectEqual(4, std.mem.count(u8, text.items, "`openssl rand -hex 16`"));
+    const long = std.mem.indexOf(u8, text.items, "has 64 bytes").?;
+    const short = std.mem.indexOf(u8, text.items, "has 5 bytes").?;
+    // Why, of each: one that is long is not called easy to guess.
+    const guessed = std.mem.indexOf(u8, text.items, "a short one can be guessed").?;
+    try std.testing.expect(short < guessed and guessed < long);
+    try std.testing.expectEqual(1, std.mem.count(u8, text.items, "a short one can be guessed"));
+    try std.testing.expect(std.mem.indexOf(u8, text.items[long..], "would do nothing") != null);
 }

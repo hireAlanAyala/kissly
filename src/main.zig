@@ -38,7 +38,10 @@ const restore_command = @import("restore_command.zig");
 const project_root = @import("project_root.zig");
 const project_settings = @import("project_settings.zig");
 const server_processes = @import("framework/server_processes.zig");
-const FirstStart = @import("framework/first_start.zig").FirstStart;
+const first_start = @import("framework/first_start.zig");
+const FirstStart = first_start.FirstStart;
+const stop_wait = @import("framework/stop_wait.zig");
+const ServerStopWait = stop_wait.ServerStopWaitType(Server);
 const start_address = @import("start_address.zig");
 const start_refusal = @import("start_refusal.zig");
 const pack_start = @import("pack_start.zig");
@@ -102,6 +105,10 @@ pub fn main() !void {
         refusal.write(std.io.getStdErr().writer()) catch {};
         std.process.exit(1);
     }
+    if (std.os.argv.len == 2 and std.mem.eql(u8, std.mem.span(std.os.argv[1]), "--version")) {
+        version_write(std.io.getStdOut().writer()) catch {};
+        return;
+    }
     var args = std.process.args();
     const cmd = stdx.flags(&args, Command);
     // From the project's folder, wherever in it the command was typed.
@@ -118,6 +125,14 @@ pub fn main() !void {
         .replay => |cli| cmd_replay(cli),
         .benchmark => |cli| cmd_benchmark(cli),
     }
+}
+
+/// The version of the `tiger-web` that built this server, and the commit
+/// that was made from: what `tiger-web --version` says of itself.
+fn version_write(writer: anytype) !void {
+    const process = constants.config.process;
+    const commit = process.git_commit orelse [_]u8{'0'} ** 40;
+    try writer.print("tiger-web {} ({s})\n", .{ process.release, commit[0..12] });
 }
 
 fn cmd_benchmark(cli: BenchmarkArgs) void {
@@ -369,11 +384,14 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     }
 
     // The order from here to the first request is what a crash or a
-    // refusal rests on (`docs/internal/decision-database.md`, "A start"):
-    // one server at a time; the database checked before anything is
-    // written; the port, so that a taken one changes nothing; the log
-    // against the database; the tables; then the statements and the
-    // workers, which are the new schema's.
+    // refusal rests on (`docs/internal/decision-database.md`, "A start",
+    // and `docs/internal/decision-start-order.md`): one server at a time;
+    // the database checked before anything is written; the port, so that
+    // a taken one changes nothing; the log against the database; the
+    // server, its files and the processes of its handlers, one of them
+    // ready; and only then the tables (`tables_open`), the statements and
+    // the workers, which are the new schema's. Whatever can refuse comes
+    // before the tables: a start that failed changed none.
     const stderr = std.io.getStdErr().writer();
     const pack_settings = try pack_settings_read(stderr, opts.pack, opts.development);
     if (opts.development) try create_command.create_development(arena, stderr.any(), opts.data);
@@ -453,30 +471,8 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         clock_said_right(&wal, saves.Day.parse(text).?, std.time.milliTimestamp());
     }
 
-    // On stderr and not in the log output, which `--log=warn` cuts: a
-    // migration changes the database once, and is said once.
-    const refusal_migrate = storage.migrate(&.{
-        .writer = std.io.getStdErr().writer().any(),
-        .db_path = db,
-        .now_ms = std.time.milliTimestamp(),
-    });
-    if (refusal_migrate) |refusal| return database_refused(&refusal, db);
-    storage.ready();
-    // SQLite made its two beside the database: from here on, whether all
-    // three stay what they are is asked once a tick.
-    const files_watched = storage.files_watch(
-        db,
-        try std.mem.concatWithSentinel(arena, u8, &.{ db, "-wal" }, 0),
-        try std.mem.concatWithSentinel(arena, u8, &.{ db, "-shm" }, 0),
-    );
-    files_watched catch {
-        files_moved_write(stderr, db) catch {};
-        return error.StartRefused;
-    };
-    assert(wal.migration == 0);
-    wal.migration = @intCast(App.schema.migrations.len);
-
-    var sm = StateMachine.init(
+    // Not read before the tables are the project's (`tables_open`).
+    var sm = StateMachine.init_before_tables(
         &storage,
         @truncate(std.crypto.random.int(u128)),
         &secret_key,
@@ -527,7 +523,6 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         pending_index,
     );
     server.wire_connections();
-    if (pack_settings != null) try packs_wire(allocator, &server, pack_bucket, db, actual_port);
     if (failures) |*writer| server.failures = writer;
     if (opts.development) server.failure_development = &failure_development;
 
@@ -549,6 +544,16 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         .given = opts.address_given,
     };
     listening.address.setPort(actual_port);
+    const tables: Tables = .{
+        .allocator = allocator,
+        .arena = arena,
+        .storage = &storage,
+        .wal = &wal,
+        .db = db,
+        .packs = pack_settings != null,
+        .pack_bucket = pack_bucket,
+        .port = actual_port,
+    };
 
     // The system's process calls, which the supervisor makes: the
     // starts, the reaps, and the kills of the sidecars the server gave
@@ -588,7 +593,6 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             .admin = admin.Socket.init(actual_port),
             .data = opts.data,
             .development = opts.development,
-            .listening = listening,
         };
         defer state.admin.deinit();
         defer state.trace_close();
@@ -603,10 +607,21 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             server.accepting = false;
             state.supervision.?.supervisor.failures_hold = !opts.development;
         }
-        try state.supervision.?.start(&server);
-        log_startup_opts(opts, actual_port);
-        if (server.accepting) log.info("{}", .{listening});
+        // Before the first child: what a handler file prints as it loads
+        // is on the same stdout, and the port is its first line.
         emit_port(actual_port);
+        try state.supervision.?.start(&server);
+        // Until a process of the handlers is ready, or the start ends
+        // here, with no table changed.
+        if (state.first_start != null) start_wait(&state);
+        assert(state.first_start == null);
+        tables_open(&state, &tables) catch |err| {
+            state.supervision.?.supervisor.shutdown();
+            return err;
+        };
+        server.accepting = true;
+        log_startup_opts(opts, actual_port);
+        log.info("{}", .{listening});
         run_loop(&state);
     } else {
         var state = RunState{
@@ -618,18 +633,114 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             .admin = admin.Socket.init(actual_port),
             .data = opts.data,
             .development = opts.development,
-            .listening = listening,
         };
         defer state.admin.deinit();
         defer state.trace_close();
 
         try trace_from_start(&state, trace_max_bytes);
         stop_signals_install();
+        try tables_open(&state, &tables);
         log_startup_opts(opts, actual_port);
         log.info("{}", .{listening});
         emit_port(actual_port);
         run_loop(&state);
     }
+}
+
+/// What `tables_open` is given of a start (`server_run`).
+const Tables = struct {
+    allocator: std.mem.Allocator,
+    arena: std.mem.Allocator,
+    storage: *App.Storage,
+    wal: *App.Wal,
+    db: [:0]const u8,
+    /// The application packs files (`pack_settings_read`).
+    packs: bool,
+    pack_bucket: ?*pack_start.PackFiles,
+    port: u16,
+};
+
+/// The last step of a start, and the first that changes a table: the
+/// migrations the database lacks, each in its transaction; then the
+/// server's own statements and tables, and the workers the log left
+/// unresolved. Everything that can refuse a start for a reason known
+/// before is behind it (`docs/internal/decision-start-order.md`): the
+/// server is made, its files are, and where it waits for its handlers
+/// one of their processes is ready. A migration that fails rolls back
+/// whole, and is the one refusal here that the build could not find.
+fn tables_open(state: *RunState, tables: *const Tables) !void {
+    const server = state.server;
+    const storage = tables.storage;
+    const stderr = std.io.getStdErr().writer();
+    assert(server.connections_used == 0);
+    assert(server.wal.? == tables.wal);
+    assert(server.state_machine.storage == storage);
+    // While a migration runs nothing reads a stored signal, and a table
+    // made again can take minutes: a stop then ends the server at once,
+    // as it did before a start had any process (the transaction rolls
+    // back; the processes see their socket close, and run no handler).
+    // One that came before is carried out here.
+    stop_signals_default();
+    stop_signal_check(state);
+    // On stderr and not in the log output, which `--log=warn` cuts: a
+    // migration changes the database once, and is said once.
+    const refusal_migrate = storage.migrate(&.{
+        .writer = stderr.any(),
+        .db_path = tables.db,
+        .now_ms = std.time.milliTimestamp(),
+    });
+    if (refusal_migrate) |refusal| return database_refused(&refusal, tables.db);
+    stop_signals_install();
+    storage.ready();
+    // SQLite made its two beside the database: from here on, whether all
+    // three stay what they are is asked once a tick.
+    const files_watched = storage.files_watch(
+        tables.db,
+        try std.mem.concatWithSentinel(tables.arena, u8, &.{ tables.db, "-wal" }, 0),
+        try std.mem.concatWithSentinel(tables.arena, u8, &.{ tables.db, "-shm" }, 0),
+    );
+    files_watched catch {
+        files_moved_write(stderr, tables.db) catch {};
+        return error.StartRefused;
+    };
+    assert(tables.wal.migration == 0);
+    tables.wal.migration = @intCast(App.schema.migrations.len);
+    server.state_machine.revocations_load();
+    if (tables.packs) {
+        try packs_wire(tables.allocator, server, tables.pack_bucket, tables.db, tables.port);
+    }
+    // What the log left unresolved, now that its entries are the new
+    // tables' and nothing else can run before it is ended.
+    if (server.sidecar_bus_wired) Server.Workers.recovered_end(server);
+}
+
+/// The ticks of a start before its tables: the server pairs the
+/// processes of its handlers and does nothing else
+/// (`Processes.start_tick`), until `first_start_check` says that one is
+/// ready, or ends the start. `run_loop`'s order, without what a server
+/// with no tables cannot do.
+fn start_wait(state: *RunState) void {
+    assert(state.supervision != null);
+    assert(!state.server.accepting);
+    while (state.first_start != null) {
+        stop_signal_check(state);
+        const tick_start = state.time.monotonic();
+        Server.Processes.start_tick(state.server);
+        server_stop_check(state);
+        sidecar_kills_carry_out(state);
+        if (state.admin.poll()) |received| admin_command_run(state, received);
+        state.supervision.?.tick(state.server, state.server.tick_count);
+        first_start_check(state);
+        // The IO's callbacks are how a READY is read.
+        while (true) {
+            const elapsed = state.time.monotonic().duration_since(tick_start);
+            if (elapsed.ns >= tick_ns) break;
+            state.io.run_once_for_ns(tick_ns - elapsed.ns);
+            server_stop_check(state);
+            sidecar_kills_carry_out(state);
+        }
+    }
+    assert(!state.server.accepting);
 }
 
 /// Where packed files go, and no core dump from here on when the key of a
@@ -1966,11 +2077,11 @@ const RunState = struct {
     /// out (`rescue.zig`): `ServerOptions`.
     data: []const u8,
     development: bool,
-    /// Said when the server takes its callers.
-    listening: start_address.Listening,
     /// Until the handlers' first process is ready; null from then on, and
     /// for a server that has none to wait for.
     first_start: ?FirstStart = null,
+    /// From a SIGTERM until the server stops (`stop_check`).
+    stop_wait: ?stop_wait.StopWait = null,
 
     // The trace being written, from the start (`--trace`) or from the
     // admin socket's `start_trace` (`trace_start`): one at a time, and
@@ -2046,12 +2157,14 @@ fn trace_refused(words: std.io.AnyWriter, errno: std.posix.E) error{Refused} {
 
 fn run_loop(state: *RunState) void {
     while (true) {
-        stop_signal_check(state);
         const tick_start = state.time.monotonic();
         state.server.tick();
         server_stop_check(state);
         // Before the supervisor's tick, which reaps what was killed.
         sidecar_kills_carry_out(state);
+        // After the tick, which took the callers the kernel held, and
+        // after the database's files were looked at.
+        stop_check(state);
 
         // Stop tracing when size limit reached.
         if (state.trace_writer) |*tw| {
@@ -2073,7 +2186,6 @@ fn run_loop(state: *RunState) void {
         if (state.supervision) |*supervision| {
             supervision.tick(state.server, state.server.tick_count);
         }
-        if (state.first_start != null) first_start_check(state);
 
         // Run IO until the next tick is due. Ticks stay `tick_ns`
         // apart however busy the server is: see `Server.wait_next`.
@@ -2095,9 +2207,10 @@ fn run_loop(state: *RunState) void {
     }
 }
 
-/// While the handlers' first process is starting: accept the callers the
-/// kernel holds once it is ready, or stop (`first_start.zig`). Once a tick,
-/// after the supervisor's.
+/// While the handlers' first process is starting: go on to the tables,
+/// and then to the callers the kernel holds, once it is ready, or stop
+/// (`first_start.zig`). Once a tick of `start_wait`, after the
+/// supervisor's.
 fn first_start_check(state: *RunState) void {
     assert(!state.server.accepting);
     const processes = &state.supervision.?.supervisor;
@@ -2107,12 +2220,25 @@ fn first_start_check(state: *RunState) void {
         .failed => .failed,
         .starting => .starting,
     }, elapsed_ms)) {
-        .wait => {},
+        .wait => {
+            // Once: a tick is one of these milliseconds or none.
+            comptime assert(first_start.first_start_said_ms % constants.tick_ms == 0);
+            if (elapsed_ms == first_start.first_start_said_ms and !state.development and
+                processes.failure_kept == null)
+            {
+                log.warn("the project's handlers are not ready after {d} s: their process runs, " ++
+                    "and has not failed. Code outside a file's functions runs as the file " ++
+                    "loads: look there for something it waits for. The server stops when {d} s " ++
+                    "have passed", .{
+                    first_start.first_start_said_ms / std.time.ms_per_s,
+                    first_start.first_start_max_ms / std.time.ms_per_s,
+                });
+            }
+        },
         .accept => {
             processes.failures_hold = false;
+            // `server_run` accepts, after the tables.
             state.first_start = null;
-            state.server.accepting = true;
-            log.info("{}", .{state.listening});
         },
         .stop => {
             // Before the last words: what the processes print is over.
@@ -2121,6 +2247,8 @@ fn first_start_check(state: *RunState) void {
             const stderr = std.io.getStdErr().writer();
             const kept = if (processes.failure_kept) |*kept| kept else null;
             start_refusal.handlers_late_write(stderr, processes.argv, kept) catch {};
+            // The tables come after this wait (`tables_open`).
+            start_refusal.tables_unchanged_write(stderr) catch {};
             std.process.exit(1);
         },
     }
@@ -2314,9 +2442,9 @@ fn stop_signal_store(signal: c_int) callconv(.C) void {
 /// Left to see their sockets close, as a sidecar does, one stuck in a
 /// handler's loop would see nothing and run on with no server, and
 /// under `tiger-web dev` every reload of the server would leave one.
-/// The server has no shutdown procedure of its own: after its sidecars
-/// it dies by the signal that came, as it did with none caught. But first
-/// it looks at the database's files, with sidecars or without: whoever
+/// A stop writes nothing of its own (`stop_check`): after its sidecars
+/// the server dies by the signal that came, as it did with none caught.
+/// But first it looks at the database's files, with sidecars or without: whoever
 /// deleted them may stop the site in the same tick, and what it has open
 /// goes with it.
 fn stop_signals_install() void {
@@ -2329,9 +2457,71 @@ fn stop_signals_install() void {
     std.posix.sigaction(std.posix.SIG.INT, &action, null);
 }
 
+/// A stop ends the server at once again, as before `stop_signals_install`.
+fn stop_signals_default() void {
+    const action = std.posix.Sigaction{
+        .handler = .{ .handler = std.posix.SIG.DFL },
+        .mask = std.posix.empty_sigset,
+        .flags = 0,
+    };
+    std.posix.sigaction(std.posix.SIG.TERM, &action, null);
+    std.posix.sigaction(std.posix.SIG.INT, &action, null);
+}
+
+/// A stop asked of a server that serves, once a tick. SIGINT stops it at
+/// once, as ever. SIGTERM first lets it answer the requests it holds
+/// (`stop_wait.zig`, `docs/internal/decision-stop.md`): no new caller, no
+/// new work, and then, when no connection is left, at its limit or at a
+/// second signal, the stop it always had (`stop_now`). Nothing is written
+/// for the stop, and a kill during the wait is a crash like any other.
+fn stop_check(state: *RunState) void {
+    const signal: u6 = @intCast(stop_signal.swap(0, .acq_rel));
+    const server = state.server;
+    if (state.stop_wait) |*wait| {
+        ServerStopWait.tick(server, wait.idle_due(server.tick_count));
+        // The ends of the connections let go are told to their clients
+        // now, not a tick later: a proxy that has not heard sends its
+        // next request to nobody.
+        state.io.run();
+        const connections = server.connections_used;
+        if (wait.step(connections, signal != 0, server.tick_count) == .wait) return;
+        if (connections > 0) {
+            log.warn("stop: {d} connections were not done after {d} ms, and get no answer", .{
+                connections,
+                @as(u64, server.tick_count -% wait.began_tick) * constants.tick_ms,
+            });
+        }
+        stop_now(state, std.posix.SIG.TERM);
+    }
+    if (signal == 0) return;
+    if (signal != std.posix.SIG.TERM) stop_now(state, signal);
+    // The files first: one whose database was taken away answers nobody.
+    server.files_check();
+    server_stop_check(state);
+    // The callers the kernel holds are taken, and are answered. Who calls
+    // from here on is refused at once, and tried again by the proxy until
+    // the next server has the port: held in the kernel, a caller would
+    // lose the request it had sent when this server ends.
+    server.maybe_accept();
+    state.stop_wait = ServerStopWait.begin(server);
+    std.posix.shutdown(server.listen_fd, .recv) catch {};
+    if (server.connections_used == 0) stop_now(state, signal);
+    log.info("signal {d}: {d} connections are answered first, for {d} s at most", .{
+        signal,
+        server.connections_used,
+        stop_wait.stop_wait_max_ms / std.time.ms_per_s,
+    });
+}
+
+/// A stop asked while the server starts (`start_wait`, `tables_open`):
+/// at once, whatever the signal. It holds no request yet.
 fn stop_signal_check(state: *RunState) void {
     const signal: u6 = @intCast(stop_signal.load(.acquire));
     if (signal == 0) return;
+    stop_now(state, signal);
+}
+
+fn stop_now(state: *RunState, signal: u6) noreturn {
     assert(signal == std.posix.SIG.TERM or signal == std.posix.SIG.INT);
     state.server.files_check();
     server_stop_check(state);

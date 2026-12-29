@@ -48,6 +48,7 @@ const check_audit = @import("check_audit.zig");
 const check_audit_list = @import("check_audit_list.zig");
 const check_before = @import("check_before.zig");
 const check_lists = @import("check_lists.zig");
+const check_none = @import("check_none.zig");
 const check_notes = @import("check_notes.zig");
 const check_play = @import("check_play.zig");
 const check_random = @import("check_random.zig");
@@ -231,9 +232,7 @@ fn run(
     const named = try tests_named(arena, names) orelse return .refused;
     const paths = named.paths;
     if (paths.len == 0) {
-        try std.io.getStdErr().writer().writeAll("nothing checked: the project has no tests. " ++
-            "Write tests/home.test, three lines: `test: the home page opens`, `ann GET /`, " ++
-            "`    -> <the action's name> ok`\n");
+        try std.io.getStdErr().writer().writeAll(check_none.none_said);
         return .refused;
     }
     const read = try tests_read(arena, &named);
@@ -540,56 +539,8 @@ fn tests_named(arena: std.mem.Allocator, names: *std.process.ArgIterator) !?Name
         try paths.append(arena, path);
     }
     if (paths.items.len > 0) return .{ .paths = paths.items, .all = false };
-    try tests_left_out_say(arena, stderr);
+    try check_none.left_out_say(arena, stderr);
     return .{ .paths = try tests_list(arena), .all = true };
-}
-
-/// The most files that are named as left out, and the most entries of
-/// `tests/` that are looked at for them.
-const left_out_said_max = 5;
-const left_out_entries_max = 10_000;
-
-/// What is under tests/ and looks like a test, and is not played: said on
-/// standard error, as a person who wrote one thinks that it is.
-fn tests_left_out_say(arena: std.mem.Allocator, stderr: anytype) !void {
-    var dir = std.fs.cwd().openDir(tests_path, .{ .iterate = true }) catch return;
-    defer dir.close();
-
-    var walker = try dir.walk(arena);
-    defer walker.deinit();
-
-    var functions: std.ArrayListUnmanaged([]const u8) = .empty;
-    var elsewhere: std.ArrayListUnmanaged([]const u8) = .empty;
-    for (0..left_out_entries_max) |_| {
-        const entry = walker.next() catch return orelse break;
-        if (entry.kind == .directory) continue;
-        const path = try std.fs.path.join(arena, &.{ tests_path, entry.path });
-        const name = std.fs.path.basename(entry.path);
-        const written = std.mem.endsWith(u8, name, ".test");
-        if (std.mem.indexOf(u8, name, ".test.") != null) {
-            try functions.append(arena, path);
-        } else if (written and std.mem.indexOfScalar(u8, entry.path, '/') != null) {
-            try elsewhere.append(arena, path);
-        }
-    }
-    try left_out_write(stderr, functions.items, "`check` plays files that end in .test; a test " ++
-        "of the project's functions is node's to run: `node --import tsx --test " ++
-        "\"tests/*.test.ts\"`");
-    try left_out_write(stderr, elsewhere.items, "`check` plays the files of tests/ itself, not " ++
-        "of a folder in it; name one to play it");
-}
-
-fn left_out_write(stderr: anytype, paths: [][]const u8, why: []const u8) !void {
-    if (paths.len == 0) return;
-    std.mem.sort([]const u8, paths, {}, path_before);
-    try stderr.writeAll("note: not played: ");
-    for (paths[0..@min(paths.len, left_out_said_max)], 0..) |path, index| {
-        try stderr.print("{s}{s}", .{ if (index == 0) "" else ", ", path });
-    }
-    if (paths.len > left_out_said_max) {
-        try stderr.print(" and {d} more", .{paths.len - left_out_said_max});
-    }
-    try stderr.print("\n  = {s}\n", .{why});
 }
 
 fn path_before(_: void, a: []const u8, b: []const u8) bool {

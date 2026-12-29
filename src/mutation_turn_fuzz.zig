@@ -121,6 +121,8 @@ const Trace = @import("trace.zig");
 
 const Storage = App.Storage;
 const Server = @import("framework/server.zig").ServerType(App, SimIO, Storage);
+const stop_wait = @import("framework/stop_wait.zig");
+const ServerStopWait = stop_wait.ServerStopWaitType(Server);
 const StateMachine = App.StateMachineWithType(Storage);
 const EntryHeader = wal_mod.EntryHeader;
 
@@ -772,6 +774,8 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
 
     sidecar_connect(env);
     while (env.stats.done < events_max) step(env, true);
+    // `finish` ends the faults; the stop, after it, is asked under them.
+    const swarm = env.swarm;
     // A path a seed takes rarely is waited for, so that a run does not
     // fail by chance.
     if (events_max >= coverage_events_min) {
@@ -826,6 +830,59 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
     // Crons' runs commit too, and log nothing here.
     assert(env.sm.mutation_committed_us >= env.mutation_last_us);
     assert(env.sm.mutation_issued_us >= env.sm.mutation_committed_us);
+    stop_under_load(env, swarm);
+}
+
+/// The run's end: a stop asked under load and faults
+/// (`framework/stop_wait.zig`, `docs/internal/decision-stop.md`), driven
+/// as main.zig's loop drives it. From the stop on the server takes no
+/// caller and starts no cron, and the commits go on being the model's.
+/// When it stops with no connection left, every request a client still
+/// waits for was never begun: it committed nothing. At its limit it
+/// stops with what it holds, as a kill does.
+fn stop_under_load(env: *Env, swarm: Swarm) void {
+    env.swarm = swarm;
+    for (0..env.prng.range_inclusive(u32, 1, 300)) |_| step(env, true);
+
+    const wait = ServerStopWait.begin(&env.server);
+    var held: u32 = 0;
+    for (env.clients[0..env.swarm.clients_count]) |*client| {
+        held += @intFromBool(client.state == .waiting);
+    }
+    var connections = env.server.connections_used;
+    var cron_idle = env.server.cron_schedule.running == null;
+    var ticks: u32 = 0;
+    while (true) : (ticks += 1) {
+        tick(env);
+        sidecar_ensure(env);
+        commits_take(env);
+        database_check(env);
+        clients_poll(env);
+        faults_maybe(env);
+        calls_take(env);
+        calls_answer(env);
+        ServerStopWait.tick(&env.server, wait.idle_due(env.server.tick_count));
+        const left = env.server.connections_used;
+        // No caller is taken, though every client that was answered
+        // calls again.
+        assert(left <= connections);
+        connections = left;
+        if (cron_idle) assert(env.server.cron_schedule.running == null);
+        cron_idle = env.server.cron_schedule.running == null;
+        if (wait.step(left, false, env.server.tick_count) == .stop) break;
+    }
+    assert(ticks <= stop_wait.stop_wait_max_ticks);
+    clients_poll(env);
+    var unanswered: u32 = 0;
+    for (env.clients[0..env.swarm.clients_count]) |*client| {
+        if (client.state != .waiting) continue;
+        unanswered += 1;
+        // Let go before the server had read it, or held at the limit.
+        if (connections == 0) assert(request_get(env, client.tag).?.commit == null);
+    }
+    log.info("mutation turn fuzz: stop: held={d} unanswered={d} ticks={d} left={d}", .{
+        held, unanswered, ticks, connections,
+    });
 }
 
 /// From this many events on, a run must have taken each path its weights

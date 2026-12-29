@@ -764,6 +764,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// for its handlers (`first_start.zig`): the kernel holds the
         /// callers. Written by its owner (main.zig), once, to true.
         accepting: bool = true,
+        /// `stop_wait.zig`.
+        stopping: bool = false,
 
         /// Runtime flag: has `wire_sidecar` (or `wire_sidecar_test`)
         /// been called? `shm_bus`, `sidecar_bus`, and
@@ -2329,9 +2331,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             PackWorkers.wire(server);
             log.info("worker shm transport: {s}", .{worker_shm_name});
             server.sidecar_bus_wired = true;
-            // What the log left unresolved, now that nothing else can
-            // run before it is ended.
-            Workers.recovered_end(server);
+            // `Workers.recovered_end` is its caller's, after the tables.
         }
 
         /// Test-only: wire sidecar with anonymous mmap (no /dev/shm).
@@ -2481,7 +2481,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Drain all pending connections per tick. Direct non-blocking
         /// accept — same primitive as the sidecar bus. No epoll
         /// registration, no ONESHOT race, deterministic per-tick.
-        fn maybe_accept(server: *Server) void {
+        pub fn maybe_accept(server: *Server) void {
             if (!server.accepting) return;
             assert(server.connections_used <= server.connections.len);
             while (server.connections_used < server.connections.len) {

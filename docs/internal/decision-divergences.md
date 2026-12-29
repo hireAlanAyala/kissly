@@ -47,6 +47,8 @@ TigerBeetle intentionally installs no signal handlers. The replica runs `while (
 
 We follow the same pattern. Our store is in-memory — all state is lost on any exit regardless of how gracefully it happens. Draining in-flight responses on SIGTERM doesn't save data. The client sees a connection reset and retries, same as any network failure. No signal handlers, no drain logic, no shutdown timeout.
 
+Since 2026-12-28 the server does catch SIGTERM, and answers the requests it holds for at most 5 seconds before it dies (`decision-stop.md`). The reasoning above still binds that stop: it writes nothing a crash would not, no start looks for a clean end, and a kill at any moment of it is an ordinary crash.
+
 ## Storage Parameterization
 
 TigerBeetle's state machine operates directly on its LSM tree and forest structures. The storage layer is tightly integrated — the state machine prefetches from the grid/forest and executes deterministic logic on the cached data. The storage backend isn't swappable because TigerBeetle always uses the same on-disk format.

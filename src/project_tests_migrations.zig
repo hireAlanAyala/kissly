@@ -373,6 +373,143 @@ test "scaffolded project: a worker pending across a migration ends on the new ta
     try std.testing.expect(entries[1] >= 1);
 }
 
+/// A deployed server (no `--development`) on `data`, the folder `create`
+/// made, with its port in port.txt and what it says in deployed.log.
+fn deployed_start(built: *Built, data: []const u8) !ProjectServer {
+    const shell = built.shell;
+    const arena = shell.arena.allocator();
+    built.dir.deleteFile("port.txt") catch {};
+    var child = std.process.Child.init(&.{
+        "sh",
+        "-c",
+        "exec ./tigerweb/bin/tiger-web start --address=127.0.0.1 --port=0 --data=\"$0\" " ++
+            ">port.txt 2>deployed.log",
+        data,
+    }, arena);
+    child.cwd = built.project;
+    child.env_map = &shell.env;
+    child.stdin_behavior = .Ignore;
+    try child.spawn();
+    var server: ProjectServer = .{
+        .shell = shell,
+        .project = built.project,
+        .child = child,
+        .port = 0,
+    };
+    for (0..1200) |_| {
+        const text = built.dir.readFileAlloc(arena, "port.txt", 64) catch "";
+        if (std.mem.indexOfScalar(u8, text, '\n')) |end| {
+            server.port = try std.fmt.parseInt(u16, text[0..end], 10);
+            return server;
+        }
+        std.time.sleep(100 * std.time.ns_per_ms);
+    }
+    _ = server.child.?.kill() catch {};
+    std.debug.print("\nthe server never said its port, and said:\n{s}\n", .{
+        built.dir.readFileAlloc(arena, "deployed.log", 1 << 20) catch "",
+    });
+    return error.TestUnexpectedResult;
+}
+
+test "scaffolded project: a new version whose handlers do not load applies no migration" {
+    // A start that fails has changed nothing
+    // (`docs/internal/decision-start-order.md`): version 2 has a new column
+    // and handlers that throw as they load. Its start ends, the migration
+    // was never begun, and version 1 starts on the database again. With
+    // the handlers mended, version 2 applies the migration and serves.
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var built: Built = undefined;
+    try built.init(shell);
+    defer built.deinit();
+
+    const arena = shell.arena.allocator();
+    const list_items_1 = try built.dir.readFileAlloc(arena, "src/list_items.ts", 64 * 1024);
+    try built.build();
+
+    const data = try std.fs.cwd().realpathAlloc(arena, try shell.fmt("{s}/..", .{built.project}));
+    const site = try shell.fmt("{s}/{s}-site", .{ data, std.fs.path.basename(built.project) });
+    defer std.fs.cwd().deleteTree(site) catch {};
+
+    const program = try shell.fmt("{s}/tigerweb/bin/tiger-web", .{built.project});
+    try shell.exec("{program} create {site}", .{ .program = program, .site = site });
+    try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
+    {
+        var server = try deployed_start(&built, site);
+        defer server.stop();
+
+        try server.wait_until_body(.GET, "/", "No items yet");
+        _ = try server.request(.POST, "/", "{\"id\":\"" ++ item_id ++ "\",\"name\":\"anvil\"}");
+    }
+
+    // Version 2: the column, the handlers that read it, and a file of
+    // theirs that throws as it loads (the built copy is what runs).
+    try built.write("schema.sql", schema_2);
+    try built.write(migration_2, add_weight);
+    try built.write("src/list_items.ts", list_weights_source);
+    try built.build();
+    const run_copy = "tigerweb/run/src/list_items.ts";
+    const run_source = try built.dir.readFileAlloc(arena, run_copy, 64 * 1024);
+    try built.write(run_copy, try shell.fmt(
+        "{s}\nthrow new Error(\"no key for the payments\");\n",
+        .{run_source},
+    ));
+    {
+        try shell.pushd(built.project);
+        defer shell.popd();
+
+        const failed = try shell.exec_raw(
+            "timeout --signal=KILL 90 ./tigerweb/bin/tiger-web start --address=127.0.0.1 " ++
+                "--port=0 --data={site}",
+            .{ .site = site },
+        );
+        errdefer std.debug.print("\nversion 2 said:\n{s}\n", .{failed.stderr});
+        try std.testing.expectEqual(exited_1, failed.term);
+        try std.testing.expect(std.mem.indexOf(
+            u8,
+            failed.stderr,
+            "threw as it loaded: Error: no key for the payments",
+        ) != null);
+        try std.testing.expectEqual(null, std.mem.indexOf(u8, failed.stderr, "applying migration"));
+        try std.testing.expect(std.mem.endsWith(
+            u8,
+            failed.stderr,
+            "  = note: no table was changed: the version before this one starts on the data " ++
+                "as it is\n",
+        ));
+    }
+
+    // Version 1 again, built from what it was.
+    try built.write("schema.sql", schema_1);
+    try built.dir.deleteFile(migration_2);
+    try built.write("src/list_items.ts", list_items_1);
+    try built.build();
+    {
+        var server = try deployed_start(&built, site);
+        defer server.stop();
+        errdefer std.debug.print("\nversion 1 said:\n{s}\n", .{
+            built.dir.readFileAlloc(arena, "deployed.log", 1 << 20) catch "",
+        });
+
+        try server.wait_until_body(.GET, "/", "anvil");
+    }
+
+    // Version 2 with handlers that load.
+    try built.write("schema.sql", schema_2);
+    try built.write(migration_2, add_weight);
+    try built.write("src/list_items.ts", list_weights_source);
+    try built.build();
+    var server = try deployed_start(&built, site);
+    defer server.stop();
+
+    try server.wait_until_body(.GET, "/", "<p>anvil:0</p>");
+    const said = try built.dir.readFileAlloc(arena, "deployed.log", 1 << 20);
+    try std.testing.expectEqual(1, std.mem.count(u8, said, "applying migration 2"));
+}
+
 test "scaffolded project: the Dockerfile's command serves the database `create` made" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 

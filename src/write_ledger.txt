@@ -49,23 +49,26 @@
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 9764 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 9652 memset x1 framework.server_workers.ServerWorkersType.submitted_start  # worker: the body its failure operation is given, once for a run that ended
-8456 memset x1 main.server_run  # startup: the place of the supervision in the loop's state, empty
-8448 memcpy x1 main.server_run  # startup: the supervision, returned by `init`
+8472 memset x1 main.server_run  # startup: the place of the supervision in the loop's state, empty
+8464 memcpy x1 main.server_run  # startup: the supervision, returned by `init`
 8432 memset x1 framework.pending_dispatch.PendingDispatch.init  # request: once for each worker its handle dispatches; and at startup, for each in the log
 8416 memcpy x1 framework.pending_dispatch.PendingDispatch.init  # request: once for each worker its handle dispatches; and at startup, for each in the log
 8416 memcpy x1 framework.pending_dispatch.PendingIndexType.resolve  # worker: the last of the index moved into the place of the dispatch that is over
 8416 memcpy x1 framework.server.ServerType.commit_dispatch  # request: once for each worker its handle dispatches, into the index
 8416 memcpy x1 framework.wal.WalType.recover_entry_dispatches  # startup: a dispatch read from the log, into the index
 8416 memcpy x1 framework.wal.WalType.recover_resolve  # startup: a dispatch the log says is over, out of the index
+8328 memcpy x1 framework.supervision.SupervisionType.init  # startup: the supervisor, given to the supervision
+8328 memcpy x1 main.server_run  # startup: the supervisor, returned by `init`
 8320 memcpy x1 main.server_run  # startup: the state machine, returned by `init`
-8312 memcpy x1 framework.supervision.SupervisionType.init  # startup: the supervisor, given to the supervision
-8312 memcpy x1 main.server_run  # startup: the supervisor, returned by `init`
-8237 memset x1 framework.supervisor.SupervisorType.init  # startup: the place of why a first start failed, empty
-8224 memcpy x2 state_machine.StateMachineType.init  # startup: the revoked sessions the server keeps
+8249 memset x1 framework.supervisor.SupervisorType.init  # startup: the place of why a first start failed, empty
+8224 memcpy x1 framework.revocations.RevocationsType.init  # startup: the revoked sessions, returned by `init`
+8224 memcpy x1 main.tables_open  # startup: the revoked sessions, read once the tables are the project's
+8224 memcpy x1 state_machine.StateMachineType.init_before_tables  # startup: the revoked sessions the server keeps, none yet
+8192 memset x1 framework.revocations.RevocationsType.init  # startup: the revoked sessions, empty
 8192 memset x2 framework.supervisor.SupervisorType.tick  # failure: why a sidecar process did not start, read from the file it left, for each that ended before it paired; and kept, only while the server waits for its first process
 8192 memset x1 main.cmd_copy  # command: `restore`, the note that a stopped one left
+8192 memset x1 main.tables_open  # startup: the revoked sessions, empty before they are read
 8192 memset x3 sort.block.block  # command: `failures` and `replay` sort the records they found, and a refused start the rescued files
-8192 memset x2 state_machine.StateMachineType.init  # startup: the revoked sessions, read from the database and kept
 8133 memset x1 framework.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 6400 memset x3 main.trace_summary  # command: `trace`, what is kept of the file, empty
 6400 memset x1 trace_command.Summary.deinit  # command: `trace`, what was kept of the file, let go

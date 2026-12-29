@@ -31,6 +31,7 @@ pub const CLIArgs = union(enum) {
         \\  SDK's command unless given --handlers=<command>.
         \\
         \\  tiger-web <command> --help says more of one command.
+        \\  tiger-web --version says which this is, and the commit it was made from.
         \\
     ;
 };

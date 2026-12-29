@@ -1094,14 +1094,49 @@ pub const Report = struct {
     /// Written in the record.
     now_ms: i64 = 0,
 
+    /// The line is one write: the handlers' processes run by then and say
+    /// things to the same terminal or log, which came in its middle.
     fn print(report: *const Report, comptime format: []const u8, arguments: anytype) void {
         const writer = report.writer orelse return;
-        writer.print("{s}: " ++ format ++ "\n", .{report.db_path} ++ arguments) catch |err| {
-            // The migration's outcome does not depend on who reads it.
-            log.warn("a line on the migrations could not be written: {}", .{err});
+        var buffered = std.io.bufferedWriter(writer);
+        const line = "{s}: " ++ format ++ "\n";
+        buffered.writer().print(line, .{report.db_path} ++ arguments) catch |err| {
+            return unwritten(err);
         };
+        buffered.flush() catch |err| return unwritten(err);
+    }
+
+    /// The migration's outcome does not depend on who reads it.
+    fn unwritten(err: anyerror) void {
+        log.warn("a line on the migrations could not be written: {}", .{err});
     }
 };
+
+test "Report: each line is one write" {
+    const Writes = struct {
+        count: u32 = 0,
+        text: std.ArrayListUnmanaged(u8) = .empty,
+
+        fn write(writes: *@This(), bytes: []const u8) error{OutOfMemory}!usize {
+            writes.count += 1;
+            try writes.text.appendSlice(std.testing.allocator, bytes);
+            return bytes.len;
+        }
+    };
+    var writes: Writes = .{};
+    defer writes.text.deinit(std.testing.allocator);
+
+    const writer = std.io.GenericWriter(*Writes, error{OutOfMemory}, Writes.write){
+        .context = &writes,
+    };
+    const report: Report = .{ .writer = writer.any(), .db_path = "app.db" };
+    report.print("applying migration {d} ({s})", .{ 2, "0002_a.sql" });
+    try std.testing.expectEqualStrings(
+        "app.db: applying migration 2 (0002_a.sql)\n",
+        writes.text.items,
+    );
+    try std.testing.expectEqual(1, writes.count);
+}
 
 /// Test only: called at each step of a transaction, so that a test can
 /// copy the files as a process that died there leaves them.

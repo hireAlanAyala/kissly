@@ -151,8 +151,8 @@ fn help_check(
 }
 
 comptime {
-    // `--help` is every command's (`stdx/flags.zig`).
-    const help_flag: []const []const u8 = &.{"--help"};
+    // `--help` is every command's (`stdx/flags.zig`), and `--version` each program's.
+    const help_flag: []const []const u8 = &.{ "--help", "--version" };
     help_check("cli_arguments.zig", cli_arguments.CLIArgs, server_flags ++ help_flag);
     help_check("server_arguments.zig", server_arguments.Command, help_flag);
 

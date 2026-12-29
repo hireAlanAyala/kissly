@@ -34,6 +34,7 @@ const pack_store = @import("pack_store.zig");
 const parse = @import("parse.zig");
 const protocol = @import("protocol.zig");
 const saves = @import("saves.zig");
+const stop_wait = @import("stop_wait.zig");
 
 pub const Unit = enum { count, bytes, milliseconds };
 
@@ -170,10 +171,28 @@ pub const met = [_]Limit{
         .why = "As many as there are connections: one more is not refused, and its own " ++
             "machine tries again after a second.",
     }),
+    of(.requests, stop_wait, "stop_wait_max_ms", .milliseconds, .{
+        .what = "The time a server that is asked to stop (SIGTERM) answers the requests it " ++
+            "holds, before it stops",
+        .why = "It is the time a handler has to answer one call, so a request whose handler " ++
+            "was running gets its answer; a second signal stops the server at once.",
+    }),
+    of(.requests, stop_wait, "stop_idle_grace_ms", .milliseconds, .{
+        .what = "The time a server that is asked to stop still reads a connection kept open " ++
+            "with no request on it",
+        .why = "A proxy that sends its next request as the server closes gets no answer for " ++
+            "it; a request that comes in this time is answered, and its answer ends the " ++
+            "connection.",
+    }),
     of(.requests, first_start, "first_start_max_ms", .milliseconds, .{
         .what = "The time from a start until your handlers are ready, migrations not counted",
         .why = "Past it the server stops, with what the handlers said: they take up to a " ++
             "second, and ten times that on a cold disk.",
+    }),
+    of(.requests, first_start, "first_start_said_ms", .milliseconds, .{
+        .what = "The same time, after which the log says that your handlers are waited for",
+        .why = "Handlers that failed say why at once. These run and are not ready: code that " ++
+            "runs as a file loads waits for something.",
     }),
     of(.requests, first_start, "first_start_development_max_ms", .milliseconds, .{
         .what = "The same under `--development`, which then answers, with failure pages",
@@ -691,6 +710,7 @@ comptime {
     classified(constants, "constants.zig");
     classified(http, "http.zig");
     classified(first_start, "first_start.zig");
+    classified(stop_wait, "stop_wait.zig");
 
     // A name in `not_met` is a constant of one of the three files: a
     // constant that is renamed or removed leaves no entry behind.

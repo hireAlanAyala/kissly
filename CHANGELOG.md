@@ -6,6 +6,43 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#185](https://github.com/hireAlanAyala/tiger_web/pull/185)
+
+  An update is safe to try, and loses no answer.
+
+  - A start applies migrations last, once your handlers have loaded. A new version that does not
+    start has changed no table: point the link back at the old one. Before, a version whose
+    handlers threw left the tables changed, and only a restore led back.
+  - Of two new migrations, the first still stays when the second fails. Ship a risky one alone.
+  - At SIGTERM the server takes no new caller, answers the requests it holds, for at most 5
+    seconds, and stops. A second SIGTERM, or Ctrl-C, stops it at once. A live page is ended, and
+    its browser opens it again on the next server.
+  - Nothing that is saved depends on the stop: a kill is as safe as before.
+  - The scaffold's Dockerfile no longer stops the server with SIGKILL. In a project you have,
+    take the `STOPSIGNAL SIGKILL` line out, and give `docker stop` more than 5 seconds.
+  - Why: `docs/internal/decision-start-order.md` and `docs/internal/decision-stop.md`.
+
+- [#185](https://github.com/hireAlanAyala/tiger_web/pull/185)
+
+  Kissly on a machine that has never seen it.
+
+  - A build asks for free memory and swap first. Where compiling is sure to fail it stops, and
+    says how to add swap; where it may, it warns. A machine with 1 GB and no swap used to hang.
+  - The first build says that it takes 1 to 7 minutes. Unpacking the compiler takes 66 MB of
+    memory, and took 750.
+  - A deployed server logs why your handlers did not start at the first failure, and not after
+    30 seconds. Handlers that hang as they load are named after 5. A Node that is missing or too
+    old is refused at once, with its version.
+  - `tiger-web --version` works, and the server's log says the release.
+  - The program, and the server it builds, hold no folder of the machine they were built on. A
+    crash still names files and lines.
+  - `check` in a project with no tests says so without compiling.
+  - `restore` says what to type for a backup its user may not read, and how much room the data it
+    replaced takes.
+  - A new project's `package.json` has a name, so a clone's install leaves the lockfile alone.
+  - The guide: the `PATH`, Node, Caddy from its makers and why, the firewall first, a restore on a
+    new machine, and going back after a migration that failed.
+
 - [#182](https://github.com/hireAlanAyala/tiger_web/pull/182)
 
   A visitor can no longer save another person's photo as their own.

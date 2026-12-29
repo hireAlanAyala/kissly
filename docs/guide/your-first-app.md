@@ -2,10 +2,25 @@
 
 In this guide you start a project, read the small app it comes with,
 and make it into another one: a list people add to and vote on, with a
-rule the database holds. It takes about half an hour. You need Node.js
-22 or later, and `tiger-web` on your `PATH`. Kissly runs on Linux: on
-Windows or a Mac, read
+rule the database holds. It takes about half an hour. Kissly runs on
+Linux: on Windows or a Mac, read
 [these five rules](build-dev-deploy.md#on-windows-or-a-mac) first.
+
+## What you need
+
+- **`tiger-web`**, the one program you were given, on your `PATH`. In the
+  folder it is in:
+
+  ```
+  sudo install -m 755 tiger-web /usr/local/bin/tiger-web
+  tiger-web --version
+  ```
+
+- **Node.js 22 or later.** `node --version` says what you have. The one
+  your system's packages give is often older: 18 on Ubuntu 24.04, 20 on
+  Debian 13. [How to get a newer one](build-dev-deploy.md#nodejs).
+- **2 GB of memory, or 1 GB with swap**, to compile your server. With less
+  it says so, and what to do.
 
 ## Start it
 
@@ -16,8 +31,9 @@ tiger-web dev
 ```
 
 It installs the project's packages, builds your server and starts it.
-The first run on a machine downloads a compiler and takes a minute or
-so. When it says
+The first run on a machine downloads a compiler and compiles everything.
+That takes 1 to 7 minutes, and nothing is printed for most of it. Later
+runs are much shorter. When it says
 
 ```
   Tiger Web running on http://localhost:38211

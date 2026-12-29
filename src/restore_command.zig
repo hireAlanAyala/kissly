@@ -169,9 +169,16 @@ fn put_in_place(work: *const Restore, out: std.io.AnyWriter, note_lock: posix.fd
         error.OutOfMemory => return error.OutOfMemory,
     };
     try out.print("{s}: put in its place from {s}\n", .{ work.db, work.file });
-    if (moved) try out.print("What was there is kept, whole, in {s}/{s}\n", .{
-        work.folder, work.replaced,
-    });
+    if (moved) {
+        const replaced = try std.fs.path.join(work.arena, &.{ work.folder, work.replaced });
+        try out.print("What was there is kept, whole, in {s}\n", .{replaced});
+        // Each restore leaves one, with the failure record in it at its
+        // full size: four of them were half a gigabyte.
+        if (folder_room(replaced)) |size| {
+            try out.print("It takes {d} MB. When you are sure that you do not need it, " ++
+                "delete that folder, whole\n", .{size / 1_000_000});
+        }
+    }
     if (ending) {
         try out.writeAll("Workers that had not finished when the copy was made are not run\n");
     } else if (workers) |*found| {
@@ -260,6 +267,22 @@ fn copy_settle(
         return failure.set(work.restoring, "could not be written", "its rows about files");
     }
     return workers;
+}
+
+/// The bytes of the disk that the files of `path` take; null when it
+/// cannot be read, and then nothing is said of it.
+fn folder_room(path: []const u8) ?u64 {
+    var dir = std.fs.cwd().openDir(path, .{ .iterate = true }) catch return null;
+    defer dir.close();
+
+    var size: u64 = 0;
+    var iterator = dir.iterate();
+    while (iterator.next() catch return null) |entry| {
+        const stat = posix.fstatat(dir.fd, entry.name, posix.AT.SYMLINK_NOFOLLOW) catch continue;
+        const block_size = 512; // Of stat(2), whatever the file system's own is.
+        size += @as(u64, @intCast(stat.blocks)) * block_size;
+    }
+    return size;
 }
 
 /// Everything of the site that is in the folder goes into one of its own,
@@ -380,12 +403,14 @@ fn file_same(a: []const u8, b: []const u8) bool {
 
 fn file_refused(w: std.io.AnyWriter, data: []const u8, file: []const u8) Error!bool {
     const stat = posix.fstatat(posix.AT.FDCWD, file, 0) catch |err| {
+        const reason = switch (err) {
+            error.AccessDenied => return file_forbidden(w, file),
+            error.FileNotFound => "it is not there",
+            else => @errorName(err),
+        };
         try w.print("error: {s} cannot be restored from: {s}\n" ++
             "  = help: name the file `tiger-web backup` made. Nothing was changed\n", .{
-            file, switch (err) {
-                error.FileNotFound => "it is not there",
-                else => @errorName(err),
-            },
+            file, reason,
         });
         return true;
     };
@@ -400,9 +425,11 @@ fn file_refused(w: std.io.AnyWriter, data: []const u8, file: []const u8) Error!b
     const magic = "SQLite format 3\x00";
     var beginning: [magic.len]u8 = undefined;
     const size = beginning_read(file, &beginning) catch |err| {
-        try w.print("error: {s} cannot be read: {s}. Nothing was changed\n", .{
-            file, @errorName(err),
-        });
+        const reason = switch (err) {
+            error.AccessDenied => return file_forbidden(w, file),
+            else => @errorName(err),
+        };
+        try w.print("error: {s} cannot be read: {s}. Nothing was changed\n", .{ file, reason });
         return true;
     };
     if (std.mem.eql(u8, beginning[0..size], magic)) return false;
@@ -413,6 +440,20 @@ fn file_refused(w: std.io.AnyWriter, data: []const u8, file: []const u8) Error!b
             "it is empty"
         else
             "it does not begin as an SQLite database does. One that is packed is unpacked first",
+    });
+    return true;
+}
+
+/// It is there, or may be, and this user may not read it: most often a
+/// backup copied to a new machine into somebody's home folder, and this
+/// the site's user, whom the folder is closed to.
+fn file_forbidden(w: std.io.AnyWriter, file: []const u8) !bool {
+    try w.print("error: this user, number {d}, may not read {s}\n" ++
+        "  = why: the file, or a folder it is in, is closed to other users, as a home " ++
+        "folder is\n" ++
+        "  = help: put a copy where this user can read it, as its own. For the user shop: " ++
+        "`sudo install -m 600 -o shop -g shop {s} /mnt/backups/`. Nothing was changed\n", .{
+        std.os.linux.geteuid(), file, file,
     });
     return true;
 }
@@ -618,4 +659,38 @@ test "restore: a database of a newer build, of another program, of no migrations
             try testing.expectEqualStrings("", suffix);
         }
     }
+}
+
+test "restore: a file this user may not read, and the room the replaced data takes" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    // The first restore replaces what `create` made.
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file);
+    try env.expect_said("\nIt takes ");
+    try env.expect_said(" MB. When you are sure that you do not need it, delete that folder, " ++
+        "whole\n");
+
+    // Whoever is root reads every file.
+    if (std.os.linux.geteuid() == 0) return error.SkipZigTest;
+    const help = "may not read {s}\n  = why: the file, or a folder it is in, is closed to " ++
+        "other users, as a home folder is\n  = help: put a copy where this user can read it, " ++
+        "as its own. For the user shop: `sudo install -m 600 -o shop -g shop {s} " ++
+        "/mnt/backups/`. Nothing was changed\n";
+    const words = try std.fmt.allocPrint(env.arena(), help, .{ env.file, env.file });
+    try posix.fchmodat(posix.AT.FDCWD, env.file, 0, 0);
+    env.said = .empty;
+    try testing.expect(try file_refused(env.out(), env.data, env.file));
+    try env.expect_said(words);
+
+    // The folder it is in is closed.
+    const folder = try std.fs.path.joinZ(env.arena(), &.{ env.data, "home" });
+    try posix.mkdir(folder, 0);
+    defer posix.rmdir(folder) catch {};
+
+    env.said = .empty;
+    const inside = try std.fs.path.join(env.arena(), &.{ folder, "last.db" });
+    try testing.expect(try file_refused(env.out(), env.data, inside));
+    try env.expect_said("may not read ");
 }
