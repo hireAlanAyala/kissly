@@ -138,6 +138,8 @@ application without us?
 |---|---|---|
 | Crashes | A crash, and the same request sent again | next |
 | Worker endings | `check` tries each way a worker can end | built |
+| Random requests that go further | They are sent by people who may do the thing, stand at the moments the rows hold, and begin from the tests. Mistakes kept aside: 6 of 40 found where today finds 3; the gap `time-passes` closes (`random-requests.md`) | designed and measured |
+| Links and pages | `check` follows the links of each page it gets, names a dead one, and reports a page whose script fails. Nothing to write. Pressing buttons at random waits until experiment 2 shows a need (`page-tests.md`, section 5) | designed; before experiment 3 |
 | Rule breaker | Leaves out each condition and names those no test noticed. Measured on the booking application: it would name 12 of the 36 faults that got through, 6 with a test one can write today, on a list of 139 lines | after the gaps above; its cheapest part only |
 | Database's floor | The nine promises without which nothing else holds, each with its test and its break (`database-guarantees.md`, steps 1 to 3) | designed |
 | Ordinary JavaScript | The build accepts it, and refuses a mistake that stands behind it (`mvp-2.md`, "The build's structure") | regular expressions: building |
@@ -193,6 +195,14 @@ three are ranked in stage 1 and begun):
   the application and this one, in turn on the same machine, and compares.
   No file format of ours for it (owner, 2026-12-28). The first design had one,
   so the command is to be designed again, smaller.
+
+To be decided there: **a crawl on real data**. `check` runs on rows that are
+made up, and pages break on real ones. Before an update, the new version opens
+every page on a copy of the site's data; and an agent looks at one page, as one
+person, with no browser. It opens and follows links and never presses a button,
+as one could charge a card. The crawl in `check` is built so that it can run
+on any data; a command comes only if experiment 4 shows pages that `check` called
+right, and its words go to the owner first.
 
 **Experiment 4: the owner's own application**, on a real server. Does it
 hold up in real use?
