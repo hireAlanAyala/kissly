@@ -124,7 +124,8 @@ internet.
 | Name | What it gives | State |
 |---|---|---|
 | Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built (#179) |
-| Files kept for good | A row decides whether a file stays: `ctx.packs` tells an action what came with the call, `pack.delete` ends a file, limits the site's owner sets (`files-for-good.md`, steps 1 to 3 and 5) | done, #188; one question for the owner: `restore --as=` |
+| Files kept for good | A row decides whether a file stays: `ctx.packs` tells an action what came with the call, `pack.delete` ends a file, limits the site's owner sets (`files-for-good.md`, steps 1 to 3 and 5) | done, #188. `restore --as=site` or `--as=trial`: being built |
+| A trial copy sends nothing | A copy of a site restored as a trial holds back its scheduled jobs and its workers until its owner turns them on, so that it charges no card and sends no mail (owner, 2026-12-29) | being designed; its words are shown to the owner first |
 | Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | built |
 | Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built |
 
@@ -141,9 +142,9 @@ sorted into kept and dropped, with what the real mistakes of our applications sa
 | Name | What it gives | State |
 |---|---|---|
 | A worker's own code | Run against a stand-in for the outside service that is slow, fails or never answers (`worker-code-tests.md`). The other largest cause, 11 of 49 | designed; the part that needs no new words begun on 2026-12-29 |
-| REPL | Play the steps of a test and see the values between the phases (`repl.md`) | the first part is in (#196). Tried by eight agents: no difference, in finding faults or mending them (`repl-trial.md`). The rest waits for a person to try it and want more: asked of the owner |
+| REPL | Play the steps of a test and see the values between the phases (`repl.md`) | the first part is in (#196). Tried by eight agents: no difference, in finding faults or mending them (`repl-trial.md`). The rest is paused by the owner until they have tried it and want more (`../internal/decision-repl-paused.md`) |
 | What a page has | A test says where a text stands, and what an element has: disabled, an address, a value (`page-content-tests.md`) | the owner's idea; its words to be designed |
-| `// writes:` | A handle says which columns it owns, and the build refuses another writer (`draft_handle-write-ownership.md`) | designed in April; after the REPL |
+| `// writes:` | A handle says which columns it owns, and the build refuses another writer (`draft_handle-write-ownership.md`) | designed in April |
 | Crashes | A crash, and the same request sent again | next |
 | Worker endings | `check` tries each way a worker can end | built |
 | Random requests that go further | They are sent by people who may do the thing, stand at the moments the rows hold, and begin from the tests. Of 16 planted mistakes it finds 5, where today finds 4, and by most seeds and not by luck; the gap `time-passes` closes (`random-requests.md`) | designed and measured. A crawl that presses buttons like a person was tried beside it and lost, 0 of 16 to 4: not to be built (`crawl.md`) |

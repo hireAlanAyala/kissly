@@ -1,5 +1,8 @@
 # `repl`: a session that stays open and remembers
 
+**Paused after its first part (owner, 2026-12-29):
+`../internal/decision-repl-paused.md`.**
+
 A design, 2026-12-29. Its first part is built (#196), and a trial with eight
 agents found that it made no difference to them (`repl-trial.md`). The owner chose the session that stays
 open over one action run once ("I want the big repl primitive"). Accepted by

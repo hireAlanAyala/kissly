@@ -1,5 +1,8 @@
 # How to use `repl` well: a draft for the guide
 
+The rest of `repl` is paused (`../internal/decision-repl-paused.md`), and this with
+it.
+
 Begun 2026-12-29 (owner). `docs/guide/testing-repl.md`, which comes with the
 first part, says what `repl` does. This says how it is meant to be used. **It is a
 proposal.** Eight agents tried the first part (`repl-trial.md`): they hardly used it,

@@ -1,5 +1,7 @@
 # A session that begins from a copy of the development database
 
+Paused with the rest of `repl` (`../internal/decision-repl-paused.md`).
+
 2026-12-29. Example shop, `dev` running, main at `b0deffc5`.
 
 ## Verdict: (b), possible with named refusals

@@ -2,8 +2,8 @@
 
 2026-12-29. **For an agent it made no difference**, neither in finding faults
 nor in mending them. So the rest of `repl` (`repl-scratch.md`, about 4,300
-lines) waits for a person to try the first part and want more. Asked of the
-owner; not ruled yet.
+lines) is paused until the owner has tried the first part and wants more:
+`../internal/decision-repl-paused.md`.
 
 Eight agents, none of which had used Kissly, worked on the studio's booking
 application as it was first built. It has 19 known faults, each with a test
@@ -68,5 +68,4 @@ wanted to run a worker's own code**, and each once a query on a few rows. The fi
 | `check` stops with an overflow at a number near 2^53 in a test | 1 of 8 | being mended |
 | `repl` prints a lot, and says the running workers after every step | 1 of 2 | open |
 
-The files are on the owner's machine: `/mnt/ssd/replaceable/kissly-repl-trial`, and
-`studio-1` to `studio-8` beside it.
+The files are on the owner's machine: `/mnt/ssd/precious/kissly-designs/repl-trial`.
