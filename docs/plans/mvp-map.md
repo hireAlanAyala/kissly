@@ -142,7 +142,7 @@ sorted into kept and dropped, with what the real mistakes of our applications sa
 |---|---|---|
 | A state's values | When a state gains a value, the build names each place that lists some of its values and not the new one. Behind 5 of the 16 real mistakes where a rule stood in several places; marking the copies would have caught 1 at best, and is dropped (`copies-that-must-agree.md`) | to be designed |
 | A worker's own code | Run against a stand-in for the outside service that is slow, fails or never answers (`worker-code-tests.md`). The other largest cause, 11 of 49 | designed; put off on 2026-12-27, back on the list |
-| REPL | A session that stays open: type the steps of a test, see the values between the phases, go back, mend the code and see what changed, save it as a test (`repl.md`) | designed and reviewed; its words wait for the owner |
+| REPL | A session that stays open: type the steps of a test, see the values between the phases, go back, mend the code and see what changed, save it as a test (`repl.md`) | accepted by the owner; its first part is built after the rename |
 | Input limits | An action states what data it takes, and `check` tries each edge (`developer-primitives.md`) | designed and reviewed; its words wait for the owner. Would have caught almost none of the 49 |
 | `// writes:` | A handle says which columns it owns, and the build refuses another writer (`draft_handle-write-ownership.md`) | designed in April; after the REPL |
 | Crashes | A crash, and the same request sent again | next |

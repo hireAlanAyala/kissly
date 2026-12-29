@@ -1,14 +1,15 @@
 # `repl`: a session that stays open and remembers
 
 A design, 2026-12-29. Nothing is built. The owner chose the session that stays
-open over one action run once ("I want the big repl primitive"). Every other word
-of syntax here waits for the owner. Two advisers have read a summary of it; what
-that changed comes first.
+open over one action run once ("I want the big repl primitive"). Accepted by
+the owner the same day: `back`, `more`, `save`, and the starts `repl empty` and
+`repl <a test file>`. Two advisers have read a summary of it; what that changed
+comes first. Whether a session can begin from a copy of the development database
+is being tried apart, and holds up nothing.
 
 ## What the advisers changed
 
-2026-12-29. These stand over the design below where the two differ. The words
-of syntax still wait for the owner.
+2026-12-29. These stand over the design below where the two differ.
 
 Both agree the core is right: the steps are the only truth, and the test
 runner's own player makes everything else.
