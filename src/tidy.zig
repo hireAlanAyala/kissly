@@ -1099,6 +1099,7 @@ fn tidy_log_references(file: SourceFile, errors: *Errors) void {
         "worker shm: {s}: a word of the region",
         "running without the log since op",
         "{d} worker dispatches held",
+        "{d} workers not run since the start",
     };
     for ([_][]const u8{ "log.warn(", "log.err(", "log.mark.warn(", "log.mark.err(" }) |call| {
         var offset: usize = 0;

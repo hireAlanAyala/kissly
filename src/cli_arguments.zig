@@ -101,6 +101,8 @@ pub const DevArgs = struct {
         \\                      reaches). For a phone on your network, or in a
         \\                      container: 0.0.0.0
         \\  --timeout=<n>       Stop after so many seconds (0: never)
+        \\  --run=<names>       Only for data that was put back as a trial: the
+        \\                      crons and workers to run, as `start --run`
         \\
         \\Its data is there to be thrown away: `kissly reset` deletes it.
         \\
@@ -116,6 +118,9 @@ pub const DevArgs = struct {
     port: u16 = 0,
     /// Exit after this many seconds (for CI/testing). 0 = run forever.
     timeout: u32 = 0,
+    /// The crons and workers the server runs, of data that was put back
+    /// as a trial: given on to it as `start --run`.
+    run: ?[]const u8 = null,
 };
 
 pub const CheckArgs = struct {

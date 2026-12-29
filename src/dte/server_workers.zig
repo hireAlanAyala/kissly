@@ -21,6 +21,7 @@ const server_file = @import("server.zig");
 const protocol = @import("protocol.zig");
 const wal_file = @import("wal.zig");
 const json_check = @import("json_check.zig");
+const runs_file = @import("runs.zig");
 // The server's scope: these lines are the server's, wherever they are.
 const log = marks.wrap_log(std.log.scoped(.server));
 
@@ -34,6 +35,172 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         const WorkerDispatch = @FieldType(Server, "worker_dispatch");
         const HandleRender = @import("sidecar_dispatch.zig").HandleRenderType(App.body_max);
         const SidecarAnswer = @import("sidecar_answer.zig").SidecarAnswerType(App);
+        /// Which crons and workers a server runs (`runs.zig`).
+        pub const Runs = runs_file.RunsType(App.Operation);
+
+        /// Tell the server which crons and workers it runs: once, before
+        /// its sidecar is wired and before its first tick, by whoever
+        /// starts it (main.zig, from the database's word and the start's
+        /// `--run`; a test's harness). The crons it does not run are off
+        /// in the schedule from here on. A server that was never told
+        /// runs none (`Runs.State`), and is not wired (`recovered_end`).
+        pub fn runs_set(server: *Server, runs: Runs) void {
+            assert(!server.runs.given);
+            assert(!server.sidecar_bus_wired);
+            assert(server.tick_count == 0);
+            assert(server.cron_schedule.running == null);
+            runs.invariants();
+            // Pair: the start names only crons and workers
+            // (`start_runs.zig`), each once.
+            for (runs.named, 0..) |named, value| {
+                if (!named) continue;
+                const operation: App.Operation = @enumFromInt(value);
+                assert(operation.is_worker() or App.is_cron(operation));
+            }
+            server.runs = .{ .runs = runs, .given = true };
+            for (App.crons, 0..) |operation, index| {
+                if (!runs.has(operation)) server.cron_schedule.off(@intCast(index));
+            }
+            runs_check(server);
+        }
+
+        /// What holds of a server and what it runs, whatever it does:
+        /// the schedule has exactly the crons it does not run off, no
+        /// slot is a run of such a cron, and no worker slot holds a run
+        /// of a worker it does not run. Reads every slot: paid for in
+        /// tests (`Server.invariants`).
+        pub fn runs_check(server: *const Server) void {
+            const runs = &server.runs.runs;
+            if (!server.runs.given) {
+                // Never told: it runs nothing, and was never wired.
+                assert(runs.trial);
+                assert(!server.sidecar_bus_wired);
+                return;
+            }
+            runs.invariants();
+            for (App.crons, 0..) |operation, index| {
+                assert(server.cron_schedule.runs(@intCast(index)) == runs.has(operation));
+            }
+            if (!runs.trial) return;
+            if (comptime App.crons.len > 0) {
+                for (server.pipeline_slots) |*slot| {
+                    if (slot.kind != .cron) continue;
+                    assert(runs.has(App.crons[slot.cron_index.?]));
+                }
+            }
+            if (!server.sidecar_bus_wired) return;
+            if (comptime !App.has_workers) return;
+            for (&server.worker_dispatch.entries) |*entry| {
+                if (entry.state == .free) continue;
+                assert(runs.has(@enumFromInt(entry.worker)));
+            }
+        }
+
+        /// The words of a worker that is not run, for a test's mark.
+        pub const not_run_said = "not run, this database is a trial";
+
+        /// End the dispatches whose worker this server does not run (a
+        /// trial whose start did not name it): each `no_answer` with the
+        /// truth as its reason (`runs.reason_not_run`), its end in the
+        /// log (entry 5) as any run's, and a warning. Its failure action
+        /// is submitted in this tick's poll (`submitted_start`) and
+        /// resolves it, so a place is held for one action's time and
+        /// nothing is kept to be sent later: a start that names the
+        /// worker finds nothing waiting.
+        ///
+        /// No failure record: nothing failed, and a trial clicked through
+        /// for a day would push the real failures out of the ring. The
+        /// line has the reference.
+        ///
+        /// Once a tick and not at every poll, which bounds it: one pass
+        /// over the index, at most `PendingIndex` entries ended a tick,
+        /// each one write to the log. An application whose failure action
+        /// asks for a worker again without end goes round once a tick for
+        /// each place it holds, never faster, with the requests taking
+        /// their turns between (`submitted_held`).
+        ///
+        /// Nothing while the server waits to stop, its log is off or it
+        /// takes no saves: the dispatch stays `pending`, is still never
+        /// sent (`pending_next`), and the next start ends it
+        /// (`recovered_end`).
+        pub fn not_run_end(server: *Server) void {
+            assert(server.sidecar_bus_wired);
+            assert(server.runs.given);
+            if (comptime !App.has_workers) return;
+            const runs = &server.runs.runs;
+            if (!runs.trial) return;
+            if (server.stopping) return;
+            if (log_off(server)) return;
+            if (server.saves.refusal() != null) return;
+            const index = server.pending_index;
+            assert(index.len <= index.entries.len);
+            // Bounded: one pass. Nothing here adds to the index or moves
+            // an entry of it.
+            for (index.entries[0..index.len]) |*dispatch| {
+                if (dispatch.state != .pending) continue;
+                const worker: App.Operation = @enumFromInt(dispatch.operation);
+                assert(worker.is_worker());
+                if (runs.has(worker)) continue;
+                // One read from the log was ended at the start.
+                assert(!dispatch.recovered);
+                dispatch.end_not_run(runs_file.reason_not_run);
+                dispatch.reference = Server.Failures.reference_take(server);
+                run_ended_append(server, dispatch);
+                server.runs.not_run[dispatch.operation] +|= 1;
+                server.runs.not_run_total += 1;
+                // Zero for no dispatch a server adds: its handle asked.
+                assert(dispatch.asker != 0);
+                const asker: App.Operation = @enumFromInt(dispatch.asker);
+                log.mark.warn("ref={x:0>32}: worker .{s} (asked for by .{s}): " ++
+                    not_run_said ++ ". Its failure action .{s} is told \"no_answer\"", .{
+                    dispatch.reference,
+                    @tagName(worker),
+                    @tagName(asker),
+                    @tagName(App.worker_failure(worker)),
+                });
+            }
+        }
+
+        /// Room for `not_run_report`'s list: every worker's name, a count
+        /// of at most ten digits, and what stands between two.
+        const not_run_list_max = size: {
+            @setEvalBranchQuota(project_shapes.branches_max);
+            var size: usize = 0;
+            for (Runs.operations) |operation| {
+                if (!operation.is_worker()) continue;
+                size += @tagName(operation).len + " ".len + 10 + ", ".len;
+            }
+            break :size size;
+        };
+
+        /// At a metrics interval in which more workers were not run: how
+        /// many since the start, by worker. Silent while the count does
+        /// not move: a trial nobody acts on says it at its start only.
+        pub fn not_run_report(server: *Server) void {
+            if (comptime !App.has_workers) return;
+            const state = &server.runs;
+            assert(state.not_run_said <= state.not_run_total);
+            if (state.not_run_said == state.not_run_total) return;
+            assert(state.runs.trial);
+            state.not_run_said = state.not_run_total;
+            var list_buffer: [not_run_list_max]u8 = undefined;
+            var list = std.io.fixedBufferStream(&list_buffer);
+            for (state.not_run, 0..) |count, value| {
+                if (count == 0) continue;
+                const worker: App.Operation = @enumFromInt(value);
+                assert(worker.is_worker());
+                assert(!state.runs.has(worker));
+                if (list.pos > 0) list.writer().writeAll(", ") catch unreachable;
+                list.writer().print("{s} {d}", .{ @tagName(worker), count }) catch unreachable;
+            }
+            assert(list.pos > 0);
+            log.mark.warn("{d} workers not run since the start, this database is a trial: " ++
+                "{s}. The failure action of each was told \"no_answer\". To run one, name " ++
+                "it at the start: --run=<names>", .{
+                state.not_run_total,
+                list.getWritten(),
+            });
+        }
 
         /// Null when what a native handle dispatched can be committed;
         /// otherwise what its client is told, with a warning. The calls
@@ -329,7 +496,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// recovery gives the dispatch when it reads the entry back.
         /// `place`: the one the dispatching operation gave up, when it was
         /// submitted for a dispatch; null, and each is in its own
-        /// worker's.
+        /// worker's. `asker`: the dispatching operation.
         pub fn add_dispatches_to_pending(
             server: *Server,
             dispatches: []const u8,
@@ -337,8 +504,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             wal_op: u64,
             dispatched_at: i64,
             place: ?protocol.OperationValue,
+            asker: App.Operation,
         ) void {
             assert(wal_op > 0);
+            assert(!asker.is_worker());
             assert(dispatched_at > 0);
             assert(count > 0);
             assert(count <= constants.dispatches_per_handle_max);
@@ -364,13 +533,14 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // The same identity recovery gives it: this entry's op
                 // and the dispatch's place in it.
                 const id: pd.DispatchId = .{ .op = wal_op, .index = @intCast(index) };
-                const dispatch = pd.PendingDispatch.init(
+                var dispatch = pd.PendingDispatch.init(
                     App.Operation,
                     id,
                     parsed,
                     dispatched_at,
                     place,
                 ).?;
+                dispatch.asker = @intFromEnum(asker);
                 // There is room (`dispatches_have_room`), and no other
                 // dispatch has this identity: every entry has a place
                 // of its own in the log.
@@ -446,6 +616,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             const restarted_reason = "the server stopped before the worker's run ended: " ++
                 "whether it ran is not known";
             assert(server.sidecar_bus_wired);
+            // Pair: whoever wires a server has told it what it runs.
+            assert(server.runs.given);
             if (server.accepting) assert(server.tick_count == 0);
             const index = server.pending_index;
             assert(index.len <= index.entries.len);
@@ -641,6 +813,11 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 const slot = server.worker_dispatch.acquire_slot() orelse return; // backpressure
                 const worker: App.Operation = @enumFromInt(dispatch.operation);
                 assert(worker.is_worker());
+                // A trial never sends the CALL of a worker its start did
+                // not name: `pending_next` offers none, `not_run_end`
+                // ends them.
+                assert(server.runs.given);
+                assert(server.runs.runs.has(worker));
                 const name = dispatch.name_slice();
                 if (constants.verify) assert(std.mem.eql(u8, @tagName(worker), name));
                 server.worker_dispatch.dispatch(
@@ -696,6 +873,9 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             var oldest: ?*pd.PendingDispatch = null;
             for (index.entries[0..index.len]) |*dispatch| {
                 if (dispatch.state != .pending) continue;
+                // Not run by this server: never sent, and ended by the
+                // tick (`not_run_end`).
+                if (!server.runs.runs.has(@enumFromInt(dispatch.operation))) continue;
                 if (oldest) |other| {
                     if (!dispatch.id.older(other.id)) continue;
                 }
@@ -1680,6 +1860,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             server.mutation_cron_waits = false;
             const index = server.cron_schedule.next(server.tick_count) orelse return;
             const operation = App.crons[index];
+            // A trial never sends the CALL of a cron its start did not
+            // name: it is off in the schedule, which names none that is.
+            assert(server.runs.given);
+            assert(server.runs.runs.has(operation));
             const declares = App.prefetch_specs[@intFromEnum(operation)] == null;
             const barrier = operation.is_mutation() and !declares;
             // It stays due. One that only reads and comes after it waits
@@ -1730,6 +1914,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(slot.kind == .cron);
             assert(slot.stage == .idle);
             assert(!slot.msg_set);
+            assert(server.runs.runs.has(operation));
             // The prefetch is given `{}` for its data, as a request's is
             // whose route gives none: a CALL's body is JSON.
             const body = "{}";
@@ -1750,6 +1935,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         fn cron_run_send(server: *Server, slot: *PipelineSlot, operation: App.Operation) void {
             assert(slot.kind == .cron);
             assert(slot.stage == .idle);
+            assert(server.runs.runs.has(operation));
             const spec = &App.prefetch_specs[@intFromEnum(operation)].?;
             assert(!slot.msg_set);
             const msg = slot.msg_memory;

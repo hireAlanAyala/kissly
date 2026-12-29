@@ -35,6 +35,7 @@ const EntryHeader = @import("dte/wal.zig").EntryHeader;
 const project_tests_items = @import("project_tests_items.zig");
 const project_tests_secrets = @import("project_tests_secrets.zig");
 const project_tests_start = @import("project_tests_start.zig");
+const project_tests_trial = @import("project_tests_trial.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const failure_page = @import("dte/failure_page.zig");
 const failure_record = @import("dte/failure_record.zig");
@@ -2117,6 +2118,9 @@ test "scaffolded project: a cron runs at its interval and dispatches a worker" {
     const item_stamped = try registry_value(shell, project, "item_stamped");
     try std.testing.expect(try wal_entries_count(shell, project, tick_items, 1) >= 2);
     try std.testing.expect(try wal_entries_count(shell, project, item_stamped, 1) >= 2);
+
+    // And on a database put back as a trial neither runs, but by name.
+    try project_tests_trial.check(shell, project);
 }
 
 /// Write `refused` at `path` in the project, build, and expect the build
@@ -4777,7 +4781,7 @@ pub const ProjectServer = struct {
     /// The groups of the server's commands started with
     /// `FRAMEWORK_ROLE=<role>`: its sidecar (`requests`) or its worker
     /// processes (`worker`), each the leader of its group (`processes_of_role`).
-    fn children_of_role(
+    pub fn children_of_role(
         server: *const ProjectServer,
         role: []const u8,
     ) ![]const std.posix.pid_t {

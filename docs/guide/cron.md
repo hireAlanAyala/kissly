@@ -196,3 +196,6 @@ mail untrue sets it to `dropped`, also while it is `sending`.
   go on.
 - **There was no room for its workers, or the server takes no save now** (a full
   disk). Nothing is saved, and it comes again. That is no failure.
+- **The database is a trial** (`restore --as=trial`). No cron runs until a start
+  names it (`--run`). That is no failure, and nothing is made up later:
+  [what a trial does not run](build-dev-deploy.md#what-a-trial-does-not-run).

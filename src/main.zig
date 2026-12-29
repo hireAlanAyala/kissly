@@ -47,6 +47,7 @@ const stop_wait = @import("dte/stop_wait.zig");
 const ServerStopWait = stop_wait.ServerStopWaitType(Server);
 const start_address = @import("start_address.zig");
 const start_refusal = @import("start_refusal.zig");
+const start_runs = @import("start_runs.zig");
 const pack_start = @import("pack_start.zig");
 const trace_file = @import("trace_file.zig");
 /// The commands and their flags (`server_arguments.zig`, which the
@@ -247,6 +248,7 @@ pub fn cmd_start(cli: StartArgs) void {
         .settings = project_settings_read(),
         .workers = cli.workers,
         .clock_is_right = cli.@"clock-is-right",
+        .run = cli.run,
     }) catch |err| {
         // Said whole already, and the last line should be what to do.
         switch (err) {
@@ -342,6 +344,8 @@ pub const ServerOptions = struct {
     workers: u8 = constants.worker_processes_default,
     /// `--clock-is-right`: the day it holds for, as given.
     clock_is_right: ?[]const u8 = null,
+    /// `--run`: the crons and workers a trial's start runs, as given.
+    run: ?[]const u8 = null,
 
     /// The folder as a command has to be given it: null for the
     /// project's own, which every command reads when none is named.
@@ -434,6 +438,8 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         opts.development,
     );
     const pack_hour = try pack_hour_read(stderr, opts.pack_hour, opts.development);
+    // Before the development database is made: a mistyped name makes none.
+    try run_names_check(arena, stderr, opts.run, opts.data, opts.development);
     if (opts.development) try create_command.create_development(arena, stderr.any(), opts.data);
     const refused = if (opts.development)
         data_folder.start_refused_development(arena, stderr, opts.data)
@@ -467,6 +473,15 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         data_folder.resetting_write(stderr, db) catch {};
         return error.StartRefused;
     }
+    // Which crons and workers this start runs: read once, here, before
+    // anything of the database is changed and before the server is made,
+    // and the same for as long as it lives (`dte/runs.zig`).
+    const runs_context: start_runs.Context = .{
+        .data = opts.data,
+        .db = db,
+        .development = opts.development,
+    };
+    const runs_word, const runs = try runs_read(stderr, &storage, opts.run, &runs_context);
 
     // Now, so that a port that is taken is said now; who calls before the
     // handlers are ready is held (`first_start_check`).
@@ -496,16 +511,10 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     } else null;
 
     if (storage.settings_begin()) |refusal| return database_refused(&refusal, db);
-    // Every start of a trial says that it is one. Where files are kept,
-    // the eraser says it, with what it means for them
+    // Every start of a trial says that it is one, and what it runs. Where
+    // files are kept, the eraser says what it means for them
     // (`server_packs_erase.zig`).
-    if (comptime !App.uses_pack) {
-        if (storage_packs.restored_peek(&storage)) |restored| {
-            if (restored.as == .trial) log.warn("this database is a trial (restore " ++
-                "--as=trial): a copy to look at. Its crons run and its actions start their " ++
-                "workers, as a site's do", .{});
-        }
-    }
+    try runs_say(arena, &runs, runs_word, &runs_context);
     // Here, with SQLite's own files made and before the first request.
     try data_folder.files_private(arena, db);
     const pending_index = try App.Wal.PendingIndex.create(allocator);
@@ -581,6 +590,9 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         pending_index,
     );
     server.wire_connections();
+    // Before its sidecar is wired and before its first tick: until here it
+    // is a server that runs nothing.
+    Server.Workers.runs_set(&server, runs);
     if (failures) |*writer| server.failures = writer;
     if (opts.development) server.failure_development = &failure_development;
 
@@ -641,7 +653,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             &env_requests,
             &env_workers,
             App.sidecar_count,
-            worker_processes_count(opts),
+            worker_processes_count(opts, &runs),
         );
         // A process that cannot start says why beside the socket.
         sup.socket_path = sidecar_path.?;
@@ -684,7 +696,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             return err;
         };
         server.accepting = true;
-        log_startup_opts(opts, actual_port, processor_one);
+        log_startup_opts(opts, &runs, actual_port, processor_one);
         listening_say(&listening, opts.development);
         run_loop(&state);
     } else {
@@ -705,7 +717,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         try trace_from_start(&state, trace_max_bytes);
         stop_signals_install();
         try tables_open(&state, &tables);
-        log_startup_opts(opts, actual_port, processor_one);
+        log_startup_opts(opts, &runs, actual_port, processor_one);
         listening_say(&listening, opts.development);
         emit_port(actual_port);
         run_loop(&state);
@@ -992,13 +1004,107 @@ fn sidecar_supervised(opts: ServerOptions) bool {
 /// How many worker processes the supervisor starts: `--workers`, or none
 /// for a project with no worker, whatever the flag says. A worker
 /// process runs one run at a time and no request handler, so a project
-/// with workers has at least one (`validate_config_opts`).
-fn worker_processes_count(opts: ServerOptions) u8 {
+/// with workers has at least one (`validate_config_opts`). None either
+/// for a start that runs no worker (a trial whose `--run` names none):
+/// the server sends no worker's CALL (`Workers.dispatch_pending_workers`),
+/// and with no process to take one this is a second wall, and their
+/// memory is saved.
+fn worker_processes_count(opts: ServerOptions, runs: *const start_runs.Runs) u8 {
     assert(sidecar_supervised(opts));
     assert(opts.workers <= constants.worker_processes_max);
     if (!App.has_workers) return 0;
     assert(opts.workers >= 1);
-    return opts.workers;
+    const count: u8 = if (workers_run(runs)) opts.workers else 0;
+    // A server that runs no worker has no worker process.
+    if (!workers_run(runs)) assert(count == 0);
+    if (!runs.trial) assert(count == opts.workers);
+    return count;
+}
+
+/// Whether this start runs any of the project's workers.
+fn workers_run(runs: *const start_runs.Runs) bool {
+    for (start_runs.Runs.operations) |operation| {
+        if (operation.is_worker() and runs.has(operation)) return true;
+    }
+    return false;
+}
+
+/// `--run`'s names, before anything is opened or made, so that a mistyped
+/// one changes nothing and is said whatever the database is. And
+/// `--run` with development data that is not there yet: the database a
+/// start would make runs everything, so none is made to say so.
+fn run_names_check(
+    arena: std.mem.Allocator,
+    stderr: std.fs.File.Writer,
+    run: ?[]const u8,
+    data: []const u8,
+    development: bool,
+) error{StartRefused}!void {
+    const text = run orelse return;
+    // No refusal here says the database's path.
+    const context: start_runs.Context = .{ .data = data, .db = data, .development = development };
+    const refusal = start_runs.names_refused(text) orelse refusal: {
+        if (!development) return;
+        const db = data_folder.database_path(arena, data) catch return;
+        std.fs.cwd().access(db, .{}) catch |err| switch (err) {
+            // Unless a restore was stopped here, which the start's own
+            // checks say.
+            error.FileNotFound => {
+                const unsettled = data_folder.unsettled_find(arena, data) catch return;
+                if (unsettled != null) return;
+                break :refusal start_runs.Refusal.on_site;
+            },
+            else => return,
+        };
+        return;
+    };
+    start_runs.refusal_write(stderr, refusal, &context) catch {};
+    return error.StartRefused;
+}
+
+/// What this start runs, from the database's word about itself and the
+/// start's `--run` (`start_runs.zig`); or the start is refused, in words.
+/// Its names were checked before anything was opened (`run_names_check`).
+fn runs_read(
+    stderr: std.fs.File.Writer,
+    storage: *App.Storage,
+    run: ?[]const u8,
+    context: *const start_runs.Context,
+) error{StartRefused}!struct { start_runs.Word, start_runs.Runs } {
+    if (run) |text| assert(start_runs.names_refused(text) == null);
+    const restored = storage_packs.restored_strict(storage) catch {
+        const cause = std.mem.span(@import("dte/sqlite.zig").c.sqlite3_errmsg(storage.db));
+        start_runs.unread_write(stderr, context.db, cause) catch {};
+        return error.StartRefused;
+    };
+    const word = start_runs.Word.of(restored);
+    switch (start_runs.read(run, word)) {
+        .runs => |runs| {
+            // Pair: only a database that was put back holds any back.
+            assert(runs.trial == word.holds());
+            if (restored == null) assert(!runs.trial);
+            return .{ word, runs };
+        },
+        .refused => |refusal| {
+            start_runs.refusal_write(stderr, refusal, context) catch {};
+            return error.StartRefused;
+        },
+    }
+}
+
+/// A trial's start says what it is and what it runs, each line a warning
+/// of its log: a site that was put back as a trial by mistake goes quiet,
+/// and nothing else says so.
+fn runs_say(
+    arena: std.mem.Allocator,
+    runs: *const start_runs.Runs,
+    word: start_runs.Word,
+    context: *const start_runs.Context,
+) !void {
+    var said: std.ArrayListUnmanaged(u8) = .empty;
+    try start_runs.said_write(said.writer(arena), runs, word, context);
+    var lines = std.mem.tokenizeScalar(u8, said.items, '\n');
+    while (lines.next()) |line| log.warn("{s}", .{line});
 }
 
 /// The most a trace's file takes when nobody says: some minutes of a busy
@@ -2097,7 +2203,12 @@ fn listening_say(listening: *const start_address.Listening, development: bool) v
 /// What a person looks for in the log of a start is which release it is,
 /// where the data is and what is kept of failures (`failure_record.zig`);
 /// the rest is ours.
-fn log_startup_opts(opts: ServerOptions, actual_port: u16, processor_one: bool) void {
+fn log_startup_opts(
+    opts: ServerOptions,
+    runs: *const start_runs.Runs,
+    actual_port: u16,
+    processor_one: bool,
+) void {
     // cp-discipline: from tigerbeetle@5d934474:src/tigerbeetle/main.zig:331-334.
     // Stamps the binary's identity at startup. release_client_min is the
     // minimum compatible adapter package version (Kissly's analog to TB's
@@ -2133,7 +2244,7 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16, processor_one: bool) 
         if (App.has_workers) {
             if (sidecar_supervised(opts)) {
                 log.debug("worker processes: {d} (--workers), each runs one run at a time", .{
-                    worker_processes_count(opts),
+                    worker_processes_count(opts, runs),
                 });
             } else {
                 log.debug(

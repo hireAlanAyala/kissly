@@ -1808,6 +1808,7 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     const store: @import("dte/server_packs.zig").Store = .{ .memory = &env.packs_store };
     env.packs = try Packs.init(allocator, &packs_key, store, .recommended);
     env.server.packs = &env.packs;
+    Server.Workers.runs_set(&env.server, Server.Workers.Runs.everything);
     try env.server.wire_sidecar_test(allocator);
     env.server.sidecar_bus.listen_fd = sidecar_listen_fd;
     // The fuzzer is the server's owner: it tells the server of each

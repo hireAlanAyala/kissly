@@ -123,6 +123,8 @@ Options:
                       reaches). For a phone on your network, or in a
                       container: 0.0.0.0
   --timeout=<n>       Stop after so many seconds (0: never)
+  --run=<names>       Only for data that was put back as a trial: the
+                      crons and workers to run, as `start --run`
 
 Its data is there to be thrown away: `kissly reset` deletes it.
 
@@ -136,6 +138,7 @@ Guide: framework/guide/build-dev-deploy.md
 | `--address` | text | not set |
 | `--port` | a number | 0 |
 | `--timeout` | a number | 0 |
+| `--run` | text | not set |
 
 ### `kissly check`
 
@@ -298,6 +301,8 @@ Options:
   --pack-delete-days=<n>  How many days a deleted file's bytes are kept, always
                       given if the project deletes any: at least the age of the
                       oldest backup you would put back
+  --run=<names>       For a trial (`restore --as=trial`) alone: the crons and
+                      workers it runs, with commas. Without it, none
   Seldom: --trace --trace-max=<size>, --sidecar=<path>,
           --clock-is-right=<YYYY-MM-DD> (framework/guide/build-dev-deploy.md)
 
@@ -322,6 +327,7 @@ Guide: framework/guide/on-the-internet.md
 | `--pack-hour-person` | a size, as `256MiB` or `1GiB` | not set |
 | `--pack-hour-strangers` | a size, as `256MiB` or `1GiB` | not set |
 | `--clock-is-right` | text | not set |
+| `--run` | text | not set |
 | `--failures` | `failures` or `inputs` or `calls` | `failures` |
 | `--workers` | a number | 6 |
 
@@ -427,14 +433,14 @@ Example, for a file `kissly backup` made:
 Always given:
   --as=site           This database is the site from now on. It erases the
                       files that are deleted, on the days of the start
-  --as=trial          A copy to look at, while the site runs on. It never
-                      erases a file that the backup names, nor one that
-                      was added before now
+  --as=trial          A copy to look at, while the site runs on. It runs no
+                      cron and no worker, but the ones a start names
+                      (start --run=<names>), and never erases a file that
+                      the backup names, nor one that was added before now
   --data=<folder>     The site's data, or a new folder for a trial
   <file>              The backup
 
-There is no default: only you know which it is. A trial's crons run, and
-its actions start their workers, as a site's do.
+There is no default: only you know which it is.
 
 What was there is moved aside, into a folder beside it: nothing is deleted.
 Workers that had not finished in the backup are named, and not run.

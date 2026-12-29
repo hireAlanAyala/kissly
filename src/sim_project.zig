@@ -345,6 +345,8 @@ pub fn SimulationType(comptime Driver: type) type {
             sim.server.failures = &sim.failures;
             if (App.uses_pack) try sim.packs_start();
             errdefer if (App.uses_pack) sim.packs_stop();
+            // A test's server is a site's: every cron and worker runs.
+            Server.Workers.runs_set(&sim.server, Server.Workers.Runs.everything);
             try sim.server.wire_sidecar_test(sim.allocator);
             // Not 0, where a tick that stands would be the server's first
             // for each of its turns, and log its metrics in each.

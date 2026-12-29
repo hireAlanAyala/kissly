@@ -243,8 +243,7 @@ pub fn ServerPacksEraseType(comptime App: type, comptime Server: type) type {
                 .trial => log.mark.warn("pack: this database is a trial (restore --as=trial): " ++
                     "it erases no file that was added before it was put back, so the days " ++
                     "of --pack-delete-days do not hold for those: deleted here, such a file " ++
-                    "is shown no more and its bytes stay. Its crons run and its actions " ++
-                    "start their workers, as a site's do. If it is the site: stop it, " ++
+                    "is shown no more and its bytes stay. If it is the site: stop it, " ++
                     "`kissly backup --data=<folder> <file>`, then `kissly restore --as=site " ++
                     "--data=<folder> <file>`; what was deleted on it until then is never " ++
                     "erased", .{}),

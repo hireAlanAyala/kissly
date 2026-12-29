@@ -28,9 +28,9 @@
 //! Only the operator knows, so `--as` is always given, with no default,
 //! and is written into the copy with the time (`storage_packs.put_back`)
 //! in step 2: no database has the folder's name without it. The eraser
-//! goes by it (`server_packs_erase.zig`, `waits`). The word changes what
-//! is erased and nothing else: a trial's crons and workers run as a
-//! site's do.
+//! goes by it (`server_packs_erase.zig`, `waits`), and so does what a
+//! start runs: a trial runs no cron and no worker but the ones the start
+//! names (`start_runs.zig`).
 //!
 //! **A restore that was stopped** (step 3 was reached) is ended by the
 //! command that names `.restored`. What that copy is, it says itself
@@ -48,6 +48,7 @@ const assert = std.debug.assert;
 const posix = std.posix;
 
 const App = @import("app.zig");
+const start_runs = @import("start_runs.zig");
 const backup_command = @import("backup_command.zig");
 const create_command = @import("create_command.zig");
 const data_folder = @import("data_folder.zig");
@@ -360,8 +361,8 @@ fn before_said_write(out: std.io.AnyWriter, as: RestoredAs, made: *const Made) E
 }
 
 /// What the operator said the database is, and what follows from it. Of
-/// a trial, also what does not: nobody is to take it for a server that
-/// does nothing.
+/// a trial: that it runs no cron and no worker, each by name, and how a
+/// start runs one (`start_runs.restore_said_write`).
 fn as_said_write(out: std.io.AnyWriter, as: RestoredAs, workers_unfinished: bool) Error!void {
     switch (as) {
         .site => {
@@ -390,8 +391,7 @@ fn as_said_write(out: std.io.AnyWriter, as: RestoredAs, workers_unfinished: bool
             if (App.uses_pack_delete) try out.writeAll("A file of before that is deleted on " ++
                 "the trial is shown no more by it, and its bytes stay: the days of " ++
                 "--pack-delete-days do not hold for those.\n");
-            try out.writeAll("Its crons run, and its actions start their workers, as a " ++
-                "site's do. Give it no keys of your payment or mail service.\n");
+            try start_runs.restore_said_write(out);
         },
     }
 }
@@ -684,10 +684,10 @@ pub fn as_missing_write(w: std.io.AnyWriter, data: []const u8, file: []const u8)
         try command_error.write(w, .restore_as_missing, "`restore` needs `--as=site` or " ++
             "`--as=trial`: only you know which this database is\n" ++
             "  = saved: nothing was changed\n" ++
-            "  = why: a backup names the files of the site it was made of. Put back as the " ++
-            "site, it erases the files that are deleted. Put back as a trial, it never " ++
-            "erases a file that the backup names, so a trial that was given the site's " ++
-            "bucket does not erase what the site had then\n" ++
+            "  = why: put back as the site, it runs its crons and workers, and erases the " ++
+            "files that are deleted. Put back as a trial, it runs no cron and no worker " ++
+            "but the ones a start names, so it charges no card and sends no mail, and it " ++
+            "never erases a file that the backup names\n" ++
             "  = help: when this database is the site from now on: `kissly restore --as=site " ++
             "--data={s} {s}`\n" ++
             "  = help: when it is a copy to look at, and the site runs on or may: `kissly " ++
@@ -697,9 +697,10 @@ pub fn as_missing_write(w: std.io.AnyWriter, data: []const u8, file: []const u8)
         try command_error.write(w, .restore_as_missing, "`restore` needs `--as=site` or " ++
             "`--as=trial`: only you know which this database is\n" ++
             "  = saved: nothing was changed\n" ++
-            "  = why: the database keeps the word, and every start of a trial says that it " ++
-            "is one. This application keeps no files, so the word changes nothing else: a " ++
-            "trial's crons and workers run as the site's do\n" ++
+            "  = why: put back as the site, it runs its crons and workers. Put back as a " ++
+            "trial, it runs no cron and no worker but the ones a start names, so it " ++
+            "charges no card and sends no mail. The database keeps the word, and every " ++
+            "start of a trial says that it is one\n" ++
             "  = help: when this database is the site from now on: `kissly restore --as=site " ++
             "--data={s} {s}`\n" ++
             "  = help: when it is a copy to look at, and the site runs on or may: `kissly " ++
@@ -1000,8 +1001,9 @@ test "restore: the database is what the command said, whatever the backup said i
     try restore(env.arena(), env.out(), env.out(), env.data, env.file, .trial);
     try testing.expectEqual(RestoredAs.trial, (try env.restored(db)).as.?);
     try env.expect_said("\nThis database is a trial (--as=trial): a copy to look at.\n");
-    // What a trial is not: a server that does nothing.
-    try env.expect_said("Its crons run, and its actions start their workers");
+    // What a trial does not run, by name.
+    try env.expect_said("It runs no cron and no worker, so nothing it does reaches your " ++
+        "payment or mail service:\n  crons (");
     if (App.uses_pack) try env.expect_said("It never erases a file that the backup names");
     try testing.expect(std.mem.indexOf(u8, env.said.items, "the site from now on") == null);
     // Nor the site: its last line is no command for the site's port.
@@ -1072,6 +1074,85 @@ test "restore: a restore by a build that did not ask leaves no word, whatever wa
     try testing.expectEqual(RestoredAs.site, (try env.restored(db)).as.?);
     try env.expect_said("\nThe backup is of a database that an older version had put back, " ++
         "which did not ask what it was: it was taken for a trial.\n");
+}
+
+/// What a start reads of the database at `path`, and what it then runs
+/// with no `--run` (`start_runs.zig`).
+fn start_reads(path: [:0]const u8) !start_runs.Read {
+    var storage = try App.Storage.open_existing(path);
+    defer storage.deinit();
+
+    const restored = try storage_packs.restored_strict(&storage);
+    return start_runs.read(null, start_runs.Word.of(restored));
+}
+
+/// `sql` run on the database at `path` by another program.
+fn raw_exec(path: [:0]const u8, sql: [*:0]const u8) !void {
+    var raw: ?*c.sqlite3 = null;
+    try testing.expectEqual(c.SQLITE_OK, c.sqlite3_open(path, &raw));
+    defer _ = c.sqlite3_close(raw);
+
+    try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(raw, sql, null, null, null));
+}
+
+test "restore: what a start runs: all for a site, none for a trial or no word, or refused" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    const db = try data_folder.database_path(env.arena(), env.data);
+    // Never put back: no table, and with the table of a project that
+    // keeps files, no row.
+    try testing.expect(!(try start_reads(db)).runs.trial);
+    try raw_exec(db, "CREATE TABLE framework_pack_restored (" ++
+        "id INTEGER PRIMARY KEY CHECK (id = 1), at_ms INTEGER NOT NULL CHECK (at_ms > 0), " ++
+        "put_back_as TEXT, put_back_as_at_ms INTEGER);");
+    try testing.expect(!(try start_reads(db)).runs.trial);
+    try raw_exec(db, "DROP TABLE framework_pack_restored;");
+
+    // Put back as the site: everything. As a trial: nothing.
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .site);
+    try testing.expect(!(try start_reads(db)).runs.trial);
+    try testing.expect(start_runs.read("x", .site).refused == .on_site);
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .trial);
+    const trial = try start_reads(db);
+    try testing.expect(trial.runs.trial);
+    for (std.enums.values(App.Operation)) |operation| {
+        try testing.expect(!trial.runs.has(operation));
+    }
+
+    // A word whose time is not its restore's (a build that did not ask
+    // put it back since): no word, and nothing runs.
+    try raw_exec(db, "UPDATE framework_pack_restored SET put_back_as = 'site', " ++
+        "put_back_as_at_ms = at_ms;");
+    try testing.expect(!(try start_reads(db)).runs.trial);
+    try raw_exec(db, "UPDATE framework_pack_restored SET at_ms = at_ms + 1;");
+    try testing.expect((try start_reads(db)).runs.trial);
+
+    // The table of a build before the word: a row, and no word.
+    try raw_exec(db, "DROP TABLE framework_pack_restored; " ++
+        "CREATE TABLE framework_pack_restored (" ++
+        "id INTEGER PRIMARY KEY CHECK (id = 1), at_ms INTEGER NOT NULL CHECK (at_ms > 0)); " ++
+        "INSERT INTO framework_pack_restored (id, at_ms) VALUES (1, 5);");
+    try testing.expect((try start_reads(db)).runs.trial);
+    // And with no row in it, never put back.
+    try raw_exec(db, "DELETE FROM framework_pack_restored;");
+    try testing.expect(!(try start_reads(db)).runs.trial);
+
+    // A table that cannot be read: the start is refused, and nothing is
+    // taken for a site. Its word's column is there and its time's is not;
+    // or it is no table of this shape at all.
+    try raw_exec(db, "DROP TABLE framework_pack_restored; " ++
+        "CREATE TABLE framework_pack_restored (id INTEGER, put_back_as TEXT);");
+    try testing.expectError(error.Unread, start_reads(db));
+    try raw_exec(db, "DROP TABLE framework_pack_restored; " ++
+        "CREATE TABLE framework_pack_restored (other TEXT);");
+    try testing.expectError(error.Unread, start_reads(db));
+    // A view of that name is read as the table would be: here, a trial.
+    try raw_exec(db, "DROP TABLE framework_pack_restored; " ++
+        "CREATE VIEW framework_pack_restored AS SELECT 1 AS id, 7 AS at_ms, " ++
+        "'trial' AS put_back_as, 7 AS put_back_as_at_ms;");
+    try testing.expect((try start_reads(db)).runs.trial);
 }
 
 test "restore: the copy of a stopped one is ended with its word, and begun again with another" {
@@ -1320,14 +1401,15 @@ test "restore: with no word, what each means is said, and the command with each"
         "`--as=trial`: only you know which this database is\n" ++
         "  = saved: nothing was changed\n" ++
         (if (App.uses_pack)
-            "  = why: a backup names the files of the site it was made of. Put back as the " ++
-                "site, it erases the files that are deleted. Put back as a trial, it never " ++
-                "erases a file that the backup names, so a trial that was given the site's " ++
-                "bucket does not erase what the site had then\n"
+            "  = why: put back as the site, it runs its crons and workers, and erases the " ++
+                "files that are deleted. Put back as a trial, it runs no cron and no worker " ++
+                "but the ones a start names, so it charges no card and sends no mail, and it " ++
+                "never erases a file that the backup names\n"
         else
-            "  = why: the database keeps the word, and every start of a trial says that it " ++
-                "is one. This application keeps no files, so the word changes nothing else: a " ++
-                "trial's crons and workers run as the site's do\n") ++
+            "  = why: put back as the site, it runs its crons and workers. Put back as a " ++
+                "trial, it runs no cron and no worker but the ones a start names, so it " ++
+                "charges no card and sends no mail. The database keeps the word, and every " ++
+                "start of a trial says that it is one\n") ++
         "  = help: when this database is the site from now on: `kissly restore --as=site " ++
         "--data=/var/lib/shop /b/shop.db`\n" ++
         "  = help: when it is a copy to look at, and the site runs on or may: `kissly restore " ++

@@ -734,8 +734,8 @@ test "restore: every start of a trial warns that it is one, and a site's says no
             try site.start(&.{});
             const said = try site.kill_said();
             const warned = std.mem.indexOf(u8, said, "warning(main): this database is a trial " ++
-                "(restore --as=trial): a copy to look at. Its crons run and its actions " ++
-                "start their workers, as a site's do\n") != null;
+                "(restore --as=trial): a trial runs no cron and no worker, and this project " ++
+                "has none\n") != null;
             errdefer std.debug.print("{s}: {s}\n", .{ as, said });
             try testing.expectEqual(std.mem.eql(u8, as, "--as=trial"), warned);
         }

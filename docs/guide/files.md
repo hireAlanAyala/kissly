@@ -308,6 +308,8 @@ know, so `restore` asks, and there is no default:
 The word is kept in the database, so a backup of a trial is a trial's,
 until a `restore` says otherwise. Every start of a trial warns that it is
 one, and that the files of before that are deleted on it are not erased.
+A trial runs no cron and no worker either
+([what a trial does not run](build-dev-deploy.md#what-a-trial-does-not-run)).
 A trial's backup that is put back as the site never erases what was
 deleted on the trial, of the files from before it. A database that was
 put back before `restore` asked is taken for a trial, and every start

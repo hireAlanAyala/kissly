@@ -41,6 +41,7 @@ comptime {
     _ = @import("sim_sidecar_native.zig");
     _ = @import("sim_sidecar_sql_values.zig");
     _ = @import("sim_sidecar_cron.zig");
+    _ = @import("sim_sidecar_trial.zig");
     _ = @import("sim_sidecar_sessions.zig");
     _ = @import("sim_sidecar_streams.zig");
     _ = @import("sim_sidecar_failures.zig");

@@ -10,6 +10,11 @@
 //!
 //! - Every cron is due when the schedule is made: at every start of the
 //!   server. Nothing of it is persisted.
+//! - A cron this server does not run is off (`off`): a database put back
+//!   as a trial runs only the crons its start names (`runs.zig`). Set
+//!   before the first run and never left: it is never due, never runs,
+//!   never fails, and no time is counted for it. Nothing is made up
+//!   later, as missed intervals never are.
 //! - One run at a time, for the whole server. Among the crons that are
 //!   due, the one due longest runs first; ties go by table order (the
 //!   operations' order). So crons take at most one pipeline slot, a
@@ -67,7 +72,7 @@ pub const Schedule = struct {
     /// are counted from.
     tick_last: u32,
 
-    pub const State = enum { waiting, due, running };
+    pub const State = enum { waiting, due, running, off };
 
     pub const Entry = struct {
         interval_ticks: u32,
@@ -120,6 +125,28 @@ pub const Schedule = struct {
         return schedule;
     }
 
+    /// The server does not run cron `index`: off from now on, for as long
+    /// as the schedule lives. Before the first tick and the first run:
+    /// there is no way from a cron that ran, or is running, to one that
+    /// is off, and so no run in flight on either side of the change.
+    pub fn off(schedule: *Schedule, index: u8) void {
+        assert(index < schedule.count);
+        assert(schedule.running == null);
+        const entry = &schedule.entries[index];
+        // As `init` left it: no tick was counted, and it never ran.
+        assert(entry.state == .due);
+        assert(entry.late_ticks == 0);
+        assert(entry.failures == 0);
+        entry.state = .off;
+        schedule.invariants();
+    }
+
+    /// Whether the server runs cron `index`, ever.
+    pub fn runs(schedule: *const Schedule, index: u8) bool {
+        assert(index < schedule.count);
+        return schedule.entries[index].state != .off;
+    }
+
     /// Count the ticks since the last call: crons whose wait is over
     /// become due. The server calls it every tick, so that a long time
     /// with nothing else asked of the schedule never adds up to half
@@ -147,13 +174,15 @@ pub const Schedule = struct {
                 },
                 .due => entry.late_ticks +|= elapsed,
                 .running => {},
+                // No time is counted for it: it is never due.
+                .off => {},
             }
         }
     }
 
     /// The cron to run now: of those due, the one due longest, the
     /// first in table order on a tie. Null while one is running, and
-    /// when none is due.
+    /// when none is due. Never one that is off.
     pub fn next(schedule: *Schedule, tick: u32) ?u8 {
         schedule.advance(tick);
         if (schedule.running != null) return null;
@@ -285,6 +314,13 @@ pub const Schedule = struct {
                     assert(entry.late_ticks == 0);
                     assert(schedule.running.? == index);
                     running_count += 1;
+                },
+                // As it was when it was turned off: it never ran since.
+                .off => {
+                    assert(entry.wait_ticks == 0);
+                    assert(entry.late_ticks == 0);
+                    assert(entry.failures == 0);
+                    if (schedule.running) |running| assert(running != index);
                 },
             }
         }
@@ -458,5 +494,44 @@ test "cron: lateness saturates and ties fall to table order" {
 test "cron: no crons" {
     var schedule = Schedule.init(&.{}, 0);
     try testing.expectEqual(@as(?u8, null), schedule.next(1_000));
+    schedule.invariants();
+}
+
+test "cron: one that is off is never due, and the others run as if it were not there" {
+    var schedule = Schedule.init(&.{ second_ticks, second_ticks, second_ticks }, 7);
+    schedule.off(1);
+    try testing.expect(schedule.runs(0));
+    try testing.expect(!schedule.runs(1));
+    var tick: u32 = 7;
+    // Many intervals: cron 0 and cron 2 take turns, and cron 1 is never named.
+    for (0..100) |round| {
+        const first = schedule.next(tick).?;
+        try testing.expectEqual(@as(u8, 0), first);
+        schedule.start(first, tick);
+        _ = schedule.finish(first, tick, if (round % 2 == 0) .applied else .failed);
+        const second = schedule.next(tick).?;
+        try testing.expectEqual(@as(u8, 2), second);
+        schedule.start(second, tick);
+        _ = schedule.finish(second, tick, .applied);
+        try testing.expectEqual(@as(?u8, null), schedule.next(tick));
+        tick += constants.cron_backoff_max_ticks;
+    }
+    // Nothing was counted for it: not late, not failed, not waiting.
+    const entry = &schedule.entries[1];
+    try testing.expect(entry.state == .off);
+    try testing.expectEqual(@as(u32, 0), entry.late_ticks);
+    try testing.expectEqual(@as(u32, 0), entry.wait_ticks);
+    try testing.expectEqual(@as(u32, 0), entry.failures);
+}
+
+test "cron: every cron off: none is ever named" {
+    var schedule = Schedule.init(&.{ second_ticks, minute_ticks }, 0);
+    schedule.off(0);
+    schedule.off(1);
+    var tick: u32 = 0;
+    for (0..1_000) |_| {
+        try testing.expectEqual(@as(?u8, null), schedule.next(tick));
+        tick += minute_ticks;
+    }
     schedule.invariants();
 }

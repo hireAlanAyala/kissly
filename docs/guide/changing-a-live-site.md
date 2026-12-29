@@ -85,11 +85,11 @@ own, and start on that:
 kissly restore --as=trial --data=/var/lib/shop-try /mnt/backups/shop-2026-12-27.db
 ```
 
-`--as=trial` says that it is a copy to look at: it never erases a file that the
-backup names, so what the site had then is safe from it. That is all the word
-changes.
-It holds people's real data, and its crons and workers run: give it no keys of
-your payment or mail service.
+`--as=trial` says that it is a copy to look at. It runs no cron and no worker, so
+it charges no card and sends no mail, and it never erases a file that the backup
+names. It holds people's real data. To try one worker, give the trial a test key
+for its service and name it at the start: `--run=send_code`
+([what a trial does not run](build-dev-deploy.md#what-a-trial-does-not-run)).
 
 ## Go back
 

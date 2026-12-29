@@ -152,9 +152,11 @@ const as_known = [_][]const u8{
     // What a start says of a database that was put back: its own word, or
     // both when it has none.
     "src/dte/server_packs_erase.zig",
-    // The same, of an application that keeps no files: the database said
-    // that it is a trial.
-    "src/main.zig",
+    // What a start says of a trial, and of `--run` on a database that is
+    // not one: only a trial takes `--run`, so whoever gave it is told how a
+    // copy to look at is made one, and the site's start is told to take
+    // the flag away.
+    "src/start_runs.zig",
 };
 
 /// Whether `path` is a file of tests only, whose texts are what a test
@@ -162,7 +164,7 @@ const as_known = [_][]const u8{
 fn tests_only(path: []const u8) bool {
     const name = std.fs.path.basename(path);
     if (std.mem.endsWith(u8, name, "_test.zig")) return true;
-    for ([_][]const u8{ "integration_tests", "sim_" }) |prefix| {
+    for ([_][]const u8{ "integration_tests", "project_tests", "sim_" }) |prefix| {
         if (std.mem.startsWith(u8, name, prefix)) return true;
     }
     return false;

@@ -1318,13 +1318,13 @@ error[backup_not_site]: {s} is not a database of a site: it was not made by `kis
 
 error[restore_as_missing]: `restore` needs `--as=site` or `--as=trial`: only you know which this database is
   = saved: nothing was changed
-  = why: a backup names the files of the site it was made of. Put back as the site, it erases the files that are deleted. Put back as a trial, it never erases a file that the backup names, so a trial that was given the site's bucket does not erase what the site had then
+  = why: put back as the site, it runs its crons and workers, and erases the files that are deleted. Put back as a trial, it runs no cron and no worker but the ones a start names, so it charges no card and sends no mail, and it never erases a file that the backup names
   = help: when this database is the site from now on: `kissly restore --as=site --data={s} {s}`
   = help: when it is a copy to look at, and the site runs on or may: `kissly restore --as=trial --data={s} {s}`, where --data is a folder of the trial's own
 
 error[restore_as_missing]: `restore` needs `--as=site` or `--as=trial`: only you know which this database is
   = saved: nothing was changed
-  = why: the database keeps the word, and every start of a trial says that it is one. This application keeps no files, so the word changes nothing else: a trial's crons and workers run as the site's do
+  = why: put back as the site, it runs its crons and workers. Put back as a trial, it runs no cron and no worker but the ones a start names, so it charges no card and sends no mail. The database keeps the word, and every start of a trial says that it is one
   = help: when this database is the site from now on: `kissly restore --as=site --data={s} {s}`
   = help: when it is a copy to look at, and the site runs on or may: `kissly restore --as=trial --data={s} {s}`, where --data is a folder of the trial's own
 
@@ -1448,6 +1448,36 @@ error[port_in_use]: port {d} is already in use
 error[port_denied]: this user may not listen on port {d}
   = why: the ports below 1024 are the system's
   = help: take one above, as --port=3000, and let the proxy in front listen on {d}
+
+# src/start_runs.zig
+
+error[run_unknown]: --run names `{s}`, which is no cron and no worker of this project
+  = saved: nothing was changed, and nothing ran
+  = help: {s}<names_all>
+
+error[run_twice]: --run names `{s}` twice
+  = saved: nothing was changed, and nothing ran
+  = help: name each cron and worker once, with one comma between two
+
+error[run_empty]: --run has a comma with no name before or after it
+  = saved: nothing was changed, and nothing ran
+  = help: write the names with one comma between two, and nothing else: --run=<example>. Of this project, <names_all>
+
+error[run_on_site]: --run was given, and this database is not a trial: it runs every cron and worker
+  --> {s}
+  = saved: nothing was changed, and nothing ran
+  = help: take --run away. Development data runs every cron and worker; only a database that `kissly restore --as=trial` put back runs none but the ones --run names
+
+error[run_on_site]: --run was given, and this database is not a trial: it runs every cron and worker
+  --> {s}
+  = saved: nothing was changed, and nothing ran
+  = help: take --run away. If this is a copy to look at, say so: `kissly restore --as=trial --data={s} {s}`
+
+error[trial_unread]: {s}: whether this database is a trial could not be read
+  = saved: nothing was changed, and nothing ran
+  = cause: {s}
+  = why: a trial runs no cron and no worker, and a server that did not know would run them all
+  = help: if the disk is sound, the database is damaged: put your last backup in its place, `kissly restore --as=<site|trial> --data=<folder> <your backup>`
 
 # src/toolchain.zig
 
