@@ -6,6 +6,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#202](https://github.com/hireAlanAyala/kissly/pull/202)
+
+  A commit on a branch needs the quick gates only (`gates.sh --quick`): the slow ones run once,
+  on GitHub, before a merge. The commit hook refuses such a commit on `main`.
+
 - [#199](https://github.com/hireAlanAyala/kissly/pull/199)
 
   A trial runs no cron and no worker. A copy of the site charges no card and sends no mail,
