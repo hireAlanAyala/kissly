@@ -2789,3 +2789,12 @@ The cause is found: `request_said` in `src/annotation_binding.zig` compares the
 name of every action with every annotation's, also for actions that lack
 nothing. Returning early there, five lines, takes 902 actions from 5.9 s to
 1.2 s, and the generated file stays the same. To land with the next change.
+
+## A large page is searched twenty times slower than it need be (2026-12-29)
+
+With nothing in front Kissly serves a 16 KB page at half of Fastify's rate. A fifth
+of the time of the process that makes pages goes to one check: the finished page
+is searched for control characters in JavaScript, 25 microseconds a page. A plain
+loop in C takes 1. Without the check the rate rose by 23%. Keep the check, and do
+it in the native part that copies the page anyway. The checksum of what passes
+between the two processes is the next cost, 8% on each side.
