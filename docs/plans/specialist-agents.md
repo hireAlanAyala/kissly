@@ -57,10 +57,11 @@ code: who mends it needs the cause, not the search.
 
 - [x] The correctness agent's brief: about 350 words. Tried once on the
   finished booking application, 2026-12-28 ("The first trial", below).
-- [ ] **The comparison**, after the first four requests of experiment 1b,
-  which run as designed. Two of them, a rule added and a rule changed, are
-  done again from the same commit with the correctness agent. Twice each,
-  for both ways, as one run says little.
+- [x] **The comparison, once** (2026-12-28; "The comparison", below): it did
+  not win clearly. Not made standard.
+- [ ] The comparison again, two or three times for both ways, as one run says
+  little. The owner stopped further runs for that week; how to do it is written
+  beside the experiment (`RERUN.md`).
 - [ ] If it wins: its brief goes into each new project beside `AGENTS.md`,
   whose steps 3 and 4 shrink to what the main agent needs.
 - [ ] The page agent and the worker agent as builders, each only after the
@@ -91,6 +92,31 @@ application had been through several rounds of attack and mending.
 
 What it does not show: that the main agent, given the same time and told to
 do the same, would do worse. The comparison is for that.
+
+## The comparison
+
+Two requests of experiment 1b, given again from the same commit. One run of
+each way.
+
+| | Alone | With the correctness agent |
+|---|---|---|
+| Cancelling (a rule changed): faults the checking agent found | 2 small | none |
+| Its tests | one real gap: the terms of old bookings | that gap closed, two tests a little weaker |
+| Output tokens | 106,304 | 147,124 (+38%) |
+| Adding time (a large new feature): faults found | 3 | 4, one of them in what worked before |
+| Output tokens | 360,662 | 379,118 (+5%) |
+
+No hidden test showed a fault in either way.
+
+- **It helped where a rule changed** and old rows keep the old one. It tried 42
+  breaks of its own; the tests noticed each.
+- **It did not help with the large feature.** What was left there were chains
+  of rare events that no rule spoke of: a room closed and opened again, a mail
+  that did not arrive, a card answered late. An agent that tests the rules
+  that are written cannot test one that is not.
+- **What we do:** the main agent keeps the tests, and breaks each rule it
+  touched once (`AGENTS.md`). The brief stays for a change to a rule that
+  existing rows were made under.
 
 ## What decides
 
