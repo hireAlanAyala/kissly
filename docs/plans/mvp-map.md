@@ -254,6 +254,9 @@ An experiment that shows one of these is needed moves it to stage 4.
   with every new one. To be settled before that person starts: which parts
   are promised (handlers, tests, the command, the files on disk), and what is not.
   The numbers that say it, 0.1.0 with that person and 1.0.0 later: `versions.md`.
+- **Ideas from Blood**, a new language with our aim
+  (`../internal/ideas-from-blood.md`): first, that `check` does not play a
+  test whose result cannot have changed. Proposed, nothing ruled.
 - Two more recipes: forms, lists.
 - Live on an element in place of a whole page (`live-element.md`): parked;
   to be settled, or said to be unsettled, before anyone outside starts.
