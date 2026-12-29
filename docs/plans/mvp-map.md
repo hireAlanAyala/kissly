@@ -387,8 +387,8 @@ the page is to do, and the client decides nothing about the application.
 
 ## After the MVP, or put off by the owner
 
-Teams that own tables: `// writes:` for a team in place of a handle. Plugins,
-copied into a project's folder and pinned: actions packaged
-to be shared between projects (`../internal/decision-vocabulary.md`). A database without SQL. Types. Escaping in
+Teams that own tables: `// writes:` for a team in place of a handle. Plugins:
+whole features, copied into a project and its own code from then on
+(`plugins.md`). A database without SQL. Types. Escaping in
 TypeScript. Forms without JavaScript. macOS. A license, the README, the
 first release and its install. The framework's own fuzzing round the clock.
