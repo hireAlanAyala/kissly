@@ -2,8 +2,8 @@
 
 Begun 2026-12-29 (owner). `docs/guide/testing-repl.md`, which comes with the
 first part, says what `repl` does. This says how it is meant to be used. **It is a
-proposal: nobody has worked with `repl` yet.** The trial by an agent says which
-of it is true, and what is left becomes a page of the guide.
+proposal.** Eight agents tried the first part (`repl-trial.md`): they hardly used it,
+so what is below is still not known to be true.
 
 Marks: **[now]** works with the first part, **[later]** waits for a part named in
 `repl-scratch.md`.

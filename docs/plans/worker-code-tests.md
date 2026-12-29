@@ -10,6 +10,10 @@ was.
 booking applications, 11 came from a service that was slow, late or failed
 (`ideas-kept-and-dropped.md`).
 
+**Begun 2026-12-29**: the parts below that need no new words. The same day four
+agents of four that mended an application wanted to run a worker's own code, and
+could not (`repl-trial.md`).
+
 A worker is the one place an application talks to the outside: it charges
 the card. Our tests never run that code; a step only says how it ended. So
 nothing of ours finds a wrong amount, a card charged twice, a refusal read

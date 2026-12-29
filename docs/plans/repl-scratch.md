@@ -1,6 +1,8 @@
 # `repl` driven as Lisp is driven: scratch files
 
-A design, 2026-12-29. **Accepted by the owner, with `new` and `scratch/`.**
+A design, 2026-12-29. **Accepted by the owner, with `new` and `scratch/`.
+Not begun: the trial of the first part speaks against building it for agents**
+(`repl-trial.md`), and the owner is asked.
 Still to be shown to the owner: how an adder says which line it follows (1 below). Asked for by the
 owner: "implement the repl server to be driven like clojure or lisp", and
 "different agents to drive it without stepping on each other". It stands on

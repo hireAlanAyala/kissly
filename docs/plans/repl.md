@@ -1,6 +1,7 @@
 # `repl`: a session that stays open and remembers
 
-A design, 2026-12-29. Nothing is built. The owner chose the session that stays
+A design, 2026-12-29. Its first part is built (#196), and a trial with eight
+agents found that it made no difference to them (`repl-trial.md`). The owner chose the session that stays
 open over one action run once ("I want the big repl primitive"). Accepted by
 the owner the same day: `back`, `more`, `save`, and the starts `repl empty` and
 `repl <a test file>`. Two advisers have read a summary of it; what that changed

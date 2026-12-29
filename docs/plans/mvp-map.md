@@ -140,8 +140,8 @@ sorted into kept and dropped, with what the real mistakes of our applications sa
 
 | Name | What it gives | State |
 |---|---|---|
-| A worker's own code | Run against a stand-in for the outside service that is slow, fails or never answers (`worker-code-tests.md`). The other largest cause, 11 of 49 | designed; put off on 2026-12-27, back on the list |
-| REPL | A session that stays open: type the steps of a test, see the values between the phases, go back, mend the code and see what changed, save it as a test (`repl.md`) | accepted by the owner; its first part is being built |
+| A worker's own code | Run against a stand-in for the outside service that is slow, fails or never answers (`worker-code-tests.md`). The other largest cause, 11 of 49 | designed; the part that needs no new words begun on 2026-12-29 |
+| REPL | Play the steps of a test and see the values between the phases (`repl.md`) | the first part is in (#196). Tried by eight agents: no difference, in finding faults or mending them (`repl-trial.md`). The rest waits for a person to try it and want more: asked of the owner |
 | What a page has | A test says where a text stands, and what an element has: disabled, an address, a value (`page-content-tests.md`) | the owner's idea; its words to be designed |
 | `// writes:` | A handle says which columns it owns, and the build refuses another writer (`draft_handle-write-ownership.md`) | designed in April; after the REPL |
 | Crashes | A crash, and the same request sent again | next |
