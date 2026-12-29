@@ -33,7 +33,9 @@ owns the sessions. These stand over the design below where the two differ.
 
 What both say it lacks beside Lisp: an answer in 10 ms, and evaluating any
 expression. The first is measured (the experiments at the end) before a cache
-is built; a cache that dies must lose no step. The second is refused (part 5).
+is built; a cache that dies must lose no step. The second is refused (part 5;
+`../internal/decision-repl-steps-only.md`). How `repl` is meant to be used is begun in
+`repl-idiom.md`.
 
 Before any of it: the first part of `repl` lands, and an agent uses it on a
 real task.
